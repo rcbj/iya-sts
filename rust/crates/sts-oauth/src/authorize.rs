@@ -77,7 +77,7 @@ use sts_core::mode::Mode;
 use sts_core::settings::Settings;
 
 use crate::answer::{sanitize_description, Answer, Body};
-use crate::authorization_details::Place;
+use crate::authorization_details::{digest_of, needs_consent};
 use crate::clients::Clients;
 use crate::grants::GrantStores;
 use crate::jwt_access_token::DetailAudience;
@@ -85,6 +85,7 @@ use crate::scopes::{
     audience_scopes, describe_unregistered, parse_resource_indicators,
     permission_refusal, protocol_scopes, RegisteredTargets, ScopePolicy,
 };
+use crate::sightings::kind_of;
 use crate::signin::{Begin, SignInHandOff};
 use sts_http::error_page::{DiagnosticRow, ErrorPageSpec};
 
@@ -2293,7 +2294,8 @@ impl AuthorizationEndpoint {
         // the session. Unmet with prompt=none, or again after the sign-in
         // it was sent round for (`step_up_honoured`), it is a refusal;
         // otherwise the person signs in again.
-        let need = crate::step_up::requirement_of(&q, &client);
+        let need = crate::step_up::requirement_of(&q, &client)
+            .with_required(self.detail_acrs_of(&q));
         let honoured = s(outer.get(crate::step_up::HONOURED)) == "1";
         let mut reauth: Option<crate::step_up::Assessed> = None;
         if let (Some(held), false) = (&session, force) {
@@ -2403,11 +2405,9 @@ impl AuthorizationEndpoint {
             } else {
                 String::new()
             },
-            force_mfa: crate::step_up::screen_demand_for(&need.acr_values).0,
-            force_key: crate::step_up::screen_demand_for(&need.acr_values).1,
-            phishing_class: crate::step_up::phishing_class_for(
-                &need.acr_values,
-            ),
+            force_mfa: need.screen_demand().0,
+            force_key: need.screen_demand().1,
+            phishing_class: need.phishing_class(),
             protocol: "OAuth 2.0 / OIDC".into(),
             application: client_id.clone(),
             ui_locales: s(q.get("ui_locales")),
@@ -2458,7 +2458,29 @@ impl AuthorizationEndpoint {
         let username = s(user.get("username"));
         let wants_consent =
             words(&s(q.get("prompt"))).iter().any(|p| p == "consent");
+        let details = self.details_of(q);
+        if let Some(tokens) = &self.tokens {
+            let undecided = tokens.rich().undecided(&json!(details));
+            if let Err((code, why)) = undecided {
+                return self
+                    .fail(ask, q, true, code, "server_error", &why)
+                    .await;
+            }
+        }
         let Some(screen) = self.consent.as_ref() else {
+            if needs_consent(&details) {
+                return self
+                    .fail(
+                        ask,
+                        q,
+                        true,
+                        codes::STS_OAUTH_0169,
+                        "server_error",
+                        "The authorization_details need the person's consent, \
+                         and there is no consent screen to ask on.",
+                    )
+                    .await;
+            }
             self.spend_launch(session, &client_id);
             return self.issue(ask, q, types, session).await;
         };
@@ -2485,12 +2507,36 @@ impl AuthorizationEndpoint {
         } else {
             crate::consent::Outstanding::default()
         };
-        if !decision.outstanding.is_empty() {
+        // Asked about EVERY time, and an Allow is spent here, on the pass
+        // that follows it. Details no token could be addressed for are
+        // refused first: that question has no answer.
+        let asks = required && needs_consent(&details);
+        if asks {
+            if let Some(r) = self.unaddressable(ask, q, types, &details) {
+                return self
+                    .fail(ask, q, true, r.code, r.error, &r.description)
+                    .await;
+            }
+        }
+        let details_digest = if asks {
+            digest_of(&details)
+        } else {
+            String::new()
+        };
+        let details_outstanding = !details_digest.is_empty()
+            && !register.consume_consented(
+                &username,
+                &client_id,
+                &details_digest,
+            );
+        if !decision.outstanding.is_empty() || details_outstanding {
             if words(&s(q.get("prompt"))).iter().any(|p| p == "none") {
                 return self.fail(ask, q, true, codes::STS_OAUTH_0168, "consent_required", &format!(
                     "\"{}\" has not consented {} for the client \"{}\", and prompt=none forbids showing the consent screen. Retry without prompt=none, or consent the scope for every user of this application at /admin/consent — which is what an application that must never interrupt anybody is configured with. oauth2.consentRequired turns the screen off entirely.",
                     username,
-                    decision.names().iter().map(|o| format!("\"{}\"", o)).collect::<Vec<_>>().join(", "),
+                    decision.names().iter().map(|o| format!("\"{}\"", o))
+                        .chain(details_outstanding.then(|| "this request's authorization_details (RFC 9396), which are asked about every time".to_string()))
+                        .collect::<Vec<_>>().join(", "),
                     client_id)).await;
             }
             // THE SAME `returnTo` THE SIGN-IN HOP USES, `prompt` dropped.
@@ -2512,6 +2558,19 @@ impl AuthorizationEndpoint {
                 sc if sc.is_empty() => "(none requested)".to_string(),
                 sc => sc,
             };
+            let (described, asked_digest) = match &self.tokens {
+                Some(tokens) if details_outstanding => {
+                    (tokens.rich().describe(&details), details_digest)
+                }
+                _ => (Vec::new(), String::new()),
+            };
+            // A public client's Allow on its scopes is spent by the next
+            // pass, so it is recorded only where they are asked.
+            let digest = if decision.outstanding.is_empty() {
+                String::new()
+            } else {
+                digest
+            };
             let info = json!({
                 "returnTo": return_to,
                 "username": username,
@@ -2519,8 +2578,8 @@ impl AuthorizationEndpoint {
                 "clientName": self.clients.name_of(&client_id),
                 "scopes": decision.outstanding,
                 "resources": values(q.get("resource")),
-                "authorizationDetails": [],
-                "detailsDigest": "",
+                "authorizationDetails": described,
+                "detailsDigest": asked_digest,
                 "scopeAnswerDigest": digest,
                 "rawAuthorizationDetails": [],
                 "already": already,
@@ -2533,6 +2592,17 @@ impl AuthorizationEndpoint {
                       "value": s(q.get("redirect_uri")) },
                 ],
             });
+            if let Some(tokens) = &self.tokens {
+                // Not counted: nobody has agreed to anything yet. The
+                // screen and `/admin/consent` name the application by it.
+                let scope = s(q.get("scope"));
+                let seen = json!({
+                    "kind": kind_of(&scope), "user": username,
+                    "counts": false, "note": "asked a person for consent",
+                    "fields": { "oauthScope": words(&scope) },
+                });
+                tokens.saw(&client_id, seen).await;
+            }
             return match screen.begin(&info) {
                 Ok(location) => {
                     // `authn.stepApplication()` names no application for a
@@ -2574,6 +2644,90 @@ impl AuthorizationEndpoint {
         self.issue(ask, q, types, session).await
     }
 
+    /// The request's `authorization_details`. What does not parse is none
+    /// here: `issue()` refuses it, and nobody is asked about it.
+    fn details_of(&self, q: &Map<String, Json>) -> Vec<Json> {
+        let client_id = s(q.get("client_id"));
+        let asked = q.get("authorization_details");
+        self.tokens
+            .as_ref()
+            .and_then(|tokens| tokens.rich().parse(asked, &client_id).ok())
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    /// `detailAcrsOf()`: the levels the details' types need.
+    fn detail_acrs_of(&self, q: &Map<String, Json>) -> Vec<String> {
+        let details = self.details_of(q);
+        match &self.tokens {
+            Some(tokens) if !details.is_empty() => {
+                tokens.rich().required_acrs_of(&details)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Why no audience can be found for these details. A `resource` that
+    /// cannot be read is `issue()`'s to refuse, which it always does.
+    fn unaddressable(
+        &self,
+        ask: &AuthorizeAsk,
+        q: &Map<String, Json>,
+        types: &[String],
+        details: &[Json],
+    ) -> Option<crate::jwt_access_token::Refusal> {
+        let client_id = s(q.get("client_id"));
+        let scope = s(q.get("scope"));
+        let resources =
+            parse_resource_indicators(&values(q.get("resource"))).ok()?;
+        let audience = self.audience_of(&json!(details));
+        let split = !types.iter().any(|t| t == "token");
+        self.plan(ask, &scope, &client_id, &resources, &audience, split)
+            .refusal
+    }
+
+    fn audience_of(&self, details: &Json) -> DetailAudience {
+        match &self.tokens {
+            Some(tokens) => tokens.rich().audience_for(details),
+            None => DetailAudience::default(),
+        }
+    }
+
+    /// The audience plan of a request: of all its resources, and where that
+    /// is refused and `split`, of the first one that has a plan by itself
+    /// (each is redeemed for a token of its own).
+    fn plan(
+        &self,
+        ask: &AuthorizeAsk,
+        scope: &str,
+        client_id: &str,
+        resources: &[String],
+        details: &DetailAudience,
+        split: bool,
+    ) -> crate::jwt_access_token::AudiencePlan {
+        let of = |resources: &[String]| {
+            crate::token_endpoint::plan_for(
+                self.clients.as_ref(),
+                &self.settings,
+                &self.scopes,
+                &ask.base,
+                scope,
+                client_id,
+                resources,
+                details,
+            )
+        };
+        let whole = of(resources);
+        if whole.refusal.is_none() || !split || resources.len() < 2 {
+            return whole;
+        }
+        resources
+            .iter()
+            .map(|one| of(std::slice::from_ref(one)))
+            .find(|plan| plan.refusal.is_none())
+            .unwrap_or(whole)
+    }
+
     /// The launch of this client is spent, where the session holds one.
     fn spend_launch(&self, session: &Json, client_id: &str) {
         let held = session["launches"].get(client_id);
@@ -2599,6 +2753,7 @@ impl AuthorizationEndpoint {
             q,
             &self.clients.client_config_of(&s(q.get("client_id"))),
         )
+        .with_required(self.detail_acrs_of(q))
         .present;
         let Some(jar) = ask.jar.as_ref() else {
             if stepping {
@@ -2841,9 +2996,7 @@ impl AuthorizationEndpoint {
         }
         let asked = q.get("authorization_details");
         let parsed = match &self.tokens {
-            Some(tokens) => {
-                tokens.rich().parse(asked, &client_id, Place::Authorization)
-            }
+            Some(tokens) => tokens.rich().parse(asked, &client_id),
             None => Ok(None),
         };
         let details = match parsed {
@@ -2878,36 +3031,10 @@ impl AuthorizationEndpoint {
             )
             .await;
         }
-        let plan = crate::token_endpoint::plan_for(
-            self.clients.as_ref(),
-            &self.settings,
-            &self.scopes,
-            &ask.base,
-            &scope,
-            &client_id,
-            &resources,
-            &DetailAudience::default(),
-        );
-        let plan = if plan.refusal.is_some() && resources.len() > 1 {
-            resources
-                .iter()
-                .map(|one| {
-                    crate::token_endpoint::plan_for(
-                        self.clients.as_ref(),
-                        &self.settings,
-                        &self.scopes,
-                        &ask.base,
-                        &scope,
-                        &client_id,
-                        std::slice::from_ref(one),
-                        &DetailAudience::default(),
-                    )
-                })
-                .find(|p| p.refusal.is_none())
-                .unwrap_or(plan)
-        } else {
-            plan
-        };
+        let audience = self.audience_of(&details);
+        let split = !types.iter().any(|t| t == "token");
+        let plan =
+            self.plan(ask, &scope, &client_id, &resources, &audience, split);
         if types.iter().any(|t| t == "token") {
             if let Some(r) =
                 crate::sender_constraints::browser_access_token_refusal(
@@ -2972,6 +3099,20 @@ impl AuthorizationEndpoint {
         // request refused is not also a `request_uri` thrown away.
         if let Err(refused) = self.spend_request(ask, now).await {
             return refused;
+        }
+        if let Some(tokens) = &self.tokens {
+            // Counted: a sign-on was accepted for this application.
+            let seen = json!({
+                "kind": kind_of(&scope), "sessionId": session_id,
+                "user": username,
+                "note": "issued an authorization response",
+                "fields": {
+                    "appRedirectUriObserved": redirect_uri,
+                    "oauthResponseTypeObserved": types.join(" "),
+                    "oauthScope": words(&scope),
+                },
+            });
+            tokens.saw(&client_id, seen).await;
         }
         let sub = s(user.get("sub"));
         self.sign_on.note_client(
@@ -3230,32 +3371,12 @@ impl AuthorizationEndpoint {
         if let Some(r) = self.scopes.refusal(&scope, client_id) {
             return Some((r.code, "invalid_scope", r.description));
         }
-        let plan_of = |resources: &[String]| {
-            crate::token_endpoint::plan_for(
-                self.clients.as_ref(),
-                &self.settings,
-                &self.scopes,
-                &ask.base,
-                &scope,
-                client_id,
-                resources,
-                &DetailAudience::default(),
-            )
-        };
-        let mut plan = plan_of(&resources);
-        let types = s(q.get("response_type"));
-        if plan.refusal.is_some()
-            && !types.split_whitespace().any(|t| t == "token")
-            && resources.len() > 1
-        {
-            if let Some(one) = resources
-                .iter()
-                .map(|one| plan_of(std::slice::from_ref(one)))
-                .find(|p| p.refusal.is_none())
-            {
-                plan = one;
-            }
-        }
+        let audience = self.audience_of(&json!(self.details_of(q)));
+        let split = !s(q.get("response_type"))
+            .split_whitespace()
+            .any(|t| t == "token");
+        let plan =
+            self.plan(ask, &scope, client_id, &resources, &audience, split);
         plan.refusal.map(|r| (r.code, r.error, r.description))
     }
 
@@ -3487,11 +3608,8 @@ impl AuthorizationEndpoint {
                 return refuse(400, v.error, &v.description, v.code);
             }
         };
-        if let Err((code, why)) = tokens.rich().parse(
-            q.get("authorization_details"),
-            &client_id,
-            Place::Authorization,
-        ) {
+        let asked = q.get("authorization_details");
+        if let Err((code, why)) = tokens.rich().parse(asked, &client_id) {
             return refuse(400, "invalid_authorization_details", &why, code);
         }
         if let Some((code, error, description)) =
@@ -3506,6 +3624,7 @@ impl AuthorizationEndpoint {
                 return refuse(status, error, &description, code);
             }
         }
+        let kind = kind_of(&s(q.get("scope")));
         match objects.pushed.push(&crate::par::Push {
             client_id: client_id.clone(),
             authorization_server: crate::authorization_servers::current(),
@@ -3521,6 +3640,11 @@ impl AuthorizationEndpoint {
                 refuse(503, error, &description, code)
             }
             Ok((request_uri, expires_in)) => {
+                let seen = json!({
+                    "kind": kind, "counts": false,
+                    "note": "pushed an authorization request",
+                });
+                tokens.saw(&client_id, seen).await;
                 let mut a = Answer::new(
                     201,
                     Body::Json(json!({ "request_uri": request_uri,

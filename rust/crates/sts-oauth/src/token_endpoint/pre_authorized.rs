@@ -18,7 +18,7 @@ use sts_core::errors::{codes, ErrorCode};
 
 use super::{s, Awaited, Issuing, Mint, TokenEndpoint};
 use crate::answer::Answer;
-use crate::authorization_details::{with_identifiers, Place};
+use crate::authorization_details::with_identifiers;
 
 pub const GRANT: &str = "urn:ietf:params:oauth:grant-type:pre-authorized_code";
 
@@ -80,11 +80,10 @@ impl TokenEndpoint {
                 "Unknown or already-used pre-authorized code.",
             );
         };
-        let details = match self.rich().parse(
-            issuing.body.get("authorization_details"),
-            "",
-            Place::Token,
-        ) {
+        let details = match self
+            .rich()
+            .parse(issuing.body.get("authorization_details"), "")
+        {
             Ok(details) => details,
             // Node's one code here, whatever is wrong with them.
             Err((_, why)) => {

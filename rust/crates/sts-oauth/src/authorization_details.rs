@@ -16,10 +16,11 @@
 //! they are counted per grant by the resource server, and this runtime names
 //! no such grant yet. A detail of a type whose application enforces
 //! fine-grained authorization: its policy is not evaluated here, so it is
-//! undecided, and an undecided detail is not issued. At the authorization
-//! endpoint, a type an application declares: it is granted by the person's
-//! consent to that very detail, which the consent page does not ask yet
-//! ([`Place::Authorization`]).
+//! undecided, and an undecided detail is not issued.
+//!
+//! CONSENT. A detail of a declared type is asked of the person EVERY time:
+//! an Allow answers one request, found again by the digest of its details,
+//! and is never written on the person's entry.
 
 use std::sync::Arc;
 
@@ -40,13 +41,6 @@ const COMMON_ARRAYS: [&str; 4] =
 
 /// Why a request's details are not granted.
 pub type Refused = (ErrorCode, String);
-
-/// Where the details were sent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Place {
-    Authorization,
-    Token,
-}
 
 pub struct RichAuthorization {
     pub settings: Arc<Settings>,
@@ -208,6 +202,23 @@ fn conformance(detail: &Json, definition: &Json, at: &str) -> Option<Refused> {
     ))
 }
 
+/// `needsConsent()`: whether any of them is of a type an application
+/// declares. OpenID4VCI's own is answered by the scope's consent.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn needs_consent(details: &[Json]) -> bool {
+    details.iter().any(|one| !is_built_in(text(&one["type"])))
+}
+
+/// `digestOf()`: what an Allow is recorded under. Two documents that differ
+/// only in the order of an object's members are one.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn digest_of(details: &[Json]) -> String {
+    let all = json!(details);
+    let said = crate::identity_assurance::canonical(Some(&all));
+    let digest = sts_crypto::jws_alg::Hash::Sha256.digest(said.as_bytes());
+    sts_crypto::b64::encode(&digest)
+}
+
 /// `covers()`: whether a granted detail authorizes one asked for. An array
 /// of section 2.2 may be narrowed; anything else has to be the same.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -311,7 +322,6 @@ impl RichAuthorization {
         &self,
         raw: Option<&Json>,
         client_id: &str,
-        place: Place,
     ) -> Result<Option<Vec<Json>>, Refused> {
         let unreadable = |why: String| Err((codes::STS_OAUTH_0450, why));
         let parsed: Json = match raw {
@@ -356,7 +366,7 @@ impl RichAuthorization {
         let mut out = Vec::new();
         for (i, one) in asked.iter().enumerate() {
             let at = format!("authorization_details[{i}]");
-            out.push(self.one(one, &at, &registered, &declared, place)?);
+            out.push(self.one(one, &at, &registered, &declared)?);
         }
         Ok(Some(out))
     }
@@ -367,7 +377,6 @@ impl RichAuthorization {
         at: &str,
         registered: &[&str],
         declared: &Map<String, Json>,
-        place: Place,
     ) -> Result<Json, Refused> {
         let Some(members) = detail.as_object() else {
             return Err((
@@ -425,16 +434,6 @@ impl RichAuthorization {
         if let Some(refused) = conformance(detail, definition, at) {
             return Err(refused);
         }
-        if place == Place::Authorization {
-            return Err((
-                codes::STS_OAUTH_0453,
-                format!(
-                    "{at} is of type \"{kind}\", which is granted by the \
-                     person's consent to it, and this authorization endpoint \
-                     does not ask for that consent."
-                ),
-            ));
-        }
         Ok(detail.clone())
     }
 
@@ -478,6 +477,85 @@ impl RichAuthorization {
             .filter_map(|one| {
                 let definition = declared.get(text(&one["type"]))?;
                 Some((one.clone(), definition.clone()))
+            })
+            .collect()
+    }
+
+    /// `fineGrainedRefusal()`, for a runtime that evaluates no such policy:
+    /// a detail one governs is refused rather than issued undecided. Asked
+    /// before consent, so nobody agrees to what will not be issued.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn undecided(&self, details: &Json) -> Result<(), Refused> {
+        let governed = self
+            .defined(details)
+            .into_iter()
+            .find(|(_, definition)| definition["fgaEnforced"] == json!(true));
+        let Some((detail, _)) = governed else {
+            return Ok(());
+        };
+        Err((
+            codes::STS_FGA_0015,
+            format!(
+                "authorization_details of type \"{}\" could not be decided: \
+                 the fine-grained authorization policy of the application \
+                 that declares the type cannot be evaluated, so it is \
+                 refused rather than issued undecided.",
+                text(&detail["type"])
+            ),
+        ))
+    }
+
+    /// `requiredAcrsOf()`: the authentication level each type needs.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn required_acrs_of(&self, details: &[Json]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for (_, definition) in self.defined(&json!(details)) {
+            let acr = text(&definition["acr"]).to_string();
+            if !acr.is_empty() && !out.contains(&acr) {
+                out.push(acr);
+            }
+        }
+        out
+    }
+
+    /// `describe()`: each detail as the consent screen draws it. The type's
+    /// words in other languages are not among them yet.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn describe(&self, details: &[Json]) -> Vec<Json> {
+        let declared = self.clients.access_types();
+        details
+            .iter()
+            .map(|detail| {
+                let none = Json::Null;
+                let kind = text(&detail["type"]);
+                let definition = declared.get(kind).unwrap_or(&none);
+                let members: Vec<Json> = detail
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter(|(name, _)| *name != "type")
+                    .map(|(name, value)| {
+                        let shown = match value {
+                            Json::String(one) => one.clone(),
+                            other => other.to_string(),
+                        };
+                        json!({ "name": name, "value": shown })
+                    })
+                    .collect();
+                let locations = list(&detail["locations"]).join(", ");
+                let audience = if locations.is_empty() {
+                    text(&definition["primary"]).to_string()
+                } else {
+                    locations
+                };
+                json!({
+                    "type": kind,
+                    "description": text(&definition["description"]),
+                    "resource": text(&definition["identifier"]),
+                    "resourceName": text(&definition["name"]),
+                    "audience": audience,
+                    "members": members,
+                })
             })
             .collect()
     }
@@ -541,6 +619,7 @@ impl RichAuthorization {
         bound: bool,
         facts: &Json,
     ) -> Result<Option<f64>, Refused> {
+        self.undecided(details)?;
         let mut life: Option<f64> = None;
         for (detail, definition) in self.defined(details) {
             let kind = text(&detail["type"]);
@@ -570,18 +649,6 @@ impl RichAuthorization {
                          server requires authentication level {acr} cannot be \
                          issued on this grant: the authentication it rests on \
                          ({had}) does not meet it (RFC 9470)."
-                    ),
-                ));
-            }
-            if definition["fgaEnforced"] == json!(true) {
-                return Err((
-                    codes::STS_FGA_0015,
-                    format!(
-                        "authorization_details of type \"{kind}\" could not \
-                         be decided: the fine-grained authorization policy of \
-                         the application that declares the type cannot be \
-                         evaluated, so it is refused rather than issued \
-                         undecided."
                     ),
                 ));
             }
@@ -651,14 +718,14 @@ mod tests {
     #[test]
     fn a_detail_is_as_its_resource_server_defined_it() {
         let rich = rich();
-        let said = |who: &str, place, raw: Json| {
+        let said = |who: &str, raw: Json| {
             let raw = json!(raw.to_string());
-            match rich.parse(Some(&raw), who, place) {
+            match rich.parse(Some(&raw), who) {
                 Ok(details) => format!("{}", details.unwrap().len()),
                 Err((code, _)) => code.as_str().replace("STS-OAUTH-", ""),
             }
         };
-        let token = |raw| said("till", Place::Token, raw);
+        let token = |raw| said("till", raw);
         let pay = json!({ "type": "pay", "actions": ["read"], "to": "a" });
         assert_eq!(token(json!([pay])), "1");
         assert_eq!(token(json!({})), "0450");
@@ -679,10 +746,34 @@ mod tests {
         assert_eq!(token(json!([{ "type": "nobodys" }])), "0453");
         // Nobody reads a credential's detail until the family is there.
         assert_eq!(token(json!([{ "type": "openid_credential" }])), "0453");
-        assert_eq!(said("narrow", Place::Token, json!([pay])), "0454");
-        // A person's consent to it is not asked for yet.
-        assert_eq!(said("till", Place::Authorization, json!([pay])), "0453");
-        assert_eq!(rich.parse(None, "till", Place::Token).unwrap(), None);
+        assert_eq!(said("narrow", json!([pay])), "0454");
+        assert_eq!(rich.parse(None, "till").unwrap(), None);
+    }
+
+    #[test]
+    fn a_person_is_asked_about_a_detail_by_its_content() {
+        let rich = rich();
+        let one = [json!({ "type": "pay", "actions": ["read"], "to": "a" })];
+        let same = [json!({ "to": "a", "actions": ["read"], "type": "pay" })];
+        let other = [json!({ "type": "pay", "actions": ["read"], "to": "b" })];
+        assert_eq!(digest_of(&one), digest_of(&same));
+        assert_ne!(digest_of(&one), digest_of(&other));
+        assert!(needs_consent(&one));
+        assert!(!needs_consent(&[json!({ "type": "openid_credential" })]));
+        let drawn = &rich.describe(&one)[0];
+        assert_eq!(drawn["resource"], "till");
+        assert_eq!(drawn["audience"], "https://till.example");
+        assert_eq!(
+            drawn["members"],
+            json!([{ "name": "actions", "value": "[\"read\"]" },
+                   { "name": "to", "value": "a" }])
+        );
+        let sure = [json!({ "type": "sure" }), json!({ "type": "pay" })];
+        assert_eq!(rich.required_acrs_of(&sure), ["never"]);
+        let fine = json!([{ "type": "pay" }, { "type": "fine" }]);
+        let refused = rich.undecided(&fine).unwrap_err();
+        assert_eq!(refused.0, codes::STS_FGA_0015);
+        assert!(rich.undecided(&json!(one)).is_ok());
     }
 
     #[test]

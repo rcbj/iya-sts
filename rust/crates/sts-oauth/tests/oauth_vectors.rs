@@ -561,6 +561,7 @@ async fn token_endpoint() {
                 ciba: None,
                 consents: None,
                 offers: none_offered(),
+                sightings: Default::default(),
             };
             let form: Vec<(String, String)> = case["form"]
                 .as_object()
