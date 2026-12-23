@@ -1238,3 +1238,12 @@ On the cutover release's list (D21) as well.
   itself**, and the operations beside it stand. Each operation is a step of its
   own in Rust and is tried again on a conflict; RFC 7644 section 3.12 gives an
   operation no status for "try later".
+
+### 11.7 A deliberate difference in a refused TLS client certificate
+
+On the cutover release's list (D21) as well.
+
+* **A TLS 1.3 handshake without the certificate a listener requires ends with
+  the `certificate_required` alert** (RFC 8446 section 6.2), so a client learns
+  why. Node closes the connection without one. The connection is refused by
+  both; `tests/tools/service_trust.js` takes either for the refusal.
