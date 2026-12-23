@@ -373,6 +373,24 @@ async function approvals() {
   reached(twice.steps[1], 'the first use');
   stopped(twice.steps[2], 'not-exchanged',
     '8. an approval is not good a second time');
+
+  const tool = lab.tool(SEND);
+  const four = sending('agm-4');
+  assert.strictEqual(await lab.signed(tool, four), null, 'nobody was asked');
+  await approve(lab, 'agm-4');
+  const value = await lab.signed(tool, four);
+  const send = function () {
+    log.debug('Entering send().');
+    log.debug('Leaving send().');
+    return lab.at('/tools/' + SEND, { arguments: argumentsOf(four) },
+                  lab.bearer(value));
+  };
+  const used = [await send(), await send()];
+  job.check('8. nor is its token, at the tool', function () {
+    assert.deepStrictEqual(used.map(function (r) {
+      return [r.status, r.json.reason || ''];
+    }), [[HttpStatus.OK, ''], [HttpStatus.FORBIDDEN, 'already-used']]);
+  });
   log.debug('Leaving approvals().');
 }
 
@@ -464,7 +482,7 @@ async function main() {
   await approvals();
   await revoked();
   await keepsNoToken();
-  assert.ok(job.checks >= 30, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 35, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

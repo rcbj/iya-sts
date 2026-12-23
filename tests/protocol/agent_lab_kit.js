@@ -164,6 +164,19 @@ async function lab(root, realm) {
       code_verifier: granted.verifier }), 'the web application\'s code');
   }
 
+  // The same for one transaction, which its person has to approve: the
+  // token, or null while nobody has.
+  async function signed(tool, transaction) {
+    log.debug('Entering signed().');
+    const got = await token(clientOf('signer'), { grant_type: EXCHANGE,
+      subject_token: await signIn(), subject_token_type: ACCESS_TOKEN,
+      resource: tool.audience, scope: tool.scope,
+      authorization_details: JSON.stringify([transaction]) });
+    log.debug('Leaving signed().');
+    return got.json.error === 'authorization_pending' ? null
+      : taken(got, 'this side\'s agent, approved');
+  }
+
   // A token of the agent whose secret is here.
   async function own(audience, scope) {
     log.debug('Entering own().');
@@ -233,7 +246,7 @@ async function lab(root, realm) {
   await kit.admin(base, '/xacml/set-root', { name: 'agl-open' });
 
   const agents = {};
-  for (const name of played.concat(['gateway', 'own'])) {
+  for (const name of played.concat(['gateway', 'own', 'signer'])) {
     const client = clientOf(name);
     await application(client, keys[client], {
       oauthAudience: ['https://' + client + '.example.com'],
@@ -278,11 +291,12 @@ async function lab(root, realm) {
   agents.own.delegation = await delegate('', 'own', { depth: 2,
     delegates: [door] });
   await delegate('own', 'gateway');
+  await delegate('', 'signer', { approval: 'ciba' });
 
   log.debug('Leaving lab().');
   return { base: base, realm: realm, username: username, password: password,
     dn: dn, gateway: gateway, agents: agents, setup: setup, signIn: signIn,
-    own: own, at: at, bearer: bearer, run: run,
+    own: own, signed: signed, at: at, bearer: bearer, run: run,
     tool: function (name) {
       return tools.filter(function (one) {
         return one.name === name;

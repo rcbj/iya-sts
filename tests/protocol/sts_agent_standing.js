@@ -396,7 +396,7 @@ async function heldAndFailed(w, alice, agent) {
   const holdId = await kit.hold(BASE, w.dn, agent.host);
   const stopped = await agent.act(inside);
   const holds = await kit.call('GET', BASE + '/admin-api/agent-holds?host=' +
-    mine.id);
+    agent.host);
   await kit.admin(BASE, '/agent-holds/restore', { holdId: holdId });
   let row = (await rowsOf(agent))[0];
   job.check('8. a hold names the standing approval it stops', function () {

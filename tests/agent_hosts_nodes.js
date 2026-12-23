@@ -41,7 +41,7 @@ const SESSIONS = 'agents.hostSessions';
 const HOLDS = 'agents.holds';
 const LINKS = 'agents.evidence';
 const NOTICES = 'agents.notices';
-const ASSERTIONS = 29;
+const ASSERTIONS = 30;
 
 const ADMIN = { dn: 'uid=root,ou=users,dc=example', name: 'root',
                 administrator: true, groups: [] };
