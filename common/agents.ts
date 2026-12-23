@@ -1352,6 +1352,19 @@ class Agents {
   }
 
   /**
+   * Every agent as `viewOf()` shows it, for a caller that pages the whole
+   * register itself (`scim/scim_agents.ts`).
+   *
+   * @returns the views
+   */
+  views(): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.views().");
+    log.debug("Leaving Agents.views().");
+    return this.entries().map((held: Held): Json => this.viewOf(held));
+  }
+
+  /**
    * What one entry records, for the directory's index: a slot for each
    * credential reference and attestation digest, or `slots` null and the
    * raw text where the records cannot be parsed. It reads the entry given
@@ -4208,8 +4221,9 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.recorded(). " + action);
     try {
+      const by = require('./protected_fields').principal();
       require('./audit').audit({
-        protocol: 'Management API',
+        protocol: by && by.door === 'scim' ? 'SCIM' : 'Management API',
         channel: 'https',
         outcome: code ? 'error' : 'success',
         // error-code: none — the caller's, empty for an act that succeeded
@@ -5169,6 +5183,7 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   list: slot.forward('list'),
+  views: slot.forward('views'),
   one: slot.forward('one'),
   act: slot.forward('act'),
   actorIsAgent: slot.forward('actorIsAgent'),

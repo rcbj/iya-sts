@@ -2541,8 +2541,9 @@ const PROSE_ROUTES = ['/admin-api/scim', '/admin-api/scim/monitor'];
 /**
  * The SCIM resource types the monitor counts.
  */
-const SCIM_RESOURCE_TYPES = ['User', 'Group', 'Bulk', 'ServiceProviderConfig',
-                             'ResourceType', 'Schema', 'Self', 'None'];
+const SCIM_RESOURCE_TYPES = ['User', 'Group', 'Agent', 'Bulk',
+                             'ServiceProviderConfig', 'ResourceType', 'Schema',
+                             'Self', 'None'];
 
 // ---------------------------------------------------------------------------
 // THE COUNTERS ARE PER TRUST REALM, AND THEY WERE NOT UNTIL 2026-09-06.

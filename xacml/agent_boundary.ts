@@ -258,15 +258,16 @@ class AgentBoundary {
     const parties = A.env(FACT.PARTY);
     return [
       ['undelegated', 'An agent that acts for nobody acts for itself only: ' +
-        'with client credentials, on no delegation.', A.both([
+        'with client credentials, or for a credential about itself, on no ' +
+        'delegation.', A.both([
         A.doing(HOSTED.concat([ACTION.USE])),
         A.not(same(A.one(FACT.BASIS, TYPE.STRING, 'string'),
                    B.value(TYPE.STRING, 'delegation'))),
         A.not(A.both([
           same(A.one(FACT.BASIS, TYPE.STRING, 'string'),
                B.value(TYPE.STRING, 'itself')),
-          same(A.one(AGENT.GRANT, TYPE.STRING, 'string'),
-               B.value(TYPE.STRING, 'client_credentials'))]))])],
+          A.within(A.env(AGENT.GRANT), A.words(['client_credentials',
+                                                'agent-credential']))]))])],
       // Before the direction, which would refuse some of the same chains.
       ['not-person', 'An identity assertion is about a person, who let the ' +
         'agent act.', when([ACTION.ISSUE], chain(A.both([

@@ -26828,6 +26828,54 @@ const CODES = [
     summary: 'An agent host names an owner or an operator the directory ' +
       'does not hold as a person or a group (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0670',
+    summary: 'A SCIM write of an Agent was refused by the access-control ' +
+      'policy: with the built-in one, the caller holds no ADMIN_WRITE and ' +
+      'does not own or operate that agent. scim:write alone does not reach ' +
+      'the agent register. Nothing was written (#3028).',
+    spec: 'RFC 7644 section 3.12' },
+  { code: 'STS-AGENT-0671',
+    summary: 'A SCIM read of Agents was refused: the caller holds neither ' +
+      'ADMIN_READ nor ADMIN_WRITE, and does not own or operate the one ' +
+      'agent it asked for (#3028).',
+    spec: 'RFC 7644 section 3.12' },
+  { code: 'STS-AGENT-0672',
+    summary: 'The SCIM Agent resource was asked for in a realm where ' +
+      'scim.agents is off (#3028).',
+    spec: 'RFC 7644 section 3.12' },
+  { code: 'STS-AGENT-0673',
+    summary: 'A SCIM Agent could not be read as one: it is no JSON object, ' +
+      'a member has the wrong type, it names more or fewer than one ' +
+      'owner, or its owner, sponsor or an operator is not the id or the ' +
+      'exact distinguished name of an entry here. Nothing was written ' +
+      '(#3028).',
+    spec: 'RFC 7644 section 3.12' },
+  { code: 'STS-AGENT-0674',
+    summary: 'A SCIM write set active on an expired, revoked or terminated ' +
+      'agent, which does not become active again. Nothing was written ' +
+      '(#3028).',
+    spec: 'RFC 7644 section 3.12' },
+  { code: 'STS-AGENT-0675',
+    summary: 'An agent or delegation credential was not issued: the realm ' +
+      'does not offer them (oid4vci.agentCredentials), or the verified ' +
+      'access token names nobody who is that agent, its owner or an ' +
+      'administrator now (#3028).',
+    spec: 'OpenID4VCI 1.0 section 8.3.1.2' },
+  { code: 'STS-AGENT-0676',
+    summary: 'An agent or delegation credential was not issued: the ' +
+      'Credential Request names no agent or delegation this realm holds. ' +
+      'The caller is told what it is told for STS-AGENT-0675 (#3028).',
+    spec: 'OpenID4VCI 1.0 section 8.3.1.2' },
+  { code: 'STS-AGENT-0678',
+    summary: 'An agent or delegation credential was not issued: the agent ' +
+      'register could not be read (#3028).',
+    spec: 'OpenID4VCI 1.0 section 8.3.1.2' },
+  { code: 'STS-AGENT-0679',
+    summary: 'A presented agent or delegation credential was refused: its ' +
+      'issuer signature verified, and it carries no id an agent or a ' +
+      'delegation could have. One that names a record is refused under the ' +
+      'agent policies\' own code (#3028).',
+    spec: 'OpenID4VP 1.0 section 8.6' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

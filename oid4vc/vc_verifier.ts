@@ -71,14 +71,10 @@
 // buildVpRequest(), because the configuration can change while a presentation
 // is in flight.
 //
-// What arrives is verified here, from first principles. The one call into
-// vc_issuer.ts (#3028) is presentCredential, after the issuer signature
-// has already verified, and only when the type is exactly
-// AgentCredential or DelegationCredential. It re-reads the stored
-// relationship. The presentation body is not the caller, and a live
-// relationship confers no authority. The signature stays here: a
-// verifier that asked the issuer to check it would share any mistake
-// the two had in common.
+// What arrives is verified here, from first principles, the issuer's
+// signature included: a verifier that asked the issuer to check it would share
+// any mistake the two had in common. An agent's credential (#3028) is then
+// asked about in the agent register, by `vc_agent.ts`.
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
@@ -139,6 +135,7 @@ import revocationStatus = require('../common/revocation_status');
 import stats = require('../common/admin_stats');
 import cacheRegistry = require('../common/cache_registry');
 import vcConfigs = require('./vc_configs');
+import VcAgent = require('./vc_agent');
 // Which JWS algorithms are offered, signed with and accepted, and the wallet
 // compatibility mode (#657).
 import VcAlgorithms = require('./vc_algorithms');
@@ -198,6 +195,8 @@ interface BoundedStore extends Store {
 
 interface VcVerifierDeps {
   log: typeof helpers.log;
+  // The agent register's two credentials (#3028).
+  vcAgent: VcAgent;
   logArtifact: typeof helpers.logArtifact;
   STS: typeof helpers.STS;
   baseUrlOf: typeof helpers.baseUrlOf;
@@ -650,6 +649,7 @@ class VcVerifier {
     helpers.log.debug("Leaving VcVerifier.defaultDeps().");
     return {
       log: helpers.log,
+      vcAgent: new VcAgent(VcAgent.defaultDeps()),
       logArtifact: helpers.logArtifact,
       STS: helpers.STS,
       baseUrlOf: helpers.baseUrlOf,
@@ -4142,68 +4142,15 @@ class VcVerifier {
       if (!(k in result.claims)) result.claims[k] = payload[k];
     });
 
-    // AN AGENT OR DELEGATION CREDENTIAL (#3028) is accepted only after
-    // the issuer signature has already verified. A forged credential is
-    // not a reason to read the store: these claims were copied either
-    // way, and anybody holding the request's state can write them.
-    // The presentation body is not the caller. The holder name and the
-    // sign-in subject are not read. The type and the two parties are
-    // the claims already on this result, and nothing that could carry
-    // administrator — a configuration, a config id, the HTTP body — is
-    // passed. Any other type adds no check, so today's presentations
-    // keep the checks they had.
-    let issuerSigned = false;
-    for (let i = 0; i < checks.length; i++) {
-      if (checks[i].name === 'Issuer signature' &&
-          checks[i].ok === true) {
-        issuerSigned = true;
-        break;
-      }
-    }
-    if (issuerSigned) {
-      // At the call, not at load: the two modules do not require each
-      // other while they are still initialising.
-      const issuerModule = require('./vc_issuer');
-      const VcIssuerClass = issuerModule.VcIssuer;
-      let agentType = VcIssuerClass.credentialTypeName(result.claims.vct);
-      if (!agentType) {
-        agentType = VcIssuerClass.credentialTypeName(result.claims.type);
-      }
-      if (!agentType) {
-        agentType = VcIssuerClass.credentialTypeName(
-          result.claims.types);
-      }
-      if (agentType) {
-        const empty = 'The intersection of the request and the ' +
-          'relationship is empty.';
-        let read = null;
-        let threw = false;
-        try {
-          read = issuerModule.presentCredential({
-            vct: agentType,
-            delegator: result.claims.delegator,
-            delegate: result.claims.delegate
-          });
-        } catch (e) {
-          // A presentation that cannot be re-read is not accepted
-          // on the strength of the credential's own claims.
-          threw = true;
-          log.debug("Caught in VcVerifier.verifyPresentation(): " +
-                    ((e && e.message) || e));
-          this.vpCheck(checks, 'Stored relationship', false, empty);
-        }
-        if (!threw && read && read.ok === true) {
-          // authority on that answer is not a permit, and it is not
-          // copied onto this result.
-          this.vpCheck(checks, 'Stored relationship', true,
-            'the stored relationship for these parties is live.');
-        } else if (!threw) {
-          const errors = read && read.errors;
-          const sentence = errors && errors[0] ? String(errors[0]) :
-            empty;
-          this.vpCheck(checks, 'Stored relationship', false, sentence);
-        }
-      }
+    // AN AGENT'S OR A DELEGATION'S CREDENTIAL (#3028) is worth what this
+    // realm's register says now, asked only once the issuer's signature has
+    // verified. A yes grants nothing. Any other type adds no check.
+    const issuerSigned = checks.some(function (one) {
+      return one.name === 'Issuer signature' && one.ok === true;
+    });
+    const stored = issuerSigned ? this.deps.vcAgent.presented(payload) : null;
+    if (stored) {
+      this.vpCheck(checks, 'Stored relationship', stored.ok, stored.sentence);
     }
 
     // --- the Key Binding JWT -------------------------------------------------
