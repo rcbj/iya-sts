@@ -27485,8 +27485,7 @@ function setRealmContext(fn) {
 // service and an unknown key here is not this function's to refuse.
 function realmFor(key) {
   log.debug("Entering realmFor().");
-  if (!realmContext || suppressRealmLayer ||
-      String(key).indexOf('realms.') === 0 || isPerProcess(key)) {
+  if (!realmContext || suppressRealmLayer || isProcessWide(key)) {
     log.debug("Leaving realmFor().");
     return null;
   }
@@ -27508,6 +27507,20 @@ function isPerProcess(key) {
   const setting = byKey[key];
   log.debug("Leaving isPerProcess().");
   return !!(setting && setting.perProcess);
+}
+
+/**
+ * Says whether a write of a setting lands on the whole process at every realm's
+ * address: a `realms.*` setting, or a per-process one (`realmFor()`).
+ *
+ * @param key - the setting's key
+ * @returns true when no realm holds a value of its own for it
+ */
+function isProcessWide(key) {
+  log.debug("Entering isProcessWide().");
+  const hit = String(key).indexOf('realms.') === 0 || isPerProcess(key);
+  log.debug("Leaving isProcessWide(). " + hit);
+  return hit;
 }
 
 function realmOverrideOf(key) {
@@ -29850,6 +29863,7 @@ module.exports = {
   snapshot: snapshot,
   auditAppconfig: auditAppconfig,
   isPerProcess: isPerProcess,
+  isProcessWide: isProcessWide,
   onOverridesChanged: onOverridesChanged,
   TLS_LISTENERS: TLS_LISTENERS,
   PER_LISTENER_SETTINGS: PER_LISTENER_SETTINGS,
