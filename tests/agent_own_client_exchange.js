@@ -18,9 +18,10 @@
 // before any hold. STS-AGENT-0215 would mean the relationship was
 // skipped and only the hold ran. A client id nobody stores is still
 // today's exchange. Two agents storing one client are a refusal, not
-// a choice. An actor token names the actor: the client is not looked
-// up as well. A skip on the first case would mean the client was
-// ignored.
+// a choice. An actor token does not change who authenticated: one that
+// names a person, another client or another agent is refused, and only
+// the agent's own is accepted. A skip on the first case would mean the
+// client was ignored.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -414,26 +415,55 @@ function twoAgents(t, ctx) {
   log.debug('Leaving twoAgents().');
 }
 
+function refusedOutside(watched) {
+  log.debug('Entering refusedOutside().');
+  const result = watched.result;
+  const refused = !watched.thrown && !!result &&
+    result.refused === true && result.skip !== true &&
+    result.code === CODE && result.sentence === OUTSIDE;
+  log.debug('Leaving refusedOutside().');
+  return refused;
+}
+
 function actorToken(t, ctx) {
   log.debug('Entering actorToken().');
-  const watched = project(ctx.server, {
-    clientId: CLIENT,
-    personDn: ctx.personDn,
-    sid: SID,
-    actorClaims: {
-      sub: ctx.sponsorDn,
-      username: ctx.sponsorName
-    }
+  const other = agentOf(ctx.sponsorName, ctx.sponsorName,
+    'own-client-3028 other');
+  const otherId = other && other.agent ? other.agent.id : '';
+  const shown = function (actorClaims) {
+    return project(ctx.server, {
+      clientId: CLIENT,
+      personDn: ctx.personDn,
+      sid: SID,
+      actorClaims: actorClaims
+    });
+  };
+  // The relationship from step 2 is live, so only the actor token can
+  // be what refuses these.
+  const person = shown({ sub: ctx.sponsorDn, username: ctx.sponsorName });
+  t.check(refusedOutside(person),
+    '5. an actor token that names a person does not make the ' +
+      'agent\'s client an ordinary one', detail(person));
+  const client = shown({ sub: CLIENT_NONE });
+  t.check(refusedOutside(client),
+    '6. nor does one that names another client', detail(client));
+  const second = shown({ sub: 'urn:uuid:' + otherId });
+  t.check(!!otherId && refusedOutside(second),
+    '7. an actor token that names another agent is refused',
+    detail(second));
+  [
+    ['its agent id', ctx.urn],
+    ['its own client id', CLIENT],
+    ['its own client subject', 'urn:sts:client:' + CLIENT]
+  ].forEach(function (row) {
+    const own = shown({ sub: row[1] });
+    const result = own.result;
+    t.check(!own.thrown && result && result.skip === false &&
+      result.refused === false && result.scope === SCOPE &&
+      result.situation === 'agent-for-person',
+      '8. the agent\'s own actor token, naming ' + row[0] +
+        ', issues the overlap', detail(own));
   });
-  const result = watched.result;
-  const keys = result ? Object.keys(result) : [];
-  t.check(!watched.thrown && result && result.skip === true &&
-    result.refused !== true && keys.length === 1 &&
-    keys[0] === 'skip' && result.subject !== ctx.urn &&
-    result.agentId !== ctx.urn && result.agentId !== CLIENT,
-    '5. an actor token that names a person does not look the ' +
-      'client up',
-    detail(watched));
   log.debug('Leaving actorToken().');
 }
 
@@ -451,6 +481,6 @@ function run(t) {
 module.exports = {
   name: 'agent_own_client_exchange',
   describe: 'An agent authenticating as its own OAuth client, with ' +
-    'no actor token, still needs a live relationship (#3028)',
+    'or without an actor token, still needs a live relationship (#3028)',
   run: run
 };

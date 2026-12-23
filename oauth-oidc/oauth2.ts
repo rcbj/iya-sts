@@ -8683,6 +8683,67 @@ class OAuth2Server {
   }
 
   /**
+   * The one agent whose own OAuth client authenticated, if any (#3028).
+   *
+   * Two agents storing the client, and a register that cannot be read,
+   * are `ok: false`: neither is an ordinary client.
+   *
+   * @param clientId - the authenticated client
+   * @returns `{ ok, agentId }`, the id empty for an ordinary client
+   */
+  private exchangeClientAgent(clientId: string):
+      { ok: boolean, agentId: string } {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.exchangeClientAgent().");
+    const out = { ok: false, agentId: '' };
+    try {
+      const agents = require('../common/agents');
+      const owner = agents.agentForOauthClient(clientId);
+      if (owner && owner.ok === true) {
+        out.ok = true;
+        out.agentId = typeof owner.agentId === 'string' ?
+          owner.agentId : '';
+      }
+    } catch (e) {
+      // The register could not be asked, which is not the answer that
+      // no agent holds this client: the caller refuses.
+      log.debug("Caught in OAuth2Server.exchangeClientAgent(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving OAuth2Server.exchangeClientAgent().");
+    return out;
+  }
+
+  /**
+   * Whether an actor token names the agent that authenticated (#3028).
+   *
+   * It does when it names that agent, or when its subject is the agent's
+   * own client, which is what a client credentials token carries. A
+   * person, another client and another agent do not.
+   *
+   * @param actorClaims - the verified actor token's claims
+   * @param named - the agent the token names, or ''
+   * @param agentId - the agent whose client authenticated
+   * @param clientId - the authenticated client
+   * @returns true when the token is that agent's own
+   */
+  private exchangeActorIsAgent(actorClaims: Json, named: string,
+      agentId: string, clientId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.exchangeActorIsAgent().");
+    const sub = String(actorClaims.sub || '').trim();
+    let same = false;
+    if (named) {
+      same = named.toLowerCase() === agentId.toLowerCase();
+    } else {
+      same = !!clientId && (sub === clientId ||
+        sub === 'urn:sts:client:' + clientId);
+    }
+    log.debug("Leaving OAuth2Server.exchangeActorIsAgent(). " + same);
+    return same;
+  }
+
+  /**
    * The spelling `evaluate` may see for a party that is not an agent.
    *
    * A person's `urn:uuid:` is not passed: the projection treats every
@@ -9108,9 +9169,10 @@ class OAuth2Server {
    *
    * `skip` means no party is an agent: the caller issues the token
    * it already decided. A registered OAuth client is not an agent,
-   * and its client id is not passed as `agentId`. When no actor
-   * token was presented, the one agent that stores this client as
-   * an OAuth credential is the actor. No such agent is still no
+   * and its client id is not passed as `agentId`. The one agent
+   * that stores this client as an OAuth credential is the actor,
+   * whether or not an actor token was presented, and an actor token
+   * naming anybody else is refused. No such agent is still no
    * agent. Two agents, or a register that cannot be read, refuses
    * and does not skip. A refusal carries
    * the projection's sentence and the code it already marked.
@@ -9145,49 +9207,32 @@ class OAuth2Server {
     const subjectAgent = this.exchangeAgentId([
       String(subject.sub || ''), String(subject.username || '')
     ], clientId);
-    // An actor token names the actor. With none, the authenticated
-    // client is asked which one agent stores it. The client id is
-    // not passed to exchangeAgentId and is not written as the agent.
+    // THE AUTHENTICATED CLIENT IS ASKED FIRST, ACTOR TOKEN OR NOT. An
+    // agent that authenticated as its own client is the actor, and an
+    // actor token cannot make it somebody else: the lookup used to run
+    // only when no actor token was sent, so an agent that added any
+    // person's token was no agent at all and needed no relationship.
+    const owner = this.exchangeClientAgent(clientId);
     let actorAgent = '';
     if (actorClaims) {
       actorAgent = this.exchangeAgentId([
         String(actorClaims.sub || ''),
         String(actorClaims.username || '')
       ], clientId);
-    } else {
-      let owner: Json = null;
-      try {
-        const agents = require('../common/agents');
-        owner = agents.agentForOauthClient(clientId);
-      } catch (e) {
-        // The register could not be asked. An unbound client would
-        // skip. A throw is not that skip: nothing is issued.
-        log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
-          ((e && e.message) || e));
-        log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
-          "Refused.");
-        return {
-          skip: false,
-          refused: true,
-          code: 'STS-AGENT-0105',
-          sentence: 'The exchange is outside the delegation.'
-        };
-      }
-      if (!owner || owner.ok !== true) {
-        // Two agents stored this client. That is not an ordinary
-        // client, and it is not a choice of one of them.
-        log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
-          "Refused.");
-        return {
-          skip: false,
-          refused: true,
-          code: 'STS-AGENT-0105',
-          sentence: 'The exchange is outside the delegation.'
-        };
-      }
-      if (typeof owner.agentId === 'string' && owner.agentId) {
-        actorAgent = owner.agentId;
-      }
+    }
+    if (owner.ok !== true || (owner.agentId && actorClaims &&
+        !this.exchangeActorIsAgent(actorClaims, actorAgent,
+          owner.agentId, clientId))) {
+      log.debug("Leaving OAuth2Server.projectTokenExchange(). Refused.");
+      return {
+        skip: false,
+        refused: true,
+        code: 'STS-AGENT-0105',
+        sentence: 'The exchange is outside the delegation.'
+      };
+    }
+    if (owner.agentId) {
+      actorAgent = owner.agentId;
     }
     let agentId = '';
     if (actorAgent) {

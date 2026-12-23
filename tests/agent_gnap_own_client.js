@@ -25,8 +25,12 @@
 //    an agent projection and is not a refusal.
 // 4. Two agents store the instance id. The derivation refuses. It
 //    is not a skip.
-// 5. The subject is already a registered agent. A different client
-//    id, bound to another agent, does not replace that subject.
+// 5. The original token names one agent and the deriving client is
+//    another agent's. The first agent's own relationship does not
+//    cover the second: with none from the first to the second, it is
+//    refused.
+// 6. With that relationship recorded, the second agent gets the overlap
+//    of its own relationship, not the first agent's.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -368,53 +372,67 @@ function doubled(t, grants, ready) {
   log.debug('Leaving doubled().');
 }
 
-function kept(t, grants, ready) {
-  log.debug('Entering kept().');
-  const issued = issue(ready.primary, SUBJECT_CLIENT);
-  const host = hostFor(ready.dn, SUBJECT_CLIENT, 'GNAP own subject');
-  const bound = hosts.hostForClient(SUBJECT_CLIENT);
-  const granted = grantTo(ready.dn, ready.subject, ['stay.b']);
-  const relationship = granted && granted.relationship;
-  const subjectRel = relationship ? String(relationship.id || '') : '';
-  const call = project(grants, {
-    grantId: 'derived-own-kept',
-    instanceId: SUBJECT_CLIENT,
-    sub: urnOf(ready.subject),
-    username: PERSON,
-    tokens: access(KEPT_ASK)
-  });
-  const result = call.projected;
-  const scopes = result && result.scopes;
-  const actor = result && result.actor;
+function secondAgent(t, grants, ready) {
+  log.debug('Entering secondAgent().');
   const subjectUrn = urnOf(ready.subject);
   const primaryUrn = urnOf(ready.primary);
-  const actorSub = actor && typeof actor === 'object' ?
-    actor.sub : actor;
-  const text = JSON.stringify(result);
+  const issued = issue(ready.primary, SUBJECT_CLIENT);
+  const host = hostFor(ready.dn, SUBJECT_CLIENT, 'GNAP own subject');
+  const root = delegations.grant({
+    delegator: ready.dn,
+    delegate: subjectUrn,
+    sponsor: ready.dn,
+    scopes: KEPT_ASK,
+    heldScopes: KEPT_ASK.slice(),
+    audiences: [AUDIENCE],
+    depth: 2,
+    delegates: [primaryUrn],
+    expiresAt: FUTURE
+  });
+  const rootId = root && root.relationship ? root.relationship.id : '';
+  const derive = function (grantId) {
+    return project(grants, {
+      grantId: grantId,
+      instanceId: SUBJECT_CLIENT,
+      sub: subjectUrn,
+      username: PERSON,
+      tokens: access(KEPT_ASK)
+    });
+  };
+  const before = derive('derived-own-second-none');
+  const refused = before.projected;
   t.check(issued && issued.ok === true && host && host.ok === true &&
-    !!bound && granted && granted.ok === true && !!subjectRel &&
-    subjectRel !== ready.primaryRel && !call.failed && result &&
-    result.ok === true && result.applies === true &&
-    Array.isArray(scopes) && scopes.length === 1 &&
-    scopes[0] === 'stay.b' && scopes.indexOf('pay.read') < 0 &&
-    result.relationshipId === subjectRel &&
-    result.subject !== SUBJECT_CLIENT &&
-    result.subject !== primaryUrn &&
-    result.subject !== subjectUrn &&
-    (actorSub === undefined || actorSub === subjectUrn) &&
-    actorSub !== primaryUrn && actorSub !== SUBJECT_CLIENT &&
-    text.indexOf(SUBJECT_CLIENT) < 0 &&
-    text.indexOf(primaryUrn) < 0,
-    '5. a subject that is already an agent is not replaced',
-    JSON.stringify({
-      issued: issued && issued.ok,
-      host: host && host.ok,
-      granted: granted && granted.ok,
-      actor: actorSub,
-      rel: result && result.relationshipId,
-      result: result
-    }));
-  log.debug('Leaving kept().');
+    root && root.ok === true && !!rootId && !before.failed &&
+    refused && refused.ok === false && refused.applies === true &&
+    refused.code === MISSING && refused.why === MISSING_WHY,
+    '5. the first agent\'s relationship does not cover the agent ' +
+      'whose client derives',
+    JSON.stringify({ issued: issued, host: host, root: root,
+      result: refused }));
+  const child = delegations.grant({
+    parent: rootId,
+    delegator: subjectUrn,
+    delegate: primaryUrn,
+    sponsor: ready.dn,
+    scopes: ['stay.b'],
+    heldScopes: KEPT_ASK.slice(),
+    audiences: [AUDIENCE],
+    depth: 1,
+    expiresAt: FUTURE
+  });
+  const childId = child && child.relationship ?
+    child.relationship.id : '';
+  const after = derive('derived-own-second');
+  const result = after.projected;
+  t.check(child && child.ok === true && !!childId && !after.failed &&
+    result && result.ok === true && result.applies === true &&
+    JSON.stringify(result.scopes) === '["stay.b"]' &&
+    result.relationshipId === childId &&
+    JSON.stringify(result).indexOf(SUBJECT_CLIENT) < 0,
+    '6. a relationship from the first agent to the second issues ' +
+      'the second\'s overlap',
+    JSON.stringify({ child: child, after: after }));
+  log.debug('Leaving secondAgent().');
 }
 
 function run(t) {
@@ -429,7 +447,7 @@ function run(t) {
     overlap(t, grants, ready);
     ordinary(t, grants);
     doubled(t, grants, ready);
-    kept(t, grants, ready);
+    secondAgent(t, grants, ready);
   }
   log.debug('Leaving run().');
 }
