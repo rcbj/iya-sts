@@ -4112,7 +4112,8 @@ class GnapGrants {
     const whole = (named) => kept.all === true && !Array.isArray(named);
     const renewal = require('../oauth-oidc/agent_renewal');
     const holds = (action, locations) => renewal
-      .spelled(String(action), locations).every((one) => kept.scopes.indexOf(one) >= 0);
+      .spelled(String(action), locations)
+      .every((one) => kept.scopes.indexOf(one) >= 0);
     let out = null;
     if (typeof right === 'string') {
       out = holds(right, kept.targets) ? right : null;

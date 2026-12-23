@@ -349,7 +349,7 @@ class TransactionToken {
     const payload = {
       iss: asked.issuer, iat: at, exp: at + lifetime, aud: asked.issuer,
       txn: stsCrypto.randomUuid(), sub: String(subject.sub),
-      scope: TransactionToken.words(asked.body.scope).join(' '),
+      scope: this.carried(asked.body.scope, rests.audiences).join(' '),
       req_wl: asked.clientId, req_wl_chain: [asked.clientId],
       replacements: 0,
       rctx: TransactionToken.known({
@@ -386,6 +386,23 @@ class TransactionToken {
     log.debug("Leaving TransactionToken.words().");
     return Array.from(new Set(String(scope || '').split(/\s+/)
       .filter(Boolean)));
+  }
+
+  // The scopes as a token for these APIs carries them. A client declares and
+  // asks for a permission by its identifier, and its access token has the
+  // bare name (`audienceScopes()` in `oauth2.ts`), so the two are compared
+  // as names. The permission of an API the token is not for stays as it was
+  // written, which is a scope that the token does not have.
+  private carried(scope: Json, audiences: string[]): string[] {
+    log.debug("Entering TransactionToken.carried().");
+    const applications = this.deps.applications();
+    const out = TransactionToken.words(scope).map(function (one): string {
+      const found = applications.forPermission(one);
+      return found && audiences.indexOf(String(found.baseUri)) >= 0
+        ? String(found.name) : one;
+    });
+    log.debug("Leaving TransactionToken.carried().");
+    return Array.from(new Set(out));
   }
 
   // What the caller adds, or why it may not.
@@ -596,8 +613,8 @@ class TransactionToken {
       clientId: asked.clientId, action: wanted.action,
       hostId: String(this.deps.hosts().hostForClient(asked.clientId) || ''),
       audience: asked.issuer, relation: wanted.relation,
-      requested: TransactionToken.words(asked.body.scope),
-      scopes: TransactionToken.words(wanted.scope),
+      requested: this.carried(asked.body.scope, rests.audiences),
+      scopes: this.carried(wanted.scope, rests.audiences),
       signOn: !rests.signOnSession ? ''
         : (asked.sessionIsLive(rests.signOnSession) ? 'live' : 'ended'),
       replacement: wanted.replacement });
@@ -745,7 +762,7 @@ class TransactionToken {
     const payload = Object.assign({}, held, {
       iat: at, exp: Math.min(held.exp, at +
         this.deps.setting('agents.transactionTokenLifetimeS')),
-      scope: TransactionToken.words(asked.body.scope).join(' '),
+      scope: this.carried(asked.body.scope, rests.audiences).join(' '),
       req_wl: asked.clientId,
       req_wl_chain: held.req_wl_chain.concat([asked.clientId]),
       replacements: slot.number

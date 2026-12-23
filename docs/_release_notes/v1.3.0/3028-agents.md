@@ -96,6 +96,13 @@ everywhere as an access token or a client's credential. By default only a
 client bound to an agent host is issued one.
 [Transaction Tokens](agent-tokens.md) has the request and the claims.
 
+**In product mode an API's scope is declared before a person can delegate
+it.** A scope no application declares is refused with a sentence that says so,
+and `STS-AGENT-0680` in the audit log. [Declaring a
+scope](agent-delegation.md#declaring-a-scope-so-that-it-can-be-delegated) has
+the steps. A GNAP action and a Transaction Token's scope match a permission
+declared this way.
+
 An audience and a resource follow the same rule: a delegator passes on only
 one whose application they may use themselves, and in product mode only one
 that an application registers. **A person delegates to an agent on the

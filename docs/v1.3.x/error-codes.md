@@ -5683,6 +5683,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0676` | An agent or delegation credential was not issued: the Credential Request names no agent or delegation this realm holds. The caller is told what it is told for STS-AGENT-0675 (#3028). | OpenID4VCI 1.0 section 8.3.1.2 |
 | `STS-AGENT-0678` | An agent or delegation credential was not issued: the agent register could not be read (#3028). | OpenID4VCI 1.0 section 8.3.1.2 |
 | `STS-AGENT-0679` | A presented agent or delegation credential was refused: its issuer signature verified, and it carries no id an agent or a delegation could have. One that names a record is refused under the agent policies' own code (#3028). | OpenID4VP 1.0 section 8.6 |
+| `STS-AGENT-0680` | A person tried to delegate a scope that no application declares, which product mode grants to nobody. Declare it as a permission of the API it is for (oauthPermissionBaseUri and oauthPermission on that application) and delegate its full identifier. The log line under this code names the scope (#3028). | — |
 
 ## STS-HWTOKEN
 

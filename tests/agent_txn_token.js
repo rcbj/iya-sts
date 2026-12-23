@@ -388,6 +388,37 @@ async function policies(t, k) {
   log.debug('Leaving policies().');
 }
 
+// A client asks for a permission by its identifier, and its access token has
+// the bare name beside the one API that defines it.
+async function permissions(t, k) {
+  log.debug('Entering permissions().');
+  const API = 'https://ledger.example/';
+  const OTHER = 'https://archive.example/';
+  for (const at of [[API, 'ledger'], [OTHER, 'archive']]) {
+    world.must(k.applications.createApplication({ identifier: at[1],
+      protocols: ['oauth2'], fields: { oauthPermissionBaseUri: at[0],
+        oauthPermission: ['read|Read', 'write|Write'] } }), at[1]);
+  }
+  const w = setting(k, { scopes: [API + 'read', API + 'write'],
+                         audiences: [API], resources: [API] });
+  const token = await access(w, { aud: API, scope: 'read write' });
+  const both = await issue(w, token,
+    { scope: API + 'read ' + API + 'write' });
+  t.equal(both.response ? read(both).scope : said(both), 'read write',
+    'A. permissions asked for by identifier are on it by name');
+  const less = await w.tokens.exchange(request(w, {
+    subject_token: both.response && both.response.access_token,
+    subject_token_type: TransactionToken.TYPE, scope: API + 'read' }));
+  t.equal(less.response ? read(less).scope : said(less), 'read',
+    'A. and a replacement narrows them the same way');
+  t.equal(said(await issue(w, token, { scope: OTHER + 'read' })),
+    'STS-AGENT-0648', 'A. the same name at another API is not on the token');
+  t.equal(said(await issue(w, await access(w, { aud: API, scope: 'read' }),
+    { scope: API + 'write' })), 'STS-AGENT-0648',
+  'A. nor is a permission of this one that the token does not have');
+  log.debug('Leaving permissions().');
+}
+
 async function meanwhile(t, k) {
   log.debug('Entering meanwhile().');
   const ends = {
@@ -567,6 +598,7 @@ async function run(t) {
     await approvals(t, k);
     await people(t, k);
     await policies(t, k);
+    await permissions(t, k);
     await meanwhile(t, k);
     await counting(t, k);
     await lowered(t, k);

@@ -27137,6 +27137,13 @@ const CODES = [
       'delegation could have. One that names a record is refused under the ' +
       'agent policies\' own code (#3028).',
     spec: 'OpenID4VP 1.0 section 8.6' },
+  { code: 'STS-AGENT-0680',
+    summary: 'A person tried to delegate a scope that no application ' +
+      'declares, which product mode grants to nobody. Declare it as a ' +
+      'permission of the API it is for (oauthPermissionBaseUri and ' +
+      'oauthPermission on that application) and delegate its full ' +
+      'identifier. The log line under this code names the scope (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
