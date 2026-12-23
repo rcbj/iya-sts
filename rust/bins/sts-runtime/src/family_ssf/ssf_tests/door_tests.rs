@@ -114,7 +114,8 @@ impl Drop for Peer {
     }
 }
 
-fn plain(atomic: bool) -> Json {
+#[tracing::instrument(level = "debug")]
+pub(super) fn plain(atomic: bool) -> Json {
     let mut out = json!({
         "persistence": { "mode": "memory" },
         // The machine may be busy: a request is given all the time there is,
@@ -138,7 +139,8 @@ fn claims_of(token: &str) -> Json {
 }
 
 impl Service {
-    fn rows(&self, handle: &str) -> Vec<(String, Json)> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn rows(&self, handle: &str) -> Vec<(String, Json)> {
         self.stack
             .handles
             .handle_for(handle)
@@ -147,7 +149,8 @@ impl Service {
             .dump("default")
     }
 
-    async fn run_job(&self, name: &str) -> Json {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn run_job(&self, name: &str) -> Json {
         let ssf = self.stack.families.jobs();
         let job = ssf.into_iter().find(|job| job.id == name).unwrap();
         let context = sts_cluster::schedule::RunContext {

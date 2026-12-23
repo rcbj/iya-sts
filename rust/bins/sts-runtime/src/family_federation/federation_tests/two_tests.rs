@@ -65,9 +65,19 @@ async fn once_at_two_nodes(url: &str, units: bool) {
     let (mut a, mut b) = (Browser::default(), Browser::default());
     let (x, y) = tokio::join!(a.ask(&one, "GET", &to), b.ask(&two, "GET", &to));
     let (x, y) = (x.status.min(y.status), x.status.max(y.status));
-    // The one that waits may give up: it never registers a second.
+    // The one that waits may give up.
     assert!(x == 302 && (y == 302 || y == 502), "{x} {y}");
-    assert_eq!(op.registered(), before + 1);
+    // Neither held anything while it asked, so both may have been given
+    // one; what is left at the partner is the one that is held.
+    let made = op.registered() - before;
+    assert_eq!(made - op.deleted().len(), 1, "{made}");
+    one.tells(&two).await;
+    two.tells(&one).await;
+    let held = one.noted("fedClientId");
+    assert_eq!(held, two.noted("fedClientId"));
+    let gone = op.deleted();
+    let ours = format!("{held} ");
+    assert!(!gone.iter().any(|one| one.starts_with(&ours)), "{gone:?}");
 
     // One answer signs somebody in once.
     both(json!({}));

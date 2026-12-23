@@ -10,7 +10,7 @@
 //! `stack.rs` asks this module for the routes, the listeners and the jobs of
 //! all of them and names none.
 
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use serde_json::Value as Json;
 use sts_core::mode::Mode;
@@ -373,9 +373,20 @@ pub struct Shared {
     /// through it (`federation.signalBlocks`): that family's store, which
     /// federation reads. Unset until the family declares it.
     pub partner_blocks: OnceLock<RealmMap<Json>>,
+    /// What is being changed at another party, and how it is undone.
+    pub(crate) intents: crate::remote_intents::RemoteIntents,
+    /// A partner's Shared Signals, for its relationship's page and acts.
+    /// Unset until that family is declared.
+    pub(crate) partner_signals: OnceLock<Weak<crate::family_ssf::Ssf>>,
 }
 
 impl Shared {
+    /// The family that asks a federation partner about its signals.
+    // A hot path: no span.
+    pub(crate) fn signals(&self) -> Option<Arc<crate::family_ssf::Ssf>> {
+        self.partner_signals.get().and_then(Weak::upgrade)
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(deps: FamilyDeps) -> Arc<Shared> {
         let registers = Registers::over(&RegisterParts {
@@ -403,7 +414,10 @@ impl Shared {
         let access = crate::family_gate::Access::new(&engines);
         let issuance =
             crate::family_issuance::Issuance::new(&deps, &registers, engines);
+        let intents = crate::remote_intents::RemoteIntents::declare(&deps);
         let shared = Arc::new(Shared {
+            intents,
+            partner_signals: OnceLock::new(),
             deps,
             door,
             registers,

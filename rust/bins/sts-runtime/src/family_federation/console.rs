@@ -439,12 +439,17 @@ impl Federation {
                     "realmOn": rules::consumer_providers_on(&facts),
                 })
             });
+        let [signals, arrivals, outbound] = match self.shared.signals() {
+            Some(signals) => signals.shown_of(&record),
+            None => [Json::Null, json!([]), Json::Null],
+        };
         let more = json!({
             "endpoints": endpoints,
             "fields": fields,
             "editable": fields_of(&record, |_| true),
             "unmappedAttributes": unmapped,
-            "signals": null, "signalArrivals": [], "outboundSignals": null,
+            "signals": signals, "signalArrivals": arrivals,
+            "outboundSignals": outbound,
             "encryption": material::encryption_view(&facts, &record, now),
             "clientCertificate": material::certificate_view(&facts, &record),
             "links": shown, "linksPaging": paging.to_json(),

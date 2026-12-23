@@ -3164,17 +3164,7 @@ impl AdminStack {
             move |request: axum::extract::Request,
                   next: axum::middleware::Next| {
                 let (dir, serial) = (dir.clone(), serial.clone());
-                async move {
-                    let one = serial.lock_owned().await;
-                    dir.reload();
-                    let response = next.run(request).await;
-                    dir.write_back();
-                    // To the unit's end: the copy shows what the request
-                    // wrote, and the next one may read it once that is
-                    // committed or put back.
-                    sts_core::unit::hold(one);
-                    response
-                }
+                crate::let_go::in_turn(serial, dir, next.run(request))
             },
         ))
     }

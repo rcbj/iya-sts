@@ -680,4 +680,5 @@ async fn a_permission_is_asked_for_where_its_token_is_issued() {
 mod change_tests;
 mod claim_tests;
 mod door_tests;
+mod partner_act_tests;
 mod role_tests;

@@ -1102,6 +1102,26 @@ impl Here {
         })
     }
 
+    // `pagedReport()`: the partners' signals, the lists that grow paged.
+    fn partners_view(&self, asked: &Asked<'_>) -> Json {
+        let mut out = self.partners_report(&one_of(asked, "relationship"));
+        let (mut counts, mut pagings) = (json!({}), json!({}));
+        for (name, noun) in [
+            ("received", "signals"),
+            ("blocks", "blocks"),
+            ("locks", "locks"),
+        ] {
+            let (shown, total, paging) =
+                page(asked, (name, noun), &out[name], |_| true);
+            out[name] = shown;
+            counts[name] = json!(total);
+            pagings[name] = paging;
+        }
+        out["counts"] = counts;
+        out["paging"] = pagings;
+        out
+    }
+
     // `clearFor(surfaceId)`.
     fn clear_inbox(&self, surface: &Surface) -> Json {
         let here = realm::current_id();
@@ -1135,6 +1155,7 @@ fn view(here: &Here, asked: &Asked<'_>) -> Option<Result<Json, String>> {
         "getCaepSessions" => here.rows_view(asked, Profile::Caep),
         "getRisc" => here.profile_view(asked, Profile::Risc),
         "getRiscAccounts" => here.rows_view(asked, Profile::Risc),
+        "getPartnerSignals" => Ok(here.partners_view(asked)),
         "getSignals" => {
             Ok(here.signals_view(asked, receivers::surface_of(CONSOLE)?))
         }

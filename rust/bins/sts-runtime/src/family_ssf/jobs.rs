@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 
 use serde_json::{json, Value as Json};
 use sts_cluster::schedule::{JobSpec, Kind, Schedule, Scope, Unit};
@@ -247,7 +248,7 @@ impl Ssf {
         self.in_each("internal", |here| {
             purged += here.purge_forgotten();
             for id in here.partner_polls() {
-                let done = match here.poll_partner(rt, &id) {
+                let done = match here.poll_partner(rt, &id, Duration::ZERO) {
                     Ok(None) => continue,
                     Ok(Some(done)) => done,
                     Err(why) => Polled {

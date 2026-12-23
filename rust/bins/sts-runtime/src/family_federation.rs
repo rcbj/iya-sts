@@ -44,6 +44,8 @@ mod wire;
 #[cfg(test)]
 mod federation_tests;
 
+pub(crate) use ports::{record_of, Keys};
+
 use std::sync::{Arc, OnceLock, Weak};
 
 use axum::extract::Request as HttpRequest;
@@ -72,7 +74,7 @@ use sts_registers::js::locale_compare;
 use tokio::runtime::Handle;
 
 use self::pages::Pages;
-use self::ports::{entry_of, record_of, relationships, Rules};
+use self::ports::{entry_of, relationships, Rules};
 use self::stores::Stores;
 use self::wire::Arrived;
 use crate::admin_api::LiveDir;
@@ -327,6 +329,7 @@ impl Federation {
         me.shared.deps.logout_federation.set(&port);
         let port: Arc<dyn HomeRealms> = me.clone();
         me.shared.deps.signin.homes.set(&port);
+        me.define_undoing();
         me
     }
 
