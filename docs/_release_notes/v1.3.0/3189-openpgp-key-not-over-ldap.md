@@ -2,6 +2,7 @@
 title: "A person's OpenPGP key can no longer be written over LDAP"
 kind: behaviour-change
 issue: 3189
+pr: 3211
 ---
 
 An LDAP add or modify that names `stsOpenPgpKey`, `stsOpenPgpFingerprint` or
