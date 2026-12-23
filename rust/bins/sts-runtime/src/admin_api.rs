@@ -2885,6 +2885,19 @@ impl Registers {
 
     /// The role permissions (`role_permissions.ts`) over these registers.
     #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn permissions_in(
+        &self,
+        mode: &Arc<Mode>,
+        registry: &Arc<sts_core::realm::RealmRegistry>,
+        audit: Arc<sts_audit::AuditLog>,
+    ) -> Arc<sts_registers::role_permissions::RolePermissions> {
+        let mode = RegMode {
+            mode: mode.clone(),
+            registry: registry.clone(),
+        };
+        self.permissions(Arc::new(mode), audit)
+    }
+
     fn permissions(
         &self,
         mode: Arc<RegMode>,

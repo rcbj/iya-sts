@@ -9,6 +9,7 @@
 //! Every row of a source is made here, so nothing below carries a span.
 
 use serde_json::{json, Map, Value as Json};
+use sts_credentials::js::number_opt;
 
 use crate::js::{self, date_parse, member};
 use crate::rows::Row;
@@ -47,10 +48,11 @@ pub fn ldap_time(value: &str) -> Json {
 }
 
 /// `reportAuditTime()`: seconds or milliseconds.
-fn audit_time(at: &Json) -> Json {
-    let Some(at) = at.as_f64() else {
+fn audit_time(at: Option<&Json>) -> Json {
+    let at = number_opt(at);
+    if !at.is_finite() {
         return Json::Null;
-    };
+    }
     let ms = if at > 1e12 { at } else { at * 1000.0 };
     js::iso(ms as i64).map_or(Json::Null, Json::from)
 }
@@ -63,7 +65,7 @@ fn day(when: &Json) -> &str {
 // A hot path: no span.
 pub fn audit(event: &Json) -> Row {
     row(json!({
-        "timestamp": audit_time(&event["at"]),
+        "timestamp": audit_time(event.get("at")),
         "category": member(event, "category"),
         "action": member(event, "action"),
         "outcome": member(event, "outcome"),
@@ -90,7 +92,7 @@ pub fn activity(event: &Json) -> Option<Row> {
         none if none.is_empty() => member(detail, b),
         said => said,
     };
-    let when = audit_time(&event["at"]);
+    let when = audit_time(event.get("at"));
     Some(row(json!({
         "day": day(&when),
         "timestamp": when,
@@ -308,4 +310,114 @@ pub fn job(job: &Json) -> Row {
         "completedAt": js::iso_or_null(job["completedAt"].as_f64()),
         "byteSize": job["byteSize"],
     }))
+}
+
+const PEOPLE: [&str; 7] = [
+    "people",
+    "holding",
+    "postQuantumOnly",
+    "classicalOnly",
+    "both",
+    "none",
+    "withPostQuantum",
+];
+
+/// A row of a day, every field of the source there (`blank()`).
+fn of_day(day: &Json, scope: &str) -> Map<String, Json> {
+    let mut out = Map::from_iter(PEOPLE.map(|n| (n.to_string(), Json::Null)));
+    let blank = json!({
+        "day": member(day, "day"), "countedAt": day["countedAt"],
+        "scope": scope, "name": "", "coseAlg": null, "lane": "",
+        "postQuantum": null, "count": null, "postQuantumKeys": null,
+        "postQuantumShare": null, "postQuantumRequired": "",
+        "members": null, "complete": null, "counted": true,
+    });
+    out.extend(blank.as_object().cloned().unwrap_or_default());
+    out
+}
+
+/// The people and the keys of a realm's or a profile's row (`fill()`).
+fn fill(out: &mut Map<String, Json>, people: &Json, keys: &Json) {
+    for name in PEOPLE {
+        let from = if name == "people" { "total" } else { name };
+        out.insert(name.into(), people[from].clone());
+    }
+    out.insert("count".into(), keys["total"].clone());
+    out.insert("postQuantumKeys".into(), keys["postQuantum"].clone());
+    let counted = |name: &str| people[name].as_f64();
+    // Of the people who hold a passkey at all; no figure where nobody does.
+    if let (Some(all), Some(some)) =
+        (counted("holding"), counted("withPostQuantum"))
+    {
+        if all > 0.0 {
+            let share = (some * 1000.0 / all).round() / 10.0;
+            out.insert("postQuantumShare".into(), json!(share));
+        }
+    }
+}
+
+/// `PasskeyHistoryRows.rowsOf()`: the rows of one day of `passkeyHistory`,
+/// the realm's, then each profile's, algorithm's, lane's and attestation
+/// algorithm's.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn passkey_day(day: &Json) -> Vec<Row> {
+    let mut out = Vec::new();
+    if member(day, "day").is_empty() {
+        return out;
+    }
+    let each = |of: &Json| of.as_array().cloned().unwrap_or_default();
+    let mut realm = of_day(day, "realm");
+    fill(&mut realm, &day["people"], &day["keys"]);
+    out.push(realm);
+    for one in each(&day["profiles"]) {
+        let mut to = of_day(day, "profile");
+        let is_counted = one["counted"] == json!(true);
+        to.insert("name".into(), json!(member(&one, "name")));
+        let required = member(&one, "postQuantumRequired");
+        to.insert("postQuantumRequired".into(), json!(required));
+        to.insert("counted".into(), json!(is_counted));
+        if is_counted {
+            fill(&mut to, &one["people"], &one["keys"]);
+            to.insert("members".into(), one["members"].clone());
+            let is_complete = one["complete"] != json!(false);
+            to.insert("complete".into(), json!(is_complete));
+        }
+        out.push(to);
+    }
+    // The primary lane was called `classical` before #2444.
+    let lane_of = |said: &str| match said {
+        "classical" => "primary".to_string(),
+        said => said.to_string(),
+    };
+    let algorithm = |scope: &str, one: &Json| {
+        let mut to = of_day(day, scope);
+        to.insert("name".into(), json!(member(one, "algorithm")));
+        to.insert("coseAlg".into(), one["coseAlg"].clone());
+        let is_pq = one["postQuantum"] == json!(true);
+        to.insert("postQuantum".into(), json!(is_pq));
+        to.insert("count".into(), one["count"].clone());
+        to
+    };
+    for one in each(&day["keys"]["byAlgorithm"]) {
+        let mut to = algorithm("algorithm", &one);
+        to.insert("lane".into(), json!(lane_of(&member(&one, "lane"))));
+        out.push(to);
+    }
+    // One stored on the day of that change may hold both names.
+    let mut lanes = std::collections::BTreeMap::new();
+    let stored = day["keys"]["byLane"].as_object();
+    for (lane, n) in stored.into_iter().flatten() {
+        *lanes.entry(lane_of(lane)).or_insert(0) += n.as_i64().unwrap_or(0);
+    }
+    for (lane, n) in lanes {
+        let mut to = of_day(day, "lane");
+        to.insert("name".into(), json!(lane));
+        to.insert("lane".into(), json!(lane));
+        to.insert("count".into(), json!(n));
+        out.push(to);
+    }
+    for one in each(&day["attestation"]) {
+        out.push(algorithm("attestation", &one));
+    }
+    out
 }

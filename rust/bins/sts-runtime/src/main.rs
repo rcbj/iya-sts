@@ -88,6 +88,7 @@ mod family_launch;
 mod family_oid4vc;
 mod family_page;
 mod family_policy;
+mod family_report;
 mod family_saml;
 mod family_scim;
 mod family_spiffe;

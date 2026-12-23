@@ -12,6 +12,7 @@
 //! Every row of a source is made here, so nothing below carries a span.
 
 use serde_json::{json, Map, Value as Json};
+use sts_credentials::js::number_or;
 use sts_directory::entry::{Attributes, EntryExt};
 use sts_directory::Entry;
 
@@ -26,6 +27,14 @@ pub struct Mechanism {
     /// credentials keeps instead.
     pub attribute: &'static str,
     role: &'static str,
+}
+
+impl Mechanism {
+    /// Whether its rows say if a key still stands.
+    // A hot path: no span.
+    pub fn is_signer(&self) -> bool {
+        self.role == "signer"
+    }
 }
 
 const fn kept(
@@ -173,7 +182,7 @@ fn latest(all: impl IntoIterator<Item = f64>) -> Json {
 }
 
 fn at(value: &Json) -> f64 {
-    value.as_f64().unwrap_or(0.0)
+    number_or(Some(value), 0.0)
 }
 
 fn parsed(value: &Json) -> f64 {
@@ -457,11 +466,12 @@ fn recovery_codes(i: usize, set: &Json) -> Held {
             (json!(unused.count()), how)
         }
         None => {
-            let left = &set["remaining"];
-            let left = if left.is_number() {
-                left.clone()
+            let left = number_or(set.get("remaining"), 0.0);
+            // A whole number is written without a point.
+            let left = if left.fract() == 0.0 {
+                json!(left as i64)
             } else {
-                json!(0)
+                json!(left)
             };
             (left, if is_sealed { "scrypt" } else { "" })
         }

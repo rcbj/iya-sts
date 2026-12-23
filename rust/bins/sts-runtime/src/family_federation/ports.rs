@@ -70,7 +70,7 @@ impl Vault for Keys<'_> {
 
 /// The relationships of the ambient realm, as entries.
 #[tracing::instrument(level = "debug", skip_all)]
-pub(super) fn relationships(shared: &Shared) -> Arc<Vec<Entry>> {
+pub(crate) fn relationships(shared: &Shared) -> Arc<Vec<Entry>> {
     relationships_in(shared.door.dir())
 }
 

@@ -91,6 +91,7 @@ impl ReportApi {
     }
 
     /// `reportAuthenticate()`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn authenticate(
         &self,
         arrived: &Arrived,

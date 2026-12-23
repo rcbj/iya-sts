@@ -196,10 +196,6 @@ macro_rules! not_yet_ported {
         | Operation::UnshareUmaResource
         | Operation::ApproveUmaRequest
         | Operation::RefuseUmaRequest
-        | Operation::GetPasskeyReport
-        | Operation::ExportPasskeyReport
-        | Operation::ExportPasskeyAttestationEvidence
-        | Operation::RecountPasskeyReport
         | Operation::GetPostLoginActivities
         | Operation::StartPostLoginActivity
         | Operation::PausePostLoginActivity

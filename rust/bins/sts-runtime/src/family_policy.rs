@@ -446,6 +446,21 @@ impl SignInPolicies {
         SignInPolicies(PersonAttributes::new(dir, settings, mode))
     }
 
+    /// The policy itself, over the realm's entries as they are now.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn with<T>(&self, f: impl FnOnce(&AuthnPolicy<'_>) -> T) -> T {
+        f(&AuthnPolicy::new(self.0.reads().ports()))
+    }
+
+    /// The passkey policy, read the same way.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn with_passkeys<T>(
+        &self,
+        f: impl FnOnce(&PasskeyPolicy<'_>) -> T,
+    ) -> T {
+        f(&PasskeyPolicy::new(self.0.reads().ports()))
+    }
+
     /// `mechanismsFor(fields, person)`: the policy that applies, with its
     /// `mechanisms` and `secondFactors`.
     #[tracing::instrument(level = "debug", skip(self, fields))]

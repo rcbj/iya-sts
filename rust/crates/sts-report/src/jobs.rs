@@ -33,6 +33,7 @@ use crate::artifacts::Artifacts;
 use crate::catalog::Catalog;
 use crate::js;
 use crate::limits::Limits;
+use crate::properties::STAMP_MS;
 use crate::query::{Plan, Query};
 use crate::refusal::Refusal;
 use crate::rights::Rights;
@@ -245,6 +246,51 @@ impl Reports {
             running: Mutex::default(),
             queueing: Mutex::default(),
         })
+    }
+
+    /// Says that `node` runs the reports now (`reportStampReporter()`). Each
+    /// realm's jobs say it, so it is written again only when it has aged.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn stamp_reporter(&self, node: &str) {
+        self.of_service(|| {
+            let is_fresh = self.control.get("reporter").is_some_and(|stamp| {
+                stamp["node"] == node
+                    && now() - number(&stamp, "at") < STAMP_MS / 4
+            });
+            if !is_fresh {
+                let row = json!({ "node": node, "at": now() });
+                self.control.set("reporter", row);
+            }
+        });
+    }
+
+    /// Takes the stamp back, where it is still this node's.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn clear_reporter(&self, node: &str) {
+        self.of_service(|| {
+            if self
+                .control
+                .get("reporter")
+                .is_some_and(|s| s["node"] == node)
+            {
+                self.control.delete("reporter");
+            }
+        });
+    }
+
+    /// `reportReporterLive()`: whether another node said lately that it runs
+    /// them.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn reports_elsewhere(&self, node: &str) -> bool {
+        let stamp = self.of_service(|| self.control.get("reporter"));
+        stamp.is_some_and(|stamp| {
+            now() - number(&stamp, "at") <= STAMP_MS && stamp["node"] != node
+        })
+    }
+
+    // In the default realm, whose row is the whole service's.
+    fn of_service<T>(&self, work: impl FnOnce() -> T) -> T {
+        realm::run_sync(Arc::new(realm::Realm::default_realm()), work)
     }
 
     /// A hot path, a field: no span.

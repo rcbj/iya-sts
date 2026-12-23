@@ -503,9 +503,9 @@ function rightsOf(root) {
  * Everything of the set.
  *
  * @param {string} root - the repository
- * @returns {any} the vectors
+ * @returns {Promise<any>} the vectors
  */
-function build(root) {
+async function build(root) {
   log.debug("Entering build().");
   const mod = function (name) {
     log.debug("Entering mod().");
@@ -598,6 +598,7 @@ function build(root) {
     kept: kept,
     written: written,
     rights: rightsOf(root),
+    sources: await require('./report-source-vectors.js').build(root),
     phrases: ['users', 'credentialHolders', 'groups', 'nothing'].map(
       function (id) {
         return [id, catalog.indexedPhrases(id), catalog.adminOnly(id)];

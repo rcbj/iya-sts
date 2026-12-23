@@ -16,6 +16,7 @@ pub mod js;
 pub mod limits;
 pub mod narrow;
 pub mod openapi;
+pub mod passkeys;
 pub mod people;
 pub mod projections;
 pub mod properties;

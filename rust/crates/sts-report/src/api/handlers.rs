@@ -80,6 +80,7 @@ fn text<'a>(row: &'a Json, name: &str) -> &'a str {
 }
 
 /// `reportPosted()`: the object a body is; `None` for one that is not.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn object(body: &[u8]) -> Option<Json> {
     let one: Json = serde_json::from_slice(body).ok()?;
     one.is_object().then_some(one)

@@ -186,12 +186,16 @@ fn status_of(code: ErrorCode) -> u16 {
         c::STS_REPORT_0061,
     ]) {
         403
+    } else if is(&[c::STS_REPORT_0024]) {
+        // A source this service has nothing behind is no fault of the query.
+        500
     } else {
         400
     }
 }
 
 /// `reportSend()`.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn refuse(
     status: u16,
     code: ErrorCode,
@@ -209,6 +213,7 @@ pub(crate) fn refuse(
 }
 
 /// A refusal of the reports' own.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn refused(why: &Refusal) -> Out {
     refuse(
         status_of(why.code),

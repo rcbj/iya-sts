@@ -12,7 +12,7 @@
 //! the families, whose own registers are made of the same parts.
 
 use std::cell::RefCell;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use serde_json::Value as Json;
 use sts_core::settings::Settings;
@@ -88,9 +88,9 @@ pub(crate) struct Reshaped {
 /// yet be put back: it keeps what it is told and works on it later.
 pub(crate) trait Listener: Send + Sync {
     fn changed(&self, change: Change);
-    /// The events the portal took in about one person: `received`, and
-    /// `why`, the reasons nothing more arrives.
-    fn inbox_about(&self, person: &Holder<'_>) -> Json;
+    /// The events a surface of this service took in, every one or those about
+    /// one person: `received`, and `why`, the reasons nothing more arrives.
+    fn inbox_of(&self, surface: &str, person: Option<&Holder<'_>>) -> Json;
     /// Whether RISC events of the account are shared, and the moves its
     /// holder may make; `None` while RISC is off.
     fn participation(&self, username: &str) -> Option<Json>;
@@ -116,7 +116,7 @@ pub(crate) trait Follower: Send + Sync {
 #[derive(Clone, Default)]
 pub struct Signals(
     Arc<OnceLock<Arc<dyn Listener>>>,
-    Arc<OnceLock<Arc<dyn Follower>>>,
+    Arc<RwLock<Vec<Arc<dyn Follower>>>>,
 );
 
 impl Signals {
@@ -128,12 +128,11 @@ impl Signals {
         }
     }
 
-    /// Installs the follower of the entries, at start; the first one stays.
+    /// Adds a follower of the entries, at start.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn followed_by(&self, follower: Arc<dyn Follower>) {
-        if self.1.set(follower).is_err() {
-            tracing::warn!("the entries have their follower already");
-        }
+        let mut all = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        all.push(follower);
     }
 
     /// Says which setting shaped a claim otherwise
@@ -161,11 +160,16 @@ impl Signals {
         }
     }
 
-    /// The person's own events; nothing, and nothing said of why, where no
-    /// family hears.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn inbox_about(&self, person: &Holder<'_>) -> Json {
-        self.0.get().map_or(Json::Null, |l| l.inbox_about(person))
+    /// The events the receiver of `surface` took in, for all or for one;
+    /// nothing, and nothing said of why, where no family hears.
+    #[tracing::instrument(level = "debug", skip(self, person))]
+    pub(crate) fn inbox_about(
+        &self,
+        surface: &str,
+        person: Option<&Holder<'_>>,
+    ) -> Json {
+        let listener = self.0.get();
+        listener.map_or(Json::Null, |l| l.inbox_of(surface, person))
     }
 
     /// The person's participation in RISC.
@@ -208,7 +212,12 @@ pub(crate) fn because<R>(reason: &str, work: impl FnOnce() -> R) -> R {
 
 impl WriteObserver for Signals {
     fn wrote(&self, realm: &str, writes: Vec<EntryWrite>) {
-        if let Some(follower) = self.1.get() {
+        // Not while the list is held: a follower writes stores.
+        let followers = {
+            let all = self.1.read().unwrap_or_else(PoisonError::into_inner);
+            all.clone()
+        };
+        for follower in followers {
             follower.wrote(realm, &writes);
         }
         self.say(Change::Entries {
