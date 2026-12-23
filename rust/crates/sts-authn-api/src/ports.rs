@@ -27,15 +27,6 @@ use sts_credentials::ports::AccountSignals;
 /// session core, which is every door's. It has no answer of its own: the
 /// composition root says who answers, and one that cannot answer refuses.
 pub trait SignInGate: sts_authn::ports::Gate {
-    /// The sign-in mechanisms the policy of the application, or of a group
-    /// of the person's, allows; empty for every one.
-    fn declared_mechanisms(
-        &self,
-        application: &str,
-        username: &str,
-    ) -> Vec<String>;
-    /// The second factors it allows (#475); empty for every one.
-    fn mfa_allowed(&self, application: &str, username: &str) -> Vec<String>;
     /// `consoleRolesOf(name)`: (read, write), by the groups of the ambient
     /// realm's roster. A second factor may be asked of administrators
     /// alone, so whoever cannot tell says that the person is one.

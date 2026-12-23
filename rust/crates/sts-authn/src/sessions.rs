@@ -2532,6 +2532,13 @@ impl Sessions {
                 .is_none_or(|u| js::or_empty(held["user"].get("username")) == u)
     }
 
+    /// `deviceBindingOf()`: whether the session is bound to a key its
+    /// browser holds.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn device_binding_of(&self, session: &Value) -> Value {
+        self.deps.binding.binding_of(session)
+    }
+
     /// `sessionStartedAt(session)`, in milliseconds.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn session_started_at(&self, session: &Value) -> i64 {

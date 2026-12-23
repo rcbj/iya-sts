@@ -32,6 +32,7 @@ use sts_pdp::eligibility::{
 use sts_pdp::issuance::KINDS;
 use sts_pdp::ports::{Asked as Read, Fault, SignInFacts};
 use sts_pdp::role_pep::RolePep;
+use sts_pdp::store::PolicyStore;
 use sts_registers::app_permissions::permissions_of;
 use sts_registers::applications::read::{narrowed_roles, required_roles_from};
 use sts_registers::applications::store::StoredApplication;
@@ -55,6 +56,8 @@ pub struct ConsoleRoles {
     dir: Arc<LiveDir>,
     pep: RolePep,
     eligibility: RoleEligibility,
+    /// The realm's policies, for the lifecycle of an application's own.
+    pub store: Arc<PolicyStore>,
 }
 
 /// What a preview could ask of the person and is not told: see the module.
@@ -197,7 +200,7 @@ impl ConsoleRoles {
         );
         let eligibility = RoleEligibility::new(
             engines.engine,
-            engines.store,
+            engines.store.clone(),
             Arc::new(Eligible {
                 roles: registers.roles.clone(),
                 apps: registers.apps.clone(),
@@ -212,6 +215,7 @@ impl ConsoleRoles {
             dir: registers.dir.clone(),
             pep,
             eligibility,
+            store: engines.store,
         }
     }
 
@@ -517,6 +521,13 @@ impl ConsoleRoles {
         if let (Some(out), Json::Object(answer)) = (out.as_object_mut(), answer)
         {
             out.extend(answer);
+            // The translatable form is `issuance_gate.js`'s to add, for a
+            // page somebody is refused on; Node's preview asks the
+            // enforcement point itself, which carries the words alone.
+            out.remove("said");
+            for part in out.values_mut().filter_map(Json::as_object_mut) {
+                part.remove("said");
+            }
         }
         if let Some(Json::Object(passkey)) = out.get_mut("passkey") {
             passkey.remove("code");

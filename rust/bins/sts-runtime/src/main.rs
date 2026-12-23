@@ -64,6 +64,7 @@ mod assertion_keys;
 mod assertion_keys_tests;
 mod browser_sso;
 mod certificates;
+mod claim_sets;
 mod family;
 mod family_account;
 mod family_gate;

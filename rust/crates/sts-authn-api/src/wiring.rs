@@ -544,6 +544,62 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
             .unwrap_or_default())
     }
 
+    fn clear_password(
+        &self,
+        name: &str,
+        seen: &str,
+        history: &[String],
+    ) -> Hook<Option<bool>> {
+        let Some((realm, key, _)) = self.person(name) else {
+            return Ok(Some(false));
+        };
+        let now = chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string();
+        let password = sts_credentials::credentials::PASSWORD_ATTRIBUTE;
+        Ok(self.write_all(
+            &realm,
+            &key,
+            Some((password, seen)),
+            &[
+                (password, None),
+                ("pwdHistory", Some(history.to_vec())),
+                ("pwdChangedTime", Some(vec![now])),
+            ],
+        ))
+    }
+
+    fn write_password_reset_link(
+        &self,
+        name: &str,
+        link: Option<sts_credentials::credentials::ResetLink>,
+    ) -> Hook<bool> {
+        let Some((realm, key, _)) = self.person(name) else {
+            return Ok(false);
+        };
+        let of = |value: Option<String>| value.map(|v| vec![v]);
+        let (hash, expires, source) = match link {
+            Some(l) => (
+                Some(l.hash),
+                Some(l.expires_ms.to_string()),
+                Some(l.source.to_string()),
+            ),
+            None => (None, None, None),
+        };
+        let changes = [
+            ("stsPasswordResetToken", of(hash)),
+            ("stsPasswordResetExpires", of(expires)),
+            ("stsPasswordResetSource", of(source)),
+        ];
+        Ok(self.write_all(&realm, &key, None, &changes) == Some(true))
+    }
+
+    fn read_password_reset_expiry(&self, name: &str) -> Hook<Option<i64>> {
+        Ok(self.person(name).and_then(|(_, _, e)| {
+            first(&e, "stsPasswordResetToken")?;
+            let expires = first(&e, "stsPasswordResetExpires");
+            Some(expires.and_then(|v| v.parse().ok()).unwrap_or(0))
+        }))
+    }
+
     fn is_person(&self, name: &str) -> Hook<bool> {
         Ok(self.person(name).is_some())
     }
@@ -791,11 +847,19 @@ impl authn_ports::SignInPolicy for Unconfigured {
         application: &str,
         username: &str,
     ) -> Vec<String> {
-        self.gate.declared_mechanisms(application, username)
+        self.profiles
+            .mechanisms_for(application, username)
+            .mechanisms
     }
 
+    // An application nobody named narrows nothing, as in Node.
     fn mfa_allowed(&self, application: &str, username: &str) -> Vec<String> {
-        self.gate.mfa_allowed(application, username)
+        if application.trim().is_empty() {
+            return Vec::new();
+        }
+        self.profiles
+            .mechanisms_for(application, username)
+            .second_factors
     }
 
     fn post_login_next(
@@ -890,8 +954,10 @@ impl authn_ports::DeviceBinding for Unconfigured {
 
     fn note_skipped(&self, _session: &Json, _request: Option<&Request>) {}
 
+    // `bindingOf()` of a session no browser key was offered for.
     fn binding_of(&self, _session: &Json) -> Json {
-        Json::Null
+        json!({ "bound": false, "alg": "", "boundAt": 0, "refreshes": 0,
+                "refreshedAt": 0, "fact": "none", "reasons": [] })
     }
 }
 
@@ -1142,7 +1208,11 @@ impl SignInFacts for Facts {
         application: &str,
         username: &str,
     ) -> Vec<String> {
-        self.unconfigured.gate.mfa_allowed(application, username)
+        authn_ports::SignInPolicy::mfa_allowed(
+            &*self.unconfigured,
+            application,
+            username,
+        )
     }
 
     fn client_display(&self, _application: &str) -> Json {
@@ -1247,6 +1317,8 @@ pub struct SignInStack {
     /// The directory as the session sees it (the subject resolver), for
     /// the families built after this one (the sign-out's, `sts-logout`).
     pub people: Arc<dyn authn_ports::People>,
+    /// The realm's stored policies, for the endpoints that start a sign-in.
+    pub profiles: Arc<crate::passkey_wiring::PasskeyProfiles>,
 }
 
 /// What the composition root hands [`SignInStack::declare`].
@@ -1328,7 +1400,7 @@ impl SignInStack {
         let service_accounts =
             Arc::new(crate::service_accounts::ServiceAccounts {
                 directory: directory.clone(),
-                profiles,
+                profiles: profiles.clone(),
             });
         let credentials = Arc::new(Credentials::new(CredentialsDeps {
             env: env.clone(),
@@ -1434,6 +1506,7 @@ impl SignInStack {
             signin,
             api,
             people: directory_people,
+            profiles,
         }
     }
 

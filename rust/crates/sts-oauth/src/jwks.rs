@@ -57,7 +57,31 @@ pub trait CertificateSources {
     /// `pki.pinnedSignersFor(realm)` for a use case, the retired ones past
     /// `retiredUntil` already left out.
     fn pinned_signers(&self, use_case: &str) -> Vec<PinnedSigner>;
+    /// What the hierarchy says of a credential signer (`trustOf()` and
+    /// `publishableCertificate()` of `credential_signer.js`).
+    fn credential_signer(&self, _slot: &str, _kid: &str) -> CredentialSigner {
+        CredentialSigner::Bare
+    }
 }
+
+/// A credential signer as the JWKS publishes it (#1880).
+#[derive(Debug, Clone)]
+pub enum CredentialSigner {
+    /// Its certificate was revoked for a reason that says something against
+    /// the key, so the key is not published.
+    Distrusted,
+    /// The key, with no certificate over it that is publishable now.
+    Bare,
+    /// The key with its certificate and the chain above.
+    Certified(String, Vec<String>),
+}
+
+/// The certificate slot of a credential signer (`pkiSlotOf()`).
+pub const CREDENTIAL_SLOT: &str = "vc-issuer:";
+
+/// Revocation reasons that say nothing against the key.
+pub const RECERTIFIABLE: [&str; 3] =
+    ["superseded", "affiliationChanged", "cessationOfOperation"];
 
 /// One pinned signer (#263).
 #[derive(Debug, Clone, Default)]
@@ -490,6 +514,41 @@ fn group_members(inputs: &JwksInputs<'_>) -> Vec<Json> {
     out
 }
 
+/// `helpers.credentialPublishedJwks()` (#1880): the keys this realm's
+/// credentials and status lists are signed with, each with its own chain.
+/// The mdoc IACA and document signer are not JOSE keys (#1862).
+fn credential_signers(inputs: &JwksInputs<'_>) -> Vec<Json> {
+    let mut out = Vec::new();
+    for one in inputs
+        .blob
+        .get("credentialSigners")
+        .and_then(Json::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|one| s(one, "group") != "mdoc")
+    {
+        let Some(public) = one.get("publicJwk").and_then(Json::as_object)
+        else {
+            continue;
+        };
+        let mut jwk = public.clone();
+        let slot = format!("{CREDENTIAL_SLOT}{}", s(one, "slot"));
+        match inputs
+            .sources
+            .credential_signer(&slot, s(&one["publicJwk"], "kid"))
+        {
+            CredentialSigner::Distrusted => continue,
+            CredentialSigner::Bare => {}
+            CredentialSigner::Certified(leaf, chain) => {
+                let x5c = x5c_of(&leaf, &chain, inputs.sources);
+                jwk.insert("x5c".into(), json!(x5c));
+            }
+        }
+        out.push(Json::Object(jwk));
+    }
+    out
+}
+
 /// The JWK Set's `keys`, in Node's order and narrowed by the policy.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn jwks_keys(inputs: &JwksInputs<'_>) -> Result<Vec<Json>, String> {
@@ -539,6 +598,7 @@ pub fn jwks_keys(inputs: &JwksInputs<'_>) -> Result<Vec<Json>, String> {
             list.push(Json::Object(jwk));
         }
     }
+    list.extend(credential_signers(inputs));
     let mut list = with_thumbprint_entries(list, inputs.policy);
     for kind in ["rsa", "ec"] {
         if let Some(jwk) = blob
@@ -607,6 +667,34 @@ impl CertificateSources for StoredSources {
             .pointer("/root/certificatePem")?
             .as_str()
             .map(str::to_string)
+    }
+
+    fn credential_signer(&self, slot: &str, kid: &str) -> CredentialSigner {
+        let Some(row) = &self.realm else {
+            return CredentialSigner::Bare;
+        };
+        let normal =
+            |hex: &str| hex.trim_start_matches('0').to_ascii_lowercase();
+        let serial =
+            normal(s(&row["certs"][format!("jose:{slot}")], "serialHex"));
+        let revoked = row
+            .pointer("/revoked/jose")
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|_| !serial.is_empty())
+            .find(|one| normal(s(one, "serialHex")) == serial);
+        if let Some(entry) = revoked {
+            return if RECERTIFIABLE.contains(&s(entry, "reason")) {
+                CredentialSigner::Bare
+            } else {
+                CredentialSigner::Distrusted
+            };
+        }
+        match self.published("jose", slot, kid) {
+            Some((leaf, chain)) => CredentialSigner::Certified(leaf, chain),
+            None => CredentialSigner::Bare,
+        }
     }
 
     /// `pki.pinnedSignersFor()`: the `certs` records marked pinned, the
@@ -696,6 +784,61 @@ mod certified_tests {
         fn pinned_signers(&self, _use_case: &str) -> Vec<PinnedSigner> {
             Vec::new()
         }
+    }
+
+    /// A signer is published with its chain; one certified again soon stays
+    /// without it; one whose key a revocation distrusts goes, and so does
+    /// an mdoc row.
+    #[test]
+    fn credential_signers_are_published_while_they_are_trusted() {
+        let mut blob = sts_store::key_sets::generate_key_set(0).unwrap();
+        let leaf = blob["certPem"].clone();
+        let jwk = json!({ "kty": "EC", "crv": "P-256", "x": "a", "y": "b",
+                          "alg": "ES256", "kid": "k-one", "use": "sig" });
+        blob["credentialSigners"] = json!([
+            { "group": "credential", "slot": "ec", "alg": "ES256",
+              "publicJwk": jwk },
+            { "group": "mdoc", "slot": "iaca", "alg": "ES256",
+              "publicJwk": { "kty": "EC", "kid": "k-mdoc" } },
+        ]);
+        let settings = std::sync::Arc::new(sts_core::settings::Settings::new(
+            Json::Null,
+            std::collections::HashMap::new(),
+        ));
+        let mode = sts_core::mode::Mode::shared(settings.clone());
+        let policy = JwksPolicy::from_settings(&settings, &mode);
+        let published = |revoked: Json| -> Option<Json> {
+            let sources = StoredSources {
+                realm: Some(json!({
+                    "certs": { "jose:vc-issuer:ec": {
+                        "kid": "k-one", "serialHex": "0A1b",
+                        "certificatePem": leaf, "chainPem": [] } },
+                    "revoked": { "jose": revoked },
+                })),
+                service: None,
+                now_ms: 0.0,
+            };
+            let keys = jwks_keys(&JwksInputs {
+                blob: &blob,
+                pq_keys: None,
+                sources: &sources,
+                policy: &policy,
+                now_ms: 0.0,
+            })
+            .unwrap();
+            assert!(keys.iter().all(|one| one["kid"] != "k-mdoc"));
+            keys.into_iter().find(|one| one["kid"] == "k-one")
+        };
+        assert_eq!(
+            published(json!([])).unwrap()["x5c"][0],
+            json!(strip_pem(leaf.as_str().unwrap()))
+        );
+        let said = |reason: &str| {
+            published(json!([{ "serialHex": "a1B", "reason": reason }]))
+        };
+        assert!(said("superseded").unwrap().get("x5c").is_none());
+        assert!(said("keyCompromise").is_none());
+        assert!(said("unspecified").is_none());
     }
 
     #[test]

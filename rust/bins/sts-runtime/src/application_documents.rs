@@ -48,6 +48,8 @@ impl DocumentSlot {
 pub struct ApplicationDocuments {
     pub slot: Arc<DocumentSlot>,
     pub apps: Arc<ApplicationRegistry>,
+    /// What answers for an application's own claims.
+    pub claims: Arc<crate::claim_sets::Resolver>,
 }
 
 impl ActionPorts for ApplicationDocuments {
@@ -68,5 +70,17 @@ impl ActionPorts for ApplicationDocuments {
     // `scope_policy.configuredScopeWarnings()` has no reader here yet.
     fn scope_warnings(&self, identifier: &str) -> Vec<Value> {
         NoActionPorts.scope_warnings(identifier)
+    }
+
+    fn check_claim_names(
+        &self,
+        set: &str,
+        names: &[Value],
+    ) -> (Vec<String>, Vec<String>) {
+        self.claims.check_claim_names(set, names)
+    }
+
+    fn claim_selection(&self, set: &str, entry: &Value) -> (Vec<String>, bool) {
+        self.claims.claim_selection(set, entry)
     }
 }

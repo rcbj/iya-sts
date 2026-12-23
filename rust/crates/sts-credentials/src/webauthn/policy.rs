@@ -159,6 +159,19 @@ fn is_pq(name: &str) -> bool {
     PQC_ALGS.contains(&name)
 }
 
+/// `WebauthnPolicy.appIdProblem(appid)` is null: an https URL naming a
+/// host, with no user, password or fragment.
+fn is_app_id(text: &str) -> bool {
+    text.encode_utf16().count() <= 2048
+        && !text.contains('#')
+        && url::Url::parse(text).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.host_str().is_some_and(|h| !h.is_empty())
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+}
+
 /// `PasskeyPolicy.isPostQuantum(algorithm)`.
 #[tracing::instrument(level = "trace")]
 pub fn is_post_quantum(algorithm: &str) -> bool {
@@ -1547,6 +1560,161 @@ impl WebauthnPolicy {
             "maxKeysPerPerson": js::num(Self::clamp(&self.setting("webauthn.maxKeysPerPerson"),
                 1.0, 50.0, 10.0)),
         })
+    }
+
+    /// `legacyAppIds()`: `webauthn.u2fAppIds`, the usable ones.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn legacy_app_ids(&self) -> Vec<String> {
+        let raw = self.setting("webauthn.u2fAppIds");
+        let asked: Vec<String> = match &raw {
+            Json::Array(l) => l.iter().map(|v| text(Some(v))).collect(),
+            other => text(Some(other)).split(',').map(String::from).collect(),
+        };
+        let mut out: Vec<String> = Vec::new();
+        for one in asked {
+            let id = js::trim(&one).to_string();
+            if is_app_id(&id) && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        out
+    }
+
+    fn report_algorithms(&self, live: &Json) -> Vec<Json> {
+        let offered: Vec<&str> = live["algorithms"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Json::as_str)
+            .collect();
+        let narrowed = self.registers_post_quantum_only()
+            || self.requests_post_quantum_only();
+        let classical_only = self.registration_mode() == "classical-only";
+        let insecure_on = live["insecureAlgorithms"] == json!(true);
+        // The verifier's table in the order Node's object keeps it:
+        // `COSE_ALGS`' keys are strings, so as they were written.
+        let known = sts_crypto::webauthn::COSE_SIGNATURE_ALGS;
+        let first = offered
+            .iter()
+            .filter_map(|n| alg_id(n))
+            .collect::<Vec<i64>>();
+        let rest = known.iter().map(|a| a.id).filter(|i| !first.contains(i));
+        let ids: Vec<i64> = first.iter().copied().chain(rest).collect();
+        ids.iter()
+            .filter_map(|id| known.iter().find(|a| a.id == *id))
+            .map(|a| {
+                let rank = offered.iter().position(|n| *n == a.name);
+                let pq = is_pq(a.name);
+                let mut row = json!({ "name": a.name, "coseAlg": a.id,
+                    "offered": rank.is_some(), "postQuantum": pq,
+                    "insecure": a.insecure });
+                match rank {
+                    Some(rank) => row["rank"] = json!(rank + 1),
+                    None => {
+                        row["notOfferedBecause"] =
+                            json!(if a.insecure && !insecure_on {
+                                "insecure-off"
+                            } else if !pq && narrowed {
+                                "post-quantum-only"
+                            } else if pq && classical_only {
+                                "classical-only"
+                            } else {
+                                "not-chosen"
+                            })
+                    }
+                }
+                row
+            })
+            .collect()
+    }
+
+    /// `report()`: what the second-factor list says of security keys.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn report(&self) -> Json {
+        let live = self.settings();
+        let att = self.attestation_settings();
+        let configured = !text(live.get("rpId")).is_empty();
+        let chosen = &self.registration_rows().registration_algorithms;
+        let curves: Vec<Json> = (1..=8)
+            .filter_map(|id| {
+                let name = super::ceremony::cose_curve(id)?;
+                Some(json!({ "name": name, "coseCurve": id }))
+            })
+            .collect();
+        let lanes: Vec<Json> = self
+            .lanes()
+            .iter()
+            .map(|lane| {
+                json!({ "lane": lane,
+                        "algorithms": self.algorithms_offered(lane, false) })
+            })
+            .collect();
+        let anchors = text(att.get("trustAnchorsPem"))
+            .matches("-----BEGIN CERTIFICATE-----")
+            .count();
+        let mut out = json!({
+            "offered": live["enabled"],
+            "rpIdSource": if configured {
+                "configured"
+            } else {
+                "the host this service was reached on"
+            },
+            "algorithms": self.report_algorithms(&live),
+            "algorithmsSource": if chosen.is_empty() {
+                "realm"
+            } else {
+                "passkey-profile"
+            },
+            "registrationMode": self.registration_mode(),
+            "lanes": lanes,
+            "upgradeMode": if self.alongside_classical() {
+                "alongside"
+            } else {
+                "replace"
+            },
+            "upgradeAlgorithms": self.upgrade_algorithms(),
+            "curves": curves,
+            "userVerificationEnforced":
+                live["userVerification"] == json!("required"),
+            "attestationPolicy": att["policy"],
+            "attestationPolicyConfigured": att["configured"],
+            "attestationVerified": att["policy"] != json!("off")
+                || att["demandsTrust"] == json!(true),
+            "attestationDemandsTrust": att["demandsTrust"],
+            "attestationFormats": super::attestation::FORMATS,
+            "attestationAllowedAaguids": att["allowedAaguids"],
+            "attestationMinCertificationLevel": att["minCertificationLevel"],
+            "attestationRequireFips": att["requireFips"],
+            "attestationAllowSafetynet": att["allowSafetynet"],
+            "attestationAndroidSoftwareKeys": att["androidSoftwareKeys"],
+            "attestationTrustAnchors": anchors,
+            "signatureCounter": "checked — an authenticator's counter only \
+                                 ever goes up, so one that went backwards is \
+                                 a cloned key.",
+            "clientDataHash": "SHA-256 over clientDataJSON, concatenated \
+                               after authenticatorData and signed by the \
+                               authenticator.",
+        });
+        for same in [
+            "rpName",
+            "rpId",
+            "insecureAlgorithms",
+            "pqcOnly",
+            "pqcAlongsideClassical",
+            "userVerification",
+            "attestation",
+            "timeoutMs",
+            "authenticatorAttachment",
+            "residentKey",
+            "credProps",
+            "primaryAllowed",
+            "mfaAllowed",
+            "usernameless",
+            "maxKeysPerPerson",
+        ] {
+            out[same] = live[same].clone();
+        }
+        out
     }
 
     /// `WebauthnPolicy.enterpriseRpIdsOf(raw)` (#1114).

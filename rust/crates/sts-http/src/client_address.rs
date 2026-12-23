@@ -28,10 +28,21 @@
 use std::net::IpAddr;
 
 use axum::http::HeaderMap;
+use sts_core::mode::Mode;
+use sts_core::settings::Settings;
 
 /// The connection's peer, put in a request's extensions by the listener.
 #[derive(Clone, Copy, Debug)]
 pub struct Peer(pub IpAddr);
+
+/// The forwarding headers a request carried and nothing may believe
+/// (`forwardedBelieved()`): they are taken off it before anything reads
+/// them, and kept here for the page that shows what arrived.
+#[derive(Clone, Debug, Default)]
+pub struct Unbelieved(pub HeaderMap);
+
+/// The two headers a base URL is read from.
+const BASE_HEADERS: [&str; 2] = ["x-forwarded-proto", "x-forwarded-host"];
 
 const EDGE_SECRET_HEADER: &str = "x-origin-verify";
 
@@ -140,6 +151,71 @@ fn forwarded_for(headers: &HeaderMap) -> Vec<String> {
 }
 
 impl AddressRules {
+    /// The rules of the settings as they stand.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn of(settings: &Settings, mode: &Mode) -> AddressRules {
+        let list = |key: &str| {
+            settings
+                .value_of(key)
+                .as_list()
+                .iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        };
+        AddressRules {
+            trust_proxy: settings.value_of("global.trustProxy").as_bool(),
+            trusted_proxies: list("global.trustedProxies"),
+            requires_ranges: mode.requires_trusted_proxy_ranges(),
+            edge_proxies: list("global.edgeProxies"),
+            edge_secret: settings
+                .value_of("global.edgeSecret")
+                .as_str()
+                .to_string(),
+        }
+    }
+
+    /// Takes `X-Forwarded-Proto` and `X-Forwarded-Host` off a request whose
+    /// peer is not believed, so nothing downstream can read a base URL from
+    /// what any caller may write. What was taken, where anything was.
+    // Hot path (every request): no span.
+    pub fn take_unbelieved(
+        &self,
+        peer: Option<&Peer>,
+        headers: &mut HeaderMap,
+    ) -> Option<Unbelieved> {
+        if !BASE_HEADERS.iter().any(|name| headers.contains_key(*name))
+            || self.forwarded_believed(peer)
+        {
+            return None;
+        }
+        let mut taken = HeaderMap::new();
+        for name in BASE_HEADERS {
+            if let Some(value) = headers.remove(name) {
+                taken.insert(name, value);
+            }
+        }
+        Some(Unbelieved(taken))
+    }
+
+    /// `peerOf()`: the connection's own address, as it is written.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn peer_address(&self, peer: Option<&Peer>) -> Option<String> {
+        peer.map(|p| normalise(&p.0.to_string()))
+    }
+
+    /// How many of `global.trustedProxies` are an address or a range.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn usable_ranges(&self) -> usize {
+        parse_ranges(&self.trusted_proxies, "global.trustedProxies").len()
+    }
+
+    /// `peerIsTrustedProxy()` of a request's peer.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn peer_is_trusted_proxy(&self, peer: Option<&Peer>) -> bool {
+        self.peer_is_trusted(&self.peer_address(peer).unwrap_or_default())
+    }
+
     /// `peerIsTrustedProxy()`.
     fn peer_is_trusted(&self, peer: &str) -> bool {
         let ranges =

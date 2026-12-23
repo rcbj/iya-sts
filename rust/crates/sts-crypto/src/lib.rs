@@ -20,6 +20,7 @@ pub mod hpke;
 pub mod jwe;
 pub mod jws;
 pub mod jws_alg;
+pub mod key_files;
 pub mod keys;
 pub mod krb5;
 pub mod krb5_prf;

@@ -5110,6 +5110,7 @@ dependencies = [
  "sts-pki",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -5612,6 +5613,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "chrono",
+ "jsonschema",
  "openssl",
  "regex",
  "serde",
@@ -5874,6 +5876,7 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

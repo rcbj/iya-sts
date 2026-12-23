@@ -84,6 +84,11 @@ fn stack_over(
         };
         e.attributes.insert("uid".into(), vec![uid.into()]);
         e.attributes.insert(name.into(), vec![value]);
+        // Without one there is no subject to give a session.
+        e.attributes.insert(
+            "entryuuid".into(),
+            vec![sts_directory::uuid::backfilled_entry_uuid("default", uid)],
+        );
         e.attributes
             .insert("preferredlanguage".into(), vec!["pt".into()]);
         directory.put("default", e);
@@ -116,6 +121,20 @@ fn stack_over(
         for (name, value) in policy {
             e.attributes
                 .insert(name.to_lowercase(), vec![value.to_string()]);
+        }
+        directory.put("default", e);
+    }
+    for (ou, name, attributes) in more {
+        let mut e = StoredEntry {
+            dn: format!("cn={name},ou={ou},{base}"),
+            ..StoredEntry::default()
+        };
+        e.attributes.insert("cn".into(), vec![name.to_string()]);
+        for (key, value) in *attributes {
+            e.attributes
+                .entry(key.to_lowercase())
+                .or_default()
+                .push(value.to_string());
         }
         directory.put("default", e);
     }

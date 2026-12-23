@@ -40,6 +40,7 @@ pub mod core;
 pub mod est;
 pub mod holder_lock;
 pub mod http;
+pub mod message_signing;
 pub mod model;
 pub mod monitor;
 pub mod ports;

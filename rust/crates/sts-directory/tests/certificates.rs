@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use sts_core::settings::Settings;
-use sts_core::unit::{Ended, Units};
+use sts_core::unit::{Committer, Ended, InMemory, Later, Refusal, Units, Work};
 use sts_crypto::pkcs7::generate_rsa;
 use sts_crypto::wss_keys::wss_certificate_handles;
 use sts_directory::entries::Field;
@@ -236,7 +236,8 @@ fn a_directory_answers_what_a_walk_answers_after_every_write() {
 /// The same over the live directory, as `Entry` rows.
 fn live_as_a_walk(live: &MemoryDirectory, index: &LiveIndex, made: &Made) {
     let all: Vec<Entry> = live.realm_entries(REALM).into_values().collect();
-    let asks: [(Field, Vec<String>, fn(&Entry, &str) -> bool); 2] = [
+    type Held = fn(&Entry, &str) -> bool;
+    let asks: [(Field, Vec<String>, Held); 2] = [
         (Field::CertificateDigest, made.digests(), holds_certificate),
         (Field::DecryptionKey, made.handles(), named_by),
     ];
@@ -258,8 +259,17 @@ fn row(dn: &str, attribute: &str, values: &[&str]) -> Entry {
     }
 }
 
+/// A store that is out.
+struct Refusing;
+
+impl Committer for Refusing {
+    fn commit(&self, _work: Work) -> Later<Result<(), Refusal>> {
+        Box::pin(async { Err(Refusal::not_stored("the store is out")) })
+    }
+}
+
 #[tokio::test]
-async fn the_live_index_follows_other_nodes_and_a_unit_put_back() {
+async fn the_live_index_follows_other_nodes_and_a_unit_undone() {
     let made = Made::new();
     let live = Arc::new(MemoryDirectory::default());
     let index = LiveIndex::new(live.clone());
@@ -290,7 +300,14 @@ async fn the_live_index_follows_other_nodes_and_a_unit_put_back() {
         HashMap::new(),
     );
     let units = Units::new(Arc::new(settings));
-    for keep in [false, true] {
+    // Put back because its operation said so, then because the store refused
+    // it, then kept.
+    for (keep, stored) in [(false, true), (true, false), (true, true)] {
+        units.commit_through(if stored {
+            Arc::new(InMemory::default())
+        } else {
+            Arc::new(Refusing)
+        });
         let ended = units
             .run(
                 "test",
@@ -305,9 +322,13 @@ async fn the_live_index_follows_other_nodes_and_a_unit_put_back() {
                 |()| keep,
             )
             .await;
-        assert_eq!(matches!(ended, Ended::Committed(())), keep);
+        match ended {
+            Ended::Committed(()) => assert!(keep && stored),
+            Ended::RolledBack(()) => assert!(!keep),
+            Ended::Refused(..) => assert!(!stored),
+        }
         check();
-        let expected = if keep { (0, 2) } else { (1, 0) };
+        let expected = if keep && stored { (0, 2) } else { (1, 0) };
         assert_eq!((holders(0), holders(2)), expected);
     }
     // A realm read whole again.

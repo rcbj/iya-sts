@@ -29,10 +29,16 @@ use crate::assertion_grant::{
 use crate::client_auth::{
     Accepted, AssertionClaim, AuthRefusal, ClientAuth, Presented, Verdict,
 };
+use crate::token_endpoint::exchange::{SAML1_TYPE, SAML2_TYPE};
 
 const BEARER: &str = "urn:oasis:names:tc:SAML:2.0:cm:bearer";
+/// SAML 1.1's, for an assertion exchanged.
+const BEARER_11: &str = "urn:oasis:names:tc:SAML:1.0:cm:bearer";
 const KNOWN_CONDITIONS: [&str; 3] =
     ["AudienceRestriction", "OneTimeUse", "ProxyRestriction"];
+/// SAML 1.1's two (saml-core-1.1 section 2.3.2.1).
+const KNOWN_CONDITIONS_11: [&str; 2] =
+    ["AudienceRestrictionCondition", "DoNotCacheCondition"];
 
 /// One `<SubjectConfirmation>`.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -238,7 +244,7 @@ impl ClientAuth {
         &self,
         ask: &GrantAsk,
     ) -> Result<Asserted, AuthRefusal> {
-        if self.is_off("oauth2.saml2BearerGrant") {
+        if ask.exchange.is_none() && self.is_off("oauth2.saml2BearerGrant") {
             return Err(refused_as(
                 "unsupported_grant_type",
                 codes::STS_OAUTH_0056,
@@ -295,7 +301,28 @@ impl ClientAuth {
     ) -> Result<Asserted, AuthRefusal> {
         let (xml, encryption) = self.opened_assertion(ask, role).await?;
         let read = self.read_assertion(&xml).await?;
-        if !read.version.is_empty() && read.version != "2.0" {
+        if let Some(exchange) = &ask.exchange {
+            if read.version != exchange.version {
+                return Err(refused(
+                    codes::STS_OAUTH_0797,
+                    format!(
+                        "this assertion says it is SAML {} and the token \
+                         exchange declared {} (RFC 8693 section 3: the type \
+                         says what the token IS).",
+                        if read.version.is_empty() {
+                            "of no version"
+                        } else {
+                            &read.version
+                        },
+                        if exchange.version == "1.1" {
+                            SAML1_TYPE
+                        } else {
+                            SAML2_TYPE
+                        }
+                    ),
+                ));
+            }
+        } else if !read.version.is_empty() && read.version != "2.0" {
             return Err(refused(
                 codes::STS_OAUTH_0060,
                 format!(
@@ -322,9 +349,14 @@ impl ClientAuth {
         let alg = self
             .verified_by(&xml, &read, certificates, who, &encryption)
             .await?;
-        self.addressed_here(ask, &read)?;
+        let (audience, relying_party) = self.addressed_here(ask, &read)?;
         self.about_whom(&read, party.as_ref(), role)?;
-        let expires = self.window(&read, &ask.audiences)?;
+        let expires = self.window(&read, ask)?;
+        let format = if read.version == "1.1" {
+            "saml11"
+        } else {
+            "saml"
+        };
         if read.id.is_empty() {
             return Err(refused(
                 codes::STS_OAUTH_0081,
@@ -336,9 +368,9 @@ impl ClientAuth {
         }
         self.spend_grant(
             &AssertionClaim {
-                format: "saml",
+                format,
                 used_as: match role {
-                    As::Grant => "authorization-grant",
+                    As::Grant => ask.used_as(),
                     As::Client(_) => "client-authentication",
                 },
                 issuer: read.issuer.clone(),
@@ -380,6 +412,10 @@ impl ClientAuth {
             encryption,
             by_chain: false,
             directly_authenticated: read.authenticated,
+            format,
+            audience,
+            relying_party,
+            said: Json::Null,
         })
     }
 
@@ -407,7 +443,10 @@ impl ClientAuth {
                         "no assertion was presented."
                     } else {
                         "the `assertion` parameter decoded to something that \
-                         is not XML."
+                         is not XML. RFC 7522 section 2.1 says the SAML \
+                         Assertion is carried base64url-encoded; XML sent \
+                         as-is arrives here as nonsense because base64 will \
+                         decode almost anything."
                     }
                 ),
             ));
@@ -486,14 +525,19 @@ impl ClientAuth {
                 format!(
                     "no application in this realm is registered to issue SAML \
                      2.0 assertions as \"{iss}\", and nobody holding an RFC \
-                     7522 key pair of their own answers to that name. An \
-                     assertion IS the whole authorization, so accepting one \
-                     from anybody would mean anybody who can reach this port \
-                     getting an access token as anybody. Declare the issuer \
+                     7522 key pair of their own answers to that name. This \
+                     grant cannot be permissive: an assertion IS the whole \
+                     authorization — there is no browser, no password and no \
+                     consent step in it — so accepting one from anybody \
+                     would mean anybody who can reach this port getting an \
+                     access token as anybody. Declare the issuer \
                      on an application entry as `oauthSamlAssertionIssuer`, \
                      and give it a certificate on \
                      `oauthSamlAssertionSigningCertificate` or a key pair \
-                     issued for RFC 7522 from /admin/pki."
+                     issued for RFC 7522 from /admin/pki. \
+                     `oauth2.saml2BearerRequireRegisteredIssuer` turns this \
+                     refusal off, and reading what it says before doing so \
+                     is the point of it having a description."
                 ),
             ));
         }
@@ -512,8 +556,10 @@ impl ClientAuth {
                 "there is no certificate registered against \"{}\" to verify \
                  this SAML assertion with. Put one on the application entry \
                  as `oauthSamlAssertionSigningCertificate`, or issue it an \
-                 RFC 7522 signing key pair from /admin/pki. The RFC 7523 key \
-                 pair is not read here.",
+                 RFC 7522 signing key pair from /admin/pki. **The RFC 7523 \
+                 key pair is not read here**: the two profiles hold separate \
+                 key pairs on purpose, so an application with only a JWT one \
+                 has nothing registered for this.",
                 match role {
                     As::Client(client) => client,
                     As::Grant => iss.as_str(),
@@ -608,12 +654,12 @@ impl ClientAuth {
     }
 
     /// The `<Conditions>`: understood, in their time, and naming this
-    /// server.
+    /// server, or what an exchange takes.
     fn addressed_here(
         &self,
         ask: &GrantAsk,
         read: &Read,
-    ) -> Result<(), AuthRefusal> {
+    ) -> Result<(String, String), AuthRefusal> {
         if !read.unknown_conditions.is_empty() {
             return Err(refused(
                 codes::STS_OAUTH_0068,
@@ -673,7 +719,8 @@ impl ClientAuth {
                 ),
             ));
         }
-        if !read.audiences.iter().any(|one| ask.audiences.contains(one)) {
+        let taken = self.audience_for(ask, &read.audiences)?;
+        if taken.0.is_empty() {
             return Err(refused(
                 codes::STS_OAUTH_0073,
                 format!(
@@ -686,7 +733,7 @@ impl ClientAuth {
                 ),
             ));
         }
-        Ok(())
+        Ok(taken)
     }
 
     /// The `<Subject>`: there, a person's own where a person signed, and
@@ -746,17 +793,23 @@ impl ClientAuth {
 
     /// A usable bearer `<SubjectConfirmation>`, and the instant the
     /// assertion is good until, in ms.
-    fn window(
-        &self,
-        read: &Read,
-        recipients: &[String],
-    ) -> Result<i64, AuthRefusal> {
+    fn window(&self, read: &Read, ask: &GrantAsk) -> Result<i64, AuthRefusal> {
+        let ours = &ask.audiences;
+        let mut recipients = ours.clone();
+        if ask.exchange.as_ref().is_some_and(|one| one.forwarding) {
+            recipients.extend(self.issuers.consumer_services(&ask.client_id));
+        }
+        let method = if read.version == "1.1" {
+            BEARER_11
+        } else {
+            BEARER
+        };
         let now = self.now_s() * 1000;
         let skew = self.skew() * 1000;
         let bearer: Vec<&Confirmation> = read
             .confirmations
             .iter()
-            .filter(|one| one.method == BEARER)
+            .filter(|one| one.method == method)
             .collect();
         if bearer.is_empty() {
             let named: Vec<String> = read
@@ -769,7 +822,7 @@ impl ClientAuth {
                 format!(
                     "RFC 7522 section 3 item 5: the <Subject> must contain at \
                      least one <SubjectConfirmation> whose Method is \
-                     \"{BEARER}\". This assertion carries {}.",
+                     \"{method}\". This assertion carries {}.",
                     if named.is_empty() {
                         "none".to_string()
                     } else {
@@ -809,7 +862,7 @@ impl ClientAuth {
                      this assertion was delivered to, which is {}.",
                     bearer.len(),
                     discarded.join("; "),
-                    recipients.join(" or ")
+                    ours.join(" or ")
                 ),
             ));
         };
@@ -896,6 +949,25 @@ fn claims_of(attributes: &BTreeMap<String, Vec<String>>) -> Map<String, Json> {
         .collect()
 }
 
+/// The `<Subject>` of a client assertion as it was sent (item 3B: it is the
+/// client_id), read UNVERIFIED and for one purpose: to choose the registered
+/// client it is then checked against, whose certificate has to verify it. An
+/// encrypted one names nobody here, as in Node's `clientFrom()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn unverified_subject(assertion: &str) -> String {
+    let bytes = crate::js::node_base64url(assertion.trim());
+    match read(&String::from_utf8_lossy(&bytes)) {
+        Ok((read, _)) => read.subject,
+        Err(why) => {
+            tracing::debug!(
+                "The SAML client_assertion could not be read for its \
+                 subject: {why}"
+            );
+            String::new()
+        }
+    }
+}
+
 fn root_name(xml: &str) -> Result<String, String> {
     let doc = Document::parse(xml)
         .map_err(|e| format!("the assertion is not well-formed XML: {e}"))?;
@@ -932,15 +1004,7 @@ fn read(xml: &str) -> Result<(Read, Option<String>), String> {
         })?;
     let whole = Some(root);
     if !attr(&doc, whole, "MajorVersion").is_empty() {
-        let read = Read {
-            version: format!(
-                "{}.{}",
-                attr(&doc, whole, "MajorVersion"),
-                attr(&doc, whole, "MinorVersion")
-            ),
-            ..Read::default()
-        };
-        return Ok((read, None));
+        return Ok((read_saml11(&doc, root), None));
     }
     let subject = child(&doc, root, "Subject");
     let name_id = subject.and_then(|s| child(&doc, s, "NameID"));
@@ -1006,17 +1070,93 @@ fn read(xml: &str) -> Result<(Read, Option<String>), String> {
             out.attributes.entry(name).or_default().extend(values);
         }
     }
-    if let Some(signature) = child(&doc, root, "Signature") {
-        out.signed = true;
-        let named = child(&doc, signature, "KeyInfo")
-            .and_then(|id| child(&doc, id, "X509Data"))
-            .and_then(|id| child(&doc, id, "X509Certificate"))
-            .map(|id| text_of(&doc, Some(id)))
-            .filter(|text| !text.is_empty());
-        // One that cannot be read names no registered certificate.
-        out.key_info = named.map(|text| der_of(&text).unwrap_or_default());
-    }
+    read_signature(&doc, root, &mut out);
     Ok((out, encrypted_id))
+}
+
+/// Whether it is signed, and the certificate its signature names.
+fn read_signature(doc: &Document, root: NodeId, out: &mut Read) {
+    let Some(signature) = child(doc, root, "Signature") else {
+        return;
+    };
+    out.signed = true;
+    let named = child(doc, signature, "KeyInfo")
+        .and_then(|id| child(doc, id, "X509Data"))
+        .and_then(|id| child(doc, id, "X509Certificate"))
+        .map(|id| text_of(doc, Some(id)))
+        .filter(|text| !text.is_empty());
+    // One that cannot be read names no registered certificate.
+    out.key_info = named.map(|text| der_of(&text).unwrap_or_default());
+}
+
+/// `readSaml11()`: a SAML 1.1 assertion in the same shape. Its identifier,
+/// issuer and instant are attributes of the root, and its subject is in each
+/// statement; a confirmation has no Recipient and no end of its own.
+fn read_saml11(doc: &Document, root: NodeId) -> Read {
+    let whole = Some(root);
+    let conditions = child(doc, root, "Conditions");
+    let subjects: Vec<NodeId> = doc
+        .child_elements(root)
+        .into_iter()
+        .filter(|id| local(doc, *id).ends_with("Statement"))
+        .filter_map(|id| child(doc, id, "Subject"))
+        .collect();
+    // The same in every statement, or nobody: two statements naming two
+    // people are a document saying two things.
+    let names: Vec<String> = subjects
+        .iter()
+        .map(|id| text_of(doc, child(doc, *id, "NameIdentifier")))
+        .collect();
+    let subject = match names.split_first() {
+        Some((first, rest)) if rest.iter().all(|one| one == first) => {
+            first.clone()
+        }
+        _ => String::new(),
+    };
+    let mut out = Read {
+        id: attr(doc, whole, "AssertionID").trim().to_string(),
+        version: format!(
+            "{}.{}",
+            attr(doc, whole, "MajorVersion"),
+            attr(doc, whole, "MinorVersion")
+        ),
+        issue_instant: attr(doc, whole, "IssueInstant"),
+        issuer: attr(doc, whole, "Issuer"),
+        has_subject: !subjects.is_empty(),
+        subject,
+        has_conditions: conditions.is_some(),
+        not_before: attr(doc, conditions, "NotBefore"),
+        not_on_or_after: attr(doc, conditions, "NotOnOrAfter"),
+        authenticated: child(doc, root, "AuthenticationStatement").is_some(),
+        ..Read::default()
+    };
+    for one in subjects {
+        for confirmation in children(doc, one, "SubjectConfirmation") {
+            out.confirmations.extend(
+                children(doc, confirmation, "ConfirmationMethod").map(|id| {
+                    Confirmation {
+                        method: text_of(doc, Some(id)),
+                        ..Confirmation::default()
+                    }
+                }),
+            );
+        }
+    }
+    let held = conditions.map(|c| doc.child_elements(c));
+    for one in held.unwrap_or_default() {
+        let name = local(doc, one);
+        if name == "AudienceRestrictionCondition" {
+            out.audiences.extend(
+                children(doc, one, "Audience")
+                    .map(|id| text_of(doc, Some(id)))
+                    .filter(|text| !text.is_empty()),
+            );
+        } else if !KNOWN_CONDITIONS_11.contains(&name) {
+            out.unknown_conditions.push(name.to_string());
+        }
+    }
+    read_signature(doc, root, &mut out);
+    out
 }
 
 /// An element as a document of its own: with the namespaces it stood in.
@@ -1068,6 +1208,53 @@ mod tests {
         assert_eq!(read.confirmations[0].recipient, "r");
         assert!(!read.signed);
         assert_eq!(claims_of(&read.attributes)["department"], "seven");
+    }
+
+    #[test]
+    fn a_saml_1_1_assertion_is_read_into_the_same_shape() {
+        let of = |second: &str| {
+            let subject = |name: &str| {
+                format!(
+                    "<s:Subject><s:NameIdentifier>{name}</s:NameIdentifier>\
+                     <s:SubjectConfirmation><s:ConfirmationMethod>{BEARER_11}\
+                     </s:ConfirmationMethod></s:SubjectConfirmation>\
+                     </s:Subject>"
+                )
+            };
+            format!(
+                "<s:Assertion xmlns:s=\"urn:oasis:names:tc:SAML:1.0:assertion\" \
+                 MajorVersion=\"1\" MinorVersion=\"1\" AssertionID=\"_a\" \
+                 Issuer=\"an-issuer\" IssueInstant=\"2026-01-01T00:00:00Z\">\
+                 <s:Conditions NotOnOrAfter=\"2026-01-01T00:05:00Z\">\
+                 <s:AudienceRestrictionCondition><s:Audience>here\
+                 </s:Audience></s:AudienceRestrictionCondition>\
+                 <s:DoNotCacheCondition/></s:Conditions>\
+                 <s:AuthenticationStatement>{}</s:AuthenticationStatement>\
+                 <s:AttributeStatement>{}</s:AttributeStatement>\
+                 </s:Assertion>",
+                subject("alicew"),
+                subject(second)
+            )
+        };
+        let (one, encrypted) = read(&of("alicew")).unwrap();
+        assert!(encrypted.is_none() && !one.signed && one.authenticated);
+        assert_eq!((&*one.id, &*one.version), ("_a", "1.1"));
+        assert_eq!((&*one.issuer, &*one.subject), ("an-issuer", "alicew"));
+        assert_eq!(one.audiences, ["here"]);
+        assert!(one.unknown_conditions.is_empty());
+        assert_eq!(one.confirmations[0].method, BEARER_11);
+        // Two people are nobody.
+        let (two, _) = read(&of("bobw")).unwrap();
+        assert!(two.has_subject && two.subject.is_empty());
+    }
+
+    #[test]
+    fn a_client_assertion_names_its_client() {
+        let xml = "<Assertion Version=\"2.0\"><Subject><NameID>an-app\
+                   </NameID></Subject></Assertion>";
+        let sent = sts_crypto::b64::encode(xml.as_bytes());
+        assert_eq!(unverified_subject(&sent), "an-app");
+        assert_eq!(unverified_subject("not one"), "");
     }
 
     #[test]

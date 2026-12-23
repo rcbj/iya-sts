@@ -229,6 +229,52 @@ function world() {
 }
 
 /**
+ * What the sessions page alone tells apart, put into a world: the kinds of
+ * session, one that ended, an arrival, tickets, and a connection another
+ * node holds.
+ *
+ * @param {any} w - the world
+ * @returns {void}
+ */
+function everyKindOfSession(w) {
+  const add = function (id, startedAgo, view, more) {
+    w.sessions[id] = Object.assign({ id: id, user: { username: 'dora',
+      sub: DORA }, authTime: NOW / 1000 - startedAgo,
+      startedAt: NOW - startedAgo * 1000, amr: ['pwd'], acr: '1',
+      expires: NOW + 60000, events: [], view: view }, more || {});
+  };
+  add('console', 50, { sub: DORA, relyingPartySurface: 'admin',
+    relyingPartyLabel: 'Admin console', relyingPartyClientId: 'sts-admin',
+    derivedFrom: 's1', relyingPartyRenewals: 3,
+    relyingPartyRenewedAt: NOW - 5000, startedThrough: 'OpenID Connect' },
+  { rpTokens: { refreshToken: 'a-refresh-token' } });
+  add('portal', 49, { relyingPartySurface: 'portal' });
+  add('scim', 48, { startedThrough: 'SCIM', apiCalls: 7,
+                    lastSeenAt: NOW - 2000 }, { credentialKey: 'k' });
+  add('spire', 47, {}, { credentialKey: 'k2' });
+  add('visitor', 46, { username: '', authenticated: false,
+                       accountSetId: 'set-1', startedThrough: 'partner1' });
+  add('arrival', 45, {}, { chosen: false });
+  add('run-out', 44, {}, { expires: NOW });
+  add('idle', 43, {}, { over: 'idle' });
+  w.principals.dora.signedOutAt = NOW - 1000;
+  w.tickets = [
+    { kind: 'Kerberos TGT', state: 'valid', subject: 'dora@STS.MOCK',
+      issuedAt: NOW - 40000, expiresAtMs: NOW + 36000000, realm: 'STS.MOCK',
+      etype: 'aes256-cts-hmac-sha384-192' },
+    { kind: 'Kerberos TGT', state: 'valid', subject: 'emil@STS.MOCK',
+      issuedAt: NOW - 500 },
+    { kind: 'Kerberos TGT', state: 'revoked', subject: 'dora@STS.MOCK',
+      issuedAt: NOW - 41000 },
+    { kind: 'Kerberos service ticket', state: 'valid', subject: 'dora' }];
+  w.gnap[1].derivedFrom = 'gnap-1';
+  w.gnap[1].ro = { username: 'dora', amr: ['pwd'], acr: '1' };
+  w.ldap.push({ id: 'c-8', key: 'emil', dn: '', secure: false, port: 389,
+                boundAt: NOW - 300, remote: true, node: 'n2', nodeName: '' },
+              { id: 'c-9', key: '', dn: '', secure: false, port: 389 });
+}
+
+/**
  * The fakes over one world, each method recorded.
  *
  * @param {any} rec - the recorder
@@ -294,11 +340,24 @@ function fakes(rec, w, on) {
       return w.sessions[id] || null;
     }),
     sessionView: f('authn', 'sessionView', function (one) {
-      return { id: one.id, username: one.user.username, methods: one.amr,
-               assuranceLevel: one.acr, expires: one.expires };
+      return Object.assign({ id: one.id, username: one.user.username,
+        methods: one.amr, assuranceLevel: one.acr, expires: one.expires },
+                           one.view || {});
     }),
     sessionStartedAt: f('authn', 'sessionStartedAt', function (one) {
       return one.startedAt;
+    }),
+    sessionEnded: f('authn', 'sessionEnded', function (one) {
+      return one.over || '';
+    }),
+    sessionLifetimeMs: f('authn', 'sessionLifetimeMs', function () {
+      return on.lifetimeMs || 28800000;
+    }),
+    sessionIdleTimeoutMs: f('authn', 'sessionIdleTimeoutMs', function () {
+      return on.idleMs || 0;
+    }),
+    deviceBindingOf: f('authn', 'deviceBindingOf', function (one) {
+      return { bound: one.id === 's1', alg: one.id === 's1' ? 'ES256' : '' };
     }),
     endSessionById: f('authn', 'endSessionById', function (id) {
       const one = w.sessions[id];
@@ -401,6 +460,9 @@ function fakes(rec, w, on) {
       const first = !w.marked[record.key];
       w.marked[record.key] = true;
       return first;
+    }),
+    issuedArtifactsOfKind: f('stats', 'issuedArtifactsOfKind', function () {
+      return w.tickets || [];
     })
   };
   const frontchannel = {
@@ -629,6 +691,12 @@ function fakes(rec, w, on) {
       }
       found.live = false;
       return true;
+    }),
+    liveHeldGrants: f('gnapRevocation', 'liveHeldGrants', function () {
+      return w.gnap;
+    }),
+    holderKeyOf: f('gnapRevocation', 'holderKeyOf', function (grant) {
+      return grant.key;
     })
   };
   const grantManagement = {
@@ -731,6 +799,9 @@ function build(ROOT) {
   const caseOf = function (name, on, steps) {
     const rec = recorder();
     const w = world();
+    if (on.everyKind) {
+      everyKindOfSession(w);
+    }
     const fk = fakes(rec, w, on);
     const table = Object.assign({}, settings, on.settings || {});
     config.value = function (key) {
@@ -985,6 +1056,18 @@ function build(ROOT) {
           { key: EMIL, sub: EMIL, username: 'emil', displayName: 'Emil',
             current: false, sid: 'e1' }] })
       ]);
+    const live = step('who is signed in', 'liveSessions', {}, function (l) {
+      return { rows: l.liveSessions(), rules: Object.assign({},
+        l.sessionExpiryRules) };
+    });
+    caseOf('development: who is signed in', { everyKind: true }, [live]);
+    caseOf('product: who is signed in, with an idle timeout, and nothing ' +
+           'to end a ticket or a connection by', { everyKind: true,
+      product: true, idleMs: 90000, lifetimeMs: 3600000, settings: {
+        'logout.ldapDisconnect': false, 'logout.kerberosSignOut': false } },
+    [live]);
+    caseOf('development: a lifetime of a minute and a bit',
+           { lifetimeMs: 61000, idleMs: 60000 }, [live]);
     caseOf('development: Kerberos off, nothing ldap', { krb5: false,
       settings: { 'logout.ldapDisconnect': false,
                   'logout.kerberosSignOut': false } }, [inventory]);

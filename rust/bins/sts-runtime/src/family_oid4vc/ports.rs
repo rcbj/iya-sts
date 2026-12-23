@@ -483,16 +483,21 @@ impl RealmKeys {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn read(keys: &Arc<Keys>) -> VcResult<RealmKeys> {
         let set: KeySet = keys.key_set().await?;
-        let published = keys.published(&set)?;
+        let credential: Vec<Json> = keys
+            .credential_rows()
+            .await?
+            .into_iter()
+            .map(|row| row["publicJwk"].clone())
+            .collect();
+        // The JWKS lists the credential signers too; here they are told
+        // apart, and each is listed once.
+        let mut published = keys.published(&set)?;
+        published
+            .retain(|jwk| !credential.iter().any(|c| c["kid"] == jwk["kid"]));
         Ok(RealmKeys {
             kid: keys.realm_key("RS256").await?.kid().to_string(),
             published,
-            credential: keys
-                .credential_rows()
-                .await?
-                .into_iter()
-                .map(|row| row["publicJwk"].clone())
-                .collect(),
+            credential,
             keys: keys.clone(),
         })
     }

@@ -18,6 +18,7 @@
 use std::sync::{Arc, OnceLock, Weak};
 
 use serde_json::{json, Map, Value as Json};
+use sts_authn::mechanisms;
 use sts_authn_api::ports::SignInGate;
 use sts_authn_api::wiring::DirectoryPorts;
 use sts_core::errors::codes;
@@ -64,73 +65,14 @@ fn list(v: &Json) -> Vec<String> {
         .collect()
 }
 
-/// `AuthnMechanisms.ofEvent()`: the sign-in mechanisms one authentication
-/// event satisfies. An attested hardware token is asked of a register that
-/// is not here, and is not one of them.
-#[tracing::instrument(level = "debug", skip_all)]
-pub fn mechanisms_of_event(event: &Json) -> Vec<String> {
-    if event["authenticated"] == json!(false) {
-        return Vec::new();
-    }
-    let one = |name: &str| vec![name.to_string()];
-    match text(&event["authority"]["kind"]) {
-        "federation" => return one("federation"),
-        "kerberos" => return one("spnego"),
-        "local" => {}
-        _ => return Vec::new(),
-    }
-    let amr = list(&event["amr"]);
-    let has = |name: &str| amr.iter().any(|a| a == name);
-    let mut out = Vec::new();
-    if has("pwd") {
-        out.push("password".to_string());
-        if text(&event["acr"]) == "mfa" {
-            out.push("password-mfa".to_string());
-        }
-    }
-    if text(&event["context"]["credential"]["kind"]) == "webauthn" {
-        out.push("webauthn".to_string());
-    }
-    if has("pop") {
-        out.push("wallet".to_string());
-    }
-    out
-}
-
-/// `MfaMechanisms.ofEvent()`: the second factor one event used.
-#[tracing::instrument(level = "debug", skip_all)]
-pub fn second_factor_of_event(event: &Json) -> Vec<String> {
-    if event["authenticated"] == json!(false)
-        || text(&event["authority"]["kind"]) != "local"
-        || text(&event["acr"]) != "mfa"
-    {
-        return Vec::new();
-    }
-    let amr = list(&event["amr"]);
-    let used = match text(&event["context"]["credential"]["kind"]) {
-        "webauthn" if amr.iter().any(|a| a == "pwd" || a == "pop") => {
-            "securityKey"
-        }
-        "totp" => "totp",
-        "hotp" => "hotp",
-        "yubiotp" => "yubico-otp",
-        "backup-code" => "recoveryCode",
-        "email-code" => "emailCode",
-        "email-link" => "emailLink",
-        "password" => "password",
-        "wallet" => "wallet",
-        _ => return Vec::new(),
-    };
-    vec![used.to_string()]
-}
-
 // `satisfiedBy(session)`: the union over a session's events, or one event's.
 fn satisfied(
     sign_in: SignIn<'_>,
-    of: impl Fn(&Json) -> Vec<String>,
+    of: impl Fn(&Json) -> Vec<&'static str>,
 ) -> Vec<String> {
+    let of = |event| of(event).into_iter().map(str::to_string);
     let session = match sign_in {
-        SignIn::Event(event) => return of(event),
+        SignIn::Event(event) => return of(event).collect(),
         SignIn::Session(session) => session,
     };
     let mut out: Vec<String> = Vec::new();
@@ -302,7 +244,7 @@ impl IssuanceFacts for Facts {
         Ok(self.allowed(application, person, "mechanisms"))
     }
     fn mechanisms_of(&self, sign_in: SignIn<'_>) -> Vec<String> {
-        satisfied(sign_in, mechanisms_of_event)
+        satisfied(sign_in, mechanisms::of_event)
     }
     fn allowed_second_factors(
         &self,
@@ -313,7 +255,11 @@ impl IssuanceFacts for Facts {
         Ok(self.allowed(application, person, "secondFactors"))
     }
     fn second_factors_of(&self, sign_in: SignIn<'_>) -> Vec<String> {
-        satisfied(sign_in, second_factor_of_event)
+        satisfied(sign_in, |event| {
+            mechanisms::second_factor_of_event(event)
+                .into_iter()
+                .collect()
+        })
     }
     fn phishing_resistance(&self, sign_in: SignIn<'_>) -> Asked<Json> {
         let earned = match sign_in {
@@ -639,26 +585,6 @@ impl sts_authn::ports::Gate for SignInGateSlot {
 }
 
 impl SignInGate for SignInGateSlot {
-    #[tracing::instrument(level = "debug", skip(self))]
-    fn declared_mechanisms(
-        &self,
-        application: &str,
-        username: &str,
-    ) -> Vec<String> {
-        self.asked().map_or_else(Vec::new, |shared| {
-            let facts = &shared.issuance.facts;
-            facts.allowed(application, username, "mechanisms")
-        })
-    }
-
-    #[tracing::instrument(level = "debug", skip(self))]
-    fn mfa_allowed(&self, application: &str, username: &str) -> Vec<String> {
-        self.asked().map_or_else(Vec::new, |shared| {
-            let facts = &shared.issuance.facts;
-            facts.allowed(application, username, "secondFactors")
-        })
-    }
-
     // The GROUPS a person is in, and not `read` and `write`: those are true
     // of everybody while the console is open.
     #[tracing::instrument(level = "debug", skip(self))]
@@ -681,41 +607,6 @@ impl SignInGate for SignInGateSlot {
         shared.map_or_else(String::new, |shared| {
             shared.registers.roster.bootstrap_name()
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_password_with_a_code_is_two_mechanisms_and_one_second_factor() {
-        let event = json!({
-            "authority": { "kind": "local" }, "amr": ["pwd", "otp"],
-            "acr": "mfa", "context": { "credential": { "kind": "totp" } },
-        });
-        assert_eq!(mechanisms_of_event(&event), ["password", "password-mfa"]);
-        assert_eq!(second_factor_of_event(&event), ["totp"]);
-    }
-
-    #[test]
-    fn a_passkey_alone_is_no_second_factor() {
-        let event = json!({
-            "authority": { "kind": "local" }, "amr": ["hwk"], "acr": "mfa",
-            "context": { "credential": { "kind": "webauthn" } },
-        });
-        assert_eq!(mechanisms_of_event(&event), ["webauthn"]);
-        assert!(second_factor_of_event(&event).is_empty());
-    }
-
-    #[test]
-    fn what_authenticated_nobody_satisfies_nothing() {
-        let event = json!({
-            "authenticated": false, "authority": { "kind": "local" },
-            "amr": ["pwd"], "acr": "mfa",
-        });
-        assert!(mechanisms_of_event(&event).is_empty());
-        assert!(second_factor_of_event(&event).is_empty());
     }
 }
 

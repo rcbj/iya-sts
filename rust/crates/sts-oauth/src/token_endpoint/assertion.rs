@@ -65,6 +65,7 @@ impl TokenEndpoint {
             ],
             client_id: client_id.clone(),
             registered: self.clients.client_config_of(client_id),
+            exchange: None,
         };
         let checked = match profile {
             Profile::Jwt => self.auth.verify_jwt_grant(&ask).await,

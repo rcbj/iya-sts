@@ -28,12 +28,6 @@ impl sts_authn::ports::Gate for Gate {
 }
 
 impl sts_authn_api::ports::SignInGate for Gate {
-    fn declared_mechanisms(&self, _: &str, _: &str) -> Vec<String> {
-        Vec::new()
-    }
-    fn mfa_allowed(&self, _: &str, _: &str) -> Vec<String> {
-        Vec::new()
-    }
     fn console_roles_of(&self, _: &str) -> (bool, bool) {
         (false, false)
     }

@@ -14,6 +14,7 @@ mod issuer;
 pub(crate) mod keys;
 pub(crate) mod ports;
 mod publish;
+mod redeemed;
 mod stores;
 mod verifier;
 mod verifier_config;
@@ -179,8 +180,18 @@ impl Vc {
         let fetched = fetched::Fetched::default();
         fetched.register(&d.caches);
         let keys = Keys::over(d);
+        let stores = Arc::new(stores);
+        let offers = Arc::new(redeemed::Redeemed {
+            settings: d.settings.clone(),
+            mode: d.mode.clone(),
+            stores: stores.clone(),
+            once: Once(d.claims.clone()),
+        });
+        if d.oauth.tokens.offers.set(offers).is_err() {
+            tracing::debug!("the token endpoint has its offers already");
+        }
         Arc::new(Vc {
-            stores: Arc::new(stores),
+            stores,
             keys,
             once: Once(d.claims.clone()),
             algorithms: Algorithms::new(

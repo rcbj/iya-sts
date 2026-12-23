@@ -167,6 +167,32 @@ impl Credentials {
         Verdict::of(json!({ "ok": true, "username": name }))
     }
 
+    /// `removeBackupCodes(username)`: the set is cleared and nothing issues
+    /// another; the person generates one themselves.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn remove_backup_codes(&self, username: &str) -> Verdict {
+        let Some(directory) = &self.d.directory else {
+            return no_store();
+        };
+        let name = trimmed(username);
+        if !self.holds_backup_codes(&name) {
+            return errors(
+                codes::STS_AUTHN_0087,
+                format!("No recovery codes have been issued for {name}."),
+            );
+        }
+        if let Err(e) = directory.write_backup_codes(&name, None) {
+            return errors(
+                codes::STS_AUTHN_0081,
+                format!("The credential store refused the write: {e}"),
+            );
+        }
+        tracing::info!(
+            "credentials: the recovery codes for {name} were cleared."
+        );
+        Verdict::of(json!({ "ok": true, "username": name }))
+    }
+
     fn write_keys(&self, name: &str, keys: &[Json]) -> Result<(), Verdict> {
         let Some(directory) = &self.d.directory else {
             return Err(no_store());

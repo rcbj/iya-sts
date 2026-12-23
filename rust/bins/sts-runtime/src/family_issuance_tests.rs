@@ -251,6 +251,47 @@ async fn a_service_account_starts_a_session_only_where_its_policy_opens_one() {
     stack.stop().await;
 }
 
+/// The named authentication policy an application or a group names decides
+/// what may sign in, the lowest precedence first, and one that does not
+/// exist allows nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_named_authentication_policy_is_held_at_the_sign_in() {
+    let stack = started("product", false).await;
+    let base = stack.registry.base_dn_of(&stack.registry.default_realm());
+    for (name, allows, order) in
+        [("keys", "webauthn", "10"), ("words", "password", "5")]
+    {
+        let says = [
+            ("stsauthnpolicymechanism", allows),
+            ("stsauthnpolicyprecedence", order),
+        ];
+        put(&stack, "authnpolicies", "cn", name, &says);
+    }
+    for (app, policy) in [("keys-app", "keys"), ("lost-app", "nowhere")] {
+        let named = [("appidentifier", app), ("appauthnpolicy", policy)];
+        put(&stack, "applications", "cn", app, &named);
+    }
+    let bob = format!("uid=bob,ou=users,{base}");
+    let work = stack.clone();
+    tokio::task::spawn_blocking(move || {
+        let ways = ways_in();
+        let (typed, key) = (&ways[0], &ways[1]);
+        let made = |app: &str, way| sign_in(&work, "bob", app, way).0;
+        assert!(made("", typed));
+        assert!(!made("keys-app", typed));
+        assert!(made("keys-app", key));
+        assert!(!made("lost-app", typed) && !made("lost-app", key));
+        // A group of theirs names the policy with the lower precedence.
+        let group = [("stsauthnpolicy", "words"), ("member", &bob)];
+        put(&work, "groups", "cn", "typists", &group);
+        assert!(made("keys-app", typed));
+        assert!(!made("keys-app", key));
+    })
+    .await
+    .unwrap();
+    stack.stop().await;
+}
+
 /// Who administers is read from the roster's groups: a second factor may
 /// be asked of administrators alone.
 #[tokio::test(flavor = "multi_thread")]
