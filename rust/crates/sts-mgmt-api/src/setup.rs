@@ -153,8 +153,9 @@ pub trait SetupPorts: Send + Sync {
         let _ = row;
         None
     }
-    /// The remote enforcement points in front of an application and those
-    /// embedded in it, as members of its page; None where the process does
+    /// The remote enforcement points in front of an application, those
+    /// embedded in it, and what its delegation means across the realm's
+    /// Kerberos trusts, as members of its page; None where the process does
     /// not say.
     fn application_points(&self, row: &Json) -> Option<Json> {
         let _ = row;

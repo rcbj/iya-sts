@@ -337,7 +337,7 @@ async fn the_first_signature_of_a_new_realm_names_its_certificate() {
         let meta = meta.json();
         let (header, _) = claims_of(meta["signed_metadata"].as_str().unwrap());
         let wanted = more["signedMetadataAlgorithm"].as_str();
-        assert_eq!(header["alg"], wanted.unwrap_or("RS256"));
+        assert_eq!(header["alg"], wanted.unwrap_or("ES384"));
         let chain = header["x5c"].as_array().map_or(0, Vec::len);
         assert!(chain > 1, "{header}");
         run.stop().await;

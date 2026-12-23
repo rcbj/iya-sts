@@ -17,6 +17,7 @@
 //!
 //! NODE SERVES NO KPASSWD (RFC 3244), and so neither does this.
 
+mod across;
 mod admin;
 pub(crate) mod basics;
 #[cfg(test)]
@@ -746,6 +747,10 @@ impl Family for KerberosFamily {
 
     fn admin(&self, asked: &AskedOperation<'_>) -> Option<Answered> {
         self.administer(asked)
+    }
+
+    fn application_page(&self, row: &Json) -> Option<(&'static str, Json)> {
+        Some(("krb5Across", self.application_across(row)?))
     }
 }
 

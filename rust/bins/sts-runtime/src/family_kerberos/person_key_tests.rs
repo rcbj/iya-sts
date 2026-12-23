@@ -53,7 +53,8 @@ impl Service {
         let settings = json!({
             "mode": "product",
             "keys": { "source": "generated" },
-            "krb5": { "enabled": true },
+            // The vectors hold every enctype, the SHA-1 ones too.
+            "krb5": { "enabled": true, "allowSha1Enctypes": true },
             "persistence": { "mode": "memory", "atomicUnits": atomic },
         });
         let settings = Arc::new(Settings::new(settings, HashMap::new()));

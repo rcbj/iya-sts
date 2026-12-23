@@ -2508,13 +2508,17 @@ impl SetupPorts for Setup {
     }
     fn application_points(&self, row: &Json) -> Option<Json> {
         let identifier = row["identifier"].as_str()?;
-        self.views
-            .xacml
-            .of_application(identifier)
-            .inspect_err(|e| {
-                tracing::warn!("an application's points are not read: {}", e.0)
-            })
-            .ok()
+        let points = self.views.xacml.of_application(identifier);
+        let mut page = points.unwrap_or_else(|e| {
+            tracing::warn!("an application's points are not read: {}", e.0);
+            json!({})
+        });
+        // Null for an application that is not declared for Kerberos.
+        page["krb5Across"] = Json::Null;
+        for (name, value) in self.families.application_page(row) {
+            page[name] = value;
+        }
+        Some(page)
     }
     fn view(
         &self,

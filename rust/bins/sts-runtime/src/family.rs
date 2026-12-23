@@ -96,6 +96,16 @@ pub trait Family: Send + Sync {
         let _ = asked;
         None
     }
+
+    /// A member of an application's page that only this family can fill.
+    /// Asked in the application's realm; it reads and writes nothing.
+    fn application_page(
+        &self,
+        row: &serde_json::Value,
+    ) -> Option<(&'static str, serde_json::Value)> {
+        let _ = row;
+        None
+    }
 }
 
 /// What exists once the certificate authority has started
@@ -668,6 +678,18 @@ impl Families {
             .iter()
             .find(|f| f.administers(asked.family))
             .and_then(|f| f.admin(asked))
+    }
+
+    /// What the families add to an application's page.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn application_page(
+        &self,
+        row: &serde_json::Value,
+    ) -> Vec<(&'static str, serde_json::Value)> {
+        self.0
+            .iter()
+            .filter_map(|f| f.application_page(row))
+            .collect()
     }
 }
 

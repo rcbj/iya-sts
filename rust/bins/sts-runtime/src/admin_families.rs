@@ -1337,6 +1337,15 @@ impl AdminFamilies {
 }
 
 impl AdminFamilies {
+    /// What the protocol families add to one application's page.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn application_page(&self, row: &Json) -> Vec<(&'static str, Json)> {
+        self.protocols
+            .get()
+            .map(|families| families.application_page(row))
+            .unwrap_or_default()
+    }
+
     /// The `credentials` of one person's page.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn person_credentials(&self, username: &str) -> Option<Json> {
