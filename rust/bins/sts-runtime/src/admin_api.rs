@@ -2589,6 +2589,9 @@ pub struct AdminStack {
     account: Arc<sts_mgmt_api::account::AccountApi>,
     /// The families' acts, answered once the router hands them over.
     pub families: Arc<crate::admin_families::AdminFamilies>,
+    /// Written by this service's own Shared Signals receivers
+    /// (`family_ssf`), and declared here.
+    pub(crate) announcements: RealmMap<Json>,
 }
 
 impl AdminStack {
@@ -2809,7 +2812,7 @@ impl AdminStack {
                 roster,
                 persistence: parts.persistence.clone(),
                 catalogs: parts.catalogs.clone(),
-                announcements,
+                announcements: announcements.clone(),
             }),
             families: families.clone(),
             facts: ProcessFacts {
@@ -2856,6 +2859,7 @@ impl AdminStack {
             account,
             families,
             serial: Arc::new(tokio::sync::Mutex::new(())),
+            announcements,
         })
     }
 

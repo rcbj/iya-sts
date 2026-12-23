@@ -101,6 +101,15 @@ pub struct OutboundAsk {
     /// The answer is a signed artifact whose signature is checked before a
     /// byte of it is believed, so plain http is allowed.
     pub signed_artifact: bool,
+    /// Plain http to 127.0.0.1, which is a kubelet's read-only port.
+    pub loopback_http: bool,
+    /// The server's chain is verified and its name is not.
+    pub chain_only: bool,
+    /// A client certificate and its key, as PEM.
+    pub identity: Option<(String, String)>,
+    /// The server is a kubelet, for which a realm in development may turn
+    /// verification off (`spiffe.k8sSkipKubeletVerification`).
+    pub kubelet: bool,
 }
 
 /// What it answered, when it answered well.

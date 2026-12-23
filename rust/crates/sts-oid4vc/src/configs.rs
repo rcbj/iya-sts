@@ -4,6 +4,7 @@
 //! `vc_configs.ts`: the credential configurations this issuer offers, their
 //! formats and scopes, and what each is signed with and bound to.
 
+use serde::{Deserialize, Serialize};
 use sts_crypto::algorithms::{Registry, Surface};
 
 use crate::algorithms::{is_eddsa, Algorithms};
@@ -18,11 +19,15 @@ pub const VC_CONTEXT: &str = "https://www.w3.org/2018/credentials/v1";
 pub const DID_BINDING_METHODS: [&str; 2] = ["did:jwk", "did:key"];
 
 /// A credential format identifier (OpenID4VCI Appendix A).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Format {
+    #[serde(rename = "dc+sd-jwt")]
     SdJwtVc,
+    #[serde(rename = "jwt_vc_json")]
     JwtVcJson,
+    #[serde(rename = "ldp_vc")]
     LdpVc,
+    #[serde(rename = "mso_mdoc")]
     MsoMdoc,
 }
 

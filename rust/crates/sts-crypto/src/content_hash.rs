@@ -20,6 +20,35 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
     openssl::sha::sha1(data)
 }
 
+/// `sha256OfFile(file, limit)`: a file's SHA-256 in lower-case hex, read a
+/// piece at a time; a `limit` above 0 refuses a larger file. It blocks, so
+/// it is a crypto thread's work.
+#[tracing::instrument(level = "debug")]
+pub fn sha256_of_file(
+    file: &std::path::Path,
+    limit: u64,
+) -> Result<String, String> {
+    use std::io::Read;
+    let mut opened = std::fs::File::open(file).map_err(|e| e.to_string())?;
+    let size = opened.metadata().map_err(|e| e.to_string())?.len();
+    if limit > 0 && size > limit {
+        return Err(format!(
+            "workload {} exceeds size limit ({size} > {limit})",
+            file.display()
+        ));
+    }
+    let mut hash = openssl::sha::Sha256::new();
+    let mut piece = vec![0u8; 64 * 1024];
+    loop {
+        match opened.read(&mut piece).map_err(|e| e.to_string())? {
+            0 => break,
+            n => hash.update(&piece[..n]),
+        }
+    }
+    let digest = hash.finish();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// One of HTTP Digest's hashes (RFC 7616; `httpDigestHash()`), lower-case
 /// hex, by Node's name for it: `sha256`, `sha512-256` or `md5`. `None` for
 /// any other. MD5 is the RFC's older algorithm, which a caller offers only

@@ -194,6 +194,52 @@ fn csr_public_key(csr: &[u8]) -> Result<String, String> {
     })
 }
 
+/// `spiffeIdFromCsr(csr)`: the first SPIFFE ID among the URI
+/// subjectAltNames a certificate signing request asks for, `None` where it
+/// asks for none or cannot be read.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn spiffe_id_from_csr(csr: &[u8]) -> Option<String> {
+    let (requests, alt_name) = (
+        der::oid("1.2.840.113549.1.9.14").ok()?,
+        der::oid("2.5.29.17").ok()?,
+    );
+    let outer = der::read(csr).filter(|e| e.tag == der::SEQUENCE)?;
+    let parts = der::children(outer.content)?;
+    let info = der::children(parts.first()?.content)?;
+    let attributes = info.get(3).filter(|e| e.tag == 0xa0)?;
+    for attribute in der::children(attributes.content)? {
+        let fields = der::children(attribute.content)?;
+        let [kind, values, ..] = fields.as_slice() else {
+            return None;
+        };
+        if kind.raw != requests {
+            continue;
+        }
+        for value in der::children(values.content)? {
+            for extension in der::children(value.content)? {
+                let fields = der::children(extension.content)?;
+                let (Some(kind), Some(held)) = (fields.first(), fields.last())
+                else {
+                    return None;
+                };
+                if kind.raw != alt_name {
+                    continue;
+                }
+                let names = der::read(held.content)?;
+                let found = der::children(names.content)?
+                    .iter()
+                    .filter(|name| name.tag == 0x86)
+                    .map(|n| String::from_utf8_lossy(n.content).into_owned())
+                    .find(|id| SpiffeId::parse(id).is_ok());
+                if found.is_some() {
+                    return found;
+                }
+            }
+        }
+    }
+    None
+}
+
 impl SpiffeAuthority {
     /// Every check of an SVID that comes before anything is signed: the id
     /// is one, of the trust domain this realm issues in

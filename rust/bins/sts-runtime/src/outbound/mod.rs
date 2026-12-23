@@ -53,7 +53,7 @@ use sts_core::mode::Mode;
 use sts_core::settings::Settings;
 use sts_trust::door::Door;
 use sts_trust::outbound::hosts::{Exemption, Hosts, NotDialled, Resolver};
-use sts_trust::outbound::policy::{Family, Policy};
+use sts_trust::outbound::policy::{Anchors, Family, Policy};
 use sts_trust::outbound::profiles::TlsProfiles;
 use sts_trust::ports::{
     self, BoxFuture, HttpOutcome, HttpRequest, LdapOutcome, LdapRequest,
@@ -273,6 +273,16 @@ impl Ask<'_> {
         let host = url.as_ref().and_then(Url::host_str);
         effect.may_go(self.method.as_str(), host.unwrap_or("a partner"))
     }
+}
+
+/// How the server is held to its certificate, where that is not the
+/// family's own way.
+#[derive(Default)]
+struct Server {
+    /// These anchors, in place of the family's.
+    only: Option<Anchors>,
+    /// Its chain and not its name.
+    any_name: bool,
 }
 
 /// Connections open and being opened, by destination.
@@ -495,18 +505,76 @@ impl OutboundDoor {
     /// An HTTP request, and its answer whatever the status.
     #[tracing::instrument(level = "debug", skip_all, fields(what = ask.family.what))]
     pub async fn send(&self, ask: Ask<'_>) -> Result<Answer, Unanswered> {
+        self.ask(ask, Server::default()).await
+    }
+
+    /// [`OutboundDoor::send`], the server verified against these CA
+    /// certificates and NO others: `requestConfigured()`'s `ca`, which takes
+    /// the place of the family's anchors where [`Ask::ca`] is beside them.
+    /// One certificate in each text.
+    #[tracing::instrument(level = "debug", skip_all, fields(what = ask.family.what))]
+    pub async fn send_trusting_only(
+        &self,
+        ask: Ask<'_>,
+        pems: Vec<String>,
+    ) -> Result<Answer, Unanswered> {
+        let server = Server {
+            only: Some(Anchors {
+                system: false,
+                pems,
+            }),
+            any_name: false,
+        };
+        self.ask(ask, server).await
+    }
+
+    /// The same, the server's chain verified and its NAME not
+    /// (`requestConfigured()`'s `chainOnly`): for a server the administrator
+    /// reaches at an address its certificate does not name. By the family's
+    /// anchors where no certificate is given.
+    #[tracing::instrument(level = "debug", skip_all, fields(what = ask.family.what))]
+    pub async fn send_to_any_name(
+        &self,
+        ask: Ask<'_>,
+        pems: Vec<String>,
+    ) -> Result<Answer, Unanswered> {
+        let only = (!pems.is_empty()).then_some(Anchors {
+            system: false,
+            pems,
+        });
+        let server = Server {
+            only,
+            any_name: true,
+        };
+        self.ask(ask, server).await
+    }
+
+    /// The policy of every family's requests.
+    // Hot path: an accessor.
+    pub fn policy(&self) -> &Policy {
+        &self.parts.policy
+    }
+
+    /// Boxed, so that a caller's own futures do not carry the type of a
+    /// whole HTTP exchange each.
+    fn ask<'a>(
+        &'a self,
+        ask: Ask<'a>,
+        server: Server,
+    ) -> BoxFuture<'a, Result<Answer, Unanswered>> {
+        Box::pin(self.ask_in(ask, server))
+    }
+
+    async fn ask_in(
+        &self,
+        ask: Ask<'_>,
+        server: Server,
+    ) -> Result<Answer, Unanswered> {
         ask.may_go()?;
-        if !self
-            .parts
-            .settings
-            .value_of("federation.outbound")
-            .as_bool()
-        {
-            return Err(Unanswered::new(
-                How::Off,
-                "outbound requests are turned off (federation.outbound)",
-            ));
-        }
+        self.parts
+            .policy
+            .sends(ask.family)
+            .map_err(|why| Unanswered::new(How::Off, why))?;
         let url = Url::parse(ask.url)
             .map_err(|_| Unanswered::new(How::Url, "it is not a URL"))?;
         let host = url.host_str().unwrap_or("").to_string();
@@ -553,17 +621,23 @@ impl OutboundDoor {
             let verify = if policy.skips_verification(ask.family) {
                 Verify::Nobody
             } else {
-                Verify::Against(
-                    policy.anchors(ask.family.use_case, &ask.ca).map_err(
-                        |refused| {
+                let anchors = match server.only {
+                    Some(only) => only,
+                    None => policy
+                        .anchors(ask.family.use_case, &ask.ca)
+                        .map_err(|refused| {
                             Unanswered::coded(
                                 How::Build,
                                 refused.code,
                                 refused.why,
                             )
-                        },
-                    )?,
-                )
+                        })?,
+                };
+                if server.any_name {
+                    Verify::ChainAgainst(anchors)
+                } else {
+                    Verify::Against(anchors)
+                }
             };
             Some(Tls {
                 verify,

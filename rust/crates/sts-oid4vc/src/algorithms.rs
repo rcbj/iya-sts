@@ -50,7 +50,7 @@ impl Algorithms {
     }
 
     // A hot path of every list: no span.
-    pub(crate) fn policy(&self) -> &dyn JosePolicy {
+    pub fn policy(&self) -> &dyn JosePolicy {
         self.policy.as_ref()
     }
 

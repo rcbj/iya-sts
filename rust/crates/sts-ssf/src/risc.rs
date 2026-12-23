@@ -1105,6 +1105,42 @@ impl<'a> Risc<'a> {
         self.rows.insert(id.to_string(), row);
     }
 
+    /// `rowFor(accountId, { iss })`: the account's row, made where there is
+    /// none. `None` for no account.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn row_for(&mut self, id: &str, issuer: &str) -> Option<Object> {
+        if id.is_empty() {
+            return None;
+        }
+        if !self.has(id) {
+            let seed = Seed {
+                iss: issuer.to_string(),
+                ..Seed::default()
+            };
+            let mut row = blank_row(self.world, id, seed);
+            push(
+                &mut row,
+                "notes",
+                "This row was created by an event rather than by a directory \
+                 write, so nothing here has ever held this account."
+                    .into(),
+                usize::MAX,
+            );
+            self.put(id, row);
+            self.trim(id);
+        }
+        self.get(id)
+    }
+
+    /// An event about the account was not sent because of its holder's
+    /// opt-out.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn count_suppressed(&mut self, id: &str) {
+        if let Some(row) = self.rows.get_mut(id) {
+            add_one(row, "suppressed");
+        }
+    }
+
     /// `list()`: every row, oldest first.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn list(&self) -> Vec<Object> {

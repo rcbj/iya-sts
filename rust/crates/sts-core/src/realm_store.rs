@@ -955,6 +955,23 @@ where
         rows.into_iter().map(|(k, v)| (k, V::clone(&v))).collect()
     }
 
+    /// The rows `wanted` names, in the store's order, and no other one
+    /// copied. [`RealmView::entries`] copies every row there is.
+    // Hot path (a store's own operations): no span.
+    pub fn pick(
+        &self,
+        mut wanted: impl FnMut(&str, &V) -> bool,
+    ) -> Vec<(String, V)> {
+        let rows = match self.staged() {
+            Some(mine) => mine.entries(),
+            None => self.part.entries(),
+        };
+        rows.into_iter()
+            .filter(|(key, row)| wanted(key, row))
+            .map(|(key, row)| (key, V::clone(&row)))
+            .collect()
+    }
+
     pub fn update<R>(
         &self,
         key: &str,

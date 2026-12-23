@@ -13,6 +13,10 @@
 //! | [`tpm`] | `spiffe/spiffe_tpm.ts` |
 //! | [`authority`] | `spiffe/spiffe_ca.ts` |
 //! | [`workload`] | `spiffe/spiffe_workload_attestation.ts` |
+//! | [`proto`] | `spiffe/protos/`, compiled |
+//! | [`brokers`] | `parseBrokers()`, `spiffe/spiffe_auth.ts` |
+//! | [`surface`] | `description()` and `state()`, over Node's own sentences |
+//! | [`form`] | the bodies of `admin-core/admin_actions.ts`'s SPIFFE acts |
 //! | [`patterns`] | `csvPatternProblem()`, `common/pattern_safety.js` |
 //!
 //! A library: no socket, no gRPC server, no route, no timer. What a module
@@ -25,11 +29,16 @@
 pub mod agent_path;
 pub mod attest;
 pub mod authority;
+pub mod brokers;
+pub mod form;
 pub mod id;
 mod js;
 pub mod model;
 pub mod patterns;
 pub mod ports;
+pub mod proto;
 pub mod registry;
+pub mod surface;
 pub mod tpm;
 pub mod workload;
+pub mod workload_k8s;
