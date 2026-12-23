@@ -854,7 +854,7 @@ impl OAuthStack {
                 },
                 persistence: parts.persistence.clone(),
             }),
-            Arc::new(crate::solo::AuditedEffects(parts.audit.clone())),
+            crate::solo::AuditedEffects::new(parts.audit.clone()),
         ));
         let accepts = mode.clone();
         let clients: Arc<dyn sts_oauth::clients::Clients> =

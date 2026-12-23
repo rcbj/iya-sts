@@ -144,14 +144,57 @@ impl RunRows for RunStore {
 /// The application register's side effects (`AppEffects`): its audit rows
 /// into the audit log, every other effect the not-yet-loaded families'
 /// answer (`NoEffects`).
-pub struct AuditedEffects(pub Arc<sts_audit::AuditLog>);
+///
+/// An application removed takes the roles it owned, and itself off every
+/// other one, once [`AuditedEffects::told`] says which register holds them.
+/// Weak, because the application register holds this and that one it.
+pub struct AuditedEffects {
+    audit: Arc<sts_audit::AuditLog>,
+    gone: std::sync::OnceLock<ApplicationGone>,
+}
+
+type ApplicationGone = Box<dyn Fn(&str, &str) + Send + Sync>;
+
+impl AuditedEffects {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new(audit: Arc<sts_audit::AuditLog>) -> Arc<AuditedEffects> {
+        Arc::new(AuditedEffects {
+            audit,
+            gone: std::sync::OnceLock::new(),
+        })
+    }
+
+    /// Names the registers an application removed is taken out of, once.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn told(&self, registers: &sts_registers::cascade::Registers) {
+        let roles = Arc::downgrade(&registers.roles);
+        let applications = Arc::downgrade(&registers.applications);
+        let audit = registers.audit.clone();
+        let filled = self.gone.set(Box::new(move |identifier, via| {
+            let (Some(roles), Some(applications)) =
+                (roles.upgrade(), applications.upgrade())
+            else {
+                return;
+            };
+            sts_registers::cascade::Registers {
+                roles,
+                applications,
+                audit: audit.clone(),
+            }
+            .application_gone(identifier, via);
+        }));
+        if filled.is_err() {
+            tracing::debug!("the registers were named already");
+        }
+    }
+}
 
 impl AppEffects for AuditedEffects {
     fn audit(&self, row: &Json) {
-        self.0.audit(row);
+        self.audit.audit(row);
     }
     fn failure(&self, code: sts_core::errors::ErrorCode, row: &Json) {
-        self.0.failure(code.as_str(), row);
+        self.audit.failure(code.as_str(), row);
     }
     fn credential_changed(&self, notice: &Json) {
         NoAppEffects.credential_changed(notice)
@@ -160,6 +203,9 @@ impl AppEffects for AuditedEffects {
         NoAppEffects.certificate_changed(notice)
     }
     fn application_removed(&self, identifier: &str, dn: &str, via: &str) {
+        if let Some(gone) = self.gone.get() {
+            gone(identifier, via);
+        }
         NoAppEffects.application_removed(identifier, dn, via)
     }
     fn end_gnap_grants(&self, id: &str, changed: bool, how: &Json) -> i64 {

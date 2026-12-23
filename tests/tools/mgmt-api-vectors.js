@@ -460,6 +460,134 @@ function checkRust(ROOT, rustFile, nodeFile, check) {
   log.debug("Leaving checkRust().");
 }
 
+// The settings of an answer, whatever groups they are in.
+function settingsOf(answer) {
+  return [].concat.apply([], (answer.groups || []).map(function (group) {
+    return group.settings || [];
+  }));
+}
+
+/**
+ * Takes out of an answer what only the Rust runtime has to say, which its
+ * own test (`mgmt_api_vectors.rs`) names one by one: the settings Node has
+ * no row for, whether a setting it RETIRED can be edited and why not, the
+ * counts of both, and the members of its thread pools in the API document.
+ * What is left is compared with Node's answer whole.
+ *
+ * @param {any} mine - the answer, changed in place
+ * @param {(key: string) => boolean} known - whether Node has the setting
+ * @param {(key: string) => boolean} retired - whether Rust ignores it
+ */
+function withoutRustsOwn(mine, known, retired) {
+  if (Array.isArray(mine)) {
+    mine.forEach(function (one) {
+      withoutRustsOwn(one, known, retired);
+    });
+    return;
+  }
+  if (!mine || typeof mine !== 'object') {
+    return;
+  }
+  if (typeof mine.settingCount === 'number' && Array.isArray(mine.groups)) {
+    const rows = settingsOf(mine);
+    const own = rows.filter(function (row) {
+      return row.key && !known(row.key);
+    });
+    mine.settingCount -= own.length;
+    // A retired row is editable in Node and not here, so neither count has
+    // the two kinds in it.
+    mine.editableCount -= rows.filter(function (row) {
+      return row.editable && (!known(row.key) || retired(row.key));
+    }).length;
+  }
+  if (Array.isArray(mine.settings)) {
+    mine.settings = mine.settings.filter(function (row) {
+      return !row || !row.key || known(row.key);
+    });
+  }
+  if (mine.key && retired(mine.key)) {
+    if (mine.editable === false) {
+      delete mine.restartReason;
+    }
+    delete mine.editable;
+  }
+  Object.keys(mine).forEach(function (name) {
+    withoutRustsOwn(mine[name], known, retired);
+  });
+}
+
+// The members of the API document that describe the Rust runtime's threads.
+function withoutThreads(document) {
+  const strip = function (value, names) {
+    if (!value || typeof value !== 'object') {
+      return;
+    }
+    names.forEach(function (name) {
+      if (value.properties) {
+        delete value.properties[name];
+      }
+    });
+    Object.keys(value).forEach(function (name) {
+      strip(value[name], names);
+    });
+  };
+  const paths = document.paths || {};
+  strip(paths['/admin-api/worker-pools'], ['runtime', 'threadPools']);
+  strip(paths['/admin-api/node-health'], ['runtime', 'threads']);
+  const schemas = (document.components || {}).schemas || {};
+  Object.keys(schemas).forEach(function (name) {
+    if (/^WithThread(Pool|Counts$)/.test(name)) {
+      delete schemas[name];
+    }
+  });
+  strip(schemas.WithPidThreadIdKind, ['allocatedBytes']);
+}
+
+// Whether two answers' bodies say the same, less what is Rust's own.
+function sameAnswer(mine, theirs) {
+  if (mine === theirs) {
+    return true;
+  }
+  const both = [mine, theirs].map(function (text) {
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      log.debug("Caught in sameAnswer(): " + ((e && e.message) || e));
+      return null;
+    }
+  });
+  if (!both[0] || !both[1]) {
+    return false;
+  }
+  const keys = {};
+  const ignored = {};
+  const walk = function (value, each) {
+    if (value && typeof value === 'object') {
+      each(value);
+      Object.keys(value).forEach(function (name) {
+        walk(value[name], each);
+      });
+    }
+  };
+  walk(both[1], function (value) {
+    keys[value.key] = true;
+  });
+  walk(both[0], function (value) {
+    if (/^RETIRED: /.test(String(value.restartReason))) {
+      ignored[value.key] = true;
+    }
+  });
+  both.forEach(function (answer) {
+    withoutRustsOwn(answer, function (key) {
+      return keys[key] === true;
+    }, function (key) {
+      return ignored[key] === true;
+    });
+    withoutThreads(answer);
+  });
+  return JSON.stringify(both[0]) === JSON.stringify(both[1]);
+}
+
 /**
  * Holds what sts-mgmt-api answered (`mgmt-api-rust.json`) to what Node
  * answered, and each answer to Node's own response models (#1353), the
@@ -494,7 +622,7 @@ function checkRustHere(ROOT, rust, node, check) {
     const theirs = node.cases[i] || { answer: {} };
     check(mine.name === theirs.name && mine.status === theirs.answer.status &&
           mine.code === theirs.answer.code &&
-          mine.body === theirs.answer.body,
+          sameAnswer(mine.body, theirs.answer.body),
           'sts-mgmt-api answers "' + mine.name + '" as Node does',
           mine.status + ' ' + mine.code + ' / ' + theirs.answer.status +
           ' ' + theirs.answer.code);

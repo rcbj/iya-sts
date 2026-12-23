@@ -284,28 +284,46 @@ impl DirectoryPorts {
         let Some((realm, key, _)) = self.person(name) else {
             return Ok(Some(false));
         };
-        let attr = attribute.to_ascii_lowercase();
-        let values = values.filter(|v| !v.is_empty());
+        Ok(self.write_all(
+            &realm,
+            &key,
+            seen.map(|seen| (attribute, seen)),
+            &[(attribute, values)],
+        ))
+    }
+
+    // Several attributes of one entry in one write: one version of it, so
+    // no reader and no other node sees half of a change.
+    fn write_all(
+        &self,
+        realm: &str,
+        key: &str,
+        seen: Option<(&str, &str)>,
+        changes: &[(&str, Option<Vec<String>>)],
+    ) -> Option<bool> {
         let stamp = chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string();
         // Into the entry as it is held now, not as it was found: another
         // attribute written in between is kept.
         let mut written = false;
         let mut moved = false;
-        self.directory.update_entry(&realm, &key, &mut |held| {
+        self.directory.update_entry(realm, key, &mut |held| {
             let held = held?;
-            if seen.is_some_and(|seen| {
+            if seen.is_some_and(|(attribute, seen)| {
                 first(held, attribute).as_deref().unwrap_or("") != seen
             }) {
                 moved = true;
                 return None;
             }
             let mut entry = held.clone();
-            match &values {
-                Some(v) => {
-                    entry.attributes.insert(attr.clone(), v.clone());
-                }
-                None => {
-                    entry.attributes.shift_remove(&attr);
+            for (attribute, values) in changes {
+                let attr = attribute.to_ascii_lowercase();
+                match values.as_ref().filter(|v| !v.is_empty()) {
+                    Some(v) => {
+                        entry.attributes.insert(attr, v.clone());
+                    }
+                    None => {
+                        entry.attributes.shift_remove(&attr);
+                    }
                 }
             }
             entry
@@ -315,9 +333,9 @@ impl DirectoryPorts {
             Some(Some(entry))
         });
         if written {
-            self.persistence.directory_changed(Some(&key));
+            self.persistence.directory_changed(Some(key));
         }
-        Ok((!moved).then_some(written))
+        (!moved).then_some(written)
     }
 
     /// `personAttributeValues(username, attribute)`.
@@ -479,12 +497,21 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
         hash: &str,
         history: Option<&[String]>,
     ) -> Hook<bool> {
-        let done =
-            self.write(name, "userPassword", Some(vec![hash.to_string()]))?;
+        let Some((realm, key, _)) = self.person(name) else {
+            return Ok(false);
+        };
+        // `writeStoredPassword()`: the password, its history and its time
+        // are one logical change.
+        let now = chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string();
+        let mut changes = vec![(
+            sts_credentials::credentials::PASSWORD_ATTRIBUTE,
+            Some(vec![hash.to_string()]),
+        )];
         if let Some(h) = history {
-            self.write(name, "pwdHistory", Some(h.to_vec()))?;
+            changes.push(("pwdHistory", Some(h.to_vec())));
+            changes.push(("pwdChangedTime", Some(vec![now])));
         }
-        Ok(done)
+        Ok(self.write_all(&realm, &key, None, &changes) == Some(true))
     }
 
     fn replace_password(
@@ -505,6 +532,10 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
         Ok(self
             .person(name)
             .is_some_and(|(_, _, e)| is_true(&e, "pwdReset")))
+    }
+
+    fn write_password_reset(&self, name: &str, required: bool) -> Hook<bool> {
+        self.write(name, "pwdReset", required.then(|| vec!["TRUE".into()]))
     }
 
     fn read_password_history(&self, name: &str) -> Hook<Vec<String>> {
@@ -887,36 +918,70 @@ impl cred_ports::Policies for Unconfigured {
         self.webauthn.use_allowed(key_use).ok()
     }
 
-    fn password_profile_for(&self, _name: &str, _application: &str) -> Json {
-        json!({})
+    fn password_profile_for(&self, name: &str, application: &str) -> Json {
+        let realm = sts_core::realm::current_id();
+        self.profiles
+            .password()
+            .profile_for(&realm, name, application)
     }
 
-    fn password_hash_spec(&self, _profile: &Json) -> Json {
-        json!({ "algorithm": "scrypt" })
+    fn password_hash_spec(&self, profile: &Json) -> Json {
+        let row = |name: &str| profile.get(name).cloned().unwrap_or(Json::Null);
+        if row("hashAlgorithm") == json!("scrypt") {
+            // OWASP's table at this cost (#1544, ASVS 5.0.0 11.4.2).
+            let least = self.env.mode.min_scrypt_parallelism();
+            let p = row("scryptParallelism").as_i64().unwrap_or(least);
+            json!({ "algorithm": "scrypt", "logN": row("scryptLogN"),
+                    "r": row("scryptBlockSize"), "p": p.max(least) })
+        } else {
+            json!({ "algorithm": "argon2id", "memory": row("argon2Memory"),
+                    "passes": row("argon2Iterations"),
+                    "parallelism": row("argon2Parallelism") })
+        }
     }
 
-    fn password_problems(
-        &self,
-        _password: &str,
-        _profile: &Json,
-    ) -> Vec<String> {
-        Vec::new()
+    fn password_problems(&self, password: &str, profile: &Json) -> Vec<String> {
+        let realm = sts_core::realm::current_id();
+        self.profiles
+            .password()
+            .problems_with(&realm, password, Some(profile))
+    }
+
+    fn generate_password(&self, profile: &Json) -> Result<String, String> {
+        let realm = sts_core::realm::current_id();
+        self.profiles
+            .password()
+            .generate(&realm, Some(profile))
+            .map_err(|refused| refused.value["errors"][0].to_string())
     }
 
     fn password_history_value(&self, hash: &str) -> String {
         format!(
-            "{}#1.3.6.1.4.1.1466.115.121.1.40#{}",
+            "{}#1.3.6.1.4.1.1466.115.121.1.40#{}#{}",
             chrono::Utc::now().format("%Y%m%d%H%M%SZ"),
+            hash.len(),
             hash
         )
     }
 
     fn breach_screening(&self) -> bool {
-        false
+        self.env.predicate("verifiesCredentials")
+            && self.env.setting("risk.breachCheck") == json!("on")
     }
 
-    fn breach_verdict(&self, _password: &str) -> Option<bool> {
-        None
+    // The bundled list alone: the range API is an outbound request nothing
+    // in this runtime makes yet, so any other password is one nothing
+    // answered for.
+    fn breach_verdict(&self, password: &str) -> cred_ports::Breach {
+        if sts_credentials::common_passwords::listed(password) {
+            return cred_ports::Breach::Breached;
+        }
+        tracing::warn!(
+            "{}a password was checked against the bundled list only: this \
+             runtime does not ask Pwned Passwords.",
+            sts_core::log::tag(sts_core::errors::codes::STS_AUTHN_0224)
+        );
+        cred_ports::Breach::Unanswered
     }
 }
 
@@ -1213,6 +1278,7 @@ impl SignInStack {
         let directory_people: Arc<dyn authn_ports::People> = directory.clone();
         let profiles = Arc::new(crate::passkey_wiring::PasskeyProfiles {
             directory: parts.directory.clone(),
+            index: parts.index.clone(),
             registry: parts.registry.clone(),
             settings: parts.settings.clone(),
             mode: parts.mode.clone(),

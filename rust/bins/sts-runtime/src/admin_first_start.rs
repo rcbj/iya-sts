@@ -208,12 +208,16 @@ impl FirstStart {
             .as_str()
             .to_string();
         let given = !supplied.is_empty();
-        let password = if given {
-            supplied
+        let made = if given {
+            Ok(supplied)
         } else {
-            sts_crypto::random::random_token(Some(192)).unwrap_or_default()
+            seeder.credentials.generate_password(&name)
         };
-        if let Err(why) = seeder.give_password(id, &name, &password, given) {
+        let password = made.clone().unwrap_or_default();
+        let set = made.and_then(|password| {
+            seeder.give_password(id, &name, &password, given)
+        });
+        if let Err(why) = set {
             tracing::error!(
                 "{}credentials: PRODUCT MODE AND NOBODY CAN SIGN IN to the \
                  \"{id}\" realm. {} {why}",
@@ -424,4 +428,4 @@ impl Seeder {
 
 #[cfg(test)]
 #[path = "admin_first_start_tests.rs"]
-mod tests;
+pub(super) mod tests;

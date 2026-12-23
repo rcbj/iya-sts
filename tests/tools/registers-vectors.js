@@ -616,6 +616,33 @@ async function build(ROOT) {
   users({ action: 'disable', user: 'frank', riscReason: 'bulk-account' });
   users({ action: 'enable', username: 'frank' });
   users({ action: 'enable', username: '' });
+  users({ action: 'set-password' });
+  users({ action: 'set-password', user: 'frank' });
+  users({ action: 'set-password', user: 'frank', password: 'one',
+          passwordConfirm: 'two' });
+  users({ action: 'set-password', user: 'frank',
+          password: 'Correct-Horse-9-Battery!' });
+  users({ action: 'set-password', username: ' frank ',
+          password: 'Correct-Horse-9-Battery!',
+          passwordConfirm: 'Correct-Horse-9-Battery!' });
+  users({ action: 'set-password', user: 'frank', generate: 'on',
+          password: 'ignored', passwordConfirm: 'also' });
+  users({ action: 'set-password', user: 'nobody-here',
+          password: 'Correct-Horse-9-Battery!' });
+  users({ action: 'set-password', user: 'svc-one', generate: true });
+  mode.verifiesCredentials = rec.fn('mode', 'verifiesCredentials',
+    function () {
+      return true;
+    });
+  users({ action: 'set-password', user: 'frank', password: 'short' });
+  users({ action: 'set-password', user: 'frank',
+          password: 'Correct-Horse-10-Battery!' });
+  users({ action: 'set-password', user: 'svc-one',
+          password: 'Correct-Horse-11-Battery!' });
+  mode.verifiesCredentials = rec.fn('mode', 'verifiesCredentials',
+    function () {
+      return false;
+    });
   users({ action: 'fly' });
   const groups = function (body) {
     rec.step(steps, 'groups', 'groupsAction', { body: body }, function () {

@@ -19,10 +19,11 @@ use super::*;
 use crate::stack::Stack;
 
 /// A directory of this test's own, gone with it.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub PathBuf);
 
 impl Scratch {
-    fn new(what: &str) -> Scratch {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new(what: &str) -> Scratch {
         let name = format!("sts-first-start-{what}-{}", std::process::id());
         let dir = std::env::temp_dir().join(name);
         std::fs::create_dir_all(&dir).unwrap();
@@ -38,7 +39,8 @@ impl Drop for Scratch {
     }
 }
 
-async fn started(operator: Json) -> Stack {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) async fn started(operator: Json) -> Stack {
     let settings = Settings::new(operator, HashMap::new());
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
@@ -47,7 +49,8 @@ async fn started(operator: Json) -> Stack {
 }
 
 /// A product service whose store is files under `dir`.
-fn product(dir: &Path) -> Json {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn product(dir: &Path) -> Json {
     let kek = dir.join("kek");
     if !kek.exists() {
         let text = sts_crypto::random::random_token(Some(256)).unwrap();
