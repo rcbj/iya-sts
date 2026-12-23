@@ -1179,7 +1179,9 @@ impl Est {
         let handle = if existing.is_empty() {
             format!(
                 "est.{}",
-                sts_crypto::random::random_token(Some(256)).unwrap_or_default()
+                sts_crypto::random::or_stop(sts_crypto::random::random_token(
+                    Some(256)
+                ))
             )
         } else {
             existing
@@ -1202,9 +1204,9 @@ impl Est {
         } else {
             octets
         };
-        let challenge = crate::acme::jws::b64u(
-            &sts_crypto::random::random_bytes(octets).unwrap_or_default(),
-        );
+        let challenge = crate::acme::jws::b64u(&sts_crypto::random::or_stop(
+            sts_crypto::random::random_bytes(octets),
+        ));
         let ttl = self.core.setting_int("devices.challengeTtlSeconds").max(30)
             as f64
             * 1000.0;

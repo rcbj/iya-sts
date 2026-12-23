@@ -63,6 +63,8 @@
 #![forbid(unsafe_code)]
 
 pub mod answer;
+pub mod answered;
+pub mod assertion_grant;
 pub mod assertion_jwe;
 pub mod authorization_servers;
 pub mod authorize;
@@ -71,6 +73,7 @@ pub mod ciba;
 pub mod client_auth;
 pub mod clients;
 pub mod consent;
+pub mod consent_withdrawal;
 pub mod delegation_acts;
 pub mod delegation_policy;
 pub mod device_authorization;
@@ -81,10 +84,12 @@ pub mod grants;
 pub mod id_token;
 pub mod identity_assurance;
 pub mod introspection;
+pub mod issuance;
 pub mod jarm;
 pub mod js;
 pub mod jwks;
 pub mod jwt_access_token;
+pub mod launch;
 pub mod logout_endpoint;
 pub mod metadata;
 pub mod minted;
@@ -99,6 +104,7 @@ pub mod reports;
 pub mod request_object;
 pub mod requested_claims;
 pub mod revocation;
+pub mod saml_assertion;
 pub mod scopes;
 pub mod secret_limit;
 pub mod sender_constraints;

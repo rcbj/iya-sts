@@ -206,10 +206,9 @@ impl ClusterSecrets {
     /// this process (and remembered as made here).
     fn process_value(&self, declared: &'static Declared) -> Held {
         let fresh = || {
-            base64_std(
-                &sts_crypto::random::random_bytes(declared.bytes)
-                    .unwrap_or_default(),
-            )
+            base64_std(&sts_crypto::random::or_stop(
+                sts_crypto::random::random_bytes(declared.bytes),
+            ))
         };
         let held = match self.env_value(declared) {
             Some(text) => Held {

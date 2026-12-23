@@ -618,17 +618,12 @@ pub fn claim_digest(scope: &str, value: &str) -> String {
         .encode(Hash::Sha256.digest(format!("{}\n{}", scope, value).as_bytes()))
 }
 
-fn random_reservation() -> String {
-    match random_bytes(12) {
-        Ok(buf) => URL_SAFE_NO_PAD.encode(buf),
-        Err(e) => {
-            tracing::error!(
-                "cluster: no random bytes for a claim's reservation: {}",
-                e
-            );
-            URL_SAFE_NO_PAD.encode([0u8; 12])
-        }
-    }
+// Two nodes that held one reservation would both have the claim, so a claim
+// with none to its name is refused.
+fn random_reservation() -> Result<String, ClaimRefused> {
+    random_bytes(12)
+        .map(|bytes| URL_SAFE_NO_PAD.encode(bytes))
+        .map_err(|e| ClaimRefused::Store(e.to_string()))
 }
 
 impl ClusterNode {
@@ -1411,6 +1406,7 @@ impl Claims for StoreClaims {
         let reservation = random_reservation();
         let (scope, realm) = (scope.to_string(), realm.to_string());
         Box::pin(async move {
+            let reservation = reservation?;
             match self
                 .store
                 .claim_once(

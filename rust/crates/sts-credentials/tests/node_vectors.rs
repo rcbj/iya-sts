@@ -42,7 +42,8 @@ use sts_core::settings::Settings;
 use sts_credentials::app_passwords::AppPasswords;
 use sts_credentials::backup_codes::BackupCodes;
 use sts_credentials::credentials::{
-    Credentials, CredentialsDeps, PendingStores, VerifyOptions,
+    key_kind, key_upgrades, lane_signal_user, without_username, Credentials,
+    CredentialsDeps, PendingStores, VerifyOptions,
 };
 use sts_credentials::limits::{BucketStore, Limit, MemoryBuckets, RateLimiter};
 use sts_credentials::mail_factor::{MailFactor, MailFactorPorts, PersonValues};
@@ -942,6 +943,21 @@ fn step(
         "resyncHotpAsync" => r(settled(c.resync_hotp(&t(0), &a(1), &a(2)))),
         "hotpOf" => ok(c.hotp_of(&t(0)).unwrap_or(Json::Null)),
         "removeHotp" => v(c.remove_hotp(&t(0), a(1)["onlyToken"].as_str())),
+        "removeTotp" => v(c.remove_totp(&t(0))),
+        "removeKey" => {
+            v(c.remove_key(&t(0), &t(1), a(2)["lost"] == json!(true)))
+        }
+        "renameKey" => v(c.rename_key(&t(0), &t(1), &t(2))),
+        "ofKey" => ok(json!({
+            "kind": key_kind(&a(0)),
+            "withoutUsername": without_username(&a(0)),
+            "upgrades": key_upgrades(&a(0)) })),
+        "laneSignalUser" => ok(lane_signal_user(
+            &t(0),
+            &t(1),
+            &t(2),
+            a(3).as_array().map_or(&[][..], Vec::as_slice),
+        )),
         "beginYubiEnrolment" => v(c.begin_yubi_enrolment(&t(0))),
         "confirmYubiEnrolment" => {
             v(settled(c.confirm_yubi_enrolment(&t(0), &t(1))))

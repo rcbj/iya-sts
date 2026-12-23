@@ -43,6 +43,7 @@ use sts_crypto::signer::{
 use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::answer::Answer;
+use crate::assertion_grant::Profile;
 use crate::authorize::IssuanceSubject;
 use crate::bcp::{self, BcpMode, Question};
 use crate::client_auth::{
@@ -55,6 +56,7 @@ use crate::jwt_access_token::{
 };
 use crate::minted::{IssuedUnder, TokenRegister};
 
+pub mod assertion;
 pub mod ciba_grant;
 pub mod device;
 pub mod exchange;
@@ -98,7 +100,9 @@ pub struct LocalStatusList(std::sync::atomic::AtomicU64);
 
 impl Default for LocalStatusList {
     fn default() -> Self {
-        let start = sts_crypto::random::random_int(1, 1 << 24).unwrap_or(1);
+        let start = sts_crypto::random::or_stop(
+            sts_crypto::random::random_int(1, 1 << 24),
+        );
         LocalStatusList(std::sync::atomic::AtomicU64::new(start))
     }
 }
@@ -255,6 +259,8 @@ pub struct TokenEndpoint {
     pub dpop: Arc<crate::dpop_stores::DpopStores>,
     /// The scopes a resource gates by role.
     pub gated: Arc<dyn crate::authorize::GatedScopes>,
+    /// Whether each token may be issued at all (`gate.check()`).
+    pub issuance: Arc<dyn crate::issuance::IssuanceGate>,
     /// The people a grant is issued for.
     pub people: Arc<dyn People>,
     /// The sign-on sessions a grant lasts as long as.
@@ -290,6 +296,9 @@ pub struct TokenEndpoint {
     /// CIBA's backchannel requests (#131); `None` answers the grant as
     /// Node does with CIBA off.
     pub ciba: Option<Arc<crate::ciba::CibaRequests>>,
+    /// The consents a refresh is held against, and that a withdrawal takes
+    /// away (#172); `None` holds a refresh against none.
+    pub consents: Option<Arc<crate::consent::ConsentRegister>>,
 }
 
 /// `credentials.verifyAsync()` and `mechanismsFor()` for the password
@@ -421,6 +430,8 @@ impl TokenEndpoint {
 
     /// `grant_types_supported` as the default authorization server
     /// advertises it (`asMetadata()`, then `bcp.applyToMetadata()`).
+    /// OpenID4VCI's pre-authorized code is Node's and is not named until
+    /// this endpoint answers it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn grant_types_supported(&self) -> Vec<String> {
         let mut out: Vec<String> = [
@@ -430,7 +441,6 @@ impl TokenEndpoint {
             "client_credentials",
             "password",
             "urn:ietf:params:oauth:grant-type:token-exchange",
-            "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         ]
         .iter()
         .map(|one| one.to_string())
@@ -978,7 +988,16 @@ impl TokenEndpoint {
             };
             return self.refusal(r.code, status, r.error, &r.description);
         }
+        // What stands alone where no client is named: an assertion (RFC
+        // 7521 section 4.1). A client that is named is judged.
+        let stands_alone = client.client_id.is_empty()
+            && [
+                crate::assertion_grant::JWT_GRANT,
+                crate::assertion_grant::SAML_GRANT,
+            ]
+            .contains(&grant.as_str());
         if self.mode.requires_confidential_client_authentication()
+            && !stands_alone
             && !bcp::declared_public(&registered)
             && !observed.authenticated
         {
@@ -1028,6 +1047,14 @@ impl TokenEndpoint {
             crate::ciba::GRANT_TYPE => self.ciba_grant(&issuing).await,
             crate::device_authorization::GRANT_TYPE => {
                 self.device_grant(&issuing).await
+            }
+            crate::assertion_grant::JWT_GRANT => {
+                self.assertion_grant(&issuing, Profile::Jwt, &resources)
+                    .await
+            }
+            crate::assertion_grant::SAML_GRANT => {
+                self.assertion_grant(&issuing, Profile::Saml, &resources)
+                    .await
             }
             "password" if self.passwords.is_some() => {
                 self.password_grant(&issuing, &scope, &resources).await
@@ -1163,9 +1190,9 @@ impl TokenEndpoint {
         base: &str,
         f: &FrontChannel,
     ) -> Result<FrontTokens, Answer> {
-        let set_id = sts_crypto::b64::encode(
-            &sts_crypto::random::random_bytes(12).unwrap_or_default(),
-        );
+        let set_id = sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+            sts_crypto::random::random_bytes(12),
+        ));
         let mut out = FrontTokens::default();
         if f.with_access {
             let opts = Mint {
@@ -1712,6 +1739,27 @@ impl TokenEndpoint {
         self.revoke_family(family, client_id).await
     }
 
+    /// A code this service could not make at random: refused, never made
+    /// of anything else.
+    fn not_made(
+        &self,
+        what: &str,
+        why: &sts_crypto::error::CryptoError,
+    ) -> Answer {
+        tracing::error!(
+            "{}oauth2: a {} could not be made ({}). Refused.",
+            sts_core::log::tag(codes::STS_HTTP_0001),
+            what,
+            why
+        );
+        self.refusal(
+            codes::STS_HTTP_0001,
+            500,
+            "server_error",
+            "The authorization server could not answer this request.",
+        )
+    }
+
     async fn revoke_family(&self, family: &str, client_id: &str) -> bool {
         if family.is_empty() {
             return false;
@@ -2224,6 +2272,49 @@ impl TokenEndpoint {
                 "The refresh token was revoked.",
             );
         }
+        // THE CONSENT THIS GRANT STOOD ON, ASKED AGAIN (#172), in every
+        // mode, against the directory: so it holds on every node, and for a
+        // token the withdrawal's own walk never saw. A refusal takes the
+        // whole grant with it (RFC 7009 section 2.1).
+        let gone = self.consents.as_ref().and_then(|consents| {
+            consents.refresh_refusal(
+                &s(claims.get("username")),
+                &s(claims.get("client_id")),
+                &s(claims.get("scope")),
+                js::to_number(claims.get("grant_at").unwrap_or(&Json::Null)),
+                &s(claims.get("grant_type")),
+            )
+        });
+        if let Some(gone) = gone {
+            let via = if gone.code == codes::STS_OAUTH_0615 {
+                "the consent it was granted under was withdrawn"
+            } else {
+                "the consent it was granted under is not recorded"
+            };
+            let client = s(claims.get("client_id"));
+            let family = self.grants.family_of_refresh(&claims);
+            for member in self.grants.grant_members_of(&family, &jti) {
+                self.revoke(&member, via, false, 0);
+            }
+            if !family.is_empty() {
+                self.revoke_family(&family, &client).await;
+            }
+            tracing::info!(
+                "{}oauth2: a refresh by \"{}\" for \"{}\" was refused: {} \
+                 ({}).",
+                sts_core::log::tag(gone.code),
+                client,
+                s(claims.get("username")),
+                via,
+                gone.scope
+            );
+            return self.refusal(
+                gone.code,
+                400,
+                "invalid_grant",
+                &gone.description,
+            );
+        }
         let grant_session = s(claims.get("sid"));
         if !grant_session.is_empty()
             && !crate::scopes::split(&s(claims.get("scope")))
@@ -2510,6 +2601,27 @@ impl TokenEndpoint {
                 }
             }
         }
+        let subject = opts.issuance_subject();
+        if let Err(refused) = crate::issuance::check_tokens(
+            self.issuance.as_ref(),
+            &crate::issuance::Question {
+                kind: crate::issuance::kind::ACCESS_TOKEN,
+                application: &opts.client_id,
+                subject: &subject,
+                scope: &opts.scope,
+                grant: &opts.grant,
+                act: &opts.act,
+                session_id: &opts.session_id,
+            },
+            opts.with_refresh,
+        ) {
+            return Err(self.refusal(
+                refused.token_code,
+                400,
+                refused.token_error,
+                &refused.why,
+            ));
+        }
         if let Some(r) =
             crate::sender_constraints::public_client_issuance_refusal(
                 &opts.client_id,
@@ -2618,9 +2730,9 @@ impl TokenEndpoint {
         opts: &Mint,
         issuing: &Issuing<'_>,
     ) -> Result<Json, Answer> {
-        let set_id = sts_crypto::b64::encode(
-            &sts_crypto::random::random_bytes(12).unwrap_or_default(),
-        );
+        let set_id = sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+            sts_crypto::random::random_bytes(12),
+        ));
         let mut scope =
             self.scopes
                 .narrow(&opts.scope, &opts.client_id, &opts.grant);
@@ -2695,9 +2807,9 @@ impl TokenEndpoint {
             }
         }
         let refresh_jti = if opts.with_refresh {
-            sts_crypto::b64::encode(
-                &sts_crypto::random::random_bytes(16).unwrap_or_default(),
-            )
+            sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+                sts_crypto::random::random_bytes(16),
+            ))
         } else {
             String::new()
         };
@@ -3006,9 +3118,9 @@ impl TokenEndpoint {
         under: &IssuedUnder,
     ) -> Result<(String, Json), Answer> {
         let iat = self.clock.now_s();
-        let jti = sts_crypto::b64::encode(
-            &sts_crypto::random::random_bytes(16).unwrap_or_default(),
-        );
+        let jti = sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+            sts_crypto::random::random_bytes(16),
+        ));
         let ttl = self
             .clients
             .setting_for(&opts.client_id, "oauth2.accessTokenTtlS")
@@ -3097,6 +3209,9 @@ impl TokenEndpoint {
         }
         if let Some(cnf) = crate::mtls::confirmation_for(&opts.jkt, &opts.x5t) {
             payload.insert("cnf".into(), cnf);
+        }
+        for (name, value) in &opts.asserted {
+            payload.entry(name.clone()).or_insert_with(|| value.clone());
         }
         let signed = self
             .signer
@@ -3320,6 +3435,9 @@ struct Mint {
     claims_locales: Json,
     /// RFC 8693 section 4.1's `act`, `Null` for none.
     act: Json,
+    /// What an assertion said besides (RFC 7523 section 3 claim 8), beneath
+    /// every claim this server makes.
+    asserted: Map<String, Json>,
     /// An exchange's ID Token follows the token it issued (#156): one only
     /// where the access token's scope carries `openid`.
     id_token_follows_issued: bool,

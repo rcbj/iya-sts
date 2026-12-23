@@ -1997,17 +1997,38 @@ pub const PQC_DISPLAY_SUFFIX: &str = " (ML-DSA)";
 /// displayName }`, the post-quantum lane's suffixed.
 #[tracing::instrument(level = "trace")]
 pub fn lane_user(username: &str, display_name: &str, lane: &str) -> Json {
+    if lane == "pqc" {
+        return suffixed(
+            username,
+            display_name,
+            PQC_NAME_SUFFIX,
+            PQC_DISPLAY_SUFFIX,
+        );
+    }
     let shown = if display_name.is_empty() {
         username
     } else {
         display_name
     };
-    if lane != "pqc" {
-        return json!({ "name": username, "displayName": shown });
-    }
-    let room = 64 - PQC_DISPLAY_SUFFIX.chars().count();
+    json!({ "name": username, "displayName": shown })
+}
+
+/// `Credentials.suffixed()`: the display name cut so that the whole of its
+/// suffix fits in 64 characters.
+#[tracing::instrument(level = "trace")]
+pub(crate) fn suffixed(
+    username: &str,
+    display_name: &str,
+    name_suffix: &str,
+    display_suffix: &str,
+) -> Json {
+    let shown = if display_name.is_empty() {
+        username
+    } else {
+        display_name
+    };
+    let room = 64 - display_suffix.chars().count();
     let cut: String = shown.chars().take(room).collect();
-    json!({ "name": format!("{username}{PQC_NAME_SUFFIX}"),
-            "displayName": format!("{}{}", js::trim(&cut),
-                                   PQC_DISPLAY_SUFFIX) })
+    json!({ "name": format!("{username}{name_suffix}"),
+            "displayName": format!("{}{display_suffix}", js::trim(&cut)) })
 }

@@ -19,6 +19,24 @@ use crate::error::{CryptoError, CryptoResult};
 /// The fewest bits [`random_token`] makes.
 pub const RANDOM_TOKEN_MIN_BITS: u32 = 128;
 
+/// What was drawn, or THE OPERATION STOPS where nothing could be: it
+/// unwinds, as `crypto.randomBytes()` throws in Node, so the boundary the
+/// operation runs in answers the 500 and its unit of work is undone. For a
+/// caller whose own signature has no refusal. An empty or a fixed value in
+/// place of a random one is a password, a code or an identifier anybody
+/// knows, and `tests/random_refuses.rs` of `sts-guards` refuses a draw that
+/// is given one. A hot path (every draw goes through it), so no span.
+pub fn or_stop<T>(drawn: CryptoResult<T>) -> T {
+    match drawn {
+        Ok(value) => value,
+        Err(e) => {
+            tracing::error!("crypto: no random value could be drawn: {e}");
+            let why = format!("no random value could be drawn: {e}");
+            std::panic::resume_unwind(Box::new(why))
+        }
+    }
+}
+
 /// `n` bytes from OpenSSL's CSPRNG.
 pub fn random_bytes(n: usize) -> CryptoResult<Vec<u8>> {
     let mut out = vec![0u8; n];
@@ -107,6 +125,15 @@ mod tests {
         assert!(random_string("aa", 4).is_err());
         assert!(random_string("a", 4).is_err());
         assert!(random_int(3, 3).is_err());
+    }
+
+    #[test]
+    fn a_draw_that_failed_stops_the_operation() {
+        assert_eq!(or_stop(random_bytes(3)).len(), 3);
+        let failed = || or_stop::<String>(Err(CryptoError::new("no seed")));
+        let stopped = std::panic::catch_unwind(failed).unwrap_err();
+        let why = stopped.downcast_ref::<String>().unwrap();
+        assert!(why.ends_with("no seed"), "{why}");
     }
 
     #[test]

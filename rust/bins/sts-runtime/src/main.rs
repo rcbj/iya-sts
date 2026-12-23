@@ -57,6 +57,7 @@
 mod admin_api;
 mod admin_families;
 mod admin_node;
+mod assertion_issuers;
 mod assertion_keys;
 #[cfg(test)]
 mod assertion_keys_tests;
@@ -73,6 +74,7 @@ mod family_ssf;
 #[cfg(test)]
 mod family_tests;
 mod identity_funnel;
+mod issuance;
 mod key_certification;
 mod ldap_listener;
 mod listener;
