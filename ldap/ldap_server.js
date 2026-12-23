@@ -16856,6 +16856,13 @@ if (typeof credentials.setDirectory === 'function') {
       log.debug("Leaving readRecoveryPending().");
       return flags ? String(flags.recoveryPending || '') : '';
     },
+    // The card UUID of an outside PIV card on the entry, or '' (#3149).
+    readPivCardUuid: function (key) {
+      log.debug("Entering readPivCardUuid().");
+      const flags = readPersonFlags(key);
+      log.debug("Leaving readPivCardUuid().");
+      return flags ? String(flags.pivCardUuid || '') : '';
+    },
     writeRecoveryPending: function (key, value) {
       log.debug("Entering writeRecoveryPending().");
       log.debug("Leaving writeRecoveryPending().");
@@ -19221,6 +19228,7 @@ function readPersonFlags(key) {
            passwordResetExpires: Number(one('stsPasswordResetExpires')) || 0,
            passwordResetSource: one('stsPasswordResetSource'),
            recoveryPending: one('stsRecoveryPending'),
+           pivCardUuid: one('stsPivCardUuid'),
            accountLockedTime: one('pwdAccountLockedTime'),
            notDelegated: one('stsNotDelegated').toUpperCase() === 'TRUE',
            mayAct: one('stsMayAct') };
