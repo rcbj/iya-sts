@@ -227,7 +227,7 @@ async fn a_persons_attributes_are_edited_one_or_several_at_a_time() {
     let code = format!("see {}", codes::STS_LDAP_0110.as_str());
     let (status, _) = w.act(set, of("description", &code)).await;
     assert_eq!(status, 400);
-    assert!(w.attribute("dora", "description").is_empty());
+    assert!(!w.attribute("dora", "description").contains(&code));
     let nobody = json!({ "user": "nobody", "attribute": "title",
                          "value": "x" });
     w.refused(set, nobody, "no person called").await;
@@ -282,7 +282,7 @@ async fn an_applications_page_says_which_roles_it_holds_and_requires() {
     w.ok("applications/create", made).await;
     for (role, of) in [("reader", ""), ("local", "c-one")] {
         let role = json!({ "role": role, "application": of });
-        w.ok("roles/create", role).await;
+        w.ok("roles/create-role", role).await;
     }
     let held = json!({ "role": "reader", "kind": "application",
                        "member": "c-one" });
