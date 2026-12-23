@@ -346,6 +346,10 @@ const STEWARD_SLOT = 'steward';
 // is how a registration's agents are counted.
 const PLATFORM_SLOT = 'platform';
 
+// The index's word for an outside workload's own subject, whichever issuer
+// and tenant it is under.
+const SUBJECT_SLOT = 'workload-subject';
+
 const NOT_CASCADED = 'its delegations or its sessions could not all be ' +
   'ended. Do the same act again to finish it.';
 
@@ -1396,6 +1400,10 @@ class Agents {
       return !!cred.platform;
     }).map(function (cred: Cred): string {
       return Agents.slotOf(PLATFORM_SLOT, String(cred.platform));
+    })).concat(bundle.credentials.filter(function (cred: Cred): boolean {
+      return cred.kind === OUTSIDE;
+    }).map(function (cred: Cred): string {
+      return Agents.slotOf(SUBJECT_SLOT, String(cred.subject));
     })).concat(this.stewardsOf(held).map(function (dn: string): string {
       return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
     }));
@@ -1969,8 +1977,7 @@ class Agents {
     log.debug("Entering Agents.partyIsAgent().");
     if (typeof party === 'object') {
       // Another issuer's name is asked with its issuer and never alone.
-      const outside = this.credentialHeld(OUTSIDE,
-        Agents.pairRef(party.issuer, party.subject));
+      const outside = this.outsiderHeld(party);
       log.debug("Leaving Agents.partyIsAgent(). A pair: " + outside);
       return outside;
     }
@@ -1988,6 +1995,32 @@ class Agents {
       (!!parsed && parsed.ok === true &&
         this.credentialHeld('spiffe', String(parsed.id))));
     log.debug("Leaving Agents.partyIsAgent(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Whether some agent is known by the name another issuer gave. An issuer
+   * may have several tenants, and the same subject in two of them is two
+   * workloads. A name that says its tenant is that one. A name that does not
+   * may be any of them, so one that is an agent is enough.
+   *
+   * @param party - the issuer, the subject and perhaps the tenant
+   * @returns whether an agent holds it
+   */
+  private outsiderHeld(party: Pair): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.outsiderHeld().");
+    const yes = party.tenant
+      ? this.credentialHeld(OUTSIDE,
+        Agents.pairRef(party.issuer, party.subject, party.tenant))
+      : this.holders(SUBJECT_SLOT, party.subject).some(
+        function (held: Held): boolean {
+          const bundle = Agents.bundle(held.records);
+          return !!bundle && bundle.credentials.some((cred: Cred) =>
+            cred.kind === OUTSIDE && cred.issuer === party.issuer &&
+            cred.subject === party.subject);
+        });
+    log.debug("Leaving Agents.outsiderHeld(). " + yes);
     return yes;
   }
 
@@ -5300,6 +5333,7 @@ export = {
   partiesRefusal: slot.forward('partiesRefusal'),
   issuanceRefusal: slot.forward('issuanceRefusal'),
   evidenceOf: slot.forward('evidenceOf'),
+  attestationRequired: slot.forward('attestationRequired'),
   ownership: slot.forward('ownership'),
   stewards: slot.forward('stewards'),
   ownsAny: slot.forward('ownsAny'),

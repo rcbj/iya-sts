@@ -119,7 +119,7 @@ a token with `sts_origin`.
 | `situation` | `agent-for-person`, `agent-for-sponsor` or `agent-for-agent`. Absent on a person's own token |
 | `relationshipId` | The delegation it was issued on |
 | `sessionId` | The execution session |
-| `sts_origin` | For work that began at another issuer: that `iss` and its own `sub`. It grants nothing |
+| `sts_origin` | For work that began at another issuer: that `iss` and its own `sub`, and the `tenant` where that issuer has several. It grants nothing |
 
 In a GNAP token `act` names each client that derived it, an agent's client as
 the agent.
@@ -154,7 +154,8 @@ An agent is known by the issuer and the `sub` together, with the tenant where
 the issuer has several. A `sub` that looks like a local name is nobody here.
 An agent the realm does not know is refused, unless the registration creates
 agents at their first use. One it creates gets a delegation from the sponsor,
-within the registration's limits and what the sponsor holds.
+within the registration's limits and what the sponsor holds. A grant that
+would be refused makes no agent.
 
 The token's scopes are those the request, the grant, the registration and the
 delegation all allow. The realm's [policy](agents.md#what-an-agent-may-do)
@@ -166,6 +167,10 @@ long-running agent presents a new grant each time, so retiring it at the
 platform takes effect within one grant's lifetime. A token exchanged from it
 keeps `sts_origin` and does not outlive it either. A refusal says who has to
 act: the realm's administrator or the platform.
+
+An ordinary client's token, for another issuer's assertion about a person,
+does not say `sts_origin`. An agent's token exchanged from it does, for as
+long as the realm still has the record of that ordinary token.
 
 ## A person from an outside identity provider
 

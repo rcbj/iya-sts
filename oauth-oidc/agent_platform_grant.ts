@@ -58,6 +58,13 @@ interface Refused {
 
 const { log } = helpers;
 
+/** Who work began with at another issuer. */
+interface Origin {
+  iss: string;
+  sub: string;
+  tenant?: string;
+}
+
 /**
  * A refusal thrown out of the steps below and answered by `redeem()`.
  */
@@ -109,18 +116,39 @@ class AgentPlatformGrant {
    * from such a token lives no longer than the token, with no refresh token,
    * so the other issuer's withdrawal takes effect here too.
    *
+   * An ordinary client's token does not say it. What this service wrote down
+   * when it redeemed that client's assertion does, and stands in for it.
+   *
    * @param subject - the claims of a subject_token this realm signed, or null
+   * @param recorded - who the token's record says it began with, or null
    * @returns the claim and how long the token still lives, or null for work
    *   that began here
    */
-  static originOf(subject: Json): { claim: { iss: string, sub: string },
+  static originOf(subject: Json, recorded?: Json): { claim: Origin,
       secondsLeft: number } | null {
     log.debug("Entering AgentPlatformGrant.originOf().");
-    const held = subject && subject.sts_origin;
+    const held = subject && (subject.sts_origin || recorded);
     log.debug("Leaving AgentPlatformGrant.originOf(). " + !!held);
-    return held ? { claim: { iss: String(held.iss), sub: String(held.sub) },
+    return held ? { claim: AgentPlatformGrant.origin(held.iss, held.sub,
+                                                     held.tenant),
       secondsLeft: Math.max(1, Number(subject.exp) -
         Math.floor(Date.now() / 1000)) } : null;
+  }
+
+  /**
+   * Who that is, as `sts_origin` says it. Where one issuer has several
+   * tenants the same subject is somebody else in each, so the tenant is said.
+   *
+   * @param issuer - the issuer
+   * @param subject - its own `sub`
+   * @param tenant - the tenant's value, or nothing
+   * @returns the claim
+   */
+  static origin(issuer: unknown, subject: unknown, tenant?: unknown): Origin {
+    log.debug("Entering AgentPlatformGrant.origin().");
+    log.debug("Leaving AgentPlatformGrant.origin().");
+    return Object.assign({ iss: String(issuer), sub: String(subject) },
+      tenant ? { tenant: String(tenant) } : {});
   }
 
   /**
@@ -142,7 +170,7 @@ class AgentPlatformGrant {
     try {
       const valid = await AgentPlatformGrant.validated(input);
       if (!valid.who.agentId) {
-        valid.who = await AgentPlatformGrant.firstUse(valid);
+        valid.who = await AgentPlatformGrant.firstUse(input, valid);
       }
       out = { ok: true, grant: AgentPlatformGrant.permitted(input, valid) };
     } catch (e) {
@@ -678,6 +706,33 @@ class AgentPlatformGrant {
   }
 
   /**
+   * The one question about a grant, asked before an agent is made at its
+   * first use and again of the agent there is.
+   *
+   * @param input - `redeem()`'s
+   * @param valid - `validated()`'s answer
+   * @param refused - told the refusal
+   * @returns what `common/agent_issuance.ts` is asked, but for the agent and
+   *   its delegation
+   */
+  private static wanted(input: Json, valid: Json,
+      refused: (why: PlatformRefusal) => void): Json {
+    log.debug("Entering AgentPlatformGrant.wanted().");
+    const { platform, who, asked } = valid;
+    const clientId = String(input.clientId || '');
+    log.debug("Leaving AgentPlatformGrant.wanted().");
+    return { sessionId: input.agentSession, audience: asked.target,
+      scopes: asked.scopes, audiences: [asked.target],
+      clientIds: clientId ? [clientId] : undefined, hostIds: who.hostIds,
+      credentials: true, credential: who.credential, door: 'platform',
+      grant: require('./assertion_grant').GRANT_TYPE,
+      limits: [AgentPlatformGrant.limitOf(platform), asked.said],
+      onRefusal: function (verdict: Json): void {
+        refused(AgentPlatformGrant.denied(verdict));
+      } };
+  }
+
+  /**
    * Asks `common/agent_issuance.ts`, which asks both policies and opens or
    * joins the execution session.
    *
@@ -699,17 +754,10 @@ class AgentPlatformGrant {
         'that first.');
     }
     let refused: PlatformRefusal | null = null;
-    const granted = require('../common/agent_issuance').issue({
-      agentId: who.agentId, relationshipId: relationshipId,
-      sessionId: input.agentSession, audience: asked.target,
-      scopes: asked.scopes, audiences: [asked.target],
-      clientIds: clientId ? [clientId] : undefined, hostIds: who.hostIds,
-      credentials: true, credential: who.credential, door: 'platform',
-      grant: require('./assertion_grant').GRANT_TYPE,
-      limits: [AgentPlatformGrant.limitOf(platform), asked.said],
-      onRefusal: function (verdict: Json): void {
-        refused = AgentPlatformGrant.denied(verdict);
-      } });
+    const granted = require('../common/agent_issuance').issue(Object.assign(
+      AgentPlatformGrant.wanted(input, valid, function (why): void {
+        refused = why;
+      }), { agentId: who.agentId, relationshipId: relationshipId }));
     if (granted.ok !== true) {
       log.debug("Leaving AgentPlatformGrant.permitted(). Refused.");
       // error-code: none — the policies' code, or the session store's
@@ -736,7 +784,8 @@ class AgentPlatformGrant {
       situation: person ? 'agent-for-person' : 'agent-for-sponsor',
       subject: person ? who.username : who.agentId,
       actor: person ? who.agentId : '', act: act || undefined,
-      origin: { iss: platform.issuer, sub: String(claims.sub) },
+      origin: AgentPlatformGrant.origin(platform.issuer, claims.sub,
+                                        platform.tenantValue),
       sts_agent: who.agentId, relationshipId: relationshipId,
       sessionId: granted.sessionId
     };
@@ -748,11 +797,17 @@ class AgentPlatformGrant {
    * sponsor can delegate to it, is the policy's; how many there may be is a
    * bound, held by claiming one of its numbered places with the workload.
    *
+   * What the agent would be refused once it was made refuses here, and no
+   * agent is made: a hold, a scope, the realm's policy. `permitted()` asks
+   * the same again of the agent there is.
+   *
+   * @param input - `redeem()`'s
    * @param valid - `validated()`'s answer
    * @returns a promise of `workload()`'s answer for the new agent
    * @throws PlatformRefusal when none is made
    */
-  private static async firstUse(valid: Json): Promise<Json> {
+  private static async firstUse(input: Json, valid: Json):
+      Promise<Json> {
     log.debug("Entering AgentPlatformGrant.firstUse().");
     const { platform, claims } = valid;
     const verdicts = require('../xacml/agent_verdicts');
@@ -792,15 +847,27 @@ class AgentPlatformGrant {
       }
       throw AgentPlatformGrant.denied(refusal);
     }
+    const kept = Object.assign({}, row, {
+      scopes: scopes.kept.map((one: Json) => one.scope),
+      audiences: targets.kept.map((one: Json) => one.target),
+      resources: targets.kept.map((one: Json) => one.target),
+      operations: operations.kept.map((one: Json) => one.operation) });
+    let refused: PlatformRefusal | null = null;
+    const would = require('../common/agent_issuance').wouldIssue(
+      Object.assign(AgentPlatformGrant.wanted(input,
+        Object.assign({}, valid, { who: Object.assign({}, valid.who,
+          { credential: 'active' }) }), function (why): void {
+          refused = why;
+        }), { agentId: row.delegate, rows: [kept],
+              proposed: { owner: platform.sponsor,
+                          sponsor: platform.sponsor } }));
+    if (!would) {
+      log.debug("Leaving AgentPlatformGrant.firstUse(). Would be refused.");
+      // error-code: none — the policies' code, on what `wanted()` told
+      throw refused || AgentPlatformGrant.later();
+    }
     const handles = await AgentPlatformGrant.place(platform, claims);
-    const made = AgentPlatformGrant.make(platform, claims, Object.assign({},
-      row, { scopes: scopes.kept.map(function (one: Json) {
-        return one.scope;
-      }), audiences: targets.kept.map(function (one: Json) {
-        return one.target;
-      }), operations: operations.kept.map(function (one: Json) {
-        return one.operation;
-      }) }));
+    const made = AgentPlatformGrant.make(platform, claims, kept);
     if (!made) {
       await require('../cluster/cluster_claims').releaseMany(handles);
       log.debug("Leaving AgentPlatformGrant.firstUse(). Not made.");
