@@ -20,13 +20,16 @@
 // 4. The token is rotated while the delegation lives and not once it is
 //    revoked, and nothing more is derived.
 // 5. A suspended credential starts no grant.
-// 6. A delegation that requires an approval is refused.
+// 6. A delegation that requires an approval is refused where no
+//    transaction is named.
 // 7. A user assertion with no interaction (RFC 9635 section 2.4) is honoured
-//    for the web application, and not once that is an agent's client. Nor
-//    is what the person approves on the page, until they delegate.
+//    for the web application, and not once that is an agent's client. The
+//    person is not asked on the page either, until they delegate, and what
+//    they approved gets nothing once the delegation is gone.
 // 8. Two live sessions break nothing. `agent_session` names one, and the
 //    original token is then held to it, as a subject token is in RFC 8693.
-//    Terminating it ends the derived token.
+//    Terminating it ends the derived token, and no other token starts
+//    anything in it.
 // 9. A hold on the person's agents at the host stops the derivation and the
 //    rotation for that person, and neither for another person.
 //
@@ -153,6 +156,7 @@ async function sessions(G, cast, agent, relationship) {
       assert.ok(denied(other), other.text.slice(0, 400));
       assert.ok(denied(unknown), unknown.text.slice(0, 400));
     });
+  const unused = (await chain.approvedGrant(G, cast)).value;
   const about = await kit.session(G.base, one.id);
   job.check('8. and the session correlates the token', function () {
     assert.ok(about.correlation.events.some(function (event) {
@@ -168,6 +172,11 @@ async function sessions(G, cast, agent, relationship) {
       assert.strictEqual(dead.json.active, false, dead.text);
       assert.ok(denied(late), late.text.slice(0, 400));
     });
+  // A token no session is bound to, so that only the session can refuse.
+  await kit.refusedAs(G.base, 'STS-AGENT-0092', function () {
+    return deriving(G, cast, unused, one.id);
+  }, denied);
+  job.check('8. an ended session is not named again', function () {});
   log.debug('Leaving sessions().');
 }
 
@@ -217,12 +226,40 @@ async function assertion(G, cast) {
   await kit.admin(G.base, '/applications/set', { application:
     cast.webapp.identifier, attribute: 'gnapSkipInteraction',
     value: 'FALSE' });
-  await kit.refusedAs(G.base, 'STS-AGENT-0105', outcome, stopped);
-  job.check('7. the person\'s approval is not a delegation',
+  await kit.refusedAs(G.base, 'STS-AGENT-0398', outcome, function (r) {
+    return /page is drawn; got 400/.test(r.text) &&
+      /delegate to that agent/.test(r.text);
+  });
+  job.check('7. the person is stopped before the approval page',
     function () {});
-  const held = await kit.delegate(G.base, person, agent.urn, person, {
-    scopes: ['read'], heldScopes: ['read'],
-    audiences: [cast.gateway.uri] });
+  const delegate = function () {
+    return kit.delegate(G.base, person, agent.urn, person, {
+      scopes: ['read'], heldScopes: ['read'],
+      audiences: [cast.gateway.uri] });
+  };
+  const undo = function (row) {
+    return kit.admin(G.base, '/agent-delegations/revoke', { id: row.id });
+  };
+  const passing = await delegate();
+  const begun = await cast.webapp.client.send('POST', G.h.GRANT, {
+    json: G.h.grantBody(cast.webapp.client, {
+      // Always on the page: what they agreed to before does not cover it.
+      subject: { sub_id_formats: ['opaque'] },
+      access_token: { access: chain.rightsFor(cast, cast.gateway) } }) });
+  const browser = G.h.browser();
+  const page = await G.h.reachApproval(browser, begun.json.interact.redirect,
+    cast.user);
+  assert.strictEqual((page.view || {}).kind, 'approve',
+    JSON.stringify(page.view));
+  await undo(passing);
+  await kit.refusedAs(G.base, 'STS-AGENT-0398', function () {
+    return G.h.answer(browser, page, 'allow');
+  }, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST && !r.location;
+  });
+  job.check('7. nor is an answer taken once the delegation is gone',
+    function () {});
+  const held = await delegate();
   const given = await ask();
   job.check('7. with one, the approval is issued on it', function () {
     assert.ok((given.released || {}).access_token,
@@ -234,24 +271,34 @@ async function assertion(G, cast) {
     function () {
       assert.strictEqual(about.json.relationshipId, held.id, about.text);
       assert.strictEqual(about.json.situation, 'agent-for-person');
-      assert.ok(about.json.act && about.json.act.sub.indexOf(
-        cast.webapp.identifier) > 0, about.text);
+      assert.strictEqual((about.json.act || {}).sub, agent.urn, about.text);
     });
-  // Its credential is suspended between the approval and the continuation.
-  const late = Object.create(cast.webapp.client);
-  let done = false;
-  late.send = async function (method, url, opts) {
-    // Once: a continuation sent too early is sent again.
-    if (opts && opts.token && !done) {
-      done = true;
-      await kit.admin(G.base, '/agents/suspendCredential', { id: agent.id,
-        credential: agent.credential });
-    }
-    return cast.webapp.client.send(method, url, opts);
+  // Something happens between the approval and the continuation.
+  const between = function (act) {
+    const late = Object.create(cast.webapp.client);
+    let done = false;
+    late.send = async function (method, url, opts) {
+      // Once: a continuation sent too early is sent again.
+      if (opts && opts.token && !done) {
+        done = true;
+        await act();
+      }
+      return cast.webapp.client.send(method, url, opts);
+    };
+    return function () {
+      return outcome(late);
+    };
   };
-  await kit.refusedAs(G.base, 'STS-AGENT-0161', function () {
-    return outcome(late);
-  }, stopped);
+  await kit.refusedAs(G.base, 'STS-AGENT-0105', between(function () {
+    return undo(held);
+  }), stopped);
+  job.check('7. nor is an approval released once the delegation is gone',
+    function () {});
+  await delegate();
+  await kit.refusedAs(G.base, 'STS-AGENT-0161', between(function () {
+    return kit.admin(G.base, '/agents/suspendCredential', { id: agent.id,
+      credential: agent.credential });
+  }), stopped);
   job.check('7. nor is an approval released on a suspended credential',
     function () {});
   await kit.admin(G.base, '/agents/terminate', { id: agent.id });
@@ -299,6 +346,13 @@ async function test() {
     assert.strictEqual(seen.json.relationshipId, relationship.id);
     assert.strictEqual(seen.json.situation, 'agent-for-person');
   });
+  job.check('2. and its act names the agent, and the client before it',
+    function () {
+      const act = seen.json.act || {};
+      assert.strictEqual(act.sub, agent.urn, seen.text);
+      assert.strictEqual((act.act || {}).sub, 'urn:sts:client:' +
+        cast.webapp.identifier, seen.text);
+    });
 
   await sessions(G, cast, agent, relationship);
   await restricted(G, cast, agent, person, host.id);
@@ -316,11 +370,17 @@ async function test() {
     kind: 'oauth2-client', name: gate, protocols: ['oauth2'],
     fields: { oauthClientId: [gate], oauthAudience: [cast.esb.uri],
       appRequiredRole: [gate] } });
-  await kit.refusedAs(G.base, 'STS-AGENT-0352', function () {
+  // For no API it may still use, the token has ended.
+  await kit.refusedAs(G.base, 'STS-AGENT-0395', function () {
     return rotate(tier, renewed.json.access_token);
   }, denied);
   job.check('4. nor rotated once the person may not use its audience',
     function () {});
+  const spent = await introspected(G, cast,
+    renewed.json.access_token.value);
+  job.check('4. nor active while they may not', function () {
+    assert.strictEqual(spent.json.active, false, spent.text);
+  });
   await kit.admin(G.base, '/applications/remove', { application: gate,
     attribute: 'appRequiredRole', value: gate });
   await kit.admin(G.base, '/agent-delegations/revoke',
@@ -342,10 +402,10 @@ async function test() {
     approval: 'ciba' });
   // A token of its own: `held` stays in the session it was derived in.
   const fresh = (await chain.approvedGrant(G, cast)).value;
-  await kit.refusedAs(G.base, 'STS-AGENT-0353', function () {
+  await kit.refusedAs(G.base, 'STS-AGENT-0490', function () {
     return deriving(G, cast, fresh);
   }, denied);
-  job.check('6. a derivation cannot stand in for a required approval',
+  job.check('6. a derivation that names no transaction gets no approval',
     function () {});
   await kit.admin(G.base, '/agent-delegations/revoke', { id: asking.id });
 
@@ -359,7 +419,7 @@ async function test() {
   }, denied);
   job.check('5. a suspended credential starts no grant', function () {});
   await kit.admin(G.base, '/agents/terminate', { id: agent.id });
-  assert.ok(job.checks >= 20, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 25, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }

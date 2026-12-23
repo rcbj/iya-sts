@@ -56,6 +56,34 @@ class AgentCaller {
     helpers.log.debug("Leaving AgentCaller.dnOf().");
     return dn;
   }
+
+  /**
+   * Every other party a token names: each `act.sub`, and the agent a
+   * delegated token carries. A register refuses an agent among them.
+   *
+   * An actor whose `iss` is not the token's own issuer was named by
+   * somebody else, and is passed with that issuer: its `sub` alone may be
+   * the name another platform gave another workload.
+   *
+   * @param claims - the verified claims
+   * @returns the names
+   */
+  static partiesOf(claims: any): any[] {
+    helpers.log.debug("Entering AgentCaller.partiesOf().");
+    const out: any[] = [];
+    if (claims && typeof claims.sts_agent === 'string') {
+      out.push(claims.sts_agent);
+    }
+    let act = claims && claims.act;
+    while (act && typeof act === 'object') {
+      const sub = String(act.sub || '');
+      out.push(act.iss && act.iss !== claims.iss ?
+        { issuer: String(act.iss), subject: sub } : sub);
+      act = act.act;
+    }
+    helpers.log.debug("Leaving AgentCaller.partiesOf(). " + out.length);
+    return out;
+  }
 }
 
 export = AgentCaller;

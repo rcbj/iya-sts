@@ -17,6 +17,7 @@
 //   D  nobody, for a chain that cannot be read or has ended
 //   E  a disabled or unknown person is not available
 //   F  a member without an address, or disabled, is not asked
+//   G  what a delegation covers: its own lists, or those above it
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -25,6 +26,7 @@ const AgentApprovers = require('../common/agent_approvers');
 const accountState = require('../common/account_state');
 const agents = require('../common/agents');
 const applications = require('../common/applications');
+const approvals = require('../common/agent_approvals');
 const delegations = require('../common/agent_delegations');
 const ldap = require('../ldap/ldap_server');
 
@@ -75,6 +77,40 @@ function same(t, id, who, group, what) {
   log.debug('Leaving same().');
 }
 
+// What `agent_approvals.ts` asks before it asks anybody.
+function covering(t, from, next) {
+  log.debug('Entering covering().');
+  const covers = approvals.deps.covers;
+  const rows = AUDIENCE + '/records';
+  const free = delegate(t, from, next(), from);
+  t.equal(covers(free, 'anything', 'any thing'), true,
+    'G. a delegation that lists neither covers any');
+  const upper = next();
+  const lower = next();
+  const listed = delegate(t, from, upper, from, { operations: ['delete'],
+    resources: [rows, 'tool-1'], depth: 2, delegates: [lower] });
+  [['delete', rows, true], ['delete', rows + '/7', true],
+   ['delete', 'tool-1', true], ['read', rows, false],
+   ['Delete', rows, false], ['delete', AUDIENCE, false],
+   ['delete', rows + '2', false], ['delete', 'tool-1/x', false],
+   ['delete', rows + '/../admin', false],
+   ['delete', rows + '/%2e%2e/admin', false],
+   ['delete', rows + '/..%2fadmin', false],
+   ['delete', rows.replace('https://', 'https://x@') + '/7', false]]
+    .forEach(function (one) {
+      t.equal(covers(listed, one[0], one[1]), one[2],
+        'G. ' + one[0] + ' on ' + one[1]);
+    });
+  const below = delegate(t, upper, lower, from, { parent: listed,
+    operations: [], resources: [] });
+  t.check(covers(below, 'delete', rows) && !covers(below, 'read', rows) &&
+    !covers(below, 'delete', AUDIENCE),
+  'G. one below it that lists none has its lists');
+  t.equal(covers('no-such', 'delete', rows), false,
+    'G. and one that is not there covers nothing');
+  log.debug('Leaving covering().');
+}
+
 async function cases(t) {
   log.debug('Entering cases().');
   const alice = person('alice', true);
@@ -98,6 +134,7 @@ async function cases(t) {
     log.debug('Leaving next().');
     return agent(t, alice.name, 'a' + made);
   };
+  covering(t, alice.dn, next);
   same(t, delegate(t, alice.dn, next(), bob.dn), alice.name, '',
     'A. the person who made it, and not its sponsor');
   const upper = next();

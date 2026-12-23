@@ -443,6 +443,9 @@ const attributePolicy = require('../common/attribute_policy');
 // `ou=postLoginPolicies`, for the six policies' reason: a LEAF whose store
 // this directory is. It selects by group, through `personGroups` below.
 const postLoginPolicy = require('../common/post_login_policy');
+// THE AGENT APPROVAL POLICY (#3028), `ou=agentApprovalPolicies`: a leaf like
+// the seven before it.
+const agentApprovalPolicy = require('../common/agent_approval_policy');
 const mode = require('../common/mode');
 // The attributes no outside source may write (#94), asked at the federated
 // write. A leaf.
@@ -1107,6 +1110,15 @@ function postLoginPoliciesDn() {
   log.debug("Entering postLoginPoliciesDn().");
   log.debug("Leaving postLoginPoliciesDn().");
   return 'ou=postLoginPolicies,' + baseDn();
+}
+
+// ou=agentApprovalPolicies is the AGENT APPROVAL POLICY register (#3028), an
+// eighth container for the same reason. `common/agent_approval_policy.ts`
+// owns the schema.
+function agentApprovalPoliciesDn() {
+  log.debug("Entering agentApprovalPoliciesDn().");
+  log.debug("Leaving agentApprovalPoliciesDn().");
+  return 'ou=agentApprovalPolicies,' + baseDn();
 }
 
 function attributeDefinitionsDn() {
@@ -3334,10 +3346,12 @@ const subtreeClocks = realms.keyed(function () {
 // `all` until the first lookup and after a write that did not say where;
 // `dirty` holds the entries written since the last lookup, and only those
 // are read again. `bySlot` maps a reference to entry keys, `byKey` an entry
-// to its references, `unreadable` an entry to the text nothing could parse.
+// to its references, `unreadable` an entry to the text nothing could parse,
+// `kinds` how many references of each kind are recorded.
 const agentIndexes = realms.keyed(function () {
   return { container: '', all: true, dirty: new Set(), builds: 0,
-           bySlot: new Map(), byKey: new Map(), unreadable: new Map() };
+           bySlot: new Map(), byKey: new Map(), unreadable: new Map(),
+           kinds: new Map() };
 });
 
 const agentIndexCount = cacheRegistry.counter('ldap.agent-index');
@@ -4359,6 +4373,10 @@ attributePolicy.SCHEMA.attributes.forEach(function (row) {
 // #1096: the post-login activity policy's.
 postLoginPolicy.SCHEMA.attributes.forEach(function (row) {
   learnName(row.name, 'the post-login activity policy schema');
+});
+// #3028: the agent approval policy's.
+agentApprovalPolicy.SCHEMA.attributes.forEach(function (row) {
+  learnName(row.name, 'the agent approval policy schema');
 });
 xacmlStore.SCHEMA.attributes.forEach(function (row) {
   learnName(row.name, 'the XACML policy schema');
@@ -6357,6 +6375,18 @@ function seedTree() {
       'sn, mail) applies where neither exists. Enforced in product mode. ' +
       'common/attribute_policy.ts holds the schema; GET /admin/policies ' +
       'publishes it.'
+  }, { origin: 'seed' });
+  // And the agent approval policy's (#3028), for the same reason.
+  putEntry(agentApprovalPoliciesDn(), {
+    objectClass: ['top', 'organizationalUnit'],
+    ou: 'agentApprovalPolicies',
+    description: 'AGENT APPROVAL POLICY profiles: whether a person may let ' +
+      'an agent repeat what they approved, and how often. cn=default covers ' +
+      'every agent that names no other; while it is absent a realm other ' +
+      'than the default one follows the DEFAULT REALM\'s, and nothing is ' +
+      'allowed where neither exists. An agent names another profile in ' +
+      'stsAgentApprovalPolicy. common/agent_approval_policy.ts holds the ' +
+      'schema; GET /admin/policies publishes it.'
   }, { origin: 'seed' });
   // And the post-login activity policy's (#1096), for the same reason.
   putEntry(postLoginPoliciesDn(), {
@@ -12537,6 +12567,13 @@ if (typeof attributePolicy.setDirectory === 'function') {
            'ou=attributePolicies is unreachable and the built-in attribute ' +
            'policy cannot be edited.');
 }
+// THE AGENT APPROVAL POLICY'S CONTAINER (#3028).
+agentApprovalPolicy.setDirectory({
+  allAgentApprovalPolicies: allAgentApprovalPolicies,
+  writeAgentApprovalPolicy: writeAgentApprovalPolicy,
+  deleteAgentApprovalPolicy: deleteAgentApprovalPolicy
+});
+
 // THE POST-LOGIN ACTIVITY POLICY'S CONTAINER (#1096), guarded the same way,
 // with the passkey policy's group hooks (#535, #1235) for its selection.
 if (typeof postLoginPolicy.setDirectory === 'function') {
@@ -13420,7 +13457,7 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
     return 'it is ' + securityCn + ', the Security Administrator\'s group';
   }
   const types = changedTypes || [];
-  const references = ['application', 'group', 'person'].reduce(
+  const references = ['application', 'group', 'person', 'agent'].reduce(
     function (all, holder) {
       return all.concat(SecurityOperations.referenceAttributes(holder));
     }, []);
@@ -16556,6 +16593,15 @@ function listAgentEntries() {
   return out;
 }
 
+// Whether the realm has an agent. The listing is kept until a write under
+// the container.
+function hasAgentEntries() {
+  log.debug('Entering hasAgentEntries().');
+  const any = entriesUnder(agentsDn()).length > 0;
+  log.debug('Leaving hasAgentEntries(). ' + any);
+  return any;
+}
+
 // One agent by the cn this service assigned, without copying the
 // register. The container is not an agent. Nothing at that DN is null.
 function readAgentEntry(cn) {
@@ -16574,25 +16620,9 @@ function readAgentEntry(cn) {
   return { dn: stored.dn, attributes: attributes };
 }
 
-// THE AGENTS RECORDING ONE CREDENTIAL REFERENCE, WITHOUT READING THE
-// REGISTER (#3028). Every token request asks which agent holds its client.
-//
-// `describe(row)` is `common/agents.ts`'s: the references one entry records
-// (`{ slots }`), or `{ slots: null, raw }` where its records cannot be
-// parsed. It is a fact about the entry alone, so the map holds nothing the
-// directory does not, and it is brought up to date from the entries
-// themselves: a write names its entry (`touchDirectory()`), here and for a
-// change another process made (`applyEntry()`, `removeEntry()`,
-// `restoreLocal()`), and only that entry is read again. A write that did not
-// say where, an LDAP modify among them, reads the container once.
-//
-// Answers `{ rows, unreadable }`. `unreadable` is true where an entry whose
-// records cannot be parsed names `text`, or recorded the reference while it
-// could still be read: the caller refuses, because "no agent holds this
-// client" is then not known. An unreadable entry that names something else
-// does not stop the other clients.
-function agentEntriesBySlot(slot, text, describe) {
-  log.debug('Entering agentEntriesBySlot().');
+// The index, with every entry written since it was last asked read again.
+function agentIndexNow(describe) {
+  log.debug('Entering agentIndexNow().');
   const container = normalizeDn(agentsDn());
   const cache = agentIndexes();
   if (cache.container !== container) {
@@ -16616,6 +16646,48 @@ function agentEntriesBySlot(slot, text, describe) {
     refreshAgentIndexEntry(cache, container, key, describe);
     cache.dirty.delete(key);
   });
+  log.debug('Leaving agentIndexNow().');
+  return cache;
+}
+
+// Whether any agent of the realm records a reference of this kind, from the
+// same index: a count, never a scan. An entry nobody can parse may have one.
+function anyAgentReference(kind, describe) {
+  log.debug('Entering anyAgentReference(). ' + kind);
+  const cache = agentIndexNow(describe);
+  const yes = cache.unreadable.size > 0 || (cache.kinds.get(kind) || 0) > 0;
+  log.debug('Leaving anyAgentReference(). ' + yes);
+  return yes;
+}
+
+// One more, or one fewer, reference of a slot's kind (`Agents.slotOf()`).
+function countAgentSlot(cache, slot, by) {
+  log.debug('Entering countAgentSlot().');
+  const kind = slot.split('\u0000')[0];
+  cache.kinds.set(kind, (cache.kinds.get(kind) || 0) + by);
+  log.debug('Leaving countAgentSlot().');
+}
+
+// THE AGENTS RECORDING ONE CREDENTIAL REFERENCE, WITHOUT READING THE
+// REGISTER (#3028). Every token request asks which agent holds its client.
+//
+// `describe(row)` is `common/agents.ts`'s: the references one entry records
+// (`{ slots }`), or `{ slots: null, raw }` where its records cannot be
+// parsed. It is a fact about the entry alone, so the map holds nothing the
+// directory does not, and it is brought up to date from the entries
+// themselves: a write names its entry (`touchDirectory()`), here and for a
+// change another process made (`applyEntry()`, `removeEntry()`,
+// `restoreLocal()`), and only that entry is read again. A write that did not
+// say where, an LDAP modify among them, reads the container once.
+//
+// Answers `{ rows, unreadable }`. `unreadable` is true where an entry whose
+// records cannot be parsed names `text`, or recorded the reference while it
+// could still be read: the caller refuses, because "no agent holds this
+// client" is then not known. An unreadable entry that names something else
+// does not stop the other clients.
+function agentEntriesBySlot(slot, text, describe) {
+  log.debug('Entering agentEntriesBySlot().');
+  const cache = agentIndexNow(describe);
   const rows = [];
   (cache.bySlot.get(slot) || new Set()).forEach(function (key) {
     const stored = cache.unreadable.has(key) ? null : entries.get(key);
@@ -16654,6 +16726,7 @@ function refreshAgentIndexEntry(cache, container, key, describe) {
       holders.delete(key);
       if (!holders.size) {
         cache.bySlot.delete(slot);
+        countAgentSlot(cache, slot, -1);
       }
     }
   });
@@ -16665,6 +16738,7 @@ function refreshAgentIndexEntry(cache, container, key, describe) {
   told.slots.forEach(function (slot) {
     if (!cache.bySlot.has(slot)) {
       cache.bySlot.set(slot, new Set());
+      countAgentSlot(cache, slot, 1);
     }
     cache.bySlot.get(slot).add(key);
   });
@@ -17134,8 +17208,10 @@ if (typeof credentials.setDirectory === 'function') {
     // The agent register (#3028), checked where it is used. Resident,
     // like the OpenID Federation register: an identity of its own.
     listAgentEntries: listAgentEntries,
+    hasAgentEntries: hasAgentEntries,
     readAgentEntry: readAgentEntry,
     agentEntriesBySlot: agentEntriesBySlot,
+    anyAgentReference: anyAgentReference,
     writeAgentEntry: writeAgentEntry,
     isAgentDn: isAgentDn,
     resolveAgentPerson: resolveAgentPerson,
@@ -28323,6 +28399,27 @@ function deletePostLoginPolicy(name) {
   return deletePolicyEntryIn(postLoginPoliciesDn(), name);
 }
 
+// ou=agentApprovalPolicies (#3028): the same three, through the same helpers.
+function allAgentApprovalPolicies() {
+  log.debug('Entering allAgentApprovalPolicies().');
+  log.debug('Leaving allAgentApprovalPolicies().');
+  return policyEntriesIn(agentApprovalPoliciesDn());
+}
+
+function writeAgentApprovalPolicy(name, attributes) {
+  log.debug('Entering writeAgentApprovalPolicy().');
+  log.debug('Leaving writeAgentApprovalPolicy().');
+  return writePolicyEntryIn(agentApprovalPoliciesDn(),
+                            'agentApprovalPolicies', name, attributes,
+                            'agent approval policy');
+}
+
+function deleteAgentApprovalPolicy(name) {
+  log.debug('Entering deleteAgentApprovalPolicy().');
+  log.debug('Leaving deleteAgentApprovalPolicy().');
+  return deletePolicyEntryIn(agentApprovalPoliciesDn(), name);
+}
+
 function allAttributeDefinitions() {
   log.debug('Entering allAttributeDefinitions().');
   log.debug('Leaving allAttributeDefinitions().');
@@ -33778,6 +33875,9 @@ function forgetPersonHoldings(name, dn, door, also) {
     } },
     { what: 'mail preferences', act: function () {
       require('../common/mail').forgetPerson(name);
+    } },
+    { what: 'agent notices', act: function () {
+      require('../common/agent_notices').forgetPerson(dn);
     } },
     { what: 'federation blocks', act: function () {
       const federations = require('../federation/federation').list()

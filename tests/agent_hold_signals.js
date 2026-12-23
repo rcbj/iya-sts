@@ -77,7 +77,7 @@ function restoreEmit(signals, owned, original) {
   log.debug('Leaving restoreEmit().');
 }
 
-function run(t) {
+async function run(t) {
   log.debug('Entering run().');
   const seen = [];
   const owned = Object.prototype.hasOwnProperty.call(
@@ -105,7 +105,7 @@ function run(t) {
       '1. place emits one hold-placed, subject the user id, naming the ' +
         'hold and its host',
       JSON.stringify({ seen: seen, placed: placed }));
-    const cleared = holds.restore({
+    const cleared = await holds.restore({
       holdId: holdId,
       hosts: hostList(),
       actor: 'forged',
@@ -128,7 +128,7 @@ function run(t) {
   } finally {
     if (holdId) {
       try {
-        holds.restore({
+        await holds.restore({
           holdId: holdId,
           hosts: hostList()
         }, 'bea');

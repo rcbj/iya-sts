@@ -253,7 +253,9 @@ function waiting(id) {
   return { id: id, state: id === 'task-1' ? 'approved' : 'pending',
     agentId: 'urn:uuid:44444444-4444-4444-8444-444444444444',
     relationshipId: 'rel-' + id, sessionId: 'session-' + id,
-    subject: 'uid=alice', approval: 'webauthn', paymentId: 'pay-' + id,
+    subject: 'uid=alice', approval: 'webauthn', transactionId: 'pay-' + id,
+    operation: 'act-' + id, resource: 'res-' + id,
+    details: [{ name: 'note', value: '<i>' + id + '</i>' }],
     payee: '<b>Acme</b>', amount: '12.50', currency: 'EUR',
     scopes: ['pay'], audiences: ['https://bank.example'], risk: 'LOW',
     answeredBy: '', at: '2026-12-23T10:00:00Z',
@@ -274,30 +276,27 @@ function lists(t) {
       approvals: function () {
         return { waitingFor: function (name) {
           return held[name] || [];
+        }, offer: function () {
+          return null;
+        } };
+      },
+      standing: function () {
+        return { listFor: function () {
+          return [];
         } };
       }
     }));
   let i = 0;
   for (i = 0; i < 25; i += 1) {
     held.alice.push(waiting('task-' + i));
-    book.recordNotice('alice', {
-      id: 'note-' + i,
-      summary: 'Note ' + i
-    });
   }
-  book.recordNotice('bob', { id: 'note-bob', summary: 'Bob note' });
   const opened = door();
   const tasks = operation(book, opened.ctx, 'GET',
     '/account-api/agent-approvals');
-  const notices = operation(book, opened.ctx, 'GET',
-    '/account-api/agent-notifications');
   t.check(!!tasks && tasks.mirrors === 'GET /portal/agent-approvals' &&
-    tasks.operationId === 'getAgentApprovalTasks' &&
-    !!notices &&
-    notices.mirrors === 'GET /portal/agent-notifications' &&
-    notices.operationId === 'getAgentNotifications',
-    '1a. the two lists are separate account operations',
-    JSON.stringify([tasks && tasks.path, notices && notices.path]));
+    tasks.operationId === 'getAgentApprovalTasks',
+    '1a. the tasks are an account operation of their own',
+    JSON.stringify(tasks && tasks.path));
   const page1 = call(tasks, opened.bag, person('alice'),
     { query: { page: '1' }, body: {} });
   const html1 = draw('/portal/agent-approvals', page1, { page: '1' });
@@ -312,15 +311,43 @@ function lists(t) {
     html1.indexOf('data-id="task-bob"') < 0,
     '1b. approval tasks draw twenty rows, and not the next page',
     JSON.stringify(page1 && page1.paging));
-  ['pay-task-0', 'rel-task-0', 'session-task-0', 'https://bank.example',
+  ['pay-task-0', 'act-task-0', 'res-task-0', 'rel-task-0',
+   'session-task-0', 'https://bank.example',
    'urn:uuid:44444444-4444-4444-8444-444444444444', 'LOW', 'uid=alice']
     .forEach(function (text) {
       t.check(html1.indexOf(text) >= 0, '1b. a task shows ' + text);
     });
+  const plain = Object.assign({}, waiting('task-x'));
+  ['payee', 'amount', 'currency'].forEach(function (name) {
+    delete plain[name];
+  });
+  const other = draw('/portal/agent-approvals', { kind: 'tasks',
+    rows: [plain], paging: page1.paging }, {});
+  t.check(other.indexOf('act-task-x') >= 0 &&
+    other.indexOf('res-task-x') >= 0 &&
+    other.indexOf('data-field="payee"') < 0 &&
+    other.indexOf('data-field="amount"') < 0,
+  '1b. an action that is no payment is drawn with no payment line');
+  t.check(other.indexOf('data-detail="note">&lt;i&gt;task-x') >= 0,
+    '1b. and its details as they were sent, escaped', other.slice(0, 1500));
   t.check(html1.indexOf('<b>Acme') < 0, '1b. and escapes what an agent sent');
   t.check(html1.split('data-act="approve"').length === 20 &&
     html1.split('data-act="deny"').length === 21,
   '1b. one already approved can only be withdrawn');
+  // What the runtime hands the page when its read was refused or failed.
+  ['/portal/agent-approvals', '/portal/agent-notifications'].forEach(
+    function (path) {
+      [{ ok: false, errors: ['No.'] }, {}, null].forEach(function (view) {
+        const unread = draw(path, view, {});
+        t.check(unread.indexOf('portalAgents.approvals.unread') >= 0 &&
+          unread.indexOf('portalAgents.approvals.empty') < 0,
+        '1b. ' + path + ' given ' + JSON.stringify(view) + ' says that it ' +
+          'could not be read, never that nothing waits', unread);
+      });
+    });
+  t.check(draw('/portal/agent-approvals', { kind: 'tasks', rows: [] }, {})
+    .indexOf('portalAgents.approvals.empty') >= 0,
+  '1b. a list that was read and is empty says so');
   const page2 = call(tasks, opened.bag, person('alice'),
     { query: { page: '2' }, body: {} });
   const html2 = draw('/portal/agent-approvals', page2, { page: '2' });
@@ -335,24 +362,17 @@ function lists(t) {
     JSON.stringify(page2 && page2.rows.map(function (row) {
       return row.id;
     })));
-  const notes1 = call(notices, opened.bag, person('alice'),
-    { query: { page: '1' }, body: {} });
-  const notesHtml = draw('/portal/agent-notifications', notes1,
-    { page: '1' });
-  const notes2 = call(notices, opened.bag, person('alice'),
-    { query: { page: '2' }, body: {} });
-  t.check(notes1 && notes1.kind === 'notices' &&
-    notes1.rows.length === 20 && notes1.paging.per === 20 &&
-    notes1.paging.total === 25 && notes1.paging.pages === 2 &&
-    countRows(notesHtml) === 20 &&
+  // What a person was told is `tests/agent_notices.js`'s; here, the page.
+  const notesHtml = draw('/portal/agent-notifications', { kind: 'notices',
+    rows: [{ id: 'note-1', kind: 'hold-placed', ref: 'h', at: '',
+             summary: 'A <b>hold</b>' }],
+    paging: { page: 1, pages: 1, per: 20, total: 1 } }, { page: '1' });
+  t.check(countRows(notesHtml) === 1 &&
     notesHtml.indexOf('portalAgents.notices.heading') >= 0 &&
     notesHtml.indexOf('portalAgents.approvals.heading') < 0 &&
-    notesHtml.indexOf('data-id="note-20"') < 0 &&
-    notesHtml.indexOf('data-id="note-bob"') < 0 &&
-    notes2 && notes2.rows.length === 5 &&
-    notes2.paging.per === 20,
-    '1d. notifications are their own list of twenty',
-    JSON.stringify(notes1 && notes1.paging));
+    notesHtml.indexOf('<b>') < 0,
+    '1d. notifications are drawn as their own list, and escaped',
+    notesHtml);
   const bob = call(tasks, opened.bag, person('bob'),
     { query: {}, body: {} });
   const nobody = call(tasks, opened.bag, person(''),

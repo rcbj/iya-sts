@@ -151,6 +151,101 @@ Scope: `admin:read`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
+## GET /admin-api/agent-decisions
+
+`getAgentDecisions`
+
+**Why agents were permitted or refused (#3028)**
+
+The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one execution session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for 30 days, and a realm keeps the newest 10,000.
+
+**Mirrors** `GET /admin/agent-decisions` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `id` | query | string |  | One decision, by its id. |
+| `agent` | query | string |  | One agent's decisions, by the id this service assigned. |
+| `session` | query | string |  | One execution session's decisions. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The decisions, or one.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `decision` | object |  |  |
+| `decision.agentId` | string |  |  |
+| `decision.approval` | string |  |  |
+| `decision.at` | string | yes |  |
+| `decision.decision` | one of `permit`, `deny` | yes | What the delegation and the agent authorization policy said. |
+| `decision.delegator` | string |  |  |
+| `decision.depth` | integer |  | How many delegations stand between that principal and the agent. |
+| `decision.hostIds` | list |  |  |
+| `decision.hostIds[]` | string |  |  |
+| `decision.id` | string | yes | The id the AuthZEN answer and the audit row carry. |
+| `decision.lifecycle` | string |  |  |
+| `decision.operation` | string |  |  |
+| `decision.outcome` | one of `permit`, `deny`, `error` | yes | What the enforcement point was told. The realm's own policy may refuse what the agent decision permitted. |
+| `decision.policy` | object |  | Absent when the request was refused before a policy was asked. |
+| `decision.policy.digest` | string | yes | The digest of the document's content, whatever its number. |
+| `decision.policy.id` | string | yes | The PolicyId of the document that decided. |
+| `decision.policy.name` | string | yes | The name of the policy in this realm's repository. |
+| `decision.policy.revision` | integer |  | The revision of that policy. Absent when the change had not been numbered yet. |
+| `decision.principal` | string |  | Whom the delegation chain begins with. |
+| `decision.relationshipId` | string |  |  |
+| `decision.requestId` | string |  |  |
+| `decision.resource` | string |  |  |
+| `decision.risk` | string |  |  |
+| `decision.sessionId` | string |  |  |
+| `decision.why` | string | yes |  |
+| `decisions` | list |  |  |
+| `decisions[].agentId` | string |  |  |
+| `decisions[].approval` | string |  |  |
+| `decisions[].at` | string | yes |  |
+| `decisions[].decision` | one of `permit`, `deny` | yes | What the delegation and the agent authorization policy said. |
+| `decisions[].delegator` | string |  |  |
+| `decisions[].depth` | integer |  | How many delegations stand between that principal and the agent. |
+| `decisions[].hostIds` | list |  |  |
+| `decisions[].hostIds[]` | string |  |  |
+| `decisions[].id` | string | yes | The id the AuthZEN answer and the audit row carry. |
+| `decisions[].lifecycle` | string |  |  |
+| `decisions[].operation` | string |  |  |
+| `decisions[].outcome` | one of `permit`, `deny`, `error` | yes | What the enforcement point was told. The realm's own policy may refuse what the agent decision permitted. |
+| `decisions[].policy` | object |  | Absent when the request was refused before a policy was asked. |
+| `decisions[].policy.digest` | string | yes | The digest of the document's content, whatever its number. |
+| `decisions[].policy.id` | string | yes | The PolicyId of the document that decided. |
+| `decisions[].policy.name` | string | yes | The name of the policy in this realm's repository. |
+| `decisions[].policy.revision` | integer |  | The revision of that policy. Absent when the change had not been numbered yet. |
+| `decisions[].principal` | string |  | Whom the delegation chain begins with. |
+| `decisions[].relationshipId` | string |  |  |
+| `decisions[].requestId` | string |  |  |
+| `decisions[].resource` | string |  |  |
+| `decisions[].risk` | string |  |  |
+| `decisions[].sessionId` | string |  |  |
+| `decisions[].why` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `total` | integer |  | How many decisions the query matches. The list holds the newest 200. |
+
+**400**: The query was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such decision.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## GET /admin-api/agent-delegations
 
 `getAgentDelegation`
@@ -840,8 +935,6 @@ Scope: `admin:read`.
 |---|---|---|---|
 | `holds` | list | yes |  |
 | `holds[].actor` | string | yes |  |
-| `holds[].agentIds` | list | yes |  |
-| `holds[].agentIds[]` | string |  |  |
 | `holds[].events` | list | yes |  |
 | `holds[].events[].action` | string | yes |  |
 | `holds[].events[].actor` | string | yes |  |
@@ -850,7 +943,7 @@ Scope: `admin:read`.
 | `holds[].hostId` | string | yes |  |
 | `holds[].id` | string | yes |  |
 | `holds[].realm` | string | yes |  |
-| `holds[].standingApprovalIds` | list | yes |  |
+| `holds[].standingApprovalIds` | list, or null | yes |  |
 | `holds[].standingApprovalIds[]` | string |  |  |
 | `holds[].status` | string | yes |  |
 | `holds[].userId` | string | yes |  |
@@ -883,7 +976,7 @@ Scope: `admin:write`.
 | `agentId` | string |  | The agent that wants to proceed. A client id is not this id. |
 | `holdId` | string |  | A hold id. An unknown id is a refusal, not a pass. Omitted checks the user and host. |
 | `hostId` | string |  | The agent-host id. It has to be a host in this realm's register. A missing host is a refusal, not a pass. |
-| `userId` | string |  | The user, when the check names one. Omitted asks about the holds that name this agent and the ones that cover every agent on the host. |
+| `userId` | string |  | The user, when the check names one. Omitted, any hold on the host is a refusal. |
 
 **200**: The agent is not held. A held agent is not this answer.
 
@@ -893,8 +986,6 @@ Scope: `admin:write`.
 | `held` | boolean | yes |  |
 | `holdId` | string, or null | yes |  |
 | `ok` | boolean | yes |  |
-| `standingApprovalIds` | list | yes |  |
-| `standingApprovalIds[]` | string |  |  |
 | `status` | string | yes |  |
 
 **400**: The check was refused; `errors` says why. A missing host is this refusal.
@@ -924,7 +1015,7 @@ Scope: `admin:write`.
 
 **Hold agents for one user on one host (#3028)**
 
-Holds every agent acting for `userId` on one agent host, or the agents named by `agentId` and `agentIds` when those are set. `hostId` has to be a host in this realm's register, and `userId` a person in its directory. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. Standing-approval ids already stored stay. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.
+Holds every agent acting for `userId` on one agent host. `hostId` has to be a host in this realm's register, and `userId` a person in its directory. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. The person and every administrator of the realm are told, by mail and on the portal; placing a hold that is already in place tells nobody again. An owner or an operator of the host may do this with `owner:write`. An agent may not. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.
 
 **Mirrors** `POST /admin/agent-holds/place` on the admin console.
 
@@ -941,12 +1032,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `agentId` | string |  | One agent this hold names. Omitted, with no `agentIds`, holds every agent acting for the user on the host. |
-| `agentIds` | list |  | Agents this hold names. Omitted does not narrow a hold that already covers every agent, and does not widen one that listed agents. |
-| `agentIds[]` | string |  |  |
 | `hostId` | string |  | The agent-host id to hold. It has to be a host in this realm's register. A missing host is a refusal, not a pass. |
-| `standingApprovalIds` | list |  | Standing-approval ids to keep on the hold. Ids already stored stay. This does not delete one. |
-| `standingApprovalIds[]` | string |  |  |
 | `userId` | string |  | The person this hold covers, a username or a distinguished name. They have to be in this realm's directory. The actor is not this field. |
 
 **200**: The hold is stored. `actor` is the caller.
@@ -955,8 +1041,6 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `hold` | object | yes |  |
 | `hold.actor` | string | yes |  |
-| `hold.agentIds` | list | yes |  |
-| `hold.agentIds[]` | string |  |  |
 | `hold.events` | list | yes |  |
 | `hold.events[].action` | string | yes |  |
 | `hold.events[].actor` | string | yes |  |
@@ -965,7 +1049,7 @@ Scope: `admin:write`.
 | `hold.hostId` | string | yes |  |
 | `hold.id` | string | yes |  |
 | `hold.realm` | string | yes |  |
-| `hold.standingApprovalIds` | list | yes |  |
+| `hold.standingApprovalIds` | list, or null | yes |  |
 | `hold.standingApprovalIds[]` | string |  |  |
 | `hold.status` | string | yes |  |
 | `hold.userId` | string | yes |  |
@@ -979,7 +1063,7 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-**403**: The caller does not hold admin:write.
+**403**: The caller is neither an administrator nor an owner or operator of the host, or is an agent.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -998,7 +1082,7 @@ Scope: `admin:write`.
 
 **Clear a restriction hold after review (#3028)**
 
-Clears the hold named by `holdId`. The status read is the row's. A status on the body is not applied, and no field is an instruction to delete standing approvals. The answer returns the ids the row still holds. The hold's host has to be in this realm's register still. A cleared hold stays cleared. The actor is the caller.
+Clears the hold named by `holdId`. A hold that is already restored is refused, and of several restores at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.
 
 **Mirrors** `POST /admin/agent-holds/restore` on the admin console.
 
@@ -1017,14 +1101,12 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `holdId` | string |  | The hold id. A status on the body is not this id and is not applied. |
 
-**200**: The hold is cleared, or was already cleared. Standing-approval ids are unchanged.
+**200**: The hold is cleared. Standing approvals are unchanged.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `hold` | object | yes |  |
 | `hold.actor` | string | yes |  |
-| `hold.agentIds` | list | yes |  |
-| `hold.agentIds[]` | string |  |  |
 | `hold.events` | list | yes |  |
 | `hold.events[].action` | string | yes |  |
 | `hold.events[].actor` | string | yes |  |
@@ -1033,7 +1115,7 @@ Scope: `admin:write`.
 | `hold.hostId` | string | yes |  |
 | `hold.id` | string | yes |  |
 | `hold.realm` | string | yes |  |
-| `hold.standingApprovalIds` | list | yes |  |
+| `hold.standingApprovalIds` | list, or null | yes |  |
 | `hold.standingApprovalIds[]` | string |  |  |
 | `hold.status` | string | yes |  |
 | `hold.userId` | string | yes |  |
@@ -1047,7 +1129,7 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-**403**: The caller does not hold admin:write.
+**403**: The caller is neither an administrator nor an owner or operator of the host, or is an agent.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1059,6 +1141,14 @@ Scope: `admin:write`.
 | `ok` | boolean |  |  |
 | `status` | integer |  |  |
 | `why` | string |  |  |
+
+**503**: Whether this was the first restore could not be confirmed; the hold stays.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
 
 ## GET /admin-api/agent-hosts
 
@@ -1746,55 +1836,70 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-## POST /admin-api/agent-standing/enable
+## GET /admin-api/agent-standing
 
-`setAgentStandingEnabled`
+`getAgentStanding`
 
-**Turn standing approval on or off (#3028)**
+**Standing approvals of this realm (#3028)**
 
-Turns standing approval on or off for this realm. `enabled` has to be a boolean. The caller has to be a security administrator. A realm administrator is refused, including a presented token whose only authority is admin:write. A role, a chosenBy or an enabled flag is not taken from the body as the caller. No token and no stated role is development's open management API, which may turn the policy on.
+What people let agents repeat, newest first, 50 a page. One that ended stays in the list until a day after its last date.
 
-**Mirrors** `POST /admin/agent-standing/enable` on the admin console.
+**Mirrors** `GET /admin/agent-standing` on the admin console.
 
-Scope: `admin:security`.
+Scope: `admin:read`.
 
 **Parameters**
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `page` | query | integer |  | The page, from 1. A page past the last is the last. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
-**Request body**
+**200**: One page of the list.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `enabled` | boolean |  | True turns standing approval on. False turns it off. A string is not true. The body's role is not the caller. |
-
-**200**: The flag is now the boolean that was sent.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `enabled` | boolean | yes |  |
 | `ok` | boolean | yes |  |
+| `paging` | object | yes |  |
+| `paging.page` | integer | yes |  |
+| `paging.pages` | integer | yes |  |
+| `paging.per` | integer | yes |  |
+| `paging.total` | integer | yes |  |
+| `standing` | list | yes |  |
+| `standing[].activityHash` | string | yes | The digest of what every run must have the same. |
+| `standing[].agentId` | string | yes |  |
+| `standing[].approvalId` | string | yes | The approval of one transaction it came from. |
+| `standing[].at` | string | yes |  |
+| `standing[].audiences` | list | yes |  |
+| `standing[].audiences[]` | string |  |  |
+| `standing[].chosenBy` | string | yes | The person whose approval it came from. |
+| `standing[].endsAt` | string | yes |  |
+| `standing[].id` | string | yes |  |
+| `standing[].limits` | list | yes | What each detail of a run may say. A payment's payee, amount and currency are among them. |
+| `standing[].limits[].limit` | one of `exact`, `up-to`, `any` | yes | The same as `value`, a number no larger than it, or anything. |
+| `standing[].limits[].name` | string | yes |  |
+| `standing[].limits[].value` | string | yes | What the approved transaction said. |
+| `standing[].maxRuns` | integer | yes |  |
+| `standing[].operation` | string | yes | What the agent may do again. |
+| `standing[].reason` | one of empty, `date`, `runs`, `error`, `risk` | yes | Why it ended: its date, its runs, a new kind of error or the risk level. Empty otherwise. |
+| `standing[].relationshipId` | string | yes |  |
+| `standing[].resource` | string | yes | What it may do it to. |
+| `standing[].runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
+| `standing[].scopes` | list | yes |  |
+| `standing[].scopes[]` | string |  |  |
+| `standing[].state` | one of `active`, `ended`, `revoked` | yes | Whether it may still be used. |
+| `standing[].subject` | string | yes | Whom the agent acts for. |
 
-**400**: The operation was refused; `errors` says why and the flag is unchanged. A realm administrator is refused here.
+## POST /admin-api/agent-standing/restore
 
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
+`restoreAgentStanding`
 
-## POST /admin-api/agent-standing/grant
+**Restore a standing approval after a review (#3028)**
 
-`grantAgentStanding`
+Puts back one that ended on a new kind of error or on risk, with the runs it had left. That kind of error does not end it again. One that was revoked, or whose date or runs are over, is refused.
 
-**Record a standing approval (#3028)**
-
-Records one standing approval of a recurring activity. The hash is the agent, the relationship, the operation, the resource and the limits. A session and a transaction are not part of it. chosenBy is the caller, not a field of the body. An omitted end is 90 days and an omitted run limit is 100. A limit cannot be turned off or raised. The approval is not spent by a matching run.
-
-**Mirrors** `POST /admin/agent-standing/grant` on the admin console.
+**Mirrors** `POST /admin/agent-standing/restore` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1809,31 +1914,39 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `agentId` | string |  | The agent. The id this service assigned, not a client id. |
-| `approvalId` | string |  | The approval id this operation stores. The caller does not choose it by a client id. |
-| `endOnHighRisk` | boolean |  | Present only as true. Any other value is an attempt to turn the HIGH-risk end off, and is refused. Omitted leaves that end on. |
-| `endOnNewErrorClass` | boolean |  | Present only as true. Any other value is an attempt to turn the new-error end off, and is refused. Omitted leaves that end on. |
-| `endsAt` | string |  | When the approval ends, as an ISO-8601 instant in UTC (`YYYY-MM-DDThh:mm:ssZ`). Omitted is 90 days from the server clock. A later end is refused. This is not the milliseconds the answer returns. |
-| `maxAmount` | string, or number, or null |  | An amount ceiling. A finite number or its text, zero or more. Omitted, or null, stores no ceiling. A body cannot turn a ceiling off later. |
-| `maxRuns` | integer |  | How many matching runs this approval counts. Omitted is 100. Past 100, or turning the limit off, is refused. |
-| `operation` | string |  | The operation this approval covers. A later run has to name the same one. |
-| `payee` | string, or null |  | The payee a run must name. Omitted, or null, does not fix one. |
-| `relationshipId` | string |  | The delegation relationship this approval is bound to. |
-| `resource` | string |  | The resource this approval covers. A later run has to name the same one. |
+| `id` | string | yes | The standing approval's id, as the list gives it. |
 
-**200**: The approval was recorded. `endsAt` is milliseconds since the epoch.
+**200**: It may be used again.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalId` | string | yes |  |
-| `chosenBy` | string | yes |  |
-| `endsAt` | number | yes |  |
-| `hash` | string | yes |  |
-| `maxRuns` | integer | yes |  |
 | `ok` | boolean | yes |  |
-| `realm` | string | yes |  |
+| `standing` | object | yes |  |
+| `standing.activityHash` | string | yes | The digest of what every run must have the same. |
+| `standing.agentId` | string | yes |  |
+| `standing.approvalId` | string | yes | The approval of one transaction it came from. |
+| `standing.at` | string | yes |  |
+| `standing.audiences` | list | yes |  |
+| `standing.audiences[]` | string |  |  |
+| `standing.chosenBy` | string | yes | The person whose approval it came from. |
+| `standing.endsAt` | string | yes |  |
+| `standing.id` | string | yes |  |
+| `standing.limits` | list | yes | What each detail of a run may say. A payment's payee, amount and currency are among them. |
+| `standing.limits[].limit` | one of `exact`, `up-to`, `any` | yes | The same as `value`, a number no larger than it, or anything. |
+| `standing.limits[].name` | string | yes |  |
+| `standing.limits[].value` | string | yes | What the approved transaction said. |
+| `standing.maxRuns` | integer | yes |  |
+| `standing.operation` | string | yes | What the agent may do again. |
+| `standing.reason` | one of empty, `date`, `runs`, `error`, `risk` | yes | Why it ended: its date, its runs, a new kind of error or the risk level. Empty otherwise. |
+| `standing.relationshipId` | string | yes |  |
+| `standing.resource` | string | yes | What it may do it to. |
+| `standing.runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
+| `standing.scopes` | list | yes |  |
+| `standing.scopes[]` | string |  |  |
+| `standing.state` | one of `active`, `ended`, `revoked` | yes | Whether it may still be used. |
+| `standing.subject` | string | yes | Whom the agent acts for. |
 
-**400**: The operation was refused; `errors` says why and nothing was recorded.
+**400**: The operation was refused; `errors` says why and nothing changed.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1841,18 +1954,13 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-**403**: The caller does not hold admin:write.
+**404**: No such standing approval.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `error` | string |  |  |
-| `error_description` | string |  |  |
-| `errors` | list |  |  |
+| `errors` | list | yes |  |
 | `errors[]` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `status` | integer |  |  |
-| `why` | string |  |  |
+| `ok` | boolean | yes |  |
 
 ## POST /admin-api/agent-standing/revoke
 
@@ -1860,7 +1968,7 @@ Scope: `admin:write`.
 
 **Revoke a standing approval (#3028)**
 
-Revokes the standing approval named by `approvalId`, or by `id` when that is empty. A session id is not that id. The next matching run is refused. The actor is the caller, not a name on the body.
+Ends it for good. The agent's next request asks the person. A token already issued stays good until it expires.
 
 **Mirrors** `POST /admin/agent-standing/revoke` on the admin console.
 
@@ -1877,14 +1985,37 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalId` | string |  | The approval id. `id` is read when this is empty. A session id is not this id. |
-| `id` | string |  | The approval id, when `approvalId` is empty. |
+| `id` | string | yes | The standing approval's id, as the list gives it. |
 
-**200**: The approval is revoked.
+**200**: It is revoked.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `ok` | boolean | yes |  |
+| `standing` | object | yes |  |
+| `standing.activityHash` | string | yes | The digest of what every run must have the same. |
+| `standing.agentId` | string | yes |  |
+| `standing.approvalId` | string | yes | The approval of one transaction it came from. |
+| `standing.at` | string | yes |  |
+| `standing.audiences` | list | yes |  |
+| `standing.audiences[]` | string |  |  |
+| `standing.chosenBy` | string | yes | The person whose approval it came from. |
+| `standing.endsAt` | string | yes |  |
+| `standing.id` | string | yes |  |
+| `standing.limits` | list | yes | What each detail of a run may say. A payment's payee, amount and currency are among them. |
+| `standing.limits[].limit` | one of `exact`, `up-to`, `any` | yes | The same as `value`, a number no larger than it, or anything. |
+| `standing.limits[].name` | string | yes |  |
+| `standing.limits[].value` | string | yes | What the approved transaction said. |
+| `standing.maxRuns` | integer | yes |  |
+| `standing.operation` | string | yes | What the agent may do again. |
+| `standing.reason` | one of empty, `date`, `runs`, `error`, `risk` | yes | Why it ended: its date, its runs, a new kind of error or the risk level. Empty otherwise. |
+| `standing.relationshipId` | string | yes |  |
+| `standing.resource` | string | yes | What it may do it to. |
+| `standing.runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
+| `standing.scopes` | list | yes |  |
+| `standing.scopes[]` | string |  |  |
+| `standing.state` | one of `active`, `ended`, `revoked` | yes | Whether it may still be used. |
+| `standing.subject` | string | yes | Whom the agent acts for. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -1894,28 +2025,23 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-**403**: The caller does not hold admin:write.
+**404**: No such standing approval.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `error` | string |  |  |
-| `error_description` | string |  |  |
-| `errors` | list |  |  |
+| `errors` | list | yes |  |
 | `errors[]` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `status` | integer |  |  |
-| `why` | string |  |  |
+| `ok` | boolean | yes |  |
 
-## POST /admin-api/agent-standing/run
+## POST /admin-api/agent-standing/schedule
 
-`runAgentStanding`
+`scheduleAgentStanding`
 
-**Count one standing-approval run (#3028)**
+**Shorten a standing approval (#3028)**
 
-Counts one matching run. The run has to name the stored agent, relationship, operation and resource. Limit fields on the body do not change the stored limits. `amount` and `payee` are this run's, and a run outside a stored ceiling or payee is refused. Past the run limit the run is refused and a one-transaction approval is required. This does not spend the standing approval.
+Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.
 
-**Mirrors** `POST /admin/agent-standing/run` on the admin console.
+**Mirrors** `POST /admin/agent-standing/schedule` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1930,22 +2056,41 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `agentId` | string |  | The agent, which has to be the one stored on the approval. |
-| `amount` | string, or number |  | This run's amount. A finite number or its text. A stored ceiling refuses a run outside it. A limit field is not read as a new ceiling. |
-| `approvalId` | string |  | The standing approval. A session id is not this id. |
-| `operation` | string |  | The operation, which has to be the one stored on the approval. |
-| `payee` | string |  | This run's payee. It has to equal a stored payee. A limit field is not read as a new payee. |
-| `relationshipId` | string |  | The relationship, which has to be the one stored on the approval. |
-| `resource` | string |  | The resource, which has to be the one stored on the approval. |
+| `days` | integer |  | How many days from the approval it lasts. |
+| `id` | string | yes | The standing approval's id, as the list gives it. |
+| `runs` | integer |  | How many runs it has, the approved transaction included. |
 
-**200**: The run number that was counted.
+**200**: Its new schedule applies from the next run.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `ok` | boolean | yes |  |
-| `run` | integer | yes |  |
+| `standing` | object | yes |  |
+| `standing.activityHash` | string | yes | The digest of what every run must have the same. |
+| `standing.agentId` | string | yes |  |
+| `standing.approvalId` | string | yes | The approval of one transaction it came from. |
+| `standing.at` | string | yes |  |
+| `standing.audiences` | list | yes |  |
+| `standing.audiences[]` | string |  |  |
+| `standing.chosenBy` | string | yes | The person whose approval it came from. |
+| `standing.endsAt` | string | yes |  |
+| `standing.id` | string | yes |  |
+| `standing.limits` | list | yes | What each detail of a run may say. A payment's payee, amount and currency are among them. |
+| `standing.limits[].limit` | one of `exact`, `up-to`, `any` | yes | The same as `value`, a number no larger than it, or anything. |
+| `standing.limits[].name` | string | yes |  |
+| `standing.limits[].value` | string | yes | What the approved transaction said. |
+| `standing.maxRuns` | integer | yes |  |
+| `standing.operation` | string | yes | What the agent may do again. |
+| `standing.reason` | one of empty, `date`, `runs`, `error`, `risk` | yes | Why it ended: its date, its runs, a new kind of error or the risk level. Empty otherwise. |
+| `standing.relationshipId` | string | yes |  |
+| `standing.resource` | string | yes | What it may do it to. |
+| `standing.runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
+| `standing.scopes` | list | yes |  |
+| `standing.scopes[]` | string |  |  |
+| `standing.state` | one of `active`, `ended`, `revoked` | yes | Whether it may still be used. |
+| `standing.subject` | string | yes | Whom the agent acts for. |
 
-**400**: The operation was refused; `errors` says why and the run was not counted.
+**400**: The operation was refused; `errors` says why and nothing changed.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1953,18 +2098,13 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-**403**: The caller does not hold admin:write.
+**404**: No such standing approval.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `error` | string |  |  |
-| `error_description` | string |  |  |
-| `errors` | list |  |  |
+| `errors` | list | yes |  |
 | `errors[]` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `status` | integer |  |  |
-| `why` | string |  |  |
+| `ok` | boolean | yes |  |
 
 ## GET /admin-api/agents
 
@@ -2195,7 +2335,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2316,7 +2455,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2437,7 +2575,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2558,7 +2695,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2679,7 +2815,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2800,7 +2935,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2921,7 +3055,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3042,7 +3175,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3163,7 +3295,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3284,7 +3415,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3405,7 +3535,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3526,7 +3655,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3547,6 +3675,110 @@ Scope: `admin:write`.
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The new credential replaced the old one.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/setApprovalPolicy
+
+`setAgentApprovalPolicy`
+
+**Name an agent's approval policy (#3028)**
+
+Names the policy that says whether a person who approves this agent's transaction may let the agent repeat it. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it. A name the realm holds no policy of is refused. The name confers no authority.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes | The agent. |
+| `policy` | string | yes | The name of an agent approval policy this realm holds. Empty or `default` is the realm's default. |
+
+**200**: The agent names it.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -3647,7 +3879,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3768,7 +3999,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3889,7 +4119,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -4010,7 +4239,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |

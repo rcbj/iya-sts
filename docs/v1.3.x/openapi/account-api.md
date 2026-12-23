@@ -1629,7 +1629,7 @@ The door of the portal's `POST /portal/activate`.
 
 **Approval tasks waiting for you**
 
-One page (`paging`, moved by `page`) of the approval tasks for the access token's subject. Twenty rows, the same size as Resources I own. The query does not name a person.
+One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the operation, the resource, its details, the payee and the amount of a payment, and what the token would allow. Twenty rows. The query does not name a person.
 
 The door of the portal's `GET /portal/agent-approvals`.
 
@@ -1654,10 +1654,58 @@ Scope: `account:manage`.
 | `paging.per` | integer |  |  |
 | `paging.total` | integer |  |  |
 | `rows` | list |  |  |
-| `rows[]` | object |  | One approval task or notification. |
+| `rows[]` | object |  | One transaction an agent asks this person to approve. |
+| `rows[].agentId` | string |  |  |
+| `rows[].agentName` | string |  |  |
+| `rows[].amount` | string |  | A decimal number as text, exactly as it is approved. |
+| `rows[].answeredBy` | string |  |  |
+| `rows[].approval` | one of `ciba`, `webauthn` |  | `webauthn` needs a passkey or a security key. |
 | `rows[].at` | string |  |  |
+| `rows[].audiences` | list |  |  |
+| `rows[].audiences[]` | string |  |  |
+| `rows[].currency` | string |  |  |
+| `rows[].details` | list |  | What else the agent said about it, exactly as sent. |
+| `rows[].details[].name` | string | yes |  |
+| `rows[].details[].value` | string | yes |  |
+| `rows[].expiresAt` | string |  |  |
 | `rows[].id` | string |  |  |
-| `rows[].summary` | string |  |  |
+| `rows[].operation` | string |  | What the agent wants to do. |
+| `rows[].payee` | string |  | Only a payment has a payee, an amount and a currency. |
+| `rows[].relationshipId` | string |  | The delegation the agent acts on. |
+| `rows[].repeat` | object |  | What a person who approves this may let the agent repeat. Absent where the agent's policy allows none. |
+| `rows[].repeat.choose` | boolean | yes | Whether the person may choose fewer of either. |
+| `rows[].repeat.days` | integer | yes | The longest it may last, in days. |
+| `rows[].repeat.runs` | integer | yes | The most runs, this one included. |
+| `rows[].resource` | string |  | What it wants to do it to. |
+| `rows[].risk` | string |  |  |
+| `rows[].scopes` | list |  |  |
+| `rows[].scopes[]` | string |  |  |
+| `rows[].sessionId` | string |  | The agent's execution session. |
+| `rows[].state` | one of `pending`, `approved` |  | `approved` is an approval the agent has not used yet, which can be withdrawn. |
+| `rows[].subject` | string |  | Whom the agent acts for, as the delegation names them. |
+| `rows[].transactionId` | string |  | The agent's own id for the transaction. |
+| `standing` | list |  | The standing approvals that are still good, newest first, at most fifty. |
+| `standing[]` | object |  | Something this person let an agent repeat, or that an agent may repeat for them. |
+| `standing[].agentId` | string | yes |  |
+| `standing[].agentName` | string | yes |  |
+| `standing[].at` | string | yes |  |
+| `standing[].audiences` | list | yes |  |
+| `standing[].audiences[]` | string |  |  |
+| `standing[].chosenBy` | string | yes |  |
+| `standing[].endsAt` | string | yes |  |
+| `standing[].id` | string | yes |  |
+| `standing[].limits` | list | yes |  |
+| `standing[].limits[].limit` | one of `exact`, `up-to`, `any` | yes | The same as `value`, a number no larger than it, or anything. |
+| `standing[].limits[].name` | string | yes |  |
+| `standing[].limits[].value` | string | yes |  |
+| `standing[].maxRuns` | integer | yes |  |
+| `standing[].operation` | string | yes |  |
+| `standing[].relationshipId` | string | yes |  |
+| `standing[].resource` | string | yes |  |
+| `standing[].runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
+| `standing[].scopes` | list | yes |  |
+| `standing[].scopes[]` | string |  |  |
+| `standingTotal` | integer |  | How many there are. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -1696,6 +1744,113 @@ Scope: `account:manage`.
 | `ok` | boolean |  |  |
 
 **403**: The token does not carry `account:manage`, or the access policy refused the person.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+## POST /account-api/agent-approvals
+
+`answerAgentApproval`
+
+**Approves or denies one agent transaction, or revokes a standing approval**
+
+`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused.
+
+The door of the portal's `POST /portal/agent-approvals`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required when transactions.enforce is on, the default in product. Development defaults to warn, and a store upgraded from 1.1.x stays at warn until an administrator changes it: under warn a call without it runs and the audit log records transaction.missing. Under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `action` | one of `approve`, `deny`, `revoke` | yes |  |
+| `days` | string |  | For how many days, where the person may choose. Left out, the policy's. |
+| `id` | string | yes | The request's id, or the standing approval's. |
+| `limits` | list, or string |  |  |
+| `limits[]` | string |  |  |
+| `runs` | string |  | How many runs, this one included, where the person may choose. Left out, the policy's. |
+| `standing` | one of `yes` |  | With `approve`: let the agent repeat it. |
+
+**200**: Recorded.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `go` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+
+**400**: The request did not validate, no such request waits for this person, or it was answered or has ended.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**401**: No access token, or one that does not verify.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token is an agent's, or does not carry `account:manage`, or the approval needs a stronger or more recent sign-in, which `stepUp` names.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
+
+**503**: Whether the request had already been answered could not be asked, so nothing was recorded. Try again after `Retry-After`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -2707,7 +2862,7 @@ Scope: `account:manage`.
 
 **Notifications for you**
 
-One page (`paging`, moved by `page`) of the notifications for the access token's subject. Twenty rows, the same size as Resources I own. The query does not name a person.
+One page (`paging`, moved by `page`) of what the access token's subject was told about their agents, the newest first. A person keeps the newest 200, for 90 days. Twenty rows, the same size as Resources I own. The query does not name a person.
 
 The door of the portal's `GET /portal/agent-notifications`.
 
@@ -2725,17 +2880,19 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `kind` | one of `notices` |  |  |
-| `paging` | object |  | One page of a portal list. |
+| `kind` | one of `notices` | yes |  |
+| `paging` | object | yes | One page of a portal list. |
 | `paging.page` | integer |  |  |
 | `paging.pages` | integer |  |  |
 | `paging.per` | integer |  |  |
 | `paging.total` | integer |  |  |
-| `rows` | list |  |  |
-| `rows[]` | object |  | One approval task or notification. |
-| `rows[].at` | string |  |  |
-| `rows[].id` | string |  |  |
-| `rows[].summary` | string |  |  |
+| `rows` | list | yes |  |
+| `rows[]` | object |  | One thing the person was told about an agent. |
+| `rows[].at` | string | yes |  |
+| `rows[].id` | string | yes |  |
+| `rows[].kind` | one of `hold-placed`, `hold-restored` | yes | What happened. |
+| `rows[].ref` | string | yes | What it is about: for a hold, the hold's id. |
+| `rows[].summary` | string | yes | The notice, in the person's language. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 

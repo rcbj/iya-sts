@@ -25,7 +25,10 @@
 // outlives what it was issued on by up to its own lifetime, so every use
 // reads the delegation, the agent and the execution session again. It
 // leaves out what is about renewing: the client, an approval that was
-// spent, and a restriction hold, which stops new tokens.
+// spent, and a restriction hold, which stops new tokens. A token with none
+// of its scopes left has ended too, and `scopeNow()` is what is left of one
+// that has some: a person who loses the role behind a scope takes it from
+// their agents' tokens at once.
 //
 // `personRefusal()` IS THE FIRST QUESTION OF A PERSON'S OWN GRANT to an
 // agent's client (rcbj, 2026-12-23): is there a live delegation from them to
@@ -60,8 +63,9 @@ class AgentRenewal {
    * cannot be read refuses.
    *
    * @param bound - what the credential was issued on: `relationshipId`,
-   *   and where they were kept `agentId` and `sessionId`; and `renews`,
-   *   the scopes and the audiences or resources the renewal would carry
+   *   and where they were kept `agentId` and `sessionId`; `renews`, the
+   *   scopes and the audiences or resources the renewal would carry; and
+   *   `spends`, true where the caller settles an approval next
    * @param clientIds - the names of the client renewing, its own first
    * @returns `{ code, sentence }`, or null
    */
@@ -114,6 +118,9 @@ class AgentRenewal {
         agentId: body.sts_agent
       });
       refused = standing.refused;
+      if (!refused && AgentRenewal.emptied(body, standing.relationship)) {
+        refused = AgentRenewal.outside();
+      }
     } catch (e) {
       log.debug("Caught in AgentRenewal.ended(): " +
         ((e && (e as Error).message) || e));
@@ -121,6 +128,114 @@ class AgentRenewal {
     }
     log.debug("Leaving AgentRenewal.ended(). " + !!refused);
     return refused ? 'STS-AGENT-0395' : null;
+  }
+
+  /**
+   * Whether the delegator has lost all of what a token is for: every scope
+   * it carries, or every API of the delegation it is addressed to.
+   *
+   * @param claims - the token's claims, or a GNAP token's record
+   * @param row - its relationship as it may be used now
+   * @returns whether nothing is left of it
+   */
+  private static emptied(claims: Json, row: Json): boolean {
+    log.debug("Entering AgentRenewal.emptied().");
+    const targets = [].concat(claims.aud || [], ...[].concat(
+      claims.access || []).map(function (right: Json): Json {
+        return (right && right.locations) || [];
+      })).map(String);
+    const granted = require('../common/agent_delegations').read(row.id);
+    const out = !granted || granted.ok !== true ||
+      (!!claims.scope && !AgentRenewal.within(claims, row).length) ||
+      (AgentRenewal.lost({ targets: targets }, granted.relationship, row) &&
+        !targets.some(function (one: string): boolean {
+          return row.audiences.indexOf(one) >= 0 ||
+            row.resources.indexOf(one) >= 0;
+        }));
+    log.debug("Leaving AgentRenewal.emptied(). " + out);
+    return out;
+  }
+
+  /**
+   * The scopes an agent's token still has: those its delegation passes on
+   * now. A delegation that cannot be read passes nothing on. Any other
+   * token has what it was issued with.
+   *
+   * @param claims - the verified token's claims
+   * @returns the scope claim as it stands now
+   */
+  static scopeNow(claims: Json): string {
+    log.debug("Entering AgentRenewal.scopeNow().");
+    let out = String((claims && claims.scope) || '');
+    if (out && claims.relationshipId) {
+      const row = AgentRenewal.liveRow(String(claims.relationshipId));
+      out = row ? AgentRenewal.within(claims, row).join(' ') : '';
+    }
+    log.debug("Leaving AgentRenewal.scopeNow().");
+    return out;
+  }
+
+  /**
+   * The scopes a delegation passes on now, for a GNAP token, whose rights
+   * are not a scope claim.
+   *
+   * @param relationshipId - the relationship the token was issued on
+   * @returns the scopes, or none
+   */
+  static scopesOf(relationshipId: string): string[] {
+    log.debug("Entering AgentRenewal.scopesOf().");
+    const row = AgentRenewal.liveRow(relationshipId);
+    const out = row ? row.scopes.map(String) : [];
+    log.debug("Leaving AgentRenewal.scopesOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * A relationship as it may be used now, or null.
+   *
+   * @param relationshipId - its id
+   * @returns the relationship, or null when it is not live or not readable
+   */
+  private static liveRow(relationshipId: string): Json {
+    log.debug("Entering AgentRenewal.liveRow().");
+    let row: Json = null;
+    try {
+      const live = require('../common/agent_delegations')
+        .liveById(relationshipId);
+      row = live && live.ok === true ? live.relationship : null;
+    } catch (e) {
+      log.debug("Caught in AgentRenewal.liveRow(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentRenewal.liveRow(). " + !!row);
+    return row;
+  }
+
+  /**
+   * A token's scopes that a relationship passes on. A permission is on a
+   * token for its one API by its bare name, and on the relationship by its
+   * identifier, so that spelling counts where the token is for that API.
+   *
+   * @param claims - the token's `scope` and `aud`
+   * @param row - the relationship as it may be used now
+   * @returns the scopes that are left
+   */
+  private static within(claims: Json, row: Json): string[] {
+    log.debug("Entering AgentRenewal.within().");
+    const held = row.scopes.map(String);
+    const audiences = [].concat(claims.aud || []).map(String);
+    const applications = require('../common/applications');
+    const names = held.map(function (one: string): string {
+      const found = applications.forPermission(one);
+      return found && audiences.indexOf(String(found.baseUri)) >= 0
+        ? String(found.name) : '';
+    });
+    const out = String(claims.scope).split(/\s+/).filter(
+      function (one: string): boolean {
+        return !!one && (held.indexOf(one) >= 0 || names.indexOf(one) >= 0);
+      });
+    log.debug("Leaving AgentRenewal.within(). " + out.length);
+    return out;
   }
 
   /**
@@ -264,9 +379,11 @@ class AgentRenewal {
       log.debug("Leaving AgentRenewal.decide(). No longer held.");
       return AgentRenewal.outside();
     }
-    // An approval is spent by one transaction, and a renewal has none.
-    if (require('../common/agent_approvals').requiresApproval(
-        standing.relationship)) {
+    // An approval is spent by one transaction, and a renewal has none. Where
+    // the caller spends one next (`spends`), that is what decides.
+    if (bound.spends !== true &&
+        require('../common/agent_approvals').requiresApproval(
+          standing.relationship)) {
       log.debug("Leaving AgentRenewal.decide(). An approval.");
       return AgentRenewal.outside();
     }

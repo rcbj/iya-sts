@@ -291,18 +291,30 @@ not an AuthZEN access request.
 
 #### Agent approvals
 
-`/portal/agent-approvals` lists the transactions agents have asked the
-signed-in person to approve, twenty at a time: the payment, the agent, whom
-it acts for, the delegation, the session, the scopes, where the token would
-be used, the risk and when the request expires. **Approve** and **Deny**
+`/portal/agent-approvals` lists the actions agents have asked the signed-in
+person to approve, twenty at a time: the operation, the resource, every detail
+as the agent sent it, the agent, whom it acts for, the delegation, the
+session, the scopes, where the token would be used, the risk and when the
+request expires. A payment also shows its payee, amount and currency. **Approve** and **Deny**
 answer it. An approval may ask the person to sign in again, with a passkey
 where the delegation requires one. One that is approved and not used yet can
 be withdrawn. See [Approving one transaction](agents.md#approving-one-transaction).
 
+Where the realm's [agent approval policy](policies.md#agent-approval-policy)
+allows it, an approval has **Let this repeat**, with how long, how many runs
+and which details may differ. What still repeats is listed below the tasks,
+each with **Revoke**. See
+[A recurring activity](agent-approvals.md#a-recurring-activity).
+
+If the page cannot read the list, it says so. It never shows an empty list
+instead.
+
 #### Agent notifications
 
-`/portal/agent-notifications` lists what that person has been told,
-twenty at a time.
+`/portal/agent-notifications` lists what that person has been told about
+agents, the newest first, twenty at a time: a [restriction
+hold](agents.md#restriction-holds) placed or restored. A realm's
+administrators see there what they were told too.
 
 #### Agent delegations
 

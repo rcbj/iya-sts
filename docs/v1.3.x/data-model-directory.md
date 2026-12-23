@@ -91,6 +91,7 @@ answers. The list is the model's `@protectedField`.
 | OpenID Federation entry | ou=oidfed | none |
 | Operational attributes | every entry | `memberOf` (The back-link of group membership (#1622). The directory writes it; no client may, administrator included.)<br>`stsMemberOfRole` (The back-link of role membership (#1622). The directory writes it; no client may, administrator included.) |
 | Person | ou=users | `uid` (It names the entry and is what every sign-in finds the person by.)<br>`cn` (On person's MUST list (RFC 4519), and released as the name claim.)<br>`sn` (On person's MUST list (RFC 4519), and released as the family_name claim.) |
+| Agent approval policy | ou=agentApprovalPolicies | none |
 | Attribute policy | ou=attributePolicies | none |
 | Authentication policy | ou=authnPolicies | none |
 | Locale policy | ou=localePolicies | none |
