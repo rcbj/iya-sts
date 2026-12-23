@@ -1951,11 +1951,14 @@ impl Turnstile<'_> {
         }
         if entry.is_none() {
             let dn = directory
-                .create_person(&NewPerson {
-                    user_name: name,
-                    invent: true,
-                    by: None,
-                })
+                .create_person(
+                    &NewPerson {
+                        user_name: name,
+                        invent: true,
+                        by: None,
+                    },
+                    &|| true,
+                )
                 .map_err(|e| {
                     refusal(
                         if e.existing { 409 } else { 400 },

@@ -132,6 +132,10 @@ pub struct FamilyDeps {
     /// The management API's one-at-a-time lock ([`Door::act`]).
     pub serial: Arc<tokio::sync::Mutex<()>>,
     pub caches: Arc<sts_cache::CacheRegistry>,
+    /// What the realm's credentials assert (`/admin/vc`).
+    pub selected: crate::family_oid4vc::SelectedClaims,
+    /// Who else holds something in a person's name.
+    pub forgetters: sts_registers::cascade::Forgetters,
     /// Certificate trust, and the one way out (`outbound`).
     pub trust: Arc<crate::trust::Trust>,
     /// Whether several nodes share the store.
@@ -343,6 +347,7 @@ impl Shared {
             persistence: deps.persistence.clone(),
             live: deps.live.clone(),
             audit: deps.audit.clone(),
+            forgetters: deps.forgetters.clone(),
         });
         let door =
             Arc::new(Door::new(registers.dir.clone(), deps.serial.clone()));

@@ -60,6 +60,10 @@ use crate::threads::Threads;
 /// the fields this one only holds.
 #[allow(dead_code)]
 pub struct Stack {
+    /// Who else holds something in a person's name, filled by its family.
+    pub forgetters: sts_registers::cascade::Forgetters,
+    /// Who hears of a changed or compromised credential.
+    pub signals: Arc<dyn sts_credentials::ports::AccountSignals>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -905,6 +909,14 @@ impl Stack {
                 }),
             ));
         let refresh_settings = settings.clone();
+        // What a realm's credentials assert, which a new person is given;
+        // who else holds something in a person's name; and who hears of a
+        // changed credential. A slot left empty is named at the start.
+        let selected =
+            crate::family_oid4vc::SelectedClaims::new(&lifecycle, &handles);
+        let forgetters = sts_registers::cascade::Forgetters::default();
+        let signals: Arc<dyn sts_credentials::ports::AccountSignals> =
+            Arc::new(sts_credentials::ports::NoSignals);
         // THE IDENTITY FUNNEL (`admin_stats.recordAuthentication()`'s
         // user observer, `autoCreateUser()`): every authentication the
         // session core and the password grant record is told to the
@@ -917,6 +929,7 @@ impl Stack {
                 registry: registry.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
+                selected: selected.clone(),
                 // The identity register (apis4) is told after the
                 // directory has the entry, as Node's recordAuthentication()
                 // writes its row once the user observer has run.
@@ -946,17 +959,24 @@ impl Stack {
                 version,
                 records: Some(records.clone()),
                 audit: Some(audit.clone()),
+                signals: signals.clone(),
                 crypto: threads.crypto.clone(),
             },
         );
         // THE REALM CHOOSER in front of /admin, /portal and /report
         // (`common/realm_chooser.ts`), which asks the session core whether
         // the browser is signed in anywhere.
+        let callbacks = crate::surface_callbacks::SurfaceCallbacks::new(
+            registry.clone(),
+            settings.clone(),
+            mode.clone(),
+        );
         surfaces.set_gates(Arc::new(realm_chooser::RealmChooser {
             registry: registry.clone(),
             settings: settings.clone(),
             sessions: signin.sessions.clone(),
             surfaces: surfaces.shells().surfaces.clone(),
+            callbacks: callbacks.clone(),
         }));
         scheduler.register(sts_authn::job::session_expiry_job(
             signin.sessions.clone(),
@@ -1075,6 +1095,7 @@ impl Stack {
                 oauth: oauth.clone(),
                 sessions: signin.sessions.clone(),
                 credentials: signin.signin.credentials.clone(),
+                webauthn: signin.signin.webauthn.clone(),
                 facts: signin.signin.facts.clone(),
                 catalogs: Arc::new(sts_http::i18n::Catalogs::load(
                     &sts_http::i18n::Catalogs::dir_in(
@@ -1088,10 +1109,20 @@ impl Stack {
                 threads: threads.clone(),
                 node_name: node_name.clone(),
                 clustered,
+                selected: selected.clone(),
+                forgetters: forgetters.clone(),
             },
         );
         let authn_routes = authn_routes.merge(admin.router());
         let admin_stack = admin;
+        // The address a surface is reached at, on its own client's entry.
+        callbacks.over(
+            crate::family::Door::new(
+                admin_stack.dir.clone(),
+                admin_stack.serial.clone(),
+            ),
+            admin_stack.registers.applications.clone(),
+        );
         // The directory's daily repair of the links its groups and roles
         // left on their members (`ldap.back-link-repair`, #1622).
         let back_links = crate::admin_api::back_links::BackLinkRepair::declare(
@@ -1132,6 +1163,8 @@ impl Stack {
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
             clustered,
+            selected,
+            forgetters: forgetters.clone(),
         })?;
         for job in families.jobs() {
             scheduler.register(job)?;
@@ -1169,6 +1202,8 @@ impl Stack {
             Arc::downgrade(&persistence),
         ))));
         Ok(Stack {
+            forgetters,
+            signals,
             settings,
             mode,
             registry,
@@ -1208,10 +1243,25 @@ impl Stack {
         })
     }
 
+    /// THE SLOTS NOBODY FILLED. Each does nothing until its family fills
+    /// it, so it is said at the start, and `stack_slots_tests.rs` holds
+    /// the list to what this runtime is known not to have.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn unfilled(&self) -> Vec<&'static str> {
+        let mut out = self.forgetters.unfilled();
+        if !self.signals.heard() {
+            out.push("Shared Signals of a changed credential");
+        }
+        out
+    }
+
     /// Opens the store and reads it back — fatal when it cannot be — then
     /// starts the scheduler. Before any listener binds.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn start(&self) -> Result<(), String> {
+        for slot in self.unfilled() {
+            tracing::warn!("nothing in this runtime answers for: {}", slot);
+        }
         self.persistence.start().await?;
         // A VALUE BOUND TO ITS RECORD waits for every node of a cluster to
         // read one (`clusterReadsBoundEnvelopes()`). This runtime does not

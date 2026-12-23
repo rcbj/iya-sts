@@ -94,7 +94,9 @@ pub struct Writing<'a> {
 /// Whether what allowed a write allows it still. **Asked in the act that
 /// writes, before it writes**: a caller loses a role between the look and
 /// the write as an entry changes between them, and two Security
-/// Administrators who delete each other must not both succeed. Where it
+/// Administrators who delete or lock each other must not both succeed. A
+/// caller whose own account was disabled since is refused whatever it
+/// writes. Where it
 /// answers false nothing is written, and the store answers `Changed`; the
 /// service knows its own refusal. It reads the directory, so it is asked
 /// with no lock of the directory held.
@@ -173,6 +175,7 @@ pub trait Directory: Send + Sync {
     fn create_person(
         &self,
         person: &NewPerson<'_>,
+        still: Still<'_>,
     ) -> Result<String, NotCreated>;
     /// Runs one write, however many steps it has: where it answers false,
     /// nothing of it stays, if the directory can take it back whole. One
@@ -296,6 +299,8 @@ pub trait Authority: Send + Sync {
     fn holds_security(&self, user_name: &str) -> Result<bool, String>;
     /// Whether an application is a member of the role.
     fn application_holds_security(&self, name: &str) -> Result<bool, String>;
+    /// Whether a person's account is disabled (`accountState.isDisabled()`).
+    fn is_disabled(&self, user_name: &str) -> Result<bool, String>;
     /// Whether a person administers anything in this realm.
     fn administers(&self, user_name: &str) -> Result<bool, String>;
     /// Whether a group of this name or DN confers a role.

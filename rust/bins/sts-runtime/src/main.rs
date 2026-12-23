@@ -87,7 +87,10 @@ mod saml;
 mod signature_policy_tests;
 mod solo;
 mod stack;
+#[cfg(test)]
+mod stack_slots_tests;
 mod store;
+mod surface_callbacks;
 mod threads;
 mod trust;
 #[cfg(test)]

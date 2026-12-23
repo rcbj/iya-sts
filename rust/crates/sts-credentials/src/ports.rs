@@ -78,6 +78,8 @@ pub trait CredentialDirectory: Send + Sync {
     }
     /// `readPasswordReset(name)`: `pwdReset`.
     fn read_password_reset(&self, name: &str) -> Hook<bool>;
+    /// `writePasswordReset(name, required)`: `pwdReset` set, or removed.
+    fn write_password_reset(&self, name: &str, required: bool) -> Hook<bool>;
     /// `readPasswordHistory(name)`: the previous hashes, newest first.
     fn read_password_history(&self, name: &str) -> Hook<Vec<String>>;
     /// `isPerson(name)`.
@@ -134,11 +136,39 @@ pub trait CredentialDirectory: Send + Sync {
     }
 }
 
+/// `ssf/account_signals.ts`: what a credential's change or compromise is
+/// said to. ONE PORT for every door that changes one, so that a door cannot
+/// be told apart from the others by who hears it. Said once the change is
+/// written, perhaps inside a unit of work that may still be put back: the
+/// listener keeps it until the unit is committed.
+pub trait AccountSignals: Send + Sync {
+    /// `credentialChanged(facts)`: CAEP's credential-change.
+    fn credential_changed(&self, _facts: &Json) {}
+    /// `credentialCompromised(facts)`: RISC's credential-compromise, and
+    /// whether anybody was there to be told.
+    fn credential_compromised(&self, _facts: &Json) -> bool {
+        false
+    }
+    /// Whether anybody listens. [`NoSignals`] alone says no.
+    fn heard(&self) -> bool {
+        true
+    }
+}
+
+/// A runtime without Shared Signals: it is said to nobody.
+pub struct NoSignals;
+
+impl AccountSignals for NoSignals {
+    fn heard(&self) -> bool {
+        false
+    }
+}
+
 /// What the passkey policy and its neighbours decide at a session's start
 /// (`passkey_policy.ts`'s issuance questions, which the XACML engine
 /// answers; `webauthn_ceremonies.ts`'s rows; `ssf/account_signals.ts`;
 /// the audit log).
-pub trait PasskeyRules: Send + Sync {
+pub trait PasskeyRules: AccountSignals {
     /// `passkeyPolicy.refusalFor(at, facts)`: `{ code, why, reason }` or
     /// none.
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json>;
@@ -148,8 +178,6 @@ pub trait PasskeyRules: Send + Sync {
     fn requires_post_quantum(&self, at: &str) -> bool;
     /// `webauthnCeremonies.algorithmMismatch(row)`: may throw.
     fn algorithm_mismatch(&self, row: &Json) -> Hook<()>;
-    /// `accountSignals.credentialChanged(facts)`.
-    fn credential_changed(&self, facts: &Json);
     /// `audit.audit(row)`.
     fn audit(&self, row: &Json);
 }
@@ -206,15 +234,31 @@ pub trait Policies: Send + Sync {
     fn password_hash_spec(&self, profile: &Json) -> Json;
     /// `passwordPolicy.problemsWith(password, profile)`.
     fn password_problems(&self, password: &str, profile: &Json) -> Vec<String>;
+    /// `passwordPolicy.generate(profile)`: a password the profile accepts,
+    /// or why none could be made (STS-AUTHN-0111, already logged).
+    fn generate_password(&self, profile: &Json) -> Result<String, String>;
     /// `passwordPolicy.historyValue(hash)`: a `pwdHistory` value stamped
     /// now (RFC draft-behera-ldap-password-policy's form).
     fn password_history_value(&self, hash: &str) -> String;
     /// `breached_passwords.enabled()`: whether a new password is screened
     /// against Pwned Passwords.
     fn breach_screening(&self) -> bool;
-    /// `breached_passwords.verdictOf(password)`: `Some(breached)`, or none
-    /// where it was not screened in time.
-    fn breach_verdict(&self, password: &str) -> Option<bool>;
+    /// `breachVerdictOf(password)`: what the door's screen said.
+    fn breach_verdict(&self, password: &str) -> Breach;
+}
+
+/// What is known about a password and the data breaches (#3040).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Breach {
+    /// On the bundled list, or the range API knows it.
+    Breached,
+    /// The range API was asked and does not know it.
+    Clean,
+    /// The range API could not be asked: refused under
+    /// `risk.breachCheckFailClosed`, and set otherwise.
+    Unanswered,
+    /// The door did not screen it: a door's mistake, logged.
+    Unscreened,
 }
 
 /// The service-account register and its policy (`service_accounts.ts`,

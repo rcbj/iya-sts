@@ -22,8 +22,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use sts_store::persistence::MemoryDirectory;
 use sts_store::shadow::EntryLookup;
 
+use sts_ldap::service_dn::{is_under, normalize_dn};
+
+use crate::directory::GROUP_CLASSES;
 use crate::entries::{Field, Index};
-use crate::entry::Entry;
+use crate::entry::{Entry, EntryExt};
 
 #[derive(Default)]
 struct Kept {
@@ -107,6 +110,53 @@ impl LiveIndex {
                 Some((k.to_string(), entry))
             })
             .collect()
+    }
+
+    /// The groups LISTING the person at `person_dn`, by normalised DN
+    /// (`groupsOfUser(key).groups`, [`crate::Directory::groups_of_person`]):
+    /// a `memberUid` names a person of the users container, and only a
+    /// PROJECTION's own `memberOf` counts. `base_dn` is the realm's.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn groups_listing(
+        &self,
+        realm: &str,
+        person_dn: &str,
+        base_dn: &str,
+    ) -> Vec<Entry> {
+        let key = normalize_dn(Some(person_dn));
+        let groups = format!("ou=groups,{base_dn}");
+        let is_group = |e: &Entry| {
+            (is_under(Some(&e.dn), Some(&groups))
+                && normalize_dn(Some(&e.dn)) != normalize_dn(Some(&groups)))
+                || e.values("objectclass")
+                    .iter()
+                    .any(|c| GROUP_CLASSES.contains(&c.to_lowercase().as_str()))
+        };
+        let mut found = self.holding(realm, Field::Member, &key);
+        let users =
+            format!(",{}", normalize_dn(Some(&format!("ou=users,{base_dn}"))));
+        if let Some(rdn) = key.strip_suffix(&users) {
+            found.extend(self.holding(realm, Field::MemberUid, rdn));
+        }
+        if let Some(person) = self.live.entry_at(realm, &key) {
+            if person
+                .origin
+                .as_deref()
+                .unwrap_or("")
+                .starts_with("projection")
+            {
+                for dn in person.values("memberof") {
+                    let key = normalize_dn(Some(dn));
+                    if let Some(group) = self.live.entry_at(realm, &key) {
+                        found.push((key, group));
+                    }
+                }
+            }
+        }
+        found.retain(|(_, e)| is_group(e));
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found.dedup_by(|a, b| a.0 == b.0);
+        found.into_iter().map(|(_, e)| e).collect()
     }
 
     /// How many entries a realm holds.
