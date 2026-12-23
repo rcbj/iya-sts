@@ -13,12 +13,14 @@ use sts_crypto::xmldsig::Placement;
 use sts_crypto::{b64, random, secrets};
 use sts_federation::record::Record;
 use sts_federation::relying::asks;
+use sts_federation::relying::consumer;
 use sts_federation::relying::flow::{self, Flow, Started};
 use sts_federation::relying::{Refused, Said};
+use sts_federation::secrets::client_secret;
 use sts_federation::{providers, surface};
 
 use super::dial::Dial;
-use super::ports::{relationship, Rules};
+use super::ports::{relationship, Keys, Rules};
 use super::wire::Arrived;
 use super::{failed, Step, Turn};
 
@@ -30,16 +32,8 @@ const FLOW_COOKIE: &str = "sts_fed_flow_";
 /// out would ask the partner for less than was configured.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn not_served(record: &Record) -> &'static str {
-    const ADAPTERS: [(&str, &str); 5] = [
-        ("apple-client-secret", "Apple's signed client secret"),
-        ("steam-openid2", "Steam's OpenID 2.0"),
-        (
-            "query-access-token",
-            "an access token in a profile's address",
-        ),
-        ("discourse-connect", "DiscourseConnect"),
-        ("atproto-oauth", "the AT Protocol's OAuth profile"),
-    ];
+    const ADAPTERS: [(&str, &str); 1] =
+        [("atproto-oauth", "the AT Protocol's OAuth profile")];
     let set = |name: &str| !record.trimmed(name).is_empty();
     if matches!(record.protocol(), "saml2" | "saml11" | "wsfed") {
         return "";
@@ -252,7 +246,7 @@ impl Turn<'_> {
         if saml2 {
             flow.request_id = asks::request_id().map_err(failed)?;
         }
-        let nonce = record.protocol() == "oidc";
+        let nonce = consumer::takes_nonce(&record);
         let started = flow.start(nonce).map_err(failed)?;
         self.fed.stores.put(&started).map_err(failed)?;
         if saml2 {
@@ -268,6 +262,17 @@ impl Turn<'_> {
         let to = match record.protocol() {
             "saml11" => asks::saml11(base, &record, handle),
             "wsfed" => asks::wsfed(base, &record, flow, handle, &now),
+            _ if providers::adapts(&record, "steam-openid2") => {
+                consumer::steam_request(base, &record, handle)
+            }
+            _ if providers::adapts(&record, "discourse-connect") => {
+                let vault = Keys(self.deps());
+                let secret = client_secret(&vault, &record);
+                consumer::discourse_request(
+                    base, &record, handle, nonce, &secret,
+                )
+                .map_err(failed)?
+            }
             _ => String::new(),
         };
         if !to.is_empty() {
@@ -373,8 +378,7 @@ mod tests {
             json!({ "fedTokenAuth": "private_key_jwt" }),
             json!({ "fedRequestObject": "request" }),
             json!({ "fedResponseMode": "jwt" }),
-            json!({ "fedProvider": "apple" }),
-            json!({ "fedProvider": "steam" }),
+            json!({ "fedProvider": "bluesky" }),
         ] {
             assert_eq!(of(more.clone()), Err(501), "{more}");
         }

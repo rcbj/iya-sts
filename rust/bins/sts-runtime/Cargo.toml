@@ -38,6 +38,7 @@ async-trait.workspace = true
 futures-util.workspace = true
 # SPIFFE's gRPC APIs, and the process at the other end of a Unix socket.
 base64.workspace = true
+flate2.workspace = true
 tonic.workspace = true
 prost.workspace = true
 prost-types.workspace = true
@@ -67,7 +68,6 @@ tracing.workspace = true
 tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
-flate2.workspace = true
 sts-xml.workspace = true
 # The generated gRPC clients and the HTTP/2 under them, which drive SPIFFE's
 # listeners in the tests.

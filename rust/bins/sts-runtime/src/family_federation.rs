@@ -20,6 +20,7 @@
 //! * a group a partner names: nobody is put into one.
 
 mod answer;
+mod consumer_answer;
 mod dial;
 mod finish;
 mod pages;

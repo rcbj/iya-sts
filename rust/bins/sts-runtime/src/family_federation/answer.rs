@@ -17,6 +17,7 @@ use sts_core::time::now_ms_f64;
 use sts_federation::providers;
 use sts_federation::record::Record;
 use sts_federation::relying::asks;
+use sts_federation::relying::consumer;
 use sts_federation::relying::encryption::decrypt_jwe;
 use sts_federation::relying::flow::Flow;
 use sts_federation::relying::id_token::{self, Beside, Keys};
@@ -24,6 +25,7 @@ use sts_federation::relying::jwt::{Expected, Rules as JwtRules, Verified};
 use sts_federation::relying::oauth::{self, Access, Front, Reading, Sent};
 use sts_federation::relying::sign_in::{federated_amr, SignIn, Signer};
 use sts_federation::relying::{flow, Refused, Row};
+use sts_federation::secrets::{client_secret, client_signing_key};
 use sts_registers::js;
 use sts_trust::checks::Ask as TrustAsk;
 
@@ -42,7 +44,8 @@ struct Answered {
 
 impl Turn<'_> {
     // The partner's keys and endpoints are asked for through this.
-    fn dial(&self) -> Dial<'_> {
+    // A hot path: no span.
+    pub fn dial(&self) -> Dial<'_> {
         Dial {
             deps: self.deps(),
             rt: self.rt,
@@ -162,6 +165,11 @@ impl Turn<'_> {
             return Err(oauth::other_browser());
         }
         oauth::belongs(&record, &flow)?;
+        if providers::adapts(&record, "discourse-connect")
+            || providers::adapts(&record, "steam-openid2")
+        {
+            return self.consumer_answer(&record, &flow, state, params);
+        }
         if let Some(found) = flow.discovered.as_ref() {
             if record.discovers() {
                 overlay(&mut record, found);
@@ -170,7 +178,7 @@ impl Turn<'_> {
         oauth::issuer_parameter(&record, params)?;
         let front = oauth::front(&record, params)?;
         let answered = if record.protocol() == "oidc" {
-            self.oidc(&record, &flow, &front)?
+            self.oidc(&record, &flow, &front, params)?
         } else {
             self.plain(&record, &flow, &front)?
         };
@@ -344,7 +352,16 @@ impl Turn<'_> {
     // `redeemCode()`: the token response.
     fn redeem(&self, record: &Record, flow: &Flow, code: &str) -> Step<Sent> {
         let vault = Vault(self.deps());
-        let secret = sts_federation::secrets::client_secret(&vault, record);
+        let secret = if providers::adapts(record, "apple-client-secret") {
+            let key = client_signing_key(&vault, record);
+            let now = (now_ms_f64() / 1000.0).floor() as i64;
+            let made = consumer::apple_client_secret(record, &key, now);
+            made.ok()
+                .filter(|made| !made.is_empty())
+                .ok_or_else(unsigned)?
+        } else {
+            client_secret(&vault, record)
+        };
         let asked = oauth::token_request(
             &self.arrived.base,
             record,
@@ -365,6 +382,7 @@ impl Turn<'_> {
         record: &Record,
         flow: &Flow,
         front: &Front,
+        params: &Sent,
     ) -> Step<Answered> {
         let first = match front.id_token.as_str() {
             "" => None,
@@ -402,7 +420,8 @@ impl Turn<'_> {
             }
             back
         };
-        self.person_of(record, verified, &token, &access_token)
+        let form = consumer::form_source(record, params);
+        self.person_of(record, verified, &token, &access_token, form)
     }
 
     // `completeOidc()`.
@@ -412,6 +431,7 @@ impl Turn<'_> {
         verified: Verified,
         token: &str,
         access_token: &str,
+        form: Option<Json>,
     ) -> Step<Answered> {
         let claims = &verified.claims;
         let mut bag = oauth::id_token_bag(claims);
@@ -449,6 +469,9 @@ impl Turn<'_> {
         sources.insert("id_token".into(), claims.clone());
         if let Some(said) = userinfo {
             sources.insert("userinfo".into(), said);
+        }
+        if let Some(form) = form {
+            sources.insert("form".into(), form);
         }
         let read = oauth::reading(
             record,
@@ -626,8 +649,11 @@ impl Turn<'_> {
                 Ok(own(read, issuer, Signer::Jwk { jwk: verified.jwk }))
             }
             Access::Ask(token) => {
-                let asked =
-                    self.dial().profile(record, "fedUserinfoUrl", &token);
+                let asked = if providers::adapts(record, "query-access-token") {
+                    self.dial().profile_by_address(record, &token)
+                } else {
+                    self.dial().profile(record, "fedUserinfoUrl", &token)
+                };
                 let Some(profile) = asked.document().cloned() else {
                     return Err(not_said(&asked));
                 };
@@ -709,6 +735,20 @@ impl Turn<'_> {
             match by {
                 Signer::None => return Ok(()),
                 Signer::Jwk { jwk } => jwk,
+                Signer::SharedSecret { fingerprint } => {
+                    let vault = Vault(self.deps());
+                    let secret = client_secret(&vault, record);
+                    if consumer::same_secret(&secret, fingerprint) {
+                        return Ok(());
+                    }
+                    return Err(Refused::new(
+                        401,
+                        codes::STS_FED_0235,
+                        "The sign-in was refused",
+                        "The secret this answer was verified under has been \
+                         replaced. Start the federated sign-in again.",
+                    ));
+                }
                 Signer::Certificate => return self.certificate_stands(record),
                 _ => return Err(Refused::new(
                     401,
@@ -772,6 +812,17 @@ pub(super) fn not_now() -> Box<Refused> {
         codes::STS_FED_0042,
         "This service failed while reading the response",
         "Something it has to ask did not answer. Start the sign-in again.",
+    )
+}
+
+fn unsigned() -> Box<Refused> {
+    Refused::new(
+        500,
+        codes::STS_FED_0185,
+        "The client secret could not be signed",
+        "This relationship signs its client secret with fedClientSigningKey \
+         (the .p8 key), naming fedTeamId and fedKeyId, and one of them is \
+         missing, will not open, or is not a P-256 key.",
     )
 }
 

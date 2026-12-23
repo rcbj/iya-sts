@@ -24,6 +24,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::stack::Stack;
 
+mod consumer_tests;
 mod saml_tests;
 
 const FED: &str = "partner";
@@ -64,6 +65,28 @@ async fn token(
             Body(json!({ "error": "invalid_grant" })),
         ),
     }
+}
+
+/// Steam's own answer about an assertion.
+async fn openid(form: String) -> String {
+    let ours = form.contains("openid.mode=check_authentication")
+        && form.contains("openid.sig=good");
+    format!("ns:http://specs.openid.net/auth/2.0\nis_valid:{ours}\n")
+}
+
+/// A profile that is compressed whatever was asked for.
+async fn packed(
+    axum::extract::Query(asked): axum::extract::Query<HashMap<String, String>>,
+) -> Vec<u8> {
+    use std::io::Write as _;
+    assert_eq!(asked["access_token"], "a&b");
+    let mut out = flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::default(),
+    );
+    let said = json!({ "items": [{ "account_id": 77, "display_name": "Q" }] });
+    out.write_all(said.to_string().as_bytes()).unwrap();
+    out.finish().unwrap()
 }
 
 struct Run {
@@ -180,6 +203,8 @@ impl Run {
             .route("/token", post(token))
             .route("/jwks", get(keys))
             .route("/userinfo", get(userinfo))
+            .route("/openid", post(openid))
+            .route("/packed", get(packed))
             .with_state(partner.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let peer = format!("http://{}", listener.local_addr().unwrap());

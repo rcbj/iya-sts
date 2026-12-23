@@ -17,6 +17,7 @@
 
 pub mod asks;
 pub mod assertion;
+pub mod consumer;
 pub mod encryption;
 pub mod flow;
 pub mod id_token;

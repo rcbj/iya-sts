@@ -285,7 +285,9 @@ pub fn token_request(
         form.set("client_secret", secret);
     } else if secret.is_empty() {
         form.set("client_id", client);
-    } else if record.text("fedTokenAuth") == "client_secret_post" {
+    } else if record.text("fedTokenAuth") == "client_secret_post"
+        || providers::adapts(record, "apple-client-secret")
+    {
         form.set("client_id", client);
         form.set("client_secret", secret);
     } else {

@@ -17,6 +17,7 @@ use base64::Engine as _;
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_federation::record::Record;
+use sts_federation::relying::asks::Parameters;
 use sts_federation::relying::id_token::Keys;
 use sts_federation::relying::oauth::{form_encoded, TokenRequest};
 use sts_registers::js;
@@ -39,6 +40,8 @@ pub(super) struct Fetched {
     pub code: Option<ErrorCode>,
     pub why: String,
 }
+
+use std::io::Read as _;
 
 impl Fetched {
     fn failed(url: &str, code: ErrorCode, why: impl Into<String>) -> Fetched {
@@ -156,6 +159,35 @@ impl Dial<'_> {
             ..With::default()
         };
         self.fetch(record, name, with)
+    }
+
+    /// `queryTokenProfile()`: a profile whose address carries the access
+    /// token, which is therefore told to nobody. The answer may be
+    /// compressed whether or not that was asked for.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn profile_by_address(&self, record: &Record, token: &str) -> Fetched {
+        let mut asked = Parameters::default();
+        asked.set("access_token", token);
+        let address = record.trimmed("fedUserinfoUrl");
+        self.published("fedUserinfoUrl", &asked.after(address), None)
+    }
+
+    /// `fetchPublished()`: an address with something in it that is not to be
+    /// shown. A form is posted, and its answer is text.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn published(
+        &self,
+        name: &str,
+        url: &str,
+        form: Option<String>,
+    ) -> Fetched {
+        let with = With {
+            form,
+            ..With::default()
+        };
+        let mut out = self.dial(name, url, with);
+        out.url = url.split('?').next().unwrap_or("").to_string();
+        out
     }
 
     /// `discovered(record)`: the endpoints the partner's document names, as
@@ -330,6 +362,18 @@ impl Dial<'_> {
     }
 }
 
+// A body that arrived compressed, up to `PROFILE_OPENED_MAX` of it.
+fn opened(body: &[u8]) -> Option<Vec<u8>> {
+    if !body.starts_with(&[0x1f, 0x8b]) {
+        return None;
+    }
+    let most = sts_federation::surface::number("PROFILE_OPENED_MAX") as u64;
+    let mut out = Vec::new();
+    let from = flate2::read::GzDecoder::new(body);
+    let read = std::io::Read::read_to_end(&mut from.take(most + 1), &mut out);
+    (read.is_ok() && out.len() as u64 <= most).then_some(out)
+}
+
 // An answer, whatever its status. A partner's error is JSON too, and is
 // what the page shows.
 fn read(url: &str, answer: &Answer) -> Fetched {
@@ -347,11 +391,13 @@ fn read(url: &str, answer: &Answer) -> Fetched {
             ),
         );
     }
-    let json = serde_json::from_slice(&answer.body).unwrap_or(Json::Null);
+    let opened = opened(&answer.body);
+    let body = opened.as_deref().unwrap_or(&answer.body);
+    let json = serde_json::from_slice(body).unwrap_or(Json::Null);
     let ok = StatusCode::from_u16(status).is_ok_and(|s| s.is_success());
     let mut out = Fetched {
         ok,
-        text: String::from_utf8_lossy(&answer.body).into_owned(),
+        text: String::from_utf8_lossy(body).into_owned(),
         url: url.to_string(),
         json,
         ..Fetched::default()
