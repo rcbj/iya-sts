@@ -186,7 +186,7 @@ async function listAndRead() {
   job.check('1. with a token for that tool and that scope alone',
     function () {
       assert.strictEqual(said.audience, lab.tool(READ).audience);
-      assert.strictEqual(said.scope, lab.tool(READ).scope);
+      assert.strictEqual(said.scope, lab.tool(READ).permission);
     });
   const calls = await lab.calls();
   const tool = calls.filter(function (one) {
@@ -260,12 +260,15 @@ async function outside() {
 async function humanToken() {
   log.debug('Entering humanToken().');
   const lab = world.lab;
-  const refused = await play('worker', 'forward-human-token');
+  const mine = async function () {
+    return { subjectToken: await lab.signIn(lab.gateway) };
+  };
+  const refused = await play('worker', 'forward-human-token', await mine());
   stopped(refused.steps[0], 'not-an-agent',
     '4. the gateway takes no person\'s token');
   const set = await lab.setup({ mode: 'passthrough' });
   assert.strictEqual(set.json.mode, 'passthrough', set.text);
-  const passed = await play('worker', 'forward-human-token');
+  const passed = await play('worker', 'forward-human-token', await mine());
   stopped(passed.steps[0], 'tool-refused',
     '4. one that passes it on is refused by the tool');
   const aimed = await play('worker', 'forward-human-token',
@@ -307,7 +310,7 @@ async function otherTool() {
   const wrong = [
     ['another tool\'s token', value, 'another-audience'],
     ['the gateway\'s token', await lab.own(lab.gateway,
-      lab.tool(SEARCH).scope), 'another-audience'],
+      lab.enter), 'another-audience'],
     ['a token changed to name it', parts.join('.'),
       'not-signed-by-the-realm'],
     ['no token', '', 'no-token']];
@@ -402,7 +405,7 @@ async function revoked() {
     log.debug('Leaving revoke().');
     return kit.admin(lab.base, '/agent-delegations/revoke', { id: id });
   };
-  const held = await lab.own(lab.gateway, lab.tool(READ).scope);
+  const held = await lab.own(lab.gateway, lab.enter);
   const call = function () {
     log.debug('Entering call().');
     log.debug('Leaving call().');

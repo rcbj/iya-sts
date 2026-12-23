@@ -110,7 +110,7 @@ audience, so list the base URI among the delegation's `audiences` too.
 
 A person's delegation of a scope that is not declared is refused with "No
 application of this realm declares that scope." The audit log records it as
-`STS-AGENT-0680`, and the service's log names the scope. A scope that is
+`STS-AGENT-0740`, and the service's log names the scope. A scope that is
 declared, and that no role of the person authorizes, is refused with "That
 scope is not one the delegator holds." and recorded as `STS-AGENT-0079`.
 

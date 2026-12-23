@@ -649,7 +649,7 @@ function kinds(t, who) {
   };
   try {
     refused(t, grant(who.dn, agent(), who.dn, { scopes: ['made.up'] }),
-      'STS-AGENT-0680', '9. and product does not, and says why');
+      'STS-AGENT-0740', '9. and product does not, and says why');
     refused(t, grant(who.dn, agent(), who.dn, { scopes: ['scim:write'] }),
       HELD, '9. which is not said of a scope that is declared');
     t.check(grant(who.dn, agent(), who.dn, { scopes: [VIEW] }).ok,

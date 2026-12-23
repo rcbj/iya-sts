@@ -189,7 +189,10 @@ class Lab {
     return why ? { why: why } : { config: { mode: mode, tools: tools,
       agents: agents, discovery: String(b.discovery || "list"),
       gateway: { audience: String(gateway.audience),
-                 client: String(gateway.client) } } };
+                 client: String(gateway.client),
+                 // What an agent asks for at the gateway; left out, it is
+                 // the scope of the tool it is about to call.
+                 scope: String(gateway.scope || "") } } };
   }
 
   /**

@@ -103,7 +103,7 @@ issuer is still marked as that in the token and in every replacement.
 
 **In product mode an API's scope is declared before a person can delegate
 it.** A scope no application declares is refused with a sentence that says so,
-and `STS-AGENT-0680` in the audit log. [Declaring a
+and `STS-AGENT-0740` in the audit log. [Declaring a
 scope](agent-delegation.md#declaring-a-scope-so-that-it-can-be-delegated) has
 the steps. A GNAP action and a Transaction Token's scope match a permission
 declared this way.

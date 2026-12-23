@@ -27149,13 +27149,6 @@ const CODES = [
       'delegation could have. One that names a record is refused under the ' +
       'agent policies\' own code (#3028).',
     spec: 'OpenID4VP 1.0 section 8.6' },
-  { code: 'STS-AGENT-0680',
-    summary: 'A person tried to delegate a scope that no application ' +
-      'declares, which product mode grants to nobody. Declare it as a ' +
-      'permission of the API it is for (oauthPermissionBaseUri and ' +
-      'oauthPermission on that application) and delegate its full ' +
-      'identifier. The log line under this code names the scope (#3028).',
-    spec: '' },
   // Section 23, the governance of agents: 0700 to 0739.
   { code: 'STS-AGENT-0700',
     summary: 'An agent in quarantine was to be changed or taken out of it ' +
@@ -27331,6 +27324,14 @@ const CODES = [
   { code: 'STS-AGENT-0739',
     summary: 'A SCIM write carried the governance extension of an Agent in a ' +
       'realm where scim.agentGovernance is off (#3028).',
+    spec: '' },
+  // Delegating a scope: 0740 to 0749.
+  { code: 'STS-AGENT-0740',
+    summary: 'A person tried to delegate a scope that no application ' +
+      'declares, which product mode grants to nobody. Declare it as a ' +
+      'permission of the API it is for (oauthPermissionBaseUri and ' +
+      'oauthPermission on that application) and delegate its full ' +
+      'identifier. The log line under this code names the scope (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',

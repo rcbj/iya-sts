@@ -18361,6 +18361,10 @@ class OAuth2Server {
     //
     // Always in product mode; in development a no-op unless
     // `oauth2.delegatedPermissionsEnforced` is on.
+    // One predicate: what is excused below is what `AgentPlatformGrant`
+    // redeems further down, and nothing else.
+    const platformGrant = grant === assertionGrant.GRANT_TYPE &&
+      assertionGrant.enabled() && AgentAssertion.declares(body.assertion);
     if (body.scope !== undefined && body.scope !== null &&
         String(body.scope) !== '') {
       // EXCEPT A PLATFORM'S GRANT THAT NAMES NO CLIENT (#3028), as its
@@ -18369,9 +18373,8 @@ class OAuth2Server {
       // grant, and `AgentPlatformGrant` holds every scope to it, to the
       // delegation and to the policies. One that names a client is judged
       // by that client's own grants, here.
-      const platformAlone = grant === assertionGrant.GRANT_TYPE &&
-        !((client && client.client_id) || body.client_id) &&
-        AgentAssertion.declares(body.assertion);
+      const platformAlone = platformGrant &&
+        !((client && client.client_id) || body.client_id);
       const permissionProblem = platformAlone ? ''
         : self.permissionRefusal(String(body.scope),
           (client && client.client_id) || body.client_id, body.grant_type);
@@ -20469,7 +20472,7 @@ class OAuth2Server {
     if (grant === assertionGrant.GRANT_TYPE) {
       // AN AGENT'S PLATFORM SAYS SO IN THE HEADER (#3028), and is verified
       // against its registration and nothing `verify()` would try.
-      if (assertionGrant.enabled() && AgentAssertion.declares(body.assertion)) {
+      if (platformGrant) {
         const redeemed = await AgentPlatformGrant.redeem({
           assertion: String(body.assertion || ''),
           issuer: self.issuerOf(base),

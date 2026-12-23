@@ -66,12 +66,28 @@ function approved(tool, args, details) {
   return out;
 }
 
+/**
+ * The scope a token addressed to a tool has to carry. A permission is asked
+ * for by its full identifier, which begins with its API's address, and a
+ * token for that one API carries its name.
+ *
+ * @param {object} tool - the tool
+ * @returns {string} the scope
+ */
+function carried(tool) {
+  log.debug("Entering carried().");
+  const own = /\/$/.test(tool.audience) &&
+    tool.scope.indexOf(tool.audience) === 0;
+  log.debug("Leaving carried().");
+  return own ? tool.scope.slice(tool.audience.length) : tool.scope;
+}
+
 const CHECKS = [
   function scope(call) {
     log.debug("Entering scope().");
     log.debug("Leaving scope().");
     return String(call.claims.scope || "").split(" ")
-      .indexOf(call.tool.scope) < 0 ? "another-scope" : "";
+      .indexOf(carried(call.tool)) < 0 ? "another-scope" : "";
   },
   function operation(call) {
     log.debug("Entering operation().");

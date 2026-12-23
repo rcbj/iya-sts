@@ -85,7 +85,8 @@ class AgentRunner {
     log.debug("Entering AgentRunner.gatewayToken(). " + agent.name);
     log.debug("Leaving AgentRunner.gatewayToken().");
     return this.lab.service.exchange(agent.client, subject,
-      { audience: this.lab.config.gateway.audience, scope: tool.scope });
+      { audience: this.lab.config.gateway.audience,
+        scope: this.lab.config.gateway.scope || tool.scope });
   }
 
   /**

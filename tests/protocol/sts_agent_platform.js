@@ -39,6 +39,7 @@ const kit = require('./agent_job_kit.js');
 const exchanges = require('./agent_exchange_kit.js');
 const platforms = require('./agent_platform_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
+const facts = require('./service_facts.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -136,6 +137,27 @@ async function undeclared() {
     }, refused('invalid_grant'));
     job.check('2. with no platform registered, a "' + typ +
       '" is refused', function () {});
+  }
+  if (await facts.isProduct(BASE + '/admin-api')) {
+    // With no client there is nobody the tool's permission was granted to.
+    // Only a registered platform's grant is excused from that.
+    const alone = function (typ) {
+      return kit.call('POST', BASE + '/oauth2/token', new URLSearchParams({
+        grant_type: platforms.GRANT, scope: state.world.scope,
+        resource: state.world.audience,
+        assertion: state.outside.sign({ aud: state.issuer,
+          sub: state.world.username }, { typ: typ }) }));
+    };
+    await kit.refusedAs(BASE, 'STS-OAUTH-0155', function () {
+      return alone('JWT');
+    }, refused('invalid_scope'));
+    job.check('2. in product a person\'s assertion with no client gets no ' +
+      'declared permission', function () {});
+    await kit.refusedAs(BASE, 'STS-AGENT-0600', function () {
+      return alone(platforms.WAG);
+    }, refused('invalid_grant'));
+    job.check('2. nor does one that only says it is a platform\'s',
+      function () {});
   }
   const naming = {
     'as its subject': { sub: state.agent.urn },
