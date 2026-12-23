@@ -1042,6 +1042,7 @@ impl Stack {
             lifecycle: lifecycle.clone(),
             handles: handles.clone(),
             persistence: persistence.clone(),
+            units: units.clone(),
             live: directory.clone(),
             threads: threads.clone(),
             http: http.clone(),

@@ -5,17 +5,26 @@
 //! change of a stream's status announced, and the push of an event over RFC
 //! 8935 with everything its answer does to the stream.
 //!
-//! **THE PUSH ITSELF IS A PORT** ([`Outbound`]). This runtime has no door
-//! out yet, so [`NoDoor`] refuses every request before a socket is opened
-//! and the event becomes a dead letter that says so. The door replaces that
-//! one value; the turns, the retries and the settling are here already.
+//! **THE PUSH ITSELF IS A PORT** ([`Outbound`]), filled with the runtime's
+//! one door out (`dial.rs`). The turns, the retries and the settling are
+//! here.
+//!
+//! **NOTHING IS PUSHED BEFORE WHAT IT TELLS OF IS KEPT.** Inside a unit of
+//! work the push starts once that is committed, and never where it is not;
+//! outside one it waits for the writes before it. So an operation that
+//! raised an event answers before the event is delivered, the management
+//! API's acts too ([`report`]): they hold the API's one-at-a-time lock, and
+//! a receiver may take as long as it likes.
+//!
+//! What a push came to is written as nobody's, as Node writes it: it is true
+//! whatever becomes of the operation that raised the event.
 //!
 //! Everything but the push runs on the blocking pool, where a signature is
-//! waited for. A push is a task of its own, and starts once what was
-//! written before it is stored: a receiver is never told of something that
-//! was then not kept.
+//! waited for.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -25,6 +34,7 @@ use sts_cluster::scheduler::ClaimRefused;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm;
+use sts_core::unit;
 use sts_ssf::owner::{self, Receiver};
 use sts_ssf::ports::World;
 use sts_ssf::push::{self, Answer, PushGate, PushRequest, PushResult, Turn};
@@ -48,28 +58,35 @@ pub(super) trait Outbound: Send + Sync {
     fn send<'a>(&'a self, request: &'a PushRequest) -> BoxFuture<'a, Answer>;
 }
 
-/// No door out: nothing is resolved, dialled or sent.
-pub(super) struct NoDoor;
-
-impl Outbound for NoDoor {
-    fn send<'a>(&'a self, _: &'a PushRequest) -> BoxFuture<'a, Answer> {
-        Box::pin(async {
-            Answer::AddressRefused {
-                why: "this runtime makes no outbound request yet".to_string(),
-            }
-        })
-    }
-}
-
-/// A push under way; `None` where it was not made, or not settled.
-type Pushing = tokio::task::JoinHandle<Option<PushResult>>;
+/// Why a push is no part of the operation that raised it.
+const OF_ITSELF: &str = "what a push came to is true whatever becomes of \
+                         the operation that raised it";
 
 /// This process's pushes.
 pub(super) struct Pushes {
     door: Arc<dyn Outbound>,
     gate: PushGate,
     waiting: Mutex<HashMap<u64, oneshot::Sender<()>>>,
+    /// Tasks that push, from their start to what they came to.
+    begun: AtomicUsize,
     ended: Notify,
+}
+
+/// One such task, however it ends.
+struct Begun(Arc<Pushes>);
+
+impl Begun {
+    fn of(pushes: &Arc<Pushes>) -> Begun {
+        pushes.begun.fetch_add(1, Ordering::AcqRel);
+        Begun(pushes.clone())
+    }
+}
+
+impl Drop for Begun {
+    fn drop(&mut self) {
+        self.0.begun.fetch_sub(1, Ordering::AcqRel);
+        self.0.ended.notify_waiters();
+    }
 }
 
 impl Pushes {
@@ -79,6 +96,7 @@ impl Pushes {
             door,
             gate: PushGate::default(),
             waiting: Mutex::default(),
+            begun: AtomicUsize::new(0),
             ended: Notify::new(),
         }
     }
@@ -97,8 +115,9 @@ impl Pushes {
     pub async fn idle(&self) {
         loop {
             // Asked for before the look, so an end between the two is heard.
-            let ended = self.ended.notified();
-            if self.gate.state() == (0, 0) {
+            let mut ended = std::pin::pin!(self.ended.notified());
+            ended.as_mut().enable();
+            if self.begun.load(Ordering::Acquire) == 0 {
                 return;
             }
             ended.await;
@@ -134,8 +153,22 @@ impl Pushes {
                 tracing::warn!("ssf: a push that was next was not there.");
             }
         }
-        self.ended.notify_waiters();
     }
+}
+
+/// Runs `work` with a unit of work around it, where there is one. `None`
+/// where it was not run.
+// A hot path, so it carries no span.
+pub(super) fn in_unit<T>(
+    around: Option<unit::Around>,
+    work: impl FnOnce() -> T,
+) -> Option<T> {
+    let Some(around) = around else {
+        return Some(work());
+    };
+    let (mut work, mut out) = (Some(work), None);
+    around(&mut || out = work.take().map(|work| work()));
+    out
 }
 
 // A retry delay inside one operation, and so not a job.
@@ -172,15 +205,12 @@ fn refused(no: &TransmitRefusal) -> Json {
     out
 }
 
-// A `TransmitReport`, once the push of it is over.
-fn report(
-    runtime: &Handle,
-    placed: &Placed,
-    set: &BuiltSet,
-    pushing: Option<Pushing>,
-) -> Json {
+// A `TransmitReport`. An event to be pushed is answered as Node answers one
+// whose push waits for the operation, but for its `deferred`, which the
+// management API's model of a report does not have.
+fn report(placed: &Placed, set: &BuiltSet) -> Json {
     let mut out = json!({ "ok": true, "delivered": false,
-                              "jti": set.claims.get("jti") });
+                          "jti": set.claims.get("jti") });
     if !set.token.is_empty() {
         out["token"] = json!(set.token);
     }
@@ -188,46 +218,29 @@ fn report(
     let why = match placed {
         Placed::Queued => {
             "Queued. This is a poll stream, so nothing is sent until the \
-                 receiver asks at /ssf/poll."
+             receiver asks at /ssf/poll."
                 .to_string()
         }
         Placed::Held { status } => {
             out["held"] = json!(true);
             format!(
                 "Held. This push stream is {status}, so the event is kept \
-                     and pushed when the stream is enabled again."
+                 and pushed when the stream is enabled again."
             )
         }
         Placed::DeadLettered => {
             out["ok"] = json!(false);
             out["deadLettered"] = json!(true);
             "This stream is DEAD — its pushes all failed for \
-                 ssf.deadStreamTimeoutS — so the event was put on its \
-                 dead-letter queue and not pushed. Revive it on /admin/ssf or \
-                 with POST /admin-api/ssf/revive."
+             ssf.deadStreamTimeoutS — so the event was put on its \
+             dead-letter queue and not pushed. Revive it on /admin/ssf or \
+             with POST /admin-api/ssf/revive."
                 .to_string()
         }
         Placed::Push(_) => {
-            let pushed = pushing.map(|task| runtime.block_on(task));
-            let result = match pushed {
-                Some(Ok(Some(result))) => result,
-                Some(Err(e)) => {
-                    tracing::error!(
-                        "{}ssf: a push stopped: {e}",
-                        tag(codes::STS_SSF_0056)
-                    );
-                    return refused(&not_stored());
-                }
-                _ => return refused(&not_stored()),
-            };
-            out["ok"] = json!(result.ok);
-            out["delivered"] = json!(result.ok);
-            out["status"] = json!(result.status);
-            if !result.ok {
-                out["deadLettered"] = json!(true);
-            }
-            out["err"] = json!(result.err);
-            result.why
+            "Queued, and pushed once the operation that raised it has \
+             committed."
+                .to_string()
         }
     };
     out["why"] = json!(why);
@@ -268,55 +281,55 @@ impl Here {
         Ok(done)
     }
 
-    /// `transmit(record, asked, { now: true })`: the push waited for, and
-    /// what the management API answers of it.
+    /// The same, with what the management API answers of it.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn transmit_now(
+    pub fn transmit_reported(
         &self,
         runtime: &Handle,
         record: &Object,
         event: &Event,
     ) -> Json {
-        let one = std::slice::from_ref(record);
-        self.transmit_all_now(runtime, one, event)
-            .pop()
-            .unwrap_or_default()
+        match self.transmit(runtime, record, event) {
+            Ok(done) => report(&done.placed, &done.set),
+            Err(no) => refused(&no),
+        }
     }
 
-    /// The same on several streams, their pushes under way together.
+    // The push an event is owed, begun once the event is kept.
+    fn pushing(&self, runtime: &Handle, placed: &Placed) {
+        if let Placed::Push(job) = placed {
+            let (job, kept) = (job.as_ref().clone(), unit::inside());
+            self.after(runtime, OF_ITSELF, move |me| async move {
+                if me.push_one(job, kept).await.is_none() {
+                    tracing::debug!("ssf: a push was not made, or settled.");
+                }
+            });
+        }
+    }
+
+    /// Starts a task for what this operation raised once the operation is
+    /// kept, in this realm; what the task writes is nobody's.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn transmit_all_now(
+    pub fn after<F>(
         &self,
         runtime: &Handle,
-        records: &[Object],
-        event: &Event,
-    ) -> Vec<Json> {
-        let begun: Vec<_> = records
-            .iter()
-            .map(|record| {
-                self.put(runtime, record, event).map(|done| {
-                    let pushing = self.pushing(runtime, &done.placed);
-                    (done, pushing)
-                })
-            })
-            .collect();
-        begun
-            .into_iter()
-            .map(|one| match one {
-                Ok((done, pushing)) => {
-                    report(runtime, &done.placed, &done.set, pushing)
-                }
-                Err(no) => refused(&no),
-            })
-            .collect()
-    }
-
-    // The push an event is owed, begun.
-    fn pushing(&self, runtime: &Handle, placed: &Placed) -> Option<Pushing> {
-        match placed {
-            Placed::Push(job) => Some(self.push(runtime, job.as_ref().clone())),
-            _ => None,
-        }
+        why: &'static str,
+        work: impl FnOnce(Here) -> F + Send + 'static,
+    ) where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let (me, runtime) = (self.clone(), runtime.clone());
+        unit::after_commit(move || {
+            let begun = Begun::of(&me.pushes);
+            // This may be a thread of the blocking pool.
+            let _in = runtime.enter();
+            let one = realm::current();
+            let task = realm::run(one, async move {
+                work(me).await;
+                drop(begun);
+            });
+            drop(unit::background(why, task));
+        });
     }
 
     // The event built, signed and queued, and the registers told.
@@ -395,10 +408,10 @@ impl Here {
         Ok(changed)
     }
 
-    /// The same, with the push of the announcement waited for: the stream
-    /// now, and the announcement's report, `null` where there was none.
+    /// The same, with the announcement's report, `null` where there was
+    /// none.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn change_status_now(
+    pub fn change_status_reported(
         &self,
         runtime: &Handle,
         record: &Object,
@@ -407,7 +420,8 @@ impl Here {
         let (changed, set) = self.change_to(runtime, record, to)?;
         let report = match (&changed.announced, &set) {
             (Some(Ok(placed)), Some(set)) => {
-                report(runtime, placed, set, self.pushing(runtime, placed))
+                self.pushing(runtime, placed);
+                report(placed, set)
             }
             (Some(Err(no)), _) => refused(no),
             _ => Json::Null,
@@ -525,9 +539,9 @@ impl Here {
     // `drainHeld()`: what an enabled push stream held is pushed in its
     // order, one after another.
     fn drain(&self, runtime: &Handle, owner: &Receiver, id: &str) {
-        let (me, owner, id) = (self.clone(), owner.clone(), id.to_string());
-        let one = realm::current();
-        runtime.spawn(realm::run(one, async move {
+        let (owner, id) = (owner.clone(), id.to_string());
+        let mut kept = unit::inside();
+        self.after(runtime, OF_ITSELF, move |me| async move {
             loop {
                 let next = {
                     let (here, owner, id) =
@@ -541,9 +555,10 @@ impl Here {
                 };
                 match next {
                     Some(Ok(Some(job))) => {
-                        if me.push_one(job).await.is_none() {
+                        if me.push_one(job, kept).await.is_none() {
                             return;
                         }
+                        kept = false;
                     }
                     Some(Err(e)) => {
                         tracing::warn!(
@@ -555,11 +570,12 @@ impl Here {
                     Some(Ok(None)) | None => return,
                 }
             }
-        }));
+        });
     }
 
-    /// Runs `work` on the blocking pool, in the realm this is called in.
-    /// `None` where it did not run to its end, which is logged.
+    /// Runs `work` on the blocking pool, in the realm and the unit of work
+    /// this is called in. `None` where it did not run to its end, which is
+    /// logged.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn apart<T: Send + 'static>(
         &self,
@@ -567,7 +583,10 @@ impl Here {
     ) -> Option<T> {
         let (one, runtime) = (realm::current(), Handle::current());
         let pool = &self.shared.deps.threads.blocking;
-        let done = pool.run(move || realm::run_sync(one, || work(&runtime)));
+        let around = unit::carried();
+        let done = pool.run(move || {
+            realm::run_sync(one, || in_unit(around, || work(&runtime)))
+        });
         done.await
             .inspect_err(|e| {
                 tracing::error!(
@@ -576,26 +595,25 @@ impl Here {
                 );
             })
             .ok()
-    }
-
-    fn push(&self, runtime: &Handle, job: PushJob) -> Pushing {
-        let me = self.clone();
-        let one = realm::current();
-        runtime.spawn(realm::run(one, async move { me.push_one(job).await }))
+            .flatten()
     }
 
     // `pushEntry()`: one event POSTed, and its stream settled. `None` where
-    // it was not made, or not settled.
-    async fn push_one(&self, job: PushJob) -> Option<PushResult> {
+    // it was not made, or not settled. `kept` says that a unit of work has
+    // committed the event.
+    async fn push_one(&self, job: PushJob, kept: bool) -> Option<PushResult> {
         // What was written before the push is stored first (STS-SSF-0168):
         // the event stays queued where it could not be.
-        if let Err(e) = self.shared.deps.persistence.settle_writes().await {
-            tracing::warn!(
-                "{}ssf: a Security Event Token was not pushed, because what \
-                 was written before it could not be committed ({e}).",
-                tag(codes::STS_SSF_0168)
-            );
-            return None;
+        if !kept {
+            let stored = self.shared.deps.persistence.settle_writes().await;
+            if let Err(e) = stored {
+                tracing::warn!(
+                    "{}ssf: a Security Event Token was not pushed, because \
+                     what was written before it could not be committed ({e}).",
+                    tag(codes::STS_SSF_0168)
+                );
+                return None;
+            }
         }
         let result = self.deliver(&job).await;
         let me = self.clone();

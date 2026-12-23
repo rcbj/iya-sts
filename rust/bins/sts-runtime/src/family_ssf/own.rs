@@ -18,6 +18,7 @@ use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm;
 use sts_ssf::owner::Receiver;
+use sts_ssf::received::ReceivedSet;
 use sts_ssf::receivers::{
     self, ArrivalRefusal, Arrived, Delivery, Surface, SurfaceDesk,
     SurfaceRealm, SurfaceSession, SurfaceToken, Which, SURFACES,
@@ -29,7 +30,7 @@ use sts_ssf::transmitters::Question;
 use tokio::runtime::Handle;
 
 use super::here::Here;
-use super::stores::{pick, Object};
+use super::stores::Object;
 
 /// The shared secret the three surfaces' credentials are derived from.
 const RECEIVER_SECRET: &str = "ssf-receiver";
@@ -128,14 +129,15 @@ impl Here {
     fn sweep_strays(&self, here: &str, surface: &Surface) {
         let endpoint = self.endpoint_of(surface);
         let view = self.stores.streams.in_realm(here);
-        let strays: Vec<String> = pick(&view, |_, row| {
-            row.as_object().is_some_and(|row| {
-                receivers::is_stray(here, surface, &endpoint, row)
+        let strays: Vec<String> = view
+            .pick(|_, row| {
+                row.as_object().is_some_and(|row| {
+                    receivers::is_stray(here, surface, &endpoint, row)
+                })
             })
-        })
-        .into_iter()
-        .map(|(id, _)| id)
-        .collect();
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
         if strays.is_empty() {
             return;
         }
@@ -294,7 +296,8 @@ impl Here {
         }
     }
 
-    // `take()`: a signature is checked, so on a crypto thread.
+    // `take()`: a signature is checked, so on a crypto thread, once for each
+    // SET wherever copies of it arrive.
     fn take(
         &self,
         runtime: &Handle,
@@ -303,6 +306,13 @@ impl Here {
         token: String,
         how: Delivery,
     ) -> Result<Arrived, String> {
+        let jti = ReceivedSet::read(&token).jti();
+        let turn = if jti.is_empty() {
+            None
+        } else {
+            let key = format!("{}|{jti}", surface.id);
+            self.claim_set(runtime, "ssf.own-set", &self.stores.inbox, &key)?
+        };
         let (me, record) = (self.clone(), record.clone());
         let work = self.shared.deps.threads.crypto.run(move || {
             let desk = SurfaceDesk {
@@ -315,10 +325,13 @@ impl Here {
             };
             receivers::take(&desk, &record, &token, &how)
         });
-        runtime
-            .block_on(work)
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())
+        let taken = match runtime.block_on(work) {
+            Ok(taken) => taken.map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        let took = matches!(&taken, Ok(Arrived { refusal: None, .. }));
+        self.turn_over(runtime, turn, took);
+        taken
     }
 
     /// One realm of `pollAll()`: each surface's stream collected, acted on
@@ -393,7 +406,13 @@ impl Here {
                     content_type: "application/json".to_string(),
                 };
                 let token = token.as_str().unwrap_or("").trim().to_string();
-                let taken = self.take(runtime, surface, record, token, how)?;
+                let record = record.clone();
+                let taken = self.item(
+                    runtime,
+                    "ssf.own-set",
+                    Result::is_ok,
+                    move |here, rt| here.take(rt, surface, &record, token, how),
+                )??;
                 match taken.refusal {
                     None => acks.push(jti.clone()),
                     Some(no) => {
@@ -550,14 +569,11 @@ pub(super) fn keep_newest(
     keep: usize,
     mine: impl Fn(&str) -> bool,
 ) {
-    let mut all: Vec<(String, String)> = Vec::new();
-    view.retain(|key, row| {
-        if mine(key) {
-            let at = row["at"].as_str().unwrap_or("");
-            all.push((at.to_string(), key.to_string()));
-        }
-        true
-    });
+    let mut all: Vec<(String, String)> = view
+        .pick(|key, _| mine(key))
+        .into_iter()
+        .map(|(key, row)| (row["at"].as_str().unwrap_or("").to_string(), key))
+        .collect();
     if all.len() <= keep {
         return;
     }

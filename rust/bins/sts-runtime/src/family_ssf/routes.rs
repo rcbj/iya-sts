@@ -349,7 +349,7 @@ impl Here {
             return Ok(document(200, &self.shown(sent, &record)?));
         }
         let view = self.stores.streams.in_realm(&realm::current_id());
-        let mine = super::stores::pick(&view, |_, row| {
+        let mine = view.pick(|_, row| {
             row.as_object().is_some_and(|row| {
                 owner::owned_by(row, &by.principal)
                     && (member.is_empty() || field(row, "pepMember") == member)
@@ -669,10 +669,12 @@ impl Here {
         }
         let owner = self.owner_of(&record).map_err(|e| broken(&e))?;
         let asked = early.unwrap_or_else(|| json!({}));
-        let polled = streams::change(self.stores.as_ref(), &id, |unit| {
-            queue::poll(self.world(), &owner, unit, &asked)
-        })
-        .map_err(|e| broken(&e.to_string()))?;
+        let polled = self
+            .stores
+            .collect(&id, |unit| {
+                queue::poll(self.world(), &owner, unit, &asked)
+            })
+            .ok_or_else(|| broken("the stream ran no change"))?;
         Ok(document(200, &polled.document().into()))
     }
 }

@@ -5,9 +5,14 @@
 //! endpoint of a relationship, and what an event of the partner's does to
 //! the people here.
 //!
-//! **A PARTNER'S KEYS ARE FETCHED, AND THIS RUNTIME FETCHES NOTHING YET**
-//! ([`NoKeys`]): every signature is one that did not verify, so product
-//! refuses the event, and development records it and acts on none of it.
+//! **ONE SET IS TAKEN ONCE**, however it came and wherever: it is checked
+//! first, with the partner's keys, then claimed, and only then acted on. The
+//! acts, the arrival's row and the relationship's counts are one unit of
+//! work, a push's request's or the poll's own for each SET, so a SET whose
+//! effects were not kept is not acknowledged and comes again.
+//!
+//! A POLL (RFC 8936) is a conversation with no unit open: what one answer
+//! brought is kept before the next request acknowledges it.
 
 use std::sync::Arc;
 
@@ -19,33 +24,45 @@ use sts_core::log::tag;
 use sts_core::realm;
 use sts_directory::{Directory as Tree, Entry, EntryExt};
 use sts_logout::TerminateOptions;
+use sts_ssf::ports::{Clock as _, Random as _};
+use sts_ssf::received::ReceivedSet;
 use sts_ssf::register::StoreError;
 use sts_ssf::transmitters::{
-    self, Cause, PartnerDesk, PartnerKeys, PartnerRealm, PartnerRefusal,
-    PartnerSession, Question, Relationship, RevokedGrants, Taken, PUSH_PATH,
+    self, Cause, Checked, PartnerDesk, PartnerKeys, PartnerRealm,
+    PartnerRefusal, PartnerSession, PollRun, Question, Relationship,
+    RevokedGrants, Taken, PUSH_PATH,
 };
 use tokio::runtime::Handle;
 
 use super::here::Here;
-use super::stores::{object, pick, Object};
+use super::stores::{field, object, Object};
 use super::wire::{compact, empty, Arrived};
 
 /// `FederationLinks.OPAQUE`: the issuer's place in a link to an opaque
 /// identifier.
 const OPAQUE: &str = "opaque";
 
-/// No partner's key can be had.
-struct NoKeys;
+/// The keys as they were had before the check.
+struct Had(Result<Vec<Json>, String>);
 
-impl PartnerKeys for NoKeys {
+impl PartnerKeys for Had {
     async fn keys(
         &self,
         _: &str,
         _: &str,
         _: &str,
     ) -> Result<Vec<Json>, String> {
-        Err("this runtime makes no outbound request yet".to_string())
+        self.0.clone()
     }
+}
+
+/// What one poll came to (`pollOnce()`).
+#[derive(Default)]
+pub(super) struct Polled {
+    pub received: usize,
+    pub refused: usize,
+    /// Why it stopped short; '' where it did not.
+    pub why: String,
 }
 
 // `boolOf(value, dflt)`, of an attribute.
@@ -136,21 +153,236 @@ impl Here {
         let Some(relationship) = known else {
             return not_read("an admitted push names no relationship");
         };
-        let desk = PartnerDesk {
-            world: self.world(),
-            realm: self,
-            relationship: &relationship,
-            mode: self.signal_mode(),
-        };
-        let token = sent.body.trim();
-        let taken = transmitters::receive(&desk, &NoKeys, token, "push");
-        match rt.block_on(taken) {
+        match self.take_set(rt, &relationship, sent.body.trim(), "push") {
             Ok(Taken::Refused(no)) => refusal(&no),
             Ok(Taken::Acted(_) | Taken::Duplicate) => {
                 empty(StatusCode::ACCEPTED)
             }
-            Err(e) => not_read(&e.to_string()),
+            Err(e) => not_read(&e),
         }
+    }
+
+    // `receive()`: one SET, from the token to what it did.
+    fn take_set(
+        &self,
+        rt: &Handle,
+        relationship: &Relationship,
+        token: &str,
+        via: &'static str,
+    ) -> Result<Taken, String> {
+        let desk = PartnerDesk {
+            world: self.world(),
+            realm: self,
+            relationship,
+            mode: self.signal_mode(),
+        };
+        let received = ReceivedSet::read(token);
+        let id = relationship.fed_id.as_str();
+        let checked = self.check_set(rt, id, &received)?;
+        let checked = match checked {
+            Ok(checked) => checked,
+            Err(no) => {
+                return transmitters::refused(&desk, &received, no, via)
+                    .map_err(|e| e.to_string())
+            }
+        };
+        let turn = match &checked {
+            // One that did not verify is recorded and never acted on.
+            Checked::Unverified { .. } => None,
+            Checked::Verified(_) => {
+                let key = format!("{id}|{}", received.jti());
+                let arrivals = &self.stores.partner_inbox;
+                self.claim_set(rt, "ssf.partner-set", arrivals, &key)?
+            }
+        };
+        let taken = transmitters::take(&desk, &checked, via);
+        let took = matches!(taken, Ok(Taken::Acted(_) | Taken::Duplicate));
+        self.turn_over(rt, turn, took);
+        taken.map_err(|e| e.to_string())
+    }
+
+    // `check()`: the keys fetched first, and the signature on a crypto
+    // thread.
+    fn check_set(
+        &self,
+        rt: &Handle,
+        id: &str,
+        received: &ReceivedSet,
+    ) -> Result<Result<Checked, PartnerRefusal>, String> {
+        let row = self.stores.partner_streams.get(id).map(object);
+        let row = row.unwrap_or_default();
+        // One that is not on this stream is refused without a request.
+        let sources = match received.mismatch(&transmitters::expected_of(&row))
+        {
+            Some(_) => Ok(Vec::new()),
+            None => rt.block_on(self.partner_keys(id, &row, &received.kid())),
+        };
+        let door = self.shared.deps.trust.door.clone();
+        let refuses = self.signal_mode().refuses_unverified;
+        let (received, inner) = (received.clone(), rt.clone());
+        let work = self.shared.deps.threads.crypto.run(move || {
+            // A key that carries a certificate is held to it (#1360).
+            let ask = sts_trust::checks::Ask::default();
+            let keys = sources.map(|all| {
+                all.into_iter()
+                    .filter(|key| {
+                        door.bare_key(key, &ask).is_ok_and(|held| held.ok)
+                    })
+                    .collect()
+            });
+            let had = Had(keys);
+            inner.block_on(transmitters::check(&row, &received, &had, refuses))
+        });
+        rt.block_on(work).map_err(|e| e.to_string())
+    }
+
+    // Which keys count (`verifies()`, #2149): the discovered `jwks_uri`'s
+    // where the `ssf-set` use case keeps them, and the key sets bound to
+    // this partner.
+    async fn partner_keys(
+        &self,
+        id: &str,
+        row: &Object,
+        kid: &str,
+    ) -> Result<Vec<Json>, String> {
+        let sources = self
+            .shared
+            .deps
+            .trust
+            .truststores
+            .key_sources("ssf-set", "federation", id, None)
+            .map_err(|fault| fault.to_string())?;
+        let uri = row
+            .get("config")
+            .and_then(|config| config["jwks_uri"].as_str())
+            .unwrap_or("");
+        let discovered = sources.registered && !uri.is_empty();
+        if !discovered && sources.sets.is_empty() {
+            let why = if sources.registered {
+                "the partner's configuration was never discovered"
+            } else {
+                "no key set bound to this partner is named by the ssf-set \
+                 use case"
+            };
+            return Err(why.to_string());
+        }
+        let mut keys = Vec::new();
+        if discovered {
+            keys.extend(self.keys_at(uri, kid).await.iter().cloned());
+        }
+        for set in &sources.sets {
+            match &set.uri {
+                Some(uri) => {
+                    keys.extend(self.keys_at(uri, kid).await.iter().cloned());
+                }
+                None => keys.extend(set.keys.iter().flatten().cloned()),
+            }
+        }
+        Ok(keys)
+    }
+
+    // How long one poll may take, which bounds its mark (`pollBoundMs()`).
+    fn poll_bound_ms(&self) -> i64 {
+        let rounds = self.number("ssf.foreignPollMaxRounds").max(1) + 1;
+        rounds * 3 * self.number("ssf.foreignTimeoutMs").max(1)
+    }
+
+    // This process's name on a stream it polls.
+    fn poller(&self) -> &str {
+        self.partners.poller.get_or_init(|| self.id(8))
+    }
+
+    /// `pollOnce()`: a partner's stream asked, what it held taken, and that
+    /// acknowledged. `None` where another process is polling it.
+    #[tracing::instrument(level = "debug", skip(self, rt))]
+    pub fn poll_partner(
+        &self,
+        rt: &Handle,
+        id: &str,
+    ) -> Result<Option<Polled>, String> {
+        let entries = self.relationships();
+        let entry = entries
+            .iter()
+            .find(|e| !id.is_empty() && e.first("cn") == Some(id))
+            .ok_or("the relationship is gone")?;
+        let relationship = relationship_of(entry);
+        let row = self.stores.partner_streams.get(id).map(object);
+        let row = row.unwrap_or_default();
+        let Some(mut run) = PollRun::of(self.world(), &row) else {
+            return Ok(None);
+        };
+        let now = self.now_ms();
+        let mut other = false;
+        self.stores.partner_row(id, now, &mut |row| {
+            let by = field(row, "pollingBy");
+            let until = row.get("pollingUntil").and_then(Json::as_f64);
+            other = !by.is_empty()
+                && by != self.poller()
+                && until.unwrap_or(0.0) > now as f64;
+            if !other {
+                row.insert("pollingBy".into(), json!(self.poller()));
+                let until = now + self.poll_bound_ms();
+                row.insert("pollingUntil".into(), json!(until));
+            }
+        });
+        if other {
+            return Ok(None);
+        }
+        let credential = self.credential_of(entry);
+        let endpoint = field(&row, "pollEndpoint");
+        let mut out = Polled::default();
+        while let Some(body) = run.next_request() {
+            let asked = self.call_partner(id, &credential, &endpoint, &body);
+            let answer = match rt.block_on(asked) {
+                Ok(answer) if answer.is_object() => answer,
+                Ok(_) => {
+                    out.why = "it did not answer a JSON object".to_string();
+                    run.failed();
+                    break;
+                }
+                Err(why) => {
+                    out.why = why;
+                    run.failed();
+                    break;
+                }
+            };
+            for (jti, token) in run.answered(&answer) {
+                out.received += 1;
+                let one = relationship.clone();
+                let taken = self.item(
+                    rt,
+                    "ssf.partner-set",
+                    Result::is_ok,
+                    move |here, rt| here.take_set(rt, &one, &token, "poll"),
+                );
+                match taken.and_then(|taken| taken) {
+                    Ok(Taken::Refused(no)) => {
+                        out.refused += 1;
+                        run.settled(&jti, Some(&no));
+                    }
+                    Ok(_) => run.settled(&jti, None),
+                    // Neither acknowledged nor refused: it is sent again.
+                    Err(why) => {
+                        out.why = format!("a SET was not taken: {why}");
+                    }
+                }
+            }
+        }
+        let said = if out.why.is_empty() {
+            format!("{} received, {} refused", out.received, out.refused)
+        } else {
+            format!("failed: {}", out.why)
+        };
+        let now = self.now_ms();
+        self.stores.partner_row(id, now, &mut |row| {
+            row.insert("lastPollAt".into(), json!(now));
+            row.insert("lastPollResult".into(), json!(said));
+            if field(row, "pollingBy") == self.poller() {
+                row.insert("pollingBy".into(), json!(""));
+                row.insert("pollingUntil".into(), json!(0));
+            }
+        });
+        Ok(Some(out))
     }
 
     fn sign_out(cause: &Cause) -> TerminateOptions {
@@ -199,10 +431,7 @@ impl PartnerRealm for Here {
         fed_id: &str,
         work: &mut dyn FnMut(&mut Object),
     ) -> Result<(), StoreError> {
-        self.stores
-            .row(&self.stores.partner_streams, fed_id, &mut |row| {
-                work(row.get_or_insert_with(Object::new));
-            });
+        self.stores.partner_row(fed_id, self.now_ms(), work);
         Ok(())
     }
     fn arrival(
@@ -243,7 +472,7 @@ impl PartnerRealm for Here {
     ) -> Result<Vec<PartnerSession>, StoreError> {
         let sessions = &self.shared.deps.sessions;
         let view = sessions.store().in_realm(&realm::current_id());
-        let mine = pick(&view, |_, row| {
+        let mine = view.pick(|_, row| {
             row["fedPartnerSession"]["relationship"] == json!(fed_id)
         });
         Ok(mine

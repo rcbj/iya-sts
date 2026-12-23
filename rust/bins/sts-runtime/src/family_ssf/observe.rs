@@ -6,9 +6,9 @@
 //! each sent to every stream that asked for its type and covers whom it is
 //! about.
 //!
-//! A session's change is written to the register before the change is
-//! answered; the events are built and signed after it, on the blocking
-//! pool, so a sign-in never waits for a receiver's.
+//! A session's change is written to the register once it is kept and before
+//! it is answered; the events are built and signed after it, on the
+//! blocking pool, so a sign-in never waits for a receiver's.
 
 use std::sync::{Arc, Weak};
 
@@ -17,6 +17,7 @@ use sts_authn::ports::{Request, SessionObserver};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm;
+use sts_core::unit;
 use sts_ssf::application_sessions;
 use sts_ssf::caep::{self, Principal, SessionDue, SessionNotice};
 use sts_ssf::events::{CAEP_PREFIX, RISC_PREFIX};
@@ -229,18 +230,23 @@ impl Here {
                 "The opt-out {username} asked for took effect after \
                  risc.optOutDelayHours."
             );
-            let done = self.account_act(
-                rt,
-                &AccountNotice {
-                    act: "optOutEffective",
-                    username,
-                    context: ActContext {
-                        reason_admin: &why,
-                        ..ActContext::default()
-                    },
-                    ..AccountNotice::default()
-                },
-            )?;
+            let who = username.clone();
+            let done = self
+                .item(rt, "risc.opt-out", Result::is_ok, move |here, rt| {
+                    here.account_act(
+                        rt,
+                        &AccountNotice {
+                            act: "optOutEffective",
+                            username: &who,
+                            context: ActContext {
+                                reason_admin: &why,
+                                ..ActContext::default()
+                            },
+                            ..AccountNotice::default()
+                        },
+                    )
+                })
+                .map_err(StoreError)??;
             results.push(json!({ "sent": done.sent, "streams": done.streams }));
         }
         Ok(json!({ "effective": due.len(), "markersPurged": purged,
@@ -356,27 +362,40 @@ impl SessionObserver for Watching {
         if !here.on("ssf.enabled") {
             return Ok(());
         }
-        let agent = request.map_or("", |r| r.user_agent.as_str());
-        let due = here
-            .session_changed(notice, agent)
-            .map_err(|e| e.to_string())?;
-        let Some(due) = due else {
-            return Ok(());
-        };
+        let agent = request.map_or(String::new(), |r| r.user_agent.clone());
         let runtime = Handle::try_current().map_err(|e| e.to_string())?;
-        let one = realm::current();
-        runtime.clone().spawn(realm::run(one, async move {
-            let me = here.clone();
-            let sent = here.apart(move |rt| me.session_event(rt, &due)).await;
-            if let Some(Err(e)) = sent {
-                tracing::error!(
-                    "{}caep: automatic emission failed: {e}",
-                    tag(codes::STS_SSF_0056)
-                );
-            }
-        }));
+        // The register is a record of what sessions did, so it is written
+        // once they did it: two requests of one session would otherwise be
+        // two edits of one row, and the later of the two be refused.
+        let notice = notice.clone();
+        unit::after_commit(move || {
+            let due = match here.session_changed(&notice, &agent) {
+                Ok(Some(due)) => due,
+                Ok(None) => return,
+                Err(e) => return failed(&e),
+            };
+            here.after(
+                &runtime,
+                "an event of a session is the receivers' and not the sign-in's",
+                |here| async move {
+                    let me = here.clone();
+                    let sent =
+                        here.apart(move |rt| me.session_event(rt, &due)).await;
+                    if let Some(Err(e)) = sent {
+                        failed(&e);
+                    }
+                },
+            );
+        });
         Ok(())
     }
+}
+
+fn failed(why: &StoreError) {
+    tracing::error!(
+        "{}caep: automatic emission failed: {why}",
+        tag(codes::STS_SSF_0056)
+    );
 }
 
 /// Installs it.

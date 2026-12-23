@@ -7,14 +7,16 @@
 //! `sts-ssf` and the runtime's directory, registers, sessions and stores.
 //!
 //! **A REQUEST RUNS ON THE BLOCKING POOL**, as SCIM's does and for its
-//! reasons (`family_scim.rs`). A signature is made and checked on a crypto
-//! thread; a push is a task of its own.
+//! reasons (`family_scim.rs`), in the request's unit of work. A signature is
+//! made and checked on a crypto thread; a push is a task of its own, begun
+//! once the unit is kept (`send.rs`).
 //!
 //! NOT CONNECTED, and what is answered meanwhile:
 //!
-//! * **every request out** ([`send::NoDoor`], `partner.rs`' keys): a push
-//!   becomes a dead letter that says so, a partner's event is not verified,
-//!   and a partner's poll stream is not polled;
+//! * the acts that manage a stream AT a partner (`/admin-api`'s federation
+//!   signals operations, discovery among them): each is a request to the
+//!   partner that the act waits for, and an act of the management API may
+//!   not dial while it holds that API's one-at-a-time lock;
 //! * a GNAP access token and a client certificate (`gate.rs`): refused;
 //! * GNAP's grants, the register of devices and conditional access, which
 //!   this runtime does not have: they name nobody and nothing;
@@ -22,10 +24,12 @@
 //!   tells nobody here yet.
 
 mod admin;
+mod dial;
 mod gate;
 mod here;
 mod jobs;
 mod observe;
+mod once;
 mod own;
 mod partner;
 mod routes;
@@ -34,7 +38,7 @@ mod stores;
 mod wire;
 
 #[cfg(test)]
-mod tests;
+mod ssf_tests;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -46,6 +50,7 @@ use serde_json::{json, Value as Json};
 use sts_audit::AuditLog;
 use sts_core::realm;
 use sts_core::realm_lifecycle::{BoxFuture, RetireContext, Retirer};
+use sts_core::unit;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
 use sts_ssf::receivers::{ArrivalRefusal, SURFACES};
@@ -53,9 +58,10 @@ use sts_ssf::streams::{self, StreamStore as _};
 use tokio::runtime::Handle;
 
 use crate::family::{Family, Shared};
+use dial::{Door, Partners};
 use here::Here;
 use own::Pushed;
-use send::{NoDoor, Pushes};
+use send::{in_unit, Pushes};
 use stores::Stores;
 use wire::{broken, document, empty, Arrived};
 
@@ -64,6 +70,8 @@ pub struct Ssf {
     shared: Arc<Shared>,
     stores: Arc<Stores>,
     pushes: Arc<Pushes>,
+    partners: Arc<Partners>,
+    taking: Arc<once::Taking>,
     /// The realms whose own receivers this process has seeded.
     seeded: Mutex<HashSet<String>>,
     last_why: jobs::LastWhy,
@@ -77,7 +85,11 @@ impl Ssf {
         let stores = Stores::declare(&shared.deps);
         let ssf = Arc::new(Ssf {
             stores,
-            pushes: Arc::new(Pushes::through(Arc::new(NoDoor))),
+            pushes: Arc::new(Pushes::through(Arc::new(Door(
+                shared.deps.trust.outbound.clone(),
+            )))),
+            partners: Arc::default(),
+            taking: Arc::default(),
             seeded: Mutex::default(),
             last_why: jobs::LastWhy::default(),
             shared,
@@ -100,6 +112,8 @@ impl Ssf {
             shared: self.shared.clone(),
             stores: self.stores.clone(),
             pushes: self.pushes.clone(),
+            partners: self.partners.clone(),
+            taking: self.taking.clone(),
             channel,
         }
     }
@@ -140,6 +154,7 @@ impl Ssf {
         let one = realm::current();
         let runtime = Handle::current();
         let me = self.clone();
+        let whole = unit::carried();
         let done = deps.threads.blocking.run(move || {
             let mut out = None;
             let mut answer = || {
@@ -147,13 +162,15 @@ impl Ssf {
                 me.seed_once(&me.here("internal"));
                 out = Some(work(&me, &runtime, &sent));
             };
-            realm::run_sync(one, || {
-                AuditLog::with_source(&sent.address, || match around {
-                    Some(around) => around(&mut answer),
-                    None => answer(),
-                });
+            let run = realm::run_sync(one, || {
+                in_unit(whole, || {
+                    AuditLog::with_source(&sent.address, || match around {
+                        Some(around) => around(&mut answer),
+                        None => answer(),
+                    });
+                })
             });
-            out
+            run.and(out)
         });
         match done.await {
             Ok(Some(response)) => response,
@@ -332,12 +349,8 @@ impl Here {
 
     fn waiting(&self, which: impl Fn(&stores::Object) -> bool) -> u64 {
         let view = self.stores.queued.in_realm(&realm::current_id());
-        let mut n = 0;
-        view.retain(|_, row| {
-            n += u64::from(row.as_object().is_some_and(&which));
-            true
-        });
-        n
+        let held = view.pick(|_, row| row.as_object().is_some_and(&which));
+        held.len() as u64
     }
 
     fn waiting_updates(&self) -> u64 {

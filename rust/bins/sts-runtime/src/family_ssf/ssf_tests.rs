@@ -12,6 +12,8 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value as Json};
 use sts_core::settings::Settings;
 use sts_crypto::jws::{sign_jws, SignOptions};
+use sts_store::model::StoredEntry;
+use sts_store::persistence::LiveDirectory as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -61,10 +63,13 @@ impl Service {
         let settings = Arc::new(Settings::new(operator, HashMap::new()));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
-        stack
-            .lifecycle
-            .create("acme", "", "", "", &Map::new(), false)
-            .unwrap();
+        // Another node may have made it.
+        if !stack.registry.list().iter().any(|realm| realm.id == "acme") {
+            stack
+                .lifecycle
+                .create("acme", "", "", "", &Map::new(), false)
+                .unwrap();
+        }
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let router = stack.router();
@@ -180,10 +185,35 @@ impl Service {
         sign_jws(claims.as_object().unwrap(), &key, &options).unwrap()
     }
 
+    /// An entry of the default realm's, as another node wrote it.
+    fn put(&self, ou: &str, name: &str, attributes: &[(&str, &str)]) {
+        let stack = &self.stack;
+        let base = stack.registry.base_dn_of(&stack.registry.default_realm());
+        let mut entry = StoredEntry {
+            dn: format!("{name},ou={ou},{base}"),
+            ..Default::default()
+        };
+        for (name, value) in attributes {
+            entry
+                .attributes
+                .insert((*name).into(), vec![(*value).into()]);
+        }
+        let key = entry.dn.to_lowercase();
+        stack.directory.apply_entry("default", &key, Some(entry));
+    }
+
     async fn push(&self, path: &str, credential: &str, set: &str) -> Answer {
         let headers = [("Authorization", credential), ("Content-Type", SET)];
         self.send("POST", path, &headers, set).await
     }
+}
+
+/// The settings, with the units of work set on or left unset.
+fn in_units(units: bool, mut more: Json) -> Json {
+    if units {
+        more["persistence"] = json!({ "mode": "memory", "atomicUnits": true });
+    }
+    more
 }
 
 fn unchunked(text: &str) -> String {
@@ -282,6 +312,8 @@ async fn a_credential_is_asked_for_and_judged() {
         (format!("Basic {refused}"), 401),
         // `:`, which names nobody.
         ("Basic Og==".to_string(), 401),
+        ("Basic".to_string(), 401),
+        ("Basic ".to_string(), 401),
         ("Bearer a.b.c".to_string(), 401),
         (format!("Bearer {old}"), 401),
         (format!("Bearer {theirs}"), 401),
@@ -297,10 +329,16 @@ async fn a_credential_is_asked_for_and_judged() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_polls_and_acknowledgements_lose_nothing() {
+    for units in [false, true] {
+        nothing_is_lost(units).await;
+    }
+}
+
+async fn nothing_is_lost(units: bool) {
     const SENT: usize = 24;
     let more = json!({ "ssf": { "minVerificationInterval": 0,
                                 "pollMaxEvents": 5 } });
-    let on = Arc::new(Service::start(more).await);
+    let on = Arc::new(Service::start(in_units(units, more)).await);
     let ann = basic("ann");
     let id = on.stream("", &ann).await;
     let asks = (0..SENT).map(|n| {
@@ -351,12 +389,19 @@ async fn concurrent_polls_and_acknowledgements_lose_nothing() {
         .unwrap();
     assert_eq!(row["queued"], 0);
     assert_eq!(row["counters"]["acknowledged"], SENT);
+    assert_eq!(row["counters"]["delivered"], SENT);
     Arc::into_inner(on).unwrap().stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_surface_takes_its_own_sets_and_says_why_it_takes_no_other() {
-    let on = Service::start(json!({})).await;
+    for units in [false, true] {
+        a_surface_takes(units).await;
+    }
+}
+
+async fn a_surface_takes(units: bool) {
+    let on = Service::start(in_units(units, json!({}))).await;
     let at = "/admin/signals/receive";
     let (mine, issuer) = on.console_takes_pushes("default").await;
     let good = on
@@ -405,7 +450,13 @@ async fn a_surface_takes_its_own_sets_and_says_why_it_takes_no_other() {
 /// 2.2 has a duplicate answered as the first was) and it is held once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_set_many_times_at_once_is_one_arrival() {
-    let on = Arc::new(Service::start(json!({})).await);
+    for units in [false, true] {
+        one_arrival(units).await;
+    }
+}
+
+async fn one_arrival(units: bool) {
+    let on = Arc::new(Service::start(in_units(units, json!({}))).await);
     let (mine, issuer) = on.console_takes_pushes("default").await;
     let set = on
         .signed("default", "secevent+jwt", to_console(&issuer, "again"))
@@ -460,7 +511,13 @@ fn without_a_token() -> Json {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_administrator_reads_and_runs_a_stream() {
-    let on = Service::start(without_a_token()).await;
+    for units in [false, true] {
+        runs_a_stream(units).await;
+    }
+}
+
+async fn runs_a_stream(units: bool) {
+    let on = Service::start(in_units(units, without_a_token())).await;
     let ann = basic("ann");
     let id = on.stream("/realm/acme", &ann).await;
     // One realm's streams are not another's.
@@ -499,8 +556,14 @@ impl Service {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn acts_at_once_are_all_kept_in_their_own_realm() {
+    for units in [false, true] {
+        acts_are_kept(units).await;
+    }
+}
+
+async fn acts_are_kept(units: bool) {
     const SENT: usize = 12;
-    let on = Arc::new(Service::start(without_a_token()).await);
+    let on = Arc::new(Service::start(in_units(units, without_a_token())).await);
     let acts = (0..SENT).map(|n| {
         let on = on.clone();
         tokio::spawn(async move {
@@ -542,3 +605,70 @@ async fn the_admin_operations_ask_for_a_token() {
     assert_eq!(no.await.status, 401);
     on.stop().await;
 }
+
+/// A token of a Shared Signals permission is taken while its application is
+/// a member of the role that authorizes the permission, and a person's also
+/// while the person is in one of the role's groups.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_permission_stands_while_its_role_is_held() {
+    let on = Service::start(json!({})).await;
+    let app = [
+        ("cn", "reader"),
+        ("oauthclientid", "reader"),
+        ("oauthallowedscope", "ssf.read"),
+        ("stsapplicationkind", "oauth2-client"),
+    ];
+    on.put("applications", "cn=reader", &app);
+    let role = |applications: &str, group: &str| {
+        on.put(
+            "roles",
+            "cn=SSF_READ",
+            &[
+                ("cn", "SSF_READ"),
+                ("rolememberapplication", applications),
+                ("rolemembergroup", group),
+            ],
+        );
+    };
+    let here = "http://sts.example";
+    let now = chrono::Utc::now().timestamp();
+    let token = |sub: &str| {
+        json!({ "iss": here, "sub": sub, "client_id": "reader",
+                "aud": format!("{here}/resource"), "typ": "Bearer", "scope": "ssf.read",
+                "iat": now, "exp": now + 600, "jti": format!("of-{sub}") })
+    };
+    let own = on.signed("default", "at+jwt", token("reader")).await;
+    let anns = on.signed("default", "at+jwt", token("ann")).await;
+    let ask = async |token: &str| {
+        let credential = format!("Bearer {token}");
+        on.ask("GET", "/ssf/stream", &credential, &json!({})).await
+    };
+    role("somebody-else", "nobody");
+    for token in [&own, &anns] {
+        let no = ask(token).await;
+        assert_eq!(no.status, 403, "{}", no.text);
+    }
+    role("reader", "nobody");
+    let read = ask(&own).await;
+    assert_eq!(read.status, 200, "{}", read.text);
+    assert_eq!(ask(&anns).await.status, 403);
+    let base = on.stack.registry.default_realm();
+    let base = on.stack.registry.base_dn_of(&base);
+    let ann = [("objectclass", "inetOrgPerson"), ("uid", "ann")];
+    on.put("users", "uid=ann", &ann);
+    let member = format!("uid=ann,ou=users,{base}");
+    let group = [
+        ("objectclass", "groupOfNames"),
+        ("cn", "readers"),
+        ("member", member.as_str()),
+    ];
+    on.put("groups", "cn=readers", &group);
+    role("reader", "readers");
+    let read = ask(&anns).await;
+    assert_eq!(read.status, 200, "{}", read.text);
+    role("somebody-else", "readers");
+    assert_eq!(ask(&anns).await.status, 403);
+    on.stop().await;
+}
+
+mod door_tests;

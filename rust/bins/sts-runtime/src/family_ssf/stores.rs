@@ -21,7 +21,9 @@ use serde_json::{Map, Value as Json};
 use sts_core::realm;
 use sts_core::realm_store::{RealmMap, RealmView, StoreSpec};
 use sts_core::settings::Settings;
+use sts_core::unit;
 use sts_ssf::dead_letter_report::Sweeps;
+use sts_ssf::partner_rows;
 use sts_ssf::queue::QUEUED_KEEP_MS;
 use sts_ssf::receivers::INBOX_KEEP_MS;
 use sts_ssf::register::{Register, Rows, StoreError};
@@ -76,21 +78,70 @@ fn taken(turn: &Mutex<()>) -> MutexGuard<'_, ()> {
     turn.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The rows of the ambient realm that `wanted` names, in the store's order,
-/// and no other one copied.
-/// A hot path, so it carries no span.
-pub(super) fn pick(
-    view: &RealmView<Json>,
-    mut wanted: impl FnMut(&str, &Json) -> bool,
-) -> Vec<(String, Json)> {
-    let mut out = Vec::new();
-    view.retain(|key, row| {
-        if wanted(key, row) {
-            out.push((key.to_string(), row.clone()));
+/// Numbers that only grow, and what an operation added to each.
+type Grown = Vec<(String, String, f64)>;
+
+/// TWO UNITS THAT EACH COUNT ONE would each write the sum they saw, and one
+/// of the two be lost. So inside a unit what was added is taken out of the
+/// row, and added to the row there is once the unit is kept ([`add`]), as
+/// Node's bookkeeping is written for itself (`touchAside()`).
+fn set_aside(before: &Object, now: &mut Object, names: &[&str]) -> Grown {
+    let mut out = Grown::new();
+    if !unit::inside() {
+        return out;
+    }
+    for name in names {
+        let had = before.get(*name).and_then(Json::as_object);
+        let Some(has) = now.get(*name).and_then(Json::as_object) else {
+            continue;
+        };
+        let already = out.len();
+        for (key, n) in has {
+            let was = had.and_then(|had| had.get(key));
+            let grown = n.as_f64().unwrap_or(0.0)
+                - was.and_then(Json::as_f64).unwrap_or(0.0);
+            if grown > 0.0 || was.is_none() {
+                out.push((name.to_string(), key.clone(), grown));
+            }
         }
-        true
-    });
+        if out.len() > already {
+            match had {
+                Some(had) => {
+                    now.insert(name.to_string(), Json::Object(had.clone()));
+                }
+                None => {
+                    now.remove(*name);
+                }
+            }
+        }
+    }
     out
+}
+
+fn add(row: &mut Json, grown: &Grown) {
+    for (name, key, by) in grown {
+        let held = row[name.as_str()][key.as_str()].as_f64().unwrap_or(0.0);
+        row[name.as_str()][key.as_str()] = sts_credentials::js::num(held + by);
+    }
+}
+
+fn add_when_kept(
+    store: &RealmMap<Json>,
+    turn: &Arc<Mutex<()>>,
+    key: &str,
+    grown: Grown,
+) {
+    if grown.is_empty() {
+        return;
+    }
+    let (store, turn, key) = (store.clone(), turn.clone(), key.to_string());
+    unit::after_commit(move || {
+        let _held = taken(&turn);
+        let view = store.in_realm(&realm::current_id());
+        if view.update(&key, |row| add(row, &grown)).is_none() {
+            tracing::debug!("ssf: a row went before it was counted on.");
+        }
+    });
 }
 
 /// The dead letters of one realm that this process made since its last
@@ -182,7 +233,15 @@ impl Stores {
                 })),
                 ..StoreSpec::persisted("ssf_application_sessions.ended")
             }),
-            partner_streams: plain("ssf.relationshipStreams"),
+            partner_streams: map(StoreSpec {
+                merge_row: Some(Arc::new(|mine, theirs| {
+                    Json::Object(sts_ssf::partner_rows::merge(
+                        &object(mine.clone()),
+                        &object(theirs.clone()),
+                    ))
+                })),
+                ..StoreSpec::persisted("ssf.relationshipStreams")
+            }),
             partner_inbox: plain("ssf.relationshipInbox"),
             partner_locks: plain("ssf.relationshipLocks"),
             blocks: plain("federation.signalBlocks"),
@@ -308,6 +367,38 @@ impl Stores {
         write(&view, key, before.as_ref(), now);
     }
 
+    /// `stateOf()` and `save()`: a relationship's stream, read and written as
+    /// one operation, each member that changed stamped. One that was
+    /// forgotten is not written to.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn partner_row(
+        &self,
+        fed_id: &str,
+        now_ms: i64,
+        work: &mut dyn FnMut(&mut Object),
+    ) {
+        let here = realm::current_id();
+        let turn = self.row_turns.of(&here);
+        let _held = taken(&turn);
+        let view = self.partner_streams.in_realm(&here);
+        let before = view.get(fed_id).map(object);
+        let mut now = before.clone().unwrap_or_default();
+        work(&mut now);
+        let was = before.clone().unwrap_or_default();
+        let forgotten = was.get("deleted") == Some(&Json::Bool(true));
+        if now == was || forgotten {
+            return;
+        }
+        if before.is_some() {
+            let grown = set_aside(&was, &mut now, &["counts"]);
+            add_when_kept(&self.partner_streams, &turn, fed_id, grown);
+        }
+        if now != was {
+            partner_rows::stamp(fed_id, before.as_ref(), &mut now, now_ms);
+            view.set(fed_id, Json::Object(now));
+        }
+    }
+
     /// The CAEP register's rows as they are now, the oldest first.
     /// A hot path, so it carries no span.
     pub fn caep_rows(&self) -> Rows {
@@ -346,11 +437,11 @@ impl Stores {
     pub fn inbox_of(&self, surface: &str) -> Vec<(String, Object)> {
         let under = format!("{surface}|");
         let view = self.inbox.in_realm(&realm::current_id());
-        let mut out: Vec<(String, Object)> =
-            pick(&view, |key, _| key.starts_with(&under))
-                .into_iter()
-                .map(|(key, row)| (key, object(row)))
-                .collect();
+        let mut out: Vec<(String, Object)> = view
+            .pick(|key, _| key.starts_with(&under))
+            .into_iter()
+            .map(|(key, row)| (key, object(row)))
+            .collect();
         out.sort_by(|a, b| {
             field(&a.1, "at")
                 .cmp(&field(&b.1, "at"))
@@ -387,7 +478,7 @@ impl Stores {
         stream_id: &str,
     ) -> IndexMap<String, Object> {
         let under = format!("{stream_id} ");
-        pick(view, |key, _| key.starts_with(&under))
+        view.pick(|key, _| key.starts_with(&under))
             .into_iter()
             .map(|(key, row)| (key[under.len()..].to_string(), object(row)))
             .collect()
@@ -416,6 +507,153 @@ impl Stores {
             .iter()
             .filter(|key| key.starts_with(&under))
             .count()
+    }
+}
+
+/// What a receiver's poll did to its stream's queue.
+#[derive(Default)]
+struct Collected {
+    /// The SETs it handed out for the first time, marked so, by their keys.
+    handed: Vec<(String, Object)>,
+    /// The keys of those that left the queue.
+    gone: Vec<String>,
+}
+
+/// What a poll did to the queue, taken back out of the unit. Two collectors
+/// may be handed one SET, and both acknowledge it, while neither has been
+/// answered; as writes of their units one of the two would be refused,
+/// though each did what it should.
+fn collected(
+    before: &IndexMap<String, Object>,
+    now: &mut StreamUnit,
+    named: impl Fn(&str) -> String,
+) -> Collected {
+    let counted = |row: &Object| row.get("counted") == Some(&Json::Bool(true));
+    let mut out = Collected::default();
+    for (jti, was) in before {
+        match now.queue.get_mut(jti) {
+            Some(row) if counted(row) && !counted(was) => {
+                let row = std::mem::replace(row, was.clone());
+                out.handed.push((named(jti), row));
+            }
+            Some(_) => {}
+            // One that became a dead letter moves in the unit.
+            None if now.letters.contains_key(jti) => {}
+            None => {
+                out.gone.push(named(jti));
+                now.queue.insert(jti.clone(), was.clone());
+            }
+        }
+    }
+    out
+}
+
+impl Stores {
+    // What a poll did, once its unit is kept and before it is answered: each
+    // SET is counted as delivered once and as acknowledged once, whoever
+    // else was at the queue. An acknowledgement that is lost with the
+    // process brings its SET again, as RFC 8936 has a receiver expect.
+    fn collect_when_kept(
+        &self,
+        turn: &Arc<Mutex<()>>,
+        stream_id: &str,
+        mut grown: Grown,
+        did: Collected,
+    ) {
+        let (streams, queued) = (self.streams.clone(), self.queued.clone());
+        let (turn, id) = (turn.clone(), stream_id.to_string());
+        unit::after_commit(move || {
+            let _held = taken(&turn);
+            let here = realm::current_id();
+            let queued = queued.in_realm(&here);
+            let mut again = 0.0;
+            for (key, row) in did.handed {
+                let first = queued.update(&key, |held| {
+                    let first = held["counted"] != Json::Bool(true);
+                    if first {
+                        *held = Json::Object(row);
+                    }
+                    first
+                });
+                // One that is gone was handed to whoever acknowledged it.
+                if first != Some(true) {
+                    again += 1.0;
+                }
+            }
+            let went = did.gone.iter().filter(|key| !queued.delete(key));
+            let gone_already = went.count() as f64;
+            for (_, key, by) in &mut grown {
+                match key.as_str() {
+                    "delivered" => *by = (*by - again).max(0.0),
+                    "acknowledged" => *by = (*by - gone_already).max(0.0),
+                    _ => {}
+                }
+            }
+            let streams = streams.in_realm(&here);
+            if streams.update(&id, |row| add(row, &grown)).is_none() {
+                tracing::debug!("ssf: a stream went before it was counted on.");
+            }
+        });
+    }
+
+    /// `StreamStore::change()` for a receiver that polls, which may do so
+    /// many times at once.
+    #[tracing::instrument(level = "debug", skip(self, work))]
+    pub fn collect<R>(
+        &self,
+        stream_id: &str,
+        work: impl FnOnce(&mut StreamUnit) -> R,
+    ) -> Option<R> {
+        let (mut work, mut out) = (Some(work), None);
+        self.change_as(unit::inside(), stream_id, &mut |unit| {
+            out = work.take().map(|work| work(unit));
+        });
+        out
+    }
+
+    fn change_as(
+        &self,
+        collecting: bool,
+        stream_id: &str,
+        work: &mut dyn FnMut(&mut StreamUnit),
+    ) {
+        let here = realm::current_id();
+        let turn = self.stream_turns.of(&here);
+        let _held = taken(&turn);
+        let streams = self.streams.in_realm(&here);
+        let queued = self.queued.in_realm(&here);
+        let letters = self.letters.in_realm(&here);
+        let before = StreamUnit {
+            record: streams.get(stream_id).map(object),
+            queue: Self::rows_under(&queued, stream_id),
+            letters: Self::rows_under(&letters, stream_id),
+        };
+        let mut now = before.clone();
+        work(&mut now);
+        if now.record.is_none() {
+            // A stream that is gone takes what it held with it.
+            now.queue.clear();
+            now.letters.clear();
+        }
+        self.count_letters(stream_id, &before.letters, &now.letters);
+        let named = |jti: &str| format!("{stream_id} {jti}");
+        let grown = match (&before.record, &mut now.record) {
+            (Some(was), Some(row)) => {
+                Some(set_aside(was, row, &["counters", "eventCounts"]))
+            }
+            _ => None,
+        };
+        if let Some(grown) = grown {
+            if collecting {
+                let did = collected(&before.queue, &mut now, named);
+                self.collect_when_kept(&turn, stream_id, grown, did);
+            } else {
+                add_when_kept(&self.streams, &turn, stream_id, grown);
+            }
+        }
+        write_all(&queued, named, &before.queue, now.queue);
+        write_all(&letters, named, &before.letters, now.letters);
+        write(&streams, stream_id, before.record.as_ref(), now.record);
     }
 }
 
@@ -503,29 +741,7 @@ impl StreamStore for Stores {
         stream_id: &str,
         work: &mut dyn FnMut(&mut StreamUnit),
     ) -> Result<(), StoreError> {
-        let here = realm::current_id();
-        let turn = self.stream_turns.of(&here);
-        let _held = taken(&turn);
-        let streams = self.streams.in_realm(&here);
-        let queued = self.queued.in_realm(&here);
-        let letters = self.letters.in_realm(&here);
-        let before = StreamUnit {
-            record: streams.get(stream_id).map(object),
-            queue: Self::rows_under(&queued, stream_id),
-            letters: Self::rows_under(&letters, stream_id),
-        };
-        let mut now = before.clone();
-        work(&mut now);
-        if now.record.is_none() {
-            // A stream that is gone takes what it held with it.
-            now.queue.clear();
-            now.letters.clear();
-        }
-        self.count_letters(stream_id, &before.letters, &now.letters);
-        let named = |jti: &str| format!("{stream_id} {jti}");
-        write_all(&queued, named, &before.queue, now.queue);
-        write_all(&letters, named, &before.letters, now.letters);
-        write(&streams, stream_id, before.record.as_ref(), now.record);
+        self.change_as(false, stream_id, work);
         Ok(())
     }
 
@@ -538,17 +754,13 @@ impl StreamStore for Stores {
         let turn = self.stream_turns.of(&here);
         let _held = taken(&turn);
         let streams = self.streams.in_realm(&here);
-        let mut held = 0;
-        streams.retain(|_, row| {
-            if row.as_object().is_some_and(|row| {
+        let theirs = streams.pick(|_, row| {
+            row.as_object().is_some_and(|row| {
                 !sts_ssf::owner::is_internal(row)
                     && sts_ssf::owner::owned_by(row, principal)
-            }) {
-                held += 1;
-            }
-            true
+            })
         });
-        if let Some(row) = work(held) {
+        if let Some(row) = work(theirs.len()) {
             let id = row.get("stream_id").and_then(Json::as_str);
             let id = id.ok_or_else(|| {
                 StoreError("the stream was made with no stream_id".into())

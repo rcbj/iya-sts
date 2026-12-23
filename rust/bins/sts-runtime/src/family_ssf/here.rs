@@ -34,8 +34,10 @@ use sts_ssf::register::StoreError;
 use sts_ssf::risc::Risc;
 use sts_ssf::set::{OwnKeys, SetSigner, Signing, SET_TYPE};
 
+use super::dial::Partners;
+use super::once::Taking;
 use super::send::Pushes;
-use super::stores::{object, pick, Object, Stores};
+use super::stores::{object, Object, Stores};
 use crate::admin_api::RegSettings;
 use crate::family::Shared;
 
@@ -48,6 +50,8 @@ pub(super) struct Here {
     pub shared: Arc<Shared>,
     pub stores: Arc<Stores>,
     pub pushes: Arc<Pushes>,
+    pub partners: Arc<Partners>,
+    pub taking: Arc<Taking>,
     /// `http`, `poll` or `internal`.
     pub channel: &'static str,
 }
@@ -507,16 +511,17 @@ impl SessionsHeld for Here {
     ) -> Result<Vec<HeldSession>, StoreError> {
         let store = self.shared.deps.sessions.store();
         let view = store.in_realm(&realm::current_id());
-        Ok(pick(&view, |_, row| {
-            let is = |wanted: &str, held: &Json| {
-                !wanted.is_empty() && held.as_str() == Some(wanted)
-            };
-            is(username, &row["user"]["username"])
-                || is(subject_id, &row["subjectId"])
-        })
-        .into_iter()
-        .map(|(id, row)| Self::held(&id, row))
-        .collect())
+        Ok(view
+            .pick(|_, row| {
+                let is = |wanted: &str, held: &Json| {
+                    !wanted.is_empty() && held.as_str() == Some(wanted)
+                };
+                is(username, &row["user"]["username"])
+                    || is(subject_id, &row["subjectId"])
+            })
+            .into_iter()
+            .map(|(id, row)| Self::held(&id, row))
+            .collect())
     }
     fn by_id(&self, id: &str) -> Result<Option<HeldSession>, StoreError> {
         let found = self.shared.deps.sessions.session_by_id(id);
@@ -549,19 +554,20 @@ impl SessionsHeld for Here {
     }
     fn ended_under(&self, key: &str) -> Result<Vec<Object>, StoreError> {
         let view = self.stores.ended.in_realm(&realm::current_id());
-        Ok(pick(&view, |_, row| {
-            let text = |name: &str| row[name].as_str().unwrap_or("");
-            app_sessions::person_keys(text("username"), text("subjectId"))
-                .iter()
-                .any(|one| one == key)
-        })
-        .into_iter()
-        .map(|(id, row)| {
-            let mut row = object(row);
-            row.entry("id").or_insert_with(|| json!(id));
-            row
-        })
-        .collect())
+        Ok(view
+            .pick(|_, row| {
+                let text = |name: &str| row[name].as_str().unwrap_or("");
+                app_sessions::person_keys(text("username"), text("subjectId"))
+                    .iter()
+                    .any(|one| one == key)
+            })
+            .into_iter()
+            .map(|(id, row)| {
+                let mut row = object(row);
+                row.entry("id").or_insert_with(|| json!(id));
+                row
+            })
+            .collect())
     }
     fn change_ended(
         &self,

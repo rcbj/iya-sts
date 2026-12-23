@@ -100,6 +100,9 @@ pub struct FamilyDeps {
     /// What a family declares its own stores on.
     pub handles: Arc<StoreHandles>,
     pub persistence: Arc<Persistence>,
+    /// The units of work, for an operation that is no request's: one item
+    /// of a job.
+    pub units: Arc<sts_core::unit::Units>,
     pub live: Arc<MemoryDirectory>,
     pub threads: crate::threads::Threads,
     pub http: Arc<sts_http::HttpLayer>,

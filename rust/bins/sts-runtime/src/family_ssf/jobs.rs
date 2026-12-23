@@ -22,6 +22,7 @@ use tokio::runtime::Handle;
 
 use super::here::Here;
 use super::own::Totals;
+use super::partner::Polled;
 use super::stores::Object;
 use super::Ssf;
 
@@ -162,7 +163,7 @@ pub(super) fn all(ssf: &Arc<Ssf>) -> Vec<JobSpec> {
         "ssf/ssf_transmitters.ts",
         every("ssf.foreignPollS", Unit::S),
     );
-    partners.run = Some(body(ssf, |ssf, _| Ok(ssf.poll_partners())));
+    partners.run = Some(body(ssf, |ssf, rt| Ok(ssf.poll_partners(rt))));
     vec![sweep, upkeep, opt_outs, own, partners]
 }
 
@@ -238,24 +239,38 @@ impl Ssf {
         last.insert(key, why);
     }
 
-    // `ssf_transmitters.pollAll()`, as far as it goes with no door out: a
-    // stream that would be polled is counted and says why it was not.
-    fn poll_partners(&self) -> Json {
-        let (mut waiting, mut purged) = (0, 0);
+    // `ssf_transmitters.pollAll()`: one after another, and one that fails is
+    // said and passed over.
+    fn poll_partners(&self, rt: &Handle) -> Json {
+        let (mut polled, mut received, mut refused) = (0, 0, 0);
+        let mut purged = 0;
         self.in_each("internal", |here| {
             purged += here.purge_forgotten();
-            waiting += here.partner_polls();
+            for id in here.partner_polls() {
+                let done = match here.poll_partner(rt, &id) {
+                    Ok(None) => continue,
+                    Ok(Some(done)) => done,
+                    Err(why) => Polled {
+                        why,
+                        ..Polled::default()
+                    },
+                };
+                polled += 1;
+                received += done.received;
+                refused += done.refused;
+                if !done.why.is_empty() {
+                    tracing::error!(
+                        "{}ssf: polling the federation partner {id} in the \
+                         \"{}\" realm failed: {}. The next run tries again.",
+                        tag(codes::STS_SSF_0116),
+                        realm::current_id(),
+                        done.why
+                    );
+                }
+            }
         });
-        if waiting > 0 {
-            tracing::warn!(
-                "{}ssf: {waiting} federation partner(s) hold a poll stream \
-                 and none was polled: this runtime makes no outbound request \
-                 yet.",
-                tag(codes::STS_SSF_0116)
-            );
-        }
-        json!({ "relationships": waiting, "received": 0, "refused": 0,
-                "markersPurged": purged })
+        json!({ "relationships": polled, "received": received,
+                "refused": refused, "markersPurged": purged })
     }
 }
 
@@ -417,60 +432,77 @@ impl Here {
                 continue;
             }
             seen += 1;
-            let id = record["stream_id"].as_str().unwrap_or("").to_string();
-            let by = self.owner_of(&record)?;
-            let due = streams::change(self.stores.as_ref(), &id, |unit| {
-                unit.record.as_mut().map(|record| {
-                    let due = transmit::upkeep(self.world(), &by, record);
-                    (due, record.clone())
-                })
-            })
-            .map_err(|e| e.to_string())?;
-            let Some((due, record)) = due else {
-                continue;
-            };
-            match due {
-                Upkeep::Nothing => {}
-                Upkeep::Verify => {
-                    verified += 1;
-                    let event = Event {
-                        uri: format!("{}verification", events::SSF_PREFIX),
-                        ..Event::default()
-                    };
-                    if let Err(no) = self.transmit(rt, &record, &event) {
-                        tracing::debug!("ssf: {id}: {}", no.why);
-                    }
-                }
-                Upkeep::Stop {
-                    status,
-                    reason,
-                    idle_s,
-                } => {
-                    inactive += 1;
-                    let done = self.stop(rt, &record, status, &reason);
-                    self.audit(json!({
-                        "action": "ssf.stream.status", "target": id,
-                        "summary": format!(
-                            "The stream is now {status}: inactive for \
-                             {idle_s}s (ssf.inactivityTimeoutS)"),
-                        "detail": { "ok": done },
-                    }));
-                }
-                Upkeep::Delete { reason, idle_s } => {
-                    inactive += 1;
-                    self.retire(rt, &record, &reason)?;
-                    self.audit(json!({
-                        "action": "ssf.stream.delete", "target": id,
-                        "summary": format!(
-                            "A Shared Signals stream was deleted after \
-                             {idle_s}s with no activity from its receiver \
-                             (ssf.inactivityTimeoutS)"),
-                    }));
-                }
-            }
+            let (idle, told) = self.item(
+                rt,
+                "ssf.stream-maintenance",
+                Result::is_ok,
+                move |here, rt| here.maintain_one(rt, &record),
+            )??;
+            inactive += usize::from(idle);
+            verified += usize::from(told);
         }
         Ok(json!({ "inactive": inactive, "verified": verified,
                    "streams": seen }))
+    }
+
+    // One stream: whether it was idle, and whether it was sent a
+    // verification.
+    fn maintain_one(
+        &self,
+        rt: &Handle,
+        record: &Object,
+    ) -> Result<(bool, bool), String> {
+        let id = record["stream_id"].as_str().unwrap_or("").to_string();
+        let by = self.owner_of(record)?;
+        let due = streams::change(self.stores.as_ref(), &id, |unit| {
+            unit.record.as_mut().map(|record| {
+                let due = transmit::upkeep(self.world(), &by, record);
+                (due, record.clone())
+            })
+        })
+        .map_err(|e| e.to_string())?;
+        let Some((due, record)) = due else {
+            return Ok((false, false));
+        };
+        match due {
+            Upkeep::Nothing => Ok((false, false)),
+            Upkeep::Verify => {
+                let event = Event {
+                    uri: format!("{}verification", events::SSF_PREFIX),
+                    ..Event::default()
+                };
+                if let Err(no) = self.transmit(rt, &record, &event) {
+                    tracing::debug!("ssf: {id}: {}", no.why);
+                }
+                Ok((false, true))
+            }
+            Upkeep::Stop {
+                status,
+                reason,
+                idle_s,
+            } => {
+                let done = self.stop(rt, &record, status, &reason);
+                self.audit(json!({
+                    "action": "ssf.stream.status", "target": id,
+                    "summary": format!(
+                        "The stream is now {status}: inactive for {idle_s}s \
+                         (ssf.inactivityTimeoutS)"),
+                    "detail": { "ok": done },
+                }));
+                Ok((true, false))
+            }
+            Upkeep::Delete { reason, idle_s } => {
+                self.retire(rt, &record, &reason)?;
+                self.audit(json!({
+                    "action": "ssf.stream.delete", "target": id,
+                    "summary": format!(
+                        "A Shared Signals stream was deleted after {idle_s}s \
+                         with no activity from its receiver \
+                         (ssf.inactivityTimeoutS)"),
+                }));
+                Ok((true, false))
+            }
+        }
     }
 
     /// A status this transmitter chose; whether it took.
@@ -514,21 +546,24 @@ impl Here {
         const KEEP_MS: f64 = 24.0 * 3600.0 * 1000.0;
         let now = chrono::Utc::now().timestamp_millis() as f64;
         let view = self.stores.partner_streams.in_realm(&realm::current_id());
-        let old = super::stores::pick(&view, |_, row| {
+        let old = view.pick(|_, row| {
             row["deleted"] == json!(true)
                 && row["deletedAt"].as_f64().unwrap_or(0.0) + KEEP_MS < now
         });
         old.iter().filter(|(id, _)| view.delete(id)).count()
     }
 
-    fn partner_polls(&self) -> usize {
+    // The relationships whose partner is polled.
+    fn partner_polls(&self) -> Vec<String> {
         let view = self.stores.partner_streams.in_realm(&realm::current_id());
-        super::stores::pick(&view, |id, row| {
+        view.pick(|id, row| {
             row["delivery"] == json!("poll")
                 && row["state"] == json!("streaming")
                 && row["pollEndpoint"].as_str().is_some_and(|s| !s.is_empty())
                 && self.receives_from(id)
         })
-        .len()
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect()
     }
 }

@@ -11,13 +11,17 @@
 //! with the console action's (`STS-ADMIN-0567`), as Node's
 //! `refusedBy()` does.
 //!
-//! **An act waits for the push it makes**, so none of this may run on a
-//! crypto thread, which the signature itself needs; `sts-mgmt-api` answers
-//! these four families on the request's own thread, and
-//! [`tokio::task::block_in_place`] gives that thread's other work away. A
-//! request of `/admin-api` holds the registers' lock until it is answered
-//! ([`crate::family::Door::act`] waits for it), so an outbound door that
-//! can be slow must not be awaited here before that lock is narrowed.
+//! **AN ACT DOES NOT WAIT FOR THE PUSH IT RAISED.** A request of
+//! `/admin-api` holds the registers' lock until it is answered
+//! ([`crate::family::Door::act`] waits for it), and a receiver may take as
+//! long as it likes. The event is signed and queued, the act answers what
+//! Node says of a push that waits for its operation, and the push follows
+//! (`send.rs`).
+//!
+//! None of this may run on a crypto thread, which the signature itself
+//! needs; `sts-mgmt-api` answers these four families on the request's own
+//! thread, and [`tokio::task::block_in_place`] gives that thread's other
+//! work away.
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
@@ -381,7 +385,7 @@ impl Here {
             for_health: false,
         };
         let (changed, report) = self
-            .change_status_now(rt, record, to)
+            .change_status_reported(rt, record, to)
             .map_err(|no| Refused::all(codes::STS_SSF_0046, no.errors))?;
         let now = field(&changed.record, "status");
         self.audit(json!({ "action": "ssf.stream.status", "target": id,
@@ -422,7 +426,7 @@ impl Here {
             uri: format!("{SSF_PREFIX}verification"),
             ..Event::default()
         };
-        let report = self.transmit_now(rt, &record, &event);
+        let report = self.transmit_reported(rt, &record, &event);
         if report["ok"] != json!(true) {
             return Err(Refused {
                 more: json!({ "report": report }),
@@ -458,7 +462,7 @@ impl Here {
             txn: text(body, "txn"),
             toe: None,
         };
-        let report = self.transmit_now(rt, record, &event);
+        let report = self.transmit_reported(rt, record, &event);
         let (ok, why) = (report["ok"] == json!(true), text(&report, "why"));
         let jti = text(&report, "jti");
         let message = if !ok {
@@ -768,7 +772,10 @@ impl Here {
         event: &Event,
         name: &str,
     ) -> Json {
-        let reports = self.transmit_all_now(rt, to, event);
+        let reports: Vec<Json> = to
+            .iter()
+            .map(|record| self.transmit_reported(rt, record, event))
+            .collect();
         let sent = reports.iter().filter(|r| r["ok"] == json!(true)).count();
         let errors: Vec<Json> = if sent > 0 {
             Vec::new()
