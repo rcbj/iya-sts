@@ -35,6 +35,8 @@ impl Run {
         };
         let one = self.stack.registry.get(realm).unwrap();
         let families = &self.stack.families;
+        // The router has it for every act.
+        let _turn = self.stack.admin.a_turn();
         sts_core::realm::run_sync(one, || families.admin(&asked)).unwrap()
     }
 

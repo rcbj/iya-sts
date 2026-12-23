@@ -16,6 +16,7 @@
 //! numbered, because the process stopped or the counter was out, is numbered
 //! when the policies are next listed.
 
+use std::cell::Cell;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
@@ -48,6 +49,26 @@ const CLAIM_POLL: Duration = Duration::from_millis(100);
 const NUMBER_TRIES: usize = 50;
 /// The class that says what the container's two attributes are.
 const REPOSITORY_CLASS: &str = "xacmlPolicyRepository";
+
+thread_local! {
+    /// Set while the first policy of a realm is written.
+    static SEEDING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The first policy of a realm being built is no change to number: like one
+/// from before there were numbers it gets its own once the policies are
+/// asked for, and nothing is written behind the start's back.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn seeding<R>(seed: impl FnOnce() -> R) -> R {
+    struct Until(bool);
+    impl Drop for Until {
+        fn drop(&mut self) {
+            SEEDING.set(self.0);
+        }
+    }
+    let _until = Until(SEEDING.replace(true));
+    seed()
+}
 
 /// What the numbering is made of.
 pub struct Numbering {
@@ -125,7 +146,9 @@ impl PolicyWatch {
         let me: Weak<PolicyWatch> = Arc::downgrade(self);
         Arc::new(move |realm, what| {
             if let Some(me) = me.upgrade() {
-                me.soon(realm);
+                if !SEEDING.get() {
+                    me.soon(realm);
+                }
                 if let Some(points) = me.points.get() {
                     points(realm, what);
                 }

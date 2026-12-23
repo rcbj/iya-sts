@@ -289,7 +289,10 @@ async fn an_applications_page_says_which_roles_it_holds_and_requires() {
                        "member": "c-one" });
     // A membership is a protected field, which nobody asking without a
     // token may change, so this one is given by the act itself.
-    let given = view(&w.stack, "addRoleMember", "add-member", &held);
+    let given = {
+        let _turn = w.stack.admin.a_turn();
+        view(&w.stack, "addRoleMember", "add-member", &held)
+    };
     assert_eq!(given.status, 200, "{}", given.body);
     let need = json!({ "application": "c-one",
                        "attribute": "appRequiredRole", "value": "local" });

@@ -224,6 +224,7 @@ impl Door {
         dir: Arc<LiveDir>,
         serial: Arc<tokio::sync::Mutex<()>>,
     ) -> Door {
+        dir.written_at(&serial);
         Door {
             dir,
             one: Mutex::new(()),

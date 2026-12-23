@@ -48,6 +48,8 @@ async fn a_deleted_person_is_forgotten_by_who_holds_their_approvals() {
     approvers.write("default", "app", all.clone()).unwrap();
     let base = stack.registry.base_dn_of(&stack.registry.default_realm());
     let admin = &stack.admin;
+    // Nobody else's turn ends between two of these writes.
+    let one = admin.serial.lock().await;
     let make = |dn: &str, attribute: &str, name: &str| {
         admin.dir.reload();
         admin.act(|t| {
@@ -70,5 +72,6 @@ async fn a_deleted_person_is_forgotten_by_who_holds_their_approvals() {
         delete(&stack, &dn);
         assert_eq!(approvers.read("default", "app"), Some(left));
     }
+    drop(one);
     stack.stop().await;
 }

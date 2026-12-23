@@ -292,7 +292,7 @@ impl FirstStart {
     fn first_policy(&self, id: &str) {
         let seeded = self.policies.snapshot(id).and_then(|held| {
             if held.rows.is_empty() {
-                self.policies.seed(id)
+                crate::policy_watch::seeding(|| self.policies.seed(id))
             } else {
                 Ok(false)
             }
