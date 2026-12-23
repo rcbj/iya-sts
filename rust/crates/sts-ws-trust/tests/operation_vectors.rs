@@ -387,8 +387,15 @@ fn signed_tokens(body: &str, world: &World) {
     }
 }
 
+fn is_assertion(one: &&Record) -> bool {
+    matches!(one, Record::Assertion { .. })
+}
+
+/// What the vectors hold. They do not hold the assertions, which Node's
+/// builders record: [`assertions_are_recorded`] asks for those.
 fn recorded(all: &[Record]) -> Json {
     all.iter()
+        .filter(|one| !is_assertion(one))
         .map(|one| match one {
             Record::Authenticated {
                 name,
@@ -416,6 +423,7 @@ fn recorded(all: &[Record]) -> Json {
                 "errorCode": code.as_str(), "codedElsewhere": true,
                 "application": application, "note": fault.name() }),
             Record::Act(one) => act(one),
+            Record::Assertion { .. } => Json::Null,
             Record::Sighting {
                 applies_to,
                 saml2,
@@ -432,6 +440,20 @@ fn recorded(all: &[Record]) -> Json {
                             "samlEntityId": applies_to } } }),
         })
         .collect()
+}
+
+/// An assertion in the answer is in the records, under its own identifier.
+fn assertions_are_recorded(got: &Outcome) {
+    let made: Vec<_> = got.records.iter().filter(is_assertion).collect();
+    let answered = got.code.is_none() && got.body.contains("<saml:Assertion ");
+    assert!(
+        made.len() <= 1 && (!answered || made.len() == 1),
+        "{made:?}"
+    );
+    if let (true, Some(Record::Assertion { id, .. })) = (answered, made.first())
+    {
+        assert!(got.body.contains(id.as_str()), "{id}");
+    }
 }
 
 /// The answer to a case, with these one-time values.
@@ -555,6 +577,7 @@ fn disagreements(
         differs("body", json!(masked(&got.body)), &theirs);
     }
     signed_tokens(&got.body, &world);
+    assertions_are_recorded(&got);
     let client = got.records.iter().any(|one| {
         matches!(
             one,
