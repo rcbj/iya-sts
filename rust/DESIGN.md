@@ -513,6 +513,9 @@ exchange with a bounded answer. **It follows no redirect.** A family takes it at
 one of three heights: `send()` for a request, `connect()` for a protocol of its
 own over a socket (LDAP, SMTP, syslog), and `secure()` for STARTTLS on one it
 has.
+`send_trusting_only()` is `send()` where Node's `ca` option takes the place of
+every other anchor: a Kubernetes API server is verified by its cluster's CA and
+by no other.
 
 **A port nothing fills yet refuses.** Trust in a SPIFFE domain with no bundle,
 an exception for this service's own key where no key is known, and a chain to

@@ -53,7 +53,7 @@ use sts_core::mode::Mode;
 use sts_core::settings::Settings;
 use sts_trust::door::Door;
 use sts_trust::outbound::hosts::{Exemption, Hosts, NotDialled, Resolver};
-use sts_trust::outbound::policy::{Family, Policy};
+use sts_trust::outbound::policy::{Anchors, Family, Policy};
 use sts_trust::outbound::profiles::TlsProfiles;
 use sts_trust::ports::{
     self, BoxFuture, HttpOutcome, HttpRequest, LdapOutcome, LdapRequest,
@@ -445,6 +445,47 @@ impl OutboundDoor {
     /// An HTTP request, and its answer whatever the status.
     #[tracing::instrument(level = "debug", skip_all, fields(what = ask.family.what))]
     pub async fn send(&self, ask: Ask<'_>) -> Result<Answer, Unanswered> {
+        self.ask(ask, None).await
+    }
+
+    /// [`OutboundDoor::send`], the server verified against these CA
+    /// certificates and NO others: `requestConfigured()`'s `ca`, which takes
+    /// the place of the family's anchors where [`Ask::ca`] is beside them.
+    /// One certificate in each text.
+    #[tracing::instrument(level = "debug", skip_all, fields(what = ask.family.what))]
+    pub async fn send_trusting_only(
+        &self,
+        ask: Ask<'_>,
+        pems: Vec<String>,
+    ) -> Result<Answer, Unanswered> {
+        let only = Anchors {
+            system: false,
+            pems,
+        };
+        self.ask(ask, Some(only)).await
+    }
+
+    /// The policy of every family's requests.
+    // Hot path: an accessor.
+    pub fn policy(&self) -> &Policy {
+        &self.parts.policy
+    }
+
+    /// Boxed, so that a caller's own futures do not carry the type of a
+    /// whole HTTP exchange each.
+    fn ask<'a>(
+        &'a self,
+        ask: Ask<'a>,
+        only: Option<Anchors>,
+    ) -> BoxFuture<'a, Result<Answer, Unanswered>> {
+        Box::pin(self.ask_in(ask, only))
+    }
+
+    async fn ask_in(
+        &self,
+        ask: Ask<'_>,
+        only: Option<Anchors>,
+    ) -> Result<Answer, Unanswered> {
         if !self
             .parts
             .settings
@@ -501,6 +542,8 @@ impl OutboundDoor {
             let policy = &self.parts.policy;
             let verify = if policy.skips_verification(ask.family) {
                 Verify::Nobody
+            } else if let Some(only) = only {
+                Verify::Against(only)
             } else {
                 Verify::Against(
                     policy.anchors(ask.family.use_case, &ask.ca).map_err(
