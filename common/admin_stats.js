@@ -94,6 +94,8 @@ const errorCodes = require('./error_codes');
 const stsCrypto = require('./crypto');
 // Which attributes a claim may carry out (#94). A leaf.
 const SourcedAttributes = require('./sourced_attributes');
+// The agents' counters (#3028), which `snapshot()` answers with its own.
+const agentMetrics = require('./agent_metrics');
 // Where a revocation is SAID, so a refresh grant waits for it (the review of
 // #879). A leaf over `helpers.js`, which this file already requires.
 const RevokingWrites = require('./revoking_writes');
@@ -9382,6 +9384,7 @@ function snapshot(opts) {
                return n + r.authentications;
              }, 0) },
     sessions: sessionsFromArtifacts(),
+    agents: agentMetrics.report(),
     claims: CLAIM_SET_IDS.map(function (id) {
       return { id: id, label: CLAIM_SETS[id].label,
                count: CLAIM_SETS[id].claims.length,

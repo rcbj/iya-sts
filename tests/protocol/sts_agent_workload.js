@@ -15,6 +15,12 @@
 // A missing or garbage expiry is refused. A revoked SPIFFE credential
 // cannot record a digest. Every call sends an access token.
 //
+// THE SAME DIGEST FROM AN EMAILED LINK (section 18): the offer goes to the
+// address the directory holds, the message is read from Mailpit, its link is
+// followed to the portal, and the person who signs in there records what
+// they wrote, once. Without MAILPIT_API_URL that section is skipped, and
+// says so.
+//
 // `local: true`. The realm is removed.
 // ===========================================================================
 
@@ -23,6 +29,8 @@ const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const exchangeKit = require('./agent_exchange_kit.js');
+const registry = require('./sts_applications.js');
+const portalSignin = require('./portal_signin.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -71,7 +79,16 @@ const OPTION = 'agents.requireAttestation';
 const CRED_ACT = 'That credential act is not allowed from the ' +
   'credential\'s current state.';
 
+const MAILPIT = String(process.env.MAILPIT_API_URL || '')
+  .replace(/\/+$/, '');
+const CA_FILE = process.env.MAILPIT_CA_FILE ||
+  '/run/sts-test/mailpit/server.crt';
+const OFFER = '/admin-api/agent-evidence/offer';
+const PAGE = '/portal/agent-evidence';
+const FOLLOWED = '/account-api/agent-evidence';
+
 let checks = 0;
+let skipped = 0;
 let realmMade = false;
 let prefix = '';
 let writer = '';
@@ -328,6 +345,229 @@ async function option() {
   log.debug('Leaving option().');
 }
 
+// One message to an address that carries a link to the evidence page and that
+// this run has not read yet, from the catcher, or null. Another notice to the
+// same person (their password was set) is passed over. `wait` is how long to
+// go on asking.
+async function message(address, seen, wait) {
+  log.debug('Entering message(). ' + address);
+  const until = Date.now() + wait;
+  let found = null;
+  do {
+    const answer = await fetch(MAILPIT + '/api/v1/search?query=' +
+      encodeURIComponent('to:' + address));
+    for (const one of (await answer.json()).messages || []) {
+      if (found || seen.indexOf(one.ID) >= 0) {
+        continue;
+      }
+      seen.push(one.ID);
+      const whole = await (await fetch(MAILPIT + '/api/v1/message/' +
+        one.ID)).json();
+      found = String(whole.Text).indexOf(PAGE) >= 0 ? whole : null;
+    }
+    if (!found) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 500);
+      });
+    }
+  } while (!found && Date.now() < until);
+  log.debug('Leaving message(). ' + !!found);
+  return found;
+}
+
+// THE EMAILED LINK, as a person uses it: the message in the catcher, the
+// address in it, a sign-in at the portal, and the page's own operations.
+async function emailedLink() {
+  log.debug('Entering emailedLink().');
+  if (!MAILPIT) {
+    skipped += 1;
+    log.info('  [skip] the emailed link: MAILPIT_API_URL is not set, so ' +
+      'there is no mail catcher to read');
+    log.debug('Leaving emailedLink(). Skipped.');
+    return;
+  }
+  const set = await call('POST', '/admin-api/config/set-many', {
+    'mail.transport': 'smtp',
+    'mail.smtpHost': process.env.MAILPIT_SMTP_HOST || 'mailpit',
+    'mail.smtpPort': process.env.MAILPIT_SMTP_PORT || '1025',
+    'mail.smtpTls': 'starttls', 'mail.smtpCaFile': CA_FILE,
+    'mail.smtpAuth': 'none', 'mail.ratePerCategory': '30',
+    'mail.ratePerRecipient': '30', 'global.publicBaseUrl': base });
+  assert.strictEqual(set.status, HttpStatus.OK, set.text.slice(0, 300));
+  const owner = ('agtwo' + STAMP).slice(0, 30);
+  const other = ('agtwx' + STAMP).slice(0, 30);
+  const password = 'Agent-' + STAMP + '-9a!B';
+  await registry.ensurePerson(site(), owner, password);
+  await registry.ensurePerson(site(), other, password);
+  const mailbox = owner + '@suite.example.test';
+  const elsewhere = 'taken-' + STAMP + '@suite.example.test';
+  const seen = [];
+  const made = await act('create', { owner: owner, sponsor: owner,
+    purpose: 'mailed ' + STAMP });
+  const id = made.body.agent.id;
+  await act('activate', { id: id });
+  const spiffe = 'spiffe://example.test/mailed/' + STAMP;
+  const bound = await act('issueCredential', { id: id, kind: 'spiffe',
+    ref: spiffe });
+  const credential = bound.body.agent.credentials[0].id;
+  // The token is what the message carries, so nothing else may.
+  const offer = async function (extra) {
+    log.debug('Entering offer().');
+    const answer = await call('POST', OFFER, Object.assign({ agentId: id,
+      addresseeDn: owner }, extra || {}));
+    noCode(answer.text);
+    log.debug('Leaving offer().');
+    return answer;
+  };
+
+  const wrong = [
+    ['an address on the offer', { email: elsewhere }],
+    ['a digest that is somebody else\'s', { digest: 'a'.repeat(64) }],
+    ['a person who is nothing to the agent', { addresseeDn: other }]
+  ];
+  for (const [what, extra] of wrong) {
+    const answer = await offer(extra);
+    check(what + ' is refused', function () {
+      assert.strictEqual(answer.status, HttpStatus.BAD_REQUEST,
+        answer.text.slice(0, 300));
+    });
+  }
+  const offered = await offer();
+  assert.strictEqual(offered.status, HttpStatus.OK,
+    offered.text.slice(0, 300));
+  const mailed = await message(mailbox, seen, 30000);
+  assert.ok(mailed, 'no message reached ' + mailbox + ' in the catcher');
+  const link = (String(mailed.Text).match(/https?:\/\/\S+/g) || [])
+    .filter(function (one) {
+      return one.indexOf(PAGE) > 0;
+    })[0] || '';
+  const url = new URL(link || base);
+  const token = new URLSearchParams(url.hash.slice(1)).get('token') || '';
+  check('the message reaches the address the directory holds, with a ' +
+    'link to this realm\'s portal', function () {
+    assert.strictEqual(url.origin + url.pathname, site() + PAGE, link);
+    assert.ok(token.length > 40, 'a token in the fragment');
+    assert.strictEqual(url.search, '');
+    assert.ok(mailed.Text.indexOf(id) >= 0, 'it names the agent');
+  });
+  check('the offer\'s answer does not carry the token, and the link lasts ' +
+    'fifteen minutes', function () {
+    assert.ok(offered.text.indexOf(token) < 0);
+    const left = offered.body.expiresAt - Date.now();
+    assert.ok(left > 10 * 60000 && left <= 15 * 60000 + 5000,
+      String(left));
+  });
+  const stray = await message(elsewhere, seen, 1);
+  const unrelated = await message(other + '@suite.example.test', seen, 1);
+  check('and nobody else is mailed', function () {
+    assert.ok(!stray && !unrelated);
+  });
+
+  const hers = await portalSignin.signInToThePortal(site(), owner, log,
+    { password: password });
+  const theirs = await portalSignin.signInToThePortal(site(), other, log,
+    { password: password });
+  const follow = function (session, value) {
+    return session.api('GET', FOLLOWED, undefined,
+      { 'X-Link-Token': value });
+  };
+  const evidence = function (value, extra) {
+    return Object.assign({ token: value, credential: credential,
+      text: 'mailed evidence ' + crypto.randomBytes(8).toString('hex'),
+      expiresInDays: 7 }, extra || {});
+  };
+  const nobody = await call('GET', FOLLOWED);
+  const stolen = await follow(theirs, token);
+  const taken = await theirs.act(PAGE, evidence(token));
+  check('the link signs nobody in, and is no use to somebody else',
+    function () {
+      assert.notStrictEqual(nobody.status, HttpStatus.OK);
+      assert.strictEqual(stolen.status, HttpStatus.FORBIDDEN,
+        stolen.text.slice(0, 300));
+      assert.strictEqual(taken.status, HttpStatus.FORBIDDEN,
+        taken.text.slice(0, 300));
+      noCode(stolen.text + taken.text);
+      assert.ok(stolen.text.indexOf(id) < 0, 'the agent is not named');
+    });
+  const page = await follow(hers, token);
+  check('the person it was sent to is shown the agent\'s SPIFFE credential',
+    function () {
+      assert.strictEqual(page.status, HttpStatus.OK,
+        page.text.slice(0, 300));
+      assert.strictEqual(page.json.agent, id);
+      assert.deepStrictEqual(page.json.credentials,
+        [{ id: credential, ref: spiffe }]);
+    });
+  const mistyped = await hers.act(PAGE, evidence(token,
+    { credential: 'no-such-credential' }));
+  const text = 'what I know of it ' + STAMP;
+  const recorded = await hers.act(PAGE, evidence(token, { text: text }));
+  const held = await agentOf(id);
+  check('they record their own words, as a digest on the agent',
+    function () {
+      assert.strictEqual(mistyped.status, HttpStatus.BAD_REQUEST,
+        mistyped.text.slice(0, 300));
+      assert.strictEqual(recorded.status, HttpStatus.OK,
+        recorded.text.slice(0, 300));
+      const rows = held.body.agent.attestations;
+      assert.strictEqual(rows.length, 1, JSON.stringify(rows));
+      assert.strictEqual(rows[0].digest, crypto.createHash('sha256')
+        .update(text).digest('hex'));
+      assert.strictEqual(rows[0].credentialId, credential);
+      assert.strictEqual(rows[0].fresh, true);
+      assert.ok((recorded.text + held.text).indexOf(text) < 0,
+        'the text is not kept');
+    });
+  let rows = [];
+  for (let i = 0; i < 20 && !rows.length; i += 1) {
+    const audited = await call('GET', '/admin-api/audit?per=200&action=' +
+      'agent.attestation');
+    rows = (audited.body.rows || audited.body.events || [])
+      .filter(function (one) {
+        return one.target === id;
+      });
+    if (!rows.length) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 250);
+      });
+    }
+  }
+  check('the audit log names them as who recorded it', function () {
+    assert.strictEqual(rows.length, 1, JSON.stringify(rows));
+    assert.strictEqual(rows[0].actor, owner);
+  });
+  const again = await hers.act(PAGE, evidence(token));
+  check('the link works once', function () {
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST,
+      again.text.slice(0, 300));
+    noCode(again.text);
+  });
+
+  // The same link used eight times at once, which on a deployment with
+  // request workers or several nodes is not all one process's.
+  assert.strictEqual((await offer()).status, HttpStatus.OK);
+  const next = await message(mailbox, seen, 30000);
+  assert.ok(next, 'a second message reached ' + mailbox);
+  const second = new URLSearchParams(new URL((String(next.Text)
+    .match(/https?:\/\/\S+/g) || []).filter(function (one) {
+    return one.indexOf(PAGE) > 0;
+  })[0]).hash.slice(1)).get('token');
+  const raced = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8]
+    .map(function () {
+      return hers.act(PAGE, evidence(second));
+    }));
+  const after = await agentOf(id);
+  check('and for one of eight at once', function () {
+    assert.strictEqual(raced.filter(function (one) {
+      return one.status === HttpStatus.OK;
+    }).length, 1, raced.map(function (one) {
+      return one.status;
+    }).join(' '));
+    assert.strictEqual(after.body.agent.attestations.length, 2);
+  });
+  log.debug('Leaving emailedLink().');
+}
+
 async function agentOf(id) {
   log.debug('Entering agentOf().');
   const answer = await call('GET', '/admin-api/agents?agent=' +
@@ -535,9 +775,12 @@ async function main() {
 
   await replayedAtOnce();
   await option();
+  await emailedLink();
 
-  assert.ok(checks >= 22, 'only ' + checks + ' checks ran');
-  log.info('sts_agent_workload: ' + checks + ' check(s) passed.');
+  assert.ok(checks >= (skipped ? 22 : 34), 'only ' + checks +
+    ' checks ran');
+  log.info('sts_agent_workload: ' + checks + ' check(s) passed, ' +
+    skipped + ' section(s) skipped.');
   log.debug('Leaving main().');
 }
 

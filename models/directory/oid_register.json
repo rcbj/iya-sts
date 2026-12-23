@@ -895,6 +895,7 @@
   "stsAgentApprovalMaxRuns": 1736,
   "stsAgentApprovalEndOnNewError": 1737,
   "stsAgentApprovalEndAtRisk": 1738,
+  "stsAgentCounted": 1740,
   "stsAgentPlatformName": 1780,
   "stsAgentPlatformProfile": 1781,
   "stsAgentPlatformIssuer": 1782,

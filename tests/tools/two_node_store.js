@@ -71,6 +71,9 @@ async function open(dir) {
       return row.handle === handle && row.key === column;
     });
   };
+  const plain = function (half) {
+    return Buffer.from(half, 'base64url').toString('utf8');
+  };
   const rowOf = function (handle, key) {
     return find(handle, minted.keyColumnOf(handle, 'default', key));
   };
@@ -82,6 +85,43 @@ async function open(dir) {
   log.debug("Leaving open().");
   return {
     minted: minted,
+    // Every row this process wrote, opened, for another process to take.
+    dump: function () {
+      const out = new Map();
+      db.log.filter(function (one) {
+        // A counter's row is each process's own, and logged as such.
+        return one.kind === 'minted' || one.kind === 'minted-own';
+      }).forEach(function (one) {
+        const at = one.key.indexOf('.');
+        const handle = plain(one.key.slice(0, at));
+        const half = one.key.slice(at + 1);
+        // A name is sealed under this process's key.
+        const name = half.indexOf('$') < 0 ? plain(half)
+          : keystore.open(half, 'minted-key');
+        const row = find(handle, minted.keyColumnOf(handle, one.realm, name));
+        if (row) {
+          out.set([handle, one.realm, name].join('\n'), {
+            handle: handle, realm: one.realm, name: name, origin: one.origin,
+            kind: one.kind,
+            body: keystore.open(row.body, 'minted-rows') });
+        }
+      });
+      return Array.from(out.values());
+    },
+    // What another process wrote: into the store, and its change-log rows
+    // reaching this process.
+    take: async function (rows) {
+      for (const one of rows) {
+        const column = minted.keyColumnOf(one.handle, one.realm, one.name);
+        db.minted.set([one.handle, one.realm, column].join('\n'), {
+          handle: one.handle, realm: one.realm, key: column,
+          body: keystore.seal(one.body, 'minted-rows') });
+        await minted.applyChange({ realm: one.realm, origin: one.origin,
+          kind: one.kind,
+          key: Buffer.from(one.handle).toString('base64url') +
+            '.' + Buffer.from(one.name).toString('base64url') });
+      }
+    },
     // The row as the store holds it, opened.
     stored: function (handle, key) {
       return JSON.parse(keystore.open(rowOf(handle, key).body,
@@ -146,11 +186,12 @@ async function childMain(body) {
 }
 
 // The parent's half: `file` run as a child, its checks made `t`'s, and
-// `count` of them expected.
-function runInChild(t, file, count) {
+// `count` of them expected. `more` is added to its environment.
+function runInChild(t, file, count, more) {
   log.debug("Entering runInChild().");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-two-node-'));
-  const env = Object.assign({}, process.env, { LOG_LEVEL: 'fatal' });
+  const env = Object.assign({}, process.env, { LOG_LEVEL: 'fatal' },
+                            more || {});
   env[OUT] = path.join(dir, 'out.json');
   const child = childProcess.spawnSync(process.execPath, [file],
     { cwd: path.join(__dirname, '..', '..'), env: env, encoding: 'utf8',

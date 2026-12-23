@@ -27,7 +27,7 @@ Do not edit it by hand.
 
 | Model | TypeSpec | Container | Attributes |
 |---|---|---|---|
-| [Agent](#agent) | `Agent` | ou=agents | 14 |
+| [Agent](#agent) | `Agent` | ou=agents | 15 |
 | [AgentDelegation](#agentdelegation) | `AgentDelegation` | ou=delegations | 16 |
 | [Application](#application) | `Application` | ou=applications | 372 |
 | [Attribute source](#attribute-source) | `AttributeSource` | ou=attributesources | 4 |
@@ -39,6 +39,7 @@ Do not edit it by hand.
 | [OpenID Federation entry](#openid-federation-entry) | `Oidfed` | ou=oidfed | 5 |
 | [Operational attributes](#operational-attributes) | `Operational` |  | 8 |
 | [Person](#person) | `Person` | ou=users | 145 |
+| [Agent approval policy](#agent-approval-policy) | `PolicyAgentApproval` | ou=agentApprovalPolicies | 8 |
 | [Attribute policy](#attribute-policy) | `PolicyAttributes` | ou=attributePolicies | 9 |
 | [Attribute policy on a person](#attribute-policy-on-a-person) | `PolicyAttributesOnPerson` | on the person | 1 |
 | [Authentication policy](#authentication-policy) | `PolicyAuthn` | ou=authnPolicies | 33 |
@@ -91,6 +92,7 @@ answers. The list is the model's `@protectedField`.
 | OpenID Federation entry | ou=oidfed | none |
 | Operational attributes | every entry | `memberOf` (The back-link of group membership (#1622). The directory writes it; no client may, administrator included.)<br>`stsMemberOfRole` (The back-link of role membership (#1622). The directory writes it; no client may, administrator included.) |
 | Person | ou=users | `uid` (It names the entry and is what every sign-in finds the person by.)<br>`cn` (On person's MUST list (RFC 4519), and released as the name claim.)<br>`sn` (On person's MUST list (RFC 4519), and released as the family_name claim.) |
+| Agent approval policy | ou=agentApprovalPolicies | none |
 | Attribute policy | ou=attributePolicies | none |
 | Authentication policy | ou=authnPolicies | none |
 | Locale policy | ou=localePolicies | none |
@@ -129,6 +131,7 @@ One entry per agent. An agent is not a person, a client, a service account or a 
 | `owner` | one | RFC | `2.5.4.32` | The DN of the one person who owns the agent. An agent does not own itself, and an application is not an owner. |
 | `stsAgentApprovalPolicy` | one | this service | `1.3.6.1.4.1.67607.1.1.1716` | The name of the standing-approval policy that applies to this agent. Absent uses the realm default. A security administrator sets it. Naming a policy confers no authority. |
 | `stsAgentCapability` | several | this service | `1.3.6.1.4.1.67607.1.1.1714` | A capability the agent declares. It is a description, not a permission, and it is not a client id or a SPIFFE ID. Absent when none was declared. |
+| `stsAgentCounted` | one | this service | `1.3.6.1.4.1.67607.1.1.1740` | TRUE once this service has counted the agent in its statistics, so that it is counted once. Every entry this service writes carries it; one an LDAP client added gets it when the agent is first used. |
 | `stsAgentCreatedBy` | one | this service | `1.3.6.1.4.1.67607.1.1.1705` | The subject of the token that created the agent. Not changed afterwards. |
 | `stsAgentCredential` | one | this service | `1.3.6.1.4.1.67607.1.1.1707` | The credentials and the workload attestations, as one JSON value. A credential is a reference: an OAuth client id, a certificate fingerprint, a SPIFFE ID, or an outside workload's issuer and subject, with its status and its history. An attestation is a digest, the credential it names, and when it expires. Never a secret, and never the attestation bytes. Absent when the agent has none. |
 | `stsAgentDisplayName` | one | this service | `1.3.6.1.4.1.67607.1.1.1703` | The name an administrator sees. Absent when none was given. |
@@ -1021,6 +1024,27 @@ No SCHEMA export. One person is one entry, RDN uid.
 | `x509serialNumber` | several | this service | `1.3.6.1.4.1.67607.1.1.713` | On the entries a TLS client certificate seeds. There is no standard attribute type for "the DN inside the certificate", and the standard one that does exist — `userCertificate`, which is binary — is not what these are; certificatePlan() says the rest. |
 | `x509subject` | several | this service | `1.3.6.1.4.1.67607.1.1.714` | On the entries a TLS client certificate seeds. There is no standard attribute type for "the DN inside the certificate", and the standard one that does exist — `userCertificate`, which is binary — is not what these are; certificatePlan() says the rest. |
 | `x509svidsIssued` | one | this service | `1.3.6.1.4.1.67607.1.1.715` | THE SAME SIX ARE NOW ALSO WRITTEN BY THE SPIFFE ISSUING AUTHORITY, onto the entry of every identity it mints an X509-SVID for — the same names on purpose, because a certificate is a certificate however it arrived and a second set spelt `svid*` would mean a filter written for one path silently misses the other. The three below go with them and exist only on that path: an SVID is minted afresh every half-lifetime, so the six above are ASSIGNED rather than appended there and these are what is left to say how many times and since when. See applySpiffeCertificate(). |
+
+## Agent approval policy
+
+TypeSpec model `PolicyAgentApproval`.
+Container `ou=agentApprovalPolicies`.
+A policy profile, kind `agentApproval`.
+
+| Class | Origin | OID | Kind | Superior | Description |
+|---|---|---|---|---|---|
+| `stsAgentApprovalPolicy` | this service | `1.3.6.1.4.1.67607.1.2.30` | structural | top | This service's class for a standing-approval policy: whether a person may let an agent repeat what they approved, and how often. Named by the PROFILE (`cn=default`, or a named profile an agent names). |
+
+| Attribute | Values | Origin | OID | Description |
+|---|---|---|---|---|
+| `description` | several | RFC | `2.5.4.13` | What the profile is for, for the next person. |
+| `stsAgentApprovalAdministratorChooses` | one | this service | `1.3.6.1.4.1.67607.1.1.1734` | OFF BY DEFAULT. On, an administrator may shorten a standing approval. Nobody can lengthen one. An administrator can revoke one either way. |
+| `stsAgentApprovalEndAtRisk` | one | this service | `1.3.6.1.4.1.67607.1.1.1738` | The risk level at which a standing approval ends. HIGH ends it at HIGH; MEDIUM ends it at MEDIUM or HIGH. An unknown level gives no run. |
+| `stsAgentApprovalEndOnNewError` | one | this service | `1.3.6.1.4.1.67607.1.1.1737` | ON BY DEFAULT. A standing approval ends when a request under its delegation is refused for a reason not seen before. An administrator can restore it, and the same reason does not end it again. |
+| `stsAgentApprovalMaxDays` | one | this service | `1.3.6.1.4.1.67607.1.1.1735` | Counted from the day the person approved. Lowering it also ends the standing approvals already older than that. |
+| `stsAgentApprovalMaxRuns` | one | this service | `1.3.6.1.4.1.67607.1.1.1736` | The transaction the person approved is the first run. |
+| `stsAgentApprovalPersonChooses` | one | this service | `1.3.6.1.4.1.67607.1.1.1733` | OFF BY DEFAULT. On, the person chooses for how many days and runs, up to the limits below. Off, they get exactly those limits. |
+| `stsAgentApprovalStanding` | one | this service | `1.3.6.1.4.1.67607.1.1.1732` | OFF BY DEFAULT. On, a person who approves a transaction may let the agent repeat it, within the limits below. Off, every transaction asks, and a standing approval already given is not used. |
 
 ## Attribute policy
 

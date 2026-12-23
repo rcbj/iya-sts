@@ -408,8 +408,12 @@ generic('subset', typesWith('equal'), function (row, uri) {
     args: [{ kind: 'bag', type: uri }, { kind: 'bag', type: uri }],
     apply: function (values) {
       log.debug("Entering apply().");
+      // Two strings are equal when they are the same one, so a set has the
+      // answer, and two long bags are not compared pair by pair.
+      const held = uri === TYPE.STRING ? new Set(values[1].values) : null;
       const all = values[0].values.every(function (candidate) {
-        return bagHas(row, values[1].values, candidate);
+        return held ? held.has(candidate)
+          : bagHas(row, values[1].values, candidate);
       });
       log.debug("Leaving apply().");
       return boolBag(all);
@@ -1575,15 +1579,82 @@ function lookup(uri) {
   return ownMembers.read(FUNCTIONS, uri) || null;
 }
 
+// ---------------------------------------------------------------------------
+// THIS SERVICE'S OWN FUNCTION, for its built-in agent boundary (#3028).
+//
+// The values of the first bag that begin with no value of the second. The
+// standard `any-of-all` over `string-starts-with` says whether there are any,
+// and calls a function for each pair, which two bags of thousands make a
+// second of processor time. Here a value the second bag holds is settled by a
+// set. For the rest the second bag is sorted, without each value that another
+// one of it begins: of what is left, the only one that can begin a string is
+// the last that sorts before it.
+//
+// `names()` leaves it out, so no menu offers it. Another PDP that is sent the
+// policies of this one does not know it.
+// ---------------------------------------------------------------------------
+const NOT_BEGUN = 'urn:sts:xacml:function:string-bag-begun-by-none';
+
+function shortestFirst(values) {
+  log.debug("Entering shortestFirst().");
+  const out = [];
+  Array.from(new Set(values)).sort().forEach(function (one) {
+    if (!out.length || !one.startsWith(out[out.length - 1])) {
+      out.push(one);
+    }
+  });
+  log.debug("Leaving shortestFirst(). " + out.length);
+  return out;
+}
+
+// The last of `sorted` that does not sort after `one`, or undefined. On the
+// path of every value compared: no Entering/Leaving pair, which would drown
+// the log.
+function lastBefore(sorted, one) {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (sorted[middle] <= one) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return sorted[low - 1];
+}
+
+define(NOT_BEGUN, {
+  returns: { kind: 'bag', type: TYPE.STRING },
+  args: [{ kind: 'bag', type: TYPE.STRING },
+         { kind: 'bag', type: TYPE.STRING }],
+  apply: function (values) {
+    log.debug("Entering apply().");
+    const held = new Set(values[1].values);
+    const left = values[0].values.filter(function (one) {
+      return !held.has(one);
+    });
+    const sorted = left.length ? shortestFirst(held) : [];
+    const out = left.filter(function (one) {
+      const before = lastBefore(sorted, one);
+      return before === undefined || !one.startsWith(before);
+    });
+    log.debug("Leaving apply(). " + out.length);
+    return model.bag(TYPE.STRING, out);
+  }
+});
+
 /**
- * Lists every registered function identifier.
+ * Lists every registered function identifier of the standard.
  *
  * @returns the identifiers, sorted
  */
 function names() {
   log.debug("Entering names().");
   log.debug("Leaving names().");
-  return Object.keys(FUNCTIONS).sort();
+  return Object.keys(FUNCTIONS).filter(function (uri) {
+    return uri !== NOT_BEGUN;
+  }).sort();
 }
 
 /**
@@ -1596,6 +1667,7 @@ function names() {
  */
 module.exports = {
   FUNCTIONS: FUNCTIONS,
+  NOT_BEGUN: NOT_BEGUN,
   lookup: lookup,
   names: names,
   invoke: invoke,

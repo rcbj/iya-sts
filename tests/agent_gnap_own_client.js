@@ -290,6 +290,34 @@ function missing(t, grants) {
   log.debug('Leaving missing().');
 }
 
+// A person's token, derived by a client that is no agent's.
+function unreadable(t, grants) {
+  log.debug('Entering unreadable().');
+  const ask = function (id) {
+    return project(grants, { grantId: id, instanceId: SUBJECT_CLIENT,
+      sub: PERSON_SUB, username: PERSON, tokens: access(WIDE) });
+  };
+  const plain = ask('derived-plain');
+  t.check(!plain.failed && !(plain.projected && plain.projected.applies),
+    '1. an ordinary client is asked nothing', JSON.stringify(plain));
+  const list = agents.list;
+  agents.list = function () {
+    throw new Error('the directory is down');
+  };
+  let call = null;
+  try {
+    call = ask('derived-unreadable');
+  } finally {
+    agents.list = list;
+  }
+  const result = call.projected;
+  t.check(!call.failed && !!result && result.applies === true &&
+    result.ok === false && result.code === MISSING,
+    '1. a register that cannot be read does not say it is no agent\'s',
+    JSON.stringify(call));
+  log.debug('Leaving unreadable().');
+}
+
 function overlap(t, grants, ready) {
   log.debug('Entering overlap().');
   const granted = grantTo(ready.dn, ready.primary, ['pay.read']);
@@ -307,7 +335,7 @@ function overlap(t, grants, ready) {
     tokens: access(WIDE)
   });
   const result = call.projected;
-  const scopes = result && result.scopes;
+  const scopes = result && result.kept && result.kept.scopes;
   const actor = result && result.actor;
   const urn = urnOf(ready.primary);
   const actorSub = actor && typeof actor === 'object' ?
@@ -429,7 +457,7 @@ function secondAgent(t, grants, ready) {
   const result = after.projected;
   t.check(child && child.ok === true && !!childId && !after.failed &&
     result && result.ok === true && result.applies === true &&
-    JSON.stringify(result.scopes) === '["stay.b"]' &&
+    JSON.stringify(result.kept.scopes) === '["stay.b"]' &&
     result.relationshipId === childId &&
     JSON.stringify(result).indexOf(SUBJECT_CLIENT) < 0,
     '6. a relationship from the first agent to the second issues ' +
@@ -447,6 +475,7 @@ function run(t) {
       'fixture: projectDerived is on the instance',
       typeof grants.projectDerived);
     missing(t, grants);
+    unreadable(t, grants);
     overlap(t, grants, ready);
     ordinary(t, grants);
     doubled(t, grants, ready);

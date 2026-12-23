@@ -23,6 +23,9 @@
 //      one issued before is refused at use
 //   7. a realm's policy that denies is the only change, and every door and
 //      every use refuses; put back, each is open again
+//   8  an agent that acts for itself needs no host; one it has that cannot be
+//      read refuses, and a hold at either of two is found
+//   9  a stored list that is too long gets no token
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -144,19 +147,21 @@ async function refusedEverywhere(t, w, code, what) {
 async function sponsor(t, k) {
   log.debug('Entering sponsor().');
   t.log.info('=== 5. a sponsor who left, and a cascade that failed ===');
-  const real = k.agents.sponsorWent;
+  const real = k.delegations.suspend;
   const keeper = world.person(k, 'keeper-' + Math.random().toString(36)
     .slice(2, 8));
   const w = world.ready(k, { sponsor: keeper.dn });
   await refusedEverywhere(t, w, '', '5. a sponsor who stands');
-  k.agents.sponsorWent = function () {
-    log.debug('Entering sponsorWent(). It does nothing here.');
+  k.delegations.suspend = function () {
+    log.debug('Entering suspend(). It fails here.');
+    log.debug('Leaving suspend().');
+    return { ok: false, errors: ['the cascade is down'] };
   };
   try {
     require('../common/account_state').setDisabled(keeper.name, true,
       { by: 'the-admin' });
   } finally {
-    k.agents.sponsorWent = real;
+    k.delegations.suspend = real;
   }
   t.equal(k.delegations.read(w.relationship).relationship.status, 'active',
     '5. fixture: nothing suspended the delegation');
@@ -183,11 +188,11 @@ function linked(k, parent, child) {
   const second = world.agent(k, owner);
   const above = world.grant(k, owner.dn, first.urn, { depth: 2,
     delegates: [second.urn], operations: parent });
-  const below = world.must(k.delegations.redelegate({ parent: above.id,
+  const below = world.must(k.delegations.grant({ parent: above.id,
     delegator: first.urn, delegate: second.urn, sponsor: owner.dn,
     scopes: ['openid'], audiences: [world.RESOURCE],
     resources: [world.RESOURCE], operations: child, approval: 'none',
-    expiresAt: above.expiresAt, depth: 1 }), 'redelegate').relationship;
+    expiresAt: above.expiresAt, depth: 1 }), 'the child').relationship;
   log.debug('Leaving linked().');
   return { owner: owner, agent: second, relationship: below.id,
            session: '' };
@@ -237,6 +242,99 @@ async function noOperations(t, k) {
   log.debug('Leaving noOperations().');
 }
 
+// A row from before there was a limit gets no token, and can be ended.
+async function tooLong(t, k) {
+  log.debug('Entering tooLong().');
+  t.log.info('=== 9. a stored list that is too long ===');
+  const w = world.ready(k);
+  const real = k.delegations.chainOf;
+  const lists = { delegates: 0, operations: 0, resources: 0, audiences: 0,
+                  scopes: 0 };
+  for (const name of Object.keys(lists)) {
+    k.delegations.chainOf = function (id) {
+      const got = real(id);
+      return !got.ok ? got : Object.assign({}, got, {
+        rows: got.rows.map((row) => Object.assign({}, row, {
+          [name]: (row[name] || []).concat(Array.from({ length: 65 },
+            (_, i) => 'https://v' + i + '.example/')) })) });
+    };
+    try {
+      const doors = world.doorsOf(w);
+      t.equal(await doors.refresh(), 'STS-AGENT-0421', '9. ' + name +
+        ': a refresh');
+      t.equal(await doors.use(), 'STS-AGENT-0395', '9. ' + name +
+        ': a use');
+    } finally {
+      k.delegations.chainOf = real;
+    }
+  }
+  await refusedEverywhere(t, w, '', '9. as it is stored');
+  log.debug('Leaving tooLong().');
+}
+
+// Its own token, from its own client.
+function ownToken(w, more) {
+  log.debug('Entering ownToken().');
+  const got = require('../common/agent_issuance').issueItself(Object.assign({
+    agentId: w.agent.urn, clientIds: [w.agent.client], door: 'oauth',
+    grant: 'client_credentials', scopes: ['openid'] }, more));
+  log.debug('Leaving ownToken().');
+  return got.ok ? '' : require('../common/error_codes').codeOf(got) ||
+    'refused';
+}
+
+// It needs no host. What cannot be read of one it has is not "none".
+function itself(t, k) {
+  log.debug('Entering itself().');
+  t.log.info('=== 8. an agent that acts for itself ===');
+  const owner = world.person(k, 'self-' + Math.random().toString(36)
+    .slice(2, 8));
+  t.equal(ownToken({ agent: world.agent(k, owner, { host: false }) }), '',
+    '8. it needs no host');
+  const w = world.ready(k);
+  t.equal(ownToken(w), '', '8. and one it has is no obstacle');
+  const away = function (register, name, answer, what) {
+    const real = register[name];
+    register[name] = answer;
+    try {
+      const got = ownToken(w);
+      t.check(!!got, '8. ' + what + ' refuses', got);
+    } finally {
+      register[name] = real;
+    }
+  };
+  const down = function () {
+    throw new Error('the directory is away');
+  };
+  const none = () => ({ ok: false, errors: ['away'] });
+  away(k.hosts, 'hostForClient', down, 'an index that cannot be read');
+  away(k.hosts, 'hostsOfClient', down, 'or one that cannot say how many');
+  away(k.hosts, 'get', down, 'a host that cannot be read');
+  away(k.hosts, 'get', none, 'a host that is not answered');
+  away(k.holds, 'check', down, 'holds that cannot be read');
+  // As when two processes each bound the client to a host of their own.
+  const other = world.agent(k, owner);
+  const hold = world.must(k.holds.place({ userId: owner.dn,
+    hostId: other.host, hosts: [{ id: other.host }] }, 'the-admin'), 'hold');
+  const single = k.hosts.hostForClient;
+  const both = k.hosts.hostsOfClient;
+  const twice = { agent: world.agent(k, owner, { host: false }) };
+  k.hosts.hostForClient = (id) => id === twice.agent.client ? ''
+    : single.call(k.hosts, id);
+  k.hosts.hostsOfClient = (id) => id === twice.agent.client
+    ? [w.agent.host, other.host] : both.call(k.hosts, id);
+  try {
+    t.equal(ownToken(twice), 'STS-AGENT-0223', '8. a hold at one of two ' +
+      'hosts of its client is found', JSON.stringify(hold));
+    t.equal(ownToken(twice, { hostIds: [] }), 'STS-AGENT-0223',
+      '8. and a door that names no host has not named one');
+  } finally {
+    k.hosts.hostForClient = single;
+    k.hosts.hostsOfClient = both;
+  }
+  log.debug('Leaving itself().');
+}
+
 async function onlyPolicy(t, k) {
   log.debug('Entering onlyPolicy().');
   t.log.info('=== 7. only the realm\'s policy changes ===');
@@ -260,6 +358,8 @@ async function run(t) {
     await sponsor(t, k);
     await noOperations(t, k);
     await onlyPolicy(t, k);
+    itself(t, k);
+    await tooLong(t, k);
   });
   log.debug('Leaving run().');
 }

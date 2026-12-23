@@ -319,7 +319,7 @@ async function ask(value, planted) {
 function capture() {
   log.debug('Entering capture().');
   const saved = { identifyCaller: grants.identifyCaller,
-    ended: renewal.ended, scopesOf: renewal.scopesOf };
+    ended: renewal.ended, use: renewal.use };
   log.debug('Leaving capture().');
   return saved;
 }
@@ -328,7 +328,7 @@ function restore(saved) {
   log.debug('Entering restore().');
   grants.identifyCaller = saved.identifyCaller;
   renewal.ended = saved.ended;
-  renewal.scopesOf = saved.scopesOf;
+  renewal.use = saved.use;
   log.debug('Leaving restore().');
 }
 
@@ -338,6 +338,9 @@ function install() {
   // still stands is asked in sts_agent_gnap.js.
   renewal.ended = function () {
     return null;
+  };
+  renewal.use = function () {
+    return { scopes: ['read'], targets: [] };
   };
   grants.identifyCaller = function () {
     return { ok: true, app: { identifier: RS, fields: {} } };
@@ -551,13 +554,15 @@ async function planted(t) {
 
 async function narrowed(t) {
   log.debug('Entering narrowed().');
-  const right = { type: 'agi', actions: ['read', 'pay'] };
+  const right = { type: 'agi', actions: ['read', 'pay'],
+                  locations: ['https://agi.example'] };
   put(VALUE_LESS, { situation: SITUATION, relationshipId: REL,
                     access: [right] });
   const seen = [];
   for (const left of [['read', 'pay'], ['read'], []]) {
-    renewal.scopesOf = function (id) {
-      return id === REL ? left : ['read', 'pay'];
+    renewal.use = function (token) {
+      return { scopes: token.relationshipId === REL ? left
+        : ['read', 'pay'], targets: ['https://agi.example'] };
     };
     const call = await ask(VALUE_LESS, false);
     const body = (call.result && call.result.body) || {};

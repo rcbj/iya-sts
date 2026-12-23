@@ -794,6 +794,8 @@ const ACTIONS = [
     label: 'An OpenPGP key was registered on a proof of possession' },
   { action: 'openpgp.key-refused', category: 'directory',
     label: 'An OpenPGP key was not registered' },
+  { action: 'openpgp.key-attested', category: 'directory',
+    label: 'A device\'s attestation of an OpenPGP key was recorded' },
   { action: 'openpgp.key-removed', category: 'directory',
     label: 'An OpenPGP key was removed' },
   { action: 'openpgp.publication', category: 'directory',
@@ -1273,6 +1275,8 @@ const ACTIONS = [
            'changed' },
   { action: 'agent.attestation', category: 'admin',
     label: 'A workload attestation was recorded for an AI agent' },
+  { action: 'agent.evidence.offered', category: 'admin',
+    label: 'A workload-evidence link was mailed to a person' },
   { action: 'agent.delegation.cascaded', category: 'admin',
     label: 'A delegation was suspended or revoked with ' +
            'its agent or its sponsor' },

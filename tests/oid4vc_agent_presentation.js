@@ -19,6 +19,7 @@ const nodeCrypto = require('crypto');
 const helpers = require('../common/helpers');
 const stsCrypto = require('../common/crypto');
 const delegations = require('../common/agent_delegations');
+const issuance = require('../common/agent_issuance');
 const issuer = require('../oid4vc/vc_issuer');
 const verifier = require('../oid4vc/vc_verifier');
 
@@ -36,6 +37,7 @@ const EMPTY = 'The intersection of the request and the relationship ' +
   'is empty.';
 const DIRECTION = 'There is no delegation in that direction.';
 const STORED = 'Stored relationship';
+const LINK = 'the-stored-delegation';
 const SIGNATURE = 'Issuer signature';
 
 function disclosure(name, value) {
@@ -223,6 +225,7 @@ async function run(t) {
   log.debug('Entering run().');
   const originalLive = delegations.live;
   const originalPresent = issuer.presentCredential;
+  const originalUse = issuance.mayUse;
   const calls = [];
   const answer = { ok: true, sentence: DIRECTION, throwing: false };
   function stubLive(delegator, delegate) {
@@ -232,12 +235,18 @@ async function run(t) {
       log.debug('Leaving stubLive().');
       throw new Error('the store could not be read');
     }
-    const out = answer.ok ? { ok: true } :
+    const out = answer.ok ? { ok: true, relationship: { id: LINK } } :
       { ok: false, errors: [answer.sentence] };
     log.debug('Leaving stubLive().');
     return out;
   }
   delegations.live = stubLive;
+  const uses = [];
+  issuance.mayUse = function (token) {
+    uses.push(token);
+    return answer.held ? { ok: false, refused: { code: 'STS-AGENT-0223' } }
+      : { ok: true };
+  };
   const holder = holderKey();
   try {
     const human = present({ vct: IDENTITY }, [], holder);
@@ -334,6 +343,17 @@ async function run(t) {
       'absent parties are passed absent, not invented',
       JSON.stringify(bareHop));
 
+    answer.held = true;
+    const held = await verify(present({ vct: 'AgentCredential' },
+      parties(), holder), 'AgentCredential');
+    answer.held = false;
+    const last = uses[uses.length - 1];
+    t.check(held.ok === false && checkNamed(held, STORED) &&
+      checkNamed(held, STORED).ok === false && othersOk(held) &&
+      last.relationshipId === LINK && noCode(held),
+      'a live delegation whose agent may not use it now is refused',
+      failedText(held) + ' ' + JSON.stringify(last));
+
     answer.ok = false;
     answer.sentence = DIRECTION;
     answer.throwing = false;
@@ -406,6 +426,7 @@ async function run(t) {
       'calls ' + (calls.length - beforeShort));
   } finally {
     delegations.live = originalLive;
+    issuance.mayUse = originalUse;
     issuer.presentCredential = originalPresent;
   }
   log.debug('Leaving run().');

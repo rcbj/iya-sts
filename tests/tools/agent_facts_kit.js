@@ -53,7 +53,8 @@ function factsOf(row, asking) {
     principalKind: row.principalKind || 'person', depth: 1,
     chain: [Object.assign({ id: id, status: row.status || '',
       expiresAt: row.expiresAt || '', notBefore: row.notBefore || '',
-      depth: 1, approval: kind, from: 'person:alice', to: to, delegates: [],
+      depth: 1, approval: kind, from: row.delegator ? identity(row.delegator)
+        : 'person:alice', to: to, delegates: [],
       operationsListed: lists.operations.length > 0 }, lists)],
     holders: [Object.assign({ id: id }, lists),
               Object.assign({ id: 'held' }, lists)],

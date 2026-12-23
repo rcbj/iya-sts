@@ -28,9 +28,16 @@
 // value a link lists, the same text, and for an address the text of what is
 // beneath it. Everything asked must begin with something passed, so a value
 // needs every link, and a list that is empty passes nothing on.
+//
+// WHAT IS LEFT IS NAMED. A rule about values says which of them nothing
+// covers, so one evaluation decides a whole request, however long the chain
+// and its lists are. The comparison is this service's own function
+// (`xacml_functions.js`, `NOT_BEGUN`), whose cost grows with the number of
+// values and not with the number of pairs.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
+import functions = require('./xacml_functions');
 import model = require('./xacml_model');
 import templates = require('./xacml_templates');
 
@@ -140,6 +147,11 @@ const GRANTS: string[] = [ACTION.DELEGATE, ACTION.REDELEGATE];
 const OBLIGATION = 'urn:sts:xacml:obligation:agent-refusal';
 const REASON = NS + 'reason';
 
+// The rules that are about some of the values asked for, and the assignment
+// that says which. Any other rule refuses whatever was asked.
+const BY_VALUE: string[] = ['not-held', 'uncovered'];
+const OUTSIDE = NS + 'outside';
+
 /** The approvals a delegation may ask for, weakest first. */
 const APPROVALS = Object.freeze(['none', 'ciba', 'webauthn']);
 
@@ -160,15 +172,15 @@ class AgentBoundary {
     return { kind: 'function', functionId: id };
   }
 
-  private static not(one: Json): Json {
+  static not(one: Json): Json {
     return B.apply(F1 + 'not', [one]);
   }
 
-  private static any(some: Json[]): Json {
+  static any(some: Json[]): Json {
     return B.apply(F1 + 'or', some);
   }
 
-  private static both(some: Json[]): Json {
+  static both(some: Json[]): Json {
     return B.apply(F1 + 'and', some);
   }
 
@@ -183,7 +195,7 @@ class AgentBoundary {
   }
 
   // Whether any integer of a bag is below a bound.
-  private static below(id: string, bound: string): Json {
+  static below(id: string, bound: string): Json {
     return B.apply(F3 + 'any-of', [
       AgentBoundary.fn(F1 + 'integer-greater-than'),
       B.value(TYPE.INTEGER, bound), AgentBoundary.bag(id, TYPE.INTEGER)]);
@@ -194,26 +206,32 @@ class AgentBoundary {
                    [AgentBoundary.env(id, type)]);
   }
 
-  // Every value of the first bag begins with one of the second.
-  private static covered(asked: string, passed: string): Json {
-    return B.apply(F1 + 'any-of-all', [
-      AgentBoundary.fn(F3 + 'string-starts-with'),
-      AgentBoundary.bag(passed), AgentBoundary.bag(asked)]);
+  // The values of the first bag that begin with none of the second's.
+  static outside(asked: string, passed: string): Json {
+    return B.apply(functions.NOT_BEGUN,
+                   [AgentBoundary.bag(asked), AgentBoundary.bag(passed)]);
+  }
+
+  // Whether every value of the first bag begins with one of the second.
+  static covered(asked: string, passed: string): Json {
+    return B.apply(F1 + 'integer-less-than', [
+      AgentBoundary.size(AgentBoundary.outside(asked, passed)),
+      B.value(TYPE.INTEGER, '1')]);
   }
 
   // Whether a bag has a dateTime that is not after the question.
-  private static past(id: string): Json {
+  static past(id: string): Json {
     return B.apply(F3 + 'any-of', [
       AgentBoundary.fn(F1 + 'dateTime-greater-than-or-equal'),
       AgentBoundary.one(FACT.NOW, TYPE.DATETIME, 'dateTime'),
       AgentBoundary.bag(id, TYPE.DATETIME)]);
   }
 
-  private static size(bag: Json): Json {
+  static size(bag: Json): Json {
     return B.apply(F1 + 'string-bag-size', [bag]);
   }
 
-  private static doing(actions: ReadonlyArray<string>): Json {
+  static doing(actions: ReadonlyArray<string>): Json {
     return AgentBoundary.within(B.requiredDesignator(model.CATEGORY.ACTION,
       AGENT.ACTION, TYPE.STRING), AgentBoundary.words(actions));
   }
@@ -251,6 +269,14 @@ class AgentBoundary {
                B.value(TYPE.STRING, 'itself')),
           same(A.one(AGENT.GRANT, TYPE.STRING, 'string'),
                B.value(TYPE.STRING, 'client_credentials'))]))])],
+      // Before the direction, which would refuse some of the same chains.
+      ['not-person', 'An identity assertion is about a person, who let the ' +
+        'agent act.', when([ACTION.ISSUE], chain(A.both([
+        same(A.one(AGENT.GRANT, TYPE.STRING, 'string'),
+             B.value(TYPE.STRING, 'id-jag')),
+        A.not(B.apply(F3 + 'string-starts-with', [
+          B.value(TYPE.STRING, 'person:'),
+          A.one(FACT.DELEGATOR, TYPE.STRING, 'string')]))])))],
       ['cycle', 'No agent is on a chain twice.', chain(
         B.apply(F1 + 'integer-greater-than', [A.size(parties),
           A.size(B.apply(F1 + 'string-union', [parties, parties]))]))],
@@ -306,13 +332,6 @@ class AgentBoundary {
           [A.bag(FACT.STILL_HELD), A.words(['scope', 'operation'])]))))],
       ['not-held', 'A delegator grants only what it holds.', when(GRANTS,
         A.not(A.covered(FACT.ASKED, FACT.PASSED)))],
-      ['not-person', 'An identity assertion is about a person, who let the ' +
-        'agent act.', when([ACTION.ISSUE], chain(A.both([
-        same(A.one(AGENT.GRANT, TYPE.STRING, 'string'),
-             B.value(TYPE.STRING, 'id-jag')),
-        A.not(B.apply(F3 + 'string-starts-with', [
-          B.value(TYPE.STRING, 'person:'),
-          A.one(FACT.DELEGATOR, TYPE.STRING, 'string')]))])))],
       ['not-delegate', 'The agent is the one the delegation names.', when(
         RUNS, chain(A.not(same(A.one(FACT.ACTOR, TYPE.STRING, 'string'),
                                A.one(FACT.DELEGATE, TYPE.STRING, 'string')))))],
@@ -329,8 +348,11 @@ class AgentBoundary {
         'says whose they are.', when(HOSTED, same(
         A.one(AGENT.PRINCIPAL, TYPE.STRING, 'string'),
         B.value(TYPE.STRING, '')))],
-      ['no-host', 'The agent runs on a host this service knows.', when(HOSTED,
-        count(FACT.HOSTS, 'integer-less-than', '1'))],
+      // An agent that acts for itself may have no host. One it does have is
+      // read, so a hold there refuses it all the same.
+      ['no-host', 'An agent that acts for somebody runs on a host this ' +
+        'service knows.', when(HOSTED, chain(
+        count(FACT.HOSTS, 'integer-less-than', '1')))],
       ['held', 'No restriction hold is in force.', when(
         HOSTED.concat([ACTION.USE]),
         count(FACT.HOLDS, 'integer-greater-than', '0'))],
@@ -396,7 +418,11 @@ class AgentBoundary {
                obligations: [{ id: OBLIGATION, on: model.EFFECT.DENY,
                  assignments: [{ attributeId: REASON, category: null,
                    issuer: null,
-                   expression: B.value(TYPE.STRING, one[0]) }] }],
+                   expression: B.value(TYPE.STRING, one[0]) }].concat(
+                   BY_VALUE.indexOf(one[0]) < 0 ? [] : [{
+                     attributeId: OUTSIDE, category: null, issuer: null,
+                     expression: AgentBoundary.outside(FACT.ASKED,
+                                                       FACT.PASSED) }]) }],
                advice: [] };
     });
     rules.push({ id: id + ':rule:delegated', effect: model.EFFECT.PERMIT,
@@ -427,5 +453,6 @@ export = {
   APPROVALS: APPROVALS,
   OBLIGATION: OBLIGATION,
   REASON: REASON,
+  OUTSIDE: OUTSIDE,
   build: (): Json => AgentBoundary.build()
 };

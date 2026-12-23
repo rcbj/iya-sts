@@ -58,6 +58,7 @@
 import bunyan = require('bunyan');
 import errorCodes = require('./error_codes');
 import AgentStore = require('./agent_store');
+import writeScope = require('../persistence/write_scope');
 
 const NO_RELATIONSHIP = 'Name the relationship.';
 
@@ -303,31 +304,6 @@ class AgentProjection {
       out = input as Record<string, unknown>;
     }
     log.debug("Leaving AgentProjection.record().");
-    return out;
-  }
-
-  /**
-   * The string members of an array, trimmed, in order, without
-   * duplicates. Anything that is not an array is no members.
-   *
-   * @param value - the caller's list
-   * @returns the strings
-   */
-  private strings(value: unknown): string[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentProjection.strings().");
-    const out: string[] = [];
-    if (Array.isArray(value)) {
-      let i = 0;
-      while (i < value.length) {
-        const item = this.text(value[i]);
-        if (item && out.indexOf(item) < 0) {
-          out.push(item);
-        }
-        i += 1;
-      }
-    }
-    log.debug("Leaving AgentProjection.strings(). " + out.length);
     return out;
   }
 
@@ -677,16 +653,20 @@ class AgentProjection {
     const read = this.expiryOf(expiry);
     const last = at + BINDING_MAX_MS;
     this.makeRoom(agentId);
-    exchanges.put(exchangeId, {
-      id: exchangeId,
-      agentId: agentId,
-      sessionId: sessionId,
-      audience: audience,
-      boundAt: at,
-      // An expiry that has passed is a token its door accepted inside a
-      // clock allowance; it is kept as if it said nothing.
-      expiresAt: read.kind === 'at' && read.at > at
-        ? Math.min(read.at + CLOCK_MS, last) : last
+    // Another request with this token relies on the binding while this one is
+    // still open, so it does not go with this one if it is rolled back.
+    writeScope.independent(function (): void {
+      exchanges.put(exchangeId, {
+        id: exchangeId,
+        agentId: agentId,
+        sessionId: sessionId,
+        audience: audience,
+        boundAt: at,
+        // An expiry that has passed is a token its door accepted inside a
+        // clock allowance; it is kept as if it said nothing.
+        expiresAt: read.kind === 'at' && read.at > at
+          ? Math.min(read.at + CLOCK_MS, last) : last
+      });
     });
     log.debug("Leaving AgentProjection.remember(). Stored.");
   }
