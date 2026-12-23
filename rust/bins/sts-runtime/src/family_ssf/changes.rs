@@ -27,7 +27,8 @@ use sts_directory::{Directory as Tree, EntryExt as _};
 use sts_pki::fields::certificate_identifiers;
 use sts_pki::x509::keys::pem_to_der;
 use sts_ssf::account_signals::{
-    certificate_changed, credential_compromised, CertificateNames,
+    certificate_changed, credential_compromised, device_event,
+    sessions_revoked, CertificateNames,
 };
 use sts_ssf::received::About;
 use sts_ssf::register::StoreError;
@@ -48,6 +49,8 @@ const OF_ITSELF: &str = "an event of an account is the receivers' and not the \
 enum Due {
     Credential(Json),
     Compromised(Json),
+    Device(Json),
+    SessionsRevoked(Json),
     Certificate(Json),
     ApplicationRemoved { identifier: String, dn: String },
     Withdrawn(Withdrawn),
@@ -70,6 +73,8 @@ impl Due {
         match self {
             Due::Credential(change)
             | Due::Compromised(change)
+            | Due::Device(change)
+            | Due::SessionsRevoked(change)
             | Due::Certificate(change) => of(change),
             Due::ApplicationRemoved { identifier, .. } => {
                 format!("a {identifier}")
@@ -137,6 +142,33 @@ impl Here {
         });
     }
 
+    // An account's event of RISC, as `account_signals.ts` raises it.
+    fn raised(
+        &self,
+        rt: &Handle,
+        raised: &sts_credentials::js::Object,
+    ) -> Result<Emitted, StoreError> {
+        let text = |name: &str| string_or(raised.get(name), "");
+        self.account_act(
+            rt,
+            &AccountNotice {
+                act: &text("act"),
+                username: &text("username"),
+                application: &text("application"),
+                values: raised.get("values").cloned().unwrap_or_default(),
+                context: ActContext {
+                    initiating_entity: &text("initiatingEntity"),
+                    reason_admin: &text("reasonAdmin"),
+                    device_subject: Some(text("deviceId"))
+                        .filter(|id| !id.is_empty())
+                        .map(|id| self.device_subject(&id)),
+                    ..ActContext::default()
+                },
+                ..AccountNotice::default()
+            },
+        )
+    }
+
     fn change_event(
         &self,
         rt: &Handle,
@@ -148,25 +180,14 @@ impl Here {
             Due::Credential(change) => {
                 self.credential_event(rt, &object(change))
             }
-            // `accountSignals.credentialCompromised()`.
+            Due::Device(notice) => {
+                self.device_event(rt, &device_event(&object(notice)).notice)
+            }
+            Due::SessionsRevoked(notice) => {
+                self.raised(rt, &sessions_revoked(&object(notice)).notice)
+            }
             Due::Compromised(notice) => {
-                let raised = credential_compromised(&object(notice)).notice;
-                let text = |name: &str| string_or(raised.get(name), "");
-                self.account_act(
-                    rt,
-                    &AccountNotice {
-                        act: &text("act"),
-                        username: &text("username"),
-                        application: &text("application"),
-                        values: raised["values"].clone(),
-                        context: ActContext {
-                            initiating_entity: &text("initiatingEntity"),
-                            reason_admin: &text("reasonAdmin"),
-                            ..ActContext::default()
-                        },
-                        ..AccountNotice::default()
-                    },
-                )
+                self.raised(rt, &credential_compromised(&object(notice)).notice)
             }
             Due::Certificate(change) => {
                 let change = object(change);
@@ -314,6 +335,8 @@ impl Listener for Hearing {
             _ if !on => return,
             Change::Credential(change) => Due::Credential(change),
             Change::Compromised(notice) => Due::Compromised(notice),
+            Change::Device(notice) => Due::Device(notice),
+            Change::SessionsRevoked(notice) => Due::SessionsRevoked(notice),
             Change::Certificate(change) => Due::Certificate(change),
             Change::ApplicationRemoved {
                 identifier,

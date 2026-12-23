@@ -25,6 +25,10 @@ pub(crate) enum Change {
     Credential(Json),
     /// `credentialCompromised(notice)`.
     Compromised(Json),
+    /// `deviceEvent(notice)`: a CAEP event about a registered device.
+    Device(Json),
+    /// `sessionsRevoked(notice)`: every session of an account on a device.
+    SessionsRevoked(Json),
     /// `certificateChanged(change)`.
     Certificate(Json),
     /// `noteApplicationRemoved()`: an application's entry is gone.

@@ -78,6 +78,13 @@ impl EstStore {
             challenges: RealmMap::new(lifecycle, handles, spec),
         }
     }
+
+    /// The store itself, which the device register's own challenges are
+    /// rows of too.
+    // A hot path, a handle's copy: no span.
+    pub fn challenges(&self) -> RealmMap<Json> {
+        self.challenges.clone()
+    }
 }
 
 fn media(name: &str) -> String {

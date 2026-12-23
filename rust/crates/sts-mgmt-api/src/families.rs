@@ -69,6 +69,8 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "saml2"
             | "saml11"
             | "wstrust-decryption-key"
+            | "devices"
+            | "device-compliance"
     )
 }
 
@@ -93,6 +95,8 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/revoke-signing-certificate" => {
             return "signing-certificates";
         }
+        // A person's devices, on the users' routes.
+        "users/devices" | "users/remove-device" => return "devices",
         _ => {}
     }
     match under.split('/').next().unwrap_or("") {
@@ -126,6 +130,9 @@ pub fn family_of(path: &str) -> &'static str {
         "policies" => "policies",
         "sessions" => "sessions",
         "logout" => "logout",
+        "devices" => "devices",
+        "device-registration" => "device-registration",
+        "device-compliance" => "device-compliance",
         _ => "",
     }
 }

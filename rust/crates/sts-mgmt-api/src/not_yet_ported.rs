@@ -42,18 +42,7 @@ macro_rules! not_yet_ported {
         | Operation::ResetMailTemplate
         | Operation::GetMailOutbox
         | Operation::RetryMailDeadLetter
-        | Operation::GetDevices
-        | Operation::CreateDevice
-        | Operation::UpdateDevice
-        | Operation::RemoveDevice
-        | Operation::AddDeviceKey
-        | Operation::RemoveDeviceKey
-        | Operation::SetDeviceCompliance
-        | Operation::SetDeviceStatus
-        | Operation::ReportDeviceCompliance
-        | Operation::GetDevicesMonitor
         | Operation::GetServiceAccounts
-        | Operation::GetDeviceRegistration
         | Operation::GetScheduler
         | Operation::RunSchedulerJob
         | Operation::StepDownScheduler
@@ -70,7 +59,6 @@ macro_rules! not_yet_ported {
         | Operation::GetMetrics
         | Operation::GetUserAppPasswords
         | Operation::GetUserCertificates
-        | Operation::GetUserDevices
         | Operation::GetUserSelfIssuedSubjects
         | Operation::GetUserPublishedDids
         | Operation::GetUserVerifications
@@ -95,7 +83,6 @@ macro_rules! not_yet_ported {
         | Operation::SetUserMayAct
         | Operation::SetUserDelegationSemantics
         | Operation::AnswerUserCibaRequest
-        | Operation::RemoveUserDevice
         | Operation::AddUserCertificate
         | Operation::RemoveUserCertificate
         | Operation::ExportUserLdif
@@ -435,7 +422,6 @@ macro_rules! not_yet_ported {
         | Operation::UsePkiStoredKey
         | Operation::GenerateClientSecret
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
-        | Operation::GetNewDeviceForm
         | Operation::ReportPepDecisions
         | Operation::SetUserLocalizedClaims
         | Operation::DeleteUser

@@ -57,6 +57,7 @@ async fn world(atomic: bool) -> World {
         audit: stack.audit.clone(),
         forgetters: stack.forgetters.clone(),
         gnap: stack.oauth.gnap.clone(),
+        devices: stack.admin.dir.devices.clone(),
     });
     let door = Door::new(registers.dir.clone(), stack.admin.serial.clone());
     World {

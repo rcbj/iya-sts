@@ -61,6 +61,7 @@ fn missing<T>(what: &str) -> Asked<T> {
 
 /// Everything the PDP asks outside itself, in the ambient realm.
 pub struct World {
+    pub(crate) devices: Arc<crate::devices::Register>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub lifecycle: Arc<RealmLifecycle>,
@@ -216,16 +217,24 @@ impl IssuanceFacts for World {
     fn risk(&self, _: &str, _: &Json) -> Asked<Option<Json>> {
         Ok(None)
     }
-    fn current_device(&self, _: &str, _: &Json) -> Asked<Option<Json>> {
-        Ok(None)
+    fn current_device(&self, realm: &str, fact: &Json) -> Asked<Option<Json>> {
+        Ok(self.devices.in_realm(realm, |all| all.current(fact)))
     }
-    fn admin_device_in_force(&self, _realm: &str) -> bool {
-        false
+    fn admin_device_in_force(&self, realm: &str) -> bool {
+        self.devices.in_realm(realm, |all| all.admin_in_force())
     }
-    fn admin_device_enforced(&self, _realm: &str) -> bool {
-        false
+    fn admin_device_enforced(&self, realm: &str) -> bool {
+        self.devices.in_realm(realm, |all| all.admin_enforced())
     }
-    fn note_admin_allowed(&self, _: &str, _: &Json, _: Option<&Json>) {}
+    fn note_admin_allowed(
+        &self,
+        realm: &str,
+        asked: &Json,
+        device: Option<&Json>,
+    ) {
+        self.devices
+            .in_realm(realm, |all| all.note_admin_allowed(asked, device));
+    }
     fn is_application(&self, _realm: &str, name: &str) -> Asked<bool> {
         Ok(self.register.with(|v| v.apps.get(name).is_some()))
     }

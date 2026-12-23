@@ -64,7 +64,7 @@ mod policies;
 #[path = "admin_realm_seed.rs"]
 mod realm_seed;
 #[path = "admin_roles.rs"]
-mod roles;
+pub(crate) mod roles;
 #[path = "admin_sessions.rs"]
 mod sessions;
 #[path = "admin_views.rs"]
@@ -158,6 +158,8 @@ const RESERVED: &[&str] = &[
 
 /// What the composition root hands [`AdminStack::declare`].
 pub struct AdminParts {
+    /// The register of devices.
+    pub(crate) devices: Arc<crate::devices::Register>,
     pub trust: Arc<crate::trust::Trust>,
     pub documents: Arc<DocumentSlot>,
     pub signals: crate::account_events::Signals,
@@ -207,6 +209,8 @@ pub struct LiveDir {
     persistence: Arc<Persistence>,
     pub(crate) tree: Arc<Mutex<Directory>>,
     copy: LiveCopy,
+    // Whose devices go when a person does.
+    pub(crate) devices: Arc<crate::devices::Register>,
     // The small containers read on every request, by realm and `ou`.
     containers: Mutex<HashMap<(String, String), Contained>>,
 }
@@ -226,8 +230,10 @@ impl LiveDir {
         live: Arc<MemoryDirectory>,
         persistence: Arc<Persistence>,
         tree: Arc<Mutex<Directory>>,
+        devices: Arc<crate::devices::Register>,
     ) -> Arc<LiveDir> {
         Arc::new(LiveDir {
+            devices,
             settings: settings.clone(),
             persistence,
             tree: tree.clone(),
@@ -280,9 +286,13 @@ impl LiveDir {
 
     fn put_back(&self, unmoved: bool) -> bool {
         let as_of = unmoved.then(|| self.copy.seen());
-        let touched = self.copy.touched.take();
+        let mut touched = self.copy.touched.take();
         if touched.is_empty() {
             return true;
+        }
+        let owed = self.forget_devices(&touched);
+        if !owed.is_empty() {
+            touched.extend(self.copy.touched.take());
         }
         let in_a_unit = sts_core::unit::inside();
         let mut by_realm: indexmap::IndexMap<String, Vec<String>> =
@@ -346,7 +356,43 @@ impl LiveDir {
         } else {
             self.copy.wrote(before, applied);
         }
+        self.devices.follow_kept(owed);
         true
+    }
+
+    // The devices of the people an act deleted go in the same act, through
+    // whichever door it came: a person made again under the name would own
+    // them.
+    fn forget_devices(
+        &self,
+        touched: &[(String, String)],
+    ) -> Vec<(String, Vec<sts_devices::follow::Step>)> {
+        let mut tree = self.tree();
+        let mut gone = Vec::new();
+        let mut realms: Vec<&String> = touched.iter().map(|t| &t.0).collect();
+        realms.dedup();
+        for id in realms {
+            let Some(r) = Self::realm_index(&tree, id) else {
+                continue;
+            };
+            let taken: Vec<WriteOver> = touched
+                .iter()
+                .filter(|(one, _)| one == id)
+                .map(|(_, key)| WriteOver {
+                    was: self.copy.base(id, key),
+                    mine: tree.get(r, key).cloned(),
+                    key: key.clone(),
+                })
+                .collect();
+            let base = tree.realms()[r].base.clone();
+            for dn in crate::devices::people_gone(&taken, &base) {
+                gone.push((id.clone(), dn));
+            }
+        }
+        if gone.is_empty() {
+            return Vec::new();
+        }
+        self.devices.forget_owners(&mut tree, &gone)
     }
 
     /// The entries under `ou=<ou>` of a realm, and a number that moves on
@@ -2540,6 +2586,7 @@ pub(crate) struct RegisterParts {
     pub registry: Arc<RealmRegistry>,
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
+    pub devices: Arc<crate::devices::Register>,
     pub audit: Arc<sts_audit::AuditLog>,
     pub forgetters: sts_registers::cascade::Forgetters,
     pub gnap: crate::family_gnap::Seam,
@@ -2574,6 +2621,7 @@ impl Registers {
             parts.live.clone(),
             parts.persistence.clone(),
             tree.clone(),
+            parts.devices.clone(),
         );
         let effects = crate::solo::AuditedEffects::new(
             parts.audit.clone(),
@@ -2778,6 +2826,7 @@ impl AdminStack {
         // The registers over the directory this module keeps, made as each
         // protocol family's own are (`family.rs`).
         let register_parts = RegisterParts {
+            devices: parts.devices.clone(),
             signals: parts.signals.clone(),
             claims: parts.claims.clone(),
             settings: settings.clone(),

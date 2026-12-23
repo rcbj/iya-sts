@@ -530,6 +530,70 @@ impl Here {
             && caep::auto_emit_acts(self.world()).contains(&act)
     }
 
+    /// `emitDeviceEvent(notice)`: about a registered device and whoever
+    /// owns it, a person or an application.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn device_event(
+        &self,
+        rt: &Handle,
+        asked: &Object,
+    ) -> Result<Emitted, StoreError> {
+        let text = |name: &str| string_or(asked.get(name), "");
+        let device = text("deviceId");
+        if device.is_empty() || !self.on("ssf.enabled") {
+            return Ok(Emitted::default());
+        }
+        if !self.acts_on(&text("act")) {
+            tracing::info!(
+                "caep: a {} about device {device} was NOT emitted: \
+                 caep.enabled, caep.autoEmit or caep.autoEmitTypes excludes \
+                 it.",
+                string_or(asked.get("type"), "device event")
+            );
+            return Ok(Emitted::default());
+        }
+        let (username, application) = (text("username"), text("application"));
+        let owner = if !username.is_empty() {
+            self.person(&username)["user"].take()
+        } else {
+            Json::Null
+        };
+        let member = Some(application)
+            .filter(|one| username.is_empty() && !one.is_empty())
+            .and_then(|one| application_subject(&one, ""))
+            .map(|mut subject| subject["application"].take());
+        let subject = complex_subject(vec![
+            ("user", Some(owner)),
+            ("application", member),
+            ("device", Some(self.device_subject(&device))),
+        ]);
+        self.protocol_event(
+            rt,
+            Raising {
+                protocol: "Device register",
+                uri: format!("{CAEP_PREFIX}{}", text("type")),
+                subject: Some(subject),
+                values: asked.get("values").cloned().unwrap_or(json!({})),
+                why: Reasons {
+                    initiating_entity: string_or(
+                        asked.get("initiatingEntity"),
+                        "system",
+                    ),
+                    admin: text("reasonAdmin"),
+                    user: text("reasonUser"),
+                    ..Reasons::default()
+                },
+            },
+        )
+    }
+
+    /// `deviceSubjectOf(deviceId)`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn device_subject(&self, device: &str) -> Json {
+        json!({ "format": "iss_sub", "iss": self.issuer(None),
+                "sub": device })
+    }
+
     // The complex subject of a person, as every token names them.
     fn person(&self, username: &str) -> Json {
         let sub = match self.subject_for_name(username) {

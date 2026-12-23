@@ -5321,6 +5321,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-devices"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "serde_json",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "sts-directory",
+ "sts-ldap",
+ "sts-pki",
+ "sts-registers",
+ "sts-store",
+ "tracing",
+]
+
+[[package]]
 name = "sts-directory"
 version = "0.1.0"
 dependencies = [
@@ -5932,6 +5950,7 @@ dependencies = [
  "sts-core",
  "sts-credentials",
  "sts-crypto",
+ "sts-devices",
  "sts-directory",
  "sts-enroll",
  "sts-gnap",

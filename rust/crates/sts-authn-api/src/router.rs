@@ -151,6 +151,7 @@ async fn serve(
             over_tls,
         ),
         address: mounted.http.client_address_of(&headers, peer.as_ref()),
+        certificate: request.extensions().get().cloned(),
         headers,
         body: body_text,
     };

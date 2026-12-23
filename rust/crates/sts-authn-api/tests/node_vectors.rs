@@ -78,6 +78,7 @@ fn build(version: &str) -> Built {
     );
     let said = Arc::new(Said::default());
     let stack = SignInStack::declare(RuntimeParts {
+        devices: None,
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings: settings.clone(),
         mode: mode.clone(),
@@ -699,6 +700,7 @@ async fn rust_answers_every_step_as_node_did() {
                         prefix: String::new(),
                         own_origins: vec![origin.clone()],
                         address: "127.0.0.1".into(),
+                        certificate: None,
                     };
                     let sent = built.stack.api.serve(&arrived).await;
                     let cookies: Vec<String> = sent

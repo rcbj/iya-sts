@@ -59,13 +59,27 @@ pub(super) fn directory(
         StoreMode::Memory,
         None,
         settings.clone(),
-        life,
+        life.clone(),
         live.clone(),
     );
     live.replace_realm("default", rows);
     let base = registry.base_dn_of(&registry.default_realm());
     let tree = Arc::new(Mutex::new(Directory::new(&base)));
-    let dir = LiveDir::new(settings, registry, live, persistence, tree);
+    let devices = crate::devices::Register::declare(crate::devices::Parts {
+        settings: settings.clone(),
+        mode: mode.clone(),
+        registry: registry.clone(),
+        lifecycle: life,
+        handles: Arc::default(),
+        live: live.clone(),
+        index: sts_directory::LiveIndex::new(live.clone()),
+        audit: Arc::new(sts_audit::AuditLog::new(
+            sts_audit::AuditPorts::local(settings.clone()),
+        )),
+        signals: crate::account_events::Signals::default(),
+    });
+    let dir =
+        LiveDir::new(settings, registry, live, persistence, tree, devices);
     (dir, mode)
 }
 

@@ -347,7 +347,21 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddCredentialClaim
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
-        | Operation::PopulateDirectory => Some(Handler::Family),
+        | Operation::PopulateDirectory
+        | Operation::GetDevices
+        | Operation::CreateDevice
+        | Operation::UpdateDevice
+        | Operation::RemoveDevice
+        | Operation::AddDeviceKey
+        | Operation::RemoveDeviceKey
+        | Operation::SetDeviceCompliance
+        | Operation::SetDeviceStatus
+        | Operation::ReportDeviceCompliance
+        | Operation::GetDevicesMonitor
+        | Operation::GetDeviceRegistration
+        | Operation::GetUserDevices
+        | Operation::RemoveUserDevice
+        | Operation::GetNewDeviceForm => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }
@@ -387,7 +401,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/spiffe/brokers/:action"
         | "/admin-api/spiffe/agents/:action"
         | "/admin-api/saml11/:action"
-        | "/admin-api/saml2/:action" => Some(Handler::Family),
+        | "/admin-api/saml2/:action"
+        | "/admin-api/devices/:action" => Some(Handler::Family),
         _ => None,
     }
 }

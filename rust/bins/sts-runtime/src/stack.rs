@@ -949,6 +949,20 @@ impl Stack {
                 }),
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
+        // THE REGISTER OF DEVICES (`common/devices.ts`), before the sign-in
+        // service, which recognises them.
+        let devices =
+            crate::devices::Register::declare(crate::devices::Parts {
+                settings: settings.clone(),
+                mode: mode.clone(),
+                registry: registry.clone(),
+                lifecycle: lifecycle.clone(),
+                handles: handles.clone(),
+                live: directory.clone(),
+                index: index.clone(),
+                audit: audit.clone(),
+                signals: signals.clone(),
+            });
         let signin = sts_authn_api::wiring::SignInStack::declare(
             sts_authn_api::wiring::RuntimeParts {
                 index: index.clone(),
@@ -962,6 +976,9 @@ impl Stack {
                 version,
                 records: Some(records.clone()),
                 audit: Some(audit.clone()),
+                devices: Some(Arc::new(crate::devices::Recogniser(
+                    devices.clone(),
+                ))),
                 signals: Arc::new(signals.clone()),
                 crypto: threads.crypto.clone(),
             },
@@ -1012,6 +1029,7 @@ impl Stack {
         );
         let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
             Arc::new(crate::family_kerberos::policy::World {
+                devices: devices.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 lifecycle: lifecycle.clone(),
@@ -1040,6 +1058,7 @@ impl Stack {
             crate::claim_sets::ClaimSets::new(&lifecycle, &handles);
         let custom = Arc::new(crate::claim_sets::Issuing::over(
             &crate::admin_api::RegisterParts {
+                devices: devices.clone(),
                 signals: signals.clone(),
                 // It reads claims, and changes no application.
                 gnap: Default::default(),
@@ -1134,6 +1153,7 @@ impl Stack {
             Arc::new(crate::application_documents::DocumentSlot::default());
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                devices: devices.clone(),
                 trust: trust.clone(),
                 claim_sets,
                 directory_ports: directory_ports.clone(),
@@ -1235,6 +1255,7 @@ impl Stack {
             clustered,
             selected,
             forgetters: forgetters.clone(),
+            devices: devices.clone(),
         })?;
         for job in families.jobs() {
             scheduler.register(job)?;
@@ -1387,6 +1408,7 @@ impl Stack {
             gate: self.gate.clone(),
             units: self.units.clone(),
             load: self.load.clone(),
+            challenges: self.enroll.est.challenges(),
         });
         if self.pki.set(authority).is_err() {
             tracing::debug!("pki: the authority was already made.");
@@ -1432,6 +1454,10 @@ impl Stack {
         let mut routes = self
             .authn_routes
             .clone()
+            .layer(axum::middleware::from_fn_with_state(
+                self.trust.clone(),
+                crate::devices::certificate_of,
+            ))
             .route("/oauth2/jwks", axum::routing::get(jwks_get))
             .route(
                 "/{as}/oauth2/jwks",
