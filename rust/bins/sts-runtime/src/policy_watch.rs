@@ -118,6 +118,15 @@ impl PolicyWatch {
         }
     }
 
+    /// `notePepPolicies(what)`: the remote points of a realm are told of a
+    /// change that is not one of its repository.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn tell(&self, realm: &str, what: &str) {
+        if let Some(points) = self.points.get() {
+            points(realm, what);
+        }
+    }
+
     /// What a repository tells its changes to. It does not keep this alive:
     /// the numbering keeps such a repository itself.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -126,9 +135,7 @@ impl PolicyWatch {
         Arc::new(move |realm, what| {
             if let Some(me) = me.upgrade() {
                 me.soon(realm);
-                if let Some(points) = me.points.get() {
-                    points(realm, what);
-                }
+                me.tell(realm, what);
             }
             Ok(())
         })

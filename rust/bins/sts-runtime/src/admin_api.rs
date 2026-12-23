@@ -70,6 +70,8 @@ mod roles;
 #[path = "admin_service_accounts.rs"]
 mod service_accounts_views;
 pub(crate) use roles::application_choices;
+#[path = "admin_authzen.rs"]
+pub(crate) mod authzen;
 #[path = "admin_sessions.rs"]
 mod sessions;
 #[path = "admin_views.rs"]
@@ -2430,6 +2432,9 @@ impl SetupPorts for Setup {
             .collect();
         Some(self.views.roles.of_application(identifier, &required))
     }
+    fn application_fga(&self, identifier: &str) -> Option<Json> {
+        self.views.fga.state(identifier)
+    }
     fn view(
         &self,
         asked: &sts_mgmt_api::families::Asked<'_>,
@@ -2995,14 +3000,13 @@ impl AdminStack {
         });
         let permissions =
             registers.permissions(reg_mode.clone(), parts.audit.clone());
-        registers
-            .apps
-            .set_fga_lifecycle(Some(Arc::new(fga::FgaPolicies {
-                settings: settings.clone(),
-                store: console_roles.store.clone(),
-                audit: parts.audit.clone(),
-                apps: Arc::downgrade(&registers.apps),
-            })));
+        let fga_policies = Arc::new(fga::FgaPolicies {
+            settings: settings.clone(),
+            store: console_roles.store.clone(),
+            audit: parts.audit.clone(),
+            apps: Arc::downgrade(&registers.apps),
+        });
+        registers.apps.set_fga_lifecycle(Some(fga_policies.clone()));
         let Registers {
             dir,
             apps,
@@ -3038,6 +3042,18 @@ impl AdminStack {
                 webauthn: parts.webauthn.clone(),
             });
         let designator = Arc::new(designator_over(&parts, dir.clone()));
+        let callers = Arc::new(authzen::Callers {
+            dir: dir.clone(),
+            apps: apps.clone(),
+            settings: settings.clone(),
+            audit: parts.audit.clone(),
+            groups: Arc::new(groups::GroupWriter {
+                dir: dir.clone(),
+                settings: settings.clone(),
+                audit: Some(parts.audit.clone()),
+                remote_peps: Some(designator.clone()),
+            }),
+        });
         let people = Arc::new(sts_registers::people::People::new(
             sts_registers::people::PeopleDeps {
                 people: Some(Arc::new(PersonWriter {
@@ -3214,6 +3230,17 @@ impl AdminStack {
                             mode: mode.clone(),
                         },
                     xacml: console_xacml,
+                    authzen: authzen::ConsoleAuthzen {
+                        callers: callers.clone(),
+                        watch: parts.watch.clone(),
+                    },
+                    fga: fga::FgaSwitch {
+                        policies: fga_policies,
+                        apps: apps.clone(),
+                        engine: engines.engine.clone(),
+                        callers,
+                        watch: parts.watch.clone(),
+                    },
                     policies: policies::ConsolePolicies {
                         dir: dir.clone(),
                         apps: apps.clone(),

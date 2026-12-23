@@ -244,6 +244,10 @@ pub struct Views {
     pub claims: super::claims::ConsoleClaims,
     /// The policy repository and its editor (`admin_xacml.rs`).
     pub xacml: super::xacml::ConsoleXacml,
+    /// The AuthZEN API's catalogue and callers (`admin_authzen.rs`).
+    pub authzen: super::authzen::ConsoleAuthzen,
+    /// An application's own fine-grained policy (`admin_fga.rs`).
+    pub fga: super::fga::FgaSwitch,
     /// Directory > Policies (`admin_policies.rs`).
     pub policies: super::policies::ConsolePolicies,
     /// The service accounts (`admin_service_accounts.rs`).
@@ -378,6 +382,13 @@ impl Views {
             }
             _ if asked.family == "logout" => {
                 return Some(self.sessions.logout_act(&self.with_action(asked)))
+            }
+            _ if asked.family == "authzen" => {
+                return self.authzen.answer(asked, setup, asked.body)
+            }
+            _ if asked.family == "application-fga" => {
+                let actor = actor_of(asked);
+                return self.fga.act(asked.action, asked.body, &actor);
             }
             _ if asked.family == "xacml" => {
                 return self.xacml.answer(

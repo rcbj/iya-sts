@@ -141,6 +141,12 @@ pub trait SetupPorts: Send + Sync {
         let _ = row;
         None
     }
+    /// An application's fine-grained policy and its switch
+    /// (`applicationFgaState()`); None where it cannot be read.
+    fn application_fga(&self, identifier: &str) -> Option<Json> {
+        let _ = identifier;
+        None
+    }
     /// A read answered over what the runtime holds (`GET /admin-api/groups`
     /// and the views ported after it, #444 phase 5's `apis3` slice): the
     /// answer, or None where this process has nothing to answer it with,

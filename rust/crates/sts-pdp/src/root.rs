@@ -15,7 +15,7 @@ use sts_xacml::request::{Request, Response, Status};
 
 use crate::builtin::BuiltIn;
 use crate::engine::Engine;
-use crate::ports::Asked;
+use crate::ports::{Asked, Fault};
 
 /// The obligations this service's own enforcement point can discharge.
 pub const DISCHARGEABLE: [&str; 1] = ["urn:sts:xacml:obligation:log"];
@@ -36,6 +36,19 @@ fn decided(answer: Response) -> Decided {
     Decided {
         code: is_broken.then_some(codes::STS_XACML_0013),
         answer,
+    }
+}
+
+impl Decided {
+    /// No decision, because what it is made from could not be read.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn unread(why: &Fault) -> Decided {
+        let (said, status) =
+            (Some(why.to_string()), StatusCode::ProcessingError);
+        Decided {
+            answer: unevaluated(Decision::Indeterminate, status, said),
+            code: Some(codes::STS_XACML_0351),
+        }
     }
 }
 

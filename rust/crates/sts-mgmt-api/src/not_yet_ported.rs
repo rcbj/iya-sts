@@ -11,7 +11,6 @@ macro_rules! not_yet_ported {
     () => {
         Operation::GetStsMetadata
         | Operation::GetCryptoMetadata
-        | Operation::GetXacmlAuthzen
         | Operation::GetEncryption
         | Operation::RotateDataKeys
         | Operation::ReencryptDataKeys
@@ -169,10 +168,6 @@ macro_rules! not_yet_ported {
         | Operation::DeleteAuthorizationServer
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
-        | Operation::EnableApplicationFga
-        | Operation::DisableApplicationFga
-        | Operation::CreateApplicationFgaPolicy
-        | Operation::ResetApplicationFgaPolicy
         | Operation::IssueApplicationSoftwareStatement
         | Operation::RevokeApplicationRegistration
         | Operation::RefreshApplicationMetadata
@@ -277,10 +272,6 @@ macro_rules! not_yet_ported {
         | Operation::UpdateSecretDestination
         | Operation::RemoveSecretDestination
         | Operation::TestSecretDestination
-        | Operation::SetAuthzenAttribute
-        | Operation::RemoveAuthzenAttribute
-        | Operation::SetAuthzenScope
-        | Operation::SetAuthzenCallbacks
         | Operation::ApproveAuthzenAccessRequest
         | Operation::DenyAuthzenAccessRequest
         | Operation::RevokeAuthzenAccessRequest

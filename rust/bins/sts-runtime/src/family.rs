@@ -535,6 +535,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         saml2,
         saml11,
         ws_trust,
+        crate::family_authzen::Authzen::family(shared.clone()),
         crate::family_home::Home::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),

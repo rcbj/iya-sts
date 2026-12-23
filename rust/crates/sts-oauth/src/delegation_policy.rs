@@ -893,6 +893,25 @@ impl DelegationPolicy {
     /// on.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn decide_with_facts(&self, question: &Question) -> (Json, Decision) {
+        self.decided_by(question, &exchange_verdict)
+    }
+
+    /// [`DelegationPolicy::decide`], by somebody else's verdict: it is given
+    /// the facts, the mode and the settings.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn decide_by(
+        &self,
+        question: &Question,
+        verdict: &dyn Fn(&Json, &str, &Json) -> Json,
+    ) -> Decision {
+        self.decided_by(question, verdict).1
+    }
+
+    fn decided_by(
+        &self,
+        question: &Question,
+        verdict: &dyn Fn(&Json, &str, &Json) -> Json,
+    ) -> (Json, Decision) {
         let subject = self.party_facts(&question.subject);
         let actor = self.party_facts(&question.actor);
         let mut source_id = String::new();
@@ -956,7 +975,7 @@ impl DelegationPolicy {
             "defaultSemantics": self.setting("delegation.defaultSemantics"),
             "actorRole": self.setting("delegation.actorRole"),
         });
-        let answer = exchange_verdict(&facts, self.mode.current(), &settings);
+        let answer = verdict(&facts, self.mode.current(), &settings);
         let allowed = answer["verdict"] == "allow";
         let semantics = if allowed {
             text(answer.get("semantics"))

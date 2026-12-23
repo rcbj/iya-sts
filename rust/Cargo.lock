@@ -5988,6 +5988,7 @@ dependencies = [
  "sts-audit",
  "sts-authn",
  "sts-authn-api",
+ "sts-authzen",
  "sts-cache",
  "sts-cluster",
  "sts-core",

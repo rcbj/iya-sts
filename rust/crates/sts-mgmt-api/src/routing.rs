@@ -244,6 +244,15 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetPolicies
         | Operation::GetConfigDump
         | Operation::GetXacml
+        | Operation::GetXacmlAuthzen
+        | Operation::SetAuthzenAttribute
+        | Operation::RemoveAuthzenAttribute
+        | Operation::SetAuthzenScope
+        | Operation::SetAuthzenCallbacks
+        | Operation::EnableApplicationFga
+        | Operation::DisableApplicationFga
+        | Operation::CreateApplicationFgaPolicy
+        | Operation::ResetApplicationFgaPolicy
         | Operation::GetXacmlPolicies
         | Operation::GetXacmlEditor
         | Operation::GetXacmlDecision
@@ -508,7 +517,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/sessions/:action"
         | "/admin-api/logout/:action"
         | "/admin-api/userinfo-claims/:action"
-        | "/admin-api/xacml/:action" => Some(Handler::View),
+        | "/admin-api/xacml/:action"
+        | "/admin-api/xacml/authzen/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
         | "/admin-api/gnap/:action"

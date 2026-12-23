@@ -137,6 +137,7 @@ pub fn list(setup: &Setup<'_>, query: &Query, base: &str) -> Option<Answered> {
                 body["page"]["roles"] = roles;
             }
             body["page"]["config"] = configuration(setup, &row);
+            body["page"]["fga"] = json!(setup.ports.application_fga(one));
         }
         body
     };

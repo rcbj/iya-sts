@@ -73,6 +73,7 @@ mod claim_sets;
 mod decision_count_tests;
 mod family;
 mod family_account;
+mod family_authzen;
 mod family_federation;
 mod family_gate;
 mod family_gnap;

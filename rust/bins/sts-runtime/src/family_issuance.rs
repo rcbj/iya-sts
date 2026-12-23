@@ -449,6 +449,19 @@ impl Issuance {
         self.gate.check(&realm::current_id(), asked)
     }
 
+    /// `gate.checkExchange(asked)`: the realm's own policy, asked whether
+    /// one party may act for another.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn check_exchange(&self, asked: &Json) -> Json {
+        self.gate.check_exchange(&realm::current_id(), asked)
+    }
+
+    /// `gate.checkScopes(asked)`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn check_scopes(&self, asked: &Json) -> Json {
+        self.gate.check_scopes(&realm::current_id(), asked)
+    }
+
     /// `authn.roleChoiceOwed(session, application)`: whether the person has
     /// still to choose a dynamic role this application requires. One that
     /// cannot be decided is not owed: the issuance reads the roles the
