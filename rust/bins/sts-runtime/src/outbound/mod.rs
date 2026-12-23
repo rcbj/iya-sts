@@ -445,17 +445,10 @@ impl OutboundDoor {
     /// An HTTP request, and its answer whatever the status.
     #[tracing::instrument(level = "debug", skip_all, fields(what = ask.family.what))]
     pub async fn send(&self, ask: Ask<'_>) -> Result<Answer, Unanswered> {
-        if !self
-            .parts
-            .settings
-            .value_of("federation.outbound")
-            .as_bool()
-        {
-            return Err(Unanswered::new(
-                How::Off,
-                "outbound requests are turned off (federation.outbound)",
-            ));
-        }
+        self.parts
+            .policy
+            .sends(ask.family)
+            .map_err(|why| Unanswered::new(How::Off, why))?;
         let url = Url::parse(ask.url)
             .map_err(|_| Unanswered::new(How::Url, "it is not a URL"))?;
         let host = url.host_str().unwrap_or("").to_string();

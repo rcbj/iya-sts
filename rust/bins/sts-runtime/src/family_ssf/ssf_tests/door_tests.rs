@@ -158,6 +158,27 @@ impl Service {
     }
 }
 
+impl Service {
+    /// Once the stream's one push was counted as delivered or as failed.
+    async fn settled(&self, id: &str) {
+        let counted = || {
+            let rows = self.rows("ssf_streams.streams");
+            let row = rows.into_iter().find(|(one, _)| one == id).unwrap();
+            ["delivered", "failed"]
+                .iter()
+                .any(|n| row.1["counters"][n].as_u64().unwrap_or(0) > 0)
+        };
+        let settled = async {
+            while !counted() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), settled)
+            .await
+            .unwrap();
+    }
+}
+
 async fn pushed_once_it_is_kept(atomic: bool) {
     let on = Service::start(plain(atomic)).await;
     let ann = basic("ann");
@@ -229,6 +250,57 @@ async fn an_event_is_pushed_once_it_is_kept() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_event_is_pushed_once_it_is_kept_in_units() {
     pushed_once_it_is_kept(true).await;
+}
+
+/// One of the two switches off: whether a push reaches its receiver, and
+/// whether a partner is polled.
+async fn one_switch_off(group: &str, name: &str) -> (bool, bool) {
+    let mut settings = plain(false);
+    settings[group][name] = json!(false);
+    let on = Service::start(settings).await;
+    let ann = basic("ann");
+    let there = Peer::start(|got: Got| async move {
+        let kind = [("content-type", "application/json")];
+        match got.path.as_str() {
+            "/token" => (kind, r#"{"access_token":"t"}"#).into_response(),
+            "/poll" => (kind, r#"{"sets":{}}"#).into_response(),
+            _ => StatusCode::ACCEPTED.into_response(),
+        }
+    })
+    .await;
+    let asked = json!({
+        "delivery": { "method": PUSH,
+                      "endpoint_url": format!("{}/push", there.url) },
+        "events_requested": [VERIFICATION] });
+    let made = on.ask("POST", "/ssf/stream", &ann, &asked).await;
+    assert_eq!(made.status, 201, "{}", made.text);
+    let id = made.json()["stream_id"].clone();
+    let asked = json!({ "stream_id": id, "state": "s" });
+    on.ask("POST", "/ssf/verify", &ann, &asked).await;
+    // Whatever became of the push, it has when none is under way.
+    on.settled(id.as_str().unwrap()).await;
+    on.partner(
+        &there.url,
+        json!({ "delivery": "poll",
+                "pollEndpoint": format!("{}/poll", there.url) }),
+    );
+    on.run_job("ssf.foreign-poll").await;
+    let came = |path: &str| !there.at(path).is_empty();
+    let out = (came("/push"), came("/poll"));
+    on.stop().await;
+    out
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_partners_switch_stops_no_push() {
+    let (pushed, polled) = one_switch_off("federation", "outbound").await;
+    assert!(pushed && !polled, "pushed {pushed}, polled {polled}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_push_switch_stops_every_push_and_no_partner() {
+    let (pushed, polled) = one_switch_off("ssf", "pushDelivery").await;
+    assert!(!pushed && polled, "pushed {pushed}, polled {polled}");
 }
 
 /// The store, taken away.
