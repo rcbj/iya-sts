@@ -1336,8 +1336,8 @@
     "text": "Recuperación de cuenta para una persona que tiene una llave de acceso"
   },
   "passkey.FIELDS.recoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` DE FORMA PREDETERMINADA EN DESARROLLO, `not-weaker` EN PRODUCTO. Si una forma de volver a la cuenta que no pide ninguna llave de acceso — un enlace de restablecimiento de contraseña, un enlace de activación, un código de recuperación, un código o enlace enviado por correo — restablece el acceso de una persona que tiene una. `any`: de inmediato. `not-weaker`: el primer inicio de sesión posterior que no sea con llave de acceso no llega a ninguna aplicación; la persona registra una llave de acceso que cumpla esta política e inicia sesión con ella. `operator-only`: como not-weaker, y se rechazan las puertas de autoservicio (el formulario de contraseña olvidada, un código de recuperación o un código o enlace enviado por correo al iniciar sesión); solo queda el enlace de restablecimiento, la contraseña generada o el enlace de activación de un administrador. Si se omite al guardar, se mantiene el valor predeterminado integrado."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` DE FORMA PREDETERMINADA EN DESARROLLO, `not-weaker` EN PRODUCTO. Si una forma de volver a la cuenta que no pide ninguna llave de acceso — un enlace de restablecimiento de contraseña, un enlace de activación, un código de recuperación, un código o enlace enviado por correo — restablece el acceso de una persona que tiene una. `any`: de inmediato. `not-weaker`: el primer inicio de sesión posterior que no sea con llave de acceso no llega a ninguna aplicación; la persona registra una llave de acceso que cumpla esta política e inicia sesión con ella. `operator-only`: como not-weaker, y se rechazan las puertas de autoservicio (el formulario de contraseña olvidada, un código de recuperación o un código o enlace enviado por correo al iniciar sesión); solo queda el enlace de restablecimiento, la contraseña generada o el enlace de activación de un administrador. Si se omite al guardar, se mantiene el valor predeterminado integrado. Una tarjeta PIV cuenta aquí como una llave de acceso."
   },
   "passkey.FIELDS.attestationAlgorithms.label": {
     "en": "fe72fed238e39ede",
@@ -1472,8 +1472,8 @@
     "text": "ACTIVADO DE FORMA PREDETERMINADA: un solo paso \"Usar llave de acceso\" cuya solicitud enumera todas las llaves de acceso de la persona, y el navegador ofrece la que esté presente. Desactivado, a una persona con más de una se le muestra una opción por llave de acceso, por su nombre, y la solicitud indica solo esa."
   },
   "passkey.SCHEMA.attributes.stsPasskeyRecoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` DE FORMA PREDETERMINADA EN DESARROLLO, `not-weaker` EN PRODUCTO. Si una forma de volver a la cuenta que no pide ninguna llave de acceso — un enlace de restablecimiento de contraseña, un enlace de activación, un código de recuperación, un código o enlace enviado por correo — restablece el acceso de una persona que tiene una. `any`: de inmediato. `not-weaker`: el primer inicio de sesión posterior que no sea con llave de acceso no llega a ninguna aplicación; la persona registra una llave de acceso que cumpla esta política e inicia sesión con ella. `operator-only`: como not-weaker, y se rechazan las puertas de autoservicio (el formulario de contraseña olvidada, un código de recuperación o un código o enlace enviado por correo al iniciar sesión); solo queda el enlace de restablecimiento, la contraseña generada o el enlace de activación de un administrador. Si se omite al guardar, se mantiene el valor predeterminado integrado."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` DE FORMA PREDETERMINADA EN DESARROLLO, `not-weaker` EN PRODUCTO. Si una forma de volver a la cuenta que no pide ninguna llave de acceso — un enlace de restablecimiento de contraseña, un enlace de activación, un código de recuperación, un código o enlace enviado por correo — restablece el acceso de una persona que tiene una. `any`: de inmediato. `not-weaker`: el primer inicio de sesión posterior que no sea con llave de acceso no llega a ninguna aplicación; la persona registra una llave de acceso que cumpla esta política e inicia sesión con ella. `operator-only`: como not-weaker, y se rechazan las puertas de autoservicio (el formulario de contraseña olvidada, un código de recuperación o un código o enlace enviado por correo al iniciar sesión); solo queda el enlace de restablecimiento, la contraseña generada o el enlace de activación de un administrador. Si se omite al guardar, se mantiene el valor predeterminado integrado. Una tarjeta PIV cuenta aquí como una llave de acceso."
   },
   "passkey.SCHEMA.attributes.stsPasskeyAttestationAlgorithms.what": {
     "en": "cb4ed83be3a69177",
@@ -1504,8 +1504,8 @@
     "text": "Para qué sirve el perfil, para la próxima persona que lo lea."
   },
   "passkey.SCHEMA.personAttributes.stsRecoveryPending.what": {
-    "en": "bb82df307a8e5b9a",
-    "text": "Una recuperación restableció el acceso de esta persona, que tiene una llave de acceso, y ninguna llave de acceso ha iniciado su sesión desde entonces: la puerta y el momento, como `<door> <ISO 8601 instant>`. Mientras el recoveryAssurance de la política de llaves de acceso sea not-weaker u operator-only, un inicio de sesión que no sea con llave de acceso no llega a ninguna aplicación. Lo mantiene este servicio."
+    "en": "390cdf5bfe62d4b1",
+    "text": "Una recuperación restableció el acceso de esta persona, que tiene una llave de acceso, y ninguna llave de acceso ha iniciado su sesión desde entonces: la puerta y el momento, como `<door> <ISO 8601 instant>`. Mientras el recoveryAssurance de la política de llaves de acceso sea not-weaker u operator-only, un inicio de sesión que no sea con llave de acceso no llega a ninguna aplicación. Lo mantiene este servicio. Una tarjeta PIV cuenta aquí como una llave de acceso."
   },
   "passkey.SCHEMA.personAttributes.stsPasswordResetSource.what": {
     "en": "110d1231fc9be5f4",
@@ -1628,12 +1628,12 @@
     "text": "una recuperación de cuenta restablece el acceso de inmediato, sea cual sea la llave de acceso que tenga la persona"
   },
   "passkey.sentences.recoveryNotWeaker": {
-    "en": "37557fd6d60301ce",
-    "text": "tras una recuperación de cuenta, una persona que tiene una llave de acceso no llega a ninguna aplicación hasta que una llave de acceso que cumpla esta política haya iniciado su sesión"
+    "en": "8fd46912799a95d3",
+    "text": "tras una recuperación de cuenta, una persona que tiene una llave de acceso no llega a ninguna aplicación hasta que una llave de acceso que cumpla esta política haya iniciado su sesión (una tarjeta PIV cuenta como una llave de acceso)"
   },
   "passkey.sentences.recoveryOperatorOnly": {
-    "en": "1a8f0b4a3319a435",
-    "text": "una persona que tiene una llave de acceso solo recupera su cuenta a través de un administrador, y después no llega a ninguna aplicación hasta que una llave de acceso que cumpla esta política haya iniciado su sesión"
+    "en": "bdc2253d91ed2897",
+    "text": "una persona que tiene una llave de acceso solo recupera su cuenta a través de un administrador, y después no llega a ninguna aplicación hasta que una llave de acceso que cumpla esta política haya iniciado su sesión (una tarjeta PIV cuenta como una llave de acceso)"
   },
   "passkey.sentences.registrationList": {
     "en": "fec8859790708542",

@@ -172,7 +172,7 @@ model PolicyPasskey {
   stsPasskeyAggregateDevices?: boolean;
   @attr(#{
     kind: "single",
-    what: "`any` BY DEFAULT IN DEVELOPMENT, `not-weaker` IN PRODUCT. Whether a way back into the account that asks for no passkey — a password reset link, an activation link, a recovery code, an emailed code or link — restores access for a person who holds one. `any`: at once. `not-weaker`: the first sign-in after it that is not a passkey sign-in reaches no application; the person registers a passkey that satisfies this policy and signs in with it. `operator-only`: as not-weaker, and the self-service doors (the forgot-password form, a recovery code or an emailed code or link at sign-in) are refused; only an administrator's reset link, generated password or activation link remains. Left out of a save, the built-in default is kept.",
+    what: "`any` BY DEFAULT IN DEVELOPMENT, `not-weaker` IN PRODUCT. Whether a way back into the account that asks for no passkey — a password reset link, an activation link, a recovery code, an emailed code or link — restores access for a person who holds one. `any`: at once. `not-weaker`: the first sign-in after it that is not a passkey sign-in reaches no application; the person registers a passkey that satisfies this policy and signs in with it. `operator-only`: as not-weaker, and the self-service doors (the forgot-password form, a recovery code or an emailed code or link at sign-in) are refused; only an administrator's reset link, generated password or activation link remains. Left out of a save, the built-in default is kept. A PIV card counts as a passkey does here.",
     field: #{key: "recoveryAssurance", type: "enum", dflt: "any", optional: true, label: "Account recovery for a person who holds a passkey"}
   })
   stsPasskeyRecoveryAssurance?: string;
@@ -230,7 +230,7 @@ model PolicyPasskey {
   onPerson: true
 })
 model PolicyPasskeyOnPerson {
-  @attr(#{kind: "single", what: "A recovery restored access to this person, who holds a passkey, and no passkey has signed them in since: the door and when, as `<door> <ISO 8601 instant>`. While the passkey policy's recoveryAssurance is not-weaker or operator-only, a sign-in that is not a passkey reaches no application. Maintained by this service."})
+  @attr(#{kind: "single", what: "A recovery restored access to this person, who holds a passkey, and no passkey has signed them in since: the door and when, as `<door> <ISO 8601 instant>`. While the passkey policy's recoveryAssurance is not-weaker or operator-only, a sign-in that is not a passkey reaches no application. Maintained by this service. A PIV card counts as a passkey does here."})
   stsRecoveryPending?: string;
   @attr(#{kind: "single", what: "Who issued the password reset link on this entry: `self` (the forgot-password form) or `operator` (an administrator). Written and cleared with the link. Maintained by this service."})
   stsPasswordResetSource?: string;

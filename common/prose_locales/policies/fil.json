@@ -1336,8 +1336,8 @@
     "text": "Pag-recover ng account para sa taong may hawak na passkey"
   },
   "passkey.FIELDS.recoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` BILANG DEFAULT SA DEVELOPMENT, `not-weaker` SA PRODUCT. Kung ang isang paraan pabalik sa account na hindi humihingi ng passkey — isang link sa pag-reset ng password, isang activation link, isang recovery code, isang code o link na ipinadala sa email — ay nagbabalik ng access para sa taong may hawak nito. `any`: agad-agad. `not-weaker`: ang unang sign-in pagkatapos nito na hindi passkey sign-in ay hindi makakarating sa anumang application; magre-register ang tao ng passkey na tumutugon sa patakarang ito at magsa-sign in gamit ito. `operator-only`: gaya ng not-weaker, at tinatanggihan ang mga self-service na pinto (ang form na nakalimutan ang password, isang recovery code o isang code o link na ipinadala sa email sa sign-in); ang reset link, nabuong password o activation link lang ng isang administrator ang natitira. Kapag hindi isinama sa pag-save, pinananatili ang built-in na default."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` BILANG DEFAULT SA DEVELOPMENT, `not-weaker` SA PRODUCT. Kung ang isang paraan pabalik sa account na hindi humihingi ng passkey — isang link sa pag-reset ng password, isang activation link, isang recovery code, isang code o link na ipinadala sa email — ay nagbabalik ng access para sa taong may hawak nito. `any`: agad-agad. `not-weaker`: ang unang sign-in pagkatapos nito na hindi passkey sign-in ay hindi makakarating sa anumang application; magre-register ang tao ng passkey na tumutugon sa patakarang ito at magsa-sign in gamit ito. `operator-only`: gaya ng not-weaker, at tinatanggihan ang mga self-service na pinto (ang form na nakalimutan ang password, isang recovery code o isang code o link na ipinadala sa email sa sign-in); ang reset link, nabuong password o activation link lang ng isang administrator ang natitira. Kapag hindi isinama sa pag-save, pinananatili ang built-in na default. Ang PIV card ay ibinibilang dito na parang passkey."
   },
   "passkey.FIELDS.attestationAlgorithms.label": {
     "en": "fe72fed238e39ede",
@@ -1472,8 +1472,8 @@
     "text": "NAKA-ON BILANG DEFAULT: iisang hakbang na \"Use passkey\" na ang request ay naglilista ng bawat passkey ng tao, at iniaalok ng browser kung alin ang naroroon. Kapag naka-off, ang taong may higit sa isa ay pinapakitaan ng pagpipilian sa bawat passkey, ayon sa pangalan nito, at iyon lang ang pinangangalanan ng request."
   },
   "passkey.SCHEMA.attributes.stsPasskeyRecoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` BILANG DEFAULT SA DEVELOPMENT, `not-weaker` SA PRODUCT. Kung ang isang paraan pabalik sa account na hindi humihingi ng passkey — isang link sa pag-reset ng password, isang activation link, isang recovery code, isang code o link na ipinadala sa email — ay nagbabalik ng access para sa taong may hawak nito. `any`: agad-agad. `not-weaker`: ang unang sign-in pagkatapos nito na hindi passkey sign-in ay hindi makakarating sa anumang application; magre-register ang tao ng passkey na tumutugon sa patakarang ito at magsa-sign in gamit ito. `operator-only`: gaya ng not-weaker, at tinatanggihan ang mga self-service na pinto (ang form na nakalimutan ang password, isang recovery code o isang code o link na ipinadala sa email sa sign-in); ang reset link, nabuong password o activation link lang ng isang administrator ang natitira. Kapag hindi isinama sa pag-save, pinananatili ang built-in na default."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` BILANG DEFAULT SA DEVELOPMENT, `not-weaker` SA PRODUCT. Kung ang isang paraan pabalik sa account na hindi humihingi ng passkey — isang link sa pag-reset ng password, isang activation link, isang recovery code, isang code o link na ipinadala sa email — ay nagbabalik ng access para sa taong may hawak nito. `any`: agad-agad. `not-weaker`: ang unang sign-in pagkatapos nito na hindi passkey sign-in ay hindi makakarating sa anumang application; magre-register ang tao ng passkey na tumutugon sa patakarang ito at magsa-sign in gamit ito. `operator-only`: gaya ng not-weaker, at tinatanggihan ang mga self-service na pinto (ang form na nakalimutan ang password, isang recovery code o isang code o link na ipinadala sa email sa sign-in); ang reset link, nabuong password o activation link lang ng isang administrator ang natitira. Kapag hindi isinama sa pag-save, pinananatili ang built-in na default. Ang PIV card ay ibinibilang dito na parang passkey."
   },
   "passkey.SCHEMA.attributes.stsPasskeyAttestationAlgorithms.what": {
     "en": "cb4ed83be3a69177",
@@ -1504,8 +1504,8 @@
     "text": "Para saan ang profile, para sa susunod na tao."
   },
   "passkey.SCHEMA.personAttributes.stsRecoveryPending.what": {
-    "en": "bb82df307a8e5b9a",
-    "text": "Ibinalik ng isang pag-recover ang access ng taong ito, na may hawak na passkey, at wala pang passkey na nag-sign in sa kanya mula noon: ang pinto at kailan, bilang `<door> <ISO 8601 instant>`. Habang not-weaker o operator-only ang recoveryAssurance ng patakaran sa passkey, ang sign-in na hindi passkey ay hindi makakarating sa anumang application. Pinananatili ng serbisyong ito."
+    "en": "390cdf5bfe62d4b1",
+    "text": "Ibinalik ng isang pag-recover ang access ng taong ito, na may hawak na passkey, at wala pang passkey na nag-sign in sa kanya mula noon: ang pinto at kailan, bilang `<door> <ISO 8601 instant>`. Habang not-weaker o operator-only ang recoveryAssurance ng patakaran sa passkey, ang sign-in na hindi passkey ay hindi makakarating sa anumang application. Pinananatili ng serbisyong ito. Ang PIV card ay ibinibilang dito na parang passkey."
   },
   "passkey.SCHEMA.personAttributes.stsPasswordResetSource.what": {
     "en": "110d1231fc9be5f4",
@@ -1628,12 +1628,12 @@
     "text": "agad na ibinabalik ng pag-recover ng account ang access, anuman ang passkey na hawak ng tao"
   },
   "passkey.sentences.recoveryNotWeaker": {
-    "en": "37557fd6d60301ce",
-    "text": "pagkatapos ng pag-recover ng account, ang taong may hawak na passkey ay hindi makakarating sa anumang application hangga't hindi siya nai-sign in ng passkey na tumutugon sa patakarang ito"
+    "en": "8fd46912799a95d3",
+    "text": "pagkatapos ng pag-recover ng account, ang taong may hawak na passkey ay hindi makakarating sa anumang application hangga't hindi siya nai-sign in ng passkey na tumutugon sa patakarang ito (ang PIV card ay ibinibilang na parang passkey)"
   },
   "passkey.sentences.recoveryOperatorOnly": {
-    "en": "1a8f0b4a3319a435",
-    "text": "ang taong may hawak na passkey ay makakapag-recover lang ng account sa pamamagitan ng isang administrator, at pagkatapos ay hindi makakarating sa anumang application hangga't hindi siya nai-sign in ng passkey na tumutugon sa patakarang ito"
+    "en": "bdc2253d91ed2897",
+    "text": "ang taong may hawak na passkey ay makakapag-recover lang ng account sa pamamagitan ng isang administrator, at pagkatapos ay hindi makakarating sa anumang application hangga't hindi siya nai-sign in ng passkey na tumutugon sa patakarang ito (ang PIV card ay ibinibilang na parang passkey)"
   },
   "passkey.sentences.registrationList": {
     "en": "fec8859790708542",

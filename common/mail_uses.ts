@@ -372,20 +372,21 @@ class MailUses {
   }
 
   // The recovery question for the forgot-password door (#724): the code of
-  // its refusal, or ''. A person holding no passkey is not covered, and a
+  // its refusal, or ''. A person holding neither a passkey nor
+  // a PIV card (#3149) is not covered, and a
   // process with no passkey policy (a test's deps) asks nothing.
   private recoveryRefused(creds: Json, username: string): string {
     const { log } = this.deps;
     log.debug("Entering MailUses.recoveryRefused().");
     const policy = this.deps.passkeyPolicy ? this.deps.passkeyPolicy() : null;
-    if (!policy || typeof creds.holdsPasskey !== 'function') {
+    if (!policy || typeof creds.recoveryCovered !== 'function') {
       log.debug("Leaving MailUses.recoveryRefused(). Not asked.");
       return '';
     }
     policy.select(username, '');
     const refused = policy.recoveryRefusal({ username: username,
       door: 'forgot-password', at: 'door',
-      covered: creds.holdsPasskey(username) });
+      covered: creds.recoveryCovered(username) });
     log.debug("Leaving MailUses.recoveryRefused(). " +
               (refused ? refused.code : 'allowed'));
     return refused ? refused.code : '';
