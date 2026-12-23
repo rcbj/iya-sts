@@ -773,6 +773,7 @@ async fn the_code_flow() {
             ciba: None,
             consents: None,
             offers: none_offered(),
+            sightings: Default::default(),
         };
         // ---- Discovery ---------------------------------------------------
         for case in cases

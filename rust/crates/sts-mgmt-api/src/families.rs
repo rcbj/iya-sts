@@ -90,13 +90,25 @@ pub fn family_of(path: &str) -> &'static str {
         "users/issue-signing-certificate"
         | "users/revoke-signing-certificate"
         | "applications/issue-signing-certificate"
-        | "applications/revoke-signing-certificate" => {
+        | "applications/revoke-signing-certificate"
+        | "users/issue-tls-client-certificate"
+        | "users/revoke-tls-client-certificate"
+        | "applications/issue-tls-client-certificate"
+        | "applications/revoke-tls-client-certificate" => {
             return "signing-certificates";
+        }
+        "users/certificates"
+        | "users/add-certificate"
+        | "users/remove-certificate"
+        | "applications/add-certificate"
+        | "applications/remove-certificate" => {
+            return "stored-certificates";
         }
         _ => {}
     }
     match under.split('/').next().unwrap_or("") {
         "pki" => "pki",
+        "truststores" => "truststores",
         "acme" => "acme",
         "est" => "est",
         "scep" => "scep",

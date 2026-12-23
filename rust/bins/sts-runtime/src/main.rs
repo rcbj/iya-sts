@@ -97,6 +97,7 @@ mod outbound;
 mod pki;
 mod policy_watch;
 mod saml;
+mod sightings;
 #[cfg(test)]
 mod signature_policy_tests;
 mod solo;

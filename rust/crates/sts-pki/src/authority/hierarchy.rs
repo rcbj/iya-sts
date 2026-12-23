@@ -230,6 +230,9 @@ pub struct CertifySpec {
     pub key_usage: Option<Vec<String>>,
     pub extensions: Option<Json>,
     pub holder_subject: Option<String>,
+    /// `{ name, value }` of the subject between its common name and its
+    /// organisation.
+    pub names: Vec<Json>,
 }
 
 /// Where the authority's settings come from.
@@ -1887,11 +1890,11 @@ impl Authority {
             "" => DEFAULT_ORGANISATION.to_string(),
             one => one.to_string(),
         };
-        let mut subject = vec![
-            json!({ "name": "CN", "value": spec.common_name.clone()
-                .unwrap_or_else(|| spec.slot.clone()) }),
-            json!({ "name": "O", "value": organisation }),
-        ];
+        let mut subject =
+            vec![json!({ "name": "CN", "value": spec.common_name.clone()
+                .unwrap_or_else(|| spec.slot.clone()) })];
+        subject.extend(spec.names.iter().cloned());
+        subject.push(json!({ "name": "O", "value": organisation }));
         if !str_of(&row, "country").is_empty() {
             subject.push(json!({ "name": "C", "value": row["country"] }));
         }

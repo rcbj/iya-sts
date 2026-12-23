@@ -33,6 +33,8 @@ use crate::ports::{Clock, OwnAuthorities};
 use crate::revocation::{Presented, Revocation, Verdict};
 use crate::rules::Rules;
 
+pub mod uploads;
+
 /// Where a chain ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
