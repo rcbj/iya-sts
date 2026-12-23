@@ -1032,7 +1032,7 @@ fn run(
         Handler::View => {
             let asked = crate::families::Asked {
                 operation_id: row.id,
-                family: "",
+                family: crate::families::family_of(row.path),
                 path: row.path,
                 action: &action,
                 query,
