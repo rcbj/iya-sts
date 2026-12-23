@@ -238,6 +238,27 @@ function eachRule(t, d) {
   log.debug('Leaving eachRule().');
 }
 
+// An agent that acts for itself, which asks with client credentials.
+function itself(t, d) {
+  log.debug('Entering itself().');
+  t.log.info('=== 1b. an agent that acts for itself ===');
+  const ask = function (change) {
+    return d.ask(A.ISSUE, function (f) {
+      Object.assign(f, { basis: 'itself', grant: 'client_credentials',
+        delegator: '', relationshipId: '', chain: [], holders: [],
+        parties: [], standing: [], lifecycles: ['active'], session: null,
+        sessionId: '', semantics: [], hostIds: [], hostCount: 0 },
+      change || {});
+    }, [{ scope: 'archive' }]);
+  };
+  t.equal(ask().ok, true, '1b. it needs no host');
+  refused(t, ask({ holds: 1, hostCount: 1 }), '0223', 'held',
+    '1b. a hold at one it has refuses it');
+  refused(t, ask({ attestation: 'stale' }), '0372', 'attestation',
+    '1b. and so does its evidence');
+  log.debug('Leaving itself().');
+}
+
 function values(t, d) {
   log.debug('Entering values().');
   t.log.info('=== 2. one value at a time ===');
@@ -321,6 +342,7 @@ function run(t) {
   log.debug('Entering run().');
   const d = decider();
   eachRule(t, d);
+  itself(t, d);
   values(t, d);
   needed(t, d);
   realm(t);

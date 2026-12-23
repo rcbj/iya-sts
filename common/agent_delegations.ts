@@ -1494,8 +1494,10 @@ class AgentDelegations {
   private refusedAs(refused: Json): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.refusedAs().");
-    const out = this.refuse(refused.code, SENTENCES[refused.code] ||
-      DIRECTION);
+    // Two rules share a code. One a caller has in the wrong direction is not
+    // told that there is a delegation the other way.
+    const out = this.refuse(refused.code, refused.reason === 'direction'
+      ? DIRECTION : SENTENCES[refused.code] || DIRECTION);
     log.debug("Leaving AgentDelegations.refusedAs().");
     return out;
   }
