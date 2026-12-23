@@ -2938,6 +2938,16 @@ impl TokenEndpoint {
                 Act::superseded(),
             );
         }
+        // A refresh is the person still using the grant: one that signs in
+        // once and refreshes for months is no dormant account.
+        let person = s(claims.get("username"));
+        if let Some(records) = self
+            .records
+            .as_ref()
+            .filter(|_| refreshed.is_ok() && !person.is_empty())
+        {
+            records.note_activity(&person, &s(claims.get("sub")));
+        }
         self.respond(refreshed)
     }
 

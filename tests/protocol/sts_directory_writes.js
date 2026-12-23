@@ -26,7 +26,9 @@
 //      person given memberOf naming the group (#1622); and the group's own
 //      mail — set at the create, refused when not an address
 //      (STS-LDAP-0177), set, replaced and cleared by cn or DN, idempotent,
-//      and refused for a group that is not there (STS-LDAP-0050).
+//      and refused for a group that is not there (STS-LDAP-0050); and a
+//      group and a person of ONE NAME: what is done to either, a delete
+//      included, leaves the other, and no act on a group reaches the person.
 //   B. A SCIM BULK OF DELETES (tests/directory_bulk_delete.js): every
 //      operation's own status in order (a missing id 404, a person the same
 //      Bulk already deleted 404); the holder of a sign-on session signed
@@ -126,7 +128,7 @@ async function removeRealms() {
   }
   log.debug("Leaving removeRealms().");
 }
-const FLOOR = 70;
+const FLOOR = 76;
 
 let checks = 0;
 function check(what, fn) {
@@ -1142,6 +1144,60 @@ async function longDn(dev) {
   log.debug("Leaving longDn().");
 }
 
+// `cn=x,ou=groups` and `uid=x,ou=users` are two entries, and the acts on
+// both are told apart by their path alone.
+async function oneName(r) {
+  log.debug("Entering oneName().");
+  log.info("=== A8. a group and a person of one name ===");
+  const api = realmBase(r.id) + "/admin-api";
+  const name = "dgw-both";
+  const personDn = await person(r, name);
+  let group = await scim(r, "POST", "/Groups",
+                         { schemas: [GROUP], displayName: name });
+  assert.strictEqual(group.status, HttpStatus.CREATED,
+                     group.text.slice(0, 300));
+  await ok(api + "/groups/set-mail", { group: name, mail: "both@dw.test" },
+           "gave the group an address");
+  const mail = (await read(personDn)).mail;
+  check("the group's address is not the person's", function () {
+    assert.deepStrictEqual(mail, [name + "@dw.test"]);
+  });
+  for (const act of ["delete", "disable", "set-password"]) {
+    const no = await call("POST", api + "/groups/" + act,
+                          { group: name, user: name, username: name,
+                            password: "Not-For-A-Group-9!" });
+    const still = await read(personDn);
+    check("a group has no act \"" + act + "\", and the person of its name " +
+          "is as they were", function () {
+      assert.ok(no.status >= HttpStatus.BAD_REQUEST &&
+                no.status < HttpStatus.INTERNAL_SERVER_ERROR,
+                no.status + " " + no.text.slice(0, 200));
+      assert.deepStrictEqual(still.mail, [name + "@dw.test"]);
+      assert.ok(!still.pwdaccountlockedtime, JSON.stringify(still));
+    });
+  }
+  const dropped = await scim(r, "DELETE", "/Groups/" + group.json.id);
+  const left = await read(personDn);
+  const none = await groupOf(r, name);
+  check("the group deleted leaves the person", function () {
+    assert.strictEqual(dropped.status, HttpStatus.NO_CONTENT, dropped.text);
+    assert.strictEqual(none.found, false);
+    assert.deepStrictEqual(left.uid, [name]);
+  });
+  group = await scim(r, "POST", "/Groups",
+                     { schemas: [GROUP], displayName: name });
+  assert.strictEqual(group.status, HttpStatus.CREATED,
+                     group.text.slice(0, 300));
+  await ok(api + "/users/delete", { user: name }, "deleted the person");
+  const gone = await call("GET", api + "/users?user=" + name);
+  const kept = await groupOf(r, name);
+  check("the person deleted leaves the group", function () {
+    assert.strictEqual(kept.found, true);
+    assert.ok(!((gone.json || {}).ldap || {}).entry, gone.text.slice(0, 300));
+  });
+  log.debug("Leaving oneName().");
+}
+
 async function test() {
   log.debug("Entering test().");
   // A Bulk of more than one sign-out chunk (500) needs a realm whose Bulk
@@ -1155,6 +1211,7 @@ async function test() {
   await groupNames(dev);
   await groupMembers(dev);
   await groupMail(dev);
+  await oneName(dev);
   await bulkDeletes(dev);
   await productDirectory(prod, dev);
   await longDn(dev);

@@ -203,6 +203,7 @@ pub struct Minted {
     scheduler: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// What each declared store files beside its rows (Node's `indexOf`,
     /// `lookupsOf` and `sortOf`, declared with the store), by handle.
+    // realm: holds nothing of a realm.
     index_hooks: std::sync::RwLock<HashMap<String, IndexHooks>>,
     /// The stores declared `restoreExpiring: false` (#883).
     null_expiry: std::sync::RwLock<Vec<String>>,

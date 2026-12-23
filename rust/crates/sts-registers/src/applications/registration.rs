@@ -749,14 +749,15 @@ impl ApplicationRegistry {
     /// presented for a client that is not there is another client's, and
     /// that client's is revoked. Whose it was, or empty.
     ///
-    /// THIS READS EVERY APPLICATION: the token is sealed on
-    /// its entry, so no index finds it.
+    /// THIS READS EVERY APPLICATION THAT HOLDS ONE: the token is sealed on
+    /// its entry, so no index finds its value.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn revoke_registration_access_token(&self, token: &str) -> String {
         if token.is_empty() {
             return String::new();
         }
-        let holder = self.listing_records().into_iter().find(|record| {
+        let holder = self.having("appRegistrationAccessToken").into_iter();
+        let holder = holder.map(|item| item.record).find(|record| {
             let held = self.registration_access_token_of(&record.fields);
             !held.is_empty()
                 && sts_crypto::secrets::constant_time_equals(

@@ -98,7 +98,7 @@ impl cred_ports::Environment for EnrollEnv {
     fn hash_secret(&self, plaintext: &str) -> String {
         sts_crypto::secrets::hash_secret(
             plaintext,
-            sts_crypto::secrets::ScryptCost::default(),
+            sts_crypto::secrets::ScryptCost::of(&self.settings),
         )
         .unwrap_or_default()
     }

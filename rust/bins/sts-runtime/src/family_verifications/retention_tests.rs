@@ -153,3 +153,47 @@ fn evidence_goes_and_what_a_claim_stands_on_stays() {
     assert!(after[0]["evidenceRemoved"].is_string());
     assert_eq!(after[1], held[1]);
 }
+
+/// Whoever was written while nobody followed the entries (a store read back,
+/// a service from before the index) is filed by the realm's first run.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_was_written_before_anybody_followed_is_filed_by_the_first_run() {
+    use sts_store::persistence::LiveDirectory as _;
+
+    let operator = json!({ "persistence": { "mode": "memory" } });
+    let stack = crate::admin_api::first_start::tests::started(operator).await;
+    stack.scheduler.stop();
+    let base = stack.registry.base_dn_of(&stack.registry.default_realm());
+    let dn = format!("uid=ann,ou=users,{base}");
+    let one = entry(&[record("a", "2026-06-01T00:00:00Z")]).unwrap();
+    let one = StoredEntry {
+        dn: dn.clone(),
+        ..(*one).clone()
+    };
+    // Settled, not written: the follower is not told of it.
+    stack
+        .directory
+        .settle_entry("default", &dn, &mut |_| Some(Some(one.clone())));
+    stack.admin.dir.reload();
+    let store = stack.handles.handle_for(HANDLE).unwrap();
+    let row = || store.access.read("default", "urn:uuid:u-1");
+    assert_eq!(row(), None);
+    let run = || async {
+        let mut jobs = stack.families.jobs().into_iter();
+        let job = jobs.find(|job| job.id == JOB).unwrap();
+        let context = RunContext {
+            realm: "default".into(),
+            run_id: "one".into(),
+            trigger: "test".into(),
+            params: Json::Null,
+            still_owner: Arc::new(|| true),
+            now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis() as f64),
+        };
+        job.run.unwrap()(context).await.unwrap()
+    };
+    let first = run().await;
+    assert_eq!(first["backfilled"], 1);
+    assert_eq!(row().unwrap()["username"], "ann");
+    assert_eq!(run().await["backfilled"], 0);
+    stack.stop().await;
+}

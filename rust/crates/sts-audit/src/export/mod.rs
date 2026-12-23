@@ -119,6 +119,7 @@ type MapPair = (Vec<(String, Json)>, Vec<(String, Json)>);
 /// [`ExportMaps`] in memory, per realm: development, and the tests.
 #[derive(Default)]
 pub struct MemoryMaps {
+    // realm: held by a test or a run without a store.
     maps: Mutex<HashMap<String, MapPair>>,
 }
 
@@ -395,7 +396,9 @@ impl Polled {
 /// The exporter of one process.
 pub struct AuditExport {
     ports: ExportPorts,
+    // realm: forgotten with it.
     files: Mutex<HashMap<String, Held>>,
+    // realm: only which log lines were said.
     warned: Mutex<HashSet<String>>,
 }
 
@@ -2517,5 +2520,13 @@ impl AuditExport {
                 "generated": delivered + awaiting + dropped + failed,
             },
         })
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for AuditExport {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        let of = format!("{id}\0");
+        self.files().retain(|key, _| !key.starts_with(&of));
     }
 }

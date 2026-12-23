@@ -134,6 +134,19 @@ impl Driver for LdifDriver {
         "ldif"
     }
 
+    fn follow_realms(&self, _: crate::realm_rows::RealmsOf) {}
+
+    // A dataset is loaded into a database's tables: this has none of them,
+    // so it holds no dataset.
+    fn risk_models<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: &'a [String],
+    ) -> StoreFuture<'a, Option<crate::driver::RiskModels>> {
+        Box::pin(async { Ok(None) })
+    }
+
     // ONE FILE FOR EVERY REALM's keys (`keys.json`), as the Node driver
     // writes it: ciphertext only, 0600 like every other file here.
     fn load_keys(&self) -> StoreFuture<'_, Vec<(String, String)>> {

@@ -115,8 +115,7 @@ impl Account {
             };
             return refused(400, codes::STS_PORTAL_0032, why.into());
         }
-        // `breachedPasswords().screen(next)` is the credential store's own
-        // question here (`Policies::breach_verdict`).
+        super::screened(&self.shared.deps, &next);
         let own = json!({ "initiatingEntity": "user" });
         let set = match credentials.set_password(who, &next, &own) {
             Ok(set) => set,

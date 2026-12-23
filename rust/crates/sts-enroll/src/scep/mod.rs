@@ -151,6 +151,7 @@ fn from_core(r: &Refusal) -> Outcome {
 pub struct Scep {
     core: Arc<Core>,
     store: ScepStore,
+    // realm: only while one request runs.
     inflight: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     building: tokio::sync::Mutex<()>,
 }

@@ -543,6 +543,7 @@ pub(crate) struct Gating {
     /// The administrators whose claim this process has recorded, by the
     /// identity of their entry: one for each realm. No act opens a console
     /// that was claimed, so an identity is claimed once.
+    // realm: by the identity of an entry, which no other realm has.
     pub(crate) recorded: Arc<Mutex<HashSet<String>>>,
 }
 

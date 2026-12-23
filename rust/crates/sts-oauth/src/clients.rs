@@ -66,6 +66,8 @@ pub trait Clients: Send + Sync {
     fn holds_permission(&self, _client_id: &str, _id: &str) -> bool {
         false
     }
+    /// Every permission [`Clients::holds_permission`] says yes to.
+    fn permissions_held_by(&self, client_id: &str) -> Vec<String>;
     /// `forPermission(id)`: the identifier of the application defining a
     /// permission, by its whole identifier.
     fn permission_defined_by(&self, _id: &str) -> Option<String> {
@@ -687,6 +689,11 @@ impl Clients for RegisterClients {
     #[tracing::instrument(level = "debug", skip(self))]
     fn holds_permission(&self, client_id: &str, id: &str) -> bool {
         self.registry.holds_permission(client_id, id)
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn permissions_held_by(&self, client_id: &str) -> Vec<String> {
+        self.registry.permissions_held_by(client_id)
     }
 
     #[tracing::instrument(level = "debug", skip(self))]

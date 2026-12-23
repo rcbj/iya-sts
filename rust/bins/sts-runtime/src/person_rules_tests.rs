@@ -172,6 +172,95 @@ async fn a_new_person_is_held_to_the_realms_own_policies() {
     w.stack.stop().await;
 }
 
+/// The language of the application's own policy, for a person its SCIM
+/// client provisions and for one who signs in to it for the first time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_an_application_makes_is_given_its_language() {
+    let w = World::new().await;
+    for (profile, language) in [("default", "fr-CA"), ("own", "sv")] {
+        let mut save = json!({ "profile": profile, "defaultLocale": language,
+                               "populatePreferredLanguage": true });
+        if profile == "own" {
+            save["precedence"] = json!(10);
+        }
+        w.ok("policies/save-locale-policy", save).await;
+    }
+    for name in ["c-one", "c-two"] {
+        let made = json!({ "identifier": name, "protocols": ["oauth2"],
+            "fields": { "oauthClientId": [format!("id-of-{name}")] } });
+        w.ok("applications/create", made).await;
+    }
+    let own = json!({ "application": "c-one",
+        "attribute": "appLocalePolicy", "value": "own" });
+    w.ok("applications/set", own).await;
+
+    let stack = &w.stack;
+    let selected = || {
+        crate::family_oid4vc::SelectedClaims::new(
+            &stack.lifecycle,
+            &sts_core::realm_store::StoreHandles::new(),
+        )
+    };
+    let writer = crate::admin_api::PersonWriter {
+        dir: stack.admin.dir.clone(),
+        mode: stack.mode.clone(),
+        selected: selected(),
+    };
+    let funnel = crate::identity_funnel::IdentityFunnel {
+        live: stack.directory.clone(),
+        index: sts_directory::LiveIndex::new(stack.directory.clone()),
+        persistence: stack.persistence.clone(),
+        registry: stack.registry.clone(),
+        settings: stack.settings.clone(),
+        mode: stack.mode.clone(),
+        selected: selected(),
+        review: stack.review.clone(),
+        inner: None,
+    };
+    let applications = [
+        // By its client id, by its identifier, by one with no policy of its
+        // own, by one nobody registered, and by none.
+        ("id-of-c-one", "sv"),
+        ("c-one", "sv"),
+        ("c-two", "fr-CA"),
+        ("c-none", "fr-CA"),
+        ("", "fr-CA"),
+    ];
+    for (n, (application, language)) in applications.into_iter().enumerate() {
+        let name = format!("p{n}");
+        stack.admin.dir.reload();
+        let options = json!({ "invent": false, "origin": "scim",
+            "requiredExempt": "scim", "application": application });
+        let made = writer.create(&name, &options);
+        assert!(made.code.is_none(), "{:?}", made.value);
+        stack.admin.dir.write_back();
+        assert_eq!(
+            w.attribute(&name, "preferredlanguage"),
+            [language],
+            "provisioned by {application:?}"
+        );
+        let name = format!("new{n}");
+        let record = json!({ "presented": name, "event": "authentication",
+            "protocol": "OpenID Connect", "application": application });
+        funnel.observe(&record).unwrap();
+        for of in ["preferredlanguage", "stspreferredlanguagepopulated"] {
+            assert_eq!(
+                w.attribute(&name, of),
+                [language],
+                "{of} of one who signed in at {application:?}"
+            );
+        }
+    }
+    let off = json!({ "profile": "default", "defaultLocale": "fr-CA",
+                      "populatePreferredLanguage": false });
+    w.ok("policies/save-locale-policy", off).await;
+    let record = json!({ "presented": "gone", "event": "authentication",
+                         "protocol": "OpenID Connect" });
+    funnel.observe(&record).unwrap();
+    assert!(w.attribute("gone", "preferredlanguage").is_empty());
+    w.stack.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_permission_is_defined_before_it_is_granted() {
     let w = World::new().await;

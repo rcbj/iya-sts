@@ -222,6 +222,7 @@ type Counts = HashMap<String, (u64, i64)>;
 /// The endpoint, its limiter and its counts, which are this process's.
 pub struct CspReports {
     limiter: Mutex<Limiter>,
+    // realm: forgotten with it.
     counts: Mutex<HashMap<String, Counts>>,
     since: i64,
 }
@@ -387,6 +388,16 @@ impl CspReports {
             "forwarding": false,
             "notForwarded": 0,
         })
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for CspReports {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.counts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
     }
 }
 

@@ -115,6 +115,7 @@ fn logout_channels(
         }),
         deliveries::ports(parts),
     );
+    parts.lifecycle.forgotten_by(&queue);
     Arc::new(sts_logout::channels::Channels {
         front: Arc::new(sts_logout::frontchannel::FrontChannel {
             settings: parts.settings.clone(),
@@ -199,7 +200,7 @@ pub struct OAuthStack {
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
     pub persistence: Arc<Persistence>,
-    copy: Arc<crate::live_copy::LiveCopy>,
+    pub(crate) copy: Arc<crate::live_copy::LiveCopy>,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
     pub authorize: Arc<AuthorizationEndpoint>,
     pub tokens: Arc<TokenEndpoint>,
@@ -224,6 +225,8 @@ pub struct OAuthStack {
     pub custom: Arc<crate::claim_sets::Issuing>,
     /// The shared used-assertion history (`common/used_assertions.js`).
     pub used: Arc<sts_oauth::used_assertions::UsedAssertions>,
+    /// The pushed authorization requests (RFC 9126).
+    pub pushed: Arc<sts_oauth::par::PushedRequests>,
     /// CIBA's pings and pushes: their queue and its sweep.
     pub ciba_delivery: ciba_delivery::CibaDelivery,
     /// Who is told that a session ended.
@@ -558,6 +561,9 @@ impl sts_oauth::delegation_policy::DelegationDirectory for DelegationEntries {
     fn list(&self) -> Vec<Json> {
         self.apps.list()
     }
+    fn at_dn(&self, dn: &str) -> Option<Json> {
+        self.apps.at_dn(dn)
+    }
     fn roles_of(&self, kind: &str, name: &str) -> Vec<String> {
         self.roles.roles_of(&sts_registers::roles::Who::subject(
             kind == "application",
@@ -869,6 +875,23 @@ impl sts_oauth::used_assertions::UsedStore for StoreUsed {
                 .map_err(|e| e.to_string())
         })
     }
+
+    fn list<'a>(
+        &'a self,
+        realm: &'a str,
+        asked: &'a sts_store::driver::UsedAsked,
+    ) -> sts_oauth::used_assertions::UsedFuture<
+        'a,
+        Result<sts_store::driver::UsedPage, String>,
+    > {
+        Box::pin(async move {
+            let driver = self.0.driver().ok_or("no store")?;
+            driver
+                .list_used_assertions(realm, asked)
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
 }
 
 /// The keystore's data keys for the history's four text columns
@@ -1078,6 +1101,7 @@ impl OAuthStack {
             }),
             Arc::new(|| chrono::Utc::now().timestamp_millis()),
         ));
+        parts.lifecycle.forgotten_by(&used);
         // WHO MAY ACT FOR WHOM (rule 3az) and the register an exchange is
         // written to (rule 3l), in Node's store.
         let roles = Arc::new(sts_registers::roles::Roles::new(
@@ -1374,6 +1398,12 @@ impl OAuthStack {
                     "oauth",
                 )
             });
+        let pushed = sts_oauth::par::PushedRequests::declare(
+            &parts.lifecycle,
+            &parts.handles,
+            settings.clone(),
+            Arc::new(sts_core::time::now_ms_f64),
+        );
         let authorize = Arc::new(AuthorizationEndpoint {
             settings: settings.clone(),
             mode: mode.clone(),
@@ -1401,16 +1431,12 @@ impl OAuthStack {
                         parts.trust.outbound.clone(),
                         apps.clone(),
                         &parts.caches,
+                        &parts.lifecycle,
                     )),
                     settings: settings.clone(),
                     mode: mode.clone(),
                     published: capabilities.clone(),
-                    pushed: sts_oauth::par::PushedRequests::declare(
-                        &parts.lifecycle,
-                        &parts.handles,
-                        settings.clone(),
-                        Arc::new(sts_core::time::now_ms_f64),
-                    ),
+                    pushed: pushed.clone(),
                     now_s: Arc::new(|| chrono::Utc::now().timestamp()),
                     seen: Mutex::new(std::collections::HashMap::new()),
                 },
@@ -1484,6 +1510,7 @@ impl OAuthStack {
             uma,
             custom: parts.custom,
             used,
+            pushed,
             settings,
             mode,
             registry: parts.registry,
