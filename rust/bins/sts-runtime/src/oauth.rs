@@ -146,6 +146,8 @@ pub struct OAuthStack {
     pub console_claim: Arc<crate::admin_api::ConsoleClaim>,
     /// `/oauth2/logout` (RP-Initiated Logout 1.0).
     pub logout: Arc<sts_oauth::logout_endpoint::LogoutEndpoint>,
+    /// OpenID Connect Front-Channel Logout, for `/logout` as well.
+    pub frontchannel: Arc<sts_logout::frontchannel::FrontchannelLogout>,
     /// The subject each client is told (OpenID Connect Core section 8).
     pub pairwise: Arc<sts_oauth::pairwise::PairwiseSubjects>,
     /// What the rest of the service asks of GNAP, declared after it.
@@ -1271,6 +1273,11 @@ impl OAuthStack {
             directory: Arc::new(ClaimEntries(parts.directory_ports.clone())),
             pairwise: Some(pairwise.clone()),
         });
+        let frontchannel =
+            Arc::new(sts_logout::frontchannel::FrontchannelLogout {
+                settings: settings.clone(),
+                clients: clients.clone(),
+            });
         let logout = Arc::new(sts_oauth::logout_endpoint::LogoutEndpoint {
             settings: settings.clone(),
             mode: mode.clone(),
@@ -1281,7 +1288,7 @@ impl OAuthStack {
             footer: parts.footer.clone(),
             // The incident ID the request's call-log row will carry.
             incident: Arc::new(sts_http::call_log::reserve_incident),
-            channels: Arc::new(sts_oauth::logout_endpoint::NoChannels),
+            channels: frontchannel.clone(),
         });
         Arc::new(OAuthStack {
             trust: parts.trust,
@@ -1293,6 +1300,7 @@ impl OAuthStack {
             ),
             console_claim,
             logout,
+            frontchannel,
             pairwise,
             gnap,
             custom: parts.custom,

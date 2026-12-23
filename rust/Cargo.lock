@@ -5515,6 +5515,7 @@ dependencies = [
  "sts-http",
  "sts-mgmt-api",
  "sts-oauth",
+ "sts-registers",
  "tokio",
  "tracing",
 ]

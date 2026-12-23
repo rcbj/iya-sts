@@ -454,11 +454,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "UNTIL FILLED: a sign-out cannot disown an assertion.",
     ),
     (
-        "crates/sts-logout/src/wiring.rs|FrontChannelPort for Unported",
-        "notifications_for render frame_origins_of",
-        "UNTIL FILLED: no front-channel notice at a sign-out.",
-    ),
-    (
         "crates/sts-logout/src/wiring.rs|BackchannelPort for Unported",
         "plan dispatch deliveries_for summarize render",
         "UNTIL FILLED: no back-channel notice at a sign-out.",
@@ -577,9 +572,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-oauth/src/logout_endpoint.rs|trait LogoutChannels",
-        "deliveries_for render_deliveries notifications_for \
-         render_notifications content_security_policy_for",
-        "a default: UNTIL FILLED: no notice is drawn or sent at a sign-out.",
+        "deliveries_for render_deliveries",
+        "a default: UNTIL FILLED: no back-channel notice at a sign-out.",
     ),
     (
         "crates/sts-oauth/src/secret_limit.rs|SharedWindows for Unshared",

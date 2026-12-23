@@ -19,6 +19,7 @@ sts-authn.workspace = true
 sts-authn-api.workspace = true
 sts-mgmt-api.workspace = true
 sts-oauth.workspace = true
+sts-registers.workspace = true
 axum.workspace = true
 chrono.workspace = true
 flate2.workspace = true

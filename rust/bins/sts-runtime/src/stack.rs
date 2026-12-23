@@ -1168,6 +1168,7 @@ impl Stack {
                 http: http.clone(),
                 surfaces: surfaces.clone(),
                 saml2: logout_saml2.clone(),
+                frontchannel: oauth.frontchannel.clone(),
                 gnap: Some(Arc::new(oauth.gnap.clone())),
             },
         );

@@ -40,6 +40,7 @@
 pub mod document;
 pub mod door;
 pub mod families;
+pub mod frontchannel;
 pub mod js;
 pub mod live;
 pub mod logout;

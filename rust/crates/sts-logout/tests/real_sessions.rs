@@ -355,9 +355,12 @@ fn world_at(product: bool, later_ms: i64) -> World {
         stats: Arc::new(TokensPort {
             keys: IdentityKeys { people },
             register: Some(register.clone()),
-            settings,
+            settings: settings.clone(),
         }),
-        frontchannel: unported.clone(),
+        frontchannel: Arc::new(sts_logout::frontchannel::FrontchannelLogout {
+            settings: settings.clone(),
+            clients: Arc::new(NoClients),
+        }),
         backchannel: unported.clone(),
         wsfed: unported.clone(),
         saml2: Arc::new(sts_logout::wiring::Saml2Slot::default()),
@@ -400,6 +403,18 @@ fn revoked(w: &World, jti: &str) -> bool {
     w.register
         .get(&realm, jti)
         .is_some_and(|r| r["revoked"] == json!(true))
+}
+
+struct NoClients;
+
+impl sts_oauth::clients::Clients for NoClients {
+    fn client_config_of(&self, _client_id: &str) -> Value {
+        Value::Null
+    }
+
+    fn declared_flows_of(&self, _client_id: &str) -> Option<Value> {
+        None
+    }
 }
 
 #[test]

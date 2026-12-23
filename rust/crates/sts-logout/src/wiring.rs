@@ -16,9 +16,8 @@
 //!   set; the artifact register (assertions, tickets, SVIDs — the identity
 //!   register's slice) holds nothing here yet;
 //! * every other family answers as Node answers where that family has
-//!   nothing configured ([`Unported`]): no relying party can be notified
-//!   (the front-channel targets and the Logout Tokens are the OAuth
-//!   slice's, part two; WS-Federation, SAML and federation are their
+//!   nothing configured ([`Unported`]): no relying party is sent a Logout
+//!   Token (the OAuth slice's, part two; WS-Federation, SAML and federation are their
 //!   phases'), no code, no pre-authorized code, no wallet row, no GNAP or
 //!   OAuth grant, no PCT, no directory connection, and a KDC that knows
 //!   no principal. A family with nothing configured lists nothing, so the
@@ -467,29 +466,6 @@ pub struct Unported {
     pub settings: Arc<Settings>,
 }
 
-impl FrontChannelPort for Unported {
-    // What rides on the session is read from it, so the row says so.
-    fn clients_of(&self, session: &Value) -> Vec<Value> {
-        session
-            .get("oidcClients")
-            .and_then(Value::as_object)
-            .map(|o| o.keys().map(|k| json!(k)).collect())
-            .unwrap_or_default()
-    }
-
-    fn notifications_for(&self, _session: &Value, _issuer: &str) -> Vec<Value> {
-        Vec::new()
-    }
-
-    fn render(&self, _notifications: &[Value]) -> String {
-        String::new()
-    }
-
-    fn frame_origins_of(&self, _notifications: &[Value]) -> Vec<String> {
-        Vec::new()
-    }
-}
-
 impl BackchannelPort for Unported {
     fn mark(&self) -> Value {
         Value::Null
@@ -797,6 +773,8 @@ pub struct LogoutParts {
     pub http: Arc<sts_http::HttpLayer>,
     pub surfaces: Arc<sts_http::surfaces::SurfaceHost>,
     pub saml2: Arc<Saml2Slot>,
+    /// OpenID Connect Front-Channel Logout, the one `/oauth2/logout` asks.
+    pub frontchannel: Arc<dyn FrontChannelPort>,
     /// The GNAP grants a person gave; `None` in a process without GNAP.
     pub gnap: Option<Arc<dyn GnapPort>>,
 }
@@ -881,7 +859,7 @@ impl LogoutStack {
                 register: parts.tokens.clone(),
                 settings: parts.settings.clone(),
             }),
-            frontchannel: unported.clone(),
+            frontchannel: parts.frontchannel,
             backchannel: unported.clone(),
             wsfed: unported.clone(),
             saml2: parts.saml2,
