@@ -409,6 +409,8 @@ fn from(address: String) -> Around {
 pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
     Ok(Families(vec![
+        crate::family_home::Home::family(shared.clone()),
+        crate::family_launch::Launch::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),
