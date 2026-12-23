@@ -468,6 +468,14 @@ function fakes(rec, w, on) {
     })
   };
   const saml2Sso = {
+    // The addresses alone, which the inventory reads (#1955 P8 follow-up):
+    // nothing is signed to list a session.
+    logoutAddressesFor: f('saml2Sso', 'logoutAddressesFor', function (one) {
+      return Object.keys(one.saml2ServiceProviders || {}).map(function (e) {
+        return { entityId: e, from: 'https://sts.example/saml2/slo',
+                 destination: e + '/slo' };
+      });
+    }),
     logoutTargetsFor: f('saml2Sso', 'logoutTargetsFor', function (one) {
       return Object.keys(one.saml2ServiceProviders || {}).map(function (e) {
         return { entityId: e, url: e + '/slo?SAMLRequest=x',
@@ -1032,6 +1040,7 @@ function checkRust(ROOT, v, check) {
   const clusterSecrets = require(path.join(ROOT, 'cluster', 'cluster_secrets'));
   const realNow = Date.now;
   const savedGet = clusterSecrets.get;
+  const savedKeys = clusterSecrets.keys;
   try {
     Date.now = function () {
       return Number(v.now);
@@ -1039,6 +1048,11 @@ function checkRust(ROOT, v, check) {
     clusterSecrets.get = function (n) {
       return n === 'logout-result' ? Buffer.from(String(v.secret), 'utf8')
         : savedGet.call(clusterSecrets, n);
+    };
+    // A verifier asks for every key it accepts (#2220).
+    clusterSecrets.keys = function (n) {
+      return n === 'logout-result' ? [Buffer.from(String(v.secret), 'utf8')]
+        : savedKeys.call(clusterSecrets, n);
     };
     const logout = new logoutModule.Logout(logoutModule.Logout.defaultDeps());
     const opened = logout.openResult(v.sealed);
@@ -1051,6 +1065,7 @@ function checkRust(ROOT, v, check) {
   } finally {
     Date.now = realNow;
     clusterSecrets.get = savedGet;
+    clusterSecrets.keys = savedKeys;
   }
 }
 

@@ -286,6 +286,11 @@ pub fn summaries(all: bool) -> Vec<Json> {
             );
             one.insert("mirrors".into(), Json::from(r.mirrors.as_str()));
             one.insert("kind".into(), Json::from(r.kind.as_str()));
+            one.insert(
+                "transaction".into(),
+                sts_core::transactions::declared("management", &r.operation_id)
+                    .map_or(Json::Null, |t| serde_json::json!({ "type": t })),
+            );
             if r.route.is_none() {
                 if let Some(d) = &r.drawn_on {
                     one.insert("drawnOn".into(), Json::from(d.clone()));
@@ -307,6 +312,20 @@ pub fn summaries(all: bool) -> Vec<Json> {
             Json::Object(one)
         })
         .collect()
+}
+
+/// `mtls.peerCertificate()`: the connection's client certificate, DER.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn certificate_of(
+    extensions: &axum::http::Extensions,
+) -> Option<&[u8]> {
+    extensions
+        .get::<sts_tls::ConnectionFacts>()?
+        .tls
+        .as_ref()?
+        .peer_chain
+        .first()
+        .map(Vec::as_slice)
 }
 
 async fn serve(
@@ -352,6 +371,7 @@ async fn serve(
             &parts.headers,
             &text,
             over_tls,
+            certificate_of(&parts.extensions),
         )
     };
     if !on_crypto {
@@ -398,7 +418,10 @@ fn computes(method: &Method, path: &str) -> bool {
 
 /// One request, start to finish.
 #[allow(clippy::too_many_arguments)]
-#[tracing::instrument(level = "debug", skip(services, headers, text))]
+#[tracing::instrument(
+    level = "debug",
+    skip(services, headers, text, certificate)
+)]
 pub fn handle(
     services: &Services,
     method: &Method,
@@ -408,6 +431,7 @@ pub fn handle(
     headers: &HeaderMap,
     text: &str,
     over_tls: bool,
+    certificate: Option<&[u8]>,
 ) -> Response {
     let ambient = realm::current();
     let realm_id = ambient.id.clone();
@@ -453,9 +477,8 @@ pub fn handle(
         realm_base: &realm_base,
         realm: &realm_id,
         body: if body.is_null() { None } else { Some(&body) },
-        certificate: None,
-        certificate_verified: false,
-        mtls_available: false,
+        certificate,
+        mtls_available: services.settings.value_of("global.https").as_bool(),
         now: (services.now)(),
     };
     let caller = match g.check(&arrived) {
@@ -831,7 +854,20 @@ fn run(
         },
         Handler::Config => s.config_json(),
         Handler::ConfigAction => s.config_action(&action, body),
-        Handler::Mode => s.mode_json(),
+        Handler::Mode => {
+            let mut answered = s.mode_json();
+            if let Some(o) = answered.body.as_object_mut() {
+                o.insert(
+                    "dualControl".into(),
+                    crate::console::dual_control(services),
+                );
+                o.insert(
+                    "databaseCredential".into(),
+                    services.console.database_credential(),
+                );
+            }
+            answered
+        }
         Handler::Realms => s.realms_json(root, query),
         Handler::RealmsAction => s.realms_action(&action, body),
         Handler::Status => s.status_json(),

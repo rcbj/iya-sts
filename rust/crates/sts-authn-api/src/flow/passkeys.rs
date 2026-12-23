@@ -33,6 +33,7 @@ use std::sync::OnceLock;
 use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::Response;
 use sts_core::errors::{codes, ErrorCode};
+use sts_core::sentence::Sentence;
 use sts_credentials::evidence::{key_lane, Evidence};
 use sts_credentials::webauthn::ceremony::{
     from_base64url, to_base64url, verify_assertion, verify_registration,
@@ -141,26 +142,25 @@ impl SignIn {
     /// `rpIdProblem(base)`: in product mode, a configured RP ID that does
     /// not fit this address refuses the ceremony.
     #[tracing::instrument(level = "debug", skip(self))]
-    pub fn rp_id_problem(&self, base: &str) -> String {
+    pub fn rp_id_problem(&self, base: &str) -> Sentence {
         let wanted = self.wanted_rp_id();
         if wanted.is_empty()
             || self.facts.predicate("acceptsUnregisteredAddresses")
         {
-            return String::new();
+            return Sentence::default();
         }
         let host = SignIn::host_of(base);
         let lower = host.to_lowercase();
         let want = wanted.to_lowercase();
         if lower == want || lower.ends_with(&format!(".{want}")) {
-            return String::new();
+            return Sentence::default();
         }
-        format!(
-            "webauthn.rpId is \"{wanted}\", which is neither the host this \
-             request reached (\"{host}\") nor a registrable domain suffix of \
-             it, and in product mode a security-key ceremony is not run \
-             against an address the configuration did not name. Reach this \
-             service at a host under \"{wanted}\", or set \
-             global.publicBaseUrl to one."
+        Sentence::say(
+            "refusals.authn.rpIdMismatch",
+            &[
+                ("rpId", wanted.as_str().into()),
+                ("host", host.as_str().into()),
+            ],
         )
     }
 
@@ -324,13 +324,13 @@ impl SignIn {
         &self,
         call: &Call,
         mut record: Json,
-    ) -> Result<Json, (ErrorCode, String)> {
+    ) -> Result<Json, (ErrorCode, Sentence)> {
         self.webauthn.select("", &text(record.get("application")));
         let offered = self.passkey_offered(&record);
         if !offered.ok() {
             return Err((
                 offered.code.unwrap_or(codes::STS_AUTHN_0301),
-                text(offered.value.get("why")),
+                text(offered.value.get("why")).into(),
             ));
         }
         if let Some(r) = record.as_object_mut() {
@@ -365,7 +365,7 @@ impl SignIn {
         held: &Json,
         code: ErrorCode,
         logged: &str,
-        shown: &str,
+        shown: impl Into<Sentence>,
         unknown: &str,
     ) -> Answer {
         tracing::info!(
@@ -427,12 +427,12 @@ impl SignIn {
         username: &str,
         key_use: &str,
         presented: &str,
-    ) -> Result<Json, (ErrorCode, String)> {
+    ) -> Result<Json, (ErrorCode, Sentence)> {
         let allowed = self.webauthn.use_allowed(key_use);
         if !allowed.ok() {
             return Err((
                 allowed.code.unwrap_or(codes::STS_AUTHN_0044),
-                text(allowed.value.get("why")),
+                text(allowed.value.get("why")).into(),
             ));
         }
         let usable = self.credentials.keys_of(username);
@@ -445,7 +445,7 @@ impl SignIn {
         Err(if usable.is_empty() {
             (
                 codes::STS_AUTHN_0025,
-                format!("no passkey is enrolled for {username}"),
+                format!("no passkey is enrolled for {username}").into(),
             )
         } else {
             (
@@ -455,7 +455,8 @@ impl SignIn {
                      {} passkey(s) enrolled for {}",
                     usable.len(),
                     username
-                ),
+                )
+                .into(),
             )
         })
     }
@@ -467,7 +468,7 @@ impl SignIn {
         username: &str,
         key: &Json,
         application: &str,
-    ) -> Option<(ErrorCode, String)> {
+    ) -> Option<(ErrorCode, Sentence)> {
         if !key.is_object() {
             return None;
         }
@@ -513,7 +514,7 @@ impl SignIn {
                     "via": "sign-in" }));
             }
         }
-        Some((code, why))
+        Some((code, why.into()))
     }
 
     /// `passkeySignIn(req, res, base, record, body)`: a discoverable
@@ -585,12 +586,15 @@ impl SignIn {
                      passkey needs JavaScript — a passkey is used by the \
                      browser and no form can do it. Allow scripts for this \
                      page, or type your username."
-                        .to_string(),
+                        .into(),
                 )
             } else {
                 (
                     format!("the browser refused: {error}"),
-                    format!("Your browser did not use a passkey ({error})."),
+                    Sentence::say(
+                        "refusals.authn.browserNoPasskey",
+                        &[("error", error.as_str().into())],
+                    ),
                 )
             };
             return self.passkey_refused(
@@ -599,7 +603,7 @@ impl SignIn {
                 &held,
                 codes::STS_AUTHN_0022,
                 &logged,
-                &shown,
+                shown,
                 "",
             );
         }
@@ -621,7 +625,7 @@ impl SignIn {
                 &mut record,
                 &held,
                 codes::STS_AUTHN_0023,
-                &rp_refusal,
+                rp_refusal.text(),
                 &rp_refusal,
                 "",
             );
@@ -685,7 +689,7 @@ impl SignIn {
                         &mut record,
                         &held,
                         code,
-                        &why,
+                        why.text(),
                         SAID,
                         "",
                     )
@@ -809,7 +813,7 @@ impl SignIn {
                 &mut record,
                 &held,
                 code,
-                &why,
+                why.text(),
                 &why,
                 "",
             );
@@ -948,7 +952,7 @@ impl SignIn {
             && pq_refusal.is_none()
             && !decoy;
         let mut hardware_known = known.clone();
-        let mut hardware_refusal: Option<(ErrorCode, String)> = None;
+        let mut hardware_refusal: Option<(ErrorCode, Sentence)> = None;
         if phrh {
             hardware_known = known
                 .iter()
@@ -1057,11 +1061,11 @@ impl SignIn {
             if !rp.is_empty() {
                 rp
             } else if let Some(r) = &pq_refusal {
-                text(r.get("why"))
+                text(r.get("why")).into()
             } else if let Some((_, why)) = &hardware_refusal {
                 why.clone()
             } else {
-                String::new()
+                Sentence::default()
             }
         };
         let algorithms: Vec<Json> = match &post_login_algs {
@@ -1146,6 +1150,7 @@ impl SignIn {
             "choices": if choosing { offered.iter().map(choice).collect::<Vec<_>>() } else { Vec::new() },
             "chosen": chosen.as_ref().map(choice).unwrap_or(Json::Null),
             "problem": problem,
+            "problemRefusal": problem.as_refusal(),
             "postQuantumRefused": pq_refusal.as_ref()
                 .map(|r| json!({ "why": r["why"] })).unwrap_or(Json::Null),
             "hardwareRefused": hardware_refusal.as_ref()
@@ -1340,7 +1345,7 @@ impl SignIn {
             let allowed = self.webauthn.lane_refusal(lane);
             if !allowed.ok() {
                 return Outcome::Answered(
-                    SignIn::step_refused(&text(allowed.value.get("why")), 400)
+                    SignIn::step_refused(text(allowed.value.get("why")), 400)
                         .marked(allowed.code.unwrap_or(codes::STS_AUTHN_0351)),
                 );
             }
@@ -1357,7 +1362,7 @@ impl SignIn {
             let allowed = self.webauthn.classical_retry_refusal("sign-in");
             if !allowed.ok() {
                 return Outcome::Answered(
-                    SignIn::step_refused(&text(allowed.value.get("why")), 400)
+                    SignIn::step_refused(text(allowed.value.get("why")), 400)
                         .marked(allowed.code.unwrap_or(codes::STS_AUTHN_0420)),
                 );
             }
@@ -1419,7 +1424,7 @@ impl SignIn {
                 "detail": { "application": application, "method": "webauthn",
                             "credential": "webauthn" } }));
             return Outcome::Answered(
-                SignIn::step_refused(&text(refused.get("why")), 400).marked(code),
+                SignIn::step_refused(text(refused.get("why")), 400).marked(code),
             );
         }
         if facts["choices"].as_array().is_some_and(|l| !l.is_empty()) {
@@ -1549,7 +1554,7 @@ impl SignIn {
                 .marked(codes::STS_AUTHN_0021),
             );
         };
-        let refuse = |why: &str, code: ErrorCode| {
+        let refuse = |why: Sentence, code: ErrorCode| {
             Outcome::Answered(SignIn::step_refused(why, 400).marked(code))
         };
         if !truthy(credential.get("error"))
@@ -1558,7 +1563,8 @@ impl SignIn {
             return refuse(
                 "Your browser did not run the ceremony. This step needs \
                  JavaScript — a passkey is used by the browser and no form can \
-                 do it. Allow scripts for this page and try again.",
+                 do it. Allow scripts for this page and try again."
+                    .into(),
                 codes::STS_AUTHN_0022,
             );
         }
@@ -1607,10 +1613,9 @@ impl SignIn {
                 }
             }
             return refuse(
-                &format!(
-                    "{} (WebAuthn reports one error for several situations, \
-                     so this does not say which.)",
-                    text(credential.get("error"))
+                Sentence::say(
+                    "refusals.authn.webauthnError",
+                    &[("error", text(credential.get("error")).into())],
                 ),
                 declined,
             );
@@ -1630,7 +1635,7 @@ impl SignIn {
                 codes::STS_AUTHN_0023.as_str(),
                 &Json::Null,
             );
-            return refuse(&rp_refusal, codes::STS_AUTHN_0023);
+            return refuse(rp_refusal, codes::STS_AUTHN_0023);
         }
         // AN ASSERTION AGAINST A DECOY STEP: nothing it could carry signs
         // anybody in, and it is told what a holder's failed one is.
@@ -1695,7 +1700,10 @@ impl SignIn {
             }
             Outcome::Answered(
                 SignIn::step_refused(
-                    &format!("The second factor could not be checked: {why}"),
+                    Sentence::say(
+                        "refusals.authn.secondFactorUnchecked",
+                        &[("detail", why.to_string().into())],
+                    ),
                     400,
                 )
                 .marked(code),
@@ -1720,7 +1728,8 @@ impl SignIn {
                 return refuse(
                     "Passkeys are switched off in this realm \
                      (webauthn.enabled), so a new one cannot be registered \
-                     here. A passkey already registered goes on working.",
+                     here. A passkey already registered goes on working."
+                        .into(),
                     codes::STS_AUTHN_0044,
                 );
             }
@@ -1919,7 +1928,7 @@ impl SignIn {
             &named_id(&credential),
         ) {
             Ok(k) => k,
-            Err((code, why)) => return threw(code, why),
+            Err((code, why)) => return threw(code, why.to_string()),
         };
         let phrh = step
             .get("authn")
@@ -2100,10 +2109,9 @@ impl SignIn {
             }
             return Outcome::Answered(
                 SignIn::step_refused(
-                    &format!(
-                        "The second factor did not verify; this check \
-                         failed: {}.",
-                        failed.join("; ")
+                    Sentence::say(
+                        "refusals.authn.secondFactorCheckFailed",
+                        &[("checks", failed.join("; ").into())],
                     ),
                     400,
                 )

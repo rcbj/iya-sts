@@ -5,7 +5,8 @@
 //! accept only a sender-constrained access token refuses one that is not
 //! (`oauth2.accessTokenRequireDpop`, `oauth2.accessTokenRequireMtls`, both
 //! off by default because neither OAuth 2.1 nor RFC 9700 asks for them).
-//! The refresh-token half arrives with the token endpoint.
+//! And the token endpoint's half: what a realm asks of a token it issues and
+//! of a refresh token it redeems, beyond the binding the token itself has.
 
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::settings::{keys, Settings};
@@ -23,7 +24,8 @@ pub struct Presented<'a> {
     pub bound_thumbprint: &'a str,
     /// The connection presented a client certificate.
     pub certificate: bool,
-    /// It verified and is the one the token is bound to.
+    /// It is the one the token is bound to: RFC 8705 section 3 binds a token
+    /// to a certificate and not to an authority, so its chain is not asked.
     pub certificate_matches: bool,
     /// The port can ask for a client certificate.
     pub mtls_available: bool,
@@ -72,6 +74,178 @@ pub fn refresh_mtls_required(settings: &Settings) -> bool {
     settings
         .value_of("oauth2.refreshTokenRequireMtls")
         .as_bool()
+}
+
+/// What the token endpoint knows of the keys proved on a request.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Proved<'a> {
+    pub grant: &'a str,
+    /// The DPoP proof key's thumbprint, `""` with no proof.
+    pub dpop_jkt: &'a str,
+    /// The connection presented a client certificate.
+    pub certificate: bool,
+    /// Its chain verified and it was not refused.
+    pub certificate_verified: bool,
+    /// The port can ask for a client certificate.
+    pub mtls_available: bool,
+    pub client_id: &'a str,
+}
+
+/// `accessTokenIssuanceRefusal()` (#2183): an access token nothing binds is
+/// not minted where the realm issues only sender-constrained ones.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn access_token_issuance_refusal(
+    settings: &Settings,
+    p: &Proved,
+) -> Option<Refusal> {
+    let setting = "oauth2.accessTokenRequireSenderConstraint";
+    if !settings.value_of(setting).as_bool()
+        || !p.dpop_jkt.is_empty()
+        || p.certificate
+    {
+        return None;
+    }
+    Some(Refusal {
+        error: "invalid_dpop_proof",
+        code: codes::STS_OAUTH_1013,
+        setting,
+        description: format!(
+            "this authorization server issues only sender-constrained access \
+             tokens, and the {} request could bind its token to nothing: send \
+             a DPoP header (RFC 9449), or make the request over mutual TLS \
+             with the client's certificate (RFC 8705).",
+            if p.grant.is_empty() { "token" } else { p.grant }
+        ),
+    })
+}
+
+/// `browserAccessTokenRefusal()` (#2183): a token minted at the
+/// authorization endpoint can be bound to nothing.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn browser_access_token_refusal(settings: &Settings) -> Option<Refusal> {
+    let setting = "oauth2.accessTokenRequireSenderConstraint";
+    settings.value_of(setting).as_bool().then(|| Refusal {
+        error: "unsupported_response_type",
+        code: codes::STS_OAUTH_1014,
+        setting,
+        description: "this authorization server issues only \
+                      sender-constrained access tokens, and a token returned \
+                      from the authorization endpoint cannot be bound; use \
+                      response_type=code and redeem the code with a DPoP \
+                      proof or over mutual TLS."
+            .to_string(),
+    })
+}
+
+/// The certificate half of `refreshIssuanceRefusal()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn refresh_mtls_issuance_refusal(
+    settings: &Settings,
+    p: &Proved,
+) -> Option<Refusal> {
+    if !refresh_mtls_required(settings)
+        || MTLS_EXEMPT_CLIENTS.contains(&p.client_id)
+    {
+        return None;
+    }
+    let setting = "oauth2.refreshTokenRequireMtls";
+    if !p.mtls_available {
+        return Some(Refusal {
+            error: "invalid_request",
+            code: codes::STS_OAUTH_0527,
+            setting,
+            description: "this authorization server is configured to issue \
+                          refresh tokens only over mutual TLS (RFC 8705), but \
+                          its main port is not bound as HTTPS and cannot ask \
+                          for a client certificate. Set global.https, or turn \
+                          oauth2.refreshTokenRequireMtls off."
+                .to_string(),
+        });
+    }
+    (!p.certificate_verified).then(|| Refusal {
+        error: "invalid_client",
+        code: codes::STS_OAUTH_0522,
+        setting,
+        description: format!(
+            "this authorization server is configured to issue refresh tokens \
+             only over mutual TLS (RFC 8705), and this connection presented \
+             {}. Present one issued for this client, or ask for a grant that \
+             mints no refresh token.",
+            presented(p.certificate)
+        ),
+    })
+}
+
+/// The certificate half of `refreshRedemptionRefusal()`: what the setting
+/// asks beyond the token's own binding. `section71` is RFC 8705 section
+/// 7.1's client, whose certificate is its authentication.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn refresh_mtls_redemption_refusal(
+    settings: &Settings,
+    p: &Proved,
+    token_thumbprint: &str,
+    section71: bool,
+) -> Option<Refusal> {
+    if !refresh_mtls_required(settings)
+        || MTLS_EXEMPT_CLIENTS.contains(&p.client_id)
+    {
+        return None;
+    }
+    let refused = |error, code, description: String| {
+        Some(Refusal {
+            error,
+            code,
+            setting: "oauth2.refreshTokenRequireMtls",
+            description,
+        })
+    };
+    if !p.mtls_available {
+        return refused(
+            "invalid_request",
+            codes::STS_OAUTH_0527,
+            "this authorization server is configured to accept a refresh \
+             token only over mutual TLS (RFC 8705), but its main port is not \
+             bound as HTTPS and cannot ask for a client certificate."
+                .to_string(),
+        );
+    }
+    if section71 {
+        return None;
+    }
+    if !p.certificate_verified {
+        return refused(
+            "invalid_client",
+            codes::STS_OAUTH_0526,
+            format!(
+                "this authorization server is configured to accept a refresh \
+                 token only over mutual TLS (RFC 8705), and this connection \
+                 presented {}.",
+                presented(p.certificate)
+            ),
+        );
+    }
+    if token_thumbprint.is_empty() {
+        return refused(
+            "invalid_grant",
+            codes::STS_OAUTH_0525,
+            "this refresh token is not bound to a certificate. It was issued \
+             before oauth2.refreshTokenRequireMtls was turned on, or by a \
+             realm that does not have it on, and it is refused rather than \
+             bound to the certificate presenting it now. Sign in again, or \
+             authenticate this client with tls_client_auth, which section \
+             7.1 binds to the client rather than to the certificate."
+                .to_string(),
+        );
+    }
+    None
+}
+
+fn presented(certificate: bool) -> &'static str {
+    if certificate {
+        "a client certificate that did not verify"
+    } else {
+        "no client certificate"
+    }
 }
 
 /// `dpopBoundPublicClient()`: the admin console running as a public client,

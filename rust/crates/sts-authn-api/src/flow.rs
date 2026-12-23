@@ -30,6 +30,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::{Request, Response};
 use sts_authn::Sessions;
 use sts_core::errors::{codes, ErrorCode};
+use sts_core::sentence::Sentence;
 use sts_credentials::credentials::{Credentials, VerifyOptions};
 use sts_credentials::evidence::Evidence;
 use sts_credentials::limits::{Limit, RateLimiter};
@@ -356,10 +357,17 @@ impl SignIn {
     }
 
     /// `stepRefused(res, why, status)`.
-    fn step_refused(why: &str, status: u16) -> Answer {
-        Answer::json(
-            status,
-            json!({ "ok": false, "next": "refused", "errors": [why] }),
+    fn step_refused(why: impl Into<Sentence>, status: u16) -> Answer {
+        let mut body = json!({ "ok": false, "next": "refused" });
+        Sentence::put(&[why.into()], &mut body);
+        Answer::json(status, body)
+    }
+
+    /// `Authentication failed for {username}.`
+    fn failed_for(username: &str) -> Sentence {
+        Sentence::say(
+            "refusals.authn.failedFor",
+            &[("username", username.into())],
         )
     }
 
@@ -367,7 +375,7 @@ impl SignIn {
     /// again after, or a 500 where the work itself failed.
     fn not_checked(why: PoolError) -> Answer {
         let status = if why.is_refusal() { 503 } else { 500 };
-        SignIn::step_refused(&why.to_string(), status).marked(why.code())
+        SignIn::step_refused(why.to_string(), status).marked(why.code())
     }
 
     /// `screenRefused(res, record, message, extra)`, to the API: the
@@ -378,25 +386,33 @@ impl SignIn {
         &self,
         call: &Call,
         record: &mut Json,
-        message: &str,
+        message: impl Into<Sentence>,
         status: u16,
         from_step: bool,
         post_quantum_required: bool,
     ) -> Answer {
+        let message = message.into();
         let id = text(record.get("id"));
         let live = !id.is_empty() && !self.expired(record);
         if live {
-            record["screenError"] = json!(if from_step {
-                message.to_string()
+            let shown = if from_step { message.text() } else { "" };
+            record["screenError"] = json!(shown);
+            // Its key beside it: the record keeps a sentence's English.
+            record["screenErrorMessage"] = if shown.is_empty() {
+                Json::Null
             } else {
-                String::new()
-            });
+                message.message()
+            };
             record["postQuantumRequired"] = json!(post_quantum_required);
             self.stores.pending.set(&id, record.clone());
         }
-        let mut body = json!({ "ok": false, "next": "refused",
-                               "errors": [if message.is_empty() { "Refused." }
-                                          else { message }] });
+        let mut body = json!({ "ok": false, "next": "refused" });
+        let said = if message.is_empty() {
+            "Refused.".into()
+        } else {
+            message
+        };
+        Sentence::put(&[said], &mut body);
         if from_step && live {
             body["location"] = json!(self.location_of(
                 call,
@@ -543,6 +559,23 @@ impl SignIn {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join(" ");
+        // The same as an answer carries them, where the record kept the
+        // message.
+        let left = Sentence::stored(
+            text(record.get("screenError")),
+            record.get("screenErrorMessage").unwrap_or(&Json::Null),
+        );
+        let refusal = if left.is_empty() || left.message().is_null() {
+            Json::Null
+        } else {
+            let mut said = json!({});
+            let problem =
+                (!problem.is_empty()).then(|| Sentence::plain(problem));
+            let all: Vec<Sentence> =
+                problem.into_iter().chain([left]).collect();
+            Sentence::put(&all, &mut said);
+            said
+        };
         let details: Vec<Json> = record
             .get("details")
             .and_then(Json::as_array)
@@ -617,6 +650,7 @@ impl SignIn {
             "protocol": text(record.get("protocol")),
             "application": text(record.get("application")),
             "error": error,
+            "refusal": refusal,
             "locked": locked,
             "hint": text(record.get("hint")),
             "screen": screen_offered,
@@ -629,6 +663,8 @@ impl SignIn {
                          "passwordless": truthy(record.get("forcePasswordless")),
                          "via": text(record.get("mechanismVia")) },
             "remember": remember,
+            // The dynamic role choice (#1072) is not drawn by this runtime.
+            "chooseRoles": false,
             "anonymous": anonymous,
             "passkey": passkey,
             "usernameless": usernameless,
@@ -713,6 +749,7 @@ impl SignIn {
         let id = text(record.get("id"));
         if let Some(r) = record.as_object_mut() {
             r.remove("screenError");
+            r.remove("screenErrorMessage");
             r.remove("postQuantumRequired");
         }
         let action = fields.action.as_str();
@@ -755,7 +792,7 @@ impl SignIn {
                     self.screen_refused(
                         call,
                         &mut record,
-                        &text(gate.get("why")),
+                        text(gate.get("why")),
                         400,
                         false,
                         false,
@@ -1024,7 +1061,7 @@ impl SignIn {
                     self.screen_refused(
                         call,
                         &mut record,
-                        &text(allowed.value.get("detail")),
+                        text(allowed.value.get("detail")),
                         429,
                         false,
                         false,
@@ -1075,7 +1112,7 @@ impl SignIn {
                     self.screen_refused(
                         call,
                         &mut record,
-                        &format!("Authentication failed for {}.", username),
+                        SignIn::failed_for(&username),
                         400,
                         false,
                         false,
@@ -1159,7 +1196,7 @@ impl SignIn {
         self.screen_refused(
             call,
             record,
-            &format!(
+            format!(
                 "A second factor is required {}, and a security key on its \
                  own is one factor. Sign in with your password; you will be \
                  asked for your second factor, or to set one up.",
@@ -1203,7 +1240,7 @@ impl SignIn {
                 .screen_refused(
                     call,
                     &mut record,
-                    &format!("Authentication failed for {}.", username),
+                    SignIn::failed_for(username),
                     400,
                     false,
                     false,
@@ -1228,7 +1265,7 @@ impl SignIn {
                 .screen_refused(
                     call,
                     &mut record,
-                    &text(gate.get("why")),
+                    text(gate.get("why")),
                     400,
                     false,
                     false,
@@ -1605,9 +1642,9 @@ impl SignIn {
         .contains(&code)
             && !why.is_empty();
         let message = if says {
-            why
+            why.into()
         } else {
-            format!("Authentication failed for {}.", username)
+            SignIn::failed_for(username)
         };
         tracing::info!(
             "authn: the session for \"{}\" was refused at the end of the \
@@ -1644,7 +1681,7 @@ impl SignIn {
     fn key_demand_problem(
         step: &Json,
         what: &str,
-    ) -> Option<(ErrorCode, String)> {
+    ) -> Option<(ErrorCode, Sentence)> {
         let force =
             step.get("authn").is_some_and(|a| truthy(a.get("forceKey")));
         if !force && !truthy(step.get("riskKey")) {
@@ -1658,10 +1695,17 @@ impl SignIn {
         );
         Some((
             codes::STS_AUTHN_0204,
-            format!(
-                "This sign-in demands a passkey, and {} does not answer \
-                 that. Use your passkey on the previous screen.",
-                what
+            Sentence::say(
+                "refusals.authn.keyDemanded",
+                &[(
+                    "what",
+                    if what == "a recovery code" {
+                        "recovery"
+                    } else {
+                        "code"
+                    }
+                    .into(),
+                )],
             ),
         ))
     }
@@ -1673,7 +1717,7 @@ impl SignIn {
         &self,
         page: &str,
         id: &str,
-    ) -> Result<Json, (ErrorCode, String)> {
+    ) -> Result<Json, (ErrorCode, Sentence)> {
         let restart =
             " Start the request again from the application that sent you here.";
         if page == "setup" {
@@ -1691,7 +1735,7 @@ impl SignIn {
             }
             return Err((
                 codes::STS_AUTHN_0173,
-                format!("This second-factor set-up has expired or does not exist.{}", restart),
+                format!("This second-factor set-up has expired or does not exist.{}", restart).into(),
             ));
         }
         let step = self.mfa_step_for(id, page);
@@ -1700,7 +1744,7 @@ impl SignIn {
                 Some(s) if text(s.get("factor")) == "post-login" && truthy(s.get("postLogin")) => Ok(s),
                 _ => Err((
                     codes::STS_AUTHN_0019,
-                    format!("This step after signing in has expired or does not exist.{}", restart),
+                    format!("This step after signing in has expired or does not exist.{}", restart).into(),
                 )),
             };
         }
@@ -1717,14 +1761,16 @@ impl SignIn {
                         "There is no sign-in waiting for a password as its \
                          second factor.{}",
                         restart
-                    ),
+                    )
+                    .into(),
                 )),
             };
         }
         let Some(step) = step else {
             return Err((
                 codes::STS_AUTHN_0019,
-                format!("This second-factor step has expired.{}", restart),
+                format!("This second-factor step has expired.{}", restart)
+                    .into(),
             ));
         };
         let username = text(step.get("username"));
@@ -1888,7 +1934,7 @@ impl SignIn {
         page: &str,
         id: &str,
         key: &str,
-    ) -> Result<Result<Json, (ErrorCode, String)>, &'static str> {
+    ) -> Result<Result<Json, (ErrorCode, Sentence)>, &'static str> {
         let mut step = match self.step_problem(page, id) {
             Ok(s) => s,
             Err(p) => return Ok(Err(p)),
@@ -2398,7 +2444,7 @@ impl SignIn {
             code,
             if reason.is_empty() { "refused" } else { reason },
         );
-        SignIn::step_refused(&text(verdict.value.get("detail")), 400)
+        SignIn::step_refused(text(verdict.value.get("detail")), 400)
             .marked(code)
     }
 
@@ -2431,7 +2477,7 @@ impl SignIn {
             text(allowed.value.get("retryAfterS"))
         );
         Some(
-            SignIn::step_refused(&text(allowed.value.get("detail")), 429)
+            SignIn::step_refused(text(allowed.value.get("detail")), 429)
                 .marked(code),
         )
     }
@@ -2464,7 +2510,7 @@ impl SignIn {
             .await;
         if !allowed.ok() {
             return Outcome::Answered(
-                SignIn::step_refused(&text(allowed.value.get("detail")), 429)
+                SignIn::step_refused(text(allowed.value.get("detail")), 429)
                     .marked(codes::STS_AUTHN_0008),
             );
         }
@@ -2567,11 +2613,10 @@ impl SignIn {
     }
 
     fn already_ended() -> Answer {
-        Answer::json(
+        SignIn::step_refused(
+            "This sign-in step has already ended. Start the request again \
+             from the application that sent you here.",
             400,
-            json!({ "ok": false, "next": "refused", "errors": [
-                "This sign-in step has already ended. Start the request again \
-                 from the application that sent you here."] }),
         )
         .marked(codes::STS_AUTHN_0331)
     }

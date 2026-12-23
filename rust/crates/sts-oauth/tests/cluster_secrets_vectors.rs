@@ -363,7 +363,7 @@ async fn rust_offers_on_an_empty_store_for_node_to_keep() {
     keys.load(true).await.unwrap();
     let secrets = Arc::new(ClusterSecrets::with_env(Arc::new(|_: &str| None)));
     let started = secrets.start(Some(&driver), &keys, false).await.unwrap();
-    assert_eq!(started["names"].as_array().unwrap().len(), 7);
+    assert_eq!(started["names"].as_array().unwrap().len(), 9);
     // A second process on the store keeps what the first offered.
     let again = Arc::new(ClusterSecrets::with_env(Arc::new(|_: &str| None)));
     again.start(Some(&driver), &keys, false).await.unwrap();

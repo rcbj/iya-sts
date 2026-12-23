@@ -362,6 +362,30 @@ function shippedAnchors() {
   };
 }
 
+// The English of every refusal (#2006): what `sts_core::sentence` says.
+function refusals() {
+  return JSON.parse(fs.readFileSync(path.join(ROOT, 'common', 'locales',
+    'refusals', 'en.json'), 'utf8'));
+}
+
+// The operations the model marks `@transactionProtection` (#2447), by
+// document, each with its kind: what an API's index says of them. An
+// exception is not marked, as `Transactions.declaration()` reads it.
+function transactions() {
+  const marked = require('../../common/model_tables')
+    .file('transactions.json');
+  const out = {};
+  Object.keys(marked).forEach(function (document) {
+    out[document] = {};
+    Object.keys(marked[document]).forEach(function (id) {
+      if (marked[document][id].exception !== true) {
+        out[document][id] = marked[document][id].type;
+      }
+    });
+  });
+  return out;
+}
+
 const EXPORTS = [
   { file: 'trust_purposes.json', dir: TRUST_DATA, build: trustPurposes },
   { file: 'truststore_use_cases.json', dir: TRUST_DATA,
@@ -373,6 +397,8 @@ const EXPORTS = [
   { file: 'error_codes.json', build: errorCodes },
   { file: 'settings.json', build: settings },
   { file: 'mode.json', build: modeTable },
+  { file: 'refusals.json', build: refusals },
+  { file: 'transactions.json', build: transactions },
   { file: 'algorithm_registry.json', dir: CRYPTO_DATA,
     build: algorithmRegistry }
 ];

@@ -5165,6 +5165,7 @@ name = "sts-authn"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "mysql_async",
  "openssl",
  "postgres-openssl",
  "serde",
@@ -5178,6 +5179,7 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -5504,6 +5506,7 @@ dependencies = [
  "sts-registers",
  "sts-store",
  "sts-threads",
+ "sts-tls",
  "sts-xacml",
  "tokio",
  "tower",
