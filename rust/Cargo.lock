@@ -5220,6 +5220,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-authzen"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "sts-core",
+ "sts-model-pep",
+ "sts-xacml",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-cache"
 version = "0.1.0"
 dependencies = [
@@ -7315,6 +7328,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "sts-authzen",
  "sts-core",
  "sts-model-pep",
  "sts-xacml",
