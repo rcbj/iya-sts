@@ -353,6 +353,12 @@ class PortalAgentApprovals {
       return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0504',
         'An agent cannot answer. Sign in to the user portal yourself.');
     }
+    const endSession = body.endSession === 'yes';
+    if (endSession && body.action !== 'deny') {
+      log.debug("Leaving PortalAgentApprovals.answer(). No denial.");
+      return ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AGENT-0517',
+        'Only a denial can end the session.');
+    }
     if (body.action === 'revoke') {
       log.debug("Leaving PortalAgentApprovals.answer(). A revocation.");
       return this.revoke(ctx, res, caller, body.id);
@@ -373,7 +379,7 @@ class PortalAgentApprovals {
     const proved = this.deps.authn().sessionView(caller.signOn || {});
     const answered = await approvals.answer(body.id, caller.username,
       approve, { amr: proved.methods || [],
-                 standing: this.repeatOf(body) });
+                 standing: this.repeatOf(body), endSession: endSession });
     if (answered.ok !== true) {
       const code = ctx.errorCodes.codeOf(answered) || 'STS-AGENT-0499';
       const unsaved = code === 'STS-AGENT-0501';
@@ -389,6 +395,12 @@ class PortalAgentApprovals {
     const t = ctx.translatorFor(caller.username);
     log.debug("Leaving PortalAgentApprovals.answer(). " + answered.state);
     const given = answered.standing;
+    if (typeof answered.sessionEnded === 'boolean') {
+      return ctx.json(res, 200, { ok: true,
+        sessionEnded: answered.sessionEnded,
+        message: t.text('portalAgents.approvals.' + (answered.sessionEnded
+          ? 'deniedAndEnded' : 'deniedNotEnded')) });
+    }
     return ctx.json(res, 200, { ok: true, message: given
       ? t.text('portalAgents.standing.given', { runs: given.maxRuns,
         until: t.date(Date.parse(given.endsAt)) }) : approve

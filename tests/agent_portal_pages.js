@@ -334,6 +334,9 @@ function lists(t) {
   t.check(html1.split('data-act="approve"').length === 20 &&
     html1.split('data-act="deny"').length === 21,
   '1b. one already approved can only be withdrawn');
+  t.check(html1.split('data-act="deny-end"').length === 21 &&
+    html1.split('name="endSession" value="yes"').length === 21,
+  '1b. each with a choice of its own that ends the session');
   // What the runtime hands the page when its read was refused or failed.
   ['/portal/agent-approvals', '/portal/agent-notifications'].forEach(
     function (path) {

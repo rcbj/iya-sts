@@ -18,6 +18,7 @@
 //   D  how an approval may be repeated, as the form sent it
 //   E  the page draws that choice, and what still repeats
 //   F  a person revokes what repeats, and only their own
+//   G  a denial that ends the session as well
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -217,6 +218,36 @@ function world(policy) {
   return w;
 }
 
+// A denial that ends the session as well.
+async function ending(t) {
+  log.debug('Entering ending().');
+  const w = world('ciba');
+  w.result = { ok: true, state: 'denied', sessionEnded: true };
+  let sent = await w.send('deny', {}, { endSession: 'yes' });
+  t.check(sent.status === 200 && w.answers[0].approve === false &&
+    w.answers[0].facts.endSession === true &&
+    sent.body.sessionEnded === true && sent.body.message ===
+    'portalAgents.approvals.deniedAndEnded', 'G. a denial may end the ' +
+    'session, and says that it did', JSON.stringify(sent));
+  w.result = { ok: true, state: 'denied', sessionEnded: false };
+  sent = await w.send('deny', {}, { endSession: 'yes' });
+  t.check(sent.status === 200 && sent.body.sessionEnded === false &&
+    sent.body.message === 'portalAgents.approvals.deniedNotEnded',
+  'G. or that it could not', JSON.stringify(sent));
+  w.result = { ok: true, state: 'denied' };
+  sent = await w.send('deny');
+  t.check(w.answers[0].facts.endSession === false &&
+    !('sessionEnded' in sent.body), 'G. and a plain one says nothing of it',
+  JSON.stringify(sent));
+  for (const action of ['approve', 'revoke']) {
+    sent = await w.send(action, {}, { endSession: 'yes' });
+    t.check(sent.status === 400 && sent.code === 'STS-AGENT-0517' &&
+      !w.answers.length && !w.revoked.length,
+    'G. it goes with nothing else: ' + action, JSON.stringify(sent));
+  }
+  log.debug('Leaving ending().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   let w = world('ciba');
@@ -254,6 +285,7 @@ async function run(t) {
   sent = await w.send('deny', { signOn: signOn(['pwd'], 4000) });
   t.check(sent.status === 200 && w.answers[0].approve === false,
     'B. a denial does not need one', JSON.stringify(sent));
+  await ending(t);
   w = world('webauthn');
   for (const methods of [['pwd'], ['pwd', 'otp', 'mfa']]) {
     sent = await w.send('approve', { signOn: signOn(methods) });

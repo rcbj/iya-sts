@@ -26734,6 +26734,20 @@ const CODES = [
     summary: 'A caller who is not a security administrator asked to name ' +
       'an agent\'s approval policy (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0515',
+    summary: 'A person denied an agent\'s transaction and asked to end its ' +
+      'execution session, which they may not end. The denial stands ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0516',
+    summary: 'A person denied an agent\'s transaction and asked to end its ' +
+      'execution session, which could not be found or ended. The denial ' +
+      'stands (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0517',
+    summary: 'An answer to an agent\'s transaction was refused because it ' +
+      'asked to end the execution session without denying (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
