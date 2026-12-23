@@ -1509,7 +1509,7 @@ Scope: `admin:write`.
 
 **Execution sessions this realm retains (#3028)**
 
-The realm's retained sessions, ended ones included. `session` is one session, by the id this service assigned. Empty is the list. A repeated `session` is refused, not the list.
+The realm's sessions, ended ones included for 30 days. `session` is one session, by the id this service assigned. Empty is the list. A repeated `session` is refused, not the list.
 
 **Mirrors** `GET /admin/agent-sessions` on the admin console.
 
@@ -1527,19 +1527,36 @@ Scope: `admin:read`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `correlation` | object |  | With one session only: whom it was for and what happened in it. |
+| `correlation.chain` | list | yes | The delegation ids, from this session's to the root. |
+| `correlation.chain[]` | string |  |  |
+| `correlation.events` | list | yes |  |
+| `correlation.events[].at` | string | yes |  |
+| `correlation.events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload` or `end`. |
+| `correlation.events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, or the reason the session ended. |
+| `correlation.person` | string | yes | Whom the delegation's chain begins with. |
+| `correlation.sponsor` | string | yes |  |
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
 | `session.audience` | string | yes |  |
 | `session.delegationId` | string | yes |  |
+| `session.endReason` | string | yes | Why it is not live. Empty while it is. |
+| `session.endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
+| `session.expiresAt` | string | yes | When it ends on its own, ISO 8601. |
 | `session.id` | string | yes |  |
-| `session.live` | boolean | yes |  |
+| `session.live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
+| `session.openedAt` | string | yes | When it opened, ISO 8601. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
 | `sessions[].audience` | string | yes |  |
 | `sessions[].delegationId` | string | yes |  |
+| `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
+| `sessions[].endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
+| `sessions[].expiresAt` | string | yes | When it ends on its own, ISO 8601. |
 | `sessions[].id` | string | yes |  |
-| `sessions[].live` | boolean | yes |  |
+| `sessions[].live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
+| `sessions[].openedAt` | string | yes | When it opened, ISO 8601. |
 
 **400**: The query was refused.
 
@@ -1563,7 +1580,7 @@ Scope: `admin:read`.
 
 **Open an execution session (#3028)**
 
-Opens one live session for `agentId`, `delegationId` and `audience`. It does not end another session, and it does not change the delegation. `live` is not a member of the body.
+Opens one live session for `agentId`, `delegationId` and `audience`. The delegation has to be live, has to name that agent and that audience, and the agent has to be active or restricted. It does not end another session, and it does not change the delegation. `live` is not a member of the body.
 
 **Mirrors** `POST /admin/agent-sessions` on the admin console.
 
@@ -1588,19 +1605,36 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `correlation` | object |  | With one session only: whom it was for and what happened in it. |
+| `correlation.chain` | list | yes | The delegation ids, from this session's to the root. |
+| `correlation.chain[]` | string |  |  |
+| `correlation.events` | list | yes |  |
+| `correlation.events[].at` | string | yes |  |
+| `correlation.events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload` or `end`. |
+| `correlation.events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, or the reason the session ended. |
+| `correlation.person` | string | yes | Whom the delegation's chain begins with. |
+| `correlation.sponsor` | string | yes |  |
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
 | `session.audience` | string | yes |  |
 | `session.delegationId` | string | yes |  |
+| `session.endReason` | string | yes | Why it is not live. Empty while it is. |
+| `session.endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
+| `session.expiresAt` | string | yes | When it ends on its own, ISO 8601. |
 | `session.id` | string | yes |  |
-| `session.live` | boolean | yes |  |
+| `session.live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
+| `session.openedAt` | string | yes | When it opened, ISO 8601. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
 | `sessions[].audience` | string | yes |  |
 | `sessions[].delegationId` | string | yes |  |
+| `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
+| `sessions[].endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
+| `sessions[].expiresAt` | string | yes | When it ends on its own, ISO 8601. |
 | `sessions[].id` | string | yes |  |
-| `sessions[].live` | boolean | yes |  |
+| `sessions[].live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
+| `sessions[].openedAt` | string | yes | When it opened, ISO 8601. |
 
 **400**: The operation was refused; `errors` says why and nothing was opened.
 
@@ -1652,19 +1686,36 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `correlation` | object |  | With one session only: whom it was for and what happened in it. |
+| `correlation.chain` | list | yes | The delegation ids, from this session's to the root. |
+| `correlation.chain[]` | string |  |  |
+| `correlation.events` | list | yes |  |
+| `correlation.events[].at` | string | yes |  |
+| `correlation.events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload` or `end`. |
+| `correlation.events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, or the reason the session ended. |
+| `correlation.person` | string | yes | Whom the delegation's chain begins with. |
+| `correlation.sponsor` | string | yes |  |
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
 | `session.audience` | string | yes |  |
 | `session.delegationId` | string | yes |  |
+| `session.endReason` | string | yes | Why it is not live. Empty while it is. |
+| `session.endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
+| `session.expiresAt` | string | yes | When it ends on its own, ISO 8601. |
 | `session.id` | string | yes |  |
-| `session.live` | boolean | yes |  |
+| `session.live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
+| `session.openedAt` | string | yes | When it opened, ISO 8601. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
 | `sessions[].audience` | string | yes |  |
 | `sessions[].delegationId` | string | yes |  |
+| `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
+| `sessions[].endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
+| `sessions[].expiresAt` | string | yes | When it ends on its own, ISO 8601. |
 | `sessions[].id` | string | yes |  |
-| `sessions[].live` | boolean | yes |  |
+| `sessions[].live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
+| `sessions[].openedAt` | string | yes | When it opened, ISO 8601. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 

@@ -5523,6 +5523,16 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0373` | An agent was suspended, expired, revoked or terminated, or a sponsor was disabled or deleted, and the delegations or sessions that go with it could not all be read or stored. The agent's own state is stored; a delegation may still be stored active. The act is not answered as a success, and doing it again finishes it (#3028). | — |
 | `STS-AGENT-0374` | An agent's token exchange presented a JWT-SVID that did not verify: its signature, its expiry, its audience or its trust domain (#3028). | — |
 | `STS-AGENT-0375` | An agent's token exchange presented the JWT-SVID of a workload that is not an active credential of that agent: bound to another agent or to none, or suspended, revoked or not activated (#3028). | — |
+| `STS-AGENT-0390` | An agent session was refused because the delegation it names is not live (#3028). | — |
+| `STS-AGENT-0391` | An agent session was refused because the delegation it names was made to another agent (#3028). | — |
+| `STS-AGENT-0392` | An agent session was refused because its delegation does not name the audience (#3028). | — |
+| `STS-AGENT-0393` | An agent session was refused because its agent is not active or restricted, or an agent above it is not (#3028). | — |
+| `STS-AGENT-0394` | An issuance was refused because the execution session it named belongs to another agent, delegation or audience (#3028). | — |
+| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its execution session has ended (#3028). | — |
+| `STS-AGENT-0396` | A request named an execution session that is not a string, or named one where no agent is a party to what it asks for (#3028). | — |
+| `STS-AGENT-0397` | An agent was issued nothing because the person at the root of its delegation chain could not be read, so no restriction hold could be asked for that person (#3028). | — |
+| `STS-AGENT-0398` | A person signed in to, or was asked to approve, an agent's own OAuth client, or it asked for that person's token, with no live delegation from that person to the agent, or with a register that could not be read (#3028). | — |
+| `STS-AGENT-0399` | An agent's own OAuth client asked the authorization endpoint for a token or an ID Token in the response itself (#3028). | — |
 | `STS-AGENT-0410` | A portal agent delegation was refused: the signed-in caller is not a person entry of this realm, or the directory could not say (#3028). | — |
 | `STS-AGENT-0411` | A person named an agent delegation on the portal that does not exist or is somebody else's (#3028). | — |
 | `STS-AGENT-0412` | A person's agent delegation named no scope or no audience (#3028). | — |
