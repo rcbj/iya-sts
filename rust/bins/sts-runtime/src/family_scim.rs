@@ -55,8 +55,11 @@ use sts_scim::auth::{
     Registered, Registration, Session, Sessions, Token, TokenRefused, Tokens,
     Turnstile,
 };
+use sts_scim::bulk::{Came, Step};
 use sts_scim::challenges::{Bounds, Challenges, Kind, Ledger, Spent};
-use sts_scim::endpoint::{Answer, Call, Endpoint, OneCell, BASE};
+use sts_scim::endpoint::{
+    Answer, Begun, Bulking, Call, Endpoint, OneCell, BASE,
+};
 use sts_scim::error::{ScimError, ScimType};
 use sts_scim::monitor::{Monitor, Seen};
 use sts_scim::realm_schema::{Definition, RealmAttributes};
@@ -1925,6 +1928,37 @@ struct Arrived {
     certificate: Option<Vec<u8>>,
 }
 
+/// A request of `/scim/v2/*` under way.
+struct Taken {
+    arrived: Arrived,
+    call: Call,
+    request: Request,
+    began: std::time::Instant,
+}
+
+/// How often one operation of a BulkRequest is done, where another request
+/// changes the same entry first every time.
+const TRIES: usize = 5;
+
+// An operation whose unit was refused: nothing of it was kept. 409 and not
+// 503: RFC 7644 section 3.12 has no 503 for an operation's error.
+fn lost(step: Step, why: &sts_core::unit::Refusal) -> Came {
+    let (status, detail) = match why.conflict {
+        Some(_) => (
+            409,
+            "Another request changed the same resource at the same time, \
+             and nothing of this operation was kept. Send it again.",
+        ),
+        None => (
+            500,
+            "This operation could not be stored, and nothing of it was kept.",
+        ),
+    };
+    tracing::warn!("{}scim: {}", tag(why.code), why.why);
+    let error = sts_scim::error::ScimError::new(status, None, detail);
+    Came::refused(step, error.coded(why.code))
+}
+
 impl Arrived {
     fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).and_then(|v| v.to_str().ok())
@@ -2081,6 +2115,98 @@ impl Scim {
             .unwrap_or_else(|why| broken(&why))
     }
 
+    // `/scim/v2/*`. A BulkRequest's operations are driven from here, the
+    // request's own task, each in a unit of its own: it stands when the
+    // others fail, and is done again where somebody else was faster.
+    async fn serve_scim(self: Arc<Self>, request: HttpRequest) -> Response {
+        let d = &self.shared.deps;
+        d.oauth.reload_directory();
+        d.oauth.ensure_keys().await;
+        let mut taken = Taken {
+            arrived: self.arrived(&request),
+            call: Call::Unknown(String::new()),
+            request: Request {
+                method: Method::Get,
+                base: String::new(),
+                query: Vec::new(),
+                body: String::new(),
+            },
+            began: std::time::Instant::now(),
+        };
+        let address = taken.arrived.address.clone();
+        let (me, runtime) = (self.clone(), Handle::current());
+        let first = self
+            .shared
+            .waiting(address.clone(), move || {
+                let begun = me.begin(&runtime, &mut taken);
+                (begun, taken)
+            })
+            .await;
+        let (begun, taken) = match first {
+            Ok((Some(begun), taken)) => (begun, taken),
+            Ok((None, _)) => return undecodable(),
+            Err(why) => return broken(&why),
+        };
+        let answer = match begun {
+            Begun::Answered(answer) => *answer,
+            Begun::Bulk(run) => {
+                let taken = Arc::new(taken);
+                return match self.operations(run, &taken, &address).await {
+                    Ok(answer) => self.counted(&taken, answer),
+                    Err(why) => broken(&why),
+                };
+            }
+        };
+        self.counted(&taken, answer)
+    }
+
+    // Does the operations of a BulkRequest, one after another.
+    async fn operations(
+        self: &Arc<Self>,
+        run: Box<Bulking>,
+        taken: &Arc<Taken>,
+        address: &str,
+    ) -> Result<Answer, String> {
+        // What letting the caller in wrote is not the first item's.
+        if let Err(why) = sts_core::unit::step().await {
+            return Err(why.why);
+        }
+        let mut run = Arc::new(*run);
+        while let Some(step) = Arc::make_mut(&mut run).begin() {
+            let each = || {
+                let me = self.clone();
+                let (taken, run) = (taken.clone(), run.clone());
+                let (step, runtime) = (step.clone(), Handle::current());
+                self.shared.waiting(address.to_string(), move || {
+                    me.endpoint(&runtime).operation(&run, &taken.request, step)
+                })
+            };
+            let came = match sts_core::unit::item(TRIES, each).await {
+                Ok(came) => came?,
+                Err(why) => lost(step, &why),
+            };
+            Arc::make_mut(&mut run).keep(came);
+        }
+        Ok(Arc::unwrap_or_clone(run).answer())
+    }
+
+    // Counts an answer and puts it on the wire.
+    fn counted(&self, taken: &Taken, answer: Answer) -> Response {
+        let took = taken.began.elapsed().as_millis();
+        self.of_realm(|kept| kept.monitor.clone()).answered(
+            &taken.call,
+            taken.request.method,
+            &answer,
+            &Seen {
+                method: &taken.arrived.method,
+                path: &taken.arrived.path,
+                at_ms: Machine.now_ms(),
+                took_ms: i64::try_from(took).unwrap_or(i64::MAX),
+            },
+        );
+        respond(answer)
+    }
+
     fn arrived(&self, request: &HttpRequest) -> Arrived {
         let http = &self.shared.deps.http;
         let found = request.extensions();
@@ -2109,8 +2235,10 @@ impl Scim {
         }
     }
 
-    // `/scim/v2/*`.
-    fn scim(&self, runtime: &Handle, arrived: &Arrived) -> Response {
+    // Lets a request in and answers it, a BulkRequest's operations aside.
+    // `None` for a path that cannot be decoded.
+    fn begin(&self, runtime: &Handle, taken: &mut Taken) -> Option<Begun> {
+        let arrived = &taken.arrived;
         let method = match arrived.method.as_str() {
             "POST" => Method::Post,
             "PUT" => Method::Put,
@@ -2126,9 +2254,7 @@ impl Scim {
             .split('/')
             .map(sts_http::cors::percent_decode_strict)
             .collect();
-        let Some(decoded) = decoded else {
-            return undecodable();
-        };
+        let decoded = decoded?;
         let all: Vec<&str> = decoded.iter().map(String::as_str).collect();
         let call = Call::of(method, &all);
         let target = arrived.target();
@@ -2150,27 +2276,17 @@ impl Scim {
                 .collect(),
             body: arrived.body.clone(),
         };
-        let began = std::time::Instant::now();
-        let answer = self.endpoint(runtime).answer(
+        taken.began = std::time::Instant::now();
+        let begun = self.endpoint(runtime).begin(
             &self.auth_settings(),
             &sent,
             arrived.header("if-match"),
             &call,
             &request,
         );
-        let took = began.elapsed().as_millis();
-        self.of_realm(|kept| kept.monitor.clone()).answered(
-            &call,
-            method,
-            &answer,
-            &Seen {
-                method: &arrived.method,
-                path: &arrived.path,
-                at_ms: Machine.now_ms(),
-                took_ms: i64::try_from(took).unwrap_or(i64::MAX),
-            },
-        );
-        respond(answer)
+        taken.call = call;
+        taken.request = request;
+        Some(begun)
     }
 
     // `description()`: what this surface is, with its counters.
@@ -2492,11 +2608,15 @@ impl Family for Scim {
             let me = me.clone();
             move |request: HttpRequest| me.clone().serve(request, work)
         };
-        let scim: MethodRouter = get(at(Scim::scim))
-            .post(at(Scim::scim))
-            .put(at(Scim::scim))
-            .patch(at(Scim::scim))
-            .delete(at(Scim::scim))
+        let all = || {
+            let me = me.clone();
+            move |request: HttpRequest| me.clone().serve_scim(request)
+        };
+        let scim: MethodRouter = get(all())
+            .post(all())
+            .put(all())
+            .patch(all())
+            .delete(all())
             .fallback(crate::oauth::unrouted);
         axum::Router::new()
             .route(

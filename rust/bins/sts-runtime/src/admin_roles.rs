@@ -27,7 +27,7 @@ use sts_pdp::eligibility::{
     Eligibility, EligibleRoles, PolicySource, Question, Refusal,
     RoleEligibility, RoleRow as EligibleRole,
 };
-use sts_pdp::issuance::KINDS;
+use sts_pdp::issuance::Kind;
 use sts_pdp::ports::{Asked as Read, Fault, SignInFacts};
 use sts_pdp::role_pep::RolePep;
 use sts_pdp::store::PolicyStore;
@@ -449,7 +449,7 @@ impl ConsoleRoles {
                 "memberKinds",
                 sts_mgmt_api::tables::tables().role_member_kinds.clone(),
             ),
-            ("issuanceKinds", json!(KINDS)),
+            ("issuanceKinds", json!(Kind::ALL.map(Kind::name))),
             ("actions", json!(ROLE_ACTIONS)),
             ("settings", setup.page_settings("/admin/roles")),
             ("shownRoles", json!(shown)),

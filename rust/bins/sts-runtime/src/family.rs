@@ -165,6 +165,8 @@ pub struct FamilyDeps {
     pub logout: Arc<sts_logout::Logout>,
     /// Where SAML 2.0 says whom a sign-out tells.
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
+    /// Where WS-Federation says the same.
+    pub logout_wsfed: Arc<sts_logout::wiring::WsFedSlot>,
     /// And federation's, filled by its family.
     pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
     /// What was issued that is no JWT (`admin_stats.artifacts`).
@@ -583,7 +585,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let kerberos =
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?;
     let saml = crate::family_saml::Saml::over(shared.clone());
-    let [saml2, saml11, ws_trust] =
+    let [saml2, saml11, ws_federation, ws_trust] =
         crate::family_saml::Saml::families(&saml, kerberos.clone());
     let delegation = crate::family_delegation::Delegation::family(
         shared.clone(),
@@ -593,6 +595,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         delegation,
         saml2,
         saml11,
+        ws_federation,
         ws_trust,
         crate::family_home::Home::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),

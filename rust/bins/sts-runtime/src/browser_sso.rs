@@ -540,7 +540,7 @@ impl BrowserSso {
     /// sent.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn refusal(&self, visit: &Visit, r: &Refused<'_>) -> Response {
-        let said = self.translated(visit, |t| {
+        self.refusal_drawn(visit, r.status, r.code, |t, chooser, _| {
             let ns = r.namespace;
             let code = r.code.map_or("", |c| c.as_str());
             let named = |key: &str| match key {
@@ -555,16 +555,8 @@ impl BrowserSso {
                 "" => format!("{ns}.{part}"),
                 key => format!("{ns}.{part}.{key}"),
             };
-            let spec = ErrorPageSpec {
-                chooser: error_page::chooser(
-                    t,
-                    &self.deps().oauth.catalogs,
-                    &error_page::return_path(
-                        &visit.method,
-                        &visit.original_url(),
-                        &visit.prefix,
-                    ),
-                ),
+            ErrorPageSpec {
+                chooser: chooser.to_string(),
                 status: r.status,
                 title: error_page::text(t, &under("title", r.title), &[]),
                 message: error_page::sentence(
@@ -596,7 +588,34 @@ impl BrowserSso {
                     })
                     .collect(),
                 ..ErrorPageSpec::default()
+            }
+        })
+    }
+
+    /// The same, of a page its protocol draws: it is given the language
+    /// chooser that comes back to this request, and the one that goes to
+    /// the realm's front door for a request that must not be repeated.
+    #[tracing::instrument(level = "debug", skip(self, visit, draw))]
+    pub fn refusal_drawn(
+        &self,
+        visit: &Visit,
+        status: u16,
+        code: Option<ErrorCode>,
+        draw: impl FnOnce(&Translator<'_>, &str, &str) -> ErrorPageSpec,
+    ) -> Response {
+        let said = self.translated(visit, |t| {
+            let chooser = |method: &str| {
+                error_page::chooser(
+                    t,
+                    &self.deps().oauth.catalogs,
+                    &error_page::return_path(
+                        method,
+                        &visit.original_url(),
+                        &visit.prefix,
+                    ),
+                )
             };
+            let spec = draw(t, &chooser(&visit.method), &chooser("POST"));
             error_page::document(
                 t,
                 &spec,
@@ -606,14 +625,9 @@ impl BrowserSso {
                 &self.deps().oauth.logout.footer,
             )
         });
-        let out = answer(
-            r.status,
-            HTML,
-            &[("cache-control", "no-store")],
-            said,
-            true,
-        );
-        match r.code {
+        let out =
+            answer(status, HTML, &[("cache-control", "no-store")], said, true);
+        match code {
             Some(code) => sts_http::mark(out, code),
             None => out,
         }
