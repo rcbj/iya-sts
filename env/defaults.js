@@ -429,6 +429,7 @@ var config = {
   audit: {
     allowPlainSyslog: false,       // Allow plain syslog audit export in product mode
     maxEvents: 5000,               // Maximum events held
+    retentionDays: 0,              // Keep every event for (days)
     protocolCalls: true,           // Record protocol endpoint calls
     authenticationHistoryDays: 30  // Authentication history (days)
   },
@@ -1379,6 +1380,7 @@ var config = {
   // --- SCIM ------------------------------------------------------------
   scim: {
     enabled: true,               // SCIM enabled
+    agentGovernance: false,      // Governance extension of the Agent resource
     maxResults: 200,             // Maximum results per page
     bulkMaxOperations: 100,      // Bulk operation limit
     bulkMaxPayloadSize: 1048576, // Bulk payload limit

@@ -101,6 +101,7 @@ const DEPTH_MAX = 64;
 const EXTRA = 'urn:uuid:00000000-0000-4000-8000-00000000c0de';
 const PARTY = 'That party is not a person, a group, an application, ' +
   'or an agent.';
+const DELEGATE = 'The delegate is not an agent registered in this realm.';
 const DIRECTION = 'There is no delegation in that direction.';
 const ALREADY = 'There is already a delegation in that direction.';
 const WIDEN = 'A child delegation cannot widen a scope, an audience, ' +
@@ -823,7 +824,7 @@ async function main() {
   const reverse = await act('grant', root(urnA, aliceDn, bobDn));
   check('a grant from the agent back to the person is refused',
     function () {
-      refused(reverse, HttpStatus.BAD_REQUEST, DIRECTION);
+      refused(reverse, HttpStatus.BAD_REQUEST, DELEGATE);
     });
   const forward = await read(parentId);
   check('the refused reverse does not rewrite the forward row',

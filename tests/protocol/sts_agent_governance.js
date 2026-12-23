@@ -59,6 +59,9 @@ const kit = require('./agent_job_kit.js');
 const doors = require('./agent_stop_door_kit.js');
 const worlds = require('./agent_exchange_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
+const authnSignin = require('./authn_signin.js');
+const consoleSignin = require('./console_signin.js');
+const fixtures = require('./oauth_fixtures.js');
 const portalSignin = require('./portal_signin.js');
 const reportSignin = require('./report_signin.js');
 const passkeys = require('./passkey_wire_kit.js');
@@ -416,13 +419,12 @@ async function delegates(c) {
       return r.status === HttpStatus.BAD_REQUEST;
     });
   }
-  const all = await kit.call('GET', BASE + '/admin-api/agent-delegations');
+  const all = await kit.call('GET', BASE + '/admin-api/agents?agent=' +
+    agent.id);
   job.check('7. no delegation is to a person, passed on or not',
     function () {
-      assert.ok(all.json.relationships.length > 0);
-      assert.ok(all.json.relationships.every(function (one) {
-        return one.delegate !== c.w.dn;
-      }));
+      assert.deepStrictEqual(all.json.liveDelegations.map((one) => one.id),
+                             [root.relationship.id]);
     });
   log.debug('Leaving delegates().');
 }
@@ -537,6 +539,9 @@ async function classes(c) {
     function () {});
   await setting('agents.operationClasses',
     'read=read,list=read,sign=reversible');
+  // AuthZEN asks for a live session, which the exchange opens.
+  const signs = await c.w.exchange(none.client, await c.w.signIn());
+  assert.ok(worlds.issued(signs), signs.text.slice(0, 300));
   const now = await decides(c, none, 'sign');
   job.check('8. only the class changes, and so does the answer', function () {
     assert.strictEqual(now, true);
@@ -765,8 +770,38 @@ async function report(session, document) {
   return JSON.parse(r.text).rows;
 }
 
+// Until a development realm's bootstrap administrator signs in to its console,
+// everybody signed in holds Admin Read there and would read every agent.
+async function claimConsole() {
+  log.debug('Entering claimConsole().');
+  const pkce = fixtures.pkce();
+  const query = new URLSearchParams({ response_type: 'code',
+    client_id: 'sts-report', redirect_uri: BASE + '/report/callback',
+    scope: 'openid', code_challenge: pkce.challenge,
+    code_challenge_method: 'S256', state: 'claim-' + STAMP });
+  const at = await fetch(BASE + '/oauth2/authorize?' + query.toString(),
+                         { redirect: 'manual' });
+  const where = new URL(String(at.headers.get('location') || ''),
+                        BASE + '/').toString();
+  const password = 'Claim-' + STAMP + '-Aa1!-console';
+  const said = await authnSignin.signIn(BASE, where,
+    { action: 'login', username: 'admin', password: 'anything' }, {});
+  if (said.next === 'password-change') {
+    await authnSignin.changePassword(BASE, said.location,
+      { new_password: password, confirm_password: password },
+      { cookie: said.cookie });
+  }
+  await consoleSignin.signInToTheConsole(BASE, 'admin', null,
+                                         { password: password });
+  const roster = await kit.call('GET', BASE + '/admin-api/rbac');
+  assert.strictEqual(roster.json.openToAnyone, false,
+                     roster.text.slice(0, 300));
+  log.debug('Leaving claimConsole().');
+}
+
 async function inventory(c) {
   log.debug('Entering inventory().');
+  await claimConsole();
   const agent = await running(c, 'inventory');
   await kit.admin(BASE, '/agents/update', { id: agent.id,
     purpose: 'files the records of the archive' });

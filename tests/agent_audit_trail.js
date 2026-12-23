@@ -135,6 +135,9 @@ async function run(t) {
   const text = trails.lines(made.records);
   const seen = await verifier.verify(text, jwks);
   t.check(seen.ok && seen.complete, '2. and verifies', seen.why);
+  ['olga', 'uid=olga,ou=users,dc=example,dc=com', ''].forEach((name) =>
+    t.check(/^urn:/.test(trails.AgentAuditTrail.whoIs(name).id),
+      '2. who did it is a URI: ' + JSON.stringify(name)));
   t.equal(made.records.map((one) => one.action_type).join(),
     'lifecycle,delegation,decision,decision,escalation,decision,lifecycle,' +
     'lifecycle', '2. each thing that happened, in order, and nothing of ' +

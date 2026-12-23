@@ -202,7 +202,7 @@ class AgentAuditTrail {
         ? String(directory.resourceIdOfDn(text)).toLowerCase() : '';
       id = UUID.test(uuid) ? 'urn:uuid:' + uuid
         : text.indexOf('=') > 0 ? ''
-          : String(directory.subjectForName(text) || '');
+          : String(helpers.subjectForName(text) || '');
     }
     // Somebody the directory no longer has, or a job of this service.
     const out = /^urn:/i.test(id)

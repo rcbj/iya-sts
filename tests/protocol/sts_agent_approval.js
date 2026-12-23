@@ -522,8 +522,11 @@ async function notOffered(w) {
     function () {
       assert.ok(exchangeKit.issued(ok), ok.text.slice(0, 300));
     });
+  // An operation of its delegation, which runs alone.
   await kit.refusedAs(BASE, 'STS-AGENT-0490', function () {
-    return w.exchange(plain.client, subject, detailsOf(payment('plain')));
+    return w.exchange(plain.client, subject, detailsOf({
+      type: 'agent_transaction', transaction_id: 'plain', actions: ['read'],
+      identifier: w.audience }));
   }, function (r) {
     return r.status === HttpStatus.BAD_REQUEST && !r.json.access_token;
   });
@@ -534,7 +537,7 @@ async function notOffered(w) {
     return r.status === HttpStatus.BAD_REQUEST &&
       r.json.error === 'invalid_authorization_details';
   });
-  job.check('11. so its token cannot claim an approved payment, and an ' +
+  job.check('11. so its token cannot claim an approved action, and an ' +
     'amount that is not a string is refused', function () {});
   log.debug('Leaving notOffered().');
 }
