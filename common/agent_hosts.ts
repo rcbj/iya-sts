@@ -360,13 +360,28 @@ function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
   return out;
 }
 
+/**
+ * An owner's or an operator's DN as the index files it.
+ *
+ * @param dn - the distinguished name
+ * @returns the key
+ */
+function stewardKey(dn: string): string {
+  // On the path of every index read: no Entering/Leaving pair, which would
+  // drown the log.
+  return String(dn).trim().toLowerCase().replace(/\s*,\s*/g, ',');
+}
+
 const HOST_ROWS = {
   persist: 'agents.hosts',
   // The id is random and never reused, so a deleted host stays deleted
   // when another node was changing it.
   tombstone: true,
   indexBy: function (row: HostRow): string[] {
-    return row.clientId ? ['client:' + row.clientId] : [];
+    return (row.clientId ? ['client:' + row.clientId] : [])
+      .concat(row.owners.concat(row.operators).map(function (dn) {
+        return 'steward:' + stewardKey(dn);
+      }));
   },
   mergeRow: mergeHost
 };
@@ -1324,6 +1339,39 @@ class AgentHosts {
     const out = { ok: true as const, host: this.view(row) };
     log.debug("Leaving AgentHosts.get().");
     return out;
+  }
+
+  /**
+   * A host's ownership, for `common/ownership.ts`: its owners and its
+   * operators, who hold and restore the agents on it.
+   *
+   * @param id - the host's id
+   * @returns `{ id, owners }`, or null when there is no such host
+   */
+  ownership(id: string): { id: string, owners: string[] } | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.ownership().");
+    const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
+    log.debug("Leaving AgentHosts.ownership(). " + !!row);
+    return row ? { id: row.id, owners: row.owners.concat(row.operators) }
+      : null;
+  }
+
+  /**
+   * Whether any of these distinguished names owns or operates a host, from
+   * the index.
+   *
+   * @param dns - a person's distinguished name and their groups'
+   * @returns whether one does
+   */
+  ownsAny(dns: string[]): boolean {
+    const { log, hosts } = this.deps;
+    log.debug("Entering AgentHosts.ownsAny().");
+    const yes = dns.some(function (dn) {
+      return hosts.keys('steward:' + stewardKey(dn)).length > 0;
+    });
+    log.debug("Leaving AgentHosts.ownsAny(). " + yes);
+    return yes;
   }
 
   /**

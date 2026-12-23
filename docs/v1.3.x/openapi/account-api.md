@@ -1629,7 +1629,7 @@ The door of the portal's `POST /portal/activate`.
 
 **Approval tasks waiting for you**
 
-One page (`paging`, moved by `page`) of the approval tasks for the access token's subject. Twenty rows, the same size as Resources I own. The query does not name a person.
+One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the payment, the payee, the amount and what the token would allow. Twenty rows. The query does not name a person.
 
 The door of the portal's `GET /portal/agent-approvals`.
 
@@ -1654,10 +1654,27 @@ Scope: `account:manage`.
 | `paging.per` | integer |  |  |
 | `paging.total` | integer |  |  |
 | `rows` | list |  |  |
-| `rows[]` | object |  | One approval task or notification. |
+| `rows[]` | object |  | One transaction an agent asks this person to approve. |
+| `rows[].agentId` | string |  |  |
+| `rows[].agentName` | string |  |  |
+| `rows[].amount` | string |  | A decimal number as text, exactly as it is approved. |
+| `rows[].answeredBy` | string |  |  |
+| `rows[].approval` | one of `ciba`, `webauthn` |  | `webauthn` needs a passkey or a security key. |
 | `rows[].at` | string |  |  |
+| `rows[].audiences` | list |  |  |
+| `rows[].audiences[]` | string |  |  |
+| `rows[].currency` | string |  |  |
+| `rows[].expiresAt` | string |  |  |
 | `rows[].id` | string |  |  |
-| `rows[].summary` | string |  |  |
+| `rows[].payee` | string |  |  |
+| `rows[].paymentId` | string |  |  |
+| `rows[].relationshipId` | string |  | The delegation the agent acts on. |
+| `rows[].risk` | string |  |  |
+| `rows[].scopes` | list |  |  |
+| `rows[].scopes[]` | string |  |  |
+| `rows[].sessionId` | string |  | The agent's execution session. |
+| `rows[].state` | one of `pending`, `approved` |  | `approved` is an approval the agent has not used yet, which can be withdrawn. |
+| `rows[].subject` | string |  | Whom the agent acts for, as the delegation names them. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -1696,6 +1713,108 @@ Scope: `account:manage`.
 | `ok` | boolean |  |  |
 
 **403**: The token does not carry `account:manage`, or the access policy refused the person.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+## POST /account-api/agent-approvals
+
+`answerAgentApproval`
+
+**Approves or denies one agent transaction**
+
+`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval. The first answer counts, and an agent's own token is refused.
+
+The door of the portal's `POST /portal/agent-approvals`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required when transactions.enforce is on, the default in product. Development defaults to warn, and a store upgraded from 1.1.x stays at warn until an administrator changes it: under warn a call without it runs and the audit log records transaction.missing. Under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `action` | one of `approve`, `deny` | yes |  |
+| `id` | string | yes | The request's id. |
+
+**200**: Recorded.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `go` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+
+**400**: The request did not validate, no such request waits for this person, or it was answered or has ended.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**401**: No access token, or one that does not verify.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token is an agent's, or does not carry `account:manage`, or the approval needs a stronger or more recent sign-in, which `stepUp` names.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
+
+**503**: Whether the request had already been answered could not be asked, so nothing was recorded. Try again after `Retry-After`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -2707,7 +2826,7 @@ Scope: `account:manage`.
 
 **Notifications for you**
 
-One page (`paging`, moved by `page`) of the notifications for the access token's subject. Twenty rows, the same size as Resources I own. The query does not name a person.
+One page (`paging`, moved by `page`) of what the access token's subject was told about their agents, the newest first. A person keeps the newest 200, for 90 days. Twenty rows, the same size as Resources I own. The query does not name a person.
 
 The door of the portal's `GET /portal/agent-notifications`.
 
@@ -2725,17 +2844,19 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `kind` | one of `notices` |  |  |
-| `paging` | object |  | One page of a portal list. |
+| `kind` | one of `notices` | yes |  |
+| `paging` | object | yes | One page of a portal list. |
 | `paging.page` | integer |  |  |
 | `paging.pages` | integer |  |  |
 | `paging.per` | integer |  |  |
 | `paging.total` | integer |  |  |
-| `rows` | list |  |  |
-| `rows[]` | object |  | One approval task or notification. |
-| `rows[].at` | string |  |  |
-| `rows[].id` | string |  |  |
-| `rows[].summary` | string |  |  |
+| `rows` | list | yes |  |
+| `rows[]` | object |  | One thing the person was told about an agent. |
+| `rows[].at` | string | yes |  |
+| `rows[].id` | string | yes |  |
+| `rows[].kind` | one of `hold-placed`, `hold-restored` | yes | What happened. |
+| `rows[].ref` | string | yes | What it is about: for a hold, the hold's id. |
+| `rows[].summary` | string | yes | The notice, in the person's language. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 

@@ -11,13 +11,12 @@
 // The real store, not a stub and not a scan of its source. A hold
 // names an agent-host id from the list the caller passes. A missing
 // host is a refusal, not a pass. The actor is the caller argument.
-// Restore reads the row. A cleared hold stays cleared, and place does
-// not delete standing-approval ids. check refuses a held agent and
-// refuses an unknown hold id. Place and restore emit a signal and
-// notify the caller. A throw from either hook does not undo the hold.
-// The default notice is mailed to the user's directory username and
-// one administrator. A body address is not a recipient, and a throw
-// from send does not undo the hold.
+// Restore reads the row; one already restored is refused and tells
+// nobody, and of several at once one succeeds. A hold covers every agent
+// of its person on its host. The standing approvals under it are read
+// from their register and never from the body. A change emits a signal
+// and tells people; a throw from either does not undo the hold. Who is
+// told, and by mail, is `tests/agent_notices.js`'s.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -51,6 +50,14 @@ const CODE_HOLD = 'STS-AGENT-0221';
 const CODE_NO_HOLD = 'STS-AGENT-0222';
 const CODE_FULL = 'STS-AGENT-0311';
 const CODE_HELD = 'STS-AGENT-0223';
+const CODE_CLEARED = 'STS-AGENT-0466';
+const CODE_AGAIN = 'STS-AGENT-0467';
+const CODE_UNCONFIRMED = 'STS-AGENT-0468';
+const CLEARED = 'That hold is already restored.';
+const AGAIN = 'The hold was placed again or restored while this was ' +
+  'asked. Read it again.';
+const UNCONFIRMED = 'The restore could not be confirmed, so the hold ' +
+  'stays.';
 const NOW = 1700000000000;
 const HOLD_CAP = 10000;
 
@@ -84,6 +91,14 @@ function hostList() {
   return list;
 }
 
+// The register of standing approvals: alice has two on Host-1.
+function standing(userId, hostId) {
+  log.debug('Entering standing().');
+  log.debug('Leaving standing().');
+  return userId === 'alice' && hostId === 'Host-1'
+    ? ['keep-me', 'also'] : [];
+}
+
 function fresh(realm) {
   log.debug('Entering fresh().');
   const Store = holds.constructor;
@@ -99,6 +114,7 @@ function fresh(realm) {
     now: function () {
       return NOW;
     },
+    standing: standing,
     // The default hook mails. These cases place thousands of rows,
     // so the hook here records nothing. The notify case covers the
     // real hook.
@@ -130,24 +146,23 @@ function placeFor(store, user, agent, approvals, caller) {
   return placed;
 }
 
-function run(t) {
+async function run(t) {
   log.debug('Entering run().');
   t.log.info('=== 1. the host is an agent-host id ===');
   hostId(t);
   t.log.info('=== 2. the actor is the caller ===');
   actor(t);
   t.log.info('=== 3. restore reads the row ===');
-  restored(t);
+  await restored(t);
+  await raced(t);
   t.log.info('=== 4. check refuses a held agent ===');
-  checked(t);
+  await checked(t);
   t.log.info('=== 5. a full store still accepts a place ===');
-  capped(t);
+  await capped(t);
   t.log.info('=== 6. another store and another realm ===');
   separated(t);
   t.log.info('=== 7. a signal and a notification follow the act ===');
-  signalled(t);
-  t.log.info('=== 8. the notice is mailed to usernames ===');
-  notices(t);
+  await signalled(t);
   log.debug('Leaving run().');
 }
 
@@ -215,6 +230,12 @@ function actor(t) {
       JSON.stringify(['keep-me', 'also']),
     '2c. place records the caller, the list\'s host id, and the ' +
       'server clock', JSON.stringify(placed));
+  const forgedIds = placeFor(store, 'bob', 'agent-1', ['forged'], 'ada');
+  t.check(forgedIds.ok === true &&
+    JSON.stringify(forgedIds.hold.standingApprovalIds) === '[]' &&
+    !('agentIds' in forgedIds.hold),
+  '2c-i. approvals on the body are not the hold\'s, and it lists no agent',
+  JSON.stringify(forgedIds));
   const bySub = placeFor(store, 'bob', 'agent-2', ['one'],
     { sub: 'urn:uuid:op' });
   t.check(bySub.ok === true && bySub.hold.actor === 'urn:uuid:op',
@@ -223,24 +244,24 @@ function actor(t) {
   log.debug('Leaving actor().');
 }
 
-function restored(t) {
+async function restored(t) {
   log.debug('Entering restored().');
   const store = fresh();
   const placed = placeFor(store, 'alice', 'agent-1',
     ['keep-me', 'also']);
   const id = placed.ok ? placed.hold.id : '';
-  expect(t, store.restore({ hosts: hostList() }, 'bea'), CODE_HOLD,
+  expect(t, await store.restore({ hosts: hostList() }, 'bea'), CODE_HOLD,
     NAME_HOLD, '3a. restore without a hold id is refused');
-  expect(t, store.restore({ holdId: 'no-such', hosts: hostList() },
+  expect(t, await store.restore({ holdId: 'no-such', hosts: hostList() },
     'bea'), CODE_NO_HOLD, NO_HOLD,
     '3b. an unknown hold id is refused');
-  expect(t, store.restore({ holdId: id }, 'bea'), CODE_HOSTS,
+  expect(t, await store.restore({ holdId: id }, 'bea'), CODE_HOSTS,
     NAME_HOSTS, '3c. restore does not skip a missing host list');
   const still = store.get(id);
   t.check(still.ok === true && still.hold.status === 'held',
     '3d. a refused restore leaves the hold in place',
     JSON.stringify(still));
-  expect(t, store.restore({ holdId: id, hosts: [{ id: 'Host-2' }],
+  expect(t, await store.restore({ holdId: id, hosts: [{ id: 'Host-2' }],
     status: 'cleared' }, 'bea'), CODE_NOT_HOST, NOT_HOST,
     '3e. restore refuses when the stored host is not in the list');
   const dropped = store.get(id);
@@ -249,7 +270,7 @@ function restored(t) {
       JSON.stringify(['keep-me', 'also']),
     '3f. a host miss does not clear the hold or its approvals',
     JSON.stringify(dropped));
-  const cleared = store.restore({
+  const cleared = await store.restore({
     holdId: id,
     hosts: hostList(),
     hostId: 'Host-2',
@@ -257,33 +278,31 @@ function restored(t) {
     actor: 'forged',
     standingApprovalIds: []
   }, 'bea');
-  const again = store.restore({
+  const again = await store.restore({
     holdId: id,
     hosts: hostList(),
-    status: 'held',
-    actor: 'forged',
-    standingApprovalIds: ['gone']
+    status: 'held'
   }, 'cara');
+  expect(t, again, CODE_CLEARED, CLEARED,
+    '3g. a hold already restored is refused, whatever the body says');
   const read = store.get(id);
   const ids = '["keep-me","also"]';
   t.check(cleared.ok === true && cleared.hold.status === 'cleared' &&
     cleared.hold.actor === 'bea' &&
     JSON.stringify(cleared.hold.standingApprovalIds) === ids &&
-    again.ok === true && again.hold.status === 'cleared' &&
-    again.hold.actor === 'cara' &&
-    JSON.stringify(again.hold.standingApprovalIds) === ids &&
     read.ok === true && read.hold.status === 'cleared' &&
+    read.hold.actor === 'bea' && read.hold.events.length === 2 &&
     JSON.stringify(read.hold.standingApprovalIds) === ids,
-    '3g. a cleared hold stays cleared and the approvals stay',
+    '3g. and it changed nothing: cleared by the first, approvals kept',
     JSON.stringify([cleared, again, read]));
-  if (again.ok) {
-    again.hold.standingApprovalIds.push('extra');
-    again.hold.status = 'held';
+  if (cleared.ok) {
+    cleared.hold.events.push('extra');
+    cleared.hold.status = 'held';
   }
   const reread = store.get(id);
   t.check(reread.ok === true && reread.hold.status === 'cleared' &&
-    reread.hold.standingApprovalIds.indexOf('extra') < 0,
-    '3h. a returned list is not the stored list',
+    reread.hold.events.indexOf('extra') < 0,
+    '3h. a returned hold is not the stored one',
     JSON.stringify(reread));
   const replaced = store.place({
     userId: 'alice',
@@ -296,14 +315,94 @@ function restored(t) {
   t.check(replaced.ok === true && replaced.hold.id === id &&
     replaced.hold.status === 'held' &&
     replaced.hold.actor === 'ada' &&
-    JSON.stringify(kept) === JSON.stringify(['keep-me', 'also',
-      'added']),
-    '3i. place holds again and does not delete stored approvals',
+    JSON.stringify(kept) === ids,
+    '3i. place holds again, over the same approvals',
     JSON.stringify(replaced));
   log.debug('Leaving restored().');
 }
 
-function checked(t) {
+// Two restores of one hold, and what a claim that is not won does.
+async function raced(t) {
+  log.debug('Entering raced().');
+  const Store = holds.constructor;
+  const told = [];
+  const make = function (claims) {
+    const deps = baseDeps({ standing: standing,
+      signals: { emit: function (event) {
+        told.push(event.type);
+      } },
+      notify: function (notice) {
+        told.push(notice.actor);
+      } });
+    if (claims) {
+      deps.claims = claims;
+    }
+    return new Store(deps);
+  };
+  const store = make();
+  const placed = placeFor(store, 'alice', '', []);
+  placeFor(store, 'alice', '', [], 'bea');
+  t.check(told.join() === 'hold-placed,ada',
+    '3j. a place on a person already held tells nobody again', told.join());
+  const asked = { holdId: placed.hold.id, hosts: hostList() };
+  told.length = 0;
+  const all = await Promise.all(['a', 'b', 'c', 'd'].map(function (name) {
+    return store.restore(asked, name);
+  }));
+  const won = all.filter(function (one) {
+    return one.ok;
+  });
+  t.check(won.length === 1 && told.length === 2 &&
+    told[0] === 'hold-restored' && told[1] === won[0].hold.actor &&
+    all.every(function (one) {
+      return one.ok || codeOf(one) === CODE_AGAIN;
+    }),
+  '3k. of four restores at once one is made, and one is told of',
+  JSON.stringify([all.map(codeOf), told]));
+
+  // Placed again while the restore waits for its claim.
+  let place = null;
+  const slow = make({ claim: function () {
+    place();
+    return Promise.resolve({ ok: true });
+  } });
+  const one = placeFor(slow, 'alice', '', []);
+  place = function () {
+    placeFor(slow, 'alice', '', [], 'bea');
+  };
+  told.length = 0;
+  expect(t, await slow.restore({ holdId: one.hold.id, hosts: hostList() },
+    'ada'), CODE_AGAIN, AGAIN,
+  '3l. a hold placed again meanwhile is not lifted');
+  t.check(slow.get(one.hold.id).hold.status === 'held' && !told.length,
+    '3l. it stays, and nobody is told', told.join());
+
+  for (const claim of [function () {
+    return Promise.resolve({ ok: false, reason: 'store' });
+  }, function () {
+    return Promise.reject(new Error('store down'));
+  }]) {
+    const deaf = make({ claim: claim });
+    const held = placeFor(deaf, 'alice', '', []);
+    expect(t, await deaf.restore({ holdId: held.hold.id,
+      hosts: hostList() }, 'ada'), CODE_UNCONFIRMED, UNCONFIRMED,
+    '3m. a restore no store can confirm is refused');
+    t.check(deaf.get(held.hold.id).hold.status === 'held',
+      '3m. and the hold stays');
+  }
+
+  const blind = new Store(baseDeps({ notify: function () {},
+    standing: function () {
+      throw new Error('no register');
+    } }));
+  const unread = placeFor(blind, 'alice', '', ['forged']);
+  t.check(unread.ok === true && unread.hold.standingApprovalIds === null,
+    '3n. approvals that cannot be read are null, and the hold is placed',
+    JSON.stringify(unread));
+  log.debug('Leaving raced().');
+}
+
+async function checked(t) {
   log.debug('Entering checked().');
   const store = fresh();
   const placed = placeFor(store, 'alice', 'agent-1',
@@ -323,9 +422,8 @@ function checked(t) {
     hosts: hostList(),
     at: 0
   });
-  t.check(otherAgent.ok === true && otherAgent.held === false,
-    '4b. an agent the hold did not list is not held',
-    JSON.stringify(otherAgent));
+  expect(t, otherAgent, CODE_HELD, HELD,
+    '4b. a check that names no user is refused by any hold there');
   expect(t, store.check({
     agentId: 'agent-9',
     hostId: 'Host-1',
@@ -371,7 +469,7 @@ function checked(t) {
     row.hold.actor === 'ada',
     '4h. check does not rewrite the actor or the status',
     JSON.stringify(row));
-  const cleared = store.restore({ holdId: id, hosts: hostList() },
+  const cleared = await store.restore({ holdId: id, hosts: hostList() },
     'bea');
   const seen = store.check({
     agentId: 'agent-1',
@@ -382,10 +480,8 @@ function checked(t) {
   });
   t.check(cleared.ok === true && seen.ok === true &&
     seen.held === false && seen.status === 'cleared' &&
-    seen.holdId === id && seen.at === NOW &&
-    JSON.stringify(seen.standingApprovalIds) ===
-      JSON.stringify(['keep-me', 'also']) && clean(seen),
-    '4i. a cleared hold is not a hold, and its approvals come back',
+    seen.holdId === id && seen.at === NOW && clean(seen),
+    '4i. a cleared hold is not a hold',
     JSON.stringify(seen));
   const wide = fresh();
   wide.place({
@@ -412,7 +508,7 @@ function checked(t) {
   log.debug('Leaving checked().');
 }
 
-function capped(t) {
+async function capped(t) {
   log.debug('Entering capped().');
   const store = fresh();
   const hosts = [{ id: 'Host-1' }];
@@ -420,8 +516,7 @@ function capped(t) {
     userId: 'user-0',
     hostId: 'Host-1',
     hosts: hosts,
-    agentId: 'agent-0',
-    standingApprovalIds: ['keep-a', 'keep-b']
+    agentId: 'agent-0'
   }, 'admin');
   let failed = null;
   if (!first.ok) {
@@ -462,10 +557,8 @@ function capped(t) {
   }, 'boss');
   t.check(revived.ok === true && first.ok &&
     revived.hold.id === first.hold.id &&
-    revived.hold.status === 'held' && revived.hold.actor === 'boss' &&
-    JSON.stringify(revived.hold.standingApprovalIds) ===
-      JSON.stringify(['keep-a', 'keep-b']),
-    '5b. placing that user again keeps the hold and its approvals',
+    revived.hold.status === 'held' && revived.hold.actor === 'boss',
+    '5b. placing that user again keeps the hold',
     JSON.stringify(revived));
   // A cleared row is what makes room, and no held one does.
   const spare = store.place({
@@ -473,7 +566,7 @@ function capped(t) {
     hostId: 'Host-1',
     hosts: hosts
   }, 'admin');
-  const lifted = store.restore({
+  const lifted = await store.restore({
     holdId: spare.ok ? spare.hold.id : '',
     hosts: hosts
   }, 'admin');
@@ -583,6 +676,9 @@ function baseDeps(extra) {
     },
     now: function () {
       return NOW;
+    },
+    standing: function () {
+      return ['keep-me'];
     }
   };
   const given = extra || {};
@@ -594,7 +690,7 @@ function baseDeps(extra) {
   return deps;
 }
 
-function signalled(t) {
+async function signalled(t) {
   log.debug('Entering signalled().');
   const Store = holds.constructor;
   const emitted = [];
@@ -634,7 +730,7 @@ function signalled(t) {
     '7a. place emits hold-placed and notifies the caller, not the body',
     JSON.stringify({ emitted: emitted, noted: noted,
       placed: placed }));
-  const cleared = store.restore({
+  const cleared = await store.restore({
     holdId: hold ? hold.id : '',
     hosts: hostList(),
     actor: 'forged'
@@ -702,147 +798,10 @@ function signalled(t) {
   log.debug('Leaving signalled().');
 }
 
-function notices(t) {
-  log.debug('Entering notices().');
-  const Store = holds.constructor;
-  const sent = [];
-  const channel = {
-    send: function (req) {
-      sent.push({
-        username: req && req.username,
-        template: req && req.template,
-        values: req && req.values ? {
-          user: req.values.user,
-          actor: req.values.actor,
-          host: req.values.host
-        } : null,
-        address: req && req.address,
-        email: req && req.email,
-        to: req && req.to
-      });
-      throw new Error('relay down');
-    }
-  };
-  const store = new Store(baseDeps({
-    mail: channel,
-    administrators: function () {
-      return ['ada@example.com', 'realm-admin'];
-    }
-  }));
-  const placed = store.place({
-    userId: 'uid=alice,ou=users,dc=example,dc=com',
-    hostId: 'Host-1',
-    hosts: hostList(),
-    address: 'attacker@example.com',
-    email: 'other@example.com',
-    to: 'third@example.com',
-    actor: 'forged',
-    standingApprovalIds: ['keep-me']
-  }, 'ada');
-  const restored = placed.ok ? store.restore({
-    holdId: placed.hold.id,
-    hosts: hostList(),
-    address: 'attacker@example.com',
-    email: 'other@example.com',
-    actor: 'forged'
-  }, 'bea') : null;
-  const kept = restored && restored.ok ?
-    restored.hold.standingApprovalIds : null;
-  const names = sent.map(function (one) {
-    return one.username;
-  });
-  const actors = sent.map(function (one) {
-    return one.values && one.values.actor;
-  });
-  const shown = sent.map(function (one) {
-    return one.values && one.values.user;
-  });
-  const dumped = JSON.stringify(sent);
-  t.check(placed.ok === true && !codeOf(placed) &&
-    restored && restored.ok === true && !codeOf(restored) &&
-    JSON.stringify(kept) === '["keep-me"]' &&
-    names.indexOf('alice') >= 0 &&
-    names.indexOf('realm-admin') >= 0 &&
-    names.every(function (name) {
-      return name === 'alice' || name === 'realm-admin';
-    }) &&
-    actors.indexOf('ada') >= 0 && actors.indexOf('bea') >= 0 &&
-    actors.indexOf('forged') < 0 &&
-    shown.indexOf('alice') >= 0 &&
-    shown.indexOf('attacker@example.com') < 0 &&
-    dumped.indexOf('attacker@example.com') < 0 &&
-    dumped.indexOf('other@example.com') < 0 &&
-    dumped.indexOf('third@example.com') < 0 &&
-    dumped.indexOf('ada@example.com') < 0 &&
-    dumped.indexOf('administrator-alert') < 0 &&
-    dumped.indexOf('agent-hold-notice') < 0 &&
-    sent.every(function (one, index) {
-      const want = index < 2 ? 'agent-hold-placed' :
-        'agent-hold-restored';
-      return one.template === want &&
-        !one.address && !one.email && !one.to;
-    }),
-    '8. place and restore mail the user and one administrator, ' +
-      'and a throw does not undo the hold',
-    dumped);
-  const sentAddress = [];
-  const addressStore = new Store(baseDeps({
-    mail: {
-      send: function (req) {
-        sentAddress.push(req);
-        return { ok: true, queued: [{}], refused: [] };
-      }
-    },
-    administrators: function () {
-      return ['realm-admin'];
-    }
-  }));
-  const mailed = addressStore.place({
-    userId: 'carol@example.com',
-    hostId: 'Host-1',
-    hosts: hostList(),
-    address: 'carol@example.com',
-    email: 'carol@example.com'
-  }, 'ada');
-  const addressOnly = sentAddress.every(function (req) {
-    const user = req && req.values && req.values.user;
-    return req.username === 'realm-admin' &&
-      typeof user === 'string' && user.indexOf('@') < 0 &&
-      user.indexOf('=') < 0;
-  });
-  t.check(mailed.ok === true && sentAddress.length >= 1 && addressOnly,
-    '8. an address is not a recipient, and the notice names no address',
-    JSON.stringify(sentAddress));
-  const sentDn = [];
-  const dnStore = new Store(baseDeps({
-    mail: {
-      send: function (req) {
-        sentDn.push(req && req.username);
-        return { ok: true, queued: [{}], refused: [] };
-      }
-    },
-    administrators: function () {
-      return ['realm-admin'];
-    }
-  }));
-  const dnUser = 'cn=carol,ou=users,dc=example,dc=com';
-  const dnPlaced = dnStore.place({
-    userId: dnUser,
-    hostId: 'Host-1',
-    hosts: hostList()
-  }, 'ada');
-  t.check(dnPlaced.ok === true && sentDn.indexOf('realm-admin') >= 0 &&
-    sentDn.indexOf('carol') < 0 && sentDn.indexOf(dnUser) < 0,
-    '8. a distinguished name with no uid is not mailed',
-    JSON.stringify(sentDn));
-  log.debug('Leaving notices().');
-}
-
 module.exports = {
   name: 'agent_holds',
   describe: 'Restriction holds (#3028): a host id, the caller as ' +
-    'actor, restore keeps standing approvals, check refuses a held ' +
-    'agent, place emits and notifies without failing when a hook ' +
-    'throws, and the notice is mailed to directory usernames',
+    'actor, one restore of several, check refuses a held agent, and ' +
+    'place emits and notifies without failing when a hook throws',
   run: run
 };

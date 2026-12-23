@@ -18,7 +18,11 @@
 //   C  a session ended at the other node is ended here, and still counted
 //   D  a hold placed at the other node stops the agent here; one restored
 //      there lets it proceed; a restore here does not lift a place there
-//      that it had not seen
+//      that it had not seen; of a restore here and one there at once, one
+//      is made
+//   H  a notice recorded at the other node is the person's here, and one
+//      swept there does not come back; an operator set at the other node
+//      is one here
 //   E  an evidence link's row holds no token, and one spent at the other
 //      node is spent here
 //   F  a deleted host does not come back with the other node's late edit
@@ -36,7 +40,8 @@ const HOSTS = 'agents.hosts';
 const SESSIONS = 'agents.hostSessions';
 const HOLDS = 'agents.holds';
 const LINKS = 'agents.evidence';
-const ASSERTIONS = 22;
+const NOTICES = 'agents.notices';
+const ASSERTIONS = 28;
 
 const ADMIN = { dn: 'uid=root,ou=users,dc=example', name: 'root',
                 administrator: true, groups: [] };
@@ -153,7 +158,7 @@ async function holdCases(t, node, hostId) {
   t.check(same.hold.id === id, 'D. the other node\'s hold on that user ' +
           'and host is the same row');
 
-  other.restore({ holdId: id, hosts: list }, 'root');
+  await other.restore({ holdId: id, hosts: list }, 'root');
   node.write(HOLDS, id, rows.get(id));
   await node.arrives(HOLDS, id);
   t.check(passes(), 'D. restored at the other node, the agent proceeds here');
@@ -167,7 +172,7 @@ async function holdCases(t, node, hostId) {
   // Both at once: a restore here, and a place there it has not seen.
   other.place(asked, 'root');
   const late = rows.get(id);
-  mine.restore({ holdId: id, hosts: list }, 'root');
+  await mine.restore({ holdId: id, hosts: list }, 'root');
   const lifted = passes();
   node.write(HOLDS, id, late);
   await node.minted.flush();
@@ -175,9 +180,56 @@ async function holdCases(t, node, hostId) {
   t.check(lifted && !passes() && node.stored(HOLDS, id).places.length === 1,
           'D. a restore does not lift a hold placed at the same moment',
           JSON.stringify(node.stored(HOLDS, id).places));
+  // Both nodes hold the row as it is now, and both restore it.
+  const now = node.stored(HOLDS, id);
+  rows.put(id, now);
+  const both = await Promise.all([
+    mine.restore({ holdId: id, hosts: list }, 'root'),
+    other.restore({ holdId: id, hosts: list }, 'root')]);
+  t.check(both.filter(function (one) {
+    return one.ok;
+  }).length === 1, 'D. of two restores at two nodes one is made',
+  JSON.stringify(both));
   settles(t, Holds.HOLD_ROWS.mergeRow,
           [lone, late, node.stored(HOLDS, id)], 'two hold rows');
   log.debug("Leaving holdCases().");
+}
+
+async function noticeCases(t, node, hostId) {
+  log.debug("Entering noticeCases().");
+  const notices = require('../common/agent_notices');
+  const Notices = notices.constructor;
+  const known = { person: function (name) {
+    return name;
+  } };
+  const here = new Notices(known);
+  const local = Notices.localStore();
+  const other = new Notices(Object.assign({ store: local }, known));
+  const mine = here.record({ person: ALICE, kind: 'hold-restored',
+                             ref: 'here' });
+  await node.minted.flush();
+  t.check(!!node.stored(NOTICES, mine.id),
+          'H. a notice recorded here is in the store');
+  const made = other.record({ person: ALICE, kind: 'hold-placed',
+                              ref: 'there' });
+  node.write(NOTICES, made.id, local.get(made.id));
+  await node.arrives(NOTICES, made.id);
+  t.check(here.list(ALICE).length === 2 && here.list(BOB).length === 0,
+          'H. and one recorded at the other node is read here',
+          JSON.stringify([made, here.list(ALICE)]));
+  const late = node.stored(NOTICES, mine.id);
+  here.forgetPerson(ALICE);
+  await node.minted.flush();
+  node.write(NOTICES, mine.id, late);
+  await node.arrives(NOTICES, mine.id);
+  t.check(here.list(ALICE).length === 0,
+          'H. one removed does not come back with a late write');
+  const hosts = require('../common/agent_hosts');
+  t.check(hosts.ownsAny([BOB.toUpperCase()]) === true &&
+          hosts.ownsAny(['uid=eve,ou=users,dc=example']) === false &&
+          hosts.ownership(hostId).owners.indexOf(BOB) >= 0,
+          'H. the host\'s operators are found from the index');
+  log.debug("Leaving noticeCases().");
 }
 
 async function linkCases(t, node) {
@@ -213,18 +265,19 @@ async function linkCases(t, node) {
 
 async function body(t, node) {
   log.debug("Entering body().");
-  // G. Nothing here has asked for one of the four modules yet.
+  // G. Nothing here has asked for one of the five modules yet.
   require('../common/protocol_stack');
   const declared = require('../common/realms').handles()
     .map(function (row) {
       return row.handle;
     });
-  [HOSTS, SESSIONS, HOLDS, LINKS].forEach(function (handle) {
+  [HOSTS, SESSIONS, HOLDS, LINKS, NOTICES].forEach(function (handle) {
     t.check(declared.indexOf(handle) >= 0, 'G. ' + handle +
             ' is declared when the service loads, so a restart restores it');
   });
   const id = await hostCases(t, node);
   await holdCases(t, node, id);
+  await noticeCases(t, node, id);
   await linkCases(t, node);
 
   // F.

@@ -7883,28 +7883,36 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC (#3028). The delegation and the agent\'s other ' +
           'sessions stay as they are. Mirrors POST ' +
           '/admin/agent-sessions/terminate.' },
-  { path: '/admin-api/agent-standing/enable', group: 'Management API',
-    name: 'Enable standing approval', specs: ['openapi'],
-    effect: 'turns standing approval on or off for the realm',
-    what: 'NON-SPEC (#3028). Enable is only a security ' +
-          'administrator. A realm administrator and a token whose ' +
-          'only authority is admin:write cannot turn it on. Mirrors ' +
-          'POST /admin/agent-standing/enable.' },
-  { path: '/admin-api/agent-standing/grant', group: 'Management API',
-    name: 'Grant standing approval', specs: ['openapi'],
-    effect: 'records one standing approval of a recurring activity',
-    what: 'NON-SPEC (#3028). chosenBy is the caller. Mirrors POST ' +
-          '/admin/agent-standing/grant.' },
-  { path: '/admin-api/agent-standing/run', group: 'Management API',
-    name: 'Run a standing approval', specs: ['openapi'],
-    effect: 'counts one matching run of a standing approval',
-    what: 'NON-SPEC (#3028). A run outside the stored limits is ' +
-          'refused. Mirrors POST /admin/agent-standing/run.' },
+  { path: '/admin-api/agent-decisions', group: 'Management API',
+    name: 'Agent decisions', specs: ['openapi'],
+    effect: 'reads why agents were permitted or refused',
+    what: 'NON-SPEC (#3028). One decision by its id, or the newest of an ' +
+          'agent, of a session or of the realm: the question, the ' +
+          'delegation, the session, the facts, the policy with its ' +
+          'revision and digest, and the reason. Kept 30 days. Mirrors GET ' +
+          '/admin/agent-decisions.' },
+  { path: '/admin-api/agent-standing', group: 'Management API',
+    name: 'Standing approvals', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). What people let agents repeat, newest ' +
+          'first. None is granted here: one comes from the ' +
+          'person\'s own approval in the user portal. Mirrors GET ' +
+          '/admin/agent-standing.' },
   { path: '/admin-api/agent-standing/revoke', group: 'Management API',
-    name: 'Revoke standing approval', specs: ['openapi'],
-    effect: 'revokes one standing approval',
-    what: 'NON-SPEC (#3028). The next matching run is refused. ' +
+    name: 'Revoke a standing approval', specs: ['openapi'],
+    effect: 'ends one standing approval for good',
+    what: 'NON-SPEC (#3028). The agent\'s next request asks the person. ' +
           'Mirrors POST /admin/agent-standing/revoke.' },
+  { path: '/admin-api/agent-standing/restore', group: 'Management API',
+    name: 'Restore a standing approval', specs: ['openapi'],
+    effect: 'puts back one that ended on an error or on risk',
+    what: 'NON-SPEC (#3028). After a review. A revoked one stays revoked. ' +
+          'Mirrors POST /admin/agent-standing/restore.' },
+  { path: '/admin-api/agent-standing/schedule', group: 'Management API',
+    name: 'Shorten a standing approval', specs: ['openapi'],
+    effect: 'gives one fewer days or fewer runs',
+    what: 'NON-SPEC (#3028). Only where the agent approval policy lets an ' +
+          'administrator choose, and never longer than the person ' +
+          'approved. Mirrors POST /admin/agent-standing/schedule.' },
   { path: '/admin-api/agent-hosts', group: 'Management API',
     name: 'Agent hosts', specs: ['openapi'],
     what: 'NON-SPEC (#3028). The hosts this realm\'s agents run on ' +
@@ -7948,13 +7956,13 @@ const ENDPOINTS: EndpointEntry[] = [
     effect: 'places a restriction hold',
     what: 'NON-SPEC (#3028). Stops the agents acting for one ' +
           'person on one agent host, in every process, and ' +
-          'notifies the person and an administrator. Mirrors POST ' +
-          '/admin/agent-holds/place.' },
+          'notifies the person and every administrator. Mirrors ' +
+          'POST /admin/agent-holds/place.' },
   { path: '/admin-api/agent-holds/restore', group: 'Management API',
     name: 'Restore held agents', specs: ['openapi'],
     effect: 'clears a restriction hold',
-    what: 'NON-SPEC (#3028). Clears a hold and keeps its standing ' +
-          'approvals. Mirrors POST /admin/agent-holds/restore.' },
+    what: 'NON-SPEC (#3028). Clears a hold once and keeps the ' +
+          'standing approvals under it. Mirrors POST /admin/agent-holds/restore.' },
   { path: '/admin-api/agent-holds/check', group: 'Management API',
     name: 'Check a hold', specs: ['openapi'],
     what: 'NON-SPEC (#3028). Whether an agent may proceed on a ' +

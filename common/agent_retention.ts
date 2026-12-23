@@ -6,9 +6,10 @@
 // File: agent_retention.ts
 //
 // ---------------------------------------------------------------------------
-// THE HOUSEKEEPING OF AGENT SESSIONS, EXCHANGES AND CORRELATIONS (#3028).
+// THE HOUSEKEEPING OF AGENT SESSIONS, EXCHANGES, CORRELATIONS AND NOTICES
+// (#3028).
 //
-// One scheduler job per realm asks each of the three stores for its own
+// One scheduler job per realm asks each of the four stores for its own
 // `sweep()`. NO ANSWER DEPENDS ON IT: a session is worked out at the read,
 // an exchange binding outlives the token it is about, and each store makes
 // room at the write. What it adds is that a session which died with nobody
@@ -33,6 +34,7 @@ interface RetentionDeps {
   exchanges(): Json;
   correlation(): Json;
   hosts(): Json;
+  notices(): Json;
 }
 
 /**
@@ -40,7 +42,7 @@ interface RetentionDeps {
  */
 class AgentRetention {
   /**
-   * @param deps - the logger, the scheduler and the three stores
+   * @param deps - the logger, the scheduler and the four stores
    */
   constructor(private readonly deps: RetentionDeps) {
     deps.log.debug("Entering AgentRetention.constructor().");
@@ -71,12 +73,15 @@ class AgentRetention {
       },
       hosts: function (): Json {
         return require('./agent_hosts');
+      },
+      notices: function (): Json {
+        return require('./agent_notices');
       }
     };
   }
 
   /**
-   * Sweeps the ambient realm's three stores.
+   * Sweeps the ambient realm's four stores.
    *
    * @returns what was ended and what was deleted
    */
@@ -91,7 +96,8 @@ class AgentRetention {
       exchangesRemoved: this.deps.exchanges().sweep(),
       correlationsRemoved: this.deps.correlation().sweep().removed,
       hostSessionsEnded: hosts.ended,
-      hostSessionsRemoved: hosts.removed
+      hostSessionsRemoved: hosts.removed,
+      noticesRemoved: this.deps.notices().sweep()
     };
     log.debug("Leaving AgentRetention.sweep().");
     return out;
@@ -116,8 +122,8 @@ class AgentRetention {
       title: 'Agent session retention',
       describe: 'Writes down the agent execution sessions that ended with ' +
                 'their delegation, their agent or their time, and deletes ' +
-                'ended sessions, exchange bindings and correlation rows ' +
-                'past their retention (#3028).',
+                'ended sessions, exchange bindings, correlation rows and ' +
+                'notices past their retention (#3028).',
       owner: 'common/agent_retention.ts',
       kind: 'cluster', scope: 'realm',
       everyMs: function (): number {

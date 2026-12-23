@@ -501,12 +501,19 @@ function riskCases(t) {
           String(figures().riskDecisions - before.riskDecisions));
   const Surface = require('../authzen/authzen').AuthzenSurface;
   const door = new Surface(Surface.defaultDeps());
-  const question = { subject: { id: 'urn:uuid:' + id } };
+  const answers = [true, false, false, null];
+  door.decideAgent = function () {
+    const permit = answers.shift();
+    return permit === null ? null
+      : { facts: {}, verdict: { permit: permit, policy: {}, code: '' } };
+  };
+  door.keepAgent = function () {};
   const first = figures();
-  door.agentCounted(question, { decision: 'permit' });
-  door.agentCounted(question, { decision: 'deny' });
-  door.agentCounted(question, { decision: 'deny' });
-  door.agentCounted(question, null);
+  for (let i = 0; i < 4; i += 1) {
+    door.agentGate({ subject: { type: 'agent', id: 'urn:uuid:' + id },
+      action: { name: 'read' }, resource: { type: 'record', id: 'r1' } },
+    { name: 'pep' }, 'app', '', 'a test');
+  }
   t.check(figures().permits === first.permits + 1 &&
           figures().denies === first.denies + 2,
           '11. an access decision is a permit or a denial',

@@ -226,7 +226,8 @@ const CREDENTIAL_ACTS = ['issueCredential', 'rotateCredential',
   'attestWorkload', 'resolveCredential'];
 
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
-  'restrict', 'expire', 'revoke', 'terminate'].concat(CREDENTIAL_ACTS);
+  'restrict', 'expire', 'revoke', 'terminate',
+  'setApprovalPolicy'].concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
 // A credential whose subject means something only under its issuer.
@@ -2054,9 +2055,108 @@ class Agents {
       log.debug("Leaving Agents.perform(). Update.");
       return changed;
     }
+    if (asked === 'setApprovalPolicy') {
+      const named = this.namePolicy(held, form, actor);
+      log.debug("Leaving Agents.perform(). Approval policy.");
+      return named;
+    }
     const moved = this.move(held, asked, form, actor);
     log.debug("Leaving Agents.perform().");
     return moved;
+  }
+
+  /**
+   * Names the policy that says whether a person may let this agent repeat
+   * what they approved. The door admits a security administrator; the
+   * agent's owner and its operators are not one by that.
+   *
+   * @param held - the agent
+   * @param form - the body: `policy`, empty or `default` for the realm's
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  private namePolicy(held: Held, form: Json, actor: Actor): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.namePolicy().");
+    let refused: Json = null;
+    const asked = String(form.policy == null ? '' : form.policy)
+      .trim().toLowerCase();
+    const name = asked === 'default' ? '' : asked;
+    if (actor.steward === true || this.actorIsAgent(actor)) {
+      refused = this.refuse('STS-AGENT-0514',
+        'Only a security administrator names an approval policy.');
+    } else if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+      refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+    } else if (name && !require('./agent_approval_policy').holds(name)) {
+      refused = this.refuse('STS-AGENT-0513',
+        'This realm holds no approval policy of that name.');
+    } else if (!this.write(Object.assign({}, held,
+      { approvalPolicy: name }))) {
+      refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+    }
+    if (refused) {
+      log.debug("Leaving Agents.namePolicy(). Refused.");
+      return refused;
+    }
+    if (name !== held.approvalPolicy) {
+      this.recorded('agent.update', held.identifier, actor.name,
+        'changed approvalPolicy', { changed: ['approvalPolicy'],
+          previous: held.approvalPolicy || 'default',
+          next: name || 'default' });
+    }
+    log.debug("Leaving Agents.namePolicy().");
+    return {
+      ok: true,
+      message: 'The agent ' + held.identifier + ' has the approval policy ' +
+        (name || 'default') + '.',
+      agent: this.viewOf(this.one(held.identifier) || held)
+    };
+  }
+
+  /**
+   * Whether any agent of this realm has an OAuth client, so that one could
+   * ask for a token. Read from the index `holders()` reads, at no scan. A
+   * register that cannot be asked is a no.
+   *
+   * @returns whether one has
+   */
+  anyClient(): boolean {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.anyClient().");
+    let yes = false;
+    try {
+      yes = credentials.agentStore('anyAgentReference',
+        ['oauth-client', (row: Json): Json => {
+          return this.recordedSlots(row);
+        }]) === true;
+    } catch (e) {
+      log.debug("Caught in Agents.anyClient(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving Agents.anyClient(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The approval policy an agent names.
+   *
+   * @param id - the agent
+   * @returns the name, or '' for the realm's default
+   * @throws where there is no such agent, or it cannot be read
+   */
+  approvalPolicyOf(id: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.approvalPolicyOf().");
+    const held = this.one(id);
+    if (!held) {
+      log.debug("Leaving Agents.approvalPolicyOf(). No agent.");
+      throw new Error('agents: no such agent.');
+    }
+    log.debug("Leaving Agents.approvalPolicyOf().");
+    return held.approvalPolicy;
   }
 
   /**
@@ -2164,6 +2264,9 @@ class Agents {
       log.debug("Leaving Agents.create(). Policy.");
       return refused;
     }
+    // Before the entry, so that no agent is ever there without the policy
+    // its actions are decided by.
+    require('../xacml/agent_tool_policy').seed();
     if (!this.write(held)) {
       const refused = this.refuse('STS-AGENT-0006',
         'The agent could not be stored.');
@@ -4994,7 +5097,11 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   list: slot.forward('list'),
+  one: slot.forward('one'),
   act: slot.forward('act'),
+  actorIsAgent: slot.forward('actorIsAgent'),
+  approvalPolicyOf: slot.forward('approvalPolicyOf'),
+  anyClient: slot.forward('anyClient'),
   person: slot.forward('person'),
   principal: slot.forward('principal'),
   recordDigest: slot.forward('recordDigest'),

@@ -9353,23 +9353,22 @@ class OAuth2Server {
    * non-empty string. The execution session is the projection's:
    * the one the request named in `agent_session`, or the one it
    * settled. A host id is not written onto the call.
-   * A standing approval id on the subject is counted first.
-   * When the relationship requires an approval, that check is
-   * next and reads payment fields from the subject token only.
-   * A promise is returned only when standing.run() or redeem()
-   * was called. After that, the stored risk facts are read. A facts
-   * refusal has the same shape and copies none of the claims.
+   * The stored risk facts are read next; a facts refusal has the same
+   * shape and copies none of the claims. When the relationship requires an
+   * approval, it is asked for or spent last, and the answer is a promise.
    *
    * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
    *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`,
    *   `ownSubject`, whether this realm signed the subject token,
    *   `semantics`, delegation or impersonation, and the optional
    *   `agentSession` the request named
+   * @param asked - given `relationshipId`, the delegation the answer is
+   *   about, which a refusal does not carry
    * @returns `{ skip }` or `{ refused, code, sentence }` or the
-   *   lists, or a promise of that only when standing.run() or
-   *   redeem() was called
+   *   lists, or a promise of that where an approval is required
    */
-  private projectTokenExchange(input: Json): Json | Promise<Json> {
+  private projectTokenExchange(input: Json,
+      asked: Json = {}): Json | Promise<Json> {
     const { log, delegationPolicy, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.projectTokenExchange().");
     const subject = input.subject || {};
@@ -9541,6 +9540,7 @@ class OAuth2Server {
                 "No projection.");
       return { skip: true };
     }
+    asked.relationshipId = relationship ? String(relationship.id) : '';
     if (evaluated.ok === false) {
       const errors = evaluated.errors;
       const sentence = (errors && errors[0]) ||
@@ -9593,11 +9593,9 @@ class OAuth2Server {
    */
   private async settleTokenExchangeApproval(input: Json, relationship: Json,
       finished: Json): Promise<Json> {
-    const { log, errorCodes } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering OAuth2Server.settleTokenExchangeApproval().");
     const approvals = require('../common/agent_approvals');
-    const renewal = require('./agent_renewal');
-    const clientId = String(input.clientId || '');
     const details = Array.isArray(input.details) ? input.details : [];
     // One token, one transaction: another detail beside it would be granted
     // on an approval that never showed it. A ticket, a WAG and an ID-JAG
@@ -9606,43 +9604,46 @@ class OAuth2Server {
       (!input.tokenType || input.tokenType ===
         'urn:ietf:params:oauth:token-type:access_token')
       ? approvals.readTransaction(details[0]) : {};
-    let settled: Json;
-    try {
-      settled = await approvals.settle({
-        agentId: finished.agentId, relationshipId: String(relationship.id),
-        sessionId: finished.sessionId, audiences: finished.audiences,
-        scopes: finished.scope.split(' ').filter(Boolean),
-        transaction: named.transaction, approval: relationship.approval,
-        subject: renewal.root(String(relationship.id)),
-        risk: String(finished.risk || ''),
-        // Read again at the spend. The person can take an hour, and a
-        // delegation, an agent or a session can end, or be held, meanwhile.
-        refusal: function (): Json {
-          const code = renewal.ended({ relationshipId: relationship.id,
-            sessionId: finished.sessionId, sts_agent: finished.agentId });
-          return code ? errorCodes.mark({ ok: false, errors: [
-            'The delegation, the agent or its session has ended.'] }, code)
-            : renewal.hold(finished.agentId, String(relationship.id),
-              require('../common/agent_hosts').hostForClient(clientId));
-        }
-      });
-    } catch (e) {
-      log.debug("Caught in OAuth2Server.settleTokenExchangeApproval(): " +
-        ((e && e.message) || e));
-      settled = null;
-    }
-    if (!settled || settled.ok !== true) {
+    const settled: Json = await approvals.settleIssuance({
+      agentId: finished.agentId, relationship: relationship,
+      sessionId: finished.sessionId, audiences: finished.audiences,
+      scopes: finished.scope.split(' ').filter(Boolean),
+      transaction: named.transaction, risk: finished.risk,
+      hostId: require('../common/agent_hosts').hostForClient(
+        String(input.clientId || ''))
+    });
+    if (settled.ok !== true) {
       log.debug("Leaving OAuth2Server.settleTokenExchangeApproval(). No.");
-      return {
-        skip: false, refused: true,
-        code: String(errorCodes.codeOf(settled) || 'STS-AGENT-0496'),
-        error: String((settled && settled.error) || 'invalid_request'),
-        sentence: String((settled && settled.errors && settled.errors[0]) ||
-          'The approval could not be confirmed unused.')
-      };
+      return { skip: false, refused: true, code: settled.code,
+               error: settled.error, sentence: settled.sentence };
     }
     log.debug("Leaving OAuth2Server.settleTokenExchangeApproval(). Spent.");
-    return Object.assign({}, finished, { approved: true, renewable: false });
+    // The token names the operation that was approved, and no other of the
+    // delegation's.
+    return Object.assign({}, finished, { approved: true, renewable: false,
+      operations: named.transaction.actions.slice() });
+  }
+
+  /**
+   * The agent projection, as the token endpoint asks for it. A refusal about
+   * a delegation is told to its standing approvals, which end on the first
+   * error of a kind they have not met.
+   *
+   * @param input - `projectTokenExchange()`'s input, with `details`
+   * @returns a promise of its answer
+   */
+  private async agentProjection(input: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.agentProjection().");
+    const asked: Json = {};
+    const out = this.withoutStrayTransaction(
+      await this.projectTokenExchange(input, asked), input.details);
+    if (out.refused === true && asked.relationshipId) {
+      await require('../common/agent_standing').noteError(
+        asked.relationshipId, String(out.code || ''));
+    }
+    log.debug("Leaving OAuth2Server.agentProjection().");
+    return out;
   }
 
   /**
@@ -22239,8 +22240,7 @@ class OAuth2Server {
         // and that exchange is issued as it was. A refusal is the
         // projection's sentence and nothing is issued. An acceptance
         // replaces the audience with the projected list.
-        const projected = self.withoutStrayTransaction(
-          await self.projectTokenExchange({
+        const projected = await self.agentProjection({
           grant: grant,
           details: requestedDetails,
           tokenType: String(body.requested_token_type || '').trim(),
@@ -22257,7 +22257,7 @@ class OAuth2Server {
           resources: requestedResources,
           resource: body.resource,
           agentSession: body.agent_session
-        }), requestedDetails);
+        });
         if (projected.refused === true) {
           if (projected.code) {
             errorCodes.mark(res, projected.code);
@@ -22424,8 +22424,7 @@ class OAuth2Server {
         // client that is not an agent included. A refusal issues
         // nothing. An acceptance replaces the scope, the audience, the
         // resource and the operation with the projected lists.
-        const projected = self.withoutStrayTransaction(
-          await self.projectTokenExchange({
+        const projected = await self.agentProjection({
           grant: grant,
           details: requestedDetails,
           tokenType: String(body.requested_token_type || '').trim(),
@@ -22441,7 +22440,7 @@ class OAuth2Server {
           resources: requestedResources,
           resource: body.resource,
           agentSession: body.agent_session
-        }), requestedDetails);
+        });
         const askedTokenType =
           String(body.requested_token_type || '').trim();
         const agentKind = askedTokenType === ID_JAG_TOKEN_TYPE
@@ -23829,7 +23828,8 @@ class OAuth2Server {
 
   /**
    * Whether a verified token is an agent's whose delegation, agent or
-   * execution session has ended (#3028). Any other token is not.
+   * execution session has ended (#3028), or whose delegator has lost every
+   * scope or API it is for. Any other token is not.
    *
    * @param claims - the token's claims
    * @returns true when it is no longer good
@@ -23845,6 +23845,26 @@ class OAuth2Server {
     }
     log.debug("Leaving OAuth2Server.agentTokenEnded(). " + !!code);
     return !!code;
+  }
+
+  /**
+   * An agent's token with the scopes its delegation still passes on
+   * (#3028). Any other token as it is.
+   *
+   * @param claims - the token's claims
+   * @returns the claims to answer from
+   */
+  private asDelegatedNow(claims: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.asDelegatedNow().");
+    const named = claims.scope && (claims.relationshipId ||
+      (claims.agent_binding && claims.agent_binding.relationshipId));
+    const out = named ? Object.assign({}, claims, { scope:
+      require('./agent_renewal').scopeNow({ relationshipId: named,
+        scope: claims.scope, aud: claims.resources || claims.aud }) })
+      : claims;
+    log.debug("Leaving OAuth2Server.asDelegatedNow(). " + !!named);
+    return out;
   }
 
   private introspectionOf(token: Json,
@@ -23878,7 +23898,7 @@ class OAuth2Server {
           return inactive;
         }
         log.debug("Leaving OAuth2Server.introspectionOf(). Opaque, active.");
-        return answerOf(found.claims);
+        return answerOf(self.asDelegatedNow(found.claims));
       }
       if (found.kind === 'inactive' ||
           (found.kind === 'unknown' && opaqueAccessToken.issuesOpaque())) {
@@ -23924,12 +23944,13 @@ class OAuth2Server {
       return inactive;
     }
     if (self.agentTokenEnded(claims.typ === 'Refresh' && claims.agent_binding
-      ? claims.agent_binding : claims)) {
+      ? Object.assign({ scope: claims.scope, aud: claims.resources },
+                      claims.agent_binding) : claims)) {
       log.debug("Leaving OAuth2Server.introspectionOf(). An agent's.");
       return inactive;
     }
     log.debug("Leaving OAuth2Server.introspectionOf(). Active.");
-    return answerOf(claims);
+    return answerOf(self.asDelegatedNow(claims));
   }
 
   // ---------------------------------------------------------------------------
