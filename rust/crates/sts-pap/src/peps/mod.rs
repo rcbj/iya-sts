@@ -11,10 +11,21 @@ use std::sync::LazyLock;
 use serde_json::Value as Json;
 use sts_pdp::js;
 
+pub mod acts;
+pub mod binding;
+pub mod certificates;
+mod cluster_acts;
+pub mod clusters;
 pub mod listeners;
+pub mod ports;
 pub mod proxy;
+pub mod pull;
+pub mod registry;
+pub mod resolve;
+pub mod route_policies;
 pub mod settings;
 pub mod tuning;
+pub mod views;
 
 static TABLES: LazyLock<Json> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../generated/peps.json")).unwrap_or_else(
