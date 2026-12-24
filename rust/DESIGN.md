@@ -1363,6 +1363,10 @@ On the cutover release's list (D21) as well.
   both modes, wherever one is given: at its creation, and at an add, a set or
   an upload. In Node a creation keeps the text as it is.
 
+* **An entry deleted here while the flush that wrote it was out stays
+  deleted**, whatever the store merged that write with: the deletion is the
+  later act, and the next flush stores it.
+
 ### 11.6 Deliberate differences in WS-Federation and SCIM Bulk
 
 On the cutover release's list (D21) as well.

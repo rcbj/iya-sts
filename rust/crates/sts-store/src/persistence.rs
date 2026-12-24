@@ -1420,11 +1420,15 @@ impl Persistence {
         );
     }
 
-    /// What the store decided, applied here: the live directory takes the
-    /// stored entry and the shadow is set to it, so the next diff compares
-    /// against the truth. A local write made while the flush was out is
-    /// marked again and written by the next flush (`STS-STORE-0052` and
-    /// `0053` are the store's verdicts).
+    /// What the store decided, applied here (`applyDirectoryOutcomes()`):
+    /// the live directory takes the stored entry and the shadow is set to
+    /// it, so the next diff compares against the truth (`STS-STORE-0052`
+    /// and `0053` are the store's verdicts).
+    ///
+    /// AN ENTRY CHANGED HERE WHILE THE FLUSH WAS OUT IS MERGED WITH WHAT IS
+    /// STORED, against what was sent, and written by the next flush. Left as
+    /// it was beside a shadow of the stored one, all that another node wrote
+    /// would read as taken out here, and be taken out of the store.
     fn apply_outcomes(
         &self,
         diff: &crate::shadow::Diff,
@@ -1434,46 +1438,45 @@ impl Persistence {
             let sent = diff
                 .upserts
                 .iter()
-                .find(|u| u.realm == one.realm && u.key == one.key)
-                .map(|u| u.json.clone());
-            let held = self.directory.entry_at(&one.realm, &one.key);
-            let live = held
-                .as_ref()
-                .map(|e| crate::merge::entry_json(e).to_string());
-            // Deleted here since is changed here too: putting the stored
-            // entry back would lose the deletion.
-            let mut moved = live != sent;
+                .find(|u| u.realm == one.realm && u.key == one.key);
             match &one.entry {
-                Some(entry) => {
-                    self.shadow().set_entry(
-                        &one.realm,
-                        &one.key,
-                        crate::merge::entry_json(entry).to_string(),
-                    );
-                    moved = moved
-                        || !self.directory.swap_entry(
-                            &one.realm,
-                            &one.key,
-                            held.as_ref(),
-                            Some(entry.clone()),
-                        );
-                }
-                None => {
-                    self.shadow().forget_entry(&one.realm, &one.key);
-                    moved = moved
-                        || !self.directory.swap_entry(
-                            &one.realm,
-                            &one.key,
-                            held.as_ref(),
-                            None,
-                        );
-                }
+                Some(entry) => self.shadow().set_entry(
+                    &one.realm,
+                    &one.key,
+                    crate::merge::entry_json(entry).to_string(),
+                ),
+                None => self.shadow().forget_entry(&one.realm, &one.key),
             }
-            if moved {
-                // Changed here while the flush was out: written again
-                // against what the store now holds.
-                self.directory_changed(Some(&one.key));
+            let stored = &one.entry;
+            let held = self.directory.entry_at(&one.realm, &one.key);
+            let as_sent = |live: &StoredEntry| {
+                sent.is_some_and(|sent| {
+                    let live = crate::merge::entry_json(live).to_string();
+                    live == sent.json
+                })
+            };
+            if held.as_ref().is_some_and(as_sent)
+                && self.directory.swap_entry(
+                    &one.realm,
+                    &one.key,
+                    held.as_ref(),
+                    stored.clone(),
+                )
+            {
+                continue;
             }
+            let was = sent.map(|sent| &sent.entry);
+            self.directory
+                .settle_entry(&one.realm, &one.key, &mut |live| {
+                    // Deleted here since is changed here too: putting the
+                    // stored entry back would lose the deletion.
+                    let live = Some(live?);
+                    let stored = stored.as_ref();
+                    // Another node's deletion wins, unless what is here is
+                    // an entry made anew.
+                    Some(crate::merge::merge_entry(was, live, stored).entry)
+                });
+            self.directory_changed(Some(&one.key));
         }
     }
 
@@ -2708,7 +2711,7 @@ mod tests {
     use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 
     use super::*;
-    use crate::merge::{entry_json, Outcome};
+    use crate::merge::{entry_json, merge_entry, Outcome};
     use crate::model::DirectoryOutcome;
     use crate::shadow::{Diff, Upsert};
 
@@ -2739,10 +2742,7 @@ mod tests {
         assert_eq!(said, Err("a step had not ended after 5 s".into()));
     }
 
-    /// An entry deleted here while the flush that wrote it was out: the
-    /// store's verdict does not put it back, and the deletion is owed.
-    #[test]
-    fn a_verdict_does_not_undo_a_deletion_made_meanwhile() {
+    fn in_memory() -> (Arc<Persistence>, Arc<MemoryDirectory>) {
         let settings = Arc::new(Settings::new(json!({}), HashMap::new()));
         let registry = Arc::new(RealmRegistry::new(Arc::new(
             SettingsEnvironment::new(settings.clone(), Vec::new()),
@@ -2760,6 +2760,14 @@ mod tests {
             lifecycle,
             directory.clone(),
         );
+        (me, directory)
+    }
+
+    /// An entry deleted here while the flush that wrote it was out: the
+    /// store's verdict does not put it back, and the deletion is owed.
+    #[test]
+    fn a_verdict_does_not_undo_a_deletion_made_meanwhile() {
+        let (me, directory) = in_memory();
         let sent = StoredEntry {
             dn: "uid=a".to_string(),
             ..StoredEntry::default()
@@ -2792,5 +2800,124 @@ mod tests {
         directory.put("default", sent);
         me.apply_outcomes(&diff, verdict());
         assert_eq!(directory.entry_at("default", "uid=a"), Some(merged));
+    }
+
+    fn entry(attributes: &[(&str, &str)]) -> StoredEntry {
+        let mut e = StoredEntry {
+            dn: "uid=a".to_string(),
+            ..StoredEntry::default()
+        };
+        for (name, value) in attributes {
+            e.attributes
+                .insert(name.to_string(), vec![value.to_string()]);
+        }
+        e
+    }
+
+    /// An entry changed here while the flush that wrote it was out keeps the
+    /// change and undoes nothing that another node wrote: not here, and not
+    /// in the store at the next flush.
+    #[test]
+    fn a_change_made_meanwhile_undoes_nothing_another_node_wrote() {
+        const ONE: (&str, &str) = ("entryuuid", "one");
+        const TWO: (&str, &str) = ("entryuuid", "two");
+        const MINE: (&str, &str) = ("title", "changed here");
+        const WAS: (&str, &str) = ("cn", "as it was");
+        const NOW: (&str, &str) = ("cn", "changed there");
+        let texts = |e: Option<StoredEntry>| e.map(|e| e.attributes);
+        let mut wrong = Vec::new();
+        for (what, sent, live, stored, wanted) in [
+            (
+                "both changes are kept",
+                entry(&[ONE]),
+                entry(&[ONE, MINE]),
+                Some(entry(&[ONE, NOW])),
+                Some(entry(&[ONE, MINE, NOW])),
+            ),
+            (
+                "what the other node changed is not set back",
+                entry(&[ONE, WAS]),
+                entry(&[ONE, WAS, MINE]),
+                Some(entry(&[ONE, NOW])),
+                Some(entry(&[ONE, NOW, MINE])),
+            ),
+            (
+                "what the other node removed stays removed",
+                entry(&[ONE, WAS]),
+                entry(&[ONE, WAS, MINE]),
+                Some(entry(&[ONE])),
+                Some(entry(&[ONE, MINE])),
+            ),
+            (
+                "of two entries made at once the one stored first stands",
+                entry(&[TWO, WAS]),
+                entry(&[TWO, WAS, MINE]),
+                Some(entry(&[ONE, NOW])),
+                Some(entry(&[ONE, NOW])),
+            ),
+            (
+                "an entry the other node deleted stays deleted",
+                entry(&[ONE, WAS]),
+                entry(&[ONE, WAS, MINE]),
+                None,
+                None,
+            ),
+            (
+                "one made anew here is another entry",
+                entry(&[ONE, WAS]),
+                entry(&[TWO, MINE]),
+                None,
+                Some(entry(&[TWO, MINE])),
+            ),
+        ] {
+            let (me, directory) = in_memory();
+            let diff = Diff {
+                upserts: vec![Upsert {
+                    realm: "default".to_string(),
+                    key: "uid=a".to_string(),
+                    json: entry_json(&sent).to_string(),
+                    entry: sent,
+                    base: None,
+                }],
+                ..Diff::default()
+            };
+            directory.put("default", live);
+            let outcome = match stored {
+                Some(_) => Outcome::Merged,
+                None => Outcome::Deleted,
+            };
+            let verdict = DirectoryOutcome {
+                realm: "default".to_string(),
+                key: "uid=a".to_string(),
+                outcome,
+                entry: stored.clone(),
+            };
+            me.apply_outcomes(&diff, vec![verdict]);
+            let held = directory.entry_at("default", "uid=a");
+            if held != wanted {
+                wrong.push(format!("{what}, here: {:?}", texts(held.clone())));
+            }
+            // The next flush meets the row, against what the shadow says.
+            let shadow = me.shadow().entry("default", "uid=a").map(|was| {
+                let was = serde_json::from_str(was).unwrap();
+                crate::merge::entry_of_json(&was).unwrap()
+            });
+            let in_store = |e: &Option<StoredEntry>| {
+                e.as_ref().map(|e| entry_json(e).to_string())
+            };
+            assert_eq!(in_store(&shadow), in_store(&stored), "{what}");
+            let next = match held {
+                Some(held) => {
+                    let (was, there) = (shadow.as_ref(), stored.as_ref());
+                    merge_entry(was, Some(&held), there).entry
+                }
+                None => stored,
+            };
+            let next = texts(next);
+            if next != texts(wanted) {
+                wrong.push(format!("{what}, stored: {next:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

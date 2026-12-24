@@ -753,9 +753,13 @@ impl Minted {
                 continue;
             };
             restoring(|| {
-                h.access.decide(&realm, &key, &mut |_| {
-                    let changed = self.journalled(&handle, &realm, &key);
-                    (!changed).then(|| Some(value.clone()))
+                h.access.decide(&realm, &key, &mut |held| {
+                    // What is held already is not written again: a row is
+                    // compared by identity, and an operation that is under
+                    // way with it would be refused for nothing.
+                    let as_it_is = held == Some(&value)
+                        || self.journalled(&handle, &realm, &key);
+                    (!as_it_is).then(|| Some(value.clone()))
                 })
             });
         }
