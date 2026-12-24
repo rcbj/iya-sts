@@ -7536,7 +7536,8 @@ class Authn {
   // while it reads may change: a session is matched again in the turn that
   // drops it, on the session as it is then. A session begun meanwhile began
   // after this did. WHAT COULD NOT BE READ IS NOT "NONE": what was read is
-  // ended, and then this rejects, with `ended` and `unread`.
+  // ended, and then this rejects, with `ended`, `unread` and, where the only
+  // rows left are ones that will not open, `unopened`.
   // ---------------------------------------------------------------------------
   /**
    * Ends a hosted surface's relying-party sessions for one person, in response
@@ -7564,6 +7565,7 @@ class Authn {
     const store = sessions.realmMap(partition);
     const doomed = new Set<string>();
     let unread = 0;
+    let unopened = 0;
     const matches = function (session, id) {
       log.debug("Entering matches().");
       const yes = !!(session && session.rpSurface === surfaceId &&
@@ -7582,7 +7584,9 @@ class Authn {
       for (const digest of keys || []) {
         const loaded = await sessionWindow.readByDigestAsync(partition,
                                                              digest);
-        if (loaded.error) {
+        if (loaded.error && loaded.unopened) {
+          unopened++;
+        } else if (loaded.error) {
           unread++;
         }
         if (!loaded.ok || !loaded.session) {
@@ -7626,11 +7630,12 @@ class Authn {
       ended++;
       await loopSlices.nextTurn();
     }
-    if (unread) {
+    if (unread || unopened) {
       log.debug("Leaving Authn.endRelyingPartySessions(). Unread; thrown.");
       throw Object.assign(new Error('not every session of the surface could ' +
-                                    'be read'),
-                          { ended: ended, unread: true });
+                                    'be ' + (unread ? 'read' : 'opened')),
+                          { ended: ended, unread: true,
+                            unopened: unread ? 0 : unopened });
     }
     log.debug("Leaving Authn.endRelyingPartySessions(). " + ended +
               " ended.");

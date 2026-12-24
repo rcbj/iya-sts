@@ -2349,7 +2349,11 @@ ends somebody else's session.
   load. The store files a session under `rp:<rpSurface>` (`realms.map()`'s
   `indexBy`, `common/CLAUDE.md` 3b), which is set when the session is made
   and never changed, and `heldSurfaceSessions()` visits those; the match
-  test is unchanged. `tests/surface_session_signals.js`.
+  test is unchanged. **Asynchronous since #2614 (2026-12-24)**: the index and
+  each session are read off the event loop, a session is matched again in the
+  turn that drops it, and one that could not be read makes the call REJECT
+  (`ended`, `unread`), having ended the rest.
+  `tests/surface_session_signals.js`.
 * **Lowering a cap does not mass-end.** The next insert ends at most one
   own row, and only when that subject is over their own cap. The
   `authn.session-expiry` job then ends at most that realm's

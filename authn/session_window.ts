@@ -69,9 +69,12 @@ interface Slot {
 }
 
 type SessionRead =
-  { ok: true; session: any; error?: undefined; absent?: undefined } |
-  { ok: false; absent: true; error?: undefined; session?: undefined } |
-  { ok: false; error: true; absent?: undefined; session?: undefined };
+  { ok: true; session: any; error?: undefined; absent?: undefined;
+    unopened?: undefined } |
+  { ok: false; absent: true; error?: undefined; session?: undefined;
+    unopened?: undefined } |
+  { ok: false; error: true; absent?: undefined; session?: undefined;
+    unopened?: true };
 
 type Membership = 'present' | 'absent' | 'error';
 
@@ -1169,7 +1172,8 @@ class SessionWindow {
    *
    * @param realmId - the realm
    * @param digest - the keyed digest
-   * @returns a promise of the same shape as `get`
+   * @returns a promise of the same shape as `get`, with `unopened` for a row
+   *   that was read and will not open
    */
   async readByDigestAsync(realmId: string, digest: string):
       Promise<SessionRead> {
@@ -1208,7 +1212,7 @@ class SessionWindow {
     if (!session || !session.id) {
       this.failRead('the sealed session would not open');
       log.debug("Leaving SessionWindow.readByDigestAsync(). Unopened.");
-      return { ok: false, error: true };
+      return { ok: false, error: true, unopened: true };
     }
     log.debug("Leaving SessionWindow.readByDigestAsync().");
     return { ok: true, session: session };

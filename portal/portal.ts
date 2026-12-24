@@ -351,9 +351,10 @@ class Portal {
     // arrived either way. **DELIBERATELY NOT RATE LIMITED**: a limiter would
     // silently drop somebody's account-disabled notice under load.
     // -----------------------------------------------------------------------
-    target.post(BASE + '/signals/receive', function (req: Json, res: Json) {
+    target.post(BASE + '/signals/receive', async function (req: Json,
+                                                           res: Json) {
       log.debug('Entering POST ' + BASE + '/signals/receive.');
-      const taken = signals.accept(signals.PORTAL, req);
+      const taken = await signals.accept(signals.PORTAL, req);
       if (taken.status >= HttpStatus.BAD_REQUEST) {
         errorCodes.mark(res, errorCodes.codeOf(taken) ||
                              String(taken.errorCode || '') ||

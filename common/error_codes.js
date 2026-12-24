@@ -22922,6 +22922,13 @@ const CODES = [
       'and nothing else: the event is a hint, the task\'s status endpoint ' +
       'is the record the PEP enforces from.',
     spec: 'none (a log line)' },
+  { code: 'STS-SSF-0176',
+    summary: 'The internal poll left a Security Event Token on its stream, ' +
+      'not acknowledged: the sessions and tokens it ends could not all be ' +
+      'read, or what was ended could not be written to the store (#2614). ' +
+      'What could be read was ended. The next run begins with it, and after ' +
+      'ten minutes it is recorded as failed (STS-SSF-0111).',
+    spec: 'none — logged once per change of outcome' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +

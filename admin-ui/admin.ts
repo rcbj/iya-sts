@@ -8480,10 +8480,10 @@ class AdminConsole {
     // bearer token on the console's own stream, which `accept()` checks in
     // constant time with the audience and the signature. Registered above the
     // shell, which would answer a POST here 404 (STS-ADMIN-0843).
-    app.post('/admin/signals/receive', function (req, res) {
+    app.post('/admin/signals/receive', async function (req, res) {
       log.debug("Entering the admin console's Shared Signals receive " +
                 "endpoint.");
-      const taken = signals.accept(signals.ADMIN, req);
+      const taken = await signals.accept(signals.ADMIN, req);
       if (taken.status >= HttpStatus.BAD_REQUEST) {
         errorCodes.mark(res, taken.errorCode || errorCodes.codeOf(taken) ||
                         'STS-ADMIN-0019');

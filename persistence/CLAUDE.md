@@ -1098,7 +1098,13 @@ was not in the log. So `SyncQuery.query()` tells `thread_activity.ts`
 and STS-STORE-0192 ends with the window's count, total and the five kinds
 that waited longest. Reads that add up to the block were the database;
 reads that do not leave computation, which `ssf/CLAUDE.md`'s per-run line
-of the poll then splits by step.
+of the poll then splits by step. **It was both, and is fixed (2026-12-24)**:
+`ssf/CLAUDE.md`, *The poll held a request worker for up to 28 s*. A wait
+counted here includes no unsealing: the rows a `minted.byIndex` answers are
+opened after it, two AES decryptions each, and the asynchronous door
+(`onDemandByIndexAsync()`) opens them a slice at a time
+(`loop_slices.eachInTime()`). `minted.byIndexBoth` answers the rows filed
+under two keys, walking the first key's: give it the narrower one first.
 
 ### IT BINDS NOTHING, AND IT STILL GOES FIRST — THE ORDERING IS A DEPENDENCY
 
@@ -4716,6 +4722,16 @@ memory mode, development, and every in-process test.
   callback answering `false` ends `scanAsync()`'s walk (#1110): the reports
   application's `postLoginProgress` source stops at its limit or its time
   budget without paging the rest of the store.
+
+**WHAT AN ON-DEMAND STORE HOLDS IS INDEXED, FROM THE FIRST QUESTION ASKED OF
+IT (#2614, 2026-12-24).** `lookup()` and its kin answer the store's rows and
+the held ones, and found the held ones by walking the whole cache: 70 ms a
+question over 20,000 tokens. `DemandMap` (`common/realms.js`) files what is
+held once a lookup asks, and keeps that through every write and eviction. A
+store still held WHOLE is walked as before (#823). **`lookupEntriesAsync()`
+takes `also`**, a second index key, **and `strict`**: a caller that acts on
+"there are none" is told by a rejection, carrying the `entries` that were
+read, that some were not. `tests/on_demand_store.js` D15 to D17.
 
 **A PER-ORIGIN STORE ON DEMAND (#1001, 2026-10-27).** `admin_stats.users`
 is the first store that is both `merge: 'own'` and `onDemand`, and the reader

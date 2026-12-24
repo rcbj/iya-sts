@@ -2158,8 +2158,8 @@ class SharedSignals {
           : (!config.value('ssf.internalReceivers')
             ? 'ssf.internalReceivers is off' : '');
       },
-      run: function () {
-        return receivers.pollAll();
+      run: function (ctx: any) {
+        return receivers.pollAll(ctx);
       }
     });
     log.debug('Leaving SharedSignals.scheduleInternalPoll(). On the ' +

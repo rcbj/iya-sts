@@ -37,7 +37,14 @@
 //   D13. a `merge: 'own'` store's `lookup()` never answers, or holds,
 //        another process's row (#1001);
 //   D14. its `lookupEntries()` answers every origin's row with whose it is,
-//        and caches only this process's.
+//        and caches only this process's;
+//   D15. what is held is found through an index of it, built at the first
+//        question and kept through a write, a delete (as an eviction is)
+//        and an edit in place, without walking what is held again (#2614);
+//   D16. `lookupEntriesAsync()` narrows by a second index key, held rows
+//        and the store's alike;
+//   D17. asked strictly, what could not be read rejects with the entries
+//        that were; asked otherwise, a failed read still rejects bare.
 //
 // In a child process: it installs a stand-in reader in `common/realms.js`.
 // ===========================================================================
@@ -90,8 +97,15 @@ function child() {
           return { key: e[0], value: e[1] };
         });
       },
-      byIndexAsync: async function (handle, realmId, indexKey, limit) {
+      byIndexAsync: async function (handle, realmId, indexKey, limit, how) {
         asked.push('indexAsync:' + indexKey + ':' + limit);
+        if (handle === 'test.ods.held') {
+          asked.push('also:' + ((how && how.also) || ''));
+          if (failing) {
+            throw new Error('unread');
+          }
+          return [];
+        }
         return Array.from(stored.entries()).filter(function (e) {
           return e[1].family === indexKey;
         }).slice(0, limit).map(function (e) {
@@ -168,6 +182,60 @@ function child() {
          asked.indexOf('index:f') >= 0 && store.realmMap().has('far-2'),
          'D4. lookup() answers the index\'s rows, leaves out a pending ' +
          'delete, and holds what it read', JSON.stringify(family));
+
+    // --- D15, D16, D17 --------------------------------------------------
+    let filings = 0;
+    const held15 = realms.map({ persist: 'test.ods.held',
+      onDemand: { maxEntries: 200 },
+      indexBy: function (value) {
+        filings++;
+        return value ? value.keys : [];
+      } });
+    for (let i = 0; i < 150; i++) {
+      held15.set('h' + i, { keys: ['all', i % 2 ? 'odd' : 'even', 'n' + i] });
+    }
+    const keysUnder = async function (key, also) {
+      return (await held15.lookupEntriesAsync(key, 0, { also: also }))
+        .map(function (one) {
+          return one.key;
+        }).sort().join();
+    };
+    const built = await keysUnder('n7');
+    filings = 0;
+    const found = await keysUnder('n8');
+    const walked = filings;
+    held15.set('h8', { keys: ['moved'] });
+    held15.delete('h9');
+    const edited = held15.get('h10');
+    edited.keys = ['elsewhere'];
+    const now15 = [await keysUnder('n8'), await keysUnder('moved'),
+                   await keysUnder('n9'), await keysUnder('n10')];
+    note(built === 'h7' && found === 'h8' && walked <= 3 &&
+         now15.join('|') === '|h8||',
+         'D15. a held row is found through an index of what is held: no ' +
+         'walk, and a rewrite, a delete and an edit in place are seen',
+         JSON.stringify([built, found, walked, now15]));
+    note(await keysUnder('odd', 'n11') === 'h11' &&
+         await keysUnder('odd', 'n12') === '' &&
+         asked.indexOf('also:n11') >= 0,
+         'D16. a second index key narrows what is held, and is asked of the ' +
+         'store', JSON.stringify(asked.slice(-4)));
+    failing = true;
+    const failed17 = [];
+    for (const strict of [true, false]) {
+      try {
+        await held15.lookupEntriesAsync('n11', 0, { strict: strict });
+        failed17.push('answered');
+      } catch (e) {
+        failed17.push(e.entries ? e.entries.map(function (one) {
+          return one.key;
+        }).join() : 'bare');
+      }
+    }
+    failing = false;
+    note(failed17.join() === 'h11,bare',
+         'D17. a strict lookup that could not be read rejects with what is ' +
+         'held; any other rejects as it did', failed17.join());
 
     asked.length = 0;
     const first = store.get('never');
