@@ -5382,6 +5382,9 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0026` | A credential was refused on a hardware device that holds another person's credential in the realm: product mode, with allowSharedDevices off in the realm's default passkey policy. What the door had already written was taken back (#3168). | — |
 | `STS-HWTOKEN-0027` | A credential was refused on a hardware device because whether somebody else holds the device could not be settled: another registration on it was under way, or the store could not be asked (#3168). | — |
 | `STS-HWTOKEN-0028` | A named passkey policy was not saved: allowSharedDevices is the realm's, set in the default profile only (#3168). | — |
+| `STS-HWTOKEN-0029` | An imported one-time code token whose file named no maker was not given to a person: its serial number is on a device that was reported lost, or that somebody else holds in a realm where a device has one holder. Name the token's maker, and assign it then (#3195). | — |
+| `STS-HWTOKEN-0030` | Two hardware token records were not merged: their serial numbers are different, one record was named twice, the record to keep names no maker and the other does, or they have more credentials between them than one record holds (#3195). | — |
+| `STS-HWTOKEN-0031` | Two hardware token records were not merged, or not to the end: another change to the device was under way, or the store or a holder's directory entry could not be written. Merging them again finishes it (#3195). | — |
 
 ## STS-OATH
 
@@ -5427,6 +5430,8 @@ Raised from: common/hotp.ts, common/credentials.ts, common/pskc.ts, common/oath_
 | `STS-OATH-0049` | An imported OATH token that is assigned was asked to be removed; it is retired by reporting the token lost instead (#1955). | — |
 | `STS-OATH-0050` | An Account API act on a one-time code token was refused: unknown, or too many attempts in the code budget (#1955). | HTTP 400 |
 | `STS-OATH-0051` | A claim of an imported HOTP token was refused: the code it presented was already spent by another request, so it proves nothing about who holds the token (#1955). | HTTP 400 (the portal or the Account API) |
+| `STS-OATH-0052` | A maker's name given for an imported OATH token has no letter or digit in it, or is "unknown"; nothing was imported or changed (#3195). | — |
+| `STS-OATH-0053` | The maker of an imported OATH token was not named: the token has one, or the inventory already has a token of that maker, serial number and key id (#3195). | — |
 
 ## STS-YUBIOTP
 

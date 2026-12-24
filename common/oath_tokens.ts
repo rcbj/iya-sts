@@ -95,7 +95,12 @@ const inventory = realms.map({
       return out;
     }
     if (row.serial) {
-      out.push('s:' + String(row.serial));
+      const serial = String(row.serial);
+      out.push('s:' + serial.toLowerCase());
+      // As written, for a node of an earlier release (#3195).
+      if (serial !== serial.toLowerCase()) {
+        out.push('s:' + serial);
+      }
     }
     if (row.holder) {
       out.push('h:' + String(row.holder));
@@ -408,6 +413,7 @@ class OathTokens {
     const s = spec || {};
     const pskc = this.deps.loadPskc();
     const totp = this.deps.loadTotp();
+    // `manufacturer`: the maker of the keys whose package names none.
     const parsed = pskc.parse(s.pskc);
     if (!parsed.ok) {
       this.recordAudit('oath-token.import', s.actor, '', 'A PSKC seed file ' +
@@ -425,18 +431,25 @@ class OathTokens {
       log.debug("Leaving OathTokens.importPskc(). Not opened.");
       return opened;
     }
+    const maker = OathTokens.text(s.manufacturer);
+    if (maker && !OathTokens.isMaker(maker)) {
+      log.debug("Leaving OathTokens.importPskc(). Not a maker's name.");
+      return this.notAMaker();
+    }
     const now = this.nowIso();
     const imported: Json[] = [];
     const skipped: Json[] = (opened.skipped || []).slice(0);
     for (const k of opened.keys) {
-      const key = OathTokens.keyOf(k.vendor, k.serial, k.keyId);
+      // The maker the file names, or else the one the administrator did.
+      const vendor = OathTokens.text(k.vendor) || maker;
+      const key = OathTokens.keyOf(vendor, k.serial, k.keyId);
       // A DEVICE REPORTED LOST OR STOLEN is not taken back into the
       // inventory; once an administrator unblocks it, its retired row is
       // replaced by the seed file's (#3147). The HOTP counter carries on
       // from the cluster's (`credentials.installImportedOath()`), so a code
       // already spent stays spent.
       const refusedDevice = this.deps.loadDeviceBlocks().refusalFor({
-        vendor: k.vendor, serial: k.serial });
+        vendor: vendor || 'unknown', serial: k.serial });
       if (refusedDevice) {
         skipped.push({ index: k.index, serial: k.serial, keyId: k.keyId,
                        errorCode:
@@ -444,12 +457,15 @@ class OathTokens {
                        why: String(refusedDevice.why) });
         continue;
       }
-      const known = await this.rowOf(key);
+      const known = await this.rowOf(key) ||
+        await this.sameKey(vendor, k.serial, k.keyId);
       if (known && !(known.status === 'retired' &&
-                     await this.unblocked(k.vendor, k.serial))) {
+                     await this.unblocked(vendor || 'unknown',
+                                          k.serial))) {
         skipped.push({ index: k.index, serial: k.serial, keyId: k.keyId,
                        errorCode: 'STS-OATH-0030',
-                       why: 'Token ' + key + ' is already in this realm\'s ' +
+                       why: 'Token ' + String(known.key || key) +
+                            ' is already in this realm\'s ' +
                             'inventory.' });
         continue;
       }
@@ -468,7 +484,7 @@ class OathTokens {
       }
       const row = {
         key: key,
-        vendor: OathTokens.text(k.vendor), serial: OathTokens.text(k.serial),
+        vendor: vendor, serial: OathTokens.text(k.serial),
         model: OathTokens.text(k.model), issueNo: OathTokens.text(k.issueNo),
         keyId: OathTokens.text(k.keyId), issuer: OathTokens.text(k.issuer),
         kind: k.kind, digits: k.digits, algorithm: k.algorithm,
@@ -493,10 +509,114 @@ class OathTokens {
              imported.length + ' token(s), ' + skipped.length + ' skipped.');
     log.debug("Leaving OathTokens.importPskc().");
     return { ok: true, protection: opened.protection, imported: imported,
+             // Each needs its maker named (#3195, `nameMaker()`).
+             noMaker: imported.filter(function (r: Json): boolean {
+               return !r.vendor;
+             }).map(function (r: Json): string {
+               return r.key;
+             }),
              skipped: skipped.map(function (r: Json): Json {
                return { index: r.index, serial: r.serial, keyId: r.keyId,
                         errorCode: r.errorCode || '', why: r.why };
              }) };
+  }
+
+  // Whether this names a maker: something is left of it as the register
+  // keys one, and it is not the register's word for none.
+  private static isMaker(name: string): boolean {
+    helpers.log.debug("Entering OathTokens.isMaker().");
+    helpers.log.debug("Leaving OathTokens.isMaker().");
+    return !!require('./hardware_tokens').HardwareTokens.makerOf(name);
+  }
+
+  private notAMaker(): Json {
+    const { log } = this.deps;
+    log.debug("Entering OathTokens.notAMaker().");
+    log.debug("Leaving OathTokens.notAMaker().");
+    return this.refuse('STS-OATH-0052', 'manufacturer must be the name of ' +
+      'the token\'s maker, with a letter or a digit in it.');
+  }
+
+  // The same key of the same device already here under another spelling of
+  // its maker or its serial (#3195), or null.
+  private async sameKey(vendor: string, serial: string, keyId: string):
+      Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OathTokens.sameKey().");
+    const makerOf = function (name: unknown): string {
+      return require('./hardware_tokens').HardwareTokens.makerOf(name);
+    };
+    const id = OathTokens.text(keyId);
+    const found = (await this.rowsBySerial(OathTokens.text(serial))).filter(
+      function (r: Json): boolean {
+        return String(r.value.keyId || '') === id &&
+          makerOf(r.value.vendor) === makerOf(vendor);
+      })[0];
+    log.debug("Leaving OathTokens.sameKey(). " + !!found);
+    return found ? found.value : null;
+  }
+
+  // -------------------------------------------------------------------------
+  // THE MAKER OF A TOKEN WHOSE FILE NAMED NONE (#3195). Its key stays, which
+  // its secret is bound to. Only an unassigned one: the register has a
+  // record of an assigned one, which `hardware_tokens.merge()` joins to the
+  // device's own.
+  // -------------------------------------------------------------------------
+  /**
+   * Names the maker of an unassigned token whose seed file named none.
+   *
+   * @param spec - `{ key, manufacturer, actor, via }`
+   * @returns a promise of `{ ok, token }`, or a refusal
+   */
+  async nameMaker(spec: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OathTokens.nameMaker().");
+    const s = spec || {};
+    const key = String(s.key || '');
+    const maker = OathTokens.text(s.manufacturer);
+    const read = await this.rowOf(key);
+    if (!read) {
+      log.debug("Leaving OathTokens.nameMaker(). No token.");
+      return this.refuse('STS-OATH-0040', 'No token "' +
+        OathTokens.text(key) + '" is in this realm\'s inventory.');
+    }
+    if (!OathTokens.isMaker(maker)) {
+      log.debug("Leaving OathTokens.nameMaker(). No name.");
+      return this.notAMaker();
+    }
+    if (read.vendor) {
+      log.debug("Leaving OathTokens.nameMaker(). Named.");
+      return this.refuse('STS-OATH-0053', 'Token ' + key + ' already names ' +
+        'its maker, ' + String(read.vendor) + '.');
+    }
+    const other = await this.sameKey(maker, read.serial, read.keyId);
+    if (other) {
+      log.debug("Leaving OathTokens.nameMaker(). Known.");
+      return this.refuse('STS-OATH-0053', 'Token ' + String(other.key) +
+        ' is already in the inventory with that maker, serial number and ' +
+        'key id. Remove one of the two.');
+    }
+    // The assignment's own claim, so neither writes over the other.
+    const taken = await this.deps.loadClaims().claim({ scope: ASSIGN_SCOPE,
+      value: key + ' ' + String(read.importedAt || ''),
+      ttlMs: ASSIGN_TTL_MS });
+    const row = taken && taken.ok ? await this.rowOf(key) : null;
+    if (!row || row.status !== 'unassigned') {
+      if (taken && taken.ok) {
+        await this.deps.loadClaims().release(taken.handle);
+      }
+      log.debug("Leaving OathTokens.nameMaker(). Not unassigned.");
+      return this.refuse('STS-OATH-0041', 'Token ' + key + ' is not waiting ' +
+        'to be assigned, so its maker cannot be named here.');
+    }
+    const next = Object.assign({}, row, { vendor: maker });
+    this.put(key, next);
+    await this.deps.loadClaims().release(taken.handle);
+    this.recordAudit('oath-token.name-maker', s.actor, '', 'The maker of ' +
+      'OATH token ' + key + ' was named: ' + maker,
+      { key: key, manufacturer: maker, via: s.via || '' });
+    log.debug("Leaving OathTokens.nameMaker(). Named now.");
+    return { ok: true, token: this.view(key, next) };
   }
 
   // Whether this device was reported lost and an administrator released it.
@@ -532,19 +652,26 @@ class OathTokens {
     const { log } = this.deps;
     log.debug("Entering OathTokens.rowsBySerial().");
     let rows: Json[] = [];
-    try {
-      rows = await inventory.lookupEntriesAsync('s:' + serial);
-    } catch (e) {
-      log.debug("Caught in OathTokens.rowsBySerial(): " +
-                ((e && e.message) || e));
-      // The read pool cannot be asked: what this process holds.
-      rows = inventory.lookup('s:' + serial).map(function (k: Json): Json {
-        return { key: k, value: inventory.get(k) };
-      });
+    const asked = serial.toLowerCase();
+    // Without its case (#3195); as written and in capitals too, for a row
+    // an earlier release wrote.
+    for (const one of new Set([asked, serial, serial.toUpperCase()])) {
+      try {
+        rows = rows.concat(await inventory.lookupEntriesAsync('s:' + one));
+      } catch (e) {
+        log.debug("Caught in OathTokens.rowsBySerial(): " +
+                  ((e && e.message) || e));
+        // The read pool cannot be asked: what this process holds.
+        rows = rows.concat(inventory.lookup('s:' + one).map(
+          function (k: Json): Json {
+            return { key: k, value: inventory.get(k) };
+          }));
+      }
     }
     const seen: Record<string, boolean> = {};
     const out = rows.filter(function (r: Json): boolean {
-      const ok = !!(r && r.value && String(r.value.serial) === serial &&
+      const ok = !!(r && r.value &&
+                    String(r.value.serial).toLowerCase() === asked &&
                     !seen[String(r.key)]);
       seen[String(r && r.key)] = true;
       return ok;
@@ -571,7 +698,7 @@ class OathTokens {
     const s = spec || {};
     const key = String(s.key || '');
     const username = String(s.username || '').trim();
-    const row = await this.rowOf(key);
+    let row = await this.rowOf(key);
     if (!row) {
       log.debug("Leaving OathTokens.assign(). No token.");
       return this.refuse('STS-OATH-0040', 'No token "' +
@@ -602,10 +729,19 @@ class OathTokens {
     // A TOKEN REPORTED LOST OR STOLEN (#3147) is given to nobody until an
     // administrator unblocks it.
     const refusedDevice = this.deps.loadDeviceBlocks().refusalFor({
-      vendor: row.vendor, serial: row.serial });
+      vendor: row.vendor || 'unknown', serial: row.serial });
     if (refusedDevice) {
       log.debug("Leaving OathTokens.assign(). A blocked device.");
       return refusedDevice;
+    }
+    // AND ONE WHOSE MAKER NOBODY NAMED, where its number is on a device it
+    // may be (#3195).
+    const unnamed = await this.deps.loadHardwareTokens().unnamedRefusalFor({
+      username: username, vendor: row.vendor || 'unknown',
+      serial: row.serial });
+    if (unnamed) {
+      log.debug("Leaving OathTokens.assign(). No maker.");
+      return unnamed;
     }
     const secret = this.openSecret(row);
     if (!secret) {
@@ -647,6 +783,8 @@ class OathTokens {
       return this.refuse('STS-OATH-0041', 'Token ' + key + ' was assigned ' +
         'by another request just now, so it cannot be assigned.');
     }
+    // As it is now: its maker may have been named since the read.
+    row = fresh;
     const putBack = this.deps.loadCredentials().codeCredentialCopy(
       username, row.kind, key);
     const installed = await this.deps.loadCredentials().installImportedOath(
@@ -684,7 +822,8 @@ class OathTokens {
     });
     const blocks = this.deps.loadDeviceBlocks();
     const since = blocks.DeviceBlocks.isRefusal(recorded) ? recorded
-      : blocks.refusalFor({ vendor: row.vendor, serial: row.serial });
+      : blocks.refusalFor({ vendor: row.vendor || 'unknown',
+                            serial: row.serial });
     if (since) {
       // REPORTED LOST WHILE IT WAS BEING ASSIGNED (#3147): taken back off
       // the person, who has what they had before, and the row left
@@ -1229,6 +1368,7 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   importPskc: slot.forward('importPskc'),
   assign: slot.forward('assign'),
+  nameMaker: slot.forward('nameMaker'),
   claim: slot.forward('claim'),
   remove: slot.forward('remove'),
   list: slot.forward('list'),

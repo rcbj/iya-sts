@@ -599,6 +599,10 @@
     "en": "21f9222f943ec85a",
     "text": "管理員解除了對遺失或遭竊硬體權杖的封鎖"
   },
+  "audit.actions.hardware-token.merge.label": {
+    "en": "1818ef5b269a52cd",
+    "text": "管理員合併了同一裝置的兩筆硬體權杖記錄"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "某個硬體權杖已從某人的項目中移除，其在該權杖上的憑證也已離開登記簿"
@@ -614,6 +618,10 @@
   "audit.actions.oath-token.assign.label": {
     "en": "19b678e9bbc10747",
     "text": "匯入的 OATH 權杖已指派給某人，或由某人認領"
+  },
+  "audit.actions.oath-token.name-maker.label": {
+    "en": "53a1336931dff83c",
+    "text": "管理員填寫了一個已匯入 OATH 權杖的製造商"
   },
   "audit.actions.oath-token.claim.label": {
     "en": "5c54ac8752e21682",

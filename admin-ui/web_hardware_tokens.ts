@@ -28,7 +28,8 @@
 //     password, which the browser sends once and nothing keeps), an Assign
 //     form on each unassigned token and Remove on each that is not
 //     assigned. Each posts to `/admin/hardware-tokens` and so reaches `POST
-//     /admin-api/hardware-tokens/{import-pskc,assign-oath,remove-oath}`.
+//     /admin-api/hardware-tokens/{import-pskc,assign-oath,
+//     name-oath-maker,remove-oath}`.
 //
 // #2071 adds the `yubiotp` tab — the imported YubiKey OTP inventory,
 // composed from `GET /admin-api/hardware-tokens/yubiotp` under `yq`,
@@ -121,6 +122,37 @@ class HardwareTokensPage {
   }
 
   /**
+   * That a token's device may have a second record (#3195), and in the list
+   * of them a Merge for each: the record that names a maker stays.
+   *
+   * @param t - the translator
+   * @param r - the token's row
+   * @param c - the render context
+   * @returns the HTML; nothing for a token with no other record
+   */
+  static duplicateNote(t: Json, r: Json, c: Json): string {
+    const esc = WebKit.esc;
+    const others: string[] = r.duplicateOf || [];
+    if (!r.possibleDuplicate && !others.length) {
+      return '';
+    }
+    return '<br><strong>' +
+      t.html('consoleHardwareTokens.maybeDuplicate') + '</strong>' +
+      others.map(function (other: string): string {
+        const swap = /^(unknown\/|aaguid:)/.test(String(r.key));
+        return '<br><code>' + esc(other) + '</code>' + (c.write
+          ? ' <form method="post" action="' + PAGE + '" class="inline">' +
+            '<input type="hidden" name="action" value="merge">' +
+            '<input type="hidden" name="key" value="' +
+            esc(swap ? other : r.key) + '">' +
+            '<input type="hidden" name="duplicate" value="' +
+            esc(swap ? r.key : other) + '">' +
+            '<button class="danger" type="submit">' +
+            t.html('consoleHardwareTokens.merge') + '</button></form>' : '');
+      }).join('');
+  }
+
+  /**
    * The tokens table, a Report lost on each active token.
    *
    * @param t - the translator
@@ -154,6 +186,7 @@ class HardwareTokensPage {
         (r.sameSerialCheck === 'unchecked' ? '<br><small>' +
           t.html('consoleHardwareTokens.sameSerialUnchecked') + '</small>'
           : '') +
+        HardwareTokensPage.duplicateNote(t, r, c) +
         '</td><td>' + HardwareTokensPage.lossForms(t, r, c) + '</td></tr>';
     }).join('');
     const table = tokens.length
@@ -200,13 +233,16 @@ class HardwareTokensPage {
       'value="' + esc(v.q || '') + '"><label for="hwt-status">' +
       t.html('consoleHardwareTokens.status') + '</label>' +
       '<select id="hwt-status" name="status">' +
-      ['', 'active', 'lost', 'shared'].map(function (s: string): string {
+      ['', 'active', 'lost', 'shared',
+       'duplicate'].map(function (s: string): string {
         return '<option value="' + s + '"' + (s === (v.status || '')
           ? ' selected' : '') + '>' + (s === 'active'
             ? t.html('consoleHardwareTokens.active')
             : (s === 'lost' ? t.html('consoleHardwareTokens.lost')
               : (s === 'shared' ? t.html('consoleHardwareTokens.shared')
-                                : t.html('consoleHardwareTokens.any')))) +
+                : (s === 'duplicate'
+                  ? t.html('consoleHardwareTokens.duplicates')
+                  : t.html('consoleHardwareTokens.any'))))) +
           '</option>';
       }).join('') + '</select><button type="submit">' +
       t.html('consoleHardwareTokens.filter') + '</button></div></form>';
@@ -223,6 +259,8 @@ class HardwareTokensPage {
       '</h2>' +
       WebKit.frame(filters + (v.capped
         ? WebKit.note(t.html('consoleHardwareTokens.capped')) : '') +
+        (v.status === 'duplicate'
+          ? WebKit.note(t.html('consoleHardwareTokens.duplicateWhat')) : '') +
         nav.head + table + nav.foot +
         WebKit.note(t.html('consoleHardwareTokens.lostWhat')) +
         WebKit.note(t.html('consoleHardwareTokens.blockedWhat'))) +
@@ -538,8 +576,24 @@ class HardwareTokensPage {
           '<button class="danger" type="submit">' +
           t.html('consoleHardwareTokens.oath.remove') + '</button></form>'
         : '';
+      // #3195: a file that named no maker.
+      const maker = r.vendor ? '' : '<br><strong>' +
+        t.html('consoleHardwareTokens.oath.noMaker') + '</strong>' +
+        (r.status === 'unassigned' && c.write
+          ? ' <form method="post" action="' + PAGE + '" class="inline">' +
+            '<input type="hidden" name="action" value="name-oath-maker">' +
+            '<input type="hidden" name="key" value="' + esc(r.key) + '">' +
+            '<input type="text" name="manufacturer" size="16" ' +
+            'maxlength="128" required aria-label="' +
+            esc(t.text('consoleHardwareTokens.oath.maker')) +
+            '" placeholder="' +
+            esc(t.text('consoleHardwareTokens.oath.maker')) + '">' +
+            '<button type="submit">' +
+            t.html('consoleHardwareTokens.oath.nameMaker') +
+            '</button></form>' : '');
       return '<tr><td>' + esc(r.model || r.vendor) + '<br><small><code>' +
-        esc(r.key) + '</code></small></td><td><code>' + esc(r.kind) +
+        esc(r.key) + '</code></small>' + maker + '</td><td><code>' +
+        esc(r.kind) +
         '</code> ' + esc(String(r.digits)) + ' ' +
         t.html('consoleHardwareTokens.oath.digits') +
         (r.kind === 'totp' ? ', ' + esc(String(r.period)) + ' s' : '') +
@@ -581,6 +635,10 @@ class HardwareTokensPage {
       t.html('consoleHardwareTokens.oath.password') + '</label>' +
       '<input type="password" id="oath-password" name="password" ' +
       'size="32" maxlength="1024" autocomplete="off"></div>' +
+      '<div class="formrow"><label for="oath-maker">' +
+      t.html('consoleHardwareTokens.oath.makerIfNone') + '</label>' +
+      '<input type="text" id="oath-maker" name="manufacturer" size="32" ' +
+      'maxlength="128"></div>' +
       '<div class="formrow"><button type="submit">' +
       t.html('consoleHardwareTokens.oath.import') + '</button></div>' +
       '</form>');

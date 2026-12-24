@@ -1106,8 +1106,8 @@ Scope: `admin:read`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `q` | query | string |  | A serial, matched exactly, or a username for that person's tokens; empty for every token. |
-| `status` | query | one of empty, `active`, `lost`, `shared` |  | `active` or `lost`, or `shared` for the devices more than one person has a credential on (#3168); empty for every token. |
+| `q` | query | string |  | A serial, matched whole and without regard to upper and lower case, or a username for that person's tokens; empty for every token. |
+| `status` | query | one of empty, `active`, `lost`, `shared`, `duplicate` |  | `active` or `lost`, or `shared` for the devices more than one person has a credential on (#3168), or `duplicate` for the ones whose device may have a second record (#3195); empty for every token. |
 | `page` | query | integer |  | Which page; a page past the end answers the last one. |
 | `per` | query | integer |  | Rows per page, 50 by default and at most 300. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
@@ -1170,6 +1170,8 @@ Scope: `admin:read`.
 | `tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `tokens[].credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
 | `tokens[].credentials[].source` | string | yes | The evidence source it was recorded from. |
+| `tokens[].duplicateOf` | list | yes | Those records, by `key`, for `mergeHardwareTokens`. Filled only in a list asked for with `status` `duplicate`. |
+| `tokens[].duplicateOf[]` | string |  |  |
 | `tokens[].evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `openpgp-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
 | `tokens[].evidenceSources[]` | string |  |  |
 | `tokens[].firmware` | string | yes |  |
@@ -1180,6 +1182,7 @@ Scope: `admin:read`.
 | `tokens[].lostAt` | string | yes |  |
 | `tokens[].lostBy` | string | yes |  |
 | `tokens[].model` | string | yes |  |
+| `tokens[].possibleDuplicate` | boolean | yes | Whether the device may have a second record in this realm (#3195): the same serial number, and one of the two names no maker, or their makers' names are spellings of one. A few minutes pass before a new record says so. |
 | `tokens[].registeredAt` | string | yes |  |
 | `tokens[].sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |
 | `tokens[].sameSerial[]` | string |  |  |
@@ -1199,7 +1202,7 @@ Scope: `admin:read`.
 
 **Assign an imported OATH token to a person (#1955)**
 
-Gives an unassigned token to a named person: its secret becomes their credential of its kind (an HOTP token their one-time code token, a TOTP token their authenticator, replacing an app), the hardware token register records it with evidence `pskc-import`, so its codes earn amr `hwk` beside `otp` while the token is active, and the inventory drops its copy of the secret. 404 for no such token, 409 for one already assigned or retired, 400 for a name with no entry or a kind the authentication policy has off.
+Gives an unassigned token to a named person: its secret becomes their credential of its kind (an HOTP token their one-time code token, a TOTP token their authenticator, replacing an app), the hardware token register records it with evidence `pskc-import`, so its codes earn amr `hwk` beside `otp` while the token is active, and the inventory drops its copy of the secret. 404 for no such token, 409 for one already assigned or retired, or one whose maker has to be named first because its serial number is on a device that was reported lost or that somebody else holds (#3195), 400 for a name with no entry or a kind the authentication policy has off.
 
 **Mirrors** `POST /admin/hardware-tokens` on the admin console.
 
@@ -1546,7 +1549,7 @@ Scope: `admin:read`.
 
 **Import a vendor's PSKC seed file (#1955)**
 
-Reads an RFC 6030 KeyContainer and keeps every HOTP and TOTP key in it as an UNASSIGNED token, keyed by vendor, serial and key id, its secret sealed under the key-encryption key. A file encrypted under a pre-shared key (section 6.1, AES-CBC or AES Key Wrap) is opened with `preSharedKey`, in hexadecimal or base64; one protected by a password (section 6.2, PBKDF2) with `password`. Its MAC is checked first (section 6.1.1), so a wrong key or an altered file imports nothing. Neither the key nor the password is ever stored, logged or answered. A plaintext file is refused in product mode unless pskc.allowPlaintextImport is on. A key that cannot be imported (a PIN key, no serial, already in the inventory) is in `skipped` with the reason; the rest are imported.
+Reads an RFC 6030 KeyContainer and keeps every HOTP and TOTP key in it as an UNASSIGNED token, keyed by vendor, serial and key id, its secret sealed under the key-encryption key. A file encrypted under a pre-shared key (section 6.1, AES-CBC or AES Key Wrap) is opened with `preSharedKey`, in hexadecimal or base64; one protected by a password (section 6.2, PBKDF2) with `password`. Its MAC is checked first (section 6.1.1), so a wrong key or an altered file imports nothing. Neither the key nor the password is ever stored, logged or answered. A plaintext file is refused in product mode unless pskc.allowPlaintextImport is on. A key whose package names no maker is imported, and `noMaker` and the message name it: nothing can tell whether it is a device already recorded, so give the maker with `manufacturer`, or name it afterwards (`nameOathTokenMaker`). A key that cannot be imported (a PIN key, no serial, already in the inventory) is in `skipped` with the reason; the rest are imported.
 
 **Mirrors** `POST /admin/hardware-tokens` on the admin console.
 
@@ -1563,6 +1566,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `manufacturer` | string |  | The maker of the keys whose package names none (#3195). A key that names one keeps it. |
 | `password` | string |  | The password, for a file protected by one. |
 | `preSharedKey` | string |  | The pre-shared key (16, 24 or 32 octets), in hexadecimal or base64, for a file encrypted under one. |
 | `pskc` | string | yes | The seed file's XML text. Well-formed XML with no DOCTYPE or entity declarations: an RFC 6030 `KeyContainer` (version 1.0, namespace urn:ietf:params:xml:ns:keyprov:pskc) holding from 1 to 2000 `KeyPackage` elements. |
@@ -1591,6 +1595,8 @@ Scope: `admin:write`.
 | `imported[].status` | string | yes | `unassigned`, `assigned` or `retired` (its hardware token was reported lost). |
 | `imported[].vendor` | string | yes |  |
 | `message` | string | yes |  |
+| `noMaker` | list | yes | The imported tokens with no maker, by `key` (#3195). |
+| `noMaker[]` | string |  |  |
 | `ok` | boolean | yes |  |
 | `protection` | string | yes | `none`, `pre-shared` or `pbe`. |
 | `skipped` | list | yes |  |
@@ -1852,6 +1858,8 @@ Scope: `admin:write`.
 | `token.credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `token.credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
 | `token.credentials[].source` | string | yes | The evidence source it was recorded from. |
+| `token.duplicateOf` | list | yes | Those records, by `key`, for `mergeHardwareTokens`. Filled only in a list asked for with `status` `duplicate`. |
+| `token.duplicateOf[]` | string |  |  |
 | `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `openpgp-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
 | `token.evidenceSources[]` | string |  |  |
 | `token.firmware` | string | yes |  |
@@ -1862,6 +1870,7 @@ Scope: `admin:write`.
 | `token.lostAt` | string | yes |  |
 | `token.lostBy` | string | yes |  |
 | `token.model` | string | yes |  |
+| `token.possibleDuplicate` | boolean | yes | Whether the device may have a second record in this realm (#3195): the same serial number, and one of the two names no maker, or their makers' names are spellings of one. A few minutes pass before a new record says so. |
 | `token.registeredAt` | string | yes |  |
 | `token.sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |
 | `token.sameSerial[]` | string |  |  |
@@ -1912,6 +1921,251 @@ Scope: `admin:write`.
 | `ok` | boolean |  |  |
 
 **409**: The token was already reported lost.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+## POST /admin-api/hardware-tokens/merge
+
+`mergeHardwareTokens`
+
+**Merge two records of one hardware token (#3195)**
+
+One device may be on two records: a seed file that named no maker, or a maker's name spelled two ways. This keeps `key` and moves everything on `duplicate` to it: the credentials, the evidence and the holders. `duplicate` is then gone, and its key is still answered for by the one kept. **If either record was reported lost, the device is lost: the credentials on the other are retired first, as a report retires them.** It cannot be undone. 404 for a record that is not in the register; 400 where the serial numbers differ, or where `duplicate` names a maker and `key` does not; 409 where another change to the device was under way: send it again.
+
+**Mirrors** `POST /admin/hardware-tokens` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `duplicate` | string | yes | The record that is merged into it and removed. |
+| `key` | string | yes | The record that stays, `<vendor>/<serial>`. |
+
+**200**: The two records are one.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `message` | string | yes |  |
+| `notRetired` | list | yes | The ones that could not be retired: each is still live. |
+| `notRetired[].kind` | string | yes |  |
+| `notRetired[].label` | string |  |  |
+| `notRetired[].ok` | boolean |  |  |
+| `notRetired[].ref` | string | yes |  |
+| `notRetired[].sessionsEnded` | integer |  |  |
+| `notRetired[].why` | string | yes | Why it was not retired, in English; empty where it was. |
+| `ok` | boolean | yes |  |
+| `retired` | list | yes | The credentials retired because the device was reported lost under the other record. |
+| `retired[].kind` | string | yes |  |
+| `retired[].label` | string |  |  |
+| `retired[].ok` | boolean |  |  |
+| `retired[].ref` | string | yes |  |
+| `retired[].sessionsEnded` | integer |  |  |
+| `retired[].why` | string | yes | Why it was not retired, in English; empty where it was. |
+| `token` | object | yes |  |
+| `token.attested` | boolean | yes |  |
+| `token.blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
+| `token.credentials` | list | yes |  |
+| `token.credentials[].addedAt` | string | yes |  |
+| `token.credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
+| `token.credentials[].holder` | string | yes | Who registered it, by username. |
+| `token.credentials[].kind` | string | yes | `fido`, `x509`, or since #1955 P4 `hotp` or `totp` (an imported OATH token), and since P5 `yubico-otp` (later `ssh`, `openpgp`). |
+| `token.credentials[].label` | string | yes |  |
+| `token.credentials[].ref` | string | yes | The credential id, the certificate's serial in lower-case hex, or an imported OATH token's inventory key. |
+| `token.credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
+| `token.credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
+| `token.credentials[].source` | string | yes | The evidence source it was recorded from. |
+| `token.duplicateOf` | list | yes | Those records, by `key`, for `mergeHardwareTokens`. Filled only in a list asked for with `status` `duplicate`. |
+| `token.duplicateOf[]` | string |  |  |
+| `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `openpgp-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
+| `token.evidenceSources[]` | string |  |  |
+| `token.firmware` | string | yes |  |
+| `token.formFactor` | string | yes |  |
+| `token.holder` | string | yes | Who holds it, by username; empty for an entry since deleted. |
+| `token.key` | string | yes | `<vendor>/<serial>`, what `reportHardwareTokenLost` names. |
+| `token.lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
+| `token.lostAt` | string | yes |  |
+| `token.lostBy` | string | yes |  |
+| `token.model` | string | yes |  |
+| `token.possibleDuplicate` | boolean | yes | Whether the device may have a second record in this realm (#3195): the same serial number, and one of the two names no maker, or their makers' names are spellings of one. A few minutes pass before a new record says so. |
+| `token.registeredAt` | string | yes |  |
+| `token.sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |
+| `token.sameSerial[]` | string |  |  |
+| `token.sameSerialCheck` | one of empty, `more`, `unchecked` | yes | What `sameSerial` leaves out: empty for nothing, `more` where the serial number is on more records than were read, `unchecked` where the register could not be read just now. |
+| `token.serial` | string | yes |  |
+| `token.shared` | boolean | yes | Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder. |
+| `token.status` | string | yes | `active` or `lost`. |
+| `token.unblockReason` | string | yes | The reason they gave, or empty. |
+| `token.unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
+| `token.unblockedBy` | string | yes | Who unblocked it, or empty. |
+| `token.updatedAt` | string | yes |  |
+| `token.vendor` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**404**: One of the two is not in this realm's register.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**409**: Another change to the device was under way, or not everything could be written. Send it again.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+## POST /admin-api/hardware-tokens/name-oath-maker
+
+`nameOathTokenMaker`
+
+**Name the maker of an imported OATH token (#3195)**
+
+For an unassigned token whose seed file named no maker. With it the token is told apart from another maker's device with the same serial number, and joined to its own. The token's `key` stays as it is. An assigned token is refused: merge its hardware token's record instead (`mergeHardwareTokens`). 404 for no such token, 400 for a name with no letter or digit in it, 409 for a token that names its maker or is not unassigned, or where the inventory has that maker's token already.
+
+**Mirrors** `POST /admin/hardware-tokens` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `key` | string | yes | The token, `unknown/<serial>/<key id>`. |
+| `manufacturer` | string | yes | The maker's name. |
+
+**200**: The maker is named.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `token` | object | yes |  |
+| `token.algorithm` | string | yes | The HMAC: `SHA1`, `SHA256` or `SHA512`. |
+| `token.assignedAt` | string | yes |  |
+| `token.assignedVia` | string | yes | `api`, `console` or `claim` (the person took it on the portal). |
+| `token.digits` | integer | yes |  |
+| `token.holder` | string | yes | Who it is assigned to, by username; empty while unassigned. |
+| `token.importedAt` | string | yes |  |
+| `token.importedBy` | string | yes |  |
+| `token.issuer` | string | yes |  |
+| `token.key` | string | yes | `<vendor>/<serial>/<key id>`, what `assignOathToken` and `removeOathToken` name. |
+| `token.keyId` | string | yes | The key's Id in the seed file. |
+| `token.kind` | string | yes | `hotp` or `totp`. |
+| `token.model` | string | yes |  |
+| `token.period` | integer | yes | A TOTP token's time step in seconds; 0 for HOTP. |
+| `token.protection` | string | yes | How the seed file protected it: `none`, `pre-shared` or `pbe`. |
+| `token.retiredAt` | string | yes |  |
+| `token.serial` | string | yes | The device serial the seed file's DeviceInfo names: what is printed on the token, and what a person claims it by. |
+| `token.status` | string | yes | `unassigned`, `assigned` or `retired` (its hardware token was reported lost). |
+| `token.vendor` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**404**: No such token in this realm's inventory.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**409**: The token already names its maker, is not unassigned, or is in the inventory twice.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -2461,6 +2715,8 @@ Scope: `admin:write`.
 | `token.credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `token.credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
 | `token.credentials[].source` | string | yes | The evidence source it was recorded from. |
+| `token.duplicateOf` | list | yes | Those records, by `key`, for `mergeHardwareTokens`. Filled only in a list asked for with `status` `duplicate`. |
+| `token.duplicateOf[]` | string |  |  |
 | `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `openpgp-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
 | `token.evidenceSources[]` | string |  |  |
 | `token.firmware` | string | yes |  |
@@ -2471,6 +2727,7 @@ Scope: `admin:write`.
 | `token.lostAt` | string | yes |  |
 | `token.lostBy` | string | yes |  |
 | `token.model` | string | yes |  |
+| `token.possibleDuplicate` | boolean | yes | Whether the device may have a second record in this realm (#3195): the same serial number, and one of the two names no maker, or their makers' names are spellings of one. A few minutes pass before a new record says so. |
 | `token.registeredAt` | string | yes |  |
 | `token.sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |
 | `token.sameSerial[]` | string |  |  |

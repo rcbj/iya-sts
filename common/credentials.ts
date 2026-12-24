@@ -7407,7 +7407,7 @@ class Credentials {
     const { log } = this.deps;
     log.debug("Entering Credentials.lostTokenRefusal().");
     const refused = serial ? require('./device_blocks').refusalFor({
-      vendor: String(vendor || ''), serial: String(serial) }) : null;
+      vendor: String(vendor || 'unknown'), serial: String(serial) }) : null;
     log.debug("Leaving Credentials.lostTokenRefusal(). " + !!refused);
     return refused ? this.coded(this.deps.errorCodes.codeOf(refused),
       { ok: false, reason: refused.reason, detail: refused.why }) : null;

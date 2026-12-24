@@ -392,10 +392,12 @@ async function checkSameSerialReads(t, report) {
     .filter(function (r) {
       return r.blocked && r.serial;
     }).length;
-  t.check(drawn >= 9 && asked.length === drawn && most === 4 &&
+  // Twice for a number with letters in it, small and capital, until the pass
+  // over an earlier release's records is made (#3195).
+  t.check(drawn >= 9 && asked.length === drawn * 2 && most === 4 &&
           asked.every(function (limit) {
             return limit === 21;
-          }), '1d-17. a page asks one small question a blocked row, four at ' +
+          }), '1d-17. a page asks two small questions a blocked row, four at ' +
           'a time', [drawn, asked.length, most, asked[0]].join(' '));
   log.debug("Leaving checkSameSerialReads().");
 }

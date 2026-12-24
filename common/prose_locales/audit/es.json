@@ -599,6 +599,10 @@
     "en": "21f9222f943ec85a",
     "text": "Un administrador desbloqueó un token de hardware perdido o robado"
   },
+  "audit.actions.hardware-token.merge.label": {
+    "en": "1818ef5b269a52cd",
+    "text": "Un administrador combinó dos registros de token de hardware de un mismo dispositivo"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Se quitó un token de hardware de la entrada de una persona, y sus credenciales en él salieron del registro"
@@ -614,6 +618,10 @@
   "audit.actions.oath-token.assign.label": {
     "en": "19b678e9bbc10747",
     "text": "Se asignó un token OATH importado a una persona, o esta lo reclamó"
+  },
+  "audit.actions.oath-token.name-maker.label": {
+    "en": "53a1336931dff83c",
+    "text": "Un administrador indicó el fabricante de un token OATH importado"
   },
   "audit.actions.oath-token.claim.label": {
     "en": "5c54ac8752e21682",

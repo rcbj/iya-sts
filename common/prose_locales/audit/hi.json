@@ -599,6 +599,10 @@
     "en": "21f9222f943ec85a",
     "text": "किसी व्यवस्थापक ने खोए या चोरी हुए हार्डवेयर टोकन को अनब्लॉक किया"
   },
+  "audit.actions.hardware-token.merge.label": {
+    "en": "1818ef5b269a52cd",
+    "text": "एक ही डिवाइस के दो हार्डवेयर टोकन रिकॉर्ड एक व्यवस्थापक ने मिला दिए"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "किसी व्यक्ति की प्रविष्टि से एक हार्डवेयर टोकन हटाया गया, और उस पर उनके क्रेडेंशियल रजिस्टर से हट गए"
@@ -614,6 +618,10 @@
   "audit.actions.oath-token.assign.label": {
     "en": "19b678e9bbc10747",
     "text": "आयात किया गया OATH टोकन किसी व्यक्ति को असाइन किया गया, या उसने क्लेम किया"
+  },
+  "audit.actions.oath-token.name-maker.label": {
+    "en": "53a1336931dff83c",
+    "text": "एक आयातित OATH टोकन के निर्माता का नाम एक व्यवस्थापक ने दिया"
   },
   "audit.actions.oath-token.claim.label": {
     "en": "5c54ac8752e21682",

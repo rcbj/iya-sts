@@ -599,6 +599,10 @@
     "en": "21f9222f943ec85a",
     "text": "En förlorad eller stulen hårdvarutoken avblockerades av en administratör"
   },
+  "audit.actions.hardware-token.merge.label": {
+    "en": "1818ef5b269a52cd",
+    "text": "Två poster för en och samma maskinvarutoken slogs ihop av en administratör"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "En maskinvarutoken togs bort från en persons post, och personens autentiseringsuppgifter på den lämnade registret"
@@ -614,6 +618,10 @@
   "audit.actions.oath-token.assign.label": {
     "en": "19b678e9bbc10747",
     "text": "En importerad OATH-token tilldelades en person, eller en person gjorde anspråk på den"
+  },
+  "audit.actions.oath-token.name-maker.label": {
+    "en": "53a1336931dff83c",
+    "text": "Tillverkaren av en importerad OATH-token angavs av en administratör"
   },
   "audit.actions.oath-token.claim.label": {
     "en": "5c54ac8752e21682",

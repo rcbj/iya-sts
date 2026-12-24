@@ -79,8 +79,8 @@ interface HardwareTokensApiDeps {
 }
 
 // The acts, in the order the unknown-action sentence names them.
-const ACTIONS = ['lost', 'unblock', 'enrol-piv', 'recover-key', 'revoke-ssh',
-                 'issue-ssh'];
+const ACTIONS = ['lost', 'unblock', 'merge', 'enrol-piv', 'recover-key',
+                 'revoke-ssh', 'issue-ssh'];
 
 const BASE = '/admin-api';
 
@@ -353,7 +353,7 @@ class HardwareTokensApi {
 
   /** The OATH inventory's acts on `/hardware-tokens/:action` (#1955 P4). */
   static readonly OATH_ACTIONS = ['import-pskc', 'assign-oath',
-                                  'remove-oath'];
+                                  'name-oath-maker', 'remove-oath'];
 
   /** The YubiKey OTP acts on the same route (#1955 P5). */
   static readonly YUBI_ACTIONS = ['import-yubiotp', 'assign-yubiotp',
@@ -365,9 +365,11 @@ class HardwareTokensApi {
     helpers.log.debug("Entering HardwareTokensApi.lossStatus().");
     const code = errorCodes.codeOf(result);
     helpers.log.debug("Leaving HardwareTokensApi.lossStatus().");
-    return code === 'STS-HWTOKEN-0006' || code === 'STS-HWTOKEN-0022' ? 409
-      : (code === 'STS-HWTOKEN-0020' || code === 'STS-HWTOKEN-0021' ? 400
-                                                                    : 404);
+    return ['STS-HWTOKEN-0006', 'STS-HWTOKEN-0022',
+            'STS-HWTOKEN-0031'].indexOf(code) >= 0 ? HttpStatus.CONFLICT
+      : (['STS-HWTOKEN-0020', 'STS-HWTOKEN-0021',
+          'STS-HWTOKEN-0030'].indexOf(code) >= 0 ? HttpStatus.BAD_REQUEST
+                                                 : HttpStatus.NOT_FOUND);
   }
 
   /**
@@ -404,6 +406,47 @@ class HardwareTokensApi {
         'The hardware token could not be unblocked.'] });
     });
     log.debug("Leaving HardwareTokensApi.unblock().");
+  }
+
+  /**
+   * Answers `merge` (#3195): two records of one device made one.
+   *
+   * @param res - the response
+   * @param actor - the token's subject
+   * @param body - the parsed body, `{ key, duplicate }`
+   */
+  merge(res: Json, actor: string, body: Json): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering HardwareTokensApi.merge().");
+    const self = this;
+    this.deps.loadTokens().merge({ key: String(body.key || ''),
+      duplicate: String(body.duplicate || ''), actor: actor, via: 'api'
+    }).then(function (result: Json): void {
+      if (!result.ok) {
+        // error-code: none — the act's own code, read off the result
+        codes.mark(res, codes.codeOf(result) || 'STS-HWTOKEN-0005');
+        self.sendJson(res, HardwareTokensApi.lossStatus(result), {
+          ok: false, errors: result.errors || [String(result.error || '')] });
+        return;
+      }
+      const ended = result.retired.length + result.notRetired.length;
+      self.sendJson(res, HttpStatus.OK, { ok: true,
+        message: 'Hardware token ' + result.merged + ' is merged into ' +
+          result.token.key + '.' + (ended
+            ? ' The device was reported lost, so ' + result.retired.length +
+              ' credential(s) of the other record were retired, ' +
+              result.notRetired.length + ' not.' : ''),
+        token: result.token,
+        retired: HardwareTokensApi.withoutCodes(result.retired),
+        notRetired: HardwareTokensApi.withoutCodes(result.notRetired) });
+    }, function (e: any): void {
+      log.error(codes.tag('STS-HWTOKEN-0013') + 'the merge failed: ' +
+                ((e && e.message) || e));
+      codes.mark(res, 'STS-HWTOKEN-0013');
+      self.sendJson(res, HttpStatus.INTERNAL_SERVER_ERROR, { ok: false,
+        errors: ['The two hardware tokens could not be merged.'] });
+    });
+    log.debug("Leaving HardwareTokensApi.merge().");
   }
 
   // A TOKEN AN ADMINISTRATOR GAVE A PERSON IS A CREDENTIAL ADDED (#2163),
@@ -458,7 +501,13 @@ class HardwareTokensApi {
         return oath.importPskc({ pskc: String(body.pskc || ''),
                                  preSharedKey: body.preSharedKey,
                                  password: body.password,
+                                 manufacturer: body.manufacturer,
                                  actor: actor, via: 'api' });
+      }
+      if (action === 'name-oath-maker') {
+        return oath.nameMaker({ key: String(body.key || ''),
+                                manufacturer: String(body.manufacturer || ''),
+                                actor: actor, via: 'api' });
       }
       if (action === 'assign-oath') {
         return oath.assign({ key: String(body.key || ''),
@@ -473,8 +522,9 @@ class HardwareTokensApi {
         const code = codes.codeOf(result) || 'STS-OATH-0040';
         codes.mark(res, code);
         self.sendJson(res, code === 'STS-OATH-0040' ? 404
-          : (code === 'STS-OATH-0041' || code === 'STS-OATH-0049' ? 409
-                                                                   : 400),
+          : (['STS-OATH-0041', 'STS-OATH-0049', 'STS-OATH-0053',
+              'STS-HWTOKEN-0029'].indexOf(code) >= 0 ? HttpStatus.CONFLICT
+                                                     : 400),
           { ok: false, errors: result.errors ||
                                [String(result.error || '')] });
         log.debug("Leaving HardwareTokensApi.oathAction(). Refused.");
@@ -485,7 +535,14 @@ class HardwareTokensApi {
         // skipped says why in English; its code is on the audit row.
         self.sendJson(res, 200, { ok: true,
           message: result.imported.length + ' token(s) imported, ' +
-                   result.skipped.length + ' skipped.',
+                   result.skipped.length + ' skipped.' +
+                   (result.noMaker.length
+                     ? ' WARNING: the file does not name the maker of ' +
+                       result.noMaker.length + ' of them, so nothing can ' +
+                       'tell whether one is a device already recorded here. ' +
+                       'Name the maker of each before you hand it out.'
+                     : ''),
+          noMaker: result.noMaker,
           protection: String(result.protection || ''),
           imported: result.imported,
           skipped: (result.skipped || []).map(function (r: Json): Json {
@@ -502,6 +559,10 @@ class HardwareTokensApi {
         self.sendJson(res, 200, { ok: true,
           message: 'Token ' + result.token.key + ' is assigned to ' +
                    result.token.holder + '.', token: result.token });
+      } else if (action === 'name-oath-maker') {
+        self.sendJson(res, HttpStatus.OK, { ok: true,
+          message: 'The maker of token ' + result.token.key + ' is ' +
+                   result.token.vendor + '.', token: result.token });
       } else {
         self.sendJson(res, 200, { ok: true,
           message: 'Token ' + result.key + ' is removed from the ' +
@@ -852,7 +913,7 @@ class HardwareTokensApi {
                          'that person\'s tokens; empty for every token.' },
           { name: 'status', in: 'query', required: false,
             schema: { type: 'string', enum: ['', 'active', 'lost',
-                                             'shared'] },
+                                             'shared', 'duplicate'] },
             description: '`active` or `lost`, or `shared` for the devices ' +
                          'more than one person has a credential on (#3168); ' +
                          'empty for every token.' },
@@ -991,6 +1052,12 @@ class HardwareTokensApi {
                       "action. An unblock.");
             return;
           }
+          if (action === 'merge') {
+            self.merge(res, actor, body);
+            log.debug("Leaving the management API hardware tokens " +
+                      "action. A merge.");
+            return;
+          }
           if (action !== 'lost') {
             self.pivAct(res, action, actor, body,
                         (caller && Array.isArray(caller.roles))
@@ -1071,9 +1138,12 @@ class HardwareTokensApi {
           { action: 'lost', operationId: 'reportHardwareTokenLost' },
           // #3147: a recovered device may be registered again.
           { action: 'unblock', operationId: 'unblockHardwareToken' },
+          // #3195: two records of one device.
+          { action: 'merge', operationId: 'mergeHardwareTokens' },
           // #1955 P4: the imported OATH token inventory.
           { action: 'import-pskc', operationId: 'importPskcSeedFile' },
           { action: 'assign-oath', operationId: 'assignOathToken' },
+          { action: 'name-oath-maker', operationId: 'nameOathTokenMaker' },
           { action: 'remove-oath', operationId: 'removeOathToken' },
           { action: 'import-yubiotp', operationId: 'importYubiOtpCsv' },
           { action: 'assign-yubiotp', operationId: 'assignYubiOtp' },
