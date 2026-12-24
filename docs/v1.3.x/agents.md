@@ -141,6 +141,10 @@ role is given back. The stored delegation does not change. An operation
 spelled as a permission that needs a role follows the same rule. `heldScopes`
 in a grant can only take away from this answer.
 
+In product mode a scope that no application declares cannot be delegated by a
+person, and the refusal says so. See
+[Declaring a scope](agent-delegation.md#declaring-a-scope-so-that-it-can-be-delegated).
+
 **The same holds for an audience and for a resource.** Each is matched to the
 application registered with it, by its audience, client ID, identifier,
 WS-Trust address, SAML entity ID or permission base URI. A person or an

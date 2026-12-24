@@ -35,6 +35,7 @@ const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const exchanges = require('./agent_exchange_kit.js');
 const platforms = require('./agent_platform_kit.js');
+const facts = require('./service_facts.js');
 const chain = require('./token_exchange_chain_kit.js');
 
 let appconfig;
@@ -88,7 +89,19 @@ async function setUp() {
   state.outside = platforms.issuer('https://login-' + STAMP +
     '.example.com');
   state.holder = platforms.issuer('holder');
-  state.agent = await world.agent('desk');
+  // Also for its own address: the token it exchanges again is for itself,
+  // in the one session that was opened for that address.
+  state.agent = await world.agent('desk', true);
+  state.own = 'https://' + state.agent.client + '.example.com';
+  state.agent.delegation = (await kit.delegate(BASE, world.dn,
+    state.agent.urn, world.dn, { scopes: [world.scope, 'openid'],
+      heldScopes: [world.scope, 'openid'],
+      audiences: [world.audience, state.own],
+      operations: ['read', 'list'] })).id;
+  // A scope the client may ask for and the person did not delegate.
+  await kit.admin(BASE, '/applications/add', {
+    application: state.agent.client, attribute: 'oauthAllowedScope',
+    value: 'email' });
   state.other = await world.agent('other');
   await kit.admin(BASE, '/federation/create', { id: LOGIN,
     role: 'service-provider', protocol: 'oidc',
@@ -97,7 +110,8 @@ async function setUp() {
     name: 'Partner sign-in', profile: 'id-jag',
     issuer: state.outside.issuer,
     jwks: JSON.stringify(state.outside.jwks), federation: LOGIN,
-    scopes: [exchanges.SCOPE], audiences: [world.audience] });
+    scopes: [world.scope, 'openid', 'email'],
+    audiences: [world.audience, state.own] });
   log.debug('Leaving setUp().');
 }
 
@@ -114,7 +128,7 @@ function redeem(claims, form, client) {
   log.debug('Entering redeem().');
   log.debug('Leaving redeem().');
   return state.world.token(client || state.agent.client, Object.assign({
-    grant_type: platforms.GRANT, scope: exchanges.SCOPE,
+    grant_type: platforms.GRANT, scope: state.world.scope,
     resource: state.world.audience, assertion: grant(claims) }, form),
   undefined, { DPoP: state.holder.proof(TARGET) });
 }
@@ -132,11 +146,23 @@ async function refusals() {
   job.check('1. a subject nobody is linked to is nobody', function () {});
   await kit.admin(BASE, '/users/federation-link', {
     user: state.world.username, relationship: LOGIN, subject: SUBJECT });
+  // Product refuses a client that did not authenticate before it reads a
+  // grant, and development at the grant.
+  const product = await facts.isProduct(BASE + '/admin-api');
+  await kit.refusedAs(BASE, product ? 'STS-OAUTH-0019' : 'STS-AGENT-0621',
+    function () {
+      return redeem({}, { client_secret: '' });
+    }, function (r) {
+      return !r.json.access_token && (product
+        ? r.status === HttpStatus.UNAUTHORIZED &&
+          r.json.error === 'invalid_client'
+        : refused('invalid_grant')(r));
+    });
+  job.check('2. a grant whose client did not authenticate is refused',
+    function () {});
   const cases = [
     ['STS-AGENT-0621', 'from another agent\'s client', {}, {},
       state.other.client],
-    ['STS-AGENT-0621', 'whose client did not authenticate', {},
-      { client_secret: '' }],
     ['STS-AGENT-0623', 'naming another actor',
       { act: { sub: state.other.client } }],
     ['STS-AGENT-0623', 'naming the agent by its local identifier',
@@ -151,7 +177,7 @@ async function refusals() {
     job.check('2. a grant ' + one[1] + ' is refused', function () {});
   }
   await kit.refusedAs(BASE, 'STS-AGENT-0106', function () {
-    return redeem({}, { scope: 'openid' });
+    return redeem({}, { scope: 'email' });
   }, refused('invalid_scope'));
   job.check('3. a scope the person did not delegate is refused',
     function () {});
@@ -196,18 +222,21 @@ async function issued() {
   job.check('4. and says who that is at the other issuer', function () {
     assert.deepStrictEqual(claims.sts_origin, origin);
   });
+  const mine = await redeem({}, { resource: state.own, scope: 'openid' });
+  assert.ok(exchanges.issued(mine), mine.text.slice(0, 300));
+  const first = exchanges.claimsOf(mine.json.access_token);
   const later = await state.world.token(state.agent.client, {
-    grant_type: exchanges.EXCHANGE, subject_token: got.json.access_token,
+    grant_type: exchanges.EXCHANGE, subject_token: mine.json.access_token,
     subject_token_type: exchanges.TYPE + 'access_token',
     requested_token_type: exchanges.TYPE + 'refresh_token',
-    resource: state.world.audience, scope: exchanges.SCOPE },
+    resource: state.own, scope: 'openid' },
   undefined, { DPoP: state.holder.proof(TARGET) });
   const after = exchanges.issued(later)
     ? exchanges.claimsOf(later.json.access_token) : null;
   job.check('5. an exchange of it keeps that, and does not outlive it',
     function () {
-      assert.ok(after && after.jti !== claims.jti &&
-        after.exp <= claims.exp + 1 &&
+      assert.ok(after && after.jti !== first.jti &&
+        after.exp <= first.exp + 1 &&
         later.json.refresh_token === undefined,
       later.text.slice(0, 300) + ' ' + JSON.stringify(after));
       assert.deepStrictEqual(after.sts_origin, origin);
@@ -234,7 +263,7 @@ function swap(token, type, extra) {
     grant_type: exchanges.EXCHANGE, subject_token: token,
     subject_token_type: exchanges.TYPE + type,
     requested_token_type: exchanges.TYPE + 'txn_token',
-    audience: state.issuer, scope: exchanges.SCOPE }, extra || {}));
+    audience: state.issuer, scope: state.world.scope }, extra || {}));
 }
 
 function read(r) {
@@ -301,7 +330,7 @@ async function tenants() {
     name: 'North', profile: 'id-jag', issuer: shared.issuer,
     tenantClaim: 'org', tenantValue: 'north',
     jwks: JSON.stringify(shared.jwks), federation: link,
-    scopes: [exchanges.SCOPE], audiences: [state.world.audience] });
+    scopes: [state.world.scope], audiences: [state.world.audience] });
   await kit.admin(BASE, '/users/federation-link', {
     user: state.world.username, relationship: link, subject: SUBJECT });
   const from = function (org) {

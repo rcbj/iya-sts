@@ -57,6 +57,7 @@ const PASSWORD = 'Policy-' + crypto.randomBytes(12).toString('base64url') +
   '-9a!';
 const SECRET = crypto.randomBytes(24).toString('hex');
 const CLIENT = 'aap-login-' + STAMP;
+const REDIRECT = 'https://' + CLIENT + '.example.net/cb';
 const POLICY = 'access-control';
 const NO_POLICY = 'STS-AGENT-0518';
 
@@ -82,13 +83,11 @@ async function person(name) {
 
 async function tokenOf(name, scope, api) {
   log.debug('Entering tokenOf(). ' + name);
-  const r = await kit.call('POST', BASE + '/oauth2/token',
-    new URLSearchParams({ grant_type: 'password', client_id: CLIENT,
-      client_secret: SECRET, username: world[name].name,
-      password: PASSWORD, scope: scope, resource: BASE + api }));
-  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
+  const value = await kit.personToken(BASE, { client: CLIENT,
+    secret: SECRET, redirectUri: REDIRECT, username: world[name].name,
+    password: PASSWORD, scope: scope, resource: BASE + api });
   log.debug('Leaving tokenOf().');
-  return { authorization: 'Bearer ' + r.json.access_token };
+  return { authorization: 'Bearer ' + value };
 }
 
 function api(path, body, who) {
@@ -174,17 +173,18 @@ async function setUp() {
   await kit.admin(BASE, '/rbac/grant', { username: world.ada.name,
     role: 'write' });
   await kit.admin(BASE, '/applications/create', { identifier: CLIENT,
-    kind: 'oauth2-client', name: CLIENT, protocols: ['oauth2'], fields: {
+    kind: 'oauth2-client', name: CLIENT,
+    protocols: ['oauth2', 'oidc'], fields: {
       oauthClientId: [CLIENT], oauthClientSecret: SECRET,
       oauthTokenEndpointAuthMethod: 'client_secret_post',
-      oauthGrantType: ['password'],
+      oauthGrantType: ['authorization_code'], oauthResponseType: ['code'],
       oauthAllowedScope: ['openid', 'owner:read', 'owner:write',
         'admin:read', 'admin:write', 'account:manage'],
       oauthDelegatedPermission: ['urn:sts:admin-api:owner:read',
         'urn:sts:admin-api:owner:write', 'urn:sts:admin-api:admin:read',
         'urn:sts:admin-api:admin:write',
         'urn:sts:account-api:account:manage'],
-      oauthRedirectUri: ['https://' + CLIENT + '.example.net/cb'] } });
+      oauthRedirectUri: [REDIRECT] } });
   const made = await kit.admin(BASE, '/agents/create', {
     owner: world.owner.name, sponsor: world.owner.name,
     operators: [world.oper.name], purpose: 'policy ' + STAMP });

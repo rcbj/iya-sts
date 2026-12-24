@@ -106,7 +106,8 @@ class AgentRenewal {
           door: String(it.door || 'oauth'),
           grant: String(it.grant || 'refresh_token') },
         scopes.map((one): Json => (renews.actions || []).indexOf(one) >= 0
-          ? { scope: one, acts: one } : { scope: one }).concat(
+          ? { scope: one, acts: require('../common/agent_issuance')
+            .actNamed(one) } : { scope: one }).concat(
           targets.map((one): Json => ({ target: one })),
           [].concat(renews.operations || []).map(String).filter(Boolean)
             .map((one): Json => ({ operation: one }))))
@@ -242,7 +243,10 @@ class AgentRenewal {
   /**
    * What GNAP access rights carry, as a delegation lists it. An action is a
    * scope, a right that is a reference string is one too, and a location is
-   * an address. The transaction a person approved is neither.
+   * an address. An action that the API at its location defines as a
+   * permission is that permission's identifier (`spelled()`); a right that
+   * names no location is for those of the others. The transaction a person
+   * approved is neither.
    *
    * @param access - the rights
    * @returns the scopes, the actions among them, and the addresses, each once
@@ -253,19 +257,66 @@ class AgentRenewal {
     const type = require('../common/applications').AGENT_DETAILS_TYPE;
     const list: Json[] = (Array.isArray(access) ? access : [])
       .filter((right) => !right || right.type !== type);
-    const every = function (read: (right: Json) => unknown): string[] {
-      return [...new Set([].concat(...list.map((right) =>
-        [].concat(read(right) || []))).map(String).filter(Boolean))];
+    const words = function (value: unknown): string[] {
+      return [].concat(value || []).map(String).filter(Boolean);
+    };
+    const targets = [...new Set(list.flatMap((right) =>
+      words(right && right.locations)))];
+    const spelled = function (read: (right: Json) => unknown): string[] {
+      return [...new Set(list.flatMap(function (right) {
+        const named = words(right && right.locations);
+        return words(read(right)).flatMap((one) =>
+          AgentRenewal.spelled(one, named.length ? named : targets));
+      }))];
     };
     const out = {
-      scopes: every((right) => typeof right === 'string' ? right
+      scopes: spelled((right) => typeof right === 'string' ? right
         : right && right.actions),
-      actions: every((right) => typeof right === 'string' ? []
+      actions: spelled((right) => typeof right === 'string' ? []
         : right && right.actions),
-      targets: every((right) => right && right.locations)
+      targets: targets
     };
     log.debug("Leaving AgentRenewal.rights().");
     return out;
+  }
+
+  /**
+   * One GNAP action as a delegation spells it, for each place it is at: the
+   * identifier of the permission the API there defines, and the action
+   * itself where none does. All of them are needed, or an action delegated
+   * for one API would be good at another.
+   *
+   * @param action - the action
+   * @param locations - where the right is
+   * @returns the scopes, each once
+   */
+  static spelled(action: string, locations: string[]): string[] {
+    log.debug("Entering AgentRenewal.spelled().");
+    const out = locations.length ? [...new Set(locations.map((one) =>
+      AgentRenewal.identifiers([action], [one])[0]))] : [action];
+    log.debug("Leaving AgentRenewal.spelled().");
+    return out;
+  }
+
+  /**
+   * The other way round: a delegation's scopes as the actions of one right.
+   * A permission is its bare name at the API that defines it, and is none
+   * of another API's.
+   *
+   * @param scopes - the scopes, as the delegation has them
+   * @param locations - where the right is
+   * @returns the actions, each once
+   */
+  static actions(scopes: string[], locations: string[]): string[] {
+    log.debug("Entering AgentRenewal.actions().");
+    const applications = require('../common/applications');
+    const out = scopes.map(function (one): string {
+      const held = applications.forPermission(one);
+      return !held ? one : (locations.indexOf(String(held.baseUri)) >= 0
+        ? String(held.name) : '');
+    }).filter(Boolean);
+    log.debug("Leaving AgentRenewal.actions().");
+    return [...new Set(out)];
   }
 
   /**

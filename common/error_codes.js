@@ -27390,6 +27390,14 @@ const CODES = [
     summary: 'A SCIM write carried the governance extension of an Agent in a ' +
       'realm where scim.agentGovernance is off (#3028).',
     spec: '' },
+  // Delegating a scope: 0740 to 0749.
+  { code: 'STS-AGENT-0740',
+    summary: 'A person tried to delegate a scope that no application ' +
+      'declares, which product mode grants to nobody. Declare it as a ' +
+      'permission of the API it is for (oauthPermissionBaseUri and ' +
+      'oauthPermission on that application) and delegate its full ' +
+      'identifier. The log line under this code names the scope (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

@@ -11,6 +11,19 @@
 // Shared by the agent jobs whose subject is something else (a credential, a
 // workload, a lifecycle act) and that need a real RFC 8693 exchange to see
 // it at. Not a job. `sts_agent_token.js` is the job for the exchange itself.
+//
+// IT IS SET UP AS AN INSTALLATION IS, so it works in product mode too: the
+// tool defines each scope as a permission of its API, whose base URI is its
+// audience, and the clients are granted what they ask for. A person holds a
+// scope that an application defines, and in product mode no other. The scope
+// is asked for and delegated by its identifier (`world.scope`, the base and
+// the name), and a token for the tool carries the name alone (`SCOPE`).
+//
+// THE PERSON'S TOKEN IS FOR THE WEB APPLICATION and never for the tool. The
+// web application delegates to the tool (`appAllowedToDelegateTo`), which
+// accepts each agent's client as the one that acts there
+// (`appAllowedToActOnBehalfOf`), so an agent handed that token exchanges it
+// for its own at the tool.
 // ---------------------------------------------------------------------------
 
 const assert = require('assert');
@@ -31,19 +44,37 @@ const SCOPE = 'agw.read';
  * Makes the person and the two applications in one realm.
  *
  * @param base - the realm's base URL
- * @param more - scopes beside `SCOPE` that the person has and delegates
- * @param resource - the audience to use instead of the tool's own address
+ * @param more - scopes beside `SCOPE` that the person has and delegates: a
+ *   name is another permission of the tool's, and one with a colon is
+ *   defined elsewhere
+ * @param resource - the audience to use instead of the tool's own address,
+ *   which stays the base of its permissions
  * @returns the world: its people, its secrets and the ways to a token
  */
 async function world(base, more, resource) {
   log.debug('Entering world(). ' + base);
-  const scopes = [SCOPE].concat(more || []);
   const stamp = kit.stamp();
   const secrets = {};
   const web = 'agw-web-' + stamp;
   const tool = 'agw-tool-' + stamp;
-  const audience = resource || 'https://' + tool + '.example.com';
-  const redirect = 'https://' + web + '.example.com/callback';
+  const api = 'https://' + tool + '.example.com/';
+  const audience = resource || api;
+  const permissions = [SCOPE].concat(more || []).filter(function (one) {
+    return one.indexOf(':') < 0;
+  });
+
+  // A scope as a request and a delegation name it.
+  function named(scope) {
+    log.debug('Entering named(). ' + scope);
+    log.debug('Leaving named().');
+    return String(scope).split(' ').map(function (one) {
+      return permissions.indexOf(one) >= 0 ? api + one : one;
+    }).join(' ');
+  }
+
+  const scopes = [SCOPE].concat(more || []).map(named);
+  const site = 'https://' + web + '.example.com/';
+  const redirect = site + 'callback';
   const username = 'agw-p-' + stamp;
   const password = 'Agent-' + kit.stamp() + '-9a!B';
 
@@ -53,11 +84,13 @@ async function world(base, more, resource) {
     log.debug('Entering application(). ' + identifier);
     secrets[identifier] = 'Secret-' + kit.stamp() + kit.stamp();
     await kit.admin(base, '/applications/create', { identifier: identifier,
-      kind: 'oauth2-client', name: identifier, protocols: ['oauth2'],
+      kind: 'oauth2-client', name: identifier,
+      protocols: ['oauth2', 'oidc'],
       fields: Object.assign({ oauthClientId: [identifier],
         oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
         oauthTokenEndpointAuthMethod: 'client_secret_post',
-        oauthAllowedScope: scopes.concat('openid') }, fields) });
+        oauthAllowedScope: scopes.concat('openid'),
+        oauthDelegatedPermission: permissions.map(named) }, fields) });
     log.debug('Leaving application().');
   }
 
@@ -71,6 +104,8 @@ async function world(base, more, resource) {
         platforms.GRANT],
       appDelegationSemantics: ['delegation', 'impersonation'],
       appAllowedToDelegateTo: [tool] });
+    await kit.admin(base, '/applications/add', { application: tool,
+      attribute: 'appAllowedToActOnBehalfOf', value: identifier });
     log.debug('Leaving client().');
     return identifier;
   }
@@ -98,12 +133,17 @@ async function world(base, more, resource) {
 
   // A new token of the person's: one an agent exchanged is refused to
   // another. `how` is the scope to ask for, or may name another `username`,
-  // `scope` or `resource`; with `whole` it answers the token response.
+  // `scope` or `resource`; with `whole` it answers the token response. It is
+  // for the web application, or for the tool when it asks for a scope of the
+  // tool's.
   async function signIn(how) {
     log.debug('Entering signIn().');
-    const as = Object.assign({ username: username, resource: audience,
-      scope: scopes.join(' '), whole: false },
+    const as = Object.assign({ username: username, whole: false,
+      scope: 'openid' },
     typeof how === 'string' ? { scope: how } : how || {});
+    as.scope = named(as.scope);
+    as.resource = as.resource ||
+      (as.scope.indexOf(api) >= 0 ? audience : site);
     const granted = await chain.authorizationCode(base, { clientId: web,
       redirectUri: redirect, username: as.username, password: password,
       scope: as.scope, extra: { resource: as.resource } });
@@ -118,18 +158,23 @@ async function world(base, more, resource) {
 
   function exchange(identifier, subject, extra) {
     log.debug('Entering exchange(). ' + identifier);
-    log.debug('Leaving exchange().');
-    return token(identifier, Object.assign({ grant_type: EXCHANGE,
+    const form = Object.assign({ grant_type: EXCHANGE,
       subject_token: subject, subject_token_type: TYPE + 'access_token',
-      resource: audience, scope: scopes.join(' ') }, extra || {}));
+      resource: audience, scope: scopes.join(' ') }, extra || {});
+    form.scope = named(form.scope);
+    log.debug('Leaving exchange().');
+    return token(identifier, form);
   }
 
   await registry.ensurePerson(base, username, password);
+  // First: a permission is defined before it is granted.
+  await application(tool, { oauthAudience: [...new Set([audience, api])],
+    oauthPermissionBaseUri: api, oauthPermission: permissions,
+    oauthDelegatedPermission: [] });
   await application(web, { oauthRedirectUri: [redirect],
+    oauthAudience: [site], appAllowedToDelegateTo: [tool],
     oauthGrantType: ['authorization_code', 'refresh_token'],
-    oauthAllowedScope: scopes.concat('openid'),
     oauthResponseType: ['code'] });
-  await application(tool, { oauthAudience: [audience] });
   const dn = await kit.personDn(base, username);
 
   function delegation(agent) {
@@ -147,8 +192,8 @@ async function world(base, more, resource) {
     log.debug('Entering empty().');
     const made = await kit.call('POST', base +
       '/admin-api/agent-delegations/grant', { delegator: dn,
-      delegate: agent.urn, sponsor: dn, scopes: [SCOPE],
-      heldScopes: [SCOPE], audiences: [audience], resources: [audience],
+      delegate: agent.urn, sponsor: dn, scopes: [named(SCOPE)],
+      heldScopes: [named(SCOPE)], audiences: [audience], resources: [audience],
       operations: [], expiresAt: '2099-01-01T00:00:00Z' });
     const answer = await use();
     if (made.json.relationship) {
@@ -175,6 +220,7 @@ async function world(base, more, resource) {
   log.debug('Leaving world().');
   return { base: base, username: username, password: password, dn: dn,
     audience: audience, stamp: stamp, web: web, tool: tool,
+    scope: named(SCOPE), named: named,
     secrets: secrets, client: client,
     application: application, token: token,
     signIn: signIn, exchange: exchange, agent: agent,

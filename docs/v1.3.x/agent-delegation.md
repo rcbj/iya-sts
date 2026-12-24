@@ -92,6 +92,28 @@ A protected scope that no role authorizes, such as `scim:write`, is never a
 person's to pass on. A scope nobody defines can be passed on only in
 development mode.
 
+### Declaring a scope so that it can be delegated
+
+In product mode a delegation can name only a scope that this service knows.
+An API's own scope is declared as a permission of the API's application:
+
+1. On the API's application, set `oauthPermissionBaseUri` to the start of its
+   permissions' names, ending in `/`, `#` or `:`, such as
+   `https://payroll.example.com/`.
+2. On the same application, add each permission's name to `oauthPermission`,
+   such as `payroll.read`.
+3. In the delegation's `scopes`, name the permission by its full identifier,
+   `https://payroll.example.com/payroll.read`.
+
+The token has the short name, `payroll.read`, and the base URI as its
+audience, so list the base URI among the delegation's `audiences` too.
+
+A person's delegation of a scope that is not declared is refused with "No
+application of this realm declares that scope." The audit log records it as
+`STS-AGENT-0740`, and the service's log names the scope. A scope that is
+declared, and that no role of the person authorizes, is refused with "That
+scope is not one the delegator holds." and recorded as `STS-AGENT-0079`.
+
 ### Audiences and resources
 
 An audience belongs to the application registered with it, and that

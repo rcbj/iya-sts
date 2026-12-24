@@ -206,7 +206,10 @@ class Lab {
     });
     const agents = rows(b.agents).map(function (one) {
       return { name: String(one.name || ""),
-               client: String(one.client || "") };
+               client: String(one.client || ""),
+               // Its own address, for a token another agent hands it. Left
+               // out, it is handed one for the gateway.
+               audience: String(one.audience || "") };
     });
     const mode = String(b.mode || MODES[0]);
     const services = agentServices.read(rows(b.services), origin);
@@ -254,7 +257,10 @@ class Lab {
       agents: agents, discovery: String(b.discovery || "list"),
       services: services.services, model: model,
       gateway: { audience: String(gateway.audience),
-                 client: String(gateway.client) } } };
+                 client: String(gateway.client),
+                 // What an agent asks for at the gateway; left out, it is
+                 // the scope of the tool it is about to call.
+                 scope: String(gateway.scope || "") } } };
   }
 
   /**

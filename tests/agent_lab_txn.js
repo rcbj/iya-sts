@@ -193,6 +193,12 @@ async function chains(t) {
     { transactionToken: true }))) &&
     /no Transaction Token/.test(await check(call(''))),
   'C. but not without where the tool asks for one, nor an empty one');
+  // A realm in product mode: the tool's scope is a permission of its API's.
+  const declared = { audience: TOOL + '/', scope: TOOL + '/read' };
+  t.check(await check(call(txn(), {}, declared)) === '' &&
+    /this tool's scope/.test(await check(call(txn({ scope: 'write' }), {},
+                                              declared))),
+  'C. a declared permission is the name its API gave it');
   const paid = txn({ tctx: { delegation: 'rel-1',
     transaction: Object.assign({ details: { note: 'n' } }, PAID) } });
   const args = { payee: 'Acme Ltd', amount: '125.00', currency: 'EUR',

@@ -46,6 +46,7 @@
 
 const crypto = require("crypto");
 const util = require("./companion_util.js");
+const { carried } = require("./agent_tool.js");
 
 const log = util.logger("agent-lab-txn");
 
@@ -354,7 +355,7 @@ function toolCheck(service) {
     }
     const tool = new TransactionTool({ issuer: service.issuer,
       trustDomain: service.issuer, audience: call.tool.audience,
-      scope: call.tool.scope, keys: async function () {
+      scope: carried(call.tool), keys: async function () {
         return { keys: await service.realmKeys() };
       } });
     let why = "";

@@ -18347,10 +18347,23 @@ class OAuth2Server {
     //
     // Always in product mode; in development a no-op unless
     // `oauth2.delegatedPermissionsEnforced` is on.
+    // One predicate: what is excused below is what `AgentPlatformGrant`
+    // redeems further down, and nothing else.
+    const platformGrant = grant === assertionGrant.GRANT_TYPE &&
+      assertionGrant.enabled() && AgentAssertion.declares(body.assertion);
     if (body.scope !== undefined && body.scope !== null &&
         String(body.scope) !== '') {
-      const permissionProblem = self.permissionRefusal(String(body.scope),
-        (client && client.client_id) || body.client_id, body.grant_type);
+      // EXCEPT A PLATFORM'S GRANT THAT NAMES NO CLIENT (#3028), as its
+      // profile allows: there is no entry a permission could be granted on.
+      // What a Security Administrator listed on the registration is the
+      // grant, and `AgentPlatformGrant` holds every scope to it, to the
+      // delegation and to the policies. One that names a client is judged
+      // by that client's own grants, here.
+      const platformAlone = platformGrant &&
+        !((client && client.client_id) || body.client_id);
+      const permissionProblem = platformAlone ? ''
+        : self.permissionRefusal(String(body.scope),
+          (client && client.client_id) || body.client_id, body.grant_type);
       if (permissionProblem) {
         log.debug("Leaving the token endpoint. An ungranted permission was " +
                   "asked for.");
@@ -20445,7 +20458,7 @@ class OAuth2Server {
     if (grant === assertionGrant.GRANT_TYPE) {
       // AN AGENT'S PLATFORM SAYS SO IN THE HEADER (#3028), and is verified
       // against its registration and nothing `verify()` would try.
-      if (assertionGrant.enabled() && AgentAssertion.declares(body.assertion)) {
+      if (platformGrant) {
         const redeemed = await AgentPlatformGrant.redeem({
           assertion: String(body.assertion || ''),
           issuer: self.issuerOf(base),
