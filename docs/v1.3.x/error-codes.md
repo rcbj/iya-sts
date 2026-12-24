@@ -5505,7 +5505,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0301` | Name the correlation (#3028). | — |
 | `STS-AGENT-0302` | An agent of the exchange or of its delegation chain is not active: it is pending, suspended, expired, revoked, terminated or not in the register (#3028). | — |
 | `STS-AGENT-0310` | An agent host was not created: the realm already has 1000 (#3028). | — |
-| `STS-AGENT-0311` | A restriction hold was not placed: the realm is at its cap and every hold is still held. Restore one first (#3028). | — |
+| `STS-AGENT-0311` | A restriction hold was not placed: the realm is at its cap and every hold is still held. Lift one first (#3028). | — |
 | `STS-AGENT-0312` | A hold or a workload-evidence link named somebody who is not a person in this realm's directory (#3028). | — |
 | `STS-AGENT-0313` | An agent host's owner or operator is not a person or a group in this realm's directory (#3028). | — |
 | `STS-AGENT-0314` *(retired)* | A workload-evidence link named an agent this realm's register does not hold (#3028). | — |
@@ -5569,12 +5569,12 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0463` | A message about an agent was not queued for somebody it was for: no mail transport, no address, or a ceiling, which the mail log says. What it was about stands (#3028). | — |
 | `STS-AGENT-0464` | A realm has no administrator of its own to tell about an agent, or its roster could not be read (#3028). | — |
 | `STS-AGENT-0465` | A realm has more administrators than one act tells, so some were not told about an agent (#3028). | — |
-| `STS-AGENT-0466` | A restore named a hold that is already restored. Nothing changed and nobody was told (#3028). | HTTP 400 |
-| `STS-AGENT-0467` | A hold was placed again, or restored by somebody else, while a restore of it was being answered, and that restore changed nothing (#3028). | HTTP 400 |
-| `STS-AGENT-0468` | The claims store could not say whether a hold's restore was the first, so the hold stays in place (#3028). | HTTP 503 |
+| `STS-AGENT-0466` | A request to lift a hold named one already lifted. Nothing changed and nobody was told (#3028). | HTTP 400 |
+| `STS-AGENT-0467` | A hold was placed again, or lifted by somebody else, while a request to lift it was being answered, and that request changed nothing (#3028). | HTTP 400 |
+| `STS-AGENT-0468` | The claims store could not say whether a request to lift a hold was the first, so the hold stays in place (#3028). | HTTP 503 |
 | `STS-AGENT-0469` | The standing approvals under a hold could not be read, so the answer says null in their place (#3028). | — |
-| `STS-AGENT-0470` | An agent, by its own credential or by a token that names it, asked to place or restore a hold (#3028). | HTTP 403 |
-| `STS-AGENT-0471` | The person a hold is on asked to restore it as the host's owner, its operator or an administrator (#3028). | HTTP 403 |
+| `STS-AGENT-0470` | An agent, by its own credential or by a token that names it, asked to place or lift a hold (#3028). | HTTP 403 |
+| `STS-AGENT-0471` | The person a hold is on asked to lift it as the host's owner, its operator or an administrator (#3028). | HTTP 403 |
 | `STS-AGENT-0490` | An agent's token request was refused because its delegation requires an approval and it named no complete transaction, or named one where none can be approved (#3028). | — |
 | `STS-AGENT-0491` | An agent's token request was refused because the transaction it names was already asked about with another operation, resource, detail, payment, session, scope or audience (#3028). | — |
 | `STS-AGENT-0492` | An agent's token request waits: nobody has answered the approval of its transaction yet (#3028). | — |
@@ -5751,7 +5751,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0739` | A SCIM write carried the governance extension of an Agent in a realm where scim.agentGovernance is off (#3028). | — |
 | `STS-AGENT-0740` | A person tried to delegate a scope that no application declares, which product mode grants to nobody. Declare it as a permission of the API it is for (oauthPermissionBaseUri and oauthPermission on that application) and delegate its full identifier. The log line under this code names the scope (#3028). | — |
 | `STS-AGENT-0741` | The reason given with a suspension, a resumption or a revocation of a delegation was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
-| `STS-AGENT-0742` | The reason given with the placing or the restoring of a restriction hold was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
+| `STS-AGENT-0742` | The reason given with the placing or the lifting of a restriction hold was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
 | `STS-AGENT-0743` | The restriction holds of an agent or a delegation were not listed: the credentials, the hosts or the chain that say where the agent runs could not be read (#3028). | — |
 | `STS-AGENT-0770` | A person was refused a delegation in the user portal because it would let more agents act one after another than agents.personDelegationDepth allows (#3028). | — |
 | `STS-AGENT-0790` | An agent asked to act with nobody present on a delegation that does not let it, or no longer does. The sponsor of the agent grants a delegation with the term unattended (#3028). | — |
