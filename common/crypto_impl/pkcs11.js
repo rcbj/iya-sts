@@ -1874,6 +1874,8 @@ class Pkcs11Token {
     // whenever this counter has moved since — off the event loop, on the
     // session the operation holds, by the control thread (`keyed()`).
     this.generation = 0;
+    // Operations waiting for a recovery (`atDoor()`).
+    this.doorWaits = 0;
     // The module's generation `slot` was found under; null until it is known,
     // and -1 when the module said there is no such slot.
     /** @type {number|null} */
@@ -2223,13 +2225,83 @@ class Pkcs11Token {
   // Lends a session: an idle one, a new one under the cap (opened off the
   // event loop), or the next one handed back. Waits first for a
   // re-initialisation of the module in progress.
+  // Refuses an operation that would wait where keys.pkcs11QueueLimit wait
+  // already, for a session or for a recovery.
+  refuseFull() {
+    log.debug('Entering Pkcs11Token.refuseFull().');
+    const waiting = this.waiters.length + this.doorWaits;
+    if (waiting >= this.queueLimit) {
+      log.warn(errorCodes.tag('STS-KEYS-0215') + 'pkcs11: ' + waiting +
+               ' operations are already waiting for a session of ' +
+               this.describe() + ' (keys.pkcs11QueueLimit); this one is ' +
+               'refused.');
+      throw refusal('STS-KEYS-0215', 'too many operations are waiting ' +
+                    'for a session of ' + this.describe());
+    }
+    log.debug('Leaving Pkcs11Token.refuseFull().');
+  }
+
+  // Waits for a recovery, this thread's or another's, within the limits a wait
+  // for a session has (#2794): an outage must not collect operations without a
+  // bound. `hold`: what is waited for is a hold on the module, and one that
+  // comes after the operation was refused is given back.
+  async atDoor(pending, hold) {
+    log.debug('Entering Pkcs11Token.atDoor().');
+    const entry = this.entry;
+    const timeoutMs = this.timeoutMs;
+    const what = this.describe();
+    let late = false;
+    let timer = null;
+    if (hold) {
+      pending.then(function (got) {
+        if (late) {
+          leaveModule(entry, got);
+        }
+      }, function (e) {
+        log.debug('Caught in Pkcs11Token.atDoor(): ' +
+                  ((e && e.message) || e));
+      });
+    }
+    try {
+      this.refuseFull();
+    } catch (e) {
+      late = true;
+      throw e;
+    }
+    this.doorWaits++;
+    try {
+      const out = await Promise.race([pending].concat(timeoutMs > 0
+        ? [new Promise(function (_resolve, reject) {
+          timer = setTimeout(function () {
+            late = true;
+            reject(refusal('STS-KEYS-0216', what + ' was still being ' +
+                           'initialised again after ' + timeoutMs + ' ms ' +
+                           '(keys.pkcs11TimeoutMs)'));
+          }, timeoutMs);
+          if (timer && typeof timer.unref === 'function') {
+            timer.unref();
+          }
+        })] : []));
+      log.debug('Leaving Pkcs11Token.atDoor().');
+      return out;
+    } finally {
+      this.doorWaits--;
+      clearTimeout(timer);
+    }
+  }
+
   async acquire() {
     log.debug('Entering Pkcs11Token.acquire().');
     for (;;) {
       if (this.entry.recovering) {
         try {
-          await this.entry.recovering;
+          await this.atDoor(this.entry.recovering);
         } catch (e) {
+          if (errorCodes.codeOf(e) === 'STS-KEYS-0215' ||
+              errorCodes.codeOf(e) === 'STS-KEYS-0216') {
+            log.debug('Leaving Pkcs11Token.acquire(). Not waited for.');
+            throw e;
+          }
           // The recovery's own refusal is the operation that started it;
           // this one opens a session and meets the module as it now is.
           log.debug('Caught in Pkcs11Token.acquire(): ' +
@@ -2240,7 +2312,7 @@ class Pkcs11Token {
       // The hold the operation has on the module, from here to `unlend()`.
       let hold = tryEnterModule(this.entry);
       if (!hold) {
-        hold = await enterModule(this.entry);
+        hold = await this.atDoor(enterModule(this.entry), true);
         if (this.entry.recovering) {
           leaveModule(this.entry, hold);
           continue;
@@ -2250,7 +2322,9 @@ class Pkcs11Token {
       let session = null;
       try {
         catchUp(this.entry, gen);
-        if (this.slotGen !== gen) {
+        // Awaited only where there is something to find, so that operations
+        // reach the queue below in the order they were asked for.
+        if (this.slotGen !== null && this.slotGen !== gen) {
           await this.slotNow(gen);
         }
         session = this.takeIdle();
@@ -2271,15 +2345,7 @@ class Pkcs11Token {
       }
       leaveModule(this.entry, hold);
       const waiters = this.waiters;
-      if (waiters.length >= this.queueLimit) {
-        log.warn(errorCodes.tag('STS-KEYS-0215') + 'pkcs11: ' +
-                 waiters.length + ' operations are already waiting for a ' +
-                 'session of ' + this.describe() +
-                 ' (keys.pkcs11QueueLimit); this one is refused.');
-        log.debug('Leaving Pkcs11Token.acquire(). The queue is full.');
-        throw refusal('STS-KEYS-0215', 'too many operations are waiting ' +
-                      'for a session of ' + this.describe());
-      }
+      this.refuseFull();
       const timeoutMs = this.timeoutMs;
       const what = this.describe();
       const handed = await new Promise(function (resolve, reject) {
@@ -4118,6 +4184,14 @@ module.exports = {
   leaveModule: leaveModule,
   moduleQuiet: moduleQuiet,
   holdStands: holdStands,
+  lockModule: function (entry) {
+    log.debug('Entering lockModule().');
+    takeReinitLockSync(entry, 0);
+    log.debug('Leaving lockModule().');
+    return function () {
+      giveReinitLock(entry);
+    };
+  },
   holdsNow: function (entry) {
     log.debug('Entering holdsNow().');
     log.debug('Leaving holdsNow().');

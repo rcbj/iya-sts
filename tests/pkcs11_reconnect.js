@@ -479,6 +479,32 @@ async function lateHolds() {
   await running;
   out.handedHolds = await waiting;
   t.close();
+
+  // Another thread has the lock: what is asked for meanwhile waits within the
+  // limits of the queue.
+  const few = pk.openToken(fake, { modulePath: '/fake/handed.so',
+    tokenLabel: 'sts', pin: '1234', maxSessions: 1, queueLimit: 1,
+    timeoutMs: 100 });
+  const codes = require(ROOT + '/common/error_codes');
+  const ask = function () {
+    log.debug('Entering ask().');
+    log.debug('Leaving ask().');
+    return few.run('asked', async function () {
+      return 'made';
+    }).catch(function (e) {
+      log.debug('Caught in ask(): ' + ((e && e.message) || e));
+      return codes.codeOf(e);
+    });
+  };
+  const giveLock = pk.lockModule(few.entry);
+  const outages = [ask(), ask()];
+  out.door = await Promise.all(outages);
+  giveLock();
+  // The hold that came too late is given back, and the next one is made.
+  await new Promise(setImmediate);
+  out.doorHolds = pk.holdsNow(few.entry);
+  out.doorAfter = await ask();
+  few.close();
   log.debug('Leaving lateHolds().');
   return out;
 }
@@ -677,6 +703,11 @@ function lateRows(t) {
   t.check(g.beforeStart === 1 && g.insideAtStart === 0, 'L6. a thread that ' +
           'starts waits for the calls of the others before its first ' +
           'C_Initialize', detail);
+  t.check(JSON.stringify(g.door) === '["STS-KEYS-0216","STS-KEYS-0215"]' &&
+          g.doorHolds === 0 && g.doorAfter === 'made', 'L7. operations that ' +
+          'wait for another thread\'s recovery are bounded in number and ' +
+          'time as the ones that wait for a session are, and leave no hold ' +
+          'behind', detail);
   log.debug('Leaving lateRows().');
 }
 

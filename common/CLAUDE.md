@@ -9178,6 +9178,9 @@ SLH-DSA has no mechanism here. `docs/v1.3.x/hsm.md` is the operator half.
   was counted out is not handed to a waiting call. The generation would not
   do: it is another int and moves later. The bound is on OTHER threads' calls:
   a thread still waits for its own without one (`drained()`), as before.
+  An operation that waits for a recovery, its own thread's or another's, is
+  within `keys.pkcs11QueueLimit` and `keys.pkcs11TimeoutMs` like one that
+  waits for a session (`atDoor()`).
   **Two things the retry learned with it**: the slot is found again whenever
   the generation moved or the module says CKR_SLOT_ID_INVALID, the mechanism
   list included (it was read outside the retry, and a failure was reported as
