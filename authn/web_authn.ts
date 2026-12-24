@@ -1371,6 +1371,11 @@ class AuthnSurface extends WebSurface {
       await this.passkey(false);
       return;
     }
+    // THE AUTOFILL ENDS WITH THE FORM'S SUBMIT (#3028): the act spends the
+    // pending sign-in, and a passkey answered after it was sent for a
+    // sign-in that was gone. A refused act draws the screen again, which
+    // arms it again.
+    this.stopAutofill();
     const fp = this.fingerprint();
     const remember = fields.remember_browser ? '1' : undefined;
     // "Choose roles for this sign-in" (#1072), sent beside it.
@@ -1916,12 +1921,17 @@ class AuthnSurface extends WebSurface {
   /**
    * Arms a ceremony on the pending sign-in.
    *
+   * @param wanted - for the autofill, whether its page still wants it; a
+   *   refusal nobody waits for is not drawn over the page in hand
    * @returns the armed options, or null with the refusal drawn
    */
-  async armPasskey(): Promise<Json> {
+  async armPasskey(wanted?: () => boolean): Promise<Json> {
     const answer = await this.send('/authn-api/pending/' +
       encodeURIComponent(this.idHere()) + '/passkey/options', {});
     if (!answer.json || !answer.json.ok) {
+      if (wanted && !wanted()) {
+        return null;
+      }
       await this.next(answer);
       return null;
     }
@@ -1933,9 +1943,13 @@ class AuthnSurface extends WebSurface {
    * Sends a ceremony's result (or why there is none) to the sign-in.
    *
    * @param credential - the assertion's JSON form, or `{ error, message }`
+   * @param wanted - for the autofill, whether its page still wants it: a
+   *   form submitted meanwhile has the sign-in, and the refusal of the
+   *   passkey that came second is not drawn over what the form answered
    * @returns nothing
    */
-  async sendPasskey(credential: Json): Promise<void> {
+  async sendPasskey(credential: Json,
+                    wanted?: () => boolean): Promise<void> {
     const remember = this.env.document.getElementById &&
       this.env.document.getElementById('remember_browser');
     const roles = this.env.document.getElementById &&
@@ -1946,6 +1960,12 @@ class AuthnSurface extends WebSurface {
         remember_browser: remember && remember.checked ? '1' : undefined,
         choose_roles: roles && roles.checked ? '1' : undefined,
         device_fp: this.fingerprint() || undefined });
+    if (wanted && !wanted() && !(answer.json && answer.json.ok)) {
+      return;
+    }
+    if (wanted) {
+      this.pendingAutofill = null;
+    }
     await this.next(answer);
   }
 
@@ -2007,7 +2027,7 @@ class AuthnSurface extends WebSurface {
     const mine = function (): boolean {
       return self.pendingAutofill === controller;
     };
-    const armed = await this.armPasskey();
+    const armed = await this.armPasskey(mine);
     if (!armed || !mine() || !nav || !nav.credentials) {
       if (mine()) {
         this.pendingAutofill = null;
@@ -2027,10 +2047,12 @@ class AuthnSurface extends WebSurface {
     if (!mine()) {
       return;
     }
-    this.pendingAutofill = null;
-    if (credential) {
-      await this.sendPasskey(credential);
+    if (!credential) {
+      this.pendingAutofill = null;
+      return;
     }
+    // Still the autofill's until it is answered, so a submit can end it.
+    await this.sendPasskey(credential, mine);
   }
 
   /**

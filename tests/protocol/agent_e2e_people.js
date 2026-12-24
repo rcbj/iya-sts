@@ -325,15 +325,16 @@ function person(who) {
       assert.strictEqual(said, '', what + ': ' + said + '.' +
         (said ? await evidence() : ''));
     };
-    let proved = 0;
-    await steps.press(once, { settled: async function () {
-      // The screen that asks for the passkey has a button of its own.
-      if (Date.now() - proved > 4000 && await present('#wa-go')) {
-        proved = Date.now();
-        await driver.findElement(By.css('#wa-go')).click();
+    await steps.press(once, {
+      settled: async function () {
+        return await script(DRAWN, MARK, mark) === 'drawn';
+      },
+      // No press of these people ends at a sign-in on purpose, so one seen
+      // there is a step of the press, also where no window opened first.
+      stepping: function () {
+        return script('return /\\/authn\\//.test(location.pathname);');
       }
-      return await script(DRAWN, MARK, mark) === 'drawn';
-    } });
+    });
     await until(what + ' is answered', async function () {
       return await script(DRAWN, MARK, mark) === 'drawn';
     });

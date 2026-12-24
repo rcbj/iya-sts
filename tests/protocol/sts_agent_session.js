@@ -78,8 +78,8 @@ const NAME_AGENT = 'Name the agent.';
 const NAME_SESSION = 'Name the session.';
 const NO_SESSION = 'No such session.';
 const NOT_LIVE = 'That session is not live.';
-const SHAPE = 'agentId,audience,delegationId,endReason,endedAt,' +
-  'expiresAt,id,live,openedAt';
+const SHAPE = 'agentId,agents,audience,delegationId,endReason,endedAt,' +
+  'expiresAt,from,id,live,openedAt,workload,workloadExpiresAt';
 const UNKNOWN_QUERY = 'The query parameter "live" is not one this ' +
   'operation takes. Its parameters in the OpenAPI document list the ' +
   'ones it does.';
@@ -585,6 +585,14 @@ async function main() {
       assert.strictEqual(second.body.session.audience, AUDIENCE_TWO);
       assert.strictEqual(first.body.session.agentId, agentId);
       assert.strictEqual(keysOf(first.body.session), SHAPE);
+      // Alice delegated to this agent herself, so it came through no other.
+      assert.deepStrictEqual(first.body.session.agents,
+        ['urn:uuid:' + agentId]);
+      // An administrator opened it: it follows no session, and nobody showed
+      // what the agent runs on.
+      assert.deepStrictEqual([first.body.session.from,
+        first.body.session.workload, first.body.session.workloadExpiresAt],
+      ['', '', '']);
     });
 
   prefix = '/realm/' + REALM_B;
