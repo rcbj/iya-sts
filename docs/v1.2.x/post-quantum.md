@@ -200,7 +200,7 @@ which travel in the headers of every request:
 | ML-DSA-65 | 3,309 bytes | 5,231 | 13,521 |
 | ML-DSA-65-ES384 (hybrid) | 3,412 bytes | 5,385 | |
 | ML-DSA-87 | 4,627 bytes | 6,989 | 18,174 |
-| SLH-DSA-SHA2-128s | 7,856 bytes | 11,315 | |
+| SLH-DSA-SHA2-128s | 7,856 bytes | 11,315 | 22,406 |
 | An opaque access token | none | 43 | |
 
 * **Base64url adds a third**, so ML-DSA-65's 3,309 bytes are 4,412
@@ -224,7 +224,7 @@ The defaults, from each product's own documentation in December, 2026:
 | [Apache HTTP Server](https://httpd.apache.org/docs/2.4/mod/core.html#limitrequestfieldsize) | 8,190 bytes for one header (`LimitRequestFieldSize`) |
 | [Apache Tomcat](https://tomcat.apache.org/tomcat-10.1-doc/config/http.html) | 8 KB for all of them (`maxHttpRequestHeaderSize`) |
 | [HAProxy](https://docs.haproxy.org/3.0/configuration.html) | 16 KB buffer (`tune.bufsize`) |
-| [Node.js](https://nodejs.org/docs/latest-v24.x/api/cli.html) | 16 KB for all of them (`--max-http-header-size`) |
+| [Node.js](https://nodejs.org/docs/latest-v24.x/api/cli.html) | 16 KB for all of them over HTTP/1.1 (`--max-http-header-size`) |
 | [AWS Application Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-limits.html) | 16 KB for one header, 64 KB for all; not adjustable |
 | [ASP.NET Core Kestrel](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.server.kestrel.core.kestrelserverlimits.maxrequestheaderstotalsize) | 32 KB for all of them (`MaxRequestHeadersTotalSize`) |
 | [Envoy](https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/filters/network/http_connection_manager/v3/http_connection_manager.proto) | 60 KB for all of them (`max_request_headers_kb`) |
@@ -233,17 +233,14 @@ The defaults, from each product's own documentation in December, 2026:
 A limit on **all** headers counts cookies too, and the smallest limit on the
 path is the one that decides.
 
-**This service's own limit is 16 KB for all request headers together over
-HTTP/1.1, and 64 KB over HTTP/2.** Past it an HTTP/1.1 request is answered
-`431`, logged as `STS-HTTP-0026`, and an HTTP/2 request has its stream refused
-with no status. Every access token in the
-table above fits. **A DPoP request signed with ML-DSA-87 in both places does
-not over HTTP/1.1**: this service refuses it at `/oauth2/userinfo` and every other endpoint
-that takes a token.
-
-To accept one over HTTP/1.1, start the container with
-`NODE_OPTIONS=--max-http-header-size=65536` in its environment, which was
-tested with exactly that request. There is no setting for it on the console.
+**This service's own limit is 64 KB for all request headers together.** Past
+it an HTTP/1.1 request is answered `431`, logged as `STS-HTTP-0026`, and an
+HTTP/2 request has its stream refused with no status. Every row of the table
+above fits. Lower it with [`http.maxHeaderBytes`](configuration.md), for every
+listener or for one of them. HTTP/2 counts 32 more bytes for each header, and a
+client's first request may be sent before it has been told the limit. Over
+HTTP/1.1 the limit was 16 KB before this setting existed, and refused a DPoP
+request signed with ML-DSA-87.
 
 A cookie is held to about 4 KB by browsers, which no ML-DSA-65 token fits. An
 application should keep tokens on its server and give the browser a session
@@ -260,7 +257,8 @@ cookie.
 * **A cap on the `groups` claim.** Past `groups.claimMaxBytes` (4,096 bytes)
   the token carries a reference to the list and not the list.
 * **Reference tokens.** `oauth2.accessTokenFormat` set to `opaque` makes every
-  new access token of the realm a 43-character handle. The resource server
+  new access token of the realm a 43-character handle, and
+  `oauthAccessTokenFormat` does it for one application. The resource server
   asks for its claims at `/oauth2/introspect`, and can have the answer signed
   in a post-quantum algorithm
   ([RFC 9701](token-samples.md#introspection-response-as-a-jwt-rfc-9701)),
@@ -290,9 +288,16 @@ cache for a short time. In this order:
 6. **Watch for `400` and `431` at the proxies**, not only here, as each client
    moves.
 
-**Limits today.** The format is chosen for a whole realm, and not for one
-client or one resource server. A realm of its own is the way to give one
-group of applications opaque tokens while the others keep JWTs. ID Tokens are
+**An opaque token does not shrink a DPoP proof.** The proof still carries its
+own key and signature: about 8.3 KB alone in ML-DSA-65, and 11.2 KB in
+ML-DSA-87. With DPoP, raise the limits, or sign the proof in a classical
+algorithm for the time being.
+
+**The format can be chosen for one application.** Set `oauthAccessTokenFormat`
+to `opaque` on the resource server whose path cannot carry a large token, or on
+one client, and the rest of the realm keeps its JWTs
+([how the format is decided](oauth-oidc.md#opaque-access-tokens-for-one-application)).
+ID Tokens are
 always JWTs; they are read from a response body, so their size matters only
 where an application puts one in a header, a cookie or a URL.
 

@@ -155,6 +155,14 @@
     "en": "1dda75e901fc49af",
     "text": "Cuántas conexiones mantiene abiertas a la vez una escucha HTTP; una más se cierra al llegar. 0, el valor predeterminado, es sin límite (el de node)."
   },
+  "http.maxHeaderBytes|label": {
+    "en": "ef8a5a1db5a45f78",
+    "text": "Encabezados de solicitud como máximo (bytes)"
+  },
+  "http.maxHeaderBytes|description": {
+    "en": "5381d246e0264bad",
+    "text": "Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
+  },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
     "text": "Ofrecer HTTP/2"
@@ -3116,8 +3124,8 @@
     "text": "Formato del token de acceso"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "Indica si un token de acceso nuevo es un JWT de RFC 9068 (jwt, el valor predeterminado) o un identificador opaco de 256 bits (opaque). Las reivindicaciones de un token opaco permanecen en este dominio; los tokens de actualización siguen siendo JWT anidados y los tokens de identidad siguen siendo JWT. Un token ya emitido conserva la forma con la que se acuñó."
+    "en": "c796970a7063485b",
+    "text": "Indica si un token de acceso nuevo es un JWT de RFC 9068 (jwt, el valor predeterminado) o un identificador opaco de 256 bits (opaque). Las reivindicaciones de un token opaco permanecen en este dominio; los tokens de actualización siguen siendo JWT anidados y los tokens de identidad siguen siendo JWT. Un token ya emitido conserva la forma con la que se acuñó. Antes decide el oauthAccessTokenFormat de una aplicación: primero el del servidor de recursos y después el del cliente."
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3652,8 +3660,8 @@
     "text": "Tokens de acceso opacos recordados (por dominio)"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "Cuántos tokens de acceso opacos recuerda este dominio. Cuando está lleno, se descartan las filas caducadas y se rechaza una emisión más (STS-OAUTH-0979) en lugar de expulsar un token aún vigente. Se aplica cuando oauth2.accessTokenFormat es opaque."
+    "en": "9ed8f5e7da6e0500",
+    "text": "Cuántos tokens de acceso opacos recuerda este dominio. Cuando está lleno, se descartan las filas caducadas y se rechaza una emisión más (STS-OAUTH-0979) en lugar de expulsar un token aún vigente. Se aplica cuando oauth2.accessTokenFormat, o el oauthAccessTokenFormat de una aplicación, es opaque."
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",
@@ -16370,6 +16378,30 @@
   "listenerRevocation.maxConnections|description": {
     "en": "33c1557318481882",
     "text": "Solo para la escucha de revocación (HTTP sin cifrar): http.maxConnections. -1, el predeterminado, sigue a http.maxConnections; cualquier otro valor decide solo para esta escucha. Cuántas conexiones mantiene abiertas a la vez una escucha HTTP; una más se cierra en cuanto llega. 0, el predeterminado, es sin límite (el propio de node)."
+  },
+  "listenerMain.maxHeaderBytes|label": {
+    "en": "10f17f31b858d3cb",
+    "text": "Puerto principal: encabezados de solicitud como máximo (bytes)"
+  },
+  "listenerMain.maxHeaderBytes|description": {
+    "en": "ffb7bd472e7e5fc9",
+    "text": "Solo para la escucha del puerto principal: http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
+  },
+  "listenerDebugger.maxHeaderBytes|label": {
+    "en": "c476219af5ae7485",
+    "text": "Depurador de protocolos: encabezados de solicitud como máximo (bytes)"
+  },
+  "listenerDebugger.maxHeaderBytes|description": {
+    "en": "3b92eca227ba712a",
+    "text": "Solo para la escucha del depurador de protocolos: http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
+  },
+  "listenerRevocation.maxHeaderBytes|label": {
+    "en": "c5cf076ff2ada812",
+    "text": "Revocación (HTTP sin cifrar): encabezados de solicitud como máximo (bytes)"
+  },
+  "listenerRevocation.maxHeaderBytes|description": {
+    "en": "134a1f8be00168cf",
+    "text": "Solo para la escucha de revocación (HTTP sin cifrar): http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",

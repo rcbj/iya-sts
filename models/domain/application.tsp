@@ -294,6 +294,9 @@ model OAuthClient {
   @fromAttr(#{attr: "oauthAccessTokenTtlS"})
   `accessTokenTtlS`?: string;
 
+  @fromAttr(#{attr: "oauthAccessTokenFormat"})
+  `accessTokenFormat`?: string;
+
   @fromAttr(#{attr: "oauthIdTokenTtlS"})
   `idTokenTtlS`?: string;
 

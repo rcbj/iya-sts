@@ -155,6 +155,14 @@
     "en": "1dda75e901fc49af",
     "text": "Combien de connexions un écouteur HTTP garde ouvertes simultanément ; une de plus est fermée dès son arrivée. 0, la valeur par défaut, signifie aucune limite (le comportement de node)."
   },
+  "http.maxHeaderBytes|label": {
+    "en": "ef8a5a1db5a45f78",
+    "text": "Taille maximale des en-têtes de requête (octets)"
+  },
+  "http.maxHeaderBytes|description": {
+    "en": "5381d246e0264bad",
+    "text": "Combien d’octets la ligne de requête et tous les en-têtes d’une requête peuvent occuper ensemble, cookies compris ; une requête HTTP/1.1 plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 est soumise à la même limite, en comptant 32 octets de plus par en-tête, et son flux est refusé au-delà. Tant que ce réglage n’est pas défini, un --max-http-header-size dans NODE_OPTIONS décide à sa place, et peut être plus grand. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
+  },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
     "text": "Proposer HTTP/2"
@@ -3116,8 +3124,8 @@
     "text": "Format du jeton d’accès"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "Indique si un nouveau jeton d’accès est un JWT RFC 9068 (jwt, la valeur par défaut) ou un identifiant opaque de 256 bits (opaque). Les revendications d’un jeton opaque restent dans ce domaine ; les jetons d’actualisation restent des JWT imbriqués et les jetons d’identité restent des JWT. Un jeton déjà émis conserve la forme avec laquelle il a été frappé."
+    "en": "c796970a7063485b",
+    "text": "Indique si un nouveau jeton d’accès est un JWT RFC 9068 (jwt, la valeur par défaut) ou un identifiant opaque de 256 bits (opaque). Les revendications d’un jeton opaque restent dans ce domaine ; les jetons d’actualisation restent des JWT imbriqués et les jetons d’identité restent des JWT. Un jeton déjà émis conserve la forme avec laquelle il a été frappé. L’oauthAccessTokenFormat d’une application décide avant lui : celui du serveur de ressources, puis celui du client."
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3652,8 +3660,8 @@
     "text": "Jetons d’accès opaques mémorisés (par domaine)"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "Combien de jetons d’accès opaques ce domaine retient. Lorsqu’il est plein, les lignes expirées sont retirées et une émission de plus est refusée (STS-OAUTH-0979) plutôt que d’évincer un jeton encore valide. S’applique lorsque oauth2.accessTokenFormat vaut opaque."
+    "en": "9ed8f5e7da6e0500",
+    "text": "Combien de jetons d’accès opaques ce domaine retient. Lorsqu’il est plein, les lignes expirées sont retirées et une émission de plus est refusée (STS-OAUTH-0979) plutôt que d’évincer un jeton encore valide. S’applique lorsque oauth2.accessTokenFormat, ou l’oauthAccessTokenFormat d’une application, vaut opaque."
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",
@@ -16370,6 +16378,30 @@
   "listenerRevocation.maxConnections|description": {
     "en": "33c1557318481882",
     "text": "Pour l’écouteur de révocation (HTTP simple) uniquement : http.maxConnections. -1, la valeur par défaut, suit http.maxConnections ; toute autre valeur ne s’applique qu’à cet écouteur. Combien de connexions un écouteur HTTP garde ouvertes simultanément ; une connexion supplémentaire est fermée dès son arrivée. 0, la valeur par défaut, signifie aucune limite (celle de node)."
+  },
+  "listenerMain.maxHeaderBytes|label": {
+    "en": "10f17f31b858d3cb",
+    "text": "Port principal : taille maximale des en-têtes de requête (octets)"
+  },
+  "listenerMain.maxHeaderBytes|description": {
+    "en": "ffb7bd472e7e5fc9",
+    "text": "Pour l’écouteur du port principal uniquement : http.maxHeaderBytes. -1, la valeur par défaut, suit http.maxHeaderBytes ; toute autre valeur ne s’applique qu’à cet écouteur. Combien d’octets la ligne de requête et tous les en-têtes d’une requête peuvent occuper ensemble, cookies compris ; une requête HTTP/1.1 plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 est soumise à la même limite, en comptant 32 octets de plus par en-tête, et son flux est refusé au-delà. Tant que ce réglage n’est pas défini, un --max-http-header-size dans NODE_OPTIONS décide à sa place, et peut être plus grand. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
+  },
+  "listenerDebugger.maxHeaderBytes|label": {
+    "en": "c476219af5ae7485",
+    "text": "Débogueur de protocoles : taille maximale des en-têtes de requête (octets)"
+  },
+  "listenerDebugger.maxHeaderBytes|description": {
+    "en": "3b92eca227ba712a",
+    "text": "Pour l’écouteur du débogueur de protocoles uniquement : http.maxHeaderBytes. -1, la valeur par défaut, suit http.maxHeaderBytes ; toute autre valeur ne s’applique qu’à cet écouteur. Combien d’octets la ligne de requête et tous les en-têtes d’une requête peuvent occuper ensemble, cookies compris ; une requête HTTP/1.1 plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 est soumise à la même limite, en comptant 32 octets de plus par en-tête, et son flux est refusé au-delà. Tant que ce réglage n’est pas défini, un --max-http-header-size dans NODE_OPTIONS décide à sa place, et peut être plus grand. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
+  },
+  "listenerRevocation.maxHeaderBytes|label": {
+    "en": "c5cf076ff2ada812",
+    "text": "Révocation (HTTP simple) : taille maximale des en-têtes de requête (octets)"
+  },
+  "listenerRevocation.maxHeaderBytes|description": {
+    "en": "134a1f8be00168cf",
+    "text": "Pour l’écouteur de révocation (HTTP simple) uniquement : http.maxHeaderBytes. -1, la valeur par défaut, suit http.maxHeaderBytes ; toute autre valeur ne s’applique qu’à cet écouteur. Combien d’octets la ligne de requête et tous les en-têtes d’une requête peuvent occuper ensemble, cookies compris ; une requête HTTP/1.1 plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 est soumise à la même limite, en comptant 32 octets de plus par en-tête, et son flux est refusé au-delà. Tant que ce réglage n’est pas défini, un --max-http-header-size dans NODE_OPTIONS décide à sa place, et peut être plus grand. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",

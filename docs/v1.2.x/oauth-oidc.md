@@ -1630,6 +1630,33 @@ audience still have to match. `oauth2.maxOpaqueAccessTokens`
 (100000 per realm) is how many handles are remembered; a further mint is
 refused when that store is full, rather than forgetting a live token.
 
+#### Opaque access tokens for one application
+
+`oauthAccessTokenFormat` on an application (`jwt` or `opaque`) overrides the
+realm's `oauth2.accessTokenFormat`. For each new access token this is asked in
+order, and the first that has an answer decides:
+
+1. **the resource server**, found by the token's audience in `oauthAudience`.
+   If the token is for several and they disagree, it is opaque. One that sets
+   nothing has no say: if one of two sets `jwt`, the token is a JWT, and the
+   client is not asked;
+2. **the client** the token is issued to;
+3. **the realm's setting**.
+
+```bash
+api applications/set '{"application":"orders-api","attribute":"oauthAccessTokenFormat","value":"opaque"}'
+```
+
+Set it on the resource server where that server, or a proxy in front of it,
+cannot carry a large [post-quantum token](post-quantum.md#token-size-and-what-carries-the-token).
+That server then reads each token at `/oauth2/introspect`, so make sure it calls
+that endpoint before you change the format. A token already issued keeps its
+format, and an empty value goes back to the next choice in the list.
+
+Set it once every node runs a version that has it: an older node ignores the
+attribute and issues in the realm's format. Clear it before you go back to an
+older version.
+
 ### Token exchange (RFC 8693)
 
 With no `actor_token`, an exchange is **impersonation**: the token that comes

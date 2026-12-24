@@ -1607,6 +1607,31 @@ const SETTINGS = [
     description: 'How many connections an HTTP listener holds open at once; ' +
                  'one more is closed as it arrives. 0, the default, is no ' +
                  'limit (node\'s own).' },
+  // HOW LARGE A REQUEST'S HEADERS MAY BE (#3235). Node's HTTP/1.1 parser
+  // stops at 16 KiB, and an ML-DSA-87 access token with a DPoP proof in the
+  // same algorithm is 18,174 characters, so this service answered 431 to a
+  // request made with algorithms it offers. 64 KiB leaves room for
+  // the largest signature it makes, twice, and is the maximum too: node ends
+  // an HTTP/2 session at 100,000 whatever it is told, so much more would be a
+  // promise only one of the two protocols keeps. It bounds both
+  // (`tls_server.js` `applyHttpPolicy()`). RUNTIME: node reads it from the
+  // server at each new connection.
+  { key: 'http.maxHeaderBytes', group: 'HTTP connections',
+    label: 'Request headers at most (bytes)',
+    env: 'STS_HTTP_MAX_HEADER_BYTES', type: 'int', dflt: 65536,
+    min: 8192, max: 65536, runtime: true, perProcess: true,
+    description: 'How many bytes the request line and all the headers of ' +
+                 'one request may take together, cookies included; a larger ' +
+                 'HTTP/1.1 request is answered 431. 65536, the default, ' +
+                 'leaves room for an access token and a DPoP proof signed ' +
+                 'with ML-DSA-87, which are about 18 KB together. An HTTP/2 ' +
+                 'request is held to the same limit, counted with 32 more ' +
+                 'bytes for each header, and its stream is refused past ' +
+                 'it. Until this is set, a --max-http-header-size in ' +
+                 'NODE_OPTIONS decides instead, and may be larger. A proxy ' +
+                 'or load ' +
+                 'balancer in front has a limit of its own, often 8 KB. A new ' +
+                 'connection follows a change at once.' },
   // HTTP/2 ON EVERY TLS HTTP LISTENER (#407, 2026-10-19; rcbj: "enabled by
   // default on all listeners. But, the user can disable it if necessary").
   // Each is node's http2 secure server with HTTP/1.1 allowed, and this
@@ -7319,7 +7344,9 @@ const SETTINGS = [
                  'default) or a 256-bit opaque handle (opaque). The claims ' +
                  'of an opaque token stay in this realm; refresh tokens ' +
                  'stay nested JWTs and ID tokens stay JWTs. A token already ' +
-                 'issued keeps the shape it was minted with.' },
+                 'issued keeps the shape it was minted with. An ' +
+                 'application\'s oauthAccessTokenFormat decides before this: ' +
+                 'the resource server\'s, then the client\'s.' },
 
   // JARM (#139, #143): how long a JWT-secured authorization response is good
   // for. JARM section 2.1 recommends a short-lived `exp`, ten minutes at most.
@@ -8622,8 +8649,8 @@ const SETTINGS = [
     description: 'How many opaque access tokens this realm remembers. ' +
                  'When it is full, expired rows are dropped and a further ' +
                  'mint is refused (STS-OAUTH-0979) rather than evicting a ' +
-                 'live token. Applies when oauth2.accessTokenFormat is ' +
-                 'opaque.' },
+                 'live token. Applies when oauth2.accessTokenFormat, or an ' +
+                 'application\'s oauthAccessTokenFormat, is opaque.' },
 
   { key: 'oauth2.allowUndeclaredGrants', group: 'OAuth 2.0 / OIDC',
     label: 'Let a client with no grant list use any grant',
@@ -26664,6 +26691,8 @@ const PER_LISTENER_SETTINGS = [
   { name: 'maxRequestsPerSocket', base: 'http.maxRequestsPerSocket',
     listeners: ['main', 'debugger', 'revocation'] },
   { name: 'maxConnections', base: 'http.maxConnections',
+    listeners: ['main', 'debugger', 'revocation'] },
+  { name: 'maxHeaderBytes', base: 'http.maxHeaderBytes',
     listeners: ['main', 'debugger', 'revocation'] },
   // HTTP/2, on every TLS HTTP listener (#407): not the revocation listener,
   // which is plain HTTP and has no handshake to offer it in.

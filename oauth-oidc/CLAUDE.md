@@ -67,6 +67,14 @@ so must `admin-ui/admin.ts`.
    the access token alone: `accessToken()` / `accessTokenAsync()` call
    `mint()` instead of `signJwt`. Refresh tokens stay nested JWTs. ID tokens
    stay JWTs. GNAP's `gnap.accessTokenFormat` is not this switch.
+   **An application decides before the realm does (#3236)**:
+   `oauthAccessTokenFormat` on the resource server the token's `aud` names,
+   then on the client (`applications.accessTokenFormatFor()`), GNAP's order.
+   Resource servers that disagree get an opaque token. So there are two
+   questions: `issuesOpaqueTo()` is the mint's, and `issuesOpaque()` is what a
+   door offered an unknown handle asks, true when the realm or ANY application
+   issues them (`applications.anyOpaqueFormat()`, a flag on the kept listing,
+   so it costs no walk).
 
    **The handle is 32 bytes from `crypto.randomBytes`, base64url, with no
    `.`.** The store key is `crypto.credentialDigest` (SHA-256). The handle

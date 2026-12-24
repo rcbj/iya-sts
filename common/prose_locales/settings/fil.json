@@ -155,6 +155,14 @@
     "en": "1dda75e901fc49af",
     "text": "Ilang connection ang sabay-sabay na pinananatiling bukas ng isang HTTP listener; isinasara pagdating ang isa pang lampas doon. Ang 0, ang default, ay walang limit (ang sa node mismo)."
   },
+  "http.maxHeaderBytes|label": {
+    "en": "ef8a5a1db5a45f78",
+    "text": "Mga request header, pinakamarami (byte)"
+  },
+  "http.maxHeaderBytes|description": {
+    "en": "5381d246e0264bad",
+    "text": "Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
+  },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
     "text": "Mag-alok ng HTTP/2"
@@ -3116,8 +3124,8 @@
     "text": "Format ng access token"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "Kung ang bagong access token ay isang RFC 9068 JWT (jwt, ang default) o isang 256-bit na opaque na handle (opaque). Nanatili sa realm na ito ang mga claim ng isang opaque na token; nananatiling nested na JWT ang mga refresh token at JWT ang mga ID token. Pinapanatili ng token na naibigay na ang anyo kung saan ito na-mint."
+    "en": "c796970a7063485b",
+    "text": "Kung ang bagong access token ay isang RFC 9068 JWT (jwt, ang default) o isang 256-bit na opaque na handle (opaque). Nanatili sa realm na ito ang mga claim ng isang opaque na token; nananatiling nested na JWT ang mga refresh token at JWT ang mga ID token. Pinapanatili ng token na naibigay na ang anyo kung saan ito na-mint. Nauuna ritong magpasya ang oauthAccessTokenFormat ng isang application: ang sa resource server muna, saka ang sa client."
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3652,8 +3660,8 @@
     "text": "Mga opaque na access token na naaalala (bawat realm)"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "Ilan ang opaque na access token na naaalala ng realm na ito. Kapag puno na, tinatanggal ang mga expired na row at tinatanggihan ang karagdagang mint (STS-OAUTH-0979) sa halip na paalisin ang isang buhay na token. Nalalapat kapag opaque ang oauth2.accessTokenFormat."
+    "en": "9ed8f5e7da6e0500",
+    "text": "Ilan ang opaque na access token na naaalala ng realm na ito. Kapag puno na, tinatanggal ang mga expired na row at tinatanggihan ang karagdagang mint (STS-OAUTH-0979) sa halip na paalisin ang isang buhay na token. Nalalapat kapag opaque ang oauth2.accessTokenFormat o ang oauthAccessTokenFormat ng isang application."
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",
@@ -16370,6 +16378,30 @@
   "listenerRevocation.maxConnections|description": {
     "en": "33c1557318481882",
     "text": "Para lang sa listener ng Revocation (plain HTTP): http.maxConnections. Ang -1, ang default, ay sumusunod sa http.maxConnections; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang connection ang sabay-sabay na pinananatiling bukas ng isang HTTP listener; ang isa pang lampas ay isinasara pagdating nito. Ang 0, ang default, ay walang limit (ang sa node)."
+  },
+  "listenerMain.maxHeaderBytes|label": {
+    "en": "10f17f31b858d3cb",
+    "text": "Main port: mga request header, pinakamarami (byte)"
+  },
+  "listenerMain.maxHeaderBytes|description": {
+    "en": "ffb7bd472e7e5fc9",
+    "text": "Para lang sa listener ng Main port: http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
+  },
+  "listenerDebugger.maxHeaderBytes|label": {
+    "en": "c476219af5ae7485",
+    "text": "Protocol debugger: mga request header, pinakamarami (byte)"
+  },
+  "listenerDebugger.maxHeaderBytes|description": {
+    "en": "3b92eca227ba712a",
+    "text": "Para lang sa listener ng Protocol debugger: http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
+  },
+  "listenerRevocation.maxHeaderBytes|label": {
+    "en": "c5cf076ff2ada812",
+    "text": "Revocation (plain HTTP): mga request header, pinakamarami (byte)"
+  },
+  "listenerRevocation.maxHeaderBytes|description": {
+    "en": "134a1f8be00168cf",
+    "text": "Para lang sa listener ng Revocation (plain HTTP): http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",
