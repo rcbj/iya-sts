@@ -345,9 +345,6 @@ yubiotp.ykval
 profilePhoto.cacheFederated
 
 [feature] directory agent | attribute sources
-attributeSources.hostPatterns
-attributeSources.poolSize
-attributeSources.refreshBatch
 
 [feature] directory agent | risk scoring and its datasets
 risk.accountFailureThreshold
@@ -516,9 +513,6 @@ cells.peers
 cells.permittedTransfers
 cells.relayTimeoutMs
 cells.subjectCheckS
-keys.previousCellKekField
-keys.previousCellKekProvider
-keys.previousCellKekRef
 keys.previousCellKekRegion
 keys.previousCellKekVault
 

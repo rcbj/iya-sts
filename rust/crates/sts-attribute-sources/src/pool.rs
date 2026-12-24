@@ -115,7 +115,16 @@ impl Pool {
 /// The pools of this process, by realm and source.
 pub struct Pools {
     opener: Arc<dyn Opener>,
+    // realm: its connections are closed with it, and a password read for one
+    // of its sources is dropped.
     held: Mutex<HashMap<(String, String), Arc<Pool>>>,
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for Pools {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.held().retain(|(realm, _), _| realm != id);
+    }
 }
 
 impl Pools {

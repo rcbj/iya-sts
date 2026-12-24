@@ -63,6 +63,7 @@ impl AttributeSources {
         let deps = &shared.deps;
         let pools =
             Arc::new(Pools::new(Arc::new(opener::Outbound::over(deps))));
+        deps.lifecycle.forgotten_by(&pools);
         let swept = pools.clone();
         let lookups = Arc::new(Lookups::new(Box::new(move || swept.sweep())));
         let counter = deps.caches.register(lookups.clone());
