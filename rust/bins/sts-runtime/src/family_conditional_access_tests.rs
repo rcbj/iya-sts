@@ -23,6 +23,9 @@ use tower::ServiceExt as _;
 use crate::admin_api::{Database, Engine};
 use crate::stack::Stack;
 
+#[path = "family_conditional_access_tests/node_tests.rs"]
+mod node_tests;
+
 const HOST: &str = "sts.example";
 const ANN: &str = "6a0c1c3e-5b1f-4c55-9a86-0d4b1f3a7c01";
 
@@ -37,21 +40,25 @@ async fn started(mut operator: Json) -> Arc<Stack> {
     let stack = Arc::new(Stack::build(Arc::new(settings)).unwrap());
     stack.start().await.unwrap();
     let base = stack.registry.base_dn_of(&stack.registry.default_realm());
-    let mut ann = StoredEntry {
-        dn: format!("uid=ann,ou=users,{base}"),
+    put_person(&stack, &base, "ann", ANN);
+    stack
+}
+
+fn put_person(stack: &Stack, base: &str, who: &str, uuid: &str) {
+    let mut entry = StoredEntry {
+        dn: format!("uid={who},ou=users,{base}"),
         ..Default::default()
     };
     for (name, value) in [
         ("objectclass", "inetOrgPerson"),
-        ("uid", "ann"),
-        ("cn", "ann"),
-        ("sn", "ann"),
-        ("entryuuid", ANN),
+        ("uid", who),
+        ("cn", who),
+        ("sn", who),
+        ("entryuuid", uuid),
     ] {
-        ann.attributes.insert(name.into(), vec![value.into()]);
+        entry.attributes.insert(name.into(), vec![value.into()]);
     }
-    stack.directory.put("default", ann);
-    stack
+    stack.directory.put("default", entry);
 }
 
 async fn in_memory(atomic: bool) -> Arc<Stack> {
@@ -285,25 +292,36 @@ async fn two_nodes_never_hold_more_documents_than_the_realm_may() {
     }
 }
 
+/// Two services in one cluster, on one database.
+async fn two_nodes(
+    mode: &str,
+    url: &str,
+    kek: &std::path::Path,
+    atomic: bool,
+) -> (Arc<Stack>, Arc<Stack>) {
+    let node = |name: &str| {
+        started(json!({
+            "persistence": { "mode": mode, "databaseUrl": url,
+                "atomicUnits": atomic,
+                "databaseTlsRejectUnauthorized": false },
+            "cluster": { "mode": "active-active",
+                         "nodeName": format!("{name}-{atomic}") },
+            "conditionalAccess": { "enabled": true, "maxPolicies": 3 },
+            "keys": { "source": "persisted", "kekProvider": "file",
+                      "kekFile": kek.to_str().unwrap() },
+        }))
+    };
+    let first = node("one").await;
+    let second = node("two").await;
+    (first, second)
+}
+
 async fn most_at_two_nodes(mode: &str, url: &str) {
     let run = sts_crypto::random::random_uuid().unwrap();
     let kek = std::env::temp_dir().join(format!("sts-ca-kek-{run}"));
     std::fs::write(&kek, "00".repeat(32)).unwrap();
     for atomic in [false, true] {
-        let node = |name: &str| {
-            started(json!({
-                "persistence": { "mode": mode, "databaseUrl": url,
-                    "atomicUnits": atomic,
-                    "databaseTlsRejectUnauthorized": false },
-                "cluster": { "mode": "active-active",
-                             "nodeName": format!("{name}-{atomic}") },
-                "conditionalAccess": { "enabled": true, "maxPolicies": 3 },
-                "keys": { "source": "persisted", "kekProvider": "file",
-                          "kekFile": kek.to_str().unwrap() },
-            }))
-        };
-        let one = node("one").await;
-        let two = node("two").await;
+        let (one, two) = two_nodes(mode, url, &kek, atomic).await;
         for n in 0..4 {
             let empty = json!({ "version": 1, "replace": true,
                                 "policies": [policy("kept", json!({})),
