@@ -517,6 +517,56 @@ function childMain() {
          outcomes.join(','));
     capped.close();
     config.clearOverride('listenerMain.http2MaxConcurrentStreams');
+    settle();
+    // THE HEADERS ONE STREAM MAY CARRY (#3235), lowered under an open
+    // session. The server above answers when told to, so it is told to.
+    const heavy = http2.connect(slowUrl, verified);
+    heavy.on('error', function () {});
+    await new Promise(function (r) { heavy.once('remoteSettings', r); });
+    const carrying = function (bytes) {
+      return new Promise(function (resolve) {
+        const stream = heavy.request({ ':path': '/', big: 'x'.repeat(bytes) });
+        const free = setInterval(function () {
+          while (waiting.length) {
+            waiting.shift()();
+          }
+        }, 20);
+        stream.on('response', function (h) {
+          clearInterval(free);
+          resolve(String(h[':status']));
+        });
+        stream.on('error', function (e) {
+          clearInterval(free);
+          resolve(e.code);
+        });
+        stream.resume();
+        stream.end();
+      });
+    };
+    const roomy = await carrying(9000);
+    config.setOverride('listenerMain.maxHeaderBytes', '8192');
+    // Until the new value itself arrives: a session is sent its SETTINGS
+    // twice as it opens, and the second may still be on its way.
+    const announced = new Promise(function (r) {
+      const look = function (told) {
+        if (told.maxHeaderListSize === 8192) {
+          heavy.off('remoteSettings', look);
+          r();
+        }
+      };
+      heavy.on('remoteSettings', look);
+    });
+    settle();
+    await announced;
+    const tight = await carrying(9000);
+    const light = await carrying(100);
+    note(roomy === '200' && tight === 'ERR_HTTP2_STREAM_ERROR' &&
+         light === '200' && !heavy.destroyed,
+         '8. listenerMain.maxHeaderBytes 8192 reaches an open HTTP/2 ' +
+         'session: 9 KB of headers has its stream refused, and the ' +
+         'connection carries the next', [roomy, tight, light].join(','));
+    heavy.close();
+    config.clearOverride('listenerMain.maxHeaderBytes');
     config.setOverride('listenerMain.keepAliveTimeoutS', '1');
     settle();
     const idle = http2.connect(slowUrl, verified);

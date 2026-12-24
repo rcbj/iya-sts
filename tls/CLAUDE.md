@@ -1853,9 +1853,12 @@ Pooling settings on each HTTP/HTTPS listener tab."
   again when what `httpPolicyFor()` answers has changed. **And
   `http.maxHeaderBytes`** (#3235; 65536, node's own is 16384): a DPoP
   request signed with ML-DSA-87 is 18 KB of headers, and this service
-  answered it 431. It is node's `maxHeaderSize`, which bounds HTTP/1.1 only;
-  an HTTP/2 request is held to nghttp2's own 64 KiB, which node does not
-  let anybody raise, so 65536 is the row's maximum too. **The two hops
+  answered it 431. It is node's `maxHeaderSize`, which bounds HTTP/1.1, and
+  `maxHeaderListSize` in the HTTP/2 SETTINGS, which bounds a stream once the
+  client has acknowledged them (node announces no bound by itself). **A
+  `--max-http-header-size` in NODE_OPTIONS decides while the row is at its
+  default**: it was the
+  documented way until the row existed, and an upgrade may not overrule it. **The two hops
   behind a listener take 1 MiB** (`WORKER_REQUEST_MAX_HEADER_BYTES`: a
   request worker's server and the inter-cell one), because the listener has
   already decided and each adds headers of its own. The plain-HTTP main port

@@ -1610,10 +1610,12 @@ const SETTINGS = [
   // HOW LARGE A REQUEST'S HEADERS MAY BE (#3235). Node's HTTP/1.1 parser
   // stops at 16 KiB, and an ML-DSA-87 access token with a DPoP proof in the
   // same algorithm is 18,174 characters, so this service answered 431 to a
-  // request made with algorithms it offers. 64 KiB is what node's HTTP/2
-  // already takes, and is not adjustable there, so it is the maximum too:
-  // more would be a promise only one of the two protocols keeps. RUNTIME:
-  // node reads it from the server at each new connection.
+  // request made with algorithms it offers. 64 KiB leaves room for
+  // the largest signature it makes, twice, and is the maximum too: node ends
+  // an HTTP/2 session at 100,000 whatever it is told, so much more would be a
+  // promise only one of the two protocols keeps. It bounds both
+  // (`tls_server.js` `applyHttpPolicy()`). RUNTIME: node reads it from the
+  // server at each new connection.
   { key: 'http.maxHeaderBytes', group: 'HTTP connections',
     label: 'Request headers at most (bytes)',
     env: 'STS_HTTP_MAX_HEADER_BYTES', type: 'int', dflt: 65536,
@@ -1623,8 +1625,11 @@ const SETTINGS = [
                  'a larger request is answered 431. 65536, the default, ' +
                  'leaves room for an access token and a DPoP proof signed ' +
                  'with ML-DSA-87, which are about 18 KB together. An HTTP/2 ' +
-                 'request may always carry 64 KB. A proxy or load balancer ' +
-                 'in front has a limit of its own, often 8 KB. A new ' +
+                 'request is held to the same limit, counted with 32 more ' +
+                 'bytes for each header, and its stream is refused past ' +
+                 'it. At the default, a --max-http-header-size in ' +
+                 'NODE_OPTIONS still decides instead. A proxy or load ' +
+                 'balancer in front has a limit of its own, often 8 KB. A new ' +
                  'connection follows a change at once.' },
   // HTTP/2 ON EVERY TLS HTTP LISTENER (#407, 2026-10-19; rcbj: "enabled by
   // default on all listeners. But, the user can disable it if necessary").
