@@ -289,8 +289,6 @@ program calling `/admin-api` gets HTTP **202** with `pending: true`,
   * Not the administrator who asked.
   * Someone who holds the authority the act needs: Admin Write, or Security
     Administrator for a security change.
-  * In a trust realm, one of that realm's own administrators or one of the
-    default realm's, who administer every realm.
 * **Approving needs a recent sign-in.** It asks for one within
   `account.recentAuthMinutes`, and the console signs you in again first if
   needed.

@@ -847,12 +847,7 @@ file's header argues each point. What a maintainer needs quickly:
   The lone-administrator door it leaves (revoking the others) is a row: a
   revoke leaving fewer than two holders is held. A Security Administrator
   counts as an approver only while also holding Admin Write, because the
-  decision operation is a write at the gate. **In a trust realm the
-  people who could decide are the realm's own roster and the service's**
-  (`approversOf()`): the default realm's administrators administer every
-  realm. A name on both counts once, since `mayDecide()` compares names, and
-  Admin Write is asked on the same roster as the role. `rosterFor()` is given
-  the realm by name; without one it answers for the default realm. `/admin/mode` draws `state()`.
+  decision operation is a write at the gate. `/admin/mode` draws `state()`.
 * **The patterns are #1180's, not its module**: a `realms.map()` store
   declared here (`dualControl.requests`, GLOBAL tier, minted rows, so no
   table), the deadline at every read, the realm-scope
