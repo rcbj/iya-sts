@@ -32,6 +32,8 @@
 
 delete process.env.CONFIG_FILE;
 
+const fs = require('fs');
+const path = require('path');
 const nodeCrypto = require('crypto');
 const realms = require('../common/realms');
 const ldap = require('../ldap/ldap_server');
@@ -151,7 +153,7 @@ function classifier(t) {
           'B3. a GET is never one');
   t.equal(kindOf('POST', '/admin/policies', 'no-such-action'), null,
           'B4. an action no kind answers is not one');
-  t.equal(kindOf('POST', '/admin/agent-standing/revoke', ''), null,
+  t.equal(kindOf('POST', '/admin/agent-standing', 'revoke'), null,
           'B5. revoking an agent\'s standing approval is Admin Write\'s ' +
           '(#3028)');
   t.equal(kindOf('POST', '/admin/agent-platforms', 'register'), 'platform',
@@ -162,6 +164,19 @@ function classifier(t) {
           'B7a. taking the compromise mark off an agent is one (#3028)');
   t.equal(kindOf('POST', '/admin/agent-risk', 'compromise'), null,
           'B7b. and putting it on is not');
+  // A page `classify()` knows and PATHS does not is never asked about, so its
+  // changes were Admin Write's at the API: `/admin/agent-risk` was one.
+  const known = (fs.readFileSync(path.join(__dirname, '..', 'common',
+    'security_operations.js'), 'utf8').match(/case ['"]\/admin\/[^'"]+/g) ||
+    []).map(function (one) {
+    return one.slice(6);
+  });
+  t.check(known.length > 10 && known.every(function (one) {
+    return SecurityOperations.PATHS.indexOf(one) >= 0;
+  }), 'B7c. every page the classifier knows is one it is asked about',
+          known.filter(function (one) {
+            return SecurityOperations.PATHS.indexOf(one) < 0;
+          }).join(', '));
   // EVERY KIND, so a kind registered tomorrow is covered with no edit.
   const uncovered = PolicyKinds.list().filter(function (kind) {
     return kindOf('POST', '/admin/policies',

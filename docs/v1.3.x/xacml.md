@@ -81,7 +81,10 @@ uses a backreference, or applies a quantifier to a group that is itself
 quantified or an alternation, such as `(a+)+` or `(a|aa)*`
 (`STS-XACML-0338`); write the repetition once, as `a+`. A policy stored
 before 1.2.0 still loads, and the Policies page lists such a pattern among
-its problems. At evaluation the same shapes, and a value longer than 4096
+its problems. The page also says when the realm's `signal-response` policy has
+no rule for an event about an AI agent, as one saved before 1.3.0 has none
+([What a partner reports](agents.md#what-a-partner-reports)). At evaluation the
+same shapes, and a value longer than 4096
 characters, make the match **Indeterminate** (`STS-XACML-0339`), whether the
 pattern was written in the policy or taken from an attribute. A remote PEP
 decides the same way.

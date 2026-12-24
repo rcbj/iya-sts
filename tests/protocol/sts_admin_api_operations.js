@@ -5541,15 +5541,15 @@ function agentRows() {
     "sts_agent_standing.js": ["agents/setApprovalPolicy",
       "agent-standing/restore", "agent-standing/schedule"],
     "sts_agent_txn_token.js": ["agent-standing/revoke"],
+    "sts_agent_risk.js": ["agents/setUnassessedRisk", "agent-risk/assess",
+      "agent-risk/compromise", "agent-risk/clearCompromise"],
     "sts_agent_host.js": ["agent-hosts/create", "agent-hosts/update",
       "agent-holds/place", "agent-holds/restore", "agent-holds/check"],
     "sts_agent_host_metrics.js": ["agent-hosts/delete",
       "agent-hosts/end-session"],
     "sts_agent_governance.js": ["agents/unrestrict", "agents/quarantine",
       "agents/releaseQuarantine", "agents/askSponsor", "agents/review",
-      "agents/runDrill", "agent-delegations/complete"],
-    "sts_agent_risk.js": ["agents/setUnassessedRisk", "agent-risk/assess",
-      "agent-risk/compromise", "agent-risk/clearCompromise"]
+      "agents/runDrill", "agent-delegations/complete"]
   };
   const out = {};
   Object.keys(jobs).forEach(function (job) {

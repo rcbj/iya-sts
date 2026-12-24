@@ -4688,7 +4688,10 @@ changing it; the block headed *THE CERTIFICATE BIND* above `server.bind` in
   identity, `0183`, logged STS-TLS-0063 — `common/CLAUDE.md` 3df); `stillHeld()` and revocation are asked; a disabled account
   is refused; nothing is read off a CN or subject and no entry is created.
   An APPLICATION's certificate is refused (`0185`) by #106's rule that only a
-  person binds. **A certificate from an outside authority trusted through
+  person binds. **A certificate that is an agent's credential binds nobody**,
+  a person's or a stored one included (`STS-AGENT-0693`, #3028): the register
+  of agents is asked by its fingerprint, and one that cannot answer refuses.
+  **A certificate from an outside authority trusted through
   `/admin/tls/trust` (`issuedHere: false`) was refused (`0182`, retired)
   until #1061**, which is how such an entry is now "configured ahead of
   time": the gate is asked `{ stored: true }`, and the certificate binds as
