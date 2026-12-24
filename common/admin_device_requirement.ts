@@ -26,10 +26,10 @@
 // first administrator of an install — or every administrator of one upgraded
 // to 1.2.0 — holds no compliant device. So while the switch is in force and
 // the realm is NOT ARMED, the rule is not in the bag and every administrator
-// is admitted as before; the first time a CONSOLE ADMINISTRATOR (a member of
-// a roster group, `admin_rbac.rolesOf().groups` — never the open console's
-// "everybody") is ALLOWED an administrative credential from a device that
-// passes the compliant test, the realm is armed, and from then on the rule
+// is admitted as before; the first time a CONSOLE ADMINISTRATOR (any
+// console role by membership, `roles.holdsConsoleRole()` — never the open
+// console's "everybody") is ALLOWED an administrative credential from a device
+// that passes the compliant test, the realm is armed, and from then on the rule
 // holds for every administrator. Arming on an admitted sign-in rather than on
 // a compliance write proves that somebody can actually meet the rule — the
 // device is recognisable at a sign-in, not merely marked — before it can
@@ -80,7 +80,7 @@
 // store is GLOBAL-tier (`persistence/tiers.js`).
 //
 // A LIBRARY (rule 3): it registers no route. `issuance_gate.js` requires it
-// LAZILY (that file is a leaf), and it reaches `mode`, `admin_rbac` and
+// LAZILY (that file is a leaf), and it reaches `mode`, `roles` and
 // `audit` lazily too.
 // ===========================================================================
 
@@ -133,10 +133,10 @@ const TOKEN_KINDS = ['issue-access-token', 'issue-refresh-token',
 interface AdminDeviceRequirementDeps {
   log: Json;
   config: Json;
-  // Lazily: `mode` resolves `auto`, `admin_rbac` says who is an
+  // Lazily: `mode` resolves `auto`, `roles` says who is an
   // administrator, `audit` records the arming.
   mode: () => Json;
-  rbac: () => Json;
+  roles: () => Json;
   audit: () => Json;
   now: () => number;
 }
@@ -155,7 +155,7 @@ class AdminDeviceRequirement {
   /**
    * Builds the requirement over its dependencies.
    *
-   * @param deps - the logger, `config`, lazy readers of `mode`, `admin_rbac`
+   * @param deps - the logger, `config`, lazy readers of `mode`, `roles`
    *   and `audit`, and a clock
    */
   constructor(private readonly deps: AdminDeviceRequirementDeps) {
@@ -167,7 +167,7 @@ class AdminDeviceRequirement {
    * Returns the dependencies the module's own instance is built with.
    *
    * @returns a logger, the real `config`, lazy requires of `mode`,
-   *   `admin_rbac` and `audit`, and `Date.now`
+   *   `roles` and `audit`, and `Date.now`
    */
   static defaultDeps(): AdminDeviceRequirementDeps {
     const log = require('bunyan').createLogger({
@@ -181,8 +181,8 @@ class AdminDeviceRequirement {
       mode: function (): Json {
         return require('./mode');
       },
-      rbac: function (): Json {
-        return require('../admin-ui/admin_rbac');
+      roles: function (): Json {
+        return require('./roles');
       },
       audit: function (): Json {
         return require('./audit');
@@ -441,33 +441,27 @@ class AdminDeviceRequirement {
     return out;
   }
 
-  // A member of a console roster group (`credentials.ts`'s reading for #246):
-  // never `read`/`write`, which are true for everybody while the roster is
-  // empty, so an open console cannot arm the realm for a person who is not
-  // an administrator.
+  // A holder of a console role by membership, any of the three
+  // (`credentials.ts`'s reading for #246, #3283): never through the open
+  // console, which is everybody's, so it cannot arm the realm for a person
+  // who is not an administrator. Asked in the ambient realm, the one being
+  // armed (#2236 F).
   //
-  // THE ROSTER OF THE REALM BEING ARMED, NAMED (#2236 F). `rolesOf()` with
-  // no realm reads the roster BOUND in `admin_rbac`, which is the DEFAULT
-  // realm's whatever realm is ambient — so until then a trust realm never
-  // armed (its administrators are on its own roster, not the default's), and
-  // a person of the same name on the default realm's roster would have armed
-  // it. `role_permissions.ts` asks it the same way.
+  // **WHAT CANNOT BE READ IS A NO HERE, WHERE EVERY OTHER CALLER OF THE
+  // QUESTION TAKES A YES.** They add a rule for one sign-in; this arms the
+  // realm, for good and for every administrator, on the word that somebody
+  // among them can meet the rule. Unread, that somebody may be no
+  // administrator at all. The next administrator's sign-in arms it.
   private isAdministrator(username: string): boolean {
     const { log } = this.deps;
     log.debug("Entering AdminDeviceRequirement.isAdministrator().");
     let out = false;
     try {
-      const roles = this.deps.rbac().rolesOf(username,
-                                             realms.currentId()) || {};
-      const groups = Array.isArray(roles.groups) ? roles.groups : [];
-      out = groups.some(function (g: Json): boolean {
-        return !!g && (g.role === 'read' || g.role === 'write');
-      });
+      out = this.deps.roles().holdsConsoleRole('user', username,
+                                               { unread: 'throw' });
     } catch (e) {
       log.debug("Caught in AdminDeviceRequirement.isAdministrator(): " +
                 ((e && e.message) || e));
-      // No console in this process: nobody is an administrator, and nothing
-      // is armed.
       out = false;
     }
     log.debug("Leaving AdminDeviceRequirement.isAdministrator(). " + out);

@@ -125,7 +125,7 @@ interface BrowserDevicesDeps {
   signer: () => Json;
   verifiers: () => Map<string, Json>;
   certificateHeaderFor: (useCase: string, alg: string, kid: string) => Json;
-  consoleRolesOf: (username: string) => Json;
+  holdsConsoleRole: (username: string) => boolean;
   realmId: () => string;
   now: () => number;
 }
@@ -186,37 +186,17 @@ class BrowserDevices {
                                       kid: string): Json {
         return helpers.certificateHeaderFor(useCase, alg, kid);
       },
-      // MEMBERSHIP OF THE CONSOLE ROSTER'S GROUPS — `credentials.ts`'s
-      // reading (#246): not `read`/`write`, which are true for everybody
-      // while the roster is empty. Found lazily, because
-      // `admin-ui/admin_rbac.ts` requires the console and a library here
-      // must not; a process with no console has no administrators.
-      // THE ROSTER OF THE REALM THE BROWSER SIGNS IN TO, named (#2236):
-      // unnamed, `rolesOf()` read the DEFAULT realm's, so a trust realm's own
-      // administrator could skip the second factor on a remembered browser,
-      // and a person of the same name on the default roster could not. The
-      // question is about the person signing in here, so it is not the
-      // service roster's: a service administrator signs in through the
-      // default realm, which is then the realm named.
-      consoleRolesOf: function (username: string): Json {
-        try {
-          const rbac = require('../admin-ui/admin_rbac');
-          const groups = (rbac.rolesOf(username, realms.currentId()) ||
-                          {}).groups;
-          const list = Array.isArray(groups) ? groups : [];
-          return {
-            read: list.some(function (g: Json): boolean {
-              return g.role === 'read' || g.role === 'write';
-            }),
-            write: list.some(function (g: Json): boolean {
-              return g.role === 'write';
-            })
-          };
-        } catch (e) {
-          helpers.log.debug("Caught in consoleRolesOf(): " +
-                            ((e && e.message) || e));
-          return { read: false, write: false };
-        }
+      // A CONSOLE ROLE HELD BY MEMBERSHIP, any of the three —
+      // `credentials.ts`'s reading (#246, #3283): not through the open
+      // console, which is everybody's. Asked in the ambient realm, the one
+      // the browser signs in to (#2236): a trust realm's own administrator
+      // is asked for the second factor there, and a person of the same name
+      // on the default realm's roster is not. Where it cannot be read the
+      // answer is yes, and the second factor is asked for.
+      holdsConsoleRole: function (username: string): boolean {
+        helpers.log.debug("Entering holdsConsoleRole().");
+        helpers.log.debug("Leaving holdsConsoleRole().");
+        return require('./roles').holdsConsoleRole('user', username);
       },
       realmId: function (): string {
         return realms.currentId();
@@ -799,8 +779,7 @@ class BrowserDevices {
     if (NEVER_SKIP_CLIENTS.indexOf(String(s.clientId || '')) >= 0) {
       return no('the admin console, user portal and debugger always ask');
     }
-    const roles = this.deps.consoleRolesOf(String(s.username || '')) || {};
-    if (roles.read || roles.write) {
+    if (this.deps.holdsConsoleRole(String(s.username || ''))) {
       return no('an administrator is always asked');
     }
     const level = String(s.riskLevel || '').toUpperCase();
