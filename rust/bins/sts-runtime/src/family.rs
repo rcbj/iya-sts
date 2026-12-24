@@ -47,7 +47,7 @@ pub struct HeldCertificate {
 
 /// One protocol family. Everything but its name has a default, so a family
 /// says only what it has.
-pub trait Family: Send + Sync {
+pub trait Family: std::any::Any + Send + Sync {
     /// The first segment of its paths under `/admin-api`.
     fn name(&self) -> &'static str;
 
@@ -478,6 +478,8 @@ pub struct Shared {
     /// The hardware tokens, for the portal's page of them. Unset likewise.
     pub(crate) hardware_tokens:
         OnceLock<Weak<crate::family_hardware_tokens::HardwareTokenFamily>>,
+    /// The KDC, for the portal's own page. Unset until it is declared.
+    pub(crate) kerberos: OnceLock<Weak<crate::family_kerberos::KerberosFamily>>,
 }
 
 /// `federationVerifierMetadata()` of the ambient realm at a base URL.
@@ -560,6 +562,7 @@ impl Shared {
             partner_signals: OnceLock::new(),
             federation: OnceLock::new(),
             hardware_tokens: OnceLock::new(),
+            kerberos: OnceLock::new(),
             deps,
             door,
             registers,
@@ -733,6 +736,16 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
 pub struct Families(Vec<Arc<dyn Family>>);
 
 impl Families {
+    /// One family as what it is, for a test of its insides.
+    #[cfg(test)]
+    pub(crate) fn the<T: Family>(&self) -> &T {
+        fn any(family: &dyn Family) -> &dyn std::any::Any {
+            family
+        }
+        let mut each = self.0.iter().map(|f| any(f.as_ref()));
+        each.find_map(|f| f.downcast_ref()).unwrap()
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn routes(&self) -> axum::Router {
         self.0

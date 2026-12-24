@@ -39,6 +39,7 @@ pub mod keystore;
 pub mod ldif;
 pub mod ldif_driver;
 pub mod live_directory;
+pub mod login;
 pub mod mariadb;
 pub mod memory;
 pub mod merge;

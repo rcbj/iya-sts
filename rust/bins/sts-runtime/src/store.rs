@@ -59,6 +59,7 @@ use sts_core::log::tag;
 use sts_core::mode::Mode;
 use sts_core::realm_store::{partition_id, Reconcile, StoreHandles};
 use sts_core::settings::{Settings, Source};
+use sts_store::login::Pooling;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::origin::{AdoptOptions, Adopted};
 use sts_store::persistence::{Persistence, StoreMode};
@@ -268,14 +269,34 @@ pub fn open_database(
     // Read once, before the pool exists, so an unusable file is the fatal
     // refusal its message is written for (`openStore()`).
     let ca = database_tls_ca(settings)?;
+    let ms = |key: &str| {
+        let ms = settings.value_of(key).as_int().max(0);
+        Duration::from_millis(ms.unsigned_abs())
+    };
+    // Node's 0 is twice its request workers, which this runtime has none of.
+    let size = settings.value_of("persistence.poolSize").as_int();
+    let size = usize::try_from(size).ok().filter(|n| *n > 0).unwrap_or(10);
+    let pooling = Pooling {
+        connections: size,
+        wait: ms("persistence.poolWaitMs"),
+        connect: ms("persistence.connectTimeoutMs"),
+        idle: ms("persistence.idleTimeoutMs"),
+    };
     Ok(Some(match store {
         StoreMode::Mariadb => Database::Mariadb(Arc::new(
-            MariadbDriver::new(url.as_str(), verify, &ca.pem, 10)
+            MariadbDriver::new(url.as_str(), verify, &ca.pem, size)
+                .and_then(|d| d.pooled(pooling))
                 .map_err(|e| e.to_string())?,
         )),
         _ => Database::Postgres(Arc::new(
-            PostgresDriver::with_ca_files(url.as_str(), verify, &ca.files, 10)
-                .map_err(|e| e.to_string())?,
+            PostgresDriver::with_ca_files(
+                url.as_str(),
+                verify,
+                &ca.files,
+                size,
+            )
+            .and_then(|d| d.pooled(pooling))
+            .map_err(|e| e.to_string())?,
         )),
     }))
 }

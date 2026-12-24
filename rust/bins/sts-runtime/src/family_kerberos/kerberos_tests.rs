@@ -35,6 +35,8 @@ use tower::ServiceExt;
 
 use crate::stack::Stack;
 
+mod node_tests;
+
 const AES256: i64 = 18;
 const PEOPLE_PASSWORD: &str = "password!";
 
@@ -570,6 +572,11 @@ async fn negotiate(
     (token, session)
 }
 
+/// A person's name, or a service's of two parts.
+fn named(who: &str) -> PrincipalName {
+    PrincipalName::new(1, &who.split('/').collect::<Vec<_>>())
+}
+
 /// The header a client sends with a ticket.
 fn presented(
     ticket: Ticket,
@@ -578,6 +585,19 @@ fn presented(
     who: &str,
 ) -> String {
     use base64::Engine as _;
+    let token = gss_token(ticket, session, realm, who);
+    let token = encode_neg_token_init(None, Some(&token), None).unwrap();
+    let token = base64::engine::general_purpose::STANDARD.encode(token.token);
+    format!("Negotiate {token}")
+}
+
+/// The AP-REQ of a ticket, as GSS-API frames it.
+fn gss_token(
+    ticket: Ticket,
+    session: &EncryptionKey,
+    realm: &str,
+    who: &str,
+) -> Vec<u8> {
     let flags = gss::build_gss_checksum(&gss::GssChecksumOptions {
         flags: vec![2, 16, 32],
         ..gss::GssChecksumOptions::default()
@@ -585,7 +605,7 @@ fn presented(
     let proof = Authenticator {
         vno: 5,
         crealm: realm.to_string(),
-        cname: PrincipalName::new(1, &[who]),
+        cname: named(who),
         cksum: Some(Checksum {
             r#type: gss::CHECKSUM_TYPE_GSS,
             checksum: flags.unwrap(),
@@ -608,13 +628,7 @@ fn presented(
             &proof.encode(),
         ),
     };
-    let token = gss::encode_initial_context_token(
-        gss::TOK_ID_AP_REQ,
-        &ap.encode().unwrap(),
-    );
-    let token = encode_neg_token_init(None, Some(&token), None).unwrap();
-    let token = base64::engine::general_purpose::STANDARD.encode(token.token);
-    format!("Negotiate {token}")
+    gss::encode_initial_context_token(gss::TOK_ID_AP_REQ, &ap.encode().unwrap())
 }
 
 /// An answer of the door: its status, its headers and its page.
@@ -765,7 +779,7 @@ impl Forged<'_> {
             flags: self.flags.to_vec(),
             key: session.clone(),
             crealm: realm.to_string(),
-            cname: PrincipalName::new(1, &[self.who]),
+            cname: named(self.who),
             transited: None,
             authtime: at(self.authtime),
             starttime: self.starttime.map(at),
@@ -798,6 +812,17 @@ impl Forged<'_> {
     fn token(&self) -> String {
         let held = self.made();
         presented(held.ticket, &held.key, &held.realm, &held.who)
+    }
+
+    /// The token as a token exchange is sent it.
+    fn gss(&self) -> String {
+        let held = self.made();
+        sts_crypto::b64::encode(&gss_token(
+            held.ticket,
+            &held.key,
+            &held.realm,
+            &held.who,
+        ))
     }
 }
 

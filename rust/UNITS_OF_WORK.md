@@ -754,3 +754,53 @@ D1 and D2 meet in one type, the asynchronous fetch, which D1 fills by a value
 and D2 by a key. It is written first, with both forms, in step 1. People and
 devices stay resident until both pieces are in; one switch in the declaration
 turns them, so neither piece can break the other's callers.
+
+## 12. Before units are on by default
+
+Units on by default comes before the cutover (2026-12-23): without them people
+and devices have to stay in memory, and a start grows with their number. Units
+off stays for a service that keeps everything in memory. Who does a point
+strikes it out here, with the head it came in. The list was written from the
+work of the days before, so look first whether a point still stands.
+
+**Something wrong could be stored or told**
+
+| | What | Whose |
+|---|---|---|
+| 1a | The LDAP door opens no unit: one for each operation | units |
+| 1b | The Kerberos door opens none: one for each exchange | SAML |
+| 2 | Creating a realm, its settings and its name are seen before the commit, and a removal is not undone by a refusal | directory |
+| 3 | The certificate authority writes outside the unit: a certificate of an act that is then refused | trust |
+| 4 | Rows that were read are not compared at the commit, only written ones, and an operation that wrote nothing is not checked at its end. No harm while everything is in memory and the publication is held; needed before a read may wait | units |
+| 5 | What calls a partner or runs long says so: `outside()`, `held_back()`, an `Effect`; imports and bulk acts `step()` or `item()` | every owner |
+| 6 | A claim won by an act that is rolled back is released, as a compensation | every owner |
+| 7 | A value spent out of an entry needs a claim: two changes of one attribute are merged, and both would win | directory |
+| 8 | `sts-pdp` numbers a revision when it is told of a change, not after the commit | SAML |
+
+**It stops or slows others**
+
+| | What | Whose |
+|---|---|---|
+| 9 | An act keeps its turn to its end, also while it waits for a crypto thread, and up to 16 s for a claim | units |
+| 10a | The audit log's export and synchronous SMTP wait without `unit::waiting()` | directory |
+| 10b | So do the secrets vault and the KMS | trust |
+| 11 | A task of `within()` does not carry the turn of who started it | units |
+| 12 | A large LDAP search keeps others from the directory; ends with a tree for each operation | units |
+
+**An operator or a client sees it**
+
+| | What | Whose |
+|---|---|---|
+| 13 | Concurrent first sign-ins of one person may be answered 503 | units |
+| 14 | A refusal that is a redirect (302, 303) of a request whose session ended is answered 503 | trust |
+| 15 | The audit row of an act that was rolled back stays, MARKED AS ROLLED BACK; the report of an expired session goes after the commit of its end | directory |
+| 16 | One-time-code counters are raised outside the unit, on purpose: a refused attempt counts. It has to stay so | nobody |
+
+**Tests and the setting**
+
+| | What | Whose |
+|---|---|---|
+| 17 | The setting counts only where it is SET; its own default is `true`, as in Node. One line, and then the tests without a database run with units on for the first time | units |
+| 18 | At least five fixtures of the runtime assume development mode | units |
+| 19 | Every Rust suite and every job of `tests/protocol/` with units on, both engines, one node and two; then the same load off and on, for the cost | all |
+| 20 | `an_act_that_was_undone_is_told_to_nobody` failed once and is not explained; nor are 212 rows in the inbox of the shared-signals receiver | units |

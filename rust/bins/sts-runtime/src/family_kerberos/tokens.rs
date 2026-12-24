@@ -439,8 +439,8 @@ impl KerberosFamily {
         })
     }
 
-    // The ambient realm's Kerberos realm.
-    fn realm_here(&self) -> String {
+    // The ambient realm's Kerberos realm. A hot path: one lookup; no span.
+    pub(super) fn realm_here(&self) -> String {
         let here = ambient::current_id();
         self.principals.contexts.of(&here).kerberos.realm.clone()
     }
@@ -676,7 +676,7 @@ impl KerberosFamily {
                 etypes: ISSUE_ETYPES.to_vec(),
                 forwardable: order.forwardable,
                 forwarded: false,
-                lifetime_seconds: Some(order.lifetime_seconds as f64),
+                lifetime_seconds: order.lifetime_seconds.map(|s| s as f64),
                 authtime: None,
                 carried_pac: order.carried_pac.map(<[u8]>::to_vec),
                 delegation,
@@ -730,6 +730,7 @@ impl KerberosFamily {
             token: STANDARD.encode(&bytes),
             key_identifier: key_identifier_of(&bytes),
             proof_key: subkey.key,
+            etype,
             created,
             expires: created + chrono::Duration::seconds(skew),
             service_principal: format!("{}@{}", order.target.spn, wanted.realm),

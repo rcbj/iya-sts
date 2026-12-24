@@ -28,7 +28,7 @@ use sts_spiffe::proto::broker::api_server::ApiServer;
 use sts_spiffe::proto::spire::api::server as spire;
 use sts_spiffe::proto::workload::spiffe_workload_api_server as workload;
 use sts_spiffe::surface::{listener_sentence, not_private};
-use tokio::net::{TcpListener, UnixListener};
+use tokio::net::{TcpListener, UnixListener, UnixStream};
 use tokio::runtime::Handle;
 use tokio::task::{JoinHandle, JoinSet};
 use tonic::codec::CompressionEncoding::{Deflate, Gzip};
@@ -303,10 +303,21 @@ impl Address {
     }
 }
 
+/// Whether nobody listens on a socket any more. Only a refused connection
+/// says so: one that is busy, or that this process may not reach, is
+/// somebody's.
+async fn is_stale(path: &Path) -> bool {
+    match UnixStream::connect(path).await {
+        Ok(_) => false,
+        Err(e) => e.kind() == std::io::ErrorKind::ConnectionRefused,
+    }
+}
+
 /// `prepareSocketPath(socketPath, privateSocket)`: its directory, and a
-/// stale socket taken out of the way. Whatever fails here fails again as
-/// the socket is bound, and is reported there.
-fn prepare_path(path: &Path, private: bool) {
+/// stale socket taken out of the way, but never one that another process
+/// answers on. Whatever fails here fails again as the socket is bound, and
+/// is reported there.
+async fn prepare_path(path: &Path, private: bool) {
     let directory = path.parent().unwrap_or(Path::new("/"));
     let mode = if private {
         PRIVATE_DIRECTORY_MODE
@@ -330,14 +341,21 @@ fn prepare_path(path: &Path, private: bool) {
     match std::fs::metadata(path) {
         Err(e) => tracing::debug!("spiffe: nothing at that path ({e})."),
         Ok(held) if held.file_type().is_socket() => {
-            unlink(path);
-            tracing::warn!(
-                "spiffe: a stale socket was at {} and has been removed. That \
-                 is the ordinary leftover of a killed process — but if \
-                 another copy of this service is running and listening \
-                 there, this one has just taken the path from it.",
-                path.display()
-            );
+            if is_stale(path).await {
+                unlink(path);
+                tracing::warn!(
+                    "spiffe: a stale socket was at {} and has been removed: \
+                     nobody was listening there, which is the ordinary \
+                     leftover of a killed process.",
+                    path.display()
+                );
+            } else {
+                tracing::warn!(
+                    "spiffe: another process has the socket {}, so it is \
+                     left to it and this one does not listen there.",
+                    path.display()
+                );
+            }
         }
         Ok(_) => tracing::error!(
             "{}spiffe: {} exists and is not a socket, so nothing here will \
@@ -783,7 +801,7 @@ impl Spiffe {
             }
             Address::Unix(path) => {
                 let private = surface == Surface::Server;
-                prepare_path(path, private);
+                prepare_path(path, private).await;
                 let listener = UnixListener::bind(path)?;
                 let restricted = private && restrict(path);
                 let mut binding =
@@ -954,6 +972,24 @@ mod tests {
             peer: None,
             restricted: None,
         }
+    }
+
+    #[tokio::test]
+    async fn a_socket_somebody_listens_on_is_left_to_them() {
+        let id = sts_crypto::random::random_uuid().unwrap();
+        let dir = std::env::temp_dir().join(format!("sts-spiffe-{id}"));
+        let path = dir.join("api.sock");
+        prepare_path(&path, true).await;
+        let theirs = UnixListener::bind(&path).unwrap();
+        prepare_path(&path, true).await;
+        assert!(UnixListener::bind(&path).is_err());
+        assert!(UnixStream::connect(&path).await.is_ok());
+        // Killed, a process leaves the file and nobody behind it.
+        drop(theirs);
+        assert!(path.exists());
+        prepare_path(&path, true).await;
+        assert!(UnixListener::bind(&path).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

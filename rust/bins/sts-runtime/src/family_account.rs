@@ -22,6 +22,7 @@ mod devices;
 mod factors;
 mod gnap;
 mod grants;
+mod kerberos;
 mod lacking;
 mod offers;
 mod passkeys;
@@ -660,6 +661,8 @@ impl AccountPorts for Account {
         Some(match asked.id {
             "getActivation" => self.open_activation(asked),
             "activate" => self.activate(asked),
+            "getKerberos" => return self.kerberos(asked),
+            "makeKeytab" => return self.make_keytab(asked),
             "getPassword" => self.password(asked),
             "changePassword" => self.change_password(asked),
             "getAppPasswords" => self.app_passwords(asked),
