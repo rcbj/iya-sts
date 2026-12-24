@@ -745,8 +745,9 @@ async function actions(t) {
   const row = w.book.waitingFor('alice')[0];
   t.check(row.operation === 'delete_record' &&
     row.resource === ACTION.identifier && JSON.stringify(row.details) ===
-    JSON.stringify([{ name: 'name', value: ACTION.details.name },
-                    { name: 'reason', value: 'Copy' }]) &&
+    JSON.stringify([{ name: 'name', value: ACTION.details.name,
+                      checked: false },
+                    { name: 'reason', value: 'Copy', checked: false }]) &&
     !('payee' in row) && !('amount' in row) && !('currency' in row),
   'K. they see the operation, the resource and the details, and no payment',
   JSON.stringify(row));

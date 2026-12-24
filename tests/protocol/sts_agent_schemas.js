@@ -163,7 +163,8 @@ async function acting(w) {
   });
   agent.delegation = (await kit.delegate(BASE, w.dn, agent.urn, w.dn, {
     scopes: [w.scope], heldScopes: [w.scope], audiences: [w.audience],
-    operations: [OPERATION], approval: 'ciba' })).id;
+    operations: [OPERATION], operationClasses: [OPERATION +
+      '=consequential'], approval: 'ciba' })).id;
   const subject = await w.signIn();
   agent.ask = function (id, details) {
     return w.exchange(agent.client, subject, { authorization_details:

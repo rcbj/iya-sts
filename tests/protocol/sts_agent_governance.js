@@ -432,7 +432,8 @@ function transaction(c, operation) {
   log.debug('Leaving transaction().');
   return { type: 'agent_transaction', actions: [operation],
     identifier: c.w.audience,
-    transaction_id: 'agv-' + operation + '-' + kit.stamp() };
+    transaction_id: 'agv-' + operation + '-' + kit.stamp(),
+    details: { reason: 'The governance job asks.' } };
 }
 
 // An agent whose delegation asks for no approval, with these operations.

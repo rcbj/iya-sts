@@ -269,6 +269,8 @@ function main() {
     // --- 5.
     const fifth = w.person('fifth');
     const last = setting(fifth);
+    // The versions its delegation makes are stored after the grant.
+    await require(root + '/common/agent_schemas').ensure(last.urn);
     // As a register does, over an await: read, then written back.
     const stores = [['Agent', credentials.agentStore, last.owned],
       ['Agent', credentials.agentStore, last.kept],

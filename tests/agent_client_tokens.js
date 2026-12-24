@@ -122,7 +122,8 @@ function main() {
     const sent = function (attributes) {
       return Object.keys(attributes).filter(function (name) {
         return ['createtimestamp', 'modifytimestamp', 'entryuuid',
-          'memberof'].indexOf(name.toLowerCase()) < 0;
+          'memberof', 'stsagentrequestschema', 'stsagentresponseschema']
+          .indexOf(name.toLowerCase()) < 0;
       }).map(function (name) {
         return { type: name, values: [].concat(attributes[name]) };
       });
