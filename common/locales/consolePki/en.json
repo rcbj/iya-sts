@@ -426,5 +426,7 @@
   "thObjectLabel": "Object label",
   "thSupersededAt": "Superseded",
   "thCertifiedUntil": "Certified until",
-  "thDestroyAfter": "Destroyed from"
+  "thDestroyAfter": "Destroyed from",
+  "runQueued": "Waiting for its turn. It starts within a few seconds, and goes on if you leave this page.",
+  "runRunning": "Running. A slow signature algorithm can take a minute or more; it goes on if you leave this page."
 }

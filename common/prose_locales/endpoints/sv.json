@@ -971,6 +971,10 @@
     "en": "22e0c653af6cd6b9",
     "text": "Ändra ett namngivet förtroendelager eller vad ett användningsfall litar på"
   },
+  "endpoints.route./admin-api/pki/run.name": {
+    "en": "2e2676fa28075766",
+    "text": "En hierarkiåtgärd som körs efter sitt svar"
+  },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
     "text": "Bygg en hierarki, utfärda ett nyckelpar, skapa ett certifikat"

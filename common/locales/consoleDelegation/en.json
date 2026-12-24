@@ -26,6 +26,7 @@
   "shapeBoth": "person <strong>and</strong> application",
   "shapePerson": "person",
   "shapeApplication": "application",
+  "shapeAgent": "AI agent",
   "shapeDashedTitle": "Neither ou=users nor ou=applications holds an entry for this. The shape is the one its role implies.",
   "shapeDashed": "drawn from its role &mdash; neither store knows it",
   "selfTargetTitle": "S4U2Self is a request for a ticket to yourself, so the intermediary and the target are one party. There is no line for it in the picture because an arrow leaving a box and coming back is a drawing of nothing.",

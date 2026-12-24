@@ -480,7 +480,10 @@ element that holds somebody else's token:
   application's client secrets as the password;
 * a **SAML assertion** (SAML 2.0 or SAML 1.1) in the security header;
 * a **JWT** this service issued, in the `wsse:BinarySecurityToken` an RSTR
-  hands one back in (ValueType `urn:ietf:params:oauth:token-type:jwt`);
+  hands one back in (ValueType `urn:ietf:params:oauth:token-type:jwt`). In
+  product mode, one bound to a client certificate (`cnf` `x5t#S256`) is
+  accepted only on a connection made with that certificate, and one bound to
+  any other key is refused;
 * a **WS-Security signature over the request** (#521), made with a
   message-signing certificate — see below. It is asked first;
 * a **Kerberos token** for this service's own SPN, alone or with a signature

@@ -1177,6 +1177,19 @@ async function everyReadAnswersAboutThisRealm(doc) {
         String(missing.raw).slice(0, 200));
       continue;
     }
+    // GET /pki/run names a hierarchy act this realm has queued (#1651), and
+    // this one has queued none: its documented refusal is a JSON 404.
+    if (path === "/pki/run") {
+      const none = await get(path + "?run=no-such-run");
+      assert.strictEqual(none.status, HttpStatus.NOT_FOUND,
+        "GET " + api + path + " for a run this realm does not have should " +
+        "answer 404; it answered " + none.status + " " +
+        String(none.raw).slice(0, 200));
+      assert.strictEqual(typeof none.body, "object",
+        "GET " + api + path + "'s 404 should be a JSON object; it was " +
+        String(none.raw).slice(0, 200));
+      continue;
+    }
     // AND SO DOES THE OPENID4VCI NOTIFICATION READ (#594): GET
     // /oid4vci/notifications takes the `notification_id` a Credential
     // Response carried, and this realm has issued none, so it is driven by

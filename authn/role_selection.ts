@@ -72,7 +72,7 @@ interface SelectionDeps {
   loadAuthn(): { sessionById(id: string): any };
   loadEligibility(): { decide(question: any): any;
                        applicationOf(raw: unknown): string;
-                       selectionOn(application: unknown): boolean;
+                       carriesFor(application: unknown): boolean;
                        requiredFor(question: any): { required: boolean;
                                                      application: string;
                                                      roles: string[] } };
@@ -267,12 +267,13 @@ class RoleSelection {
     // recorded that way. And ONLY WHERE DYNAMIC ROLES ARE ON for that
     // application (`roles.dynamicSelection`, `appDynamicRoleSelection`): the
     // setting turns the box, the offer AND the carrying off, so a choice
-    // stored while it was on is not carried once it is off.
+    // stored while it was on is not carried once it is off, nor while the
+    // setting cannot be read.
     const eligibility = this.deps.loadEligibility();
     const applications = (asked.applications || []).map(function (one) {
       return eligibility.applicationOf(one);
     }).filter(function (one: string) {
-      return one && eligibility.selectionOn(one);
+      return one && eligibility.carriesFor(one);
     });
     const rows = RoleSelection.rowsOf(session).map(function (row) {
       return Object.assign({}, row, {

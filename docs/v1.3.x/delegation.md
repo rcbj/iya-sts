@@ -1666,6 +1666,8 @@ refused before the policy is asked (`wst:InvalidRequest`, `STS-WSTRUST-0031`
   * an application is one box however it was named — its identifier, an
     audience it registered, its client_id, or the subject it acts under
     with a `client_credentials` token (`urn:sts:client:<id>` in product);
+  * an [AI agent](agents.md) is one box with the client it authenticates as,
+    marked as an agent;
   * drill-downs per chain, per application and per person.
 * **Who may act for whom** (the page's *policy* section) lists the configured
   relationships, actors with their semantics and subject groups, and

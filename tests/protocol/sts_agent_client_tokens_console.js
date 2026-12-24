@@ -328,6 +328,18 @@ async function inMode() {
   w.spare = await tokens(w.till, alice);
   assert.deepStrictEqual(await live(w.ledger, w.held.concat(w.spare)),
     [true, true, true, true], 'the tokens are live to begin with');
+  // A product realm's console signs in only at an address registered for it,
+  // and a service with no global.publicBaseUrl (the suite's memory mode)
+  // registered none: an operator does.
+  const callback = base + '/admin/callback';
+  const held = await kit.call('GET', base +
+    '/admin-api/applications?application=sts-admin-console');
+  assert.strictEqual(held.status, HttpStatus.OK, held.text.slice(0, 300));
+  if (mode === 'product' && held.text.indexOf(callback) < 0) {
+    await kit.admin(base, '/applications/add', {
+      application: 'sts-admin-console', attribute: 'oauthRedirectUri',
+      value: callback });
+  }
   const who = people.person(Object.assign({ base: base, name: 'admin' },
                                           admin));
   try {

@@ -678,7 +678,12 @@ const MAP_KEY_PROSE = Object.freeze({
     // Grey and dashed, from the hexagon.
     '<strong>Grey and dashed, from the hexagon: this service ISSUED to that ' +
       'party.</strong> It goes to whoever ASKED — the intermediary where a ' +
-      'chain has one, the initial identity where it does not.'
+      'chain has one, the initial identity where it does not.',
+    // An AI agent.
+    '<strong>An AI agent.</strong> An application that an entry under ' +
+      '<code>ou=agents</code> names as its client. The software acts under ' +
+      'that agent\'s identity, and nobody is sitting at it. The first small ' +
+      'line says where the agent is in its lifecycle.'
   ]),
   issuance: Object.freeze([
     // Dotted, into the hexagon.
@@ -5543,7 +5548,10 @@ class AdminViews {
 
     const isPerson = !!entry;
     const isApplication = !!application;
-    const shape = isPerson && isApplication ? 'both'
+    // The agent register's answer (#3028): an agent acts through a client.
+    const agent = this.delegationAgentOf(node, application);
+    const shape = agent ? 'agent'
+                : isPerson && isApplication ? 'both'
                 : isApplication ? 'application'
                 : isPerson ? 'person'
                 // Nothing is known. The ROLE decides, which is the ROLES table
@@ -5557,7 +5565,7 @@ class AdminViews {
       (DomainClasses.User.fromEntry(entry.attributes).cn || [])[0] || '' : '';
     const appName = application ? (application.name || application.dnLabel) :
                     '';
-    const label = cn || appName || node.id;
+    const label = (agent && agent.displayName) || cn || appName || node.id;
 
     // WHAT A PROTOCOL WOULD HAVE TO PRESENT TO REACH THIS BOX. Added
     // 2026-08-27, and it exists because of the paragraph above it: the label is
@@ -5626,8 +5634,9 @@ class AdminViews {
       : (presented && presented !== label ? presented : '');
 
     const parts = [];
+    if (agent) parts.push('AI agent, ' + agent.lifecycle);
     if (isPerson) parts.push('person');
-    if (isApplication) parts.push('application');
+    if (isApplication && !agent) parts.push('application');
     // WHICH STORE HAS NOT HEARD OF IT, and the two are different sentences. A
     // target drawn as a rectangle is missing from `ou=applications` — the
     // REGISTRY — and an initial identity drawn as a figure is missing from
@@ -5648,7 +5657,9 @@ class AdminViews {
     // authenticate, because that page answers the question a delegation raises
     // (what else was issued in their name); the application page otherwise.
     let href = '';
-    if (node.key && known[node.key]) {
+    if (agent) {
+      href = '/admin/agents' + self.queryWith({ agent: agent.identifier }, {});
+    } else if (node.key && known[node.key]) {
       href = '/admin/users' + self.queryWith({ user: node.key }, {});
     } else if (isApplication) {
       href = '/admin/applications' +
@@ -5657,6 +5668,11 @@ class AdminViews {
 
     const title = [
       label === node.id ? node.id : label + ' — ' + node.id,
+      agent
+        ? 'An AI agent, urn:uuid:' + agent.identifier + ', ' +
+          agent.lifecycle + '. Owner: ' + (agent.owner || 'nobody') +
+          '. Purpose: ' + (agent.purpose || 'not given') + '.'
+        : '',
       node.presented && node.presented !== node.id
         ? 'presented as ' + node.presented : '',
       node.application && node.application !== node.id
@@ -5708,7 +5724,53 @@ class AdminViews {
     log.debug("Leaving AdminViews.delegationNodeLook().");
     return { shape: shape, label: label, sublabel: sublabel,
              identifier: identifierLine, title: title,
-             href: href, dashed: !isPerson && !isApplication };
+             href: href,
+             dashed: !isPerson && !isApplication && !agent };
+  }
+
+  // THE AGENT A BOX IS (#3028), asked of the agent register by the client the
+  // box is, or by the agent's own name where it has no client. Where two
+  // agents hold one client the box says neither, and a register that cannot be
+  // read leaves the box what the other two stores say it is: the picture
+  // decides nothing. `agents` is required here, not at the top, because it
+  // seeds policy when it is loaded and its place is the composition root's.
+  /**
+   * Finds the agent a node of the delegation picture is.
+   *
+   * @param node - the node
+   * @param application - its entry in the application registry, or null
+   * @returns the agent as the register holds it, or null
+   */
+  private delegationAgentOf(node: any, application: any): any {
+    const { log, applications } = this.deps;
+    log.debug("Entering AdminViews.delegationAgentOf().");
+    let found = null;
+    try {
+      const register = require('../common/agents');
+      let id = '';
+      (application ? applications.identifiersOf(application) : [])
+        .filter(function (row) {
+          return row.name === 'client_id';
+        }).forEach(function (row) {
+          row.values.forEach(function (value) {
+            id = id || register.holderOfClient(value);
+          });
+        });
+      if (!id) {
+        const own = [node.presented].concat(node.aliases || [])
+          .map(function (name) {
+            return /^urn:uuid:([0-9a-f-]{36})$/i.exec(String(name || ''));
+          }).filter(Boolean)[0];
+        id = own ? own[1].toLowerCase() : '';
+      }
+      found = id ? register.one(id) : null;
+    } catch (e) {
+      log.debug("Caught in AdminViews.delegationAgentOf(): " +
+                ((e && (e as Error).message) || e));
+      found = null;
+    }
+    log.debug("Leaving AdminViews.delegationAgentOf(). " + !!found);
+    return found;
   }
 
   // What every box is called and how it is drawn, worked out once per page.
@@ -5842,7 +5904,12 @@ class AdminViews {
       { art: swatch(line(C.red, '5 3'), 64),
         what: MAP_KEY_PROSE.rows[12] },
       { art: swatch(line(C.grey, '4 3'), 64),
-        what: MAP_KEY_PROSE.rows[13] }
+        what: MAP_KEY_PROSE.rows[13] },
+      { art: swatch('<rect x="3" y="4" width="56" height="32" rx="5" fill="' +
+                    C.panel +
+                    '" stroke="' + C.indigo + '" stroke-width="1.5"/>' +
+                    delegationMap.agentGlyph(9, 8, C.indigo, false), 64),
+        what: MAP_KEY_PROSE.rows[14] }
     ];
     if (options && options.issuance) {
       items.push(
