@@ -2410,9 +2410,8 @@ impl PostgresDriver {
             PostgresDriver::overrides_on(tx, &part.delta, &mut changes).await?;
         }
         for row in &batch.keys {
-            answer
-                .keys
-                .push(PostgresDriver::key_on(tx, row, &mut changes).await?);
+            let said = PostgresDriver::key_on(tx, row, &mut changes).await?;
+            answer.keys.push(row.said(said)?);
         }
         if let Some(change) = &batch.directory {
             answer.outcomes =

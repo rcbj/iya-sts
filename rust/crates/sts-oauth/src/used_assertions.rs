@@ -599,7 +599,9 @@ impl UsedAssertions {
     #[tracing::instrument(level = "debug", skip(self))]
     pub async fn settle(&self, handle: &Handle, spent: bool) {
         if spent && unit::inside() {
-            self.spent_once_it_stands(handle);
+            // Claimed before this operation began, it is this one's to give
+            // back all the same.
+            self.while_it_stands(handle, false);
             return;
         }
         self.rows().settle(handle, spent).await;
@@ -1038,6 +1040,37 @@ mod tests {
             }
             let row = h.peek(key.0, key.1, key.2).await.unwrap();
             assert_eq!(row["state"], "spent");
+        }
+    }
+
+    /// Claimed before the operation it is spent in: used up by one that is
+    /// committed, and good again after one that is not.
+    #[tokio::test]
+    async fn a_document_is_spent_with_its_operation() {
+        let units = unit::Units::new(Arc::new(Settings::new(
+            json!({ "persistence": { "atomicUnits": true } }),
+            HashMap::new(),
+        )));
+        for kept in [false, true] {
+            let h = Arc::new(history());
+            let held = h.claim(&ask()).await.unwrap();
+            let work = {
+                let (h, held) = (h.clone(), held.clone());
+                async move { h.settle(&held, true).await }
+            };
+            units.run("a request", work, |()| kept).await;
+            // It is made spent beside the answer.
+            for _ in 0..100 {
+                tokio::task::yield_now().await;
+            }
+            match h.claim(&ask()).await {
+                Ok(_) => assert!(!kept),
+                Err(NotClaimed::Replay(row)) => {
+                    assert!(kept);
+                    assert!(!used_as(&row).contains("not finished"));
+                }
+                other => panic!("{other:?}"),
+            }
         }
     }
 

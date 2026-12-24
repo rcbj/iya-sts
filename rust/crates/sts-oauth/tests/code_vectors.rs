@@ -552,6 +552,7 @@ async fn the_code_flow() {
                         &sts_crypto::random::random_bytes(n).unwrap(),
                     )
                 }),
+                words: Default::default(),
             })),
             request_objects: None,
             tokens: None,
@@ -858,7 +859,7 @@ async fn the_code_flow() {
             // Connect members of `oidcMetadata()`).
             let doc = if s(&case["name"]) == "/.well-known/openid-configuration"
             {
-                sts_oauth::metadata::oidc_metadata(&inputs, None)
+                sts_oauth::metadata::oidc_metadata(&inputs, None, &[])
             } else {
                 sts_oauth::metadata::as_metadata(&inputs)
             };

@@ -300,7 +300,8 @@ pub trait AuthorityStore: Send + Sync {
         change: Change<'_>,
     ) -> Result<Authorities, String>;
     /// The same OUTSIDE it: durable, and seen by every node, before it
-    /// answers, whatever becomes of the operation.
+    /// answers, whatever becomes of the operation. Refused, nothing of the
+    /// change is held here either.
     async fn establish(
         &self,
         realm: &str,
@@ -333,6 +334,22 @@ pub trait Branch: Send + Sync {
     /// A new SPIFFE Issuing CA under the same Root
     /// (`pki.reissueUseCase()`). CPU work: it makes a key.
     async fn reissue(&self, realm: &str) -> Result<(), String>;
+}
+
+/// Why there is no authority after an attempt to make one.
+enum NotMade {
+    /// None was made, or none was offered to the store.
+    Nothing(String),
+    /// The store did not say that it holds the one it was offered.
+    NotStored(String),
+}
+
+impl From<NotMade> for String {
+    fn from(why: NotMade) -> String {
+        match why {
+            NotMade::Nothing(why) | NotMade::NotStored(why) => why,
+        }
+    }
 }
 
 /// An authority that took another's place.
@@ -756,28 +773,38 @@ impl SpiffeAuthority {
         &self,
         realm: &str,
         kind: Kind,
-    ) -> Result<Authorities, String> {
+    ) -> Result<Authorities, NotMade> {
         let name = named(realm);
         let (made, held) = match kind {
             Kind::Jwt => {
-                let made = self.make_jwt(realm)?;
+                let made = self.make_jwt(realm).map_err(NotMade::Nothing)?;
                 let mut set = |held: &mut Authorities| {
                     if held.jwt.is_empty() {
                         held.jwt = vec![made.clone()];
                     }
                 };
-                let held = self.store.establish(realm, &mut set).await?;
+                let held = self
+                    .store
+                    .establish(realm, &mut set)
+                    .await
+                    .map_err(NotMade::NotStored)?;
                 (made.id, held)
             }
             Kind::X509 => {
-                let domain = self.trust_domain(realm)?;
-                let made = self.make_x509(realm, &domain)?;
+                let domain =
+                    self.trust_domain(realm).map_err(NotMade::Nothing)?;
+                let made =
+                    self.make_x509(realm, &domain).map_err(NotMade::Nothing)?;
                 let mut set = |held: &mut Authorities| {
                     if held.x509.is_empty() {
                         held.x509 = vec![made.clone()];
                     }
                 };
-                let held = self.store.establish(realm, &mut set).await?;
+                let held = self
+                    .store
+                    .establish(realm, &mut set)
+                    .await
+                    .map_err(NotMade::NotStored)?;
                 (made.id, held)
             }
         };
@@ -812,7 +839,7 @@ impl SpiffeAuthority {
             if self.present(realm, kind, &held) {
                 return Ok(held);
             }
-            return self.make(realm, kind).await;
+            return Ok(self.make(realm, kind).await?);
         }
         let began = self.clock.now_ms();
         let value = format!("{}:{realm}", kind.name());
@@ -832,10 +859,15 @@ impl SpiffeAuthority {
                             Ok(held)
                         }
                         Ok(_) => self.make(realm, kind).await,
-                        Err(why) => Err(why),
+                        Err(why) => Err(NotMade::Nothing(why)),
                     };
-                    self.claims.release(&handle).await;
-                    return done;
+                    // What did not answer may have stored it all the same: the
+                    // claim runs out by itself then, and nobody makes a
+                    // second one meanwhile.
+                    if !matches!(done, Err(NotMade::NotStored(_))) {
+                        self.claims.release(&handle).await;
+                    }
+                    return Ok(done?);
                 }
                 Claim::Unavailable(why) => {
                     break format!("the store could not be asked: {why}")

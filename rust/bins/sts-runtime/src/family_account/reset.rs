@@ -255,6 +255,9 @@ impl Account {
         let deps = &self.shared.deps;
         let (who, asked) = (link.who.as_str(), link.asked);
         let held = self.reset_link(link)?;
+        // Before the link is claimed: nobody else's request waits for what
+        // another service takes to answer.
+        super::screened_new(deps, asked);
         let door = if held.source == "self" {
             DOOR
         } else {
@@ -282,7 +285,6 @@ impl Account {
             return Err(no(codes::STS_PORTAL_0072, wrong));
         }
         let mut claimed = self.claimed_reset(link, &held)?;
-        super::screened(deps, &password);
         let own = json!({ "initiatingEntity": "user" });
         let credentials = &deps.credentials;
         let set = credentials.set_password(who, &password, &own);

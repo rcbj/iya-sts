@@ -148,6 +148,7 @@ mod person_rules;
 mod person_rules_tests;
 mod pki;
 mod policy_watch;
+mod post_login_piv;
 mod realm_piv;
 mod realm_removal;
 #[cfg(test)]
@@ -157,6 +158,7 @@ mod request_uris;
 mod risk;
 mod saml;
 mod saml_claims;
+mod scope_words;
 mod serial_turn;
 mod sightings;
 mod sign_in_names;
@@ -173,6 +175,8 @@ mod stapling;
 mod starting;
 mod store;
 mod surface_callbacks;
+#[cfg(test)]
+mod table_lock_tests;
 #[cfg(test)]
 mod test_environment;
 mod threads;

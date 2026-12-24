@@ -11,6 +11,8 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
+use sts_core::errors::codes;
+use sts_core::log::tag;
 use sts_core::settings::Settings;
 use sts_credentials::app_passwords::{AppPasswords, DOORS};
 use sts_credentials::credentials::{without_username, Credentials};
@@ -40,6 +42,7 @@ pub struct ConsoleFactors {
     pub credentials: Arc<Credentials>,
     pub webauthn: Arc<WebauthnPolicy>,
     pub settings: Arc<Settings>,
+    pub risk: Arc<crate::risk::Risk>,
 }
 
 fn on(facts: &Json, name: &str) -> bool {
@@ -357,6 +360,44 @@ impl ConsoleFactors {
             out[same] = held[same].clone();
         }
         out
+    }
+
+    /// The `status` a second factor's settings page carries: the mechanism
+    /// as it stands, told by the module that performs it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn mechanism(&self, operation: &str) -> Option<Json> {
+        match operation {
+            "getTotpSettings" => Some(self.credentials.totp().report()),
+            "getBackupCodesSettings" => {
+                Some(self.credentials.backup_codes().report())
+            }
+            "getWebauthnSettings" => {
+                let mut report = self.webauthn.report();
+                if let Some(mds) = self.metadata_in_force() {
+                    report["mds"] = mds;
+                }
+                Some(report)
+            }
+            _ => None,
+        }
+    }
+
+    /// `riskDatasets.mdsSnapshot()`: the FIDO metadata a passkey is judged
+    /// by. Nothing where the store cannot say: the page then says that it
+    /// is unknown.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn metadata_in_force(&self) -> Option<Json> {
+        let read = self.risk.settle(self.risk.datasets.mds_state());
+        let (code, why) = match read {
+            Ok(Ok(state)) => return Some(state),
+            Ok(Err(refusal)) => (refusal.code, refusal.why),
+            Err(why) => (codes::STS_RISK_0005, why),
+        };
+        tracing::warn!(
+            "{}webauthn: the FIDO metadata in force could not be read: {why}",
+            tag(code)
+        );
+        None
     }
 
     /// `mfaRosterJson(req)`, from the users list of the same query.

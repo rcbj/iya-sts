@@ -34,6 +34,8 @@ mod calls;
 mod connection;
 mod console;
 mod directory;
+#[cfg(test)]
+mod establish_tests;
 mod evidence;
 
 /// `fromSpiffeBundles()`: the certificates of the foreign trust domains.
@@ -223,6 +225,7 @@ impl Spiffe {
             &parts.lifecycle,
             &parts.handles,
             parts.persistence.clone(),
+            parts.units.clone(),
         );
         let directory = Arc::new(SpiffeDirectory {
             live: parts.live.clone(),
@@ -432,7 +435,8 @@ impl Spiffe {
             authority.rotate_due(&realm).await
         });
         let name = "the job spiffe.authority-rotation";
-        match services.units.run(name, rotate, Result::is_ok).await {
+        let done = services.units.run_stored(name, rotate, Result::is_ok);
+        match done.await {
             Ended::Committed(done) | Ended::RolledBack(done) => Ok(done?),
             Ended::Refused(_, why) => Err(why.to_string()),
         }

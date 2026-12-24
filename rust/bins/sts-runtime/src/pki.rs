@@ -7,16 +7,15 @@
 //!
 //! **WHERE THE ROWS LIVE.** Where key material persists (product, a
 //! store, a key-encryption key) the `pki:<scope>` rows are the keystore's,
-//! read at the store's start and SEALED back by [`StoreRows`] in the order
-//! they were attached — merged under the row's lock where the driver merges
-//! (`sts-pki`'s `pki_merge.js` port) — so a hierarchy a 1.x Node install
+//! read at the store's start and SEALED back by [`AuthorityRows`], in the
+//! transaction of the operation that changed them or behind where there is
+//! none, merged under the row's lock ([`Rules`]) — so a hierarchy a 1.x Node install
 //! stored is the one this runtime issues under, and Node reads what it
 //! writes. Anywhere else the hierarchy is this process's memory and is
 //! built at every start, as Node's is in development.
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Path;
@@ -27,204 +26,59 @@ use serde_json::Value as Json;
 use sts_core::mode::Mode;
 use sts_core::realm::RealmRegistry;
 use sts_core::settings::Settings;
+use sts_core::unit;
 use sts_pki::authority::config::base_dn_of_domain;
 use sts_pki::authority::merge;
 use sts_pki::authority::surface::{self, Answer};
-use sts_pki::authority::{Authority, MemoryRows, PkiConfig, RowStore};
+use sts_pki::authority::{Authority, PkiConfig, RowStore};
+use sts_store::authority_rows::{AuthorityRows, HierarchyRules, Merged};
 use sts_store::key_sets::KeySets;
 use sts_threads::crypto::CryptoPool;
 use tokio::sync::Notify;
 
 use crate::crl_directory::{CrlNumbers, Saved};
 
-/// The rows held here, written to the keystore behind.
-pub struct StoreRows {
-    sets: Arc<KeySets>,
-    // realm: forgotten with it.
-    held: Mutex<BTreeMap<String, Json>>,
-    /// Attachments in order, one writer: a later attach of a scope never
-    /// lands before an earlier one.
-    queue: tokio::sync::mpsc::UnboundedSender<(String, Option<Json>, u64)>,
-    // realm: moved on, so a write under way answers to nobody.
-    generation: Mutex<BTreeMap<String, u64>>,
-}
+/// `common/pki_merge.js` as the keystore asks for it.
+struct Rules;
 
-impl StoreRows {
-    /// Holds what the keystore read and starts the writer.
+impl HierarchyRules for Rules {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new(sets: Arc<KeySets>) -> Arc<StoreRows> {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(
-            String,
-            Option<Json>,
-            u64,
-        )>();
-        let mut held = BTreeMap::new();
-        for scope in sets.pki_scopes() {
-            if let Some(row) = sets
-                .pki_row_exact(&scope)
-                .filter(|r| r.as_object().is_some_and(|o| !o.is_empty()))
-            {
-                held.insert(scope, row);
-            }
-        }
-        let rows = Arc::new(StoreRows {
-            sets: sets.clone(),
-            held: Mutex::new(held),
-            queue: tx,
-            generation: Mutex::new(BTreeMap::new()),
-        });
-        let weak = Arc::downgrade(&rows);
-        tokio::spawn(async move {
-            while let Some((scope, row, generation)) = rx.recv().await {
-                let mut mine = row.clone();
-                if let Some(m) = mine.as_mut() {
-                    // A row may not publish a certificate its own CRL
-                    // calls revoked (`dropRevocationsOfLiveTiers()`).
-                    let dropped = merge::live_again(m);
-                    if !dropped.is_empty() {
-                        tracing::warn!(
-                            "{}keystore: the \"{}\" certificate authority listed {} certificate(s) it \
-                             still PUBLISHES as revoked; the revocation(s) were dropped rather than \
-                             written.",
-                            sts_core::log::tag(
-                                sts_core::errors::codes::STS_KEYS_0069
-                            ),
-                            scope,
-                            dropped.len()
-                        );
-                    }
-                }
-                let now = sts_core::time::now_ms_f64() as i64;
-                let decided = sets
-                    .write_pki(
-                        &scope,
-                        mine,
-                        Arc::new(move |base, mine, theirs| {
-                            merge::merge(
-                                base.as_ref(),
-                                &mine,
-                                theirs.as_ref(),
-                                now,
-                            )
-                            .row
-                        }),
-                    )
-                    .await;
-                let Some(rows) = weak.upgrade() else {
-                    break;
-                };
-                match decided {
-                    Ok(stored) => {
-                        // THE STORE'S ROW IS THE ONE HELD, unless this
-                        // process attached something newer meanwhile.
-                        let newest = rows
-                            .generation
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .get(&scope)
-                            .copied()
-                            == Some(generation);
-                        if newest {
-                            let mut held = rows
-                                .held
-                                .lock()
-                                .unwrap_or_else(PoisonError::into_inner);
-                            match stored {
-                                Some(r) => {
-                                    held.insert(scope, r);
-                                }
-                                None => {
-                                    held.remove(&scope);
-                                }
-                            }
-                        }
-                    }
-                    Err(e) => tracing::error!("{}", e),
-                }
-            }
-        });
-        rows
-    }
-}
-
-impl RowStore for StoreRows {
-    fn get(&self, scope: &str) -> Option<Json> {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(scope)
-            .cloned()
-    }
-
-    fn forget(&self, scope: &str) {
-        // Moved on rather than dropped: a write of the old row that is
-        // still under way answers to nobody.
-        *self
-            .generation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(scope.to_string())
-            .or_default() += 1;
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(scope);
-    }
-
-    fn attach(&self, scope: &str, row: Option<&Json>) {
-        {
-            let mut held =
-                self.held.lock().unwrap_or_else(PoisonError::into_inner);
-            match row {
-                Some(r) => {
-                    held.insert(scope.to_string(), r.clone());
-                }
-                None => {
-                    held.remove(scope);
-                }
-            }
-        }
-        let generation = {
-            let mut g = self
-                .generation
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let n = g.get(scope).copied().unwrap_or(0) + 1;
-            g.insert(scope.to_string(), n);
-            n
-        };
-        if self
-            .queue
-            .send((scope.to_string(), row.cloned(), generation))
-            .is_err()
-        {
-            tracing::error!(
-                "{}keystore: the \"{}\" realm's certificate authority CANNOT BE WRITTEN — the writer \
-                 has stopped.",
-                sts_core::log::tag(sts_core::errors::codes::STS_KEYS_0041),
-                scope
-            );
+    fn merge(
+        &self,
+        base: Option<&Json>,
+        mine: &Json,
+        theirs: Option<&Json>,
+    ) -> Merged {
+        let now = sts_core::time::now_ms_f64() as i64;
+        let out = merge::merge(base, mine, theirs, now);
+        Merged {
+            row: out.row,
+            lost: out.lost,
         }
     }
 
-    fn scopes(&self) -> Vec<String> {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .keys()
-            .cloned()
-            .collect()
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn standing(&self, was: &Json, mine: &Json) -> Option<Json> {
+        merge::standing_revocations(was, mine)
     }
 
-    fn persists(&self) -> bool {
-        self.sets.durable()
+    // A row may not publish a certificate its own CRL calls revoked
+    // (`dropRevocationsOfLiveTiers()`).
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn clean(&self, row: &mut Json) -> usize {
+        merge::live_again(row).len()
     }
 }
 
 /// The rows, saying when one changed: the listeners name this service's
 /// authorities to their clients (`keystore.onPkiChange()`).
 struct Followed {
-    rows: Arc<dyn RowStore>,
+    rows: Arc<AuthorityRows>,
+    news: News,
+}
+
+#[derive(Clone)]
+struct News {
     changed: Arc<Notify>,
     /// Moved on when a scope's Issuing CAs are other ones than before
     /// (`key_certification.rs`).
@@ -233,27 +87,48 @@ struct Followed {
     saved: Arc<Saved>,
 }
 
+impl News {
+    fn say(&self, other_issuing: bool) {
+        if other_issuing {
+            self.branches.fetch_add(1, Ordering::AcqRel);
+        }
+        self.changed.notify_one();
+    }
+}
+
 impl RowStore for Followed {
     fn get(&self, scope: &str) -> Option<Json> {
         self.rows.get(scope)
     }
 
+    fn look(&self, scope: &str, at: &mut dyn FnMut(&Json)) {
+        self.rows.look(scope, at);
+    }
+
+    fn changing(&self, scope: &str) -> bool {
+        self.rows.changing(scope)
+    }
+
     fn forget(&self, scope: &str) {
         self.rows.forget(scope);
-        self.branches.fetch_add(1, Ordering::AcqRel);
-        self.changed.notify_one();
+        self.news.say(true);
     }
 
     fn attach(&self, scope: &str, row: Option<&Json>) {
-        let issuing =
-            |r: Option<&Json>| r.and_then(|r| r.get("issuing")).cloned();
-        let before = issuing(self.rows.get(scope).as_ref());
+        let mut before = None;
+        // Looked at, not got: the row being written was made from the one
+        // got last.
+        self.rows.look(scope, &mut |row| {
+            before = row.get("issuing").cloned();
+        });
+        let other = before.as_ref() != row.and_then(|r| r.get("issuing"));
         self.rows.attach(scope, row);
-        if before != issuing(row) {
-            self.branches.fetch_add(1, Ordering::AcqRel);
-        }
-        self.changed.notify_one();
-        self.saved.note(scope);
+        // Nobody is told of what an operation may still take back.
+        let (news, scope) = (self.news.clone(), scope.to_string());
+        unit::after_commit(move || {
+            news.say(other);
+            news.saved.note(&scope);
+        });
     }
 
     fn scopes(&self) -> Vec<String> {
@@ -290,19 +165,17 @@ pub fn authority(
         }
         config
     };
-    let rows: Arc<dyn RowStore> = match sets.filter(|s| s.durable()) {
-        Some(sets) => StoreRows::new(sets),
-        None => Arc::new(MemoryRows::new()),
+    let rows =
+        AuthorityRows::new(sets.filter(|s| s.durable()), Arc::new(Rules));
+    let news = News {
+        changed,
+        branches,
+        saved,
     };
-    let authority = Authority::new(
-        Arc::new(Followed {
-            rows,
-            changed,
-            branches,
-            saved,
-        }),
-        read(),
-    );
+    let told = news.clone();
+    // The node that wrote it sees to the directory's copies of its lists.
+    rows.follow(Arc::new(move |_, other| told.say(other)));
+    let authority = Authority::new(Arc::new(Followed { rows, news }), read());
     authority.read_config(Arc::new(read));
     authority
 }

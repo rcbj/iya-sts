@@ -50,6 +50,46 @@ fn no_test_reads_the_address_of_a_database_itself() {
     );
 }
 
+/// The crates' tests share one database of each engine, and a data key one of
+/// them leaves there stops every later start that has another key-encryption
+/// key. So there is one, spelled as text, as bytes, or taken from `support`.
+#[test]
+fn a_test_on_a_shared_database_has_the_one_key_encryption_key() {
+    let keyed = Regex::new(r"KEK_FILE|kekFile|DataKeys::durable").unwrap();
+    let the_one = Regex::new(
+        r#""ab"\.repeat\(32\)|"(ab){32}"|0xab_u8; 32|kek_file\(\)|interop-kek"#,
+    )
+    .unwrap();
+    let another = Regex::new(r#"repeat\(32\)|random_bytes\(32\)"#).unwrap();
+    let here = Workspace::here();
+    let (mut found, mut read) = (Vec::new(), 0);
+    for rel in here.files().unwrap() {
+        let test = rel.starts_with("crates/") && rel.contains("/tests/");
+        if !test || !rel.ends_with(".rs") || rel == THIS {
+            continue;
+        }
+        let text = std::fs::read_to_string(here.root().join(&rel)).unwrap();
+        if !text.contains("Database::") || !keyed.is_match(&text) {
+            continue;
+        }
+        read += 1;
+        if !the_one.is_match(&text) {
+            found.push(format!("{rel}: names no key-encryption key we know"));
+        }
+        for (n, line) in text.lines().enumerate() {
+            if another.is_match(line) && !the_one.is_match(line) {
+                found.push(format!("{rel}:{}: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(read >= 5, "the scan finds them: {read}");
+    assert!(
+        found.is_empty(),
+        "one key-encryption key for a shared database, \"ab\" 32 times:\n{}",
+        found.join("\n")
+    );
+}
+
 #[test]
 fn every_file_of_nodes_answers_is_there() {
     let named = Regex::new(r#""([\w.-]+-node\.json)""#).unwrap();

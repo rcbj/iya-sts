@@ -641,6 +641,55 @@ impl Units {
         if !self.on() || scope().is_some() {
             return Ended::Committed(work.await);
         }
+        // Not through `run_stored()`: every request's future is in here, and
+        // one more around it doubles the time the compiler takes for it.
+        let (scope, abandoned) = self.opened(name);
+        let out = SCOPE.scope(Some(scope.clone()), work).await;
+        let keep = keep(&out);
+        self.closed(scope, abandoned, out, keep).await
+    }
+
+    /// [`Units::run`], AND WHATEVER THE SWITCH SAYS: what `work` wrote is
+    /// stored before this answers, and nobody saw it earlier. Where the store
+    /// refuses it, none of it is left in memory for a later flush to write.
+    /// For what another node does as soon as it finds it not done, such as
+    /// whatever is written under a claim.
+    // Hot path (every request, where units are on): no span.
+    pub async fn run_stored<T>(
+        self: &Arc<Self>,
+        name: &str,
+        work: impl Future<Output = T>,
+        keep: impl FnOnce(&T) -> bool,
+    ) -> Ended<T> {
+        if scope().is_some() {
+            return Ended::Committed(work.await);
+        }
+        let (scope, abandoned) = self.opened(name);
+        let out = SCOPE.scope(Some(scope.clone()), work).await;
+        let keep = keep(&out);
+        self.closed(scope, abandoned, out, keep).await
+    }
+
+    /// [`Units::run_stored`] for work on a thread that may wait, which
+    /// `runtime` is asked to end it from.
+    #[tracing::instrument(level = "debug", skip(self, runtime, work, keep))]
+    pub fn run_stored_blocking<T>(
+        self: &Arc<Self>,
+        runtime: &tokio::runtime::Handle,
+        name: &str,
+        work: impl FnOnce() -> T,
+        keep: impl FnOnce(&T) -> bool,
+    ) -> Ended<T> {
+        if scope().is_some() {
+            return Ended::Committed(work());
+        }
+        let (scope, abandoned) = self.opened(name);
+        let out = SCOPE.sync_scope(Some(scope.clone()), work);
+        let keep = keep(&out);
+        runtime.block_on(self.closed(scope, abandoned, out, keep))
+    }
+
+    fn opened(self: &Arc<Self>, name: &str) -> (Arc<Scope>, Abandoned) {
         let scope = Arc::new(Scope {
             units: self.clone(),
             name: name.to_string(),
@@ -649,10 +698,18 @@ impl Units {
             held: Arc::default(),
             steps: AtomicU64::new(0),
         });
-        let mut abandoned = Abandoned(Some(scope.clone()));
-        let out = SCOPE.scope(Some(scope.clone()), work).await;
+        (scope.clone(), Abandoned(Some(scope)))
+    }
+
+    async fn closed<T>(
+        self: &Arc<Self>,
+        scope: Arc<Scope>,
+        mut abandoned: Abandoned,
+        out: T,
+        keep: bool,
+    ) -> Ended<T> {
         let unit = scope.unit();
-        if !keep(&out) {
+        if !keep {
             abandoned.0 = None;
             let whole = scope.clone();
             finish(async move {
@@ -878,6 +935,16 @@ where
         return None;
     }
     unit.known(at)?.as_any().downcast::<Staged<V>>().ok()
+}
+
+/// Runs what is nobody's operation, though one is the first to need it: what
+/// it writes stands whatever becomes of the caller's, and is written as work
+/// no unit holds. For what every operation shares and the first to come has
+/// to make, such as a realm's certificate authority: left in the unit, two
+/// units would each make one, and one of them would be refused for it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn apart<R>(work: impl FnOnce() -> R) -> R {
+    SCOPE.sync_scope(None, work)
 }
 
 /// Whether the caller is inside a unit: a request that changes something at
@@ -1306,6 +1373,23 @@ pub fn after_commit(effect: impl FnOnce() + Send + 'static) {
     let ambient = realm::current();
     let effect: Effect =
         Box::new(move || Box::pin(realm::run(ambient, async { effect() })));
+    lock(&scope.unit().after).push(effect);
+}
+
+/// [`after_commit`] for an effect that waits: the operation's answer is not
+/// sent before it is done. Outside a unit the caller awaits it here.
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn once_stored<F>(effect: impl FnOnce() -> F + Send + 'static)
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let Some(scope) = scope() else {
+        effect().await;
+        return;
+    };
+    let ambient = realm::current();
+    let effect: Effect =
+        Box::new(move || Box::pin(realm::run(ambient, effect())));
     lock(&scope.unit().after).push(effect);
 }
 

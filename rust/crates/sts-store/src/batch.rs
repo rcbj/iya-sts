@@ -16,7 +16,9 @@
 
 use serde_json::{Map, Value as Json};
 
-use crate::driver::{KeyMerge, MintedDecided, MintedWrite};
+use crate::driver::{
+    KeyMerge, MintedDecided, MintedWrite, StoreError, StoreResult,
+};
 use crate::model::{DirectoryChange, DirectoryOutcome};
 use crate::shadow::{AppconfigDelta, RealmChange, RealmsDelta};
 
@@ -45,6 +47,20 @@ pub struct OverridesPart {
 pub struct KeyRow {
     pub realm: String,
     pub merge: KeyMerge,
+    /// Whether the batch is refused with it: a row of an operation, which is
+    /// stored whole or not at all.
+    pub whole: bool,
+}
+
+impl KeyRow {
+    /// What its merge came to, or the batch's refusal.
+    // Hot path (inside every transaction with a key row): no span.
+    pub fn said(&self, answer: KeyAnswer) -> StoreResult<KeyAnswer> {
+        match answer {
+            Err(why) if self.whole => Err(StoreError::new(why)),
+            answer => Ok(answer),
+        }
+    }
 }
 
 /// What one key row's merge came to: what the store holds, or why it was

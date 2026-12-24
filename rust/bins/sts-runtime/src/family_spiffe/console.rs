@@ -19,6 +19,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm;
+use sts_core::unit::Ended;
 use sts_directory::model::DirectoryModel;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::paging::{Options, Paging};
@@ -681,16 +682,25 @@ impl Spiffe {
         let realm = ambient();
         let work = async {
             self.made_for_all(&realm).await?;
-            let mut done = Vec::new();
-            if which == "x509" || which == "both" {
-                let made = authority.rotate_x509(&realm, false).await?;
-                done.push(format!("a new X.509 authority ({})", made.id));
+            let rotate = async {
+                let mut done = Vec::new();
+                if which == "x509" || which == "both" {
+                    let made = authority.rotate_x509(&realm, false).await?;
+                    done.push(format!("a new X.509 authority ({})", made.id));
+                }
+                if which == "jwt" || which == "both" {
+                    let made = authority.rotate_jwt(&realm, false).await?;
+                    done.push(format!("a new JWT authority (kid {})", made.id));
+                }
+                Ok::<_, String>(done)
+            };
+            // Nothing is signed with an authority the store does not hold.
+            let name = "a rotation of the SPIFFE authorities";
+            let units = &self.shared.deps.units;
+            match units.run_stored(name, rotate, Result::is_ok).await {
+                Ended::Committed(done) | Ended::RolledBack(done) => done,
+                Ended::Refused(_, why) => Err(why.to_string()),
             }
-            if which == "jwt" || which == "both" {
-                let made = authority.rotate_jwt(&realm, false).await?;
-                done.push(format!("a new JWT authority (kid {})", made.id));
-            }
-            Ok::<_, String>(done)
         };
         let done = match finish(work) {
             Ok(done) => done,

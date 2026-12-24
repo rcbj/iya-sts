@@ -850,6 +850,20 @@ impl Credentials {
         })
     }
 
+    /// The whole set of a person's keys, written at once.
+    #[tracing::instrument(level = "debug", skip(self, values))]
+    pub(crate) fn replace_keys(
+        &self,
+        username: &str,
+        values: &[String],
+    ) -> Result<bool, String> {
+        let Some(directory) = &self.d.directory else {
+            return Ok(false);
+        };
+        let done = directory.replace_webauthn(&trimmed(username), values)?;
+        Ok(js::truthy(&done) && done["ok"] != json!(false))
+    }
+
     /// `untrustKeyAttestation(username, credentialId, revocation)`: Google's
     /// list marks a certificate of the key's chain. The key signs in as
     /// before, trusted for nothing more; whether it was written.

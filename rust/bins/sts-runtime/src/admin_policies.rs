@@ -81,6 +81,8 @@ pub struct ConsolePolicies {
     pub audit: Arc<sts_audit::AuditLog>,
     pub webauthn: Arc<WebauthnPolicy>,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
+    /// Who is asked for what after signing in.
+    pub post_login: Arc<sts_authn_api::post_login::PostLoginRegister>,
 }
 
 /// A container's `ou`, and the origin an entry written there carries.
@@ -715,6 +717,9 @@ fn refusal_of(e: &sts_directory::LdapError) -> WriteOutcome {
 }
 
 impl PolicyEnvironment for ConsolePolicies {
+    fn asks_after_sign_in(&self, row: &str) -> bool {
+        self.post_login.answers(row)
+    }
     fn setting(&self, _: &str, key: &str) -> Json {
         RegSettings(self.settings.clone()).value(key)
     }

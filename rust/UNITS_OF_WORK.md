@@ -303,7 +303,8 @@ owner's turn, a device's key).
 * **A realm's creation** opens sockets and builds a hierarchy. It keeps a
   compensation: the realm is defined at once, and removed if the unit fails.
 * **The certificate authority** keeps a merge that never loses a revocation or
-  a serial. Its rows are settled by that merge at step 1.
+  a serial. Its rows are settled by that merge at step 1, and again under the
+  row's lock in the transaction, with what another node stored.
 
 An independent store is outside the check because its writes are not a unit's.
 Its operations are atomic in themselves (count, insert if absent, revoke), and
@@ -503,7 +504,10 @@ operation as it is and every store writes at once, as before.
   revoked is told so by that note (`TokenRegister::is_revoked()` in
   `sts-oauth/src/minted.rs`). The tokens are also looked for again once the
   sign-out is stored, which puts them on the list of the revoked. It is the
-  redemption that may lose, never the sign-out. The note is kept as long as
+  redemption that may lose, never the sign-out: a code the sign-out withdraws
+  is taken out beside its unit (`GrantStores::withdraw()`), because in it the
+  sign-out would be a second spender of the code, and a redemption stored
+  first would undo it. The note is kept as long as
   the longest access token issued in the realm can live. The one token that
   could outlive it is the realm's first of a new, longer length, bought in
   this race on another node while the process that signs out dies. **With
@@ -535,7 +539,40 @@ operation as it is and every store writes at once, as before.
 * **The directory's rule is the merge of 5.3**, so two units that change ONE
   attribute of an entry do not refuse each other: the later one stands, as
   between two nodes. A value spent out of an entry needs its claim.
-* **The certificate authority** is not a part of a unit.
+* **The certificate authority's rows are a part of the unit**
+  (`sts-store/src/authority_rows.rs`): what an operation issues is stored in
+  the operation's own transaction, and an operation that is refused has
+  issued nothing. Where the store cannot take the row, the whole transaction
+  is refused. Six things about it:
+  * A serial that was drawn may be lost. An issued row without its operation
+    does not exist.
+  * **A revocation stands** though its operation is undone: `compensate()`
+    writes it again.
+  * What every operation shares and the first one to need it makes (a realm's
+    hierarchy, a certificate for a published key) is made in `unit::apart()`
+    and stands whatever becomes of that operation.
+  * A hierarchy that was replaced meanwhile refuses the operation: its
+    certificate would chain to an authority nobody publishes.
+  * A connection lost at COMMIT leaves the certificate in this process's copy,
+    and the next write of the row stores it: a record too many, and never a
+    certificate without one.
+  * **Over files there is no transaction** over two files: the key file is
+    written before the others, so a crash between them leaves a record of a
+    certificate that nobody was given.
+* **A claim taken for an operation is given back with it**:
+  `release_unless_committed()` for a value that is spent,
+  `release_at_the_end()` for a turn. A client assertion, a request object and
+  a partner's assertion stay `reserved` until the commit and are `spent` by it
+  (`UsedAssertions::settle()`): the client that is told to try again can send
+  the same document. A proof's `jti` stands.
+* **An error told by a redirect or a form is a refusal** (`Answer::refusing()`):
+  what it recorded is kept, and a session that ended meanwhile does not turn it
+  into a 503.
+* **A secret read from a vault or a cloud's store** gives up the turn
+  (`Secrets::read()`). **A data key wrapped by a key management service while
+  an operation is being committed does not**: the commit is one step for
+  everybody, and to let the next one in would show it what is not stored. It
+  happens once for each new data key.
 * **Work on a crypto thread is its caller's** (`unit::carried()`, given to
   `CryptoPool::carry()` in `Threads::start()`): it writes into the unit, and
   the unit ends after it, also when the client has gone. A request the pool
