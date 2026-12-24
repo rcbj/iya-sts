@@ -164,6 +164,8 @@ pub fn family_of(path: &str) -> &'static str {
             return "stored-certificates";
         }
         "ldap/peps" => return "xacml",
+        // Where people signed in from is counted by risk scoring.
+        "geolocation" => return "risk",
         // The AuthZEN API's own tab, under the policies' path.
         "xacml/authzen" => return "authzen",
         "xacml/authzen/approve-access-request"

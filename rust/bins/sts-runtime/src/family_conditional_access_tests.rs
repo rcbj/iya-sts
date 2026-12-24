@@ -589,19 +589,21 @@ async fn owed_over_a_restart(mode: &str, url: &str) {
     one.persistence.sync_now().await;
     two.persistence.sync_now().await;
     // It is the first attempt's own for its first ten seconds.
+    let both = async || {
+        let (a, b) = tokio::join!(
+            one.risk.engine.answer_all_owed(),
+            two.risk.engine.answer_all_owed()
+        );
+        (a.unwrap().owed, b.unwrap().owed) == (0, 0)
+    };
+    let its_own = sts_risk::properties::OWED_FIRST_ATTEMPT_MS;
+    tokio::time::sleep(Duration::from_millis(its_own as u64)).await;
     let answered = async {
-        loop {
-            let (a, b) = tokio::join!(
-                one.risk.engine.answer_all_owed(),
-                two.risk.engine.answer_all_owed()
-            );
-            if (a.unwrap().owed, b.unwrap().owed) == (0, 0) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(200)).await;
+        while !both().await {
+            tokio::task::yield_now().await;
         }
     };
-    let done = tokio::time::timeout(Duration::from_secs(30), answered).await;
+    let done = tokio::time::timeout(Duration::from_secs(20), answered).await;
     assert!(done.is_ok(), "{mode}: it is answered");
     let mut ended = std::collections::BTreeSet::new();
     for at in [&one, &two] {

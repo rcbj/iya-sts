@@ -71,6 +71,7 @@ pub(super) struct Scope<'a> {
 impl<'a> Scope<'a> {
     /// `scopeOf()`, or why it cannot be answered. A country is in one
     /// continent; naming another beside it is refused.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn of(
         query: &Query,
         map: &'a Outlines,
@@ -446,6 +447,7 @@ impl<'a> Told<'a> {
 
 impl RiskAdmin {
     /// `GET /admin-api/geolocation`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn geolocation(&self, asked: &Asked<'_>) -> Answered {
         let map = match self.outlines() {
             Ok(map) => map,
@@ -506,6 +508,7 @@ impl RiskAdmin {
 }
 
 /// The answer, from what was counted.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn told(
     scope: &Scope<'_>,
     map: &Outlines,

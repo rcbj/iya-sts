@@ -210,6 +210,31 @@ impl World {
         act(&self.router, &self.token, path, body).await
     }
 
+    /// An act that takes an identifier for one use, which is asked for
+    /// before it.
+    async fn act_once(
+        &self,
+        operation: &str,
+        path: &str,
+        body: Json,
+    ) -> (u16, Json) {
+        let ask = json!({ "operation": operation, "type": "api" });
+        let (status, made) = self.act("transactions", ask).await;
+        let once = made["transactionId"].as_str();
+        let once = once.unwrap_or_else(|| panic!("{status} {made}"));
+        let bearer = format!("Bearer {}", self.token);
+        let headers = [
+            ("authorization", bearer.as_str()),
+            ("content-type", "application/json"),
+            ("iya-transaction-id", once),
+        ];
+        let path = format!("/admin-api/{path}");
+        let said =
+            sent(&self.router, "POST", &path, &headers, body.to_string());
+        let (status, answer, _) = said.await;
+        (status, answer)
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn create(
         &self,
@@ -417,14 +442,17 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
     assert_eq!(status, 200, "{made}");
     assert!(made["credentialError"].is_null(), "{made}");
     let set = |password: &str| json!({ "user": "dora", "password": password });
-    let (status, no) = w.act("users/set-password", set(KNOWN)).await;
+    let path = "users/set-password";
+    let (status, no) = w.act_once("setUserPassword", path, set(KNOWN)).await;
     assert_eq!(status, 400, "{no}");
     assert!(no.to_string().contains("appeared in a data breach"), "{no}");
     // The one a keytab is made from is typed too.
     let reset = json!({ "username": "dora", "password": KNOWN });
     let path = "kerberos/principals/reset-person-keytab";
-    let (status, no) = w.act(path, reset).await;
+    let by = "resetKerberosPersonKeytab";
+    let (status, no) = w.act_once(by, path, reset).await;
     assert_eq!(status, 400, "{no}");
+    assert!(no.to_string().contains("appeared in a data breach"), "{no}");
     // Both prefixes were asked once and are kept.
     assert_eq!(w.peer.asked().len(), 2);
 
@@ -465,8 +493,8 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
     assert_eq!(asked, 3);
     assert_eq!(
         counted,
-        json!({ "enabled": true, "screened": 6, "breached": 4,
-                "unanswered": 0, "fromCache": 2 })
+        json!({ "enabled": true, "screened": 7, "breached": 5,
+                "unanswered": 0, "fromCache": 3 })
     );
     w.stack.stop().await;
 }

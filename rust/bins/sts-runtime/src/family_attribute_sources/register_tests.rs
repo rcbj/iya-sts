@@ -6,7 +6,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -54,7 +53,8 @@ fn seeded(door: &Door, source: &Source) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_run_that_is_no_longer_its_own_writes_nobody() {
     let settings = json!({ "persistence": { "mode": "memory" } });
-    let settings = Settings::new(settings, HashMap::new());
+    let settings =
+        Settings::new(settings, crate::test_environment::dials_nobody());
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
     let (dir, serial) = (stack.admin.dir.clone(), stack.admin.serial.clone());
