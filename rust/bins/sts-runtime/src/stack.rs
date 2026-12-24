@@ -328,11 +328,16 @@ async fn jwks(
                 tag(codes::STS_OAUTH_0184),
                 e
             );
+            let said = if mode.hides_failure_detail() {
+                "server_error"
+            } else {
+                &e
+            };
             sts_http::mark(
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
-                    serde_json::json!({ "error": e }).to_string(),
+                    serde_json::json!({ "error": said }).to_string(),
                 )
                     .into_response(),
                 codes::STS_OAUTH_0184,
