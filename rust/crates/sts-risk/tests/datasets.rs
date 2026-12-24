@@ -319,7 +319,10 @@ async fn google_s_list_is_downloaded_asked_and_grows_old() {
         let done = a.refresh_android().await.unwrap();
         assert!(done.imported);
         assert_eq!(done.rows, 2);
-        assert_eq!(*s.around.activated.lock().unwrap(), [done.version.clone()]);
+        assert_eq!(
+            *s.around.activated.lock().unwrap(),
+            std::slice::from_ref(&done.version)
+        );
         let again = b.refresh_android().await.unwrap();
         assert!(again.duplicate && !again.imported);
 
