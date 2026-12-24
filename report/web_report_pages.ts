@@ -1539,7 +1539,7 @@ class ReportRuntime extends SpaClient {
       this.prefix + String(saved.returnTo || BASE));
     await this.route();
     // What the page held when a step had to leave it (#2220).
-    this.restorePageState();
+    await this.restorePageState();
     if (saved.another || (before && before.sub !== this.subject)) {
       this.announceAccounts('added');
     }
@@ -1552,13 +1552,17 @@ class ReportRuntime extends SpaClient {
    *
    * @returns nothing
    */
-  restorePageState(): void {
-    const done = WebPageState.take(this.env, RESTORE_KEY, {
+  async restorePageState(): Promise<void> {
+    const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
     if (done.state === 'other') {
       this.flash('err', this.t.text('browser.stateOtherPerson'));
-    } else if (done.state === 'restored') {
-      this.flash('ok', this.t.text('browser.stateRestored'));
+    } else if (done.state !== 'none') {
+      const said = done.unplaced
+        ? this.t.text('browser.stateUnplaced', { n: done.unplaced }) : '';
+      this.flash(done.unplaced ? 'err' : 'ok',
+        done.unplaced && !done.restored ? said.trim()
+          : this.t.text('browser.stateRestored') + said);
     }
   }
 
@@ -1922,7 +1926,7 @@ class ReportRuntime extends SpaClient {
    */
   async leaveForStepUp(scope: string, prompt: string): Promise<void> {
     // THE PAGE'S CHOICES GO FIRST (#2220), as the console's do (#508).
-    WebPageState.save(this.env, RESTORE_KEY, {
+    await WebPageState.save(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
     await this.beginSignIn(this.here(), prompt
       ? { scope: scope, prompt: prompt, max_age: '0' } : { scope: scope });

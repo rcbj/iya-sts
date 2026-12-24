@@ -483,7 +483,21 @@ const PROBES = {
     "'use strict';\n" +
     "const prim = require('./krb5_primitives.js');\n" +
     "function nt(p) { return prim.md4(p); }\n" +
-    "module.exports = { nt };\n"
+    "module.exports = { nt };\n",
+  // The browser's crypto through a parameter, asked for part by part
+  // (#3240), as `common/web_page_state.ts` has it.
+  'common/zz_probe_f.ts':
+    "class Page {\n" +
+    "  static async id(env: any, d: any) {\n" +
+    "    const subtle = env && env.crypto && env.crypto.subtle;\n" +
+    "    return subtle ? subtle.digest('SHA-256', d) : '';\n" +
+    "  }\n" +
+    "  static salt(env: any) {\n" +
+    "    return env.crypto && env.crypto.getRandomValues\n" +
+    "      ? env.crypto.getRandomValues(new Uint8Array(16)) : '';\n" +
+    "  }\n" +
+    "}\n" +
+    "export = Page;\n"
 };
 
 const PROBE_EXPECTED = {
@@ -505,7 +519,9 @@ const PROBE_EXPECTED = {
   'common/zz_probe_d.js#viaArrow': { 'subtle.sign': 1 },
   'common/zz_probe_d.js#viaCreateRequire': { randomUUID: 1 },
   'common/zz_probe_d.js#viaComputed': { createCipheriv: 1 },
-  'kerberos/zz_probe_e.js#nt': { 'krb5_primitives.md4': 1 }
+  'kerberos/zz_probe_e.js#nt': { 'krb5_primitives.md4': 1 },
+  'common/zz_probe_f.ts#Page.id': { 'subtle.digest': 1 },
+  'common/zz_probe_f.ts#Page.salt': { 'webcrypto.getRandomValues': 1 }
 };
 
 // The walk reaches what it must, and finds what it was never shown.
@@ -546,6 +562,12 @@ function walkCheck(t, found) {
           'resolves, and a hand-written primitive, and not a crypto.js ' +
           'binding',
           wrong.join(', ') + ' / found ' + probeKeys.join(', '));
+  const flagged = compareKeys(probed.sites, inventory.SITES, 'a site').missing
+    .join('; ');
+  t.check(flagged.indexOf('zz_probe_f.ts#Page.id') > 0 &&
+          flagged.indexOf('zz_probe_f.ts#Page.salt') > 0,
+          'a call through `env && env.crypto && env.crypto.subtle` with no ' +
+          'row in SITES is reported', flagged);
   log.debug("Leaving walkCheck().");
 }
 
