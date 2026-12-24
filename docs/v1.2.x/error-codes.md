@@ -3721,6 +3721,7 @@ Raised from: kerberos/.
 | `STS-KRB-0274` | An NT-ENTERPRISE client name is the userPrincipalName, or the mail, of more than one person, so it was refused rather than resolved to one of them (#2705). | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_PRINCIPAL_NOT_UNIQUE (8) |
 | `STS-KRB-0275` | The directory could not be asked who an NT-ENTERPRISE client name is, so the request was refused as naming nobody (#2705). | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 | `STS-KRB-0276` | An AS-REQ named an NT-ENTERPRISE client whose suffix a Kerberos trust routes, and was answered with a client referral to that partner realm (#2705). | RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the referred realm |
+| `STS-KRB-0282` | A ticket sign-in was refused: the ticket is a trusted Kerberos realm's and nobody here is called by its whole principal (product mode, `mode.foldsOutsideNames()`). The person whose name is the part before the @ is somebody else. | HTTP 403 |
 
 ## STS-LDAP
 

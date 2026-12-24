@@ -18030,6 +18030,12 @@ const CODES = [
       'that partner realm (#2705).',
     spec: 'RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the ' +
       'referred realm' },
+  { code: 'STS-KRB-0282',
+    summary: 'A ticket sign-in was refused: the ticket is a trusted ' +
+      'Kerberos realm\'s and nobody here is called by its whole principal ' +
+      '(product mode, `mode.foldsOutsideNames()`). The person whose name is ' +
+      'the part before the @ is somebody else.',
+    spec: 'HTTP 403' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
