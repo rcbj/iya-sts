@@ -19,6 +19,9 @@
 // 3. A credential revoked among activations: revoked.
 // 4. A suspend beside a restriction: suspended, and where the restriction
 //    was accepted, resumed to restricted.
+// 5. One credential reference for six agents, asked for at the nodes
+//    `STS_TEST_NODE_URLS` names in turn: one agent has it and the others are
+//    told. Revoked, it is another's at once.
 //
 // Only what holds in any order is asserted, so the job is right on one
 // process too. `tests/agent_register_races.js` arranges the order itself.
@@ -41,12 +44,18 @@ const SITE = BASE + '/realm/' + REALM;
 const OWNER = 'agr-o-' + STAMP;
 const FUTURE = '2099-01-01T00:00:00Z';
 const ROUNDS = 6;
+const AGENTS = 6;
+const SITES = String(process.env.STS_TEST_NODE_URLS || BASE).split(',')
+  .map(function (one) {
+    return one.trim().replace(/\/+$/, '');
+  }).filter(Boolean).map((one) => one + '/realm/' + REALM);
 const job = kit.counter(log);
 
-function act(action, body) {
+function act(action, body, site) {
   log.debug('Entering act(). ' + action);
   log.debug('Leaving act().');
-  return kit.call('POST', SITE + '/admin-api/agents/' + action, body);
+  return kit.call('POST', (site || SITE) + '/admin-api/agents/' + action,
+                  body);
 }
 
 function accepted(r) {
@@ -209,6 +218,51 @@ async function tightened(round) {
   log.debug('Leaving tightened().');
 }
 
+async function oneReference(round) {
+  log.debug('Entering oneReference(). ' + round);
+  const shared = workload('shared-' + round);
+  const agents = [];
+  for (let i = 0; i < AGENTS; i += 1) {
+    agents.push(await active('shared-' + round + '-' + i));
+  }
+  const bind = (one, i) => act('issueCredential',
+    Object.assign({ id: one.id }, shared), SITES[i % SITES.length]);
+  const answers = await Promise.all(agents.map(bind));
+  const holding = async function () {
+    const out = [];
+    for (const one of agents) {
+      const found = (await agentOf(one.id)).credentials.filter((cred) =>
+        cred.ref === shared.ref && cred.status !== 'revoked');
+      if (found.length) {
+        out.push({ id: one.id, credential: found[0].id });
+      }
+    }
+    return out;
+  };
+  const held = await holding();
+  const shown = answers.map((r) => r.status + ' ' + r.text.slice(0, 200))
+    .join(' | ');
+  job.check('5. round ' + round + ': one reference is one agent\'s, and the ' +
+    'others are told', function () {
+    assert.strictEqual(answers.filter(accepted).length, 1, shown);
+    assert.ok(answers.every((r) => accepted(r) ||
+      ([HttpStatus.BAD_REQUEST, HttpStatus.SERVICE_UNAVAILABLE]
+        .includes(r.status) && !!(r.json.errors || [])[0] &&
+       r.text.indexOf('STS-') < 0)), shown);
+    assert.deepStrictEqual(held.map((one) => one.id),
+      [agents[answers.findIndex(accepted)].id], shown);
+  });
+  await kit.admin(SITE, '/agents/revokeCredential', held[0]);
+  const next = agents.findIndex((one) => one.id !== held[0].id);
+  const again = await bind(agents[next], next + 1);
+  job.check('5. round ' + round + ': revoked, it is another\'s at once',
+    function () {
+      assert.ok(accepted(again), again.status + ' ' +
+                again.text.slice(0, 300));
+    });
+  log.debug('Leaving oneReference().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await kit.admin(BASE, '/realms/create', { id: REALM,
@@ -219,8 +273,9 @@ async function main() {
     await everything(round);
     await revoked(round);
     await tightened(round);
+    await oneReference(round);
   }
-  assert.strictEqual(job.checks, ROUNDS * 5);
+  assert.strictEqual(job.checks, ROUNDS * 7);
   // Kept when a check failed, to be looked at.
   await kit.admin(BASE, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');

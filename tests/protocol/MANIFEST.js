@@ -308,6 +308,11 @@ const JOBS = [
   // over, and the audit log says that two processes were asked. `local:
   // true`: the register is ours. The realm is removed.
   { file: 'sts_agent_approval_nodes.js', browser: false, local: true },
+  // WHO IS MAILED THAT A REQUEST WAITS (#3028), read in the suite's mail
+  // catcher: the person, then the backup group in its turn, once each, with
+  // no link and no token. It skips itself without MAILPIT_API_URL. `local:
+  // true`: the register is ours. The realm is removed.
+  { file: 'sts_agent_approval_mail.js',  browser: false, local: true },
   // WHO ANSWERS FOR AN AGENT AND WHAT STOPS IT (#3028, section 23): its
   // start, quarantine, the deputy while the owner is away, one person as the
   // sponsor, and who takes over from a sponsor who leaves, each seen at the
