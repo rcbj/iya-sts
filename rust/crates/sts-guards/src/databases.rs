@@ -106,6 +106,19 @@ impl Database {
         };
         std::env::var(name).ok().or_else(|| self.address())
     }
+
+    /// The address for the account that owns it, for what a test does to
+    /// the database itself. A run that gives a service's tests the
+    /// application role's names it apart.
+    pub fn address_of_the_owner(self) -> Option<String> {
+        let owner = match self {
+            Database::ServicesMariadb => {
+                std::env::var("STS_TEST_SERVICES_MARIADB_OWNER_URL").ok()
+            }
+            _ => None,
+        };
+        owner.or_else(|| self.address())
+    }
 }
 
 /// The command that is Node's own transaction registry: `node` and the path

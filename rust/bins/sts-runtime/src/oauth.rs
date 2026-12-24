@@ -1427,6 +1427,7 @@ impl OAuthStack {
             ciba: Some(ciba),
             consents: Some(consents.clone()),
             offers: Default::default(),
+            kerberos: Default::default(),
             uma: Default::default(),
             fine: Default::default(),
             servers: Some(servers.clone()),

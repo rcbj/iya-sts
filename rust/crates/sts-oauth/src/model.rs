@@ -313,6 +313,14 @@ fn first_issue(param: &Json, text: &str) -> Option<Issue> {
         }),
         "redirectUri" => bounded(1, 2048)
             .or_else(|| redirect_uri_problem(text, true).map(|p| custom(&p))),
+        "enum" => {
+            let named = param["values"].as_array().into_iter().flatten();
+            let known = named.into_iter().any(|one| one == text);
+            (!known).then(|| Issue {
+                message: "Invalid input".into(),
+                aborts: true,
+            })
+        }
         "integer" => {
             let n = crate::js::to_number(&Json::from(text));
             if n.is_nan() {
@@ -411,7 +419,6 @@ pub fn check(
     input: &Map<String, Json>,
     where_: &str,
 ) -> Result<Map<String, Json>, Invalid> {
-    let allow_text = where_ == "body";
     let endpoint = MODEL
         .get("endpoints")
         .and_then(Json::as_array)
@@ -421,6 +428,18 @@ pub fn check(
         })
         .cloned()
         .unwrap_or(Json::Null);
+    check_endpoint(&endpoint, input, where_)
+}
+
+/// The same of an endpoint another family declares, in the model's shape:
+/// its `params`, each with a `name` and what its value may be.
+#[tracing::instrument(level = "debug", skip(endpoint, input))]
+pub fn check_endpoint(
+    endpoint: &Json,
+    input: &Map<String, Json>,
+    where_: &str,
+) -> Result<Map<String, Json>, Invalid> {
+    let allow_text = where_ == "body";
     let params: Vec<Json> = endpoint
         .get("params")
         .and_then(Json::as_array)

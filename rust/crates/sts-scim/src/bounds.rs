@@ -6,6 +6,7 @@
 //! expression.
 
 use serde_json::Value;
+use sts_core::bounds::check_document;
 use sts_core::errors::codes;
 
 use crate::error::{ScimError, ScimType};
@@ -19,7 +20,6 @@ pub const ESCAPES_MAX: usize = 8;
 // has.
 const DEPTH_MAX: usize = 12;
 const MEMBERS_MAX: usize = 4096;
-const POLLUTING: [&str; 3] = ["__proto__", "constructor", "prototype"];
 
 /// `preconditionRefusal()`: this service keeps no entity-tags, so a change
 /// conditional on one is refused, whatever the tag is.
@@ -65,67 +65,9 @@ pub fn read_body(raw: &str) -> Result<Option<Value>, ScimError> {
         syntax(format!("The request body is not JSON: {why}"))
             .coded(codes::STS_SCIM_0002)
     })?;
-    check_document(&parsed)
+    check_document(&parsed, "SCIM document", DEPTH_MAX, MEMBERS_MAX)
         .map_err(|why| syntax(why).coded(codes::STS_SCIM_0003))?;
     Ok(Some(parsed))
-}
-
-// `common/validation.js`'s `checkDocument()`.
-fn check_document(value: &Value) -> Result<(), String> {
-    let mut members = 0;
-    walk(value, 0, "", &mut members)
-}
-
-fn walk(
-    node: &Value,
-    depth: usize,
-    path: &str,
-    members: &mut usize,
-) -> Result<(), String> {
-    if depth > DEPTH_MAX {
-        return Err(format!(
-            "the SCIM document is nested more than {DEPTH_MAX} levels deep. \
-             Nothing this service accepts is, and what reads it next would \
-             recurse as far as the document says."
-        ));
-    }
-    match node {
-        Value::Array(items) => items
-            .iter()
-            .try_for_each(|one| walk(one, depth + 1, path, members)),
-        Value::Object(map) => {
-            for (name, value) in map {
-                *members += 1;
-                if *members > MEMBERS_MAX {
-                    return Err(format!(
-                        "the SCIM document carries more than {MEMBERS_MAX} \
-                         members."
-                    ));
-                }
-                if POLLUTING.contains(&name.as_str()) {
-                    let under = if path.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" under \"{path}\"")
-                    };
-                    return Err(format!(
-                        "the SCIM document carries a member named \"{name}\"\
-                         {under}. It is a property of every object in \
-                         javascript, and a document that sets it is not \
-                         describing anything this service offers."
-                    ));
-                }
-                let inner = if path.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{path}.{name}")
-                };
-                walk(value, depth + 1, &inner, members)?;
-            }
-            Ok(())
-        }
-        _ => Ok(()),
-    }
 }
 
 struct Text {

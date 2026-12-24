@@ -47,7 +47,7 @@ pub struct HeldCertificate {
 
 /// One protocol family. Everything but its name has a default, so a family
 /// says only what it has.
-pub trait Family: Send + Sync {
+pub trait Family: std::any::Any + Send + Sync {
     /// The first segment of its paths under `/admin-api`.
     fn name(&self) -> &'static str;
 
@@ -140,6 +140,8 @@ pub struct Opened {
     pub scheduler: std::sync::Weak<sts_cluster::scheduler::Scheduler>,
     /// `devices.challenges`, which EST's nonces are rows of too.
     pub challenges: sts_core::realm_store::RealmMap<serde_json::Value>,
+    /// The sign-in service's API, whose late doors a family fills.
+    pub authn: Arc<sts_authn_api::door::AuthnApi>,
 }
 
 /// What every family is built over: the runtime's own instances.
@@ -457,6 +459,11 @@ pub struct Shared {
     pub(crate) anchored: OnceLock<Arc<dyn Anchored>>,
     /// Filled by OpenID4VC, for the portal's own wallet page.
     pub(crate) wallet: OnceLock<Arc<crate::family_oid4vc::wallet::Wallet>>,
+    /// Filled by the family, for a sign-in that verified claims.
+    pub(crate) verifications:
+        OnceLock<Weak<crate::family_verifications::Verifications>>,
+    /// The DIDs people have here, and the subjects their wallets proved.
+    pub(crate) dids: Arc<crate::family_oid4vc::person_dids::PersonDids>,
     /// The accounts a partner's Shared Signals said are not to be let in
     /// through it (`federation.signalBlocks`): that family's store, which
     /// federation reads. Unset until the family declares it.
@@ -476,6 +483,8 @@ pub struct Shared {
     /// The hardware tokens, for the portal's page of them. Unset likewise.
     pub(crate) hardware_tokens:
         OnceLock<Weak<crate::family_hardware_tokens::HardwareTokenFamily>>,
+    /// The KDC, for the portal's own page. Unset until it is declared.
+    pub(crate) kerberos: OnceLock<Weak<crate::family_kerberos::KerberosFamily>>,
 }
 
 /// `federationVerifierMetadata()` of the ambient realm at a base URL.
@@ -548,16 +557,20 @@ impl Shared {
             engines.clone(),
         );
         let intents = crate::remote_intents::RemoteIntents::declare(&deps);
+        let dids =
+            crate::family_oid4vc::person_dids::PersonDids::over(&deps, &door);
         let access_requests =
             Arc::new(crate::family_authzen::Stores::declare(&deps));
         let authzen_keys = crate::family_oid4vc::keys::Keys::over(&deps);
         let shared = Arc::new(Shared {
             authzen_keys,
+            dids,
             intents,
             access_requests,
             partner_signals: OnceLock::new(),
             federation: OnceLock::new(),
             hardware_tokens: OnceLock::new(),
+            kerberos: OnceLock::new(),
             deps,
             door,
             registers,
@@ -568,6 +581,7 @@ impl Shared {
             verifier: OnceLock::new(),
             anchored: OnceLock::new(),
             wallet: OnceLock::new(),
+            verifications: OnceLock::new(),
             partner_blocks: OnceLock::new(),
         });
         let seen =
@@ -731,6 +745,16 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
 pub struct Families(Vec<Arc<dyn Family>>);
 
 impl Families {
+    /// One family as what it is, for a test of its insides.
+    #[cfg(test)]
+    pub(crate) fn the<T: Family>(&self) -> &T {
+        fn any(family: &dyn Family) -> &dyn std::any::Any {
+            family
+        }
+        let mut each = self.0.iter().map(|f| any(f.as_ref()));
+        each.find_map(|f| f.downcast_ref()).unwrap()
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn routes(&self) -> axum::Router {
         self.0

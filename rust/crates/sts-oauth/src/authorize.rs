@@ -622,7 +622,8 @@ fn esc(text: &str) -> String {
 
 /// The query as Express's `qs` parses it: a repeated name an array, and
 /// `a[b]=c` a structure (which the model refuses as `structured`).
-fn query_of(raw: &str) -> Map<String, Json> {
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn query_of(raw: &str) -> Map<String, Json> {
     let pairs = crate::js::form_decode(raw);
     let mut plain: Vec<(String, String)> = Vec::new();
     let mut out = Map::new();

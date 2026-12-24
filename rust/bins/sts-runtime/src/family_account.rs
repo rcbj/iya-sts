@@ -22,6 +22,7 @@ mod devices;
 mod factors;
 mod gnap;
 mod grants;
+mod kerberos;
 mod lacking;
 mod offers;
 mod own_certificates;
@@ -30,7 +31,9 @@ mod person;
 mod person_doors;
 mod resources;
 mod secrets;
+mod self_issued;
 mod sharing;
+mod sign_ins;
 mod signals;
 mod signing_keys;
 mod ssh_certificates;
@@ -661,6 +664,8 @@ impl AccountPorts for Account {
         Some(match asked.id {
             "getActivation" => self.open_activation(asked),
             "activate" => self.activate(asked),
+            "getKerberos" => return self.kerberos(asked),
+            "makeKeytab" => return self.make_keytab(asked),
             "getPassword" => self.password(asked),
             "changePassword" => self.change_password(asked),
             "getAppPasswords" => self.app_passwords(asked),
@@ -700,6 +705,8 @@ impl AccountPorts for Account {
             "getSecurityActivity" => self.security_activity(asked),
             "moveRiscParticipation" => self.move_participation(asked),
             "listSshCertificates" => self.ssh_certificates(asked),
+            "getSignIns" => self.sign_ins(asked),
+            "answerSignIn" => self.answer_about_sign_in(asked),
             "getSignInRequests" => self.sign_in_requests(asked),
             "answerSignInRequest" => self.answer_sign_in(asked),
             "getCertificates" => return self.certificates(asked),
@@ -716,6 +723,10 @@ impl AccountPorts for Account {
             "enrolKey" => self.enrol_key(asked),
             "removeKey" => self.drop_key(asked),
             "renameKey" => self.name_key(asked),
+            "getSelfIssued" => self.self_issued(asked),
+            "getSelfIssuedDidDocument" => self.self_issued_document(asked),
+            "removeSelfIssued" => self.change_self_issued(asked),
+            "actOnPublishedDid" => self.act_on_published_did(asked),
             "getSigningKeys" => return self.signing_keys(asked),
             "changeSigningKeys" => return self.change_signing_keys(asked),
             "getOfferableCredentials" => return self.offerable(asked),

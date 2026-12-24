@@ -45,7 +45,8 @@ pub struct TicketOrder<'a> {
     pub forward_tgt: bool,
     /// The PAC another realm's KDC wrote about the subject.
     pub carried_pac: Option<&'a [u8]>,
-    pub lifetime_seconds: i64,
+    /// `None` for the KDC's own.
+    pub lifetime_seconds: Option<i64>,
 }
 
 /// A token the KDC made.
@@ -56,6 +57,8 @@ pub struct MintedTicket {
     pub key_identifier: String,
     /// The Authenticator's subkey, which the holder uses the token with.
     pub proof_key: Vec<u8>,
+    /// That key's enctype.
+    pub etype: i64,
     pub created: DateTime<Utc>,
     pub expires: DateTime<Utc>,
     pub service_principal: String,
@@ -235,7 +238,7 @@ pub(crate) async fn issue(
         forwardable: wanted.rst.forwardable,
         forward_tgt: delegatable,
         carried_pac: pac,
-        lifetime_seconds: wanted.minutes * 60,
+        lifetime_seconds: Some(wanted.minutes * 60),
     };
     let minted = kdc.issue(order).await.map_err(|why| {
         refused(

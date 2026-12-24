@@ -330,14 +330,19 @@ async function setUp() {
   await set(idOf("other"), "appDelegationSemantics", "add", "impersonation");
   await set(idOf("back"), "wstrustAppliesTo", "add", BACK_URL);
   await set(idOf("back"), "oauthAudience", "add", BACK_URL);
-  await set(idOf("front"), "oauthClientSecret", "set", CLIENT_SECRET);
-  await set(idOf("front"), "oauthTokenEndpointAuthMethod", "add",
-            "client_secret_post");
-  await set(idOf("front"), "oauthGrantType", "add", EXCHANGE);
+  // The other service is an OAuth client as well, so that what turns it away
+  // in section 4 is the ticket and not its credential.
+  for (const role of ["front", "other"]) {
+    await set(idOf(role), "oauthClientSecret", "set", CLIENT_SECRET);
+    await set(idOf(role), "oauthTokenEndpointAuthMethod", "add",
+              "client_secret_post");
+    await set(idOf(role), "oauthGrantType", "add", EXCHANGE);
+  }
   // A Kerberos service's entry is declared for krb5 alone, and product mode
   // serves an application only the protocols it is declared for
   // (appAllowedProtocol): the front end is an OAuth client too.
   await set(idOf("front"), "appAllowedProtocol", "add", "oauth2");
+  await set(idOf("other"), "appAllowedProtocol", "add", "oauth2");
   // Temporary, then the person's own (#2160, `own_password.js`): a keytab
   // reset is refused while a change is owed, in product.
   await ok("/users/create", { username: PERSON, invent: false,
@@ -466,10 +471,24 @@ async function exchangeSection(w) {
   log.debug("Entering exchangeSection().");
   log.info("=== 4. RFC 8693 ===");
   let proxy = await delegated(w);
-  let x = await exchange({
-    subject_token: Buffer.from((await wire.apRequest(proxy)).token)
-      .toString("base64url"),
-    subject_token_type: GSS });
+  const tokenOf = async function (ticket) {
+    log.debug("Entering tokenOf().");
+    const built = await wire.apRequest(ticket);
+    log.debug("Leaving tokenOf().");
+    return Buffer.from(built.token).toString("base64url");
+  };
+  const refused = function (name, said) {
+    log.debug("Entering refused().");
+    check(name, function () {
+      assert.strictEqual(said.status, HttpStatus.BAD_REQUEST,
+                         JSON.stringify(said.json));
+      assert.strictEqual(said.json.error, "invalid_request");
+      assert.ok(!said.json.access_token);
+    });
+    log.debug("Leaving refused().");
+  };
+  const once = await tokenOf(proxy);
+  let x = await exchange({ subject_token: once, subject_token_type: GSS });
   check("4a. an S4U2Proxy subject_token is exchanged for an access token " +
         "with the front end in act", function () {
     assert.strictEqual(x.status, HttpStatus.OK, JSON.stringify(x.json));
@@ -479,6 +498,18 @@ async function exchangeSection(w) {
               String(claims.act.sub).indexOf(idOf("front")) >= 0,
               JSON.stringify(claims.act));
   });
+  refused("4c. the same subject_token again is refused: a replay",
+          await exchange({ subject_token: once, subject_token_type: GSS }));
+  refused("4d. a ticket the front end obtained is refused from another " +
+          "client", await exchange({ client_id: idOf("other"),
+            subject_token: await tokenOf(await delegated(w)),
+            subject_token_type: GSS }));
+  refused("4e. a ticket the person made for this server and handed over is " +
+          "refused: nothing says anybody may act for them",
+          await exchange({
+            subject_token: await tokenOf(await ticketTo(w.tgts.person,
+                                                        stsName())),
+            subject_token_type: GSS }));
   await ok("/config/set", { key: "oauth2.tokenExchangeKerberosOutput",
                             value: true },
            "turned oauth2.tokenExchangeKerberosOutput on");
@@ -532,10 +563,10 @@ async function test() {
   await delegatedSection(w);
   await issuedSection(w);
   await exchangeSection(w);
-  // SEVEN CHECKS: 1a 1b 2a 2b 3a 4a 4b. The floor said eight, one more
-  // than the file has ever made, so the first run that passed every check
-  // still failed here (2026-11-03). A check added here raises it.
-  assert.ok(checks >= 7, "only " + checks + " checks ran; a section has " +
+  // TEN CHECKS: 1a 1b 2a 2b 3a 4a to 4e. The floor once said one more than
+  // the file made, so the first run that passed every check still failed
+  // here (2026-11-03). A check added here raises it.
+  assert.ok(checks >= 10, "only " + checks + " checks ran; a section has " +
             "stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");

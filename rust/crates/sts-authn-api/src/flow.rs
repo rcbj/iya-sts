@@ -51,6 +51,7 @@ mod narrowing;
 mod partners;
 mod passkeys;
 pub mod roles;
+pub mod wallet;
 pub use after_partner::AfterPartner;
 pub use passkeys::POST_LOGIN_PATH;
 
@@ -271,7 +272,7 @@ fn policy_refused(which: &str, username: &str) -> Sentence {
     )
 }
 
-/// What a password step was assessed at, and what the policy made of it.
+/// What a first factor was assessed at, and what the policy made of it.
 struct OnRisk {
     /// Null where nothing was assessed.
     assessment: Json,
@@ -284,12 +285,17 @@ struct OnRisk {
 }
 
 impl OnRisk {
-    fn of(of: &SignIn, made: Option<Json>, passwordless: bool) -> OnRisk {
+    /// `amr` and `acr` are what the first factor claims.
+    fn of(
+        of: &SignIn,
+        made: Option<Json>,
+        amr: &[String],
+        acr: &str,
+    ) -> OnRisk {
         let assessment = made.unwrap_or(Json::Null);
-        let presented = if passwordless { "hwk" } else { "pwd" };
         let facts = (!assessment.is_null()).then(|| {
             let risk = of.sessions.risk_of(&assessment);
-            of.sessions.risk_facts(&risk, &[presented.to_string()], "1")
+            of.sessions.risk_facts(&risk, amr, acr)
         });
         OnRisk {
             assessment,
@@ -303,10 +309,10 @@ impl OnRisk {
     /// `unproven`: nobody has authenticated yet and the answer would say
     /// that the name holds a passkey, so nothing is refused here; the
     /// session's start decides on the same assessment.
-    fn decided(mut self, gate: &Json, unproven: bool) -> OnRisk {
+    fn decide(&mut self, gate: &Json, unproven: bool) {
         let risk = &gate["risk"];
         if !truthy(Some(risk)) {
-            return self;
+            return;
         }
         let action = text(risk.get("action"));
         let observed = truthy(risk.get("observed"));
@@ -318,7 +324,6 @@ impl OnRisk {
                 self.factor = text(risk.get("factor"));
             }
         }
-        self
     }
 
     fn settle(&self, of: &SignIn, gate: &Json, code: ErrorCode) {
@@ -1468,7 +1473,9 @@ impl SignIn {
             &text(record.get("protocol")),
             &detail,
         );
-        let on_risk = OnRisk::of(self, assessment, passwordless);
+        let presented = if passwordless { "hwk" } else { "pwd" };
+        let mut on_risk =
+            OnRisk::of(self, assessment, &[presented.to_string()], "1");
         let gate = self.facts.gate_session(
             &application,
             username,
@@ -1481,7 +1488,7 @@ impl SignIn {
         // session's start asks the policy again, once the key has answered.
         let unproven =
             passwordless && self.facts.predicate("hidesPasskeyHolders");
-        let on_risk = on_risk.decided(&gate, unproven);
+        on_risk.decide(&gate, unproven);
         if on_risk.refused {
             tracing::info!(
                 "authn: the sign-in for \"{}\" was refused on risk.",

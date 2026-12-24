@@ -45,7 +45,7 @@ use crate::family::Shared;
 use crate::family_kerberos::basics::setting_json;
 
 mod authorization;
-mod cached;
+pub(crate) mod cached;
 mod certification;
 pub(crate) mod enrolment;
 mod one_key;

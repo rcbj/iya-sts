@@ -36,13 +36,7 @@ macro_rules! not_yet_ported {
         | Operation::RotateSigningKeys
         | Operation::RotateSigningKeysEmergency
         | Operation::GetMetrics
-        | Operation::GetUserSelfIssuedSubjects
-        | Operation::GetUserPublishedDids
         | Operation::RotateServiceAccountPassword
-        | Operation::EnrolUserSelfIssuedSubject
-        | Operation::RemoveUserSelfIssuedSubject
-        | Operation::SetUserPreferredSelfIssuedSubject
-        | Operation::DeactivateUserPublishedDid
         | Operation::BeginUserPasskeyUpgrade
         | Operation::ProveUserPasskeyUpgrade
         | Operation::FinishUserPasskeyUpgrade
