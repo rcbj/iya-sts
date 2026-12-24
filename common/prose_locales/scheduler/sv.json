@@ -727,6 +727,14 @@
     "en": "86a8a6e4f0464f5a",
     "text": "Laddar ned FIDO MDS3 BLOB från risk.mdsUrl och importerar den när dess serienummer är nyare än den aktivas — verifierad mot FIDO-roten, med kedjans återkallelse kontrollerad, under ett registrerat godkännande av villkoren för fido-mds3. Dagligen (risk.mdsRefreshS), varje timme när den aktiva BLOB:en har passerat sin egen nextUpdate."
   },
+  "sched.jobs.risk.owed-reactions.title": {
+    "en": "202e6d63e4ab91aa",
+    "text": "Reaktioner på en risk som ännu återstår"
+  },
+  "sched.jobs.risk.owed-reactions.describe": {
+    "en": "2ecc7ab4ef15c795",
+    "text": "Avgör på nytt varje ändring av en persons risk som riskresponspolicyn eller villkorad åtkomst inte kunde besvara när den inträffade, och utför varje reaktion en gång. Personens egen nästa inloggning gör det tidigare."
+  },
   "sched.jobs.risk.rescore.title": {
     "en": "73f6fff62d4516f9",
     "text": "Riskomkontroll av levande sessioner"

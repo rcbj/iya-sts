@@ -35,6 +35,13 @@ class RiskProperties {
   static readonly VERSION_MAX = 200;
   // risk/risk_engine.ts
   static readonly HOUR_MS = 3600 * 1000;
+  // risk/risk_engine.ts — reactions that are owed: how often the job looks
+  // for them, and how many people it reads at a time.
+  static readonly OWED_EVERY_MS = 5 * 60 * 1000;
+  // risk/risk_engine.ts
+  static readonly OWED_PAGE = 200;
+  // risk/risk_engine.ts — how long a change is left to its first attempt.
+  static readonly OWED_FIRST_ATTEMPT_MS = 10 * 1000;
   // risk/risk_engine.ts
   static readonly POPULATION_KEPT_FROM = 1000;
   // risk/risk_engine.ts
