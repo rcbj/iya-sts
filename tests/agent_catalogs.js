@@ -128,8 +128,9 @@ const VIEWS = {
     { kind: 'host', host: HOST, role: 'operator' },
     { kind: 'host', host: { id: '1' }, role: 'both' }],
   '/portal/agent-delegations': [
-    { kind: 'delegations', rows: [DELEGATION], paging: PAGING },
-    { kind: 'delegations', rows: [] }],
+    { kind: 'delegations', rows: [DELEGATION], depthLimit: 2,
+      paging: PAGING },
+    { kind: 'delegations', rows: [], depthLimit: 2 }],
   '/portal/agent-delegations/delegation': [
     { kind: 'delegation', delegation: DELEGATION, onward: [DELEGATION],
       onwardMore: true },

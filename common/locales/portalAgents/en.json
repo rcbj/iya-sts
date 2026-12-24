@@ -96,6 +96,8 @@
   "delegation.operations": "Operations",
   "delegation.delegates": "Agents it may pass this to",
   "delegation.delegatesHint": "Agent ids. Leave empty and it may pass this to nobody.",
+  "delegation.depth": "Agents in a row",
+  "delegation.depthHint": "How many agents may act one after another, the first one included. Leave empty for the agent alone, or for one more when you name agents it may pass this to. At most {limit}.",
   "delegation.days": "Days until it expires",
   "delegation.approval": "Approval",
   "delegation.approvalValue": "{value, select, none {You are not asked again} ciba {You approve each use on your device} webauthn {You approve each use with a passkey} other {{value}}}",

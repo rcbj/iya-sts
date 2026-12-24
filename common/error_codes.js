@@ -27390,6 +27390,11 @@ const CODES = [
     summary: 'A SCIM write carried the governance extension of an Agent in a ' +
       'realm where scim.agentGovernance is off (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0770',
+    summary: 'A person was refused a delegation in the user portal because ' +
+      'it would let more agents act one after another than ' +
+      'agents.personDelegationDepth allows (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
