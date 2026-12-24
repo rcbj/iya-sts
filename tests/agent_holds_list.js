@@ -77,9 +77,8 @@ function agent(owner, clients) {
   const id = made.ok ? made.agent.id : '';
   agents.act('activate', { id: id }, ADMIN);
   for (const client of clients) {
-    applications.create({ identifier: client, kind: 'oauth2-client',
-      name: client, protocols: ['oauth2'], fields: {
-        oauthClientId: [client], oauthTokenEndpointAuthMethod: 'none' } });
+    applications.createApplication({ identifier: client,
+      protocols: ['oauth2'], fields: { oauthClientId: [client] } });
     const bound = agents.act('issueCredential', { id: id,
       kind: 'oauth-client', ref: client }, ADMIN);
     if (!bound.ok) {

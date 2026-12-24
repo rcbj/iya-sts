@@ -1313,12 +1313,14 @@ class AgentHolds {
       actor: string, reason: string): void {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentHolds.touch().");
+    // In the order of their names: `mergeHold()` tells two copies of one
+    // event by its JSON.
     row.events.push({
       action: action,
       actor: actor,
       at: this.deps.now(),
-      status: row.places.length ? 'held' : 'cleared',
-      reason: reason
+      reason: reason,
+      status: row.places.length ? 'held' : 'cleared'
     });
     while (row.events.length > AgentHolds.EVENT_CAP) {
       row.events.shift();
