@@ -209,6 +209,7 @@ function childMain() {
     const realms = require(ROOT_DIR + '/common/realms');
     const stsCrypto = require(ROOT_DIR + '/common/crypto');
     const tlsServer = require(ROOT_DIR + '/tls/tls_server');
+    const HttpStatus = require(ROOT_DIR + '/common/http_status');
 
     const added = tlsServer.addAnchors(fsx.readFileSync(file('ca.crt'),
                                                         'utf8'),
@@ -932,7 +933,7 @@ function childMain() {
     w = config.setOverride('listenerMain.keepAliveTimeoutS', '17');
     await settle();
     const plainOwn = await askPlain(1);
-    note(plainBig.status === 200 && /timeout=60/.test(plainBig.keepAlive) &&
+    note(plainBig.status === HttpStatus.OK && /timeout=60/.test(plainBig.keepAlive) &&
          plainOver.status === 431 && /timeout=17/.test(plainOwn.keepAlive),
          'M17. a plain-HTTP main port is held to the same settings: 18 KB ' +
          'of headers answered, 70 KB a 431, the keep-alive 60 and then ' +
