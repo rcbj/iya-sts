@@ -103,8 +103,11 @@ and take the key away too. As they are set up here, none of the four receives
 
 **After a stop, two of the four want the person back.** When the delegation is
 resumed or the hold lifted, an agent behind agentgateway or ContextForge works
-again by itself. Bifrost and Obot have by then dropped the person's
-authorization, and the person signs in there again.
+again by itself. Obot has by then dropped the person's authorization and asks
+them to sign in again. **Bifrost keeps the token the realm ended and lists it as
+active**, and its `connect` tool answers that it is already connected. Its
+administrator starts the sign-in with `POST /api/mcp/sessions/{id}/reauth`, and
+the person follows the link in the answer.
 
 ### A back end that takes no token
 
