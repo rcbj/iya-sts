@@ -29,7 +29,7 @@ is why it is shaped the way it is.
 | `agent_lab.js` | The agent lab (#3028), at `/agent-lab`: its setup, its call log and its paths |
 | `agent_runner.js`, `agent_gateway.js`, `agent_tool.js` | The lab's three parties: agents that play a script, the MCP gateway, and the tools |
 | `agent_lab_service.js` | What the lab asks of the realm: its JWKS, its token endpoint with `private_key_jwt`, its AuthZEN endpoint |
-| `agent_lab_txn.js` | A gateway and a tool for a Transaction Token (#3028, section 22): `forward()` is the gateway's two headers, `TransactionTool.decide()` is what a tool checks before it acts. It mounts nothing and binds nothing; `tests/protocol/sts_agent_txn_token.js` runs both on sockets. **The lab's own tool does not ask it yet**: it wants both tokens on one delegation, and the lab's gateway gets the tool's token on a delegation of its own. |
+| `agent_lab_txn.js` | A gateway and a tool for a Transaction Token (#3028, section 22): `forward()` is the gateway's two headers, `TransactionTool.decide()` is what a tool checks before it acts. It mounts nothing and binds nothing; `tests/protocol/sts_agent_txn_token.js` runs both on sockets. `toolCheck()` is the same for the lab's own tools, added with `AgentTool.check()`. |
 | `payroll.js` | Payroll (#2441), a dummy application people sign in to with the service: `/payroll`, `POST /payroll/login`, `/payroll/callback`, `POST /payroll/logout` |
 
 Node built-ins, `bunyan`, `qrcode`, `kerberos`, and since #1760 `xml-crypto`
@@ -327,6 +327,13 @@ What must stay true:
 * **A tool trusts nobody**, the gateway included. Its `CHECKS` hold the token
   it got against the call it got. Another check is added with `check()`, in a
   file of its own.
+* **A Transaction Token is held to the access token by delegation ids**, never
+  by `act`. The gateway re-delegates, so the tool's token is of a delegation
+  under the caller's: `relationshipId` or one of `relationshipAncestors` has to
+  be `tctx.delegation`. Whether two signed tokens are of one chain is a check
+  of validity and stays here; who may do what is the realm's. A call that
+  brings one is always checked, and `transactionToken: true` on a tool in
+  `_setup` refuses a call without one.
 * **The parties reach each other over HTTP**, though they share a process, so
   a test can stand in for any of them.
 * **It dials only the origins the companion was started with**, and always

@@ -11,8 +11,10 @@
 // Makes a realm with a person, a web application they sign in to, four agents
 // the lab plays, the gateway's own agent, the client that asks AuthZEN, and
 // four tools. Every client of the lab's authenticates with the key `_setup`
-// made for it, registered here as its JWKS. A fifth agent's secret is this
-// side's, for what a job has to try with its own hands.
+// made for it, registered here as its JWKS. Three more agents' secrets are
+// this side's, for what a job has to try with its own hands: `own`, `beside`,
+// which `own` delegates to as it does to the gateway, and `apart`, which the
+// person delegated to directly.
 //
 // Not a job. The companion is the container of the stack; `STS_COMPANION_URL`
 // says where, and `declines()` is the skip where a run has none.
@@ -33,6 +35,7 @@ const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 // What an agent may ask for at the gateway, as a permission of the gateway's.
 const ENTER = 'agl.enter';
 const ACCESS_TOKEN = 'urn:ietf:params:oauth:token-type:access_token';
+const TXN_TOKEN = 'urn:ietf:params:oauth:token-type:txn_token';
 const COMPANION = String(process.env.STS_COMPANION_URL || '')
   .replace(/\/+$/, '');
 const TOOLS = [['directory.search', 'search'], ['notes.read', 'read'],
@@ -113,7 +116,7 @@ async function lab(root, realm) {
     return 'agl-' + name + '-' + stamp;
   };
   const played = ['worker', 'helper', 'careful'];
-  const others = ['own', 'signer'];
+  const others = ['own', 'signer', 'beside', 'apart'];
   // Where an agent is handed a token of another agent's.
   const addressOf = function (name) {
     log.debug('Entering addressOf().');
@@ -206,14 +209,31 @@ async function lab(root, realm) {
       : taken(got, 'this side\'s agent, approved');
   }
 
-  // A token of the agent whose secret is here.
-  async function own(audience, scope) {
+  // A token of an agent whose secret is here, for the person or for whoever
+  // `subject` is the token of.
+  async function held(name, audience, scope, subject) {
+    log.debug('Entering held(). ' + name);
+    const from = subject || await signIn();
+    log.debug('Leaving held().');
+    return taken(await token(clientOf(name), { grant_type: EXCHANGE,
+      subject_token: from, subject_token_type: ACCESS_TOKEN,
+      resource: audience, scope: scope }), 'this side\'s agent ' + name);
+  }
+
+  function own(audience, scope) {
     log.debug('Entering own().');
-    const subject = await signIn();
     log.debug('Leaving own().');
-    return taken(await token(clientOf('own'), { grant_type: EXCHANGE,
-      subject_token: subject, subject_token_type: ACCESS_TOKEN,
-      resource: audience, scope: scope }), 'this side\'s agent');
+    return held('own', audience, scope);
+  }
+
+  // A Transaction Token for the work an access token of `name`'s is part of.
+  async function transactionToken(name, access, scope) {
+    log.debug('Entering transactionToken(). ' + name);
+    log.debug('Leaving transactionToken().');
+    return taken(await token(clientOf(name), { grant_type: EXCHANGE,
+      requested_token_type: TXN_TOKEN, audience: set.json.issuer,
+      subject_token: access, subject_token_type: ACCESS_TOKEN,
+      scope: scope }), 'a Transaction Token for ' + name);
   }
 
   function at(path, body, headers) {
@@ -262,7 +282,7 @@ async function lab(root, realm) {
   await registry.ensurePerson(base, username, password);
   const dn = await kit.personDn(base, username);
   // Each API first, because a permission is defined before it is granted. A
-  // tool is behind the gateway, and two of this side's agents reach it alone.
+  // tool is behind the gateway, and this side's agents reach it alone.
   const door = clientOf('gateway');
   const callers = played.concat(others).map(clientOf);
   for (const one of tools) {
@@ -284,7 +304,7 @@ async function lab(root, realm) {
     appAllowedToDelegateTo: receivers });
   await application(web, null, { oauthRedirectUri: [redirect],
     oauthAudience: [site],
-    appAllowedToDelegateTo: receivers.concat(door, played.map(clientOf)),
+    appAllowedToDelegateTo: receivers.concat(door, callers),
     oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] });
 
   await application(pep, keys[pep], {
@@ -301,13 +321,14 @@ async function lab(root, realm) {
   await kit.admin(base, '/xacml/set-root', { name: 'agl-open' });
 
   const agents = {};
-  for (const name of played.concat(['gateway', 'own', 'signer'])) {
+  for (const name of played.concat('gateway', others)) {
     const client = clientOf(name);
+    const peers = played.indexOf(name) >= 0 ? played : others;
     if (client !== door) {
       await application(client, keys[client], {
         oauthAudience: [addressOf(name)],
         oauthGrantType: [EXCHANGE],
-        appAllowedToActOnBehalfOf: played.map(clientOf).filter(
+        appAllowedToActOnBehalfOf: peers.map(clientOf).filter(
           function (one) {
             return one !== client;
           }),
@@ -318,11 +339,11 @@ async function lab(root, realm) {
                                    name + ' ' + stamp);
     agents[name].host = (await kit.host(base, dn, client)).id;
   }
-  const audiences = [gateway, addressOf('helper')].concat(
+  const audiences = [gateway, addressOf('helper'), addressOf('beside')].concat(
     within.map(function (one) {
       return one.audience;
     }));
-  const held = within.map(function (one) {
+  const covered = within.map(function (one) {
     return one.scope;
   }).concat(enter, 'openid');
 
@@ -330,7 +351,7 @@ async function lab(root, realm) {
   async function delegate(from, to, terms) {
     log.debug('Entering delegate(). ' + to);
     const made = await kit.delegate(base, from ? agents[from].urn : dn,
-      agents[to].urn, dn, Object.assign({ scopes: held, heldScopes: held,
+      agents[to].urn, dn, Object.assign({ scopes: covered, heldScopes: covered,
         audiences: audiences, resources: audiences, operations: ['list']
           .concat(within.map(function (one) {
             return one.operation;
@@ -351,23 +372,27 @@ async function lab(root, realm) {
     delegates: [inside] });
   await delegate('careful', 'gateway', { approval: 'ciba' });
   agents.own.delegation = await delegate('', 'own', { depth: 2,
-    delegates: [inside] });
-  await delegate('own', 'gateway');
+    delegates: [inside, agents.beside.urn] });
+  agents.own.onward = await delegate('own', 'gateway');
+  agents.beside.delegation = await delegate('own', 'beside');
+  agents.apart.delegation = await delegate('', 'apart');
   await delegate('', 'signer', { approval: 'ciba' });
 
   log.debug('Leaving lab().');
   return { base: base, realm: realm, username: username, password: password,
-    dn: dn, gateway: gateway, enter: enter,
+    dn: dn, gateway: gateway, enter: enter, addressOf: addressOf,
     agents: agents, setup: setup, signIn: signIn,
-    own: own, signed: signed, at: at, bearer: bearer, run: run,
+    own: own, held: held, transactionToken: transactionToken, tools: tools,
+    signed: signed, at: at, bearer: bearer, run: run,
     tool: function (name) {
       return tools.filter(function (one) {
         return one.name === name;
       })[0];
     },
-    mcp: function (value, method, params) {
+    mcp: function (value, method, params, headers) {
       return at('/mcp', { jsonrpc: '2.0', id: 1, method: method,
-                          params: params || {} }, bearer(value));
+                          params: params || {} },
+      Object.assign(bearer(value), headers));
     },
     calls: async function () {
       return (await at('/_calls')).json.calls;

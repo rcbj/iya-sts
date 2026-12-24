@@ -137,6 +137,17 @@ class AgentLabService extends PepAppIdentity {
   }
 
   /**
+   * The keys the realm signs with.
+   *
+   * @returns {Promise<object[]>} the JWKs
+   */
+  realmKeys() {
+    log.debug("Entering AgentLabService.realmKeys().");
+    log.debug("Leaving AgentLabService.realmKeys().");
+    return this.keysAt(this.config.jwksUrl);
+  }
+
+  /**
    * One request to the token endpoint, as a client.
    *
    * @param {string} client - the client id

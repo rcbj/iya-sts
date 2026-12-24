@@ -12,6 +12,8 @@
 //
 //   A  each claim and header of either token, wrong or missing
 //   B  the action and the approved one, compared both ways
+//   C  the delegation of the access token is the Transaction Token's or one
+//      below it, by the realm's own claims, and the check the lab's tools ask
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -136,10 +138,86 @@ async function actions(t) {
   log.debug('Leaving actions().');
 }
 
+async function chains(t) {
+  log.debug('Entering chains().');
+  const under = function (id, above, more) {
+    return access(Object.assign({ relationshipId: id,
+      relationshipAncestors: above }, more || {}));
+  };
+  const good = [['a child', under('rel-2', ['rel-1'])],
+    ['a grandchild', under('rel-3', ['rel-2', 'rel-1'])],
+    ['one between its own parent and a child', under('rel-2',
+      ['rel-1', 'rel-0'])]];
+  for (const one of good) {
+    t.equal(await ask(one[1], txn()), 'done', 'C. ' + one[0]);
+  }
+  const act = { sub: 'gateway', act: { sub: 'worker' } };
+  const bad = [
+    ['the one above it', under('rel-0', undefined)],
+    ['a sibling, on one parent', under('rel-2', ['rel-0'])],
+    ['an unrelated one', under('rel-9', ['rel-8'])],
+    ['another between the same parties, whatever `act` says',
+     under('rel-2', ['rel-1b'], { act: act })],
+    ['a child of another person\'s', under('rel-2', ['rel-1'],
+      { sub: 'urn:uuid:2' })],
+    ['ancestors on a token of no delegation', under(undefined, ['rel-1'])],
+    ['ancestors that are not a list', under('rel-2', 'rel-1')],
+    ['ancestors that are objects', under('rel-2', [{ id: 'rel-1' }])]];
+  for (const one of bad) {
+    t.check(/one delegation/.test(await ask(one[1], txn(
+      { tctx: { delegation: 'rel-1', act: act } }))),
+    'C. refused: ' + one[0]);
+  }
+  const none = txn({ tctx: {} });
+  t.check(await ask(access({ relationshipId: undefined }), none) === 'done' &&
+    /one delegation/.test(await ask(under('rel-2', ['rel-1', '']), none)),
+  'C. a Transaction Token of no delegation goes with an access token of ' +
+    'none, and no other');
+
+  const check = lab.toolCheck({ issuer: ISSUER, realmKeys: function () {
+    return Promise.resolve([jwk]);
+  } });
+  const claims = { sub: 'urn:uuid:1', relationshipId: 'rel-2',
+                   relationshipAncestors: ['rel-1'] };
+  const call = function (token, args, more) {
+    return Object.assign({ claims: claims, arguments: args || {},
+      headers: token === undefined ? {} : { 'txn-token': token },
+      tool: Object.assign({ audience: TOOL, scope: 'read',
+        operation: 'pay', resource: PAID.resource }, more || {}) });
+  };
+  const whole = call(txn());
+  t.check(await check(whole) === '' && whole.txn === 't-1' &&
+    await check(call(undefined)) === '',
+  'C. the lab\'s check takes a call with a good one, and one without');
+  t.check(/no Transaction Token/.test(await check(call(undefined, {},
+    { transactionToken: true }))) &&
+    /no Transaction Token/.test(await check(call(''))),
+  'C. but not without where the tool asks for one, nor an empty one');
+  const paid = txn({ tctx: { delegation: 'rel-1',
+    transaction: Object.assign({ details: { note: 'n' } }, PAID) } });
+  const args = { payee: 'Acme Ltd', amount: '125.00', currency: 'EUR',
+                 note: 'n' };
+  t.equal(await check(call(paid, args)), '',
+    'C. an approved payment, sent as plain arguments');
+  const hidden = txn({ tctx: { delegation: 'rel-1',
+    transaction: Object.assign({ details: { payee: 'Other Ltd' } },
+      PAID) } });
+  const wrong = [await check(call(paid, Object.assign({}, args,
+    { payee: 'Other Ltd' }))), await check(call(paid, { note: 'n' })),
+  await check(call(hidden, { payee: 'Other Ltd', amount: '125.00',
+    currency: 'EUR' }))];
+  t.check(wrong.every(function (why) {
+    return /not the approved/.test(why);
+  }), 'C. and not with another payee, without it, or with a detail in its ' +
+    'place', wrong.join());
+  log.debug('Leaving chains().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   await tokens(t);
   await actions(t);
+  await chains(t);
   log.debug('Leaving run().');
 }
 

@@ -23,7 +23,8 @@
 //    request says; anything but a plain yes is a no; it remembers none.
 // 4. The tool's checks: signature, issuer, expiry, audience, an agent's
 //    token, scope, operation, what was approved, and once only, of eight at
-//    once too. `Txn-Token` reaches a check that was added to the tool.
+//    once too. `Txn-Token` reaches a check that was added to the tool, and
+//    has to be of the access token's delegation or of one above it.
 // 5. The scripts: all seven play, a waiting run goes on once, and only by its
 //    own agent.
 // 6. MCP's shape, the external check, the model's answer.
@@ -95,10 +96,10 @@ async function realm() {
   const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
                             { kid: 'k1', alg: 'ES256', use: 'sig' });
   const it = { questions: [], forms: [], ids: [], registered: {} };
-  it.sign = function (claims, key) {
+  it.sign = function (claims, key, typ) {
     log.debug('Entering sign().');
     const now = Math.floor(Date.now() / 1000);
-    const body = segment({ alg: 'ES256', kid: 'k1' }) + '.' + segment(
+    const body = segment({ alg: 'ES256', kid: 'k1', typ: typ }) + '.' + segment(
       Object.assign({ iss: it.base, sub: 'alice', iat: now, exp: now + 300,
         jti: crypto.randomUUID() }, claims));
     log.debug('Leaving sign().');
@@ -113,6 +114,14 @@ async function realm() {
       act: { sub: WORKER }, relationshipId: 'd-1', sessionId: 's-1' },
     more || {}));
   };
+  // A Transaction Token of one delegation, for the tool `notes.read`.
+  it.txn = function (delegation, more) {
+    log.debug('Entering txn(). ' + delegation);
+    log.debug('Leaving txn().');
+    return it.sign(Object.assign({ aud: it.base, scope: 'lab.read',
+      txn: 't-1', req_wl: 'worker', tctx: { delegation: delegation } },
+    more || {}), undefined, 'txntoken+jwt');
+  };
   it.reset = function () {
     log.debug('Entering reset().');
     it.answer = function () {
@@ -122,7 +131,8 @@ async function realm() {
       return { claims: { aud: form.get('resource'), scope: form.get('scope'),
         act: { sub: form.get('client_id') === 'edge' ? EDGE : WORKER,
                act: { sub: WORKER } },
-        relationshipId: 'd-2', sessionId: 's-2' } };
+        relationshipId: 'd-2', relationshipAncestors: ['d-1'],
+        sessionId: 's-2' } };
     };
     log.debug('Leaving reset().');
   };
@@ -283,11 +293,12 @@ async function gateway(t, w) {
   log.debug('Entering gateway().');
   const { realm: r } = w;
   const token = r.agent(GATEWAY);
+  const txn = r.txn('d-1');
   r.questions.length = 0;
   r.forms.length = 0;
   const done = await w.mcp(token, 'tools/call', { name: 'notes.read',
     arguments: { note: 'n' }, agent: EDGE, _meta: { session: 'mine' } },
-  { 'txn-token': 'txn.value' });
+  { 'txn-token': txn });
   const asked = r.questions[0].asked;
   t.check(done.json.result && done.json.id === 7 && r.questions.length === 1 &&
     asked.subject.id === WORKER && asked.action.name === 'read' &&
@@ -477,14 +488,47 @@ async function tool(t, w) {
     seen.push(call.headers['txn-token']);
     return call.headers['txn-token'] === 'bad' ? 'another-transaction' : '';
   });
+  const value = r.txn('d-1');
   const passed = await w.mcp(r.agent(GATEWAY), 'tools/call',
-    { name: 'notes.read' }, { 'txn-token': 'txn.value' });
+    { name: 'notes.read' }, { 'txn-token': value });
   const bad = await w.mcp(r.agent(GATEWAY), 'tools/call',
     { name: 'notes.read' }, { 'txn-token': 'bad' });
-  t.check(passed.json.result && bad.json.error.data.error ===
-    'another-transaction' && seen.join() === 'txn.value,bad',
+  t.check(passed.json.result && passed.json.result.structuredContent.txn ===
+    't-1' && /^transaction-token: /.test(bad.json.error.data.error) &&
+    seen.join() === value,
     '4e. a check added to the tool reads the Transaction Token the gateway ' +
-      'passed on', seen.join() + bad.text);
+      'passed on, after the lab\'s own', seen.join() + bad.text);
+  w.lab.labs.get('default').tools.checks.pop();
+
+  const through = async function (more) {
+    return w.mcp(r.agent(GATEWAY), 'tools/call', { name: 'notes.read' },
+                 more);
+  };
+  const child = await through({ 'txn-token': r.txn('d-1') });
+  const same = await through({ 'txn-token': r.txn('d-2') });
+  t.check(child.json.result && same.json.result,
+    '4f. the gateway\'s token is of the Transaction Token\'s delegation or ' +
+      'of one below it', child.text + same.text);
+  const others = [];
+  for (const one of [r.txn('d-3'), r.txn('d-1', { sub: 'bob' }),
+    r.txn('d-1', { scope: 'lab.search' }), r.txn('d-1',
+      { aud: 'https://other.example' }), r.agent(GATEWAY)]) {
+    others.push((await through({ 'txn-token': one })).json.error);
+  }
+  t.check(others.every(function (one) {
+    return one && /^transaction-token: /.test(one.data.error);
+  }), '4f. and of no other, nor another person\'s, nor for another scope ' +
+    'or domain, nor an access token', JSON.stringify(others));
+  await w.setup({ tools: [TOOLS[0], Object.assign({ transactionToken: true },
+    TOOLS[1])] });
+  const absent = await through({});
+  const there = await through({ 'txn-token': r.txn('d-1') });
+  await w.setup();
+  const free = await through({});
+  t.check(absent.json.error && absent.json.error.data.error ===
+    'transaction-token: no Transaction Token' && there.json.result &&
+    free.json.result, '4g. a tool that asks for one is not called without ' +
+    'it, and any other is', absent.text + there.text + free.text);
   log.debug('Leaving tool().');
 }
 

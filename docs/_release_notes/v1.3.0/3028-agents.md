@@ -99,6 +99,9 @@ goes beside a tool's access token in the `Txn-Token` header, and is refused
 everywhere as an access token or a client's credential. By default only a
 client bound to an agent host is issued one. Work that began at another
 issuer is still marked as that in the token and in every replacement.
+An agent's access token names the delegations above its own in
+`relationshipAncestors`, so a tool behind a gateway can tell that the two
+tokens belong together.
 [Transaction Tokens](agent-tokens.md) has the request and the claims.
 
 **In product mode an API's scope is declared before a person can delegate
@@ -206,6 +209,10 @@ it. With no policy deciding, these operations are refused. The person held on a
 host no longer lifts that hold themselves, an administrator included, and the
 fields that say who owns an agent or what a delegation allows need Admin Write
 over LDAP in every mode.
+
+**An agent does not change who answers for it.** With a right to write people
+and groups, over SCIM or in the management API, it is refused the people and
+groups that are its owner, deputy, sponsor or operator, nested groups included.
 
 **An agent has somebody who answers for it and something that stops it.** The
 sponsor is one enabled person, and when that person leaves, their manager is

@@ -7103,7 +7103,13 @@ not authority.
 **What the issued `act` says comes from that same row**
 (`AgentActChain.onRelationship()`): the presenter, then each row's delegate up
 through `parent`. The first live delegation that happens to name the presenter
-(`issuedAct()`) is only for a token with no relationship id. GNAP's `act` is
+(`issuedAct()`) is only for a token with no relationship id. **The token names
+those rows too, in `relationshipAncestors`** (`ancestors()`), at the three
+mints and in both introspection answers. `act` names parties, and a delegation
+revoked and made again is another one between the same two, so a tool that
+holds a Transaction Token to an access token compares ids. A chain that cannot
+be read whole is left out and never cut short. No assertion and no configured
+claim may state it or `relationshipId`. GNAP's `act` is
 still the chain of deriving clients, each agent's own client named as the agent
 (`gnap/CLAUDE.md`). A refresh or a GNAP rotation that carries a scope, an
 audience or a resource the delegation no longer passes on is refused rather

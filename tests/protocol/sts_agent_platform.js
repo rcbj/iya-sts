@@ -531,6 +531,33 @@ async function registered() {
   }, refused('invalid_grant'));
   job.check('5. a grant of a suspended registration is refused',
     function () {});
+  const id = made.platform.id;
+  const read = function () {
+    return kit.call('GET', BASE + '/admin-api/agent-platforms?platform=' +
+      id);
+  };
+  await kit.admin(BASE, '/agent-platforms/update',
+    { id: id, name: 'Day shift' });
+  const renamed = await read();
+  await kit.admin(BASE, '/agent-platforms/resume', { id: id });
+  const again = await redeem({});
+  job.check('5. a change keeps it suspended, and resumed its grants are ' +
+    'redeemed again', function () {
+    assert.strictEqual(renamed.json.platforms[0].name, 'Day shift');
+    assert.strictEqual(renamed.json.platforms[0].status, 'suspended');
+    assert.strictEqual(again.status, HttpStatus.OK,
+      again.text.slice(0, 300));
+  });
+  await kit.admin(BASE, '/agent-platforms/remove', { id: id });
+  const gone = await read();
+  await kit.refusedAs(BASE, 'STS-AGENT-0600', function () {
+    return redeem({});
+  }, refused('invalid_grant'));
+  job.check('5. a removed registration is gone, and so are its grants',
+    function () {
+      assert.strictEqual(gone.status, HttpStatus.NOT_FOUND,
+        gone.text.slice(0, 300));
+    });
   log.debug('Leaving registered().');
 }
 

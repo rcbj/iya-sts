@@ -50,6 +50,7 @@ const { AgentLabService } = require("./agent_lab_service.js");
 const { AgentGateway } = require("./agent_gateway.js");
 const { AgentTool } = require("./agent_tool.js");
 const { AgentRunner } = require("./agent_runner.js");
+const { toolCheck } = require("./agent_lab_txn.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
 const HttpStatus = { OK: 200, BAD_REQUEST: 400, NOT_FOUND: 404, CONFLICT: 409 };
@@ -134,6 +135,7 @@ class Lab {
     this.calls = [];
     this.gateway = new AgentGateway(this);
     this.tools = new AgentTool(this);
+    this.tools.check(toolCheck(this.service));
     this.runner = new AgentRunner(this);
     log.debug("Leaving Lab.constructor().");
   }
@@ -153,6 +155,7 @@ class Lab {
         audience: String(one.audience || ""),
         scope: String(one.scope || ""),
         operation: String(one.operation || ""),
+        transactionToken: one.transactionToken === true,
         resource: String(one.resource || one.audience || "") };
     });
     const agents = rows(b.agents).map(function (one) {

@@ -41,6 +41,7 @@ const EXT = 'urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent';
 const GOV = 'urn:ietf:params:scim:schemas:extension:agent:2.0:Governance';
 const PATCH = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 const SCOPE = 'scim:read scim:write';
+const MANAGE = 'admin:read admin:write';
 const job = kit.counter(log);
 
 function patch(path, value) {
@@ -108,7 +109,10 @@ async function test() {
   const other = await R.person('other');
   const provisioner = await R.client('provisioner');
   const plain = await R.client('plain');
-  const own = await R.client('agent');
+  const own = await R.client('agent', {
+    oauthAllowedScope: SCOPE.split(' ').concat(MANAGE.split(' ')),
+    oauthDelegatedPermission: ['urn:sts:admin-api:admin:read',
+      'urn:sts:admin-api:admin:write'] });
   for (const one of [provisioner, own]) {
     await kit.admin(R.base, '/roles/add-member', { role: 'ADMIN_WRITE',
       kind: 'application', member: one });
@@ -214,6 +218,83 @@ async function test() {
       assert.strictEqual(after.owner, held.owner);
       assert.strictEqual(after.sponsor, held.sponsor);
     });
+
+  // The management API is the other door an agent's own token opens.
+  const manager = await R.clientToken(own, MANAGE, R.base + '/admin-api');
+  const manage = function (path, body) {
+    return kit.call('POST', R.base + '/admin-api' + path, body,
+      { authorization: 'Bearer ' + manager });
+  };
+  const team = R.id + '-team';
+  await kit.admin(R.base, '/groups/create', { group: team,
+    members: [other.dn] });
+  const dn = other.dn.split(',').slice(2).join(',');
+  await kit.refusedAs(R.base, 'STS-AGENT-0680', function () {
+    return manage('/users/disable', { user: owner.username });
+  }, forbidden);
+  await kit.refusedAs(R.base, 'STS-AGENT-0680', function () {
+    return itself('PATCH', '/Users/' + ownerId, patch('active', false));
+  }, forbidden);
+  // A group owns it from here on.
+  await kit.admin(R.base, '/agents/update', { id: id,
+    owner: 'cn=' + team + ',ou=groups,' + dn });
+  for (const one of [['/users/disable', { user: sponsor.username }],
+    ['/users/set-mail', { user: other.dn, mail: 'a@example.net' }],
+    ['/mfa/require-mfa', { user: other.username }],
+    ['/groups/add-member', { group: team, member: own }]]) {
+    await kit.refusedAs(R.base, 'STS-AGENT-0680', function () {
+      return manage(one[0], one[1]);
+    }, forbidden);
+  }
+  // Over SCIM, the same agent and who is in a group.
+  const guests = R.id + '-guests';
+  await kit.admin(R.base, '/groups/create', { group: guests,
+    members: [other.dn] });
+  const groupAt = async function (name) {
+    const r = await admin('GET', '/Groups?filter=' + encodeURIComponent(
+      'displayName eq "' + name + '"'));
+    assert.strictEqual(r.json.totalResults, 1, r.text.slice(0, 400));
+    return '/Groups/' + r.json.Resources[0].id;
+  };
+  const third = await R.person('third');
+  const join = { schemas: [PATCH], Operations: [{ op: 'add',
+    path: 'members', value: [{ value: await idOf(third.username) }] }] };
+  const teamAt = await groupAt(team);
+  for (const one of [['PATCH', teamAt, join], ['DELETE', teamAt],
+    ['PATCH', '/Users/' + otherId, patch('title', 'Mine')]]) {
+    await kit.refusedAs(R.base, 'STS-AGENT-0680', function () {
+      return itself(one[0], one[1], one[2]);
+    }, forbidden);
+  }
+  const joined = await itself('PATCH', await groupAt(guests), join);
+  job.check('4. nor who is in the group that owns it; it changes who ' +
+    'is in another', function () {
+    assert.ok([HttpStatus.OK, HttpStatus.NO_CONTENT]
+      .indexOf(joined.status) >= 0, joined.text.slice(0, 400));
+  });
+  const boss = await R.person('boss');
+  // Signed in first: an administrator is asked for a second factor, and
+  // what a caller holds is read when the write is made.
+  const chief = scim(await R.personToken(boss.username, SCOPE));
+  await kit.admin(R.base, '/rbac/grant', { username: boss.username,
+    role: 'write' });
+  const both = [await chief('PATCH', teamAt, join),
+    await chief('PATCH', '/Users/' + otherId, patch('title', 'Owner'))];
+  job.check('4. a person who is an administrator changes both', function () {
+    both.forEach(function (r) {
+      assert.ok([HttpStatus.OK, HttpStatus.NO_CONTENT]
+        .indexOf(r.status) >= 0, r.text.slice(0, 400));
+    });
+  });
+  // Not `third`, who is in the group that owns the agent by now.
+  const fourth = await R.person('fourth');
+  const freely = await manage('/users/set-attribute', {
+    user: fourth.username, attribute: 'title', value: 'Guide' });
+  job.check('4. nor, in the management API, who answers for it; it writes ' +
+    'another person', function () {
+    assert.strictEqual(freely.status, HttpStatus.OK,
+      freely.text.slice(0, 400));
+  });
 
   const seen = [];
   for (const active of [false, true]) {

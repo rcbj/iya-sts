@@ -52,8 +52,6 @@ const HOSTS = [
     operationId: 'updateAgentHost' },
   { path: '/admin-api/agent-hosts/delete',
     operationId: 'deleteAgentHost' },
-  { path: '/admin-api/agent-hosts/open-session',
-    operationId: 'openAgentHostSession' },
   { path: '/admin-api/agent-hosts/end-session',
     operationId: 'endAgentHostSession' },
   { method: 'GET', path: '/admin-api/agent-holds',
