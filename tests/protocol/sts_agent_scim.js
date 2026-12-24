@@ -20,8 +20,8 @@
 // through, which is what shows that the refusal is the agent and not the
 // scope or the entry.
 //
-// Not in product, where a person who may write that entry over LDAP is an
-// administrator and needs a second factor to become one. `local: true`.
+// The entry is placed over LDAPS by a holder of Admin Write, whom product
+// asks for; the person the rest is about administers nothing. `local: true`.
 // ===========================================================================
 
 const assert = require('assert');
@@ -31,9 +31,7 @@ const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const exchangeKit = require('./agent_exchange_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
-const facts = require('./service_facts.js');
 const registry = require('./sts_applications.js');
-const { declineToRun } = require('./expectation.js');
 
 const log = require('bunyan').createLogger({ name: 'sts_agent_scim',
   level: process.env.LOG_LEVEL || 'info' });
@@ -68,33 +66,44 @@ async function provisioning(username) {
   log.debug('Leaving provisioning().');
 }
 
-// One group entry added over LDAP, bound as the person.
-function place(binder, password, dn, member) {
-  log.debug('Entering place(). ' + dn);
-  const url = process.env.STS_LDAP_URL || ('ldap://' +
-    new URL(BASE).hostname + ':' + (process.env.STS_LDAP_PORT || '389'));
-  log.debug('Leaving place().');
-  return new Promise(function (resolve, reject) {
-    const client = ldapjs.createClient({ url: url, reconnect: false,
-      timeout: 20000, connectTimeout: 15000 });
-    const done = function (e) {
-      client.unbind();
-      if (e) {
-        reject(new Error('LDAP at ' + url + ': ' + e.message));
-      } else {
+// One group entry added over LDAPS, by a person of the realm who holds Admin
+// Write.
+async function place(register, cn, member) {
+  log.debug('Entering place(). ' + cn);
+  const name = 'ags-writer-' + STAMP;
+  const password = 'Ags-' + kit.stamp() + '-Writer-1';
+  await registry.ensurePerson(SITE, name, password);
+  await kit.admin(SITE, '/rbac/grant', { username: name, role: 'write' });
+  const binder = await kit.personDn(SITE, name);
+  const host = new URL(BASE).hostname;
+  const client = ldapjs.createClient({ url: process.env.STS_LDAPS_URL ||
+    'ldaps://' + host + ':' + (process.env.STS_LDAPS_PORT || 636),
+  reconnect: false, timeout: 20000, connectTimeout: 15000,
+  // Verified where the launcher has the run verify; `sts_ldaps.js` asserts it.
+  tlsOptions: { servername: host, rejectUnauthorized:
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0' } });
+  const ask = function (how, args) {
+    log.debug('Entering ask(). ' + how);
+    log.debug('Leaving ask().');
+    return new Promise(function (resolve, reject) {
+      client.once('error', reject);
+      client[how].apply(client, args.concat(function (e) {
+        if (e) {
+          reject(new Error('the ' + how + ' over LDAPS: ' + e.message));
+          return;
+        }
         resolve();
-      }
-    };
-    client.on('error', reject);
-    client.bind(binder, password, function (e) {
-      if (e) {
-        done(e);
-        return;
-      }
-      client.add(dn, { objectClass: ['top', 'groupOfNames'],
-        cn: dn.split(',')[0].slice(3), member: [member] }, done);
+      }));
     });
-  });
+  };
+  try {
+    await ask('bind', [binder, password]);
+    await ask('add', ['cn=' + cn + ',' + register, {
+      objectClass: ['top', 'groupOfNames'], cn: cn, member: [member] }]);
+  } finally {
+    client.destroy();
+  }
+  log.debug('Leaving place().');
 }
 
 function scim(method, path, token, body) {
@@ -139,8 +148,7 @@ async function walk() {
   const register = (await kit.call('GET', SITE + '/admin-api/agents?agent=' +
     agent.id)).json.agent.dn.split(',').slice(1).join(',');
   const cn = 'ags-' + crypto.randomBytes(4).toString('hex');
-  await place(world.dn, world.password, 'cn=' + cn + ',' + register,
-    world.dn);
+  await place(register, cn, world.dn);
   const found = await scim('GET', '/Groups?filter=' +
     encodeURIComponent('displayName eq "' + cn + '"'), own);
   const id = ((found.json.Resources || [])[0] || {}).id;
@@ -298,12 +306,6 @@ async function stewards(world, agent, token, own) {
 
 async function main() {
   log.debug('Entering main().');
-  if (await facts.isProduct(BASE + '/admin-api')) {
-    declineToRun(log, 'this deployment does not let a person add an entry ' +
-      'over plain LDAP.');
-    log.debug('Leaving main(). Skipped.');
-    return;
-  }
   await kit.admin(BASE, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'agents over SCIM (#3028)',
     overrides: { 'mail.transport': 'off', 'scim.scopeRead': SCIM,
