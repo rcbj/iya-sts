@@ -9,6 +9,7 @@
 //! are `sts-credentials`' questions. There is no call to YubiCloud: the key
 //! never leaves this process.
 
+use openssl::base64;
 use openssl::symm::{Cipher, Crypter, Mode};
 
 /// Yubico's modhex alphabet, one character per nibble.
@@ -108,4 +109,22 @@ pub fn decrypt(key: &[u8], block: &[u8]) -> Option<Block> {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn encrypt(key: &[u8], plain: &[u8]) -> Option<[u8; BLOCK_BYTES]> {
     aes(key, plain, Mode::Encrypt)
+}
+
+/// A YK-VAL client's key as its operator is given it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn client_key(bytes: &[u8]) -> String {
+    base64::encode_block(bytes)
+}
+
+/// `yubiotpHmacSha1()`: the signature of YK-VAL 2.0, whose algorithm the
+/// protocol fixes, under a client's key. `None` for a key that is not
+/// base64 or is empty: what an empty key signs, anybody can sign.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn hmac_sha1(key: &str, message: &str) -> Option<String> {
+    let key = base64::decode_block(key)
+        .map_err(|e| tracing::debug!("a client's key did not decode: {e}"))
+        .ok()?;
+    let signed = crate::krb5::hmac("SHA-1", &key, message.as_bytes());
+    signed.ok().map(|mac| base64::encode_block(&mac))
 }

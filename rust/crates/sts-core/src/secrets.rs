@@ -74,21 +74,37 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// A secret's descriptor: the SETTING KEYS that name its provider, location
 /// and field, and how its store is reached.
+///
+/// `values` is for a secret that is a row of a register and no setting (an
+/// attribute source's password): the row's own provider, location and field,
+/// and the four names above are then what a sentence calls them.
 #[derive(Debug)]
-pub struct Spec {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub provider: &'static str,
-    pub file: &'static str,
-    pub ref_: &'static str,
-    pub field: &'static str,
+pub struct Spec<'a> {
+    pub id: &'a str,
+    pub label: &'a str,
+    pub provider: &'a str,
+    pub file: &'a str,
+    pub ref_: &'a str,
+    pub field: &'a str,
     pub default_field: &'static str,
-    pub fallback: Option<&'static Spec>,
+    pub values: Option<Values<'a>>,
+    pub fallback: Option<&'static Spec<'static>>,
     pub vault: Option<&'static str>,
     pub region: Option<&'static str>,
     pub token: Option<&'static str>,
     /// A KMS handle is accepted for this secret.
     pub kms_capable: bool,
+}
+
+/// What a register's row says of its secret, where a setting would.
+#[derive(Clone, Copy, Debug)]
+pub struct Values<'a> {
+    pub provider: &'a str,
+    pub ref_: &'a str,
+    pub field: &'a str,
+    /// The location holds a secret of the service's own as well, so what is
+    /// there is worth a named field of a JSON object and nothing whole.
+    pub shared: bool,
 }
 
 pub static KEK: Spec = Spec {
@@ -99,6 +115,7 @@ pub static KEK: Spec = Spec {
     ref_: "keys.kekRef",
     field: "keys.kekField",
     default_field: "",
+    values: None,
     fallback: None,
     vault: Some("keys.kekVault"),
     region: Some("keys.kekRegion"),
@@ -114,6 +131,7 @@ pub static PREVIOUS_KEK: Spec = Spec {
     ref_: "keys.previousKekRef",
     field: "keys.previousKekField",
     default_field: "",
+    values: None,
     fallback: None,
     vault: Some("keys.previousKekVault"),
     region: Some("keys.previousKekRegion"),
@@ -129,6 +147,7 @@ pub static DATABASE_PASSWORD: Spec = Spec {
     ref_: "persistence.databasePasswordRef",
     field: "persistence.databasePasswordField",
     default_field: "databasePassword",
+    values: None,
     fallback: Some(&KEK),
     vault: Some("persistence.databasePasswordVault"),
     region: Some("persistence.databasePasswordRegion"),
@@ -144,6 +163,7 @@ pub static GLOBAL_DATABASE_PASSWORD: Spec = Spec {
     ref_: "persistence.globalDatabasePasswordRef",
     field: "persistence.globalDatabasePasswordField",
     default_field: "globalDatabasePassword",
+    values: None,
     fallback: Some(&KEK),
     vault: None,
     region: Some("persistence.globalDatabasePasswordRegion"),
@@ -159,6 +179,7 @@ pub static CELL_KEK: Spec = Spec {
     ref_: "keys.cellKekRef",
     field: "keys.cellKekField",
     default_field: "",
+    values: None,
     fallback: None,
     vault: Some("keys.cellKekVault"),
     region: Some("keys.cellKekRegion"),
@@ -184,12 +205,14 @@ const REMOTE: &[&str] = &["vault-transit", "aws-kms", "gcp-kms", "azure-keys"];
 
 mod cloud;
 mod forms;
+mod source;
 pub use forms::{
     aws_context, azure_body, azure_key_refusal, azure_version_refusal,
     gcp_body, gcp_version_of, is_azure_key_name, is_azure_version,
     is_gcp_key_name, no_bytes, node_base64, rsa_modulus_bits,
     AZURE_RSA_MIN_BITS,
 };
+pub use source::{SourceSecret, SourceUnread};
 
 #[cfg(feature = "aws")]
 mod aws;
@@ -210,6 +233,7 @@ pub static MAIL_SMTP_PASSWORD: Spec = Spec {
     ref_: "mail.smtpPasswordRef",
     field: "mail.smtpPasswordField",
     default_field: "smtpPassword",
+    values: None,
     fallback: Some(&KEK),
     vault: None,
     region: None,
@@ -226,6 +250,7 @@ pub static MAIL_DKIM_KEY: Spec = Spec {
     ref_: "mail.dkimKeyRef",
     field: "mail.dkimKeyField",
     default_field: "dkimKey",
+    values: None,
     fallback: Some(&KEK),
     vault: None,
     region: None,
@@ -242,6 +267,7 @@ pub static MAIL_ACS_CONNECTION_STRING: Spec = Spec {
     ref_: "mail.acsConnectionStringRef",
     field: "mail.acsConnectionStringField",
     default_field: "acsConnectionString",
+    values: None,
     fallback: Some(&KEK),
     vault: None,
     region: None,
@@ -258,6 +284,7 @@ pub static MAIL_GMAIL_KEY: Spec = Spec {
     ref_: "mail.gmailKeyRef",
     field: "mail.gmailKeyField",
     default_field: "gmailServiceAccount",
+    values: None,
     fallback: Some(&KEK),
     vault: None,
     region: None,
@@ -535,9 +562,12 @@ impl Secrets {
     fn location_of(
         &self,
         spec: &Spec,
-        key: fn(&Spec) -> &'static str,
+        key: for<'s> fn(&'s Spec<'_>) -> &'s str,
     ) -> (String, bool) {
-        let own = self.text(key(spec));
+        let own = match &spec.values {
+            Some(values) => crate::settings::js_trim(values.ref_).to_string(),
+            None => self.text(key(spec)),
+        };
         if !own.is_empty() {
             return (own, false);
         }
@@ -554,7 +584,10 @@ impl Secrets {
     }
 
     fn field_of(&self, spec: &Spec) -> String {
-        let named = self.text(spec.field);
+        let named = match &spec.values {
+            Some(values) => crate::settings::js_trim(values.field).to_string(),
+            None => self.text(spec.field),
+        };
         if named.is_empty() {
             spec.default_field.to_string()
         } else {
@@ -569,6 +602,7 @@ impl Secrets {
         spec: &Spec,
         borrowed: bool,
     ) -> Result<Secret, Failure> {
+        let borrowed = borrowed || spec.values.is_some_and(|v| v.shared);
         let field = self.field_of(spec);
         let Secret::Value { bytes, .. } = &raw else {
             return Ok(raw);
@@ -631,10 +665,19 @@ impl Secrets {
         )
     }
 
+    fn provider_of(&self, spec: &Spec) -> String {
+        match &spec.values {
+            Some(values) => {
+                crate::settings::js_trim(values.provider).to_string()
+            }
+            None => self.text(spec.provider),
+        }
+    }
+
     /// `configuredFor()`: a provider is set and is not `none`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn configured_for(&self, spec: &Spec) -> bool {
-        let named = self.text(spec.provider);
+        let named = self.provider_of(spec);
         !named.is_empty() && named != "none"
     }
 
@@ -642,7 +685,10 @@ impl Secrets {
     /// the ledger. `Err` is the refusal to start, tagged with the secret's
     /// code and the provider's.
     #[tracing::instrument(level = "debug", skip_all, fields(secret = spec.id))]
-    pub async fn read(&self, spec: &'static Spec) -> Result<Secret, String> {
+    pub async fn read(
+        &self,
+        spec: &'static Spec<'static>,
+    ) -> Result<Secret, String> {
         let named = self.text(spec.provider);
         let provider = if named.is_empty() {
             "file".to_string()
@@ -713,7 +759,7 @@ impl Secrets {
     #[tracing::instrument(level = "debug", skip_all, fields(secret = spec.id))]
     pub async fn text_of(
         &self,
-        spec: &'static Spec,
+        spec: &'static Spec<'static>,
     ) -> Result<Option<String>, (ErrorCode, String)> {
         if !self.configured_for(spec) {
             return Ok(None);
@@ -907,7 +953,7 @@ impl Secrets {
     // vault — HashiCorp Vault or OpenBao, KV v1 or v2.
     // -----------------------------------------------------------------
 
-    async fn read_vault(&self, spec: &Spec) -> Result<Secret, Failure> {
+    async fn read_vault(&self, spec: &Spec<'_>) -> Result<Secret, Failure> {
         let (path, _) = self.location_of(spec, |s| s.ref_);
         if path.is_empty() {
             return Err(Failure::new(
@@ -973,7 +1019,7 @@ impl Secrets {
 
     /// `vaultConnect()`: a client for the store `spec` reaches, logged in
     /// with the client certificate when one is configured.
-    async fn vault_connect(&self, spec: &Spec) -> Result<Vault, Failure> {
+    async fn vault_connect(&self, spec: &Spec<'_>) -> Result<Vault, Failure> {
         let endpoint = {
             let own = self.reach_of(spec, |s| s.vault);
             if own.is_empty() {
@@ -1154,7 +1200,10 @@ impl Secrets {
     // vault-transit — the key never leaves the store.
     // -----------------------------------------------------------------
 
-    async fn transit(&self, spec: &'static Spec) -> Result<Secret, Failure> {
+    async fn transit(
+        &self,
+        spec: &'static Spec<'static>,
+    ) -> Result<Secret, Failure> {
         let (name, _) = self.location_of(spec, |s| s.ref_);
         if name.is_empty() {
             return Err(Failure::new(
@@ -1213,7 +1262,7 @@ impl Secrets {
 
     /// A way back to the store for a handle whose token expired: the same
     /// settings, read again.
-    fn reconnector(&self, spec: &'static Spec) -> Reconnect {
+    fn reconnector(&self, spec: &'static Spec<'static>) -> Reconnect {
         Reconnect {
             secrets: {
                 let again =
@@ -1341,7 +1390,7 @@ impl Vault {
 
 struct Reconnect {
     secrets: Secrets,
-    spec: &'static Spec,
+    spec: &'static Spec<'static>,
 }
 
 /// The `vault-transit` handle.

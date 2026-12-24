@@ -12,8 +12,7 @@
 //! serves sockets does any of it.
 //!
 //! WHERE THE SERVICE HAS NOTHING TO ANSWER A PORT WITH YET, THE PORT
-//! REFUSES: no risk is assessed, no certificate is judged for S4U and PKINIT
-//! is not offered.
+//! REFUSES: no certificate is judged for S4U and PKINIT is not offered.
 //!
 //! NODE SERVES NO KPASSWD (RFC 3244), and so neither does this.
 

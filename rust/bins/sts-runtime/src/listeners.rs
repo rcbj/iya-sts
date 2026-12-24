@@ -25,11 +25,15 @@
 
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
+use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::mode::Mode;
+use sts_core::realm_store::SharedMap;
 use sts_core::settings::{SettingValue, Settings};
-use sts_pki::listener::ListenerCertificate;
+use sts_pki::authority::{catalog::PROCESS_SCOPE, Authority};
+use sts_pki::listener::{ListenerCertificate, ProcessBranch, Provenance};
 use sts_tls::definitions::ListenerDefinition;
 use sts_tls::policy::{
     policy_for, ListenerKind, ListenerPolicy, WeakHashChain,
@@ -48,6 +52,14 @@ struct Entry {
     own: Option<Vec<ListenerCertificate>>,
 }
 
+/// What the listeners' certificates are issued by, and where this node
+/// keeps their keys.
+pub struct Issuer {
+    pub authority: Arc<Authority>,
+    pub keys: Arc<SharedMap<Json>>,
+    pub node: String,
+}
+
 /// The process's TLS listeners.
 pub struct Listeners {
     settings: Arc<Settings>,
@@ -56,7 +68,10 @@ pub struct Listeners {
     pub material: RwLock<ListenerMaterial>,
     pub truststore: Arc<Truststore>,
     trust: Arc<Trust>,
+    /// `None` where this process holds no certificate authority.
+    issuer: Option<Issuer>,
     entries: Mutex<Vec<Entry>>,
+    staples: std::sync::OnceLock<Arc<crate::stapling::Staples>>,
 }
 
 /// Whether a listener offers HTTP/2 (`http.http2`, or its own `http2`).
@@ -87,6 +102,7 @@ impl Listeners {
         material: ListenerMaterial,
         truststore: Arc<Truststore>,
         trust: Arc<Trust>,
+        issuer: Option<Issuer>,
     ) -> Arc<Listeners> {
         Arc::new(Listeners {
             mode: Mode::new(settings.clone()),
@@ -94,8 +110,18 @@ impl Listeners {
             material: RwLock::new(material),
             truststore,
             trust,
+            issuer,
             entries: Mutex::new(Vec::new()),
+            staples: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Whose OCSP responses every listener registered from now on staples.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn staple_from(&self, staples: Arc<crate::stapling::Staples>) {
+        if self.staples.set(staples).is_err() {
+            tracing::debug!("tls: the listeners already staple.");
+        }
     }
 
     /// A listener's policy, with what a client chain signed over a 224-bit
@@ -106,18 +132,26 @@ impl Listeners {
         policy
     }
 
+    /// LDAPS serves the first alone.
     fn certificates_for(
         &self,
+        kind: &ListenerKind,
         own: Option<&Vec<ListenerCertificate>>,
     ) -> Vec<ListenerCertificate> {
         match own {
             Some(c) => c.clone(),
-            None => self
-                .material
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .certificates
-                .clone(),
+            None => {
+                let held = self
+                    .material
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner);
+                match kind {
+                    ListenerKind::Ldaps => {
+                        held.certificates.iter().take(1).cloned().collect()
+                    }
+                    _ => held.certificates.clone(),
+                }
+            }
         }
     }
 
@@ -172,7 +206,7 @@ impl Listeners {
         build_context(
             label,
             &policy,
-            &self.certificates_for(own),
+            &self.certificates_for(kind, own),
             &ca,
             self.http2_of(kind),
         )
@@ -194,6 +228,12 @@ impl Listeners {
         kind: ListenerKind,
         own: Option<Vec<ListenerCertificate>>,
     ) {
+        for one in own.iter().flatten() {
+            self.register_own(&listener.id, one);
+        }
+        if let Some(staples) = self.staples.get() {
+            listener.staple_from(staples.clone());
+        }
         self.entries
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -202,6 +242,204 @@ impl Listeners {
                 kind,
                 own,
             });
+    }
+
+    /// A custom listener's leaf on the register, in a slot per listener and
+    /// node (`nodeSlot()`).
+    fn register_own(&self, listener: &str, one: &ListenerCertificate) {
+        let Some(issuer) = &self.issuer else {
+            return;
+        };
+        if one.provenance != Provenance::Issued {
+            return;
+        }
+        crate::certificates::register_listener(
+            &issuer.authority,
+            &format!("listener:{listener}:{}", issuer.node),
+            &format!("listener {listener}"),
+            one,
+        );
+    }
+
+    /// How many of the listeners' certificates this service issues.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn issued_certificates(&self) -> usize {
+        let held = self.material.read().unwrap_or_else(PoisonError::into_inner);
+        let ours =
+            |one: &&ListenerCertificate| one.provenance != Provenance::Supplied;
+        held.certificates.iter().filter(ours).count()
+    }
+
+    /// `certifyListener()` after the hierarchy moved: the listeners' own
+    /// keys certified by the process branch there is now, and every listener
+    /// re-keyed. `renew`: although the branch is the one they are under.
+    ///
+    /// NEVER UNDER A ROOT WHOSE BRANCH HAS NOT ARRIVED: another node's new
+    /// Root can be read before the branch rebuilt under it, and a chain that
+    /// ends at a Root nobody holds is worse than the old one, which verifies
+    /// against the anchor clients still have.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn follow_branch(&self, renew: bool) -> bool {
+        let Some(issuer) = &self.issuer else {
+            return false;
+        };
+        if !issuer.authority.scope_chains_to_root(PROCESS_SCOPE) {
+            return false;
+        }
+        let Some(branch) = ProcessBranch::from_authority(&issuer.authority)
+        else {
+            return false;
+        };
+        let days = self.settings.value_of("pki.leafLifetimeDays").as_int();
+        {
+            // Held to the end, so two that follow at once issue once.
+            let mut held = self
+                .material
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            let current = |one: &ListenerCertificate| {
+                one.provenance == Provenance::Supplied
+                    || (!renew && branch.issued(one))
+            };
+            if held.certificates.iter().all(current) {
+                return false;
+            }
+            let kept = (&*issuer.keys, issuer.node.as_str());
+            match held.under(branch, days.max(1), kept) {
+                Ok(fresh) => {
+                    crate::certificates::register_presented(
+                        &issuer.authority,
+                        &fresh.certificates,
+                    );
+                    *held = fresh;
+                }
+                Err(why) => {
+                    tracing::error!(
+                        "{}tls: the listener certificate could not be \
+                         re-issued under the certificate authority this \
+                         service now holds: {why}. The listeners keep the \
+                         one they have.",
+                        tag(codes::STS_TLS_0009)
+                    );
+                    return false;
+                }
+            }
+            let mut entries =
+                self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+            for entry in entries.iter_mut() {
+                let Some(own) = entry.own.as_mut() else {
+                    continue;
+                };
+                if own.iter().any(|one| one.provenance == Provenance::Supplied)
+                {
+                    continue;
+                }
+                match issue_for_hostnames(&held, own_hostnames(own)) {
+                    Ok(fresh) => {
+                        self.register_own(&entry.listener.id, &fresh);
+                        *own = vec![fresh];
+                    }
+                    Err(why) => tracing::error!(
+                        "{}tls: the certificate of {} could not be re-issued: \
+                         {why}.",
+                        tag(codes::STS_TLS_0009),
+                        entry.listener.label
+                    ),
+                }
+            }
+        }
+        self.reapply(false);
+        tracing::info!(
+            "tls: the listener certificate was re-issued under the \
+             certificate authority this service now holds."
+        );
+        true
+    }
+
+    /// `listenerRenewalOffReason()`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn renewal_off_reason(&self) -> String {
+        let is_on = |key: &str| self.settings.value_of(key).as_bool();
+        if !is_on("tls.serverCertificateRenewal") {
+            "tls.serverCertificateRenewal is off".to_string()
+        } else if self.issued_certificates() == 0 {
+            "the certificate is the operator's (tls.certificateFile), and \
+             renewing it is theirs"
+                .to_string()
+        } else {
+            String::new()
+        }
+    }
+
+    /// `listenerCertificatesDue()`: the presented certificates with less
+    /// than a third of their life left, or inside
+    /// `tls.serverCertificateRenewLeadDays`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn presented_due(&self, now: DateTime<Utc>) -> Vec<Json> {
+        let lead = self
+            .settings
+            .value_of("tls.serverCertificateRenewLeadDays")
+            .as_int();
+        let held = self.material.read().unwrap_or_else(PoisonError::into_inner);
+        held.certificates
+            .iter()
+            .filter(|one| one.provenance == Provenance::Issued)
+            .filter_map(|one| {
+                let why = why_due(one, lead, now)?;
+                Some(json!({
+                    "algorithm": one.algorithm,
+                    "notAfter": one.not_after.to_rfc3339_opts(
+                        SecondsFormat::Millis, true),
+                    "why": why,
+                }))
+            })
+            .collect()
+    }
+
+    /// `renewListenerCertificate()`: those due made again over the same
+    /// keys and put on every socket. What was done, for the run's row.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn renew_presented(
+        &self,
+        audit: &sts_audit::AuditLog,
+        now: DateTime<Utc>,
+    ) -> &'static str {
+        let due = self.presented_due(now);
+        if due.is_empty() {
+            return "not due";
+        }
+        let is_done = self.follow_branch(true);
+        let mut row = json!({
+            "action": "tls.server-certificate.renew", "category": "service",
+            "protocol": "TLS", "channel": "scheduler",
+            "outcome": "success",
+            "summary": format!("{} listener certificate(s) renewed over the \
+                                same key", due.len()),
+            "detail": { "due": due },
+        });
+        if !is_done {
+            let code = codes::STS_TLS_0078;
+            tracing::warn!(
+                "{}tls: the listener certificate is due for renewal and was \
+                 not re-issued, so it goes on presenting the one it has; see \
+                 the lines above for why.",
+                tag(code)
+            );
+            row["outcome"] = json!("failure");
+            row["errorCode"] = json!(code.as_str());
+            row["summary"] = json!(
+                "The listener certificate is due for renewal and was not \
+                 re-issued"
+            );
+        }
+        if audit.audit(&row).is_none() {
+            tracing::debug!("a renewal's audit row was not kept.");
+        }
+        if is_done {
+            "renewed"
+        } else {
+            "due, not renewed"
+        }
     }
 
     /// `reapplyIssuedAnchors()`: the listeners follow this service's own
@@ -215,6 +453,7 @@ impl Listeners {
             changed.notified().await;
             // A build writes several rows in one go.
             tokio::task::yield_now().await;
+            self.follow_branch(false);
             let now = self.trust.client_issuers();
             if now == applied {
                 continue;
@@ -373,6 +612,7 @@ impl Listeners {
             };
             match fresh {
                 Ok(c) => {
+                    self.register_own(id, &c);
                     e.own = Some(vec![c]);
                     match self.context_for(&e.listener.label, &e.kind, e.own.as_ref()) {
                         Ok(applied) => {
@@ -514,6 +754,23 @@ impl sts_core::settings::AdvertisedBase for AdvertisedListeners {
     }
 }
 
+/// Why a certificate is to be renewed at `now`; None, and it is not. A lead
+/// of no days adds nothing to the third of its life.
+fn why_due(
+    one: &ListenerCertificate,
+    lead_days: i64,
+    now: DateTime<Utc>,
+) -> Option<&'static str> {
+    if one.renewal_due(now) {
+        Some("less than a third of its validity remains")
+    } else if lead_days > 0 && one.not_after - now <= Duration::days(lead_days)
+    {
+        Some("it expires within tls.serverCertificateRenewLeadDays")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)] // tests
@@ -523,6 +780,29 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_certificate_is_due_in_its_last_third_or_inside_the_lead() {
+        let identity = sts_pki::listener::ListenerIdentity {
+            hostnames: vec!["localhost".into()],
+            ips: Vec::new(),
+            organisation: "a test".into(),
+            rsa_bits: 2048,
+            self_signed_years: 2,
+        };
+        let mut one =
+            sts_pki::listener::bootstrap(&identity, "ec-p256").unwrap();
+        let from = one.not_before;
+        one.not_after = from + Duration::days(90);
+        let on = |day: i64, lead: i64| {
+            why_due(&one, lead, from + Duration::days(day))
+        };
+        assert_eq!(on(59, 0), None);
+        assert!(on(60, 0).unwrap().contains("third"));
+        assert_eq!(on(49, 40), None);
+        assert!(on(50, 40).unwrap().contains("LeadDays"));
+        assert!(on(91, 0).is_some());
+    }
 
     #[test]
     fn a_weak_hash_chain_follows_the_mode_and_the_setting() {

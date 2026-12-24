@@ -56,13 +56,13 @@ use sts_trust::door::Door;
 use sts_trust::outbound::hosts::{
     Exemption, Hosts, Kind, NotDialled, Resolver,
 };
-use sts_trust::outbound::policy::{Anchors, Family, Policy};
+use sts_trust::outbound::policy::{Anchors, Family, Policy, FEDERATION};
 use sts_trust::outbound::profiles::TlsProfiles;
 use sts_trust::ports::{
     self, BoxFuture, HttpOutcome, HttpRequest, LdapOutcome, LdapRequest,
     NamedFiles,
 };
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::sync::Notify;
 use tokio::time::timeout;
@@ -406,7 +406,8 @@ enum Socket {
 /// An open connection. Dropped, it is closed and its place given back.
 pub struct Connection {
     socket: Socket,
-    place: Place,
+    /// None for one its caller counts ([`OutboundDoor::connect_kept`]).
+    place: Option<Place>,
 }
 
 impl AsyncRead for Connection {
@@ -453,6 +454,27 @@ impl AsyncWrite for Connection {
             Socket::Tls(s) => std::pin::Pin::new(s).poll_shutdown(cx),
         }
     }
+}
+
+/// Where the body of an answer goes.
+#[derive(Clone, Copy, Debug)]
+pub enum Keep<'a> {
+    Memory,
+    /// A file this makes, where the status is 200. A body that ends early or
+    /// is too large leaves part of itself there.
+    File(&'a std::path::Path),
+}
+
+/// A document an operator's own command names, whatever it is of.
+#[derive(Debug)]
+pub struct Fetch<'a> {
+    /// https alone.
+    pub url: &'a str,
+    pub agent: &'a str,
+    /// Longest wait for the next byte. There is no other limit in time.
+    pub idle: Duration,
+    pub cap: usize,
+    pub into: Keep<'a>,
 }
 
 /// An HTTP request whose destination is settled.
@@ -524,6 +546,56 @@ impl OutboundDoor {
         } else {
             format!("sts ({what})")
         }
+    }
+
+    /// `https.get()` of an operator's command: the host is let through
+    /// because they named it, and is vetted as any other is; the server's
+    /// certificate is verified in every mode. A redirect is the answer.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn fetch(&self, of: Fetch<'_>) -> Result<Answer, Unanswered> {
+        let url = Url::parse(of.url)
+            .map_err(|_| Unanswered::new(How::Url, "it is not a URL"))?;
+        if url.scheme() != "https" {
+            let why =
+                format!("only https addresses are fetched, not {}", of.url);
+            return Err(Unanswered::new(How::Url, why));
+        }
+        let host = url.host_str().unwrap_or("").to_string();
+        let named = Exemption {
+            implicit_suffixes: vec![host.clone()],
+            ..Exemption::default()
+        };
+        let vetted = self.parts.hosts.vet(&host, &named).await?;
+        let policy = &self.parts.policy;
+        let anchors = policy.anchors(FEDERATION.use_case, &[]);
+        let anchors = anchors
+            .map_err(|no| Unanswered::coded(How::Build, no.code, no.why))?;
+        let agent = HeaderValue::try_from(self.agent(of.agent))
+            .map_err(|e| Unanswered::new(How::Build, e.to_string()))?;
+        let mut headers = HeaderMap::new();
+        headers.insert(hyper::header::USER_AGENT, agent);
+        let asked = Exchange {
+            to: Destination {
+                host,
+                port: url.port_or_known_default().unwrap_or(443),
+                address: vetted.address,
+                path: Some(url.path().to_string()),
+                tls: Some(Tls {
+                    verify: Verify::Against(anchors),
+                    identity: None,
+                    assess: true,
+                    pin: None,
+                }),
+            },
+            effect: Effect::Asks,
+            url,
+            method: Method::GET,
+            headers,
+            body: Vec::new(),
+            timeout: of.idle,
+            cap: of.cap,
+        };
+        unit::waiting(self.exchange_now(asked, of.into)).await
     }
 
     /// An HTTP request, and its answer whatever the status.
@@ -730,25 +802,45 @@ impl OutboundDoor {
         effect: Effect,
     ) -> Result<Connection, Unanswered> {
         effect.may_go("connection", &to.host)?;
-        unit::waiting(self.connected(to)).await
+        unit::waiting(async {
+            let place = self.placed(to).await;
+            self.connected(to, Some(place)).await
+        })
+        .await
     }
 
-    async fn connected(
+    /// The same for a connection the caller KEEPS and counts itself, against
+    /// a limit of its own (`attributeSources.poolSize`): it takes no place
+    /// among the family's, which a pool standing idle would use up.
+    #[tracing::instrument(level = "debug", skip_all, fields(host = %to.host))]
+    pub async fn connect_kept(
         &self,
         to: &Destination,
+        effect: Effect,
     ) -> Result<Connection, Unanswered> {
+        effect.may_go("connection", &to.host)?;
+        unit::waiting(self.connected(to, None)).await
+    }
+
+    async fn placed(&self, to: &Destination) -> Place {
         let per_host = self.whole("federation.outboundMaxSockets", 1);
         let in_all = self
             .whole("federation.outboundMaxTotalSockets", 1)
             .max(per_host);
-        let place = self
-            .sockets
+        self.sockets
             .place(
                 (to.host.to_lowercase(), to.port),
                 usize::try_from(per_host).unwrap_or(1),
                 usize::try_from(in_all).unwrap_or(1),
             )
-            .await;
+            .await
+    }
+
+    async fn connected(
+        &self,
+        to: &Destination,
+        place: Option<Place>,
+    ) -> Result<Connection, Unanswered> {
         let bound = self.millis("federation.outboundConnectTimeoutMs", 100);
         let opened = timeout(bound, async {
             let tcp = self.dial(to).await?;
@@ -855,7 +947,7 @@ impl OutboundDoor {
             .millis("federation.outboundDeadlineMs", 0)
             .max(asked.timeout);
         let place = format!("{}:{}", asked.to.host, asked.to.port);
-        let asked = timeout(deadline, self.exchange_now(asked));
+        let asked = timeout(deadline, self.exchange_now(asked, Keep::Memory));
         match unit::waiting(asked).await {
             Ok(answered) => answered,
             Err(_) => {
@@ -873,6 +965,7 @@ impl OutboundDoor {
     async fn exchange_now(
         &self,
         asked: Exchange,
+        into: Keep<'_>,
     ) -> Result<Answer, Unanswered> {
         let request = request_of(&asked)?;
         let connection = self.connect(&asked.to, asked.effect).await?;
@@ -899,12 +992,24 @@ impl OutboundDoor {
             let (head, body) = answer.into_parts();
             let mut body = Body::new(body).into_data_stream();
             let mut read: Vec<u8> = Vec::new();
+            let unkept = |e: std::io::Error| {
+                Unanswered::new(How::Build, format!("it was not kept: {e}"))
+            };
+            let mut file = match into {
+                Keep::File(at) if head.status == hyper::StatusCode::OK => {
+                    let made = tokio::fs::File::create_new(at).await;
+                    Some(made.map_err(unkept)?)
+                }
+                _ => None,
+            };
+            let mut received = 0;
             while let Some(part) = timeout(asked.timeout, body.next())
                 .await
                 .map_err(|_| quiet())?
             {
                 let part = part.map_err(network)?;
-                if read.len() + part.len() > asked.cap {
+                received += part.len();
+                if received > asked.cap {
                     return Err(Unanswered::new(
                         How::TooLarge,
                         format!(
@@ -913,7 +1018,15 @@ impl OutboundDoor {
                         ),
                     ));
                 }
-                read.extend_from_slice(&part);
+                match &mut file {
+                    Some(file) => {
+                        file.write_all(&part).await.map_err(unkept)?
+                    }
+                    None => read.extend_from_slice(&part),
+                }
+            }
+            if let Some(mut file) = file {
+                file.flush().await.map_err(unkept)?;
             }
             Ok(Answer {
                 status: head.status.as_u16(),

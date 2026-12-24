@@ -197,7 +197,7 @@ impl Evidence {
     pub fn key_after(step: &Json, credential: Json) -> Evidence {
         let mut amr: Vec<String> = first_amr_of(step)
             .into_iter()
-            .filter(|a| a != "hwk")
+            .filter(|a| a != "hwk" && a != "swk")
             .collect();
         amr.push("hwk".to_string());
         Evidence {
@@ -205,6 +205,17 @@ impl Evidence {
             acr: "mfa".to_string(),
             credential,
         }
+    }
+
+    /// The same with what the key earns, `hwk` or `swk` (`fidoKeyAmr()`).
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn with_key(mut self, earned: &str) -> Evidence {
+        for one in &mut self.amr {
+            if one == "hwk" {
+                *one = earned.to_string();
+            }
+        }
+        self
     }
 
     /// An authenticator app's code after the first factor.

@@ -52,8 +52,10 @@ members = [
   "crates/sts-pdp",
   "crates/sts-pap",
   "crates/sts-devices",
+  "crates/sts-report",
   "crates/sts-directory",
   "crates/sts-registers",
+  "crates/sts-risk",
   "crates/sts-audit",
   "crates/sts-mail",
   "crates/sts-credentials",
@@ -69,6 +71,7 @@ members = [
   "crates/sts-authzen",
   "crates/sts-gnap",
   "crates/sts-uma",
+  "crates/sts-attribute-sources",
   "crates/sts-deliveries",
   "crates/sts-ssf",
   "crates/sts-oidfed",
@@ -114,8 +117,10 @@ sts-policy = { path = "crates/sts-policy" }
 sts-pdp = { path = "crates/sts-pdp" }
 sts-pap = { path = "crates/sts-pap" }
 sts-devices = { path = "crates/sts-devices" }
+sts-report = { path = "crates/sts-report" }
 sts-directory = { path = "crates/sts-directory" }
 sts-registers = { path = "crates/sts-registers" }
+sts-risk = { path = "crates/sts-risk" }
 sts-audit = { path = "crates/sts-audit" }
 sts-mail = { path = "crates/sts-mail" }
 sts-credentials = { path = "crates/sts-credentials" }
@@ -131,6 +136,7 @@ sts-federation = { path = "crates/sts-federation" }
 sts-authzen = { path = "crates/sts-authzen" }
 sts-gnap = { path = "crates/sts-gnap" }
 sts-uma = { path = "crates/sts-uma" }
+sts-attribute-sources = { path = "crates/sts-attribute-sources" }
 sts-deliveries = { path = "crates/sts-deliveries" }
 sts-ssf = { path = "crates/sts-ssf" }
 sts-oidfed = { path = "crates/sts-oidfed" }
@@ -172,6 +178,10 @@ postgres-openssl = "0.5"
 # MariaDB (#677): the async MySQL-protocol client of the tokio ecosystem,
 # over native TLS (OpenSSL on Linux, as the postgres connection is).
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust", "native-tls-tls"] }
+# The packets of that protocol, which mysql_async itself reads and writes: an
+# attribute source is spoken to over the runtime's one outbound door, and
+# mysql_async opens its own socket (sts-attribute-sources).
+mysql_common = { version = "0.37", default-features = false }
 tracing-subscriber = { version = "0.3", features = ["registry"] }
 indexmap = { version = "2.14", features = ["serde"] }
 num-bigint = "0.5"

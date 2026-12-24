@@ -4,11 +4,12 @@
 //! Yubico OTP as a MECHANISM, checked here and never at YubiCloud: a port
 //! of `common/yubiotp.ts` (#1955 P5) as far as a person's credential goes —
 //! the shape, the block opened under the key held, the moving factor, and a
-//! slot minted to program. The inventory, its CSV and the YK-VAL endpoint
-//! are the administrator's and are not here. The cipher is
-//! `sts_crypto::yubiotp`'s; where the credential lives and how its counter
+//! slot minted to program, with the lines of an administrator's CSV and the
+//! signature of YK-VAL. The inventory is [`crate::yubiotp_store`]'s. The
+//! cipher is `sts_crypto::yubiotp`'s; where the credential lives and how its counter
 //! is spent is [`crate::credentials`]' business.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
@@ -27,10 +28,20 @@ pub const MAX_OTP: usize = 48;
 /// How many modhex characters of an OTP are the ciphertext.
 pub const CIPHER_CHARS: usize = 32;
 
+const MOST_SERIAL: usize = 64;
+
 /// The mechanism.
 pub struct YubiOtp {
     env: Arc<dyn Environment>,
     policies: Arc<dyn Policies>,
+}
+
+/// One line of a CSV. It holds the key's secrets, so it has no `Debug`.
+pub struct Row {
+    pub serial: String,
+    pub public_id: String,
+    pub private_id: String,
+    pub key: String,
 }
 
 /// A slot to program: the AES key and private identity in hex, the public
@@ -164,6 +175,69 @@ impl YubiOtp {
             "session": block.session, "composite": composite } }))
     }
 
+    /// `parseCsv(text)`: its rows, and what is wrong with each other line.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn parse_csv(text: &str) -> (Vec<Row>, Vec<String>) {
+        let (mut rows, mut problems) = (Vec::new(), Vec::new());
+        for (index, line) in text.split('\n').enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let cells: Vec<&str> = line.split(',').map(str::trim).collect();
+            if index == 0 && cells[0].to_lowercase().contains("serial") {
+                continue;
+            }
+            match row_of(&cells) {
+                Ok(row) => rows.push(row),
+                Err(why) => {
+                    problems.push(format!("Line {} {why}", index + 1));
+                }
+            }
+        }
+        (rows, problems)
+    }
+
+    /// `paramString(params)`: what YK-VAL signs, the parameters by name.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn param_string(params: &BTreeMap<String, String>) -> String {
+        let signed = params
+            .iter()
+            .filter(|(name, value)| *name != "h" && !value.is_empty());
+        let pairs: Vec<String> = signed
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect();
+        pairs.join("&")
+    }
+
+    /// `sign(secret, params)`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sign(
+        secret: &str,
+        params: &BTreeMap<String, String>,
+    ) -> Option<String> {
+        yubiotp::hmac_sha1(secret, &YubiOtp::param_string(params))
+    }
+
+    /// `signatureOk(secret, params)`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn signature_ok(
+        secret: &str,
+        params: &BTreeMap<String, String>,
+    ) -> bool {
+        let given = params.get("h").map(String::as_str).unwrap_or_default();
+        !given.is_empty()
+            && YubiOtp::sign(secret, params).is_some_and(|wanted| {
+                constant_time_equals(given.as_bytes(), wanted.as_bytes())
+            })
+    }
+
+    /// `ykvalEnabled()`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn ykval_enabled(&self) -> bool {
+        self.env.setting("yubiotp.ykval") == json!(true)
+    }
+
     /// `generate()`: a slot's secrets and the line that programs them.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn generate(&self) -> Minted {
@@ -206,6 +280,36 @@ impl YubiOtp {
                 + &modhex_encode(&block),
         )
     }
+}
+
+// One line's four fields; what is wrong names none of its secrets.
+fn row_of(cells: &[&str]) -> Result<Row, &'static str> {
+    let [serial, public_id, private_id, key, ..] = cells else {
+        return Err("does not have four fields.");
+    };
+    let hex = |text: &str, length: usize| {
+        text.len() == length && text.bytes().all(|b| b.is_ascii_hexdigit())
+    };
+    if serial.is_empty()
+        || serial.chars().count() > MOST_SERIAL
+        || serial.chars().any(|c| c < ' ')
+    {
+        return Err("has no usable serial.");
+    }
+    let public_id = public_id.to_lowercase();
+    let bytes = modhex_decode(&public_id).map_or(0, |id| id.len());
+    if !(2..=8).contains(&bytes) {
+        return Err("has a public id that is not modhex.");
+    }
+    if !hex(private_id, 12) || !hex(key, 32) {
+        return Err("has a private id or an AES key that is not hex.");
+    }
+    Ok(Row {
+        serial: serial.to_string(),
+        public_id,
+        private_id: private_id.to_lowercase(),
+        key: key.to_lowercase(),
+    })
 }
 
 fn without_spaces(text: &str) -> String {

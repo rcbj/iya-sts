@@ -485,6 +485,9 @@ async fn a_user_code_is_four_to_sixty_four_characters_and_hashed() {
 
 struct Everybody(Vec<String>, Vec<String>);
 impl sts_oauth::clients::Clients for Everybody {
+    fn http_signatures_of(&self, _: &str) -> (bool, bool) {
+        (false, false)
+    }
     fn permissions_held_by(&self, _: &str) -> Vec<String> {
         Vec::new()
     }

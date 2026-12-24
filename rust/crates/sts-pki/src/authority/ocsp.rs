@@ -159,7 +159,68 @@ fn nonce_size(value: &[u8]) -> usize {
     }
 }
 
+/// What a listener staples: the responder's answer, and who gave it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stapled {
+    pub answer: OcspAnswer,
+    pub scope: String,
+    pub ca: String,
+}
+
 impl Authority {
+    /// `stapleFor()`: this service's own responder asked about certificates
+    /// one issuer signed, all in one response, so a client finds its own by
+    /// CertID whichever leaf OpenSSL chose for it. `None` where the issuer
+    /// is no authority of this service.
+    ///
+    /// The authority is found by THE SAME SUBJECT AND THE SAME KEY, not the
+    /// same bytes: one renewed over its key (#2220) signs with the key the
+    /// leaf names, whichever of its certificates is current.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn staple_for(
+        &self,
+        leaves: &[Vec<u8>],
+        issuer: &[u8],
+    ) -> PkiResult<Option<Stapled>> {
+        let issuer = Certificate::from_der(issuer)?;
+        let found =
+            self.authorities(&self.known_scopes())
+                .into_iter()
+                .find(|one| {
+                    let pem = one.tier.get("certificatePem");
+                    let pem = pem.and_then(Json::as_str).unwrap_or("");
+                    Certificate::from_pem(pem).is_ok_and(|held| {
+                        held.subject_der == issuer.subject_der
+                            && held.spki == issuer.spki
+                    })
+                });
+        let Some(found) = found else {
+            return Ok(None);
+        };
+        let algorithm = der::sequence(&[
+            der::oid("1.3.14.3.2.26")?,
+            der::tlv(der::NULL, &[]),
+        ]);
+        let name = der::octet_string(&sha1(&issuer.subject_der));
+        let key = der::octet_string(&sha1(&spki_bits(&issuer)));
+        let mut asked = Vec::new();
+        for leaf in leaves {
+            let serial = Certificate::from_der(leaf)?.serial;
+            asked.push(der::sequence(&[der::sequence(&[
+                algorithm.clone(),
+                name.clone(),
+                key.clone(),
+                der::integer_raw(&serial),
+            ])]));
+        }
+        let request = der::sequence(&[der::sequence(&[der::sequence(&asked)])]);
+        Ok(Some(Stapled {
+            answer: self.answer_ocsp(&found.scope, &found.ca, &request),
+            scope: found.scope,
+            ca: found.ca,
+        }))
+    }
+
     /// `answerOcsp()`.
     #[tracing::instrument(level = "debug", skip(self, request))]
     pub fn answer_ocsp(

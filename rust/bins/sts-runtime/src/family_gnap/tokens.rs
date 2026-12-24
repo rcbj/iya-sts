@@ -279,7 +279,14 @@ impl TokenDoor for Door<'_> {
         expires_at_ms: i64,
     ) -> Result<StatusRef, String> {
         let status = &self.0.parts.shared.deps.oauth.tokens.status;
-        let (idx, uri) = status.allocate(jti, base, expires_at_ms);
+        let entry = sts_oauth::token_endpoint::StatusEntry {
+            jti,
+            kind: "gnap",
+            base,
+            expires_at_ms,
+        };
+        let taken = status.allocate(entry).await;
+        let (idx, uri) = taken.map_err(|no| no.why)?;
         Ok(StatusRef { idx, uri })
     }
 

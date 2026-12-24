@@ -18,7 +18,8 @@
 //      with no session, a wrong code changes nothing, and the right one
 //      finishes the sign-in, once;
 //   3. the answer that was held is worth nothing without the factor;
-//   4. a policy that denies is a refusal and no page.
+//   4. a policy that denies is a refusal and no page;
+//   5. the risk of the sign-in (#565) asks for the same step as a policy.
 //
 // OWNED HERE (local: true).
 // ===========================================================================
@@ -28,6 +29,8 @@ const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_federation_step_up");
 const P = require("./oidc_partner_kit.js");
 const authnSignin = require("./authn_signin.js");
+const passkeys = require("./passkey_wire_kit.js");
+const portalSignin = require("./portal_signin.js");
 const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
@@ -43,6 +46,8 @@ const BY_PARTNER = { type: "federation.federated", op: "eq", values: [true],
                      onMissing: "no-match" };
 let realm = null;
 let OP = null;
+// Whom the partner signs in.
+let subject = "fsu-person";
 
 function ok(path, body, what) {
   log.debug("Entering ok(). " + path);
@@ -117,8 +122,8 @@ async function byPartner(b) {
   const started = await b.go(K.rb(realm) + "/federation/login/" + REL);
   const asked = new URL(started.location).searchParams;
   const now = Math.floor(Date.now() / 1000);
-  OP.op.scenario = { backClaims: function () {
-    return { iss: OP.base, sub: "fsu-person", aud: "fsu-client", iat: now,
+  OP.op.scenario = { sub: subject, backClaims: function () {
+    return { iss: OP.base, sub: subject, aud: "fsu-client", iat: now,
              exp: now + 300, nonce: asked.get("nonce") };
   } };
   const r = await b.go(K.rb(realm) + "/federation/acs/" + REL + "?state=" +
@@ -268,25 +273,101 @@ async function test() {
       assert.ok(got.answer.text.indexOf("STS-") < 0);
       assert.ok(got.rose > 0, "no STS-CA-0003 row");
     });
+    await onRisk(name);
   } finally {
     OP.close();
   }
   log.debug("Leaving test().");
 }
 
-// The one person signed in to this realm: whom the partner named.
-async function linked() {
-  log.debug("Entering linked().");
-  const r = await K.send(K.rb(realm) + "/admin-api/users?per=500");
-  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
-  const names = r.json.users.filter(function (one) {
-    return one.liveSessions > 0;
-  }).map(function (one) {
-    return one.name;
+// The same step where it is the RISK of the sign-in that asks. Any score is
+// MEDIUM in this realm once there is a history to score against, and MEDIUM
+// asks for a security key.
+async function onRisk(first) {
+  log.debug("Entering onRisk().");
+  await ok("/conditional-access/remove", { id: "more" }, "no policy");
+  subject = "fsu-keyed";
+  const came = await byPartner(K.browser());
+  assert.ok(came.status < HttpStatus.BAD_REQUEST, K.shown(came));
+  const name = await linked(first);
+  await ok("/users/set-password", { user: name, password: PASSWORD },
+           "a password for " + name);
+  const kit = passkeys.kit("sts_federation_step_up", { log: log });
+  const key = kit.authenticator({});
+  const portal = await portalSignin.signInToThePortal(K.rb(realm),
+    name, null, { password: PASSWORD });
+  const added = await kit.enrol(portal, key);
+  assert.ok(added.done && added.done.status === HttpStatus.OK,
+            JSON.stringify((added.done || added.begun).json));
+  const scoring = { "risk.assessSignIns": true, "risk.minimumHistory": 1,
+    "risk.mediumScorePercent": 1, "risk.highScorePercent": 1000000 };
+  for (const setting of Object.keys(scoring)) {
+    await K.set(realm, setting, scoring[setting]);
+  }
+  for (const who of ["fsu-keyed", "fsu-person"]) {
+    subject = who;
+    for (let i = 0; i < 3; i += 1) {
+      const seen = await byPartner(K.browser());
+      assert.ok(seen.status < HttpStatus.BAD_REQUEST, K.shown(seen));
+    }
+  }
+  await K.set(realm, "risk.enforceInDevelopment", true);
+  let b = K.browser();
+  const without = await K.coded(realm, "STS-RISK-0018", function () {
+    return byPartner(b);
   });
+  const outside = await signedIn(b);
+  check("5a. a risk that asks for a security key refuses whoever holds an " +
+        "authenticator app alone (STS-RISK-0018)", function () {
+    assert.strictEqual(without.answer.status, HttpStatus.FORBIDDEN,
+                       K.shown(without.answer));
+    assert.ok(without.rose > 0, "no STS-RISK-0018 row");
+    assert.strictEqual(outside, false);
+  });
+  subject = "fsu-keyed";
+  b = K.browser();
+  const r = await byPartner(b);
+  const at = new URL(r.location || "/", K.rb(realm));
+  assert.ok(/\/authn\/webauthn$/.test(at.pathname), K.shown(r));
+  const opened = await authnSignin.step(at.toString(),
+                                        { cookie: cookieOf(b) });
+  keep(b, opened.cookie);
+  const before = await signedIn(b);
+  const right = await kit.ceremony(opened, function (armed) {
+    return key.assert(armed.challenge);
+  });
+  assert.strictEqual(right.next, "redirect", JSON.stringify(right.json));
+  keep(b, right.cookie);
+  const done = await b.go(right.location);
+  const isIn = await signedIn(b);
+  check("5b. whoever holds a key is asked for it, and it finishes the " +
+        "sign-in", function () {
+    assert.strictEqual(before, false);
+    assert.ok(done.status < HttpStatus.BAD_REQUEST, K.shown(done));
+    assert.strictEqual(isIn, true);
+  });
+  log.debug("Leaving onRisk().");
+}
+
+// The one person signed in to this realm, `other` aside: whom the partner
+// named.
+async function linked(other) {
+  log.debug("Entering linked().");
+  let names = [];
+  // The list may be a moment behind a sign-in.
+  for (let i = 0; i < 40 && names.length !== 1; i += 1) {
+    await K.sleep(i ? 250 : 0);
+    const r = await K.send(K.rb(realm) + "/admin-api/users?per=500");
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
+    names = r.json.users.filter(function (one) {
+      return one.liveSessions > 0 && one.name !== other;
+    }).map(function (one) {
+      return one.name;
+    });
+  }
   assert.strictEqual(names.length, 1, names.join());
   log.debug("Leaving linked(). " + names[0]);
   return names[0];
 }
 
-K.main(test, 5);
+K.main(test, 7);

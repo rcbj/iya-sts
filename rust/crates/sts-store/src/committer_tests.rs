@@ -14,7 +14,6 @@
 
 // What the integration tests use.
 #[path = "../tests/support/mod.rs"]
-#[allow(dead_code)]
 mod support;
 
 use std::future::Future;

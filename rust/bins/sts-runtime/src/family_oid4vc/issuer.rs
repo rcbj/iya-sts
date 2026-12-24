@@ -529,6 +529,7 @@ impl Vc {
         let dpop = asked.header("dpop");
         let ask = sts_oauth::userinfo::UserinfoAsk {
             any_audience: false,
+            query: String::new(),
             htu: format!("{}{}", asked.base, asked.path),
             base: asked.base.clone(),
             method: asked.method.clone(),

@@ -58,6 +58,10 @@ pub const PROFILE_DESCRIPTIONS: &[(&str, &str)] = &[
     ("email", "An S/MIME certificate (emailProtection) for the person's own mail address."),
     ("timestamping", "A time-stamping authority certificate (timeStamping)."),
     ("smartcard-logon", "A smartcard logon certificate carrying the person's user principal name (userPrincipalName, else mail)."),
+    ("piv-auth", "A PIV Authentication certificate for YubiKey slot 9a (clientAuth, id-pkinit-KPClientAuth, smart-card logon) naming the person's Kerberos principal."),
+    ("piv-sign", "A PIV Digital Signature certificate for slot 9c (digitalSignature, nonRepudiation, emailProtection)."),
+    ("piv-key-management", "A PIV Key Management certificate for slot 9d (keyEncipherment, emailProtection) for the person's mail address."),
+    ("piv-card-auth", "A PIV Card Authentication certificate for slot 9e, which works without a PIN and does not sign in by default."),
 ];
 
 fn id_ok(id: &str) -> bool {
@@ -1749,6 +1753,9 @@ impl Acme {
                 key_alg: csr.key_alg.clone(),
                 requested,
                 key_source: "client".into(),
+                // A YubiKey's statement in the request is verified at
+                // issuance, as over EST and SCEP.
+                attestations: csr.attestations.clone(),
                 via: "acme".into(),
                 ..Default::default()
             })

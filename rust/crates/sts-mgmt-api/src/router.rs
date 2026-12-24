@@ -50,7 +50,7 @@ use crate::document;
 use crate::gate::{
     self, AccessPolicy, Arrived, Caller, Gate, GatePorts, Outcome, BASE,
 };
-use crate::operations::{self, Kind, OperationRow};
+use crate::operations::{self, Kind, Operation, OperationRow};
 use crate::request::{self, parse_query, Query};
 use crate::routing::{handler_of, handler_of_route, Handler};
 use crate::setup::{Answered, Later, Setup, SetupPorts};
@@ -201,6 +201,41 @@ fn drawing(body: &Json) -> Response {
         (header::VARY, "Accept-Language"),
     ] {
         h.insert(name, HeaderValue::from_static(value));
+    }
+    response
+}
+
+/// An operation whose answer is a file to keep.
+fn is_file(operation: Operation, answered: &Answered) -> bool {
+    use Operation as O;
+    let answers_one = matches!(
+        operation,
+        O::ExportPasskeyReport | O::ExportPasskeyAttestationEvidence
+    );
+    answers_one && answered.status == 200
+}
+
+/// The file: `filename`, `contentType` and `content`, and `truncated` where
+/// a file may be cut.
+fn file(answer: &Json) -> Response {
+    let said = |name: &str| answer[name].as_str().unwrap_or("");
+    let mut response = Response::new(Body::from(said("content").to_string()));
+    let named = format!("attachment; filename=\"{}\"", said("filename"));
+    let cut = answer["truncated"].as_bool().map(|cut| cut.to_string());
+    let h = response.headers_mut();
+    let mut put =
+        |name: header::HeaderName, value: &str| match HeaderValue::from_str(
+            value,
+        ) {
+            Ok(value) => drop(h.insert(name, value)),
+            Err(e) => tracing::warn!("admin-api: a file's {name}: {e}"),
+        };
+    put(header::CONTENT_TYPE, said("contentType"));
+    put(header::CACHE_CONTROL, "no-store");
+    put(header::CONTENT_DISPOSITION, &named);
+    if let Some(cut) = cut {
+        let name = "x-passkey-report-truncated";
+        put(header::HeaderName::from_static(name), &cut);
     }
     response
 }
@@ -413,6 +448,14 @@ async fn serve(
         let bare = path.trim_end_matches('/');
         return refused(&methods_at(if bare.is_empty() { path } else { bare }));
     }
+    // A dataset's file is as large as it is, and is read by who keeps it.
+    let is_file =
+        sts_http::body::is_streamed_upload(&parts.method, parts.uri.path());
+    let (body, file) = if is_file {
+        (Body::empty(), Some(body))
+    } else {
+        (body, None)
+    };
     let mut given = None;
     let text = match parts.extensions.get::<sts_http::body::ParsedBody>() {
         Some(parsed) => {
@@ -467,6 +510,9 @@ async fn serve(
         crate::transactions::step(&services, &asked, &admitted).await
     {
         return named(admitted.caller, answered);
+    }
+    if let Some(file) = file {
+        return received(&services, &asked, admitted, file).await;
     }
     let on_crypto = computes(&method, &path);
     let crypto = services.crypto.clone();
@@ -560,6 +606,50 @@ async fn serve(
     }
 }
 
+/// A file, admitted: handed on as it arrives.
+async fn received(
+    services: &Services,
+    asked: &Asked,
+    admitted: Admitted,
+    file: Body,
+) -> Response {
+    let Admitted {
+        caller,
+        query,
+        wanted,
+        ..
+    } = admitted;
+    let said = |name| header_text(&asked.headers, name).unwrap_or("");
+    let upload = crate::families::Upload {
+        content_type: said("content-type").to_string(),
+        length: said("content-length").parse().ok(),
+        query,
+        caller: caller.clone(),
+        file,
+    };
+    let row = match wanted {
+        Wanted::Operation(row) => Some(row),
+        _ => None,
+    };
+    let Some(receiving) = row.and(services.families.receive(upload)) else {
+        let path = original_url_path(&asked.original_url);
+        return named(caller, express_404(&asked.method, &path));
+    };
+    let mut done = receiving.await;
+    if let Some(row) =
+        row.filter(|_| (200..300).contains(&done.answered.status))
+    {
+        let body = std::mem::take(&mut done.answered.body);
+        done.answered.body = in_callers_language(row, &asked.headers, body);
+    }
+    let mut response = send(&asked.method, &asked.path, row, done.answered);
+    if done.close {
+        let close = HeaderValue::from_static("close");
+        response.headers_mut().insert(header::CONNECTION, close);
+    }
+    named(caller, response)
+}
+
 /// A PASSWORD AN ADMINISTRATOR TYPES (#62 P6), which is asked about before
 /// the act that sets it: `screenAll([request.password])`.
 fn typed_password(admitted: &Admitted) -> Option<String> {
@@ -610,6 +700,13 @@ struct ConnectionAsked {
 /// operation runs on the crypto thread, because the work is in the middle of
 /// it and what is around it is short.
 fn computes(method: &Method, path: &str) -> bool {
+    // Two reads that work out every key of the people they are about.
+    if matches!(
+        path,
+        "/admin-api/passkey-report" | "/admin-api/passkey-report/export"
+    ) {
+        return true;
+    }
     if *method == Method::GET || *method == Method::HEAD {
         return false;
     }
@@ -1287,6 +1384,7 @@ fn run(
             };
             match services.families.answer(&asked) {
                 Some(a) if is_drawing(query, &a) => return drawing(&a.body),
+                Some(a) if is_file(row.operation, &a) => return file(&a.body),
                 Some(a) => a,
                 None => {
                     tracing::info!(
@@ -1435,7 +1533,32 @@ fn run(
             return picture(svg);
         }
     }
-    send(method, row.path, Some(row), answered)
+    let file = match row.operation {
+        Operation::ExportPasskeyAttestationEvidence
+            if answered.status == 200 =>
+        {
+            answered.body["credentialId"].as_str().map(evidence_file)
+        }
+        _ => None,
+    };
+    let mut response = send(method, row.path, Some(row), answered);
+    if let Some(name) = file {
+        let said = format!("attachment; filename=\"{name}\"");
+        // The name is of letters, digits and three marks.
+        if let Ok(value) = HeaderValue::from_str(&said) {
+            let headers = response.headers_mut();
+            headers.insert(header::CONTENT_DISPOSITION, value);
+        }
+    }
+    response
+}
+
+/// The file one passkey's evidence is saved as.
+fn evidence_file(credential_id: &str) -> String {
+    let kept = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    let id = credential_id.chars();
+    let id: String = id.map(|c| if kept(c) { c } else { '_' }).collect();
+    format!("passkey-evidence-{id}.json")
 }
 
 /// A drawing, as a document of its own.

@@ -55,7 +55,6 @@ risc.reasonLanguage
 
 [composed] crates/sts-enroll/src/core/mod.rs | format!("{}.allowedProfiles", family) | one a protocol of enrolment
 acme.allowedProfiles
-est.allowedProfiles
 scep.allowedProfiles
 
 [composed] crates/sts-enroll/src/core/mod.rs | format!("{}.defaultProfile", family) | one a protocol of enrolment
@@ -104,19 +103,6 @@ ldap.workerDirectoryTimeoutMs
 keys.pkcs11SynchronousSign
 keys.secureHeapBytes
 
-[unchecked] OAuth agent | no request is ever answered 429 at /oauth2/par
-
-[unchecked] OAuth agent | authorization_details that were not pushed are accepted
-
-[unchecked] OAuth agent | UserInfo and the other protected endpoints ask for no step-up
-
-[unchecked] OAuth agent | a request that is not signed is answered when the setting requires one
-oauth2.httpSignatureMaxAgeS
-oauth2.httpSignatures
-
-[unchecked] OAuth agent | an authorization taken away leaves the tokens it gave
-oauth2.revokeOnAuthorizationChange
-
 [unchecked] units agent | a connection may stay open, send its head slowly and ask without end, and there may be any number of them
 http.headersTimeoutS
 http.http2MaxConcurrentStreams
@@ -160,10 +146,6 @@ signing.rotationIntervalDays
 [unchecked] directory agent | a value whose shape is not this service's is relayed unchecked
 security.freeFormCredentials
 
-[strict] OAuth agent | every request_uri that would be fetched is refused
-
-[strict] OAuth agent | an unregistered redirect_uri is refused at PAR
-
 [strict] OAuth agent | a client attestation is refused, being an unknown method
 oauth2.clientAttestationChallengeCacheSize
 oauth2.clientAttestationChallengeRequired
@@ -171,8 +153,6 @@ oauth2.clientAttestationChallengeTtlS
 oauth2.clientAttestationMaxAgeS
 oauth2.clientAttestationPopMaxAgeS
 oauth2.clientAttestationTrustedKeys
-
-[strict] OAuth agent | nobody registers a client: /oauth2/register is not served
 
 [strict] trust agent | nobody signs in by a certificate: /tls/sign-in is not served
 certSignIn.handoff
@@ -184,7 +164,6 @@ global.proxyProtocol
 global.proxyProtocolTimeoutMs
 
 [strict] Kerberos agent | no PKINIT sign-in is said to be bound to hardware
-hardwareTokens.hardwareClaims
 
 [fixed] OAuth agent | an access token is a JWT; an opaque one is not made
 oauth2.accessTokenFormat
@@ -211,16 +190,10 @@ oauth2.signedMetadataCacheS
 oid4vci.offerUsername
 oid4vci.requestEncryptionKeyBits
 
-[fixed] Villanelle | a zcap token is signed by the one suite built in
-
-[fixed] units agent | the pool and its waits are those built in
+[fixed] units agent | what the pull and the units wait and keep is built in
 persistence.changeLogRetentionS
-persistence.connectTimeoutMs
-persistence.idleTimeoutMs
 persistence.metricsTimeoutMs
-persistence.poolWaitMs
 persistence.sqlDialect
-persistence.statementTimeoutMs
 persistence.unitDependencyWaitMs
 
 [fixed] trust agent | the waits and attempts are those built in
@@ -238,8 +211,6 @@ keys.plaintextTtlS
 [fixed] SAML agent | the lifetime is that built in
 saml11.assertionCacheTtlS
 
-[feature] SAML agent | WS-Federation
-
 [fixed] directory agent | the time a wait or a list may take is that built in
 federation.releaseIndexTtlMs
 oidcRp.backChannelTimeoutS
@@ -256,16 +227,12 @@ mail.expiryReminders
 mail.resetRequiresBackupCode
 mail.resetRequiresVerifiedAddress
 mail.secondFactorAlertWindowS
-mail.signInAlertLevel
 mail.signInAlertWindowS
-mail.signInAlerts
 
 [feature] directory agent | the scan of what is uploaded
 malwareScan.caFile
 
 [feature] directory agent | the register of devices and its attestations
-devices.androidStatusMaxBytes
-devices.androidStatusRefreshS
 devices.browserReissueGraceSeconds
 devices.browserTokenCertificateHeader
 devices.browserTokenLifetimeDays
@@ -286,9 +253,6 @@ openpgp.wkdDomains
 [feature] directory agent | a card's attestation and an outside card
 piv.attestationAnchors
 piv.externalPolicyOids
-piv.pinPolicy
-piv.requireAttestation
-piv.touchPolicy
 
 [feature] directory agent | self-registration
 selfService.accountDeletion
@@ -322,74 +286,24 @@ selfService.termsUrl
 selfService.termsVersion
 
 [feature] directory agent | passkeys' evidence and history
-webauthn.attestationEvidenceHashAlgorithm
 webauthn.attestationEvidenceTsaUrl
-webauthn.passkeyHistoryDays
 
 [feature] directory agent | the YK-VAL endpoint
-yubiotp.ykval
 
 [feature] directory agent | a partner's picture kept here
 profilePhoto.cacheFederated
 
 [feature] directory agent | attribute sources
-attributeSources.hostPatterns
-attributeSources.poolSize
-attributeSources.refreshBatch
 
 [feature] directory agent | risk scoring and its datasets
-risk.accountFailureThreshold
-risk.assessmentRetentionDays
-risk.calibrationHighPercent
-risk.calibrationMediumPercent
-risk.datasetShrinkLimitPercent
-risk.datasetsDirectory
-risk.datasetsDirectoryScanS
-risk.expandedMaxBytes
-risk.expansionMaxRatio
-risk.failureRetentionDays
 risk.geoMinimumCount
-risk.geoStaleAfterDays
-risk.highScorePercent
-risk.historyRetentionDays
-risk.importStallMinutes
-risk.ipListStaleAfterHours
-risk.listsMatchSpecialPurpose
-risk.maxSkippedLinesPercent
-risk.maxVersionsKept
-risk.mdsAcceptRsa2048
-risk.mdsMaxBytes
-risk.mdsRefreshS
-risk.mediumScorePercent
-risk.minimumHistory
-risk.networkFailureThreshold
-risk.networkSignupThreshold
-risk.populationUsersCacheS
-risk.recordFailures
-risk.rescoreEveryS
-risk.signalFactors
-risk.standingCacheSize
-risk.standingValidMinutes
-risk.supersededRetentionDays
-risk.uploadBytesInProgressPerPerson
-risk.uploadBytesInProgressPerRealm
-risk.uploadDirectory
-risk.uploadMaxBytes
-risk.uploadSweepS
-risk.uploadsInProgressPerPerson
-risk.uploadsInProgressPerRealm
 
 [feature] directory agent | reports
-report.actWindowS
-report.actsPerSubject
 report.artifactBytesPerPerson
 report.artifactRetentionS
 report.artifactsPerPerson
 report.asyncMaxBytes
 report.asyncMaxMs
-report.asyncMaxRows
-report.burstActsPerSubject
-report.burstWindowS
 report.jobRetentionS
 report.maxConcurrentPerRealm
 report.maxConcurrentPerSubject
@@ -397,11 +311,6 @@ report.pdfMaxPages
 report.pdfMaxRows
 report.syncMaxBytes
 report.syncMaxMs
-report.syncMaxRows
-
-[feature] directory agent | device-bound sessions
-
-[feature] directory agent | connected accounts
 
 [feature] directory agent | the forwarded copy of CSP reports
 cspReports.forwardUrl
@@ -449,10 +358,6 @@ authzen.accessRequestStandingCallbacks
 authzen.callbackAttempts
 authzen.callbackBackoffS
 
-[feature] Villanelle | UMA
-
-[feature] Villanelle | the remote policy enforcement points' surface and the PIP
-
 [feature] Villanelle | announcements
 ssf.announcementMaxChars
 
@@ -476,9 +381,6 @@ cells.peers
 cells.permittedTransfers
 cells.relayTimeoutMs
 cells.subjectCheckS
-keys.previousCellKekField
-keys.previousCellKekProvider
-keys.previousCellKekRef
 keys.previousCellKekRegion
 keys.previousCellKekVault
 
@@ -517,10 +419,6 @@ persistence.databaseTlsClientKeyFile
 persistence.globalDatabaseReadUrl
 persistence.globalDatabaseUrl
 
-[feature] OAuth agent | back-channel logout, its queue
-
-[feature] OAuth agent | the notifications of CIBA, their queue
-
 [feature] OAuth agent | Provider Commands
 oauth2.commandAttempts
 oauth2.commandAutomatic
@@ -553,12 +451,6 @@ oauth2.idaAutomaticVerifications
 [feature] OAuth agent | Enterprise Extensions, their claims for everybody
 oauth2.enterpriseClaimsAlways
 
-[feature] OAuth agent | the status list of access tokens
-oauth2.accessTokenStatusListLifetimeS
-oauth2.accessTokenStatusListSigningAlg
-
-[feature] OAuth agent | FAPI 1.0 Advanced
-
 [feature] OAuth agent | the VC API, the trusted list and the wallet of another device
 oid4vci.trustedListLifetimeH
 oid4vci.trustedListTerritory
@@ -583,22 +475,16 @@ keys.signingKeyStore
 keys.signingKeyToken
 
 [feature] trust agent | SSH certificates, the workbench, renewals and the signing of an export
-pki.caRenewal
-pki.caRenewalLeadDays
 pki.personSshCertificateMax
 pki.pinnedSignerExpiryWarningDays
 pki.pinnedSignerLeadMinutes
 pki.policyExportAlgorithm
-pki.rootRenewalLeadDays
 pki.sshGroupPrincipals
 pki.sshUserCaAlgorithms
 pki.sshUserCertificateExtensions
 
 [feature] trust agent | stapling, shared tickets and the renewal of the listener's certificate
 tls.mainPortSharedTickets
-tls.ocspStapling
-tls.serverCertificateRenewLeadDays
-tls.serverCertificateRenewal
 tls.sessionTicketRotationS
 
 [feature] SPIFFE agent | the attestation of a container
@@ -616,18 +502,12 @@ spiffe.dockerSigstoreTufUrl
 spiffe.dockerSocketPath
 
 [unchecked] directory agent | product asks nobody for attested hardware at a sign-in
-mode.requiresAttestedHardwareOfEveryone
 
 [unchecked] units agent | product starts on the database password everybody knows
 mode.refusesDefaultDatabasePassword
 
 [unchecked] units agent | a key of the cell's own is asked for by nobody
 mode.requiresCellKek
-
-[unchecked] trust agent | no job replaces a key for its age
-
-[unchecked] OAuth agent | an authorization taken away leaves the tokens it gave
-mode.revokesTokensOnAuthorizationChange
 
 [fixed] SPIFFE agent | the socket's peer is always asked who it is, so there is no attestation to miss
 mode.requiresWorkloadAttestation
@@ -638,13 +518,9 @@ mode.redactsRequestLog
 [feature] OAuth agent | what the page of scopes says of the mode, and the did claim
 mode.grantsUndeclaredScopes
 
-[feature] directory agent | what the page of delegation says of the mode
-
 [feature] directory agent | a person's DID and picture under an address of their own
 mode.mintsPersonDidsOnRequestAddress
 mode.mintsPhotoAddressesOnRequestAddress
-
-[feature] directory agent | the attestation of a device's key
 
 [feature] units agent | the operations of the directory's own listener
 mode.requiresConfidentialDirectoryBinds
@@ -656,17 +532,10 @@ mode.limitsDebuggerDestinations
 [feature] directory agent | where a rotated password is written
 mode.acceptsFileSecretDestinations
 
-[feature] Villanelle | the listeners of the policy enforcement points
-
-[feature] trust agent | stapling
-mode.staplesOcsp
-
 [feature] trust agent | the key derivations nobody validated
 mode.usesUnvalidatedImplementations
 
 [feature] directory agent | files of token seeds
-mode.refusesPlaintextSeedFiles
-mode.refusesPlaintextYubiCsv
 
 [shown] directory agent | the account review: no job deletes anybody in this runtime yet
 account.deleteDormantAfterDays

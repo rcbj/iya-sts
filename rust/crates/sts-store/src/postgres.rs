@@ -32,9 +32,14 @@
 //! (`sts_sessions`, `sts_minted_index`, the counts), and the queries a
 //! windowed worker asks.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
+use deadpool_postgres::{
+    ConfigConnectImpl, Manager, ManagerConfig, Pool, PoolError,
+    RecyclingMethod, Runtime, TimeoutType,
+};
 use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
 use postgres_openssl::MakeTlsConnector;
 use serde_json::{json, Map, Value as Json};
@@ -44,6 +49,7 @@ use sts_cluster::membership::{
 use sts_cluster::schedule::BoxFuture;
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use tokio_postgres::error::SqlState;
 use tokio_postgres::Row;
 
 use crate::batch::{
@@ -55,11 +61,12 @@ use crate::commit::{
     Lost, TxnNumbers, CONFLICT_RETRIES,
 };
 use crate::driver::{
-    minted_change_key, risk_model, ChangeLog, ChangeRow, Directory, Driver,
-    Fault, KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow,
-    MintedWrite, PurgeKind, RiskModels, StoreError, StoreFuture, StoreResult,
-    RISK_MODELS,
+    minted_change_key, ChangeLog, ChangeRow, Directory, Driver, Fault,
+    KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow, MintedWrite,
+    PurgeKind, StoreError, StoreFuture, StoreResult,
 };
+use crate::in_hand::{Dialer, Driven};
+use crate::login::{Credentials, Dialled, Login, Pooling, ReadAgain};
 use crate::merge::{merge_entry, Outcome};
 use crate::model::{
     DirectoryChange, DirectoryOutcome, DirectoryUpsert, StoredEntry,
@@ -326,6 +333,9 @@ pub(crate) fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
             _ => Fault::Other,
         },
     );
+    if engine.is_some_and(|e| e.code() == Some(&SqlState::QUERY_CANCELED)) {
+        crate::login::cancelled(&e);
+    }
     // The client library says "db error" and no more; the server's own
     // sentence is what an operator can act on.
     let said = engine
@@ -348,12 +358,108 @@ fn answer_lost(e: &tokio_postgres::Error) -> bool {
     }
 }
 
+/// Whether the server refused the login itself (`isLoginRefusal()`).
+fn login_refused(e: &tokio_postgres::Error) -> bool {
+    e.code().is_some_and(|c| {
+        *c == SqlState::INVALID_PASSWORD
+            || *c == SqlState::INVALID_AUTHORIZATION_SPECIFICATION
+    })
+}
+
+/// Whether the time for making a connection ran out.
+fn timed_out(e: &tokio_postgres::Error) -> bool {
+    let of = std::error::Error::source(e);
+    of.and_then(|e| e.downcast_ref::<std::io::Error>())
+        .is_some_and(|e| e.kind() == std::io::ErrorKind::TimedOut)
+}
+
+/// What of a connection does not change while the service runs.
+struct How {
+    verify_tls: bool,
+    ca_files: Vec<std::path::PathBuf>,
+    pooling: Pooling,
+    /// `Login::bound_statements`, in milliseconds.
+    bound: AtomicU64,
+    /// Every connection there is, of the pools of before as well.
+    driven: Driven,
+}
+
+/// A pool, and how its connections are made: a close that has to end some on
+/// the server makes one more.
+struct Dials {
+    pool: Pool,
+    dialer: Dialer,
+    config: tokio_postgres::Config,
+}
+
+impl How {
+    /// A pool of connections made with these credentials.
+    fn pool(&self, with: &Credentials) -> StoreResult<Dials> {
+        let (url, verify_chain, verify_hostname) =
+            postgres_dial_options(&with.url, self.verify_tls)?;
+        let mut config: tokio_postgres::Config = url.parse().map_err(err)?;
+        config.ssl_mode(tokio_postgres::config::SslMode::Require);
+        config.connect_timeout(self.pooling.connect);
+        let bound = self.bound.load(Ordering::Acquire);
+        if bound > 0 {
+            let own = config.get_options().unwrap_or("").to_string();
+            config.options(format!("{own} -c statement_timeout={bound}"));
+        }
+        let mut tls = SslConnector::builder(SslMethod::tls()).map_err(err)?;
+        for file in &self.ca_files {
+            tls.set_ca_file(file).map_err(err)?;
+        }
+        if !verify_chain {
+            tls.set_verify(SslVerifyMode::NONE);
+        }
+        if let Some(client) = &with.client {
+            client.present(&mut tls).map_err(err)?;
+        }
+        let mut connector = MakeTlsConnector::new(tls.build());
+        if !verify_hostname {
+            connector.set_callback(|c, _| {
+                c.set_verify_hostname(false);
+                Ok(())
+            });
+        }
+        let dialer = Dialer {
+            dials: Arc::new(ConfigConnectImpl { tls: connector }),
+            driven: self.driven.clone(),
+        };
+        let manager = Manager::from_connect(
+            config.clone(),
+            dialer.clone(),
+            ManagerConfig {
+                recycling_method: RecyclingMethod::Fast,
+            },
+        );
+        let pool = Pool::builder(manager)
+            .runtime(Runtime::Tokio1)
+            .max_size(self.pooling.connections.max(2))
+            .wait_timeout(Some(self.pooling.wait))
+            // Past the connection's own limit, whose words are the better.
+            .create_timeout(Some(self.pooling.connect + Duration::from_secs(1)))
+            .build()
+            .map_err(err)?;
+        Ok(Dials {
+            pool,
+            dialer,
+            config,
+        })
+    }
+}
+
 /// The postgres store.
 pub struct PostgresDriver {
-    pool: Pool,
+    pool: Dialled<Dials>,
+    /// How each pool is made, whatever its credentials are.
+    how: How,
+    /// When idle connections were last looked for, since `began`.
+    began: Instant,
+    swept: AtomicU64,
     /// This process's name in the change log, and the claim on a stable
     /// one (`origin.rs`).
-    origin: Origin,
+    pub(crate) origin: Origin,
     /// The data keys entries are sealed under (#391), adopted when the
     /// keystore starts; held weakly, because the keystore holds this
     /// driver. Until then, and where nothing durable seals, the plaintext
@@ -361,7 +467,7 @@ pub struct PostgresDriver {
     keys: crate::codec::EntryKeys,
     /// What numbers this process's transactions in the change log, and what
     /// its lost COMMITs came to (`commit.rs`).
-    txns: TxnNumbers,
+    pub(crate) txns: TxnNumbers,
     commits: CommitCounts,
     /// The key rows waiting for a transaction.
     waiting_keys: KeyQueue,
@@ -505,37 +611,23 @@ impl PostgresDriver {
         ca_files: &[std::path::PathBuf],
         pool_max: usize,
     ) -> StoreResult<PostgresDriver> {
-        let (url, verify_chain, verify_hostname) =
-            postgres_dial_options(url, verify_tls)?;
-        let mut config: tokio_postgres::Config = url.parse().map_err(err)?;
-        config.ssl_mode(tokio_postgres::config::SslMode::Require);
-        let mut tls = SslConnector::builder(SslMethod::tls()).map_err(err)?;
-        for file in ca_files {
-            tls.set_ca_file(file).map_err(err)?;
-        }
-        if !verify_chain {
-            tls.set_verify(SslVerifyMode::NONE);
-        }
-        let mut connector = MakeTlsConnector::new(tls.build());
-        if !verify_hostname {
-            connector.set_callback(|c, _| {
-                c.set_verify_hostname(false);
-                Ok(())
-            });
-        }
-        let manager = Manager::from_config(
-            config,
-            connector,
-            ManagerConfig {
-                recycling_method: RecyclingMethod::Fast,
-            },
-        );
-        let pool = Pool::builder(manager)
-            .max_size(pool_max.max(2))
-            .build()
-            .map_err(err)?;
+        let how = How {
+            verify_tls,
+            ca_files: ca_files.to_vec(),
+            pooling: Pooling::of(pool_max),
+            bound: AtomicU64::default(),
+            driven: Driven::default(),
+        };
+        let with = Credentials {
+            url: url.to_string(),
+            client: None,
+        };
+        let pool = how.pool(&with)?;
         Ok(PostgresDriver {
-            pool,
+            pool: Dialled::new(with, pool),
+            how,
+            began: Instant::now(),
+            swept: AtomicU64::default(),
             origin: Origin::new()?,
             keys: crate::codec::EntryKeys::default(),
             txns: TxnNumbers::new()?,
@@ -549,7 +641,8 @@ impl PostgresDriver {
     /// other processes (`recordChanges()`). Answers the server process it
     /// ran on, which is what a lost COMMIT is asked about; `None` when the
     /// transaction changed nothing.
-    async fn record_changes(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn record_changes(
         &self,
         tx: &deadpool_postgres::Transaction<'_>,
         rows: &Changes,
@@ -600,7 +693,105 @@ impl PostgresDriver {
     pub(crate) async fn client(
         &self,
     ) -> StoreResult<deadpool_postgres::Object> {
-        self.pool.get().await.map_err(err)
+        let was = self.pool.now();
+        let e = match was.pool.pool.get().await {
+            Ok(client) => {
+                self.let_go_of_idle(&was.pool.pool);
+                return Ok(client);
+            }
+            Err(e) => e,
+        };
+        let refused = match &e {
+            PoolError::Backend(e) => login_refused(e),
+            // Replaced by another while this one was waited for, or stopped.
+            PoolError::Closed => false,
+            _ => return Err(self.met(e)),
+        };
+        match self.pool.instead_of(&was, refused).await {
+            Some(now) => now.pool.pool.get().await.map_err(|e| self.met(e)),
+            None => Err(self.met(e)),
+        }
+    }
+
+    /// Why there is no connection, with the setting that is its limit: the
+    /// library says that a time ran out and not which.
+    // Hot path (a refusal is built, not entered): no span.
+    fn met(&self, e: PoolError) -> StoreError {
+        let pooling = &self.how.pooling;
+        match &e {
+            PoolError::Timeout(TimeoutType::Wait) => err(pooling.none_free()),
+            PoolError::Timeout(_) => err(pooling.not_made()),
+            PoolError::Backend(own) if timed_out(own) => {
+                err(pooling.not_made())
+            }
+            _ => err(e),
+        }
+    }
+
+    /// The connections nobody has used for `persistence.idleTimeoutMs`,
+    /// looked for as one is taken: the change log is read all the time.
+    // Hot path (every statement): no span.
+    fn let_go_of_idle(&self, pool: &Pool) {
+        let idle = self.how.pooling.idle;
+        let now = self.began.elapsed().as_millis() as u64;
+        let last = self.swept.load(Ordering::Relaxed);
+        let step = (idle.as_millis() as u64 / 4).max(1);
+        let mine = now >= last + step
+            && self
+                .swept
+                .compare_exchange(
+                    last,
+                    now,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                )
+                .is_ok();
+        if mine {
+            pool.retain(|_, used| used.last_used() < idle);
+        }
+    }
+
+    /// Ends these connections on the server, over one of its own: what that
+    /// waits for is neither the pool nor `persistence.poolWaitMs`.
+    async fn end_on_the_server(
+        &self,
+        now: &Arc<crate::login::Held<Dials>>,
+        left: &[i32],
+    ) -> StoreResult<()> {
+        let ends = |of: &Dials| {
+            let (dialer, config) = (of.dialer.clone(), of.config.clone());
+            let left = left.to_vec();
+            async move { dialer.end_on_the_server(&config, &left).await }
+        };
+        let e = match ends(&now.pool).await {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        // The password may have been changed since the last connection.
+        match self.pool.instead_of(now, login_refused(&e)).await {
+            Some(next) => ends(&next.pool).await.map_err(err),
+            None => Err(err(e)),
+        }
+    }
+
+    /// How many wait for one that is free.
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> usize {
+        self.pool.now().pool.pool.status().waiting
+    }
+
+    /// How many there are, in use or not.
+    #[cfg(test)]
+    pub(crate) fn connections(&self) -> usize {
+        self.pool.now().pool.pool.status().size
+    }
+
+    /// The same with other bounds.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn pooled(mut self, pooling: Pooling) -> StoreResult<PostgresDriver> {
+        self.how.pooling = pooling;
+        self.dial_with(self.credentials())?;
+        Ok(self)
     }
 
     /// The codec over the adopted data keys (`entryCodec`).
@@ -904,8 +1095,43 @@ fn minted_row(row: &Row) -> MintedRow {
     }
 }
 
+impl Login for PostgresDriver {
+    fn credentials(&self) -> Credentials {
+        self.pool.now().with.clone()
+    }
+
+    fn dial_with(&self, next: Credentials) -> StoreResult<()> {
+        let dials = self.how.pool(&next)?;
+        let shut = |of: &Dials| of.pool.close();
+        shut(&self.pool.replace(next, dials, shut).pool);
+        Ok(())
+    }
+
+    fn bound_statements(&self, ms: u64) -> StoreResult<()> {
+        self.how.bound.store(ms, Ordering::Release);
+        self.dial_with(self.credentials())
+    }
+
+    fn try_login<'a>(&'a self, with: &'a Credentials) -> StoreFuture<'a, ()> {
+        Box::pin(async move {
+            let dials = self.how.pool(with)?;
+            let client = dials.pool.get().await.map_err(err)?;
+            client.simple_query("SELECT 1").await.map_err(err)?;
+            Ok(())
+        })
+    }
+
+    fn read_again_with(&self, read: ReadAgain) {
+        self.pool.read_again_with(read);
+    }
+}
+
 impl Driver for PostgresDriver {
     fn sealed_engine(&self) -> Option<&dyn crate::sealed_rows::SealedEngine> {
+        Some(self)
+    }
+
+    fn login(&self) -> Option<&dyn Login> {
         Some(self)
     }
 
@@ -919,53 +1145,6 @@ impl Driver for PostgresDriver {
 
     fn adopt_data_keys(&self, keys: &Arc<crate::keystore::DataKeys>) {
         self.keys.adopt(keys);
-    }
-
-    fn risk_models<'a>(
-        &'a self,
-        dataset: &'a str,
-        kind: &'a str,
-        keys: &'a [String],
-    ) -> StoreFuture<'a, Option<RiskModels>> {
-        Box::pin(async move {
-            let sql = RISK_MODELS.replace(
-                "{keys}",
-                "f.key_kind = $2 AND f.authenticator_key = ANY($3)",
-            ) + "d.dataset = $1";
-            let rows = self
-                .client()
-                .await?
-                .query(&sql, &[&dataset, &kind, &keys])
-                .await
-                .map_err(err)?;
-            let Some(first) = rows.first() else {
-                return Ok(None);
-            };
-            let model = |r: &tokio_postgres::Row| {
-                let kind: Option<String> = r.get("key_kind");
-                kind.map(|kind| {
-                    risk_model(
-                        [
-                            kind,
-                            r.get("authenticator_key"),
-                            r.get("description"),
-                            r.get("protocol_family"),
-                            r.get("certification_level"),
-                            r.get("latest_status"),
-                        ],
-                        (r.get("latest_status_at"), r.get("compromised")),
-                        r.get("status_reports"),
-                        r.get("metadata_statement"),
-                    )
-                })
-            };
-            Ok(Some(RiskModels {
-                version: first.get("active_version"),
-                next_update_at: first.get("due_at"),
-                published_at: first.get("published_at"),
-                rows: rows.iter().filter_map(model).collect(),
-            }))
-        })
     }
 
     fn follow_realms(&self, of: crate::realm_rows::RealmsOf) {
@@ -1733,6 +1912,16 @@ impl Driver for PostgresDriver {
         Some(self)
     }
 
+    fn report_artifacts(
+        &self,
+    ) -> Option<&dyn crate::report_artifacts::ReportArtifacts> {
+        Some(self)
+    }
+
+    fn risk(&self) -> Option<&dyn crate::risk::RiskTables> {
+        Some(self)
+    }
+
     fn open(&self) -> StoreFuture<'_, ()> {
         Box::pin(async move {
             let client = self.client().await?;
@@ -1869,7 +2058,21 @@ impl Driver for PostgresDriver {
 
     fn close(&self) -> StoreFuture<'_, ()> {
         Box::pin(async move {
-            self.pool.close();
+            // Those that nobody has end with the pool. The ones that are out
+            // are waited for whichever pool they came from.
+            let now = self.pool.close();
+            now.pool.pool.close();
+            let left = self.how.driven.end().await;
+            if left.is_empty() {
+                return Ok(());
+            }
+            self.end_on_the_server(&now, &left).await?;
+            tracing::warn!(
+                "postgres: {} connection(s) were still in use as the store \
+                 closed and were ended. What they had not committed is \
+                 undone.",
+                left.len()
+            );
             Ok(())
         })
     }
@@ -3200,7 +3403,8 @@ impl PostgresDriver {
     /// gone is a successor's claim; a claim that lapsed under our lock is
     /// extended on this connection (with a transaction open, no second one
     /// is waited for) and read again.
-    async fn check_origin_fence(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn check_origin_fence(
         &self,
         tx: &deadpool_postgres::Transaction<'_>,
     ) -> StoreResult<()> {

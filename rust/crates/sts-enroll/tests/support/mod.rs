@@ -79,6 +79,26 @@ impl Devices for NoDevices {
     }
 }
 
+/// A realm with no anchor for a card and no Kerberos realm.
+struct NoCards;
+
+#[async_trait::async_trait]
+impl sts_enroll::ports::PivDoor for NoCards {
+    async fn path(
+        &self,
+        _: &[u8],
+        _: &[Vec<u8>],
+    ) -> Result<sts_enroll::ports::PivPath, String> {
+        Err("no anchor".to_string())
+    }
+    fn principal(&self, _: &str) -> Option<sts_enroll::ports::PrincipalSan> {
+        None
+    }
+    fn record_token(&self, _: &Json) -> Result<(), String> {
+        Err("no register".to_string())
+    }
+}
+
 /// An entry's attributes, by lower-cased name.
 pub type Attributes = BTreeMap<String, Vec<String>>;
 
@@ -363,6 +383,7 @@ pub fn world() -> World {
         passwords: Arc::new(AnyPassword),
         crypto: CryptoPool::start(2, 64).unwrap(),
         devices: Arc::new(NoDevices),
+        piv: Arc::new(NoCards),
         roster: Arc::new(NoRoster),
         gate: Arc::new(Declares),
         fields: fields.clone(),

@@ -11,7 +11,6 @@
 //! **WHAT IS NOT HERE REFUSES**, before a browser is sent
 //! anywhere and again when an answer arrives:
 //!
-//! * a sign-in whose risk has to be decided on: there is no risk engine;
 //! * a group a partner names: nobody is put into one.
 
 mod admin;
@@ -46,7 +45,7 @@ mod wire;
 #[cfg(test)]
 mod federation_tests;
 
-pub(crate) use ports::{record_of, Keys};
+pub(crate) use ports::{record_of, relationships, Keys};
 
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -76,7 +75,7 @@ use sts_registers::js::locale_compare;
 use tokio::runtime::Handle;
 
 use self::pages::Pages;
-use self::ports::{entry_of, relationships, Rules};
+use self::ports::{entry_of, Rules};
 use self::stores::Stores;
 use self::wire::Arrived;
 use crate::admin_api::LiveDir;

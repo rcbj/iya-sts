@@ -42,6 +42,7 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 
 /// `file|kind`, once for each.
 const DEPARTS: &[&str] = &[
+    "bins/sts-runtime/src/access_token_status.rs|independent",
     "bins/sts-runtime/src/admin_identity.rs|independent",
     "bins/sts-runtime/src/family_gnap/stores.rs|independent",
     "bins/sts-runtime/src/family_gnap/stores.rs|independent",
@@ -49,6 +50,7 @@ const DEPARTS: &[&str] = &[
     "bins/sts-runtime/src/family_gnap/stores.rs|overwrite",
     "bins/sts-runtime/src/family_verifications/retention.rs|later stands",
     "bins/sts-runtime/src/family_kerberos/spnego.rs|independent",
+    "bins/sts-runtime/src/family_report/passkeys.rs|independent",
     // A random value for each change, compared only for being different.
     "bins/sts-runtime/src/family_oidfed.rs|overwrite",
     "bins/sts-runtime/src/trust.rs|independent",
@@ -119,6 +121,50 @@ const SPAWNS: &[&str] = &[
 
 /// `file|function`, once for each job, and how it writes.
 const JOBS: &[(&str, &str)] = &[
+    (
+        "bins/sts-runtime/src/family_attribute_sources.rs|jobs",
+        "some people in one act, where the run is still its own and each \
+         source is what it was when it was read; then one row for its place",
+    ),
+    (
+        "bins/sts-runtime/src/family_report/jobs.rs|clean_up",
+        "one row at a time, asking each time whether the run is still its own",
+    ),
+    (
+        "bins/sts-runtime/src/family_report/jobs.rs|clustered",
+        "one job claimed at a time; a run that is no longer its own writes \
+         nothing",
+    ),
+    (
+        "bins/sts-runtime/src/family_report/jobs.rs|on_this_node",
+        "one claim at a time, held by this node while it runs",
+    ),
+    (
+        "bins/sts-runtime/src/family_report/passkeys.rs|job",
+        "the baseline whole at the end, then the day's row; a run that stops \
+         leaves the old one",
+    ),
+    (
+        "bins/sts-runtime/src/family_authorizations.rs|jobs",
+        "a page of tokens at a time, each a unit of its own, and where it \
+         stopped goes last",
+    ),
+    (
+        "bins/sts-runtime/src/family_ca_renewal.rs|jobs",
+        "each certificate authority that is renewed is a unit of its own",
+    ),
+    (
+        "bins/sts-runtime/src/main.rs|register_listener_renewal",
+        "a row for each listener's key, written over the same key",
+    ),
+    (
+        "bins/sts-runtime/src/stapling.rs|job",
+        "it stores nothing: the responses are this process's",
+    ),
+    (
+        "bins/sts-runtime/src/family_hardware_tokens.rs|jobs",
+        "one unit for each token: its holder's entry and its row's mark, over the row as it is then",
+    ),
     (
         "bins/sts-runtime/src/family_conditional_access.rs|sweep_job",
         "one unit for each realm's signals, caps and decision rows",
@@ -285,6 +331,10 @@ const JOBS: &[(&str, &str)] = &[
         "bins/sts-runtime/src/family_uma.rs|sweep_job",
         "each row past its life removed by itself: a read asks its life, and \
          the next run takes what this one left",
+    ),
+    (
+        "bins/sts-runtime/src/risk/jobs.rs|spec",
+        "each job's writes are the risk store's own transactions",
     ),
 ];
 

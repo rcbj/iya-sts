@@ -12,7 +12,6 @@
 #![allow(clippy::unwrap_used)] // tests
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::sync::{Arc, Once};
 
 use serde_json::json;
@@ -62,7 +61,10 @@ impl SignaturePolicy for PerThread {
 pub fn install(policy: RealmSignaturePolicy) {
     static INSTALLED: Once = Once::new();
     INSTALLED.call_once(|| {
-        let unset = Arc::new(Settings::new(json!({}), HashMap::new()));
+        let unset = Arc::new(Settings::new(
+            json!({}),
+            crate::test_environment::dials_nobody(),
+        ));
         let mode = Mode::shared(unset.clone());
         signature_policy::install(Arc::new(PerThread(
             RealmSignaturePolicy::new(unset, mode),
@@ -75,7 +77,7 @@ pub fn install(policy: RealmSignaturePolicy) {
 async fn one_realms_mode_never_decides_anothers_floor() {
     let stack = Stack::build(Arc::new(Settings::new(
         json!({ "persistence": { "mode": "memory" } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     )))
     .unwrap();
     let mut product = serde_json::Map::new();

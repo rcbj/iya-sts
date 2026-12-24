@@ -29,6 +29,7 @@ pub mod credentials;
 pub mod csr;
 mod devices;
 pub mod issue;
+pub mod piv;
 pub mod trust;
 
 use std::sync::Arc;
@@ -52,7 +53,7 @@ use crate::ports::{
 /// The three enrollment families.
 pub const FAMILIES: &[&str] = &["acme", "est", "scep"];
 
-/// The nine profiles an enrollment protocol issues
+/// The thirteen profiles an enrollment protocol issues
 /// (`common/enrollment_profiles.js`).
 pub const PROFILE_IDS: &[&str] = &[
     "tls-server",
@@ -64,7 +65,24 @@ pub const PROFILE_IDS: &[&str] = &[
     "email",
     "timestamping",
     "smartcard-logon",
+    "piv-auth",
+    "piv-sign",
+    "piv-key-management",
+    "piv-card-auth",
 ];
+
+/// Every name EST reads as a label (`EST_LABELS`): the issued profiles, the
+/// device's and the refused ones. A trust realm may not be called any of them.
+#[tracing::instrument(level = "debug")]
+pub fn est_labels() -> Vec<String> {
+    PROFILE_IDS
+        .iter()
+        .copied()
+        .chain([DEVICE_PROFILE])
+        .chain(REFUSED_PROFILES.iter().map(|(id, _)| *id))
+        .map(str::to_string)
+        .collect()
+}
 
 /// The five never issued, each with the reason every page draws.
 pub const REFUSED_PROFILES: &[(&str, &str)] = &[
@@ -291,6 +309,7 @@ pub struct CoreDeps {
     pub limits: Arc<RateLimiter>,
     pub crypto: Arc<CryptoPool>,
     pub devices: Arc<dyn Devices>,
+    pub piv: Arc<dyn crate::ports::PivDoor>,
 }
 
 /// The core (`CertEnrollment`).

@@ -5,7 +5,7 @@
 
 //! The running KDC, asked over its own sockets by a client written here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicI64, AtomicU16, Ordering};
 use std::sync::Arc;
@@ -82,7 +82,10 @@ async fn start_at(more: Json, port: u16) -> (Arc<Stack>, SocketAddr) {
             operator[group][name] = value.clone();
         }
     }
-    let settings = Arc::new(Settings::new(operator, HashMap::new()));
+    let settings = Arc::new(Settings::new(
+        operator,
+        crate::test_environment::dials_nobody(),
+    ));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();
     for listener in stack.families.listeners() {
@@ -546,7 +549,7 @@ async fn encryption_types_nobody_performs_stop_the_start() {
             "persistence": { "mode": "memory" },
             "krb5": { "enctypes": ["18", "3"] },
         }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let why = Stack::build(Arc::new(settings)).err().unwrap();
     assert!(why.contains("NOT STARTING"), "{why}");
@@ -1000,7 +1003,7 @@ fn armored(held: &Held) -> Vec<u8> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_risk_nobody_can_assess_starts_no_session() {
+async fn a_first_sign_in_is_no_risk_and_starts_a_session() {
     let password = "A-Service-Password-Of-Its-Own-7";
     let product = |assess: bool| {
         json!({
@@ -1011,7 +1014,7 @@ async fn a_risk_nobody_can_assess_starts_no_session() {
         })
     };
     let dn = "uid=alice,ou=users,dc=example,dc=com";
-    for (assess, status) in [(true, 403), (false, 200)] {
+    for assess in [true, false] {
         let (stack, _) = start(product(assess)).await;
         assert_eq!(stack.settings.value_of("global.mode").as_str(), "product");
         let attributes = [
@@ -1030,7 +1033,6 @@ async fn a_risk_nobody_can_assess_starts_no_session() {
             ..StoredEntry::default()
         };
         stack.directory.apply_entry("default", dn, Some(entry));
-        // That realm's KDC gives none where risk is on.
         let token = Forged {
             etype: 20,
             ..for_the_door(password)
@@ -1038,21 +1040,29 @@ async fn a_risk_nobody_can_assess_starts_no_session() {
         .token();
         let sent = [("authorization", token.as_str())];
         let said = asked(stack.router(), DOOR, &sent).await;
-        assert_eq!(said.status, status, "{assess}: {}", said.body);
+        assert_eq!(said.status, 200, "{assess}: {}", said.body);
         let held = said.headers.get_all("set-cookie").iter();
         let session = held
             .filter(|c| c.to_str().unwrap().contains("sts_session="))
             .count();
-        assert_eq!(session, usize::from(!assess));
+        assert_eq!(session, 1);
         assert!(!said.body.contains("STS-"), "{}", said.body);
         stack.stop().await;
     }
 }
 
 /// Development only observes a risk, unless it is told to decide on it.
+/// With one earlier sign-in enough to be scored against, every score is over
+/// a line this low. The KDC decides before it issues a ticket;
+/// `/authn/spnego`, as in Node, is decided on where the person stands, which
+/// the sign-in before left high.
 #[tokio::test(flavor = "multi_thread")]
-async fn development_signs_in_unless_it_enforces_risk() {
-    let (stack, at) = start(json!({})).await;
+async fn development_issues_a_ticket_unless_it_enforces_risk() {
+    let lines = json!({
+        "risk": { "mediumScorePercent": 1, "highScorePercent": 1,
+                  "minimumHistory": 1 },
+    });
+    let (stack, at) = start(lines).await;
     let held = signed_in(at, Over::Tcp, "EXAMPLE.COM", "alice").await;
     for (enforced, status) in [(false, 200), (true, 403)] {
         let (token, _) =

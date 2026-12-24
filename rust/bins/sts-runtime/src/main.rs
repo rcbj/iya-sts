@@ -47,15 +47,15 @@
 //! here or at another node, moves `Settings::changes()`, which
 //! `Listeners::follow_settings()` waits on; the truststore doors (`/admin-api/tls/trust`,
 //! phase 4) call `Truststore::add`/`remove` and then `reapply(false)`; a
-//! rebuilt hierarchy (`build-root`, phase 6) replaces `Listeners::material`
-//! and calls `reapply(false)` — the front-process reconcile, with no worker
-//! to tell.
+//! rebuilt hierarchy (`build-root`) is `Listeners::follow_branch()` — the
+//! front-process reconcile, with no worker to tell.
 
 #![forbid(unsafe_code)]
 // A future is on the stack of whoever polls it, and once more at every step
 // down to it. A stack that runs out ends the process, not the request.
 #![cfg_attr(not(test), deny(clippy::large_futures))]
 
+mod access_token_status;
 mod account_events;
 mod account_review;
 mod admin_api;
@@ -84,7 +84,10 @@ mod devices;
 mod external_pdp;
 mod family;
 mod family_account;
+mod family_attribute_sources;
+mod family_authorizations;
 mod family_authzen;
+mod family_ca_renewal;
 mod family_conditional_access;
 mod family_delegation;
 mod family_device_bound;
@@ -92,6 +95,7 @@ mod family_devices;
 mod family_federation;
 mod family_gate;
 mod family_gnap;
+mod family_hardware_tokens;
 mod family_home;
 mod family_issuance;
 mod family_kerberos;
@@ -99,7 +103,10 @@ mod family_launch;
 mod family_oid4vc;
 mod family_oidfed;
 mod family_page;
+mod family_piv;
 mod family_policy;
+mod family_report;
+mod family_risk;
 mod family_saml;
 mod family_scim;
 mod family_spiffe;
@@ -131,7 +138,6 @@ mod minted_index_tests;
 mod oauth;
 mod outbound;
 mod own_rows;
-mod passkey_trust;
 mod pep_nudge;
 mod pep_ports;
 mod person_editing;
@@ -140,11 +146,13 @@ mod person_rules;
 mod person_rules_tests;
 mod pki;
 mod policy_watch;
+mod realm_piv;
 mod realm_removal;
 #[cfg(test)]
 mod realm_removal_tests;
 mod remote_intents;
 mod request_uris;
+mod risk;
 mod saml;
 mod saml_claims;
 mod serial_turn;
@@ -158,9 +166,12 @@ mod stack;
 mod stack_slots_tests;
 #[cfg(test)]
 mod standing_tests;
+mod stapling;
 mod starting;
 mod store;
 mod surface_callbacks;
+#[cfg(test)]
+mod test_environment;
 mod threads;
 mod transactions;
 #[cfg(test)]
@@ -168,6 +179,8 @@ mod transactions_tests;
 mod trust;
 #[cfg(test)]
 mod turn_tests;
+#[cfg(test)]
+mod two_nodes_tests;
 #[cfg(test)]
 mod unit_tests;
 mod value_sources;
@@ -191,6 +204,7 @@ use tower::ServiceExt;
 
 use crate::listener::TlsListener;
 use crate::listeners::{certificate_for, Listeners};
+use crate::risk::install;
 use crate::stack::Stack;
 use crate::starting::{Starting, Stop};
 
@@ -254,29 +268,23 @@ impl SocketOwners {
                 port("ldap.tlsPort")
             );
         }
-        let first = listeners
-            .material
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .certificates
-            .first()
-            .cloned();
         let label = format!("LDAPS ({})", port("ldap.tlsPort"));
-        let built = first
-            .ok_or_else(|| "no listener certificate".to_string())
-            .and_then(|c| {
-                listeners.context_for(
-                    &label,
-                    &ListenerKind::Ldaps,
-                    Some(&vec![c]),
-                )
-            });
+        let built = listeners.context_for(&label, &ListenerKind::Ldaps, None);
         match built {
             Ok(applied) => {
+                // Registered, so a truststore or a chain that changes
+                // reaches the next connection here too.
+                let ldaps = TlsListener::new(
+                    "ldaps",
+                    &label,
+                    port("ldap.tlsPort"),
+                    applied,
+                );
+                listeners.register(ldaps.clone(), ListenerKind::Ldaps, None);
                 if let Some(t) = ldap_listener::listen_tls(
                     host,
                     port("ldap.tlsPort"),
-                    applied.context,
+                    ldaps,
                     handlers,
                     ldap_listener::limits_of(settings),
                 )
@@ -450,6 +458,48 @@ fn register_renew_job(
     stack.scheduler.register(job)
 }
 
+/// The `tls.server-certificate-renew` job of `tls/tls_server.js` (#2220):
+/// per process, since every node presents a certificate over a key of its
+/// own.
+fn register_listener_renewal(
+    stack: &Stack,
+    listeners: &Arc<Listeners>,
+) -> Result<(), String> {
+    let mut job = sts_cluster::schedule::JobSpec::new(
+        "tls.server-certificate-renew",
+        "Listener certificate renewal",
+        "Renews the certificate this process's main port, LDAPS and debugger \
+         listeners present, over the same key, once less than a third of its \
+         validity is left or it is inside \
+         tls.serverCertificateRenewLeadDays, and puts it on every socket \
+         without a restart. Runs on every node.",
+        "tls/tls_server.js",
+        sts_cluster::schedule::Schedule::Every(Arc::new(|| 3600.0 * 1000.0)),
+    );
+    job.kind = sts_cluster::schedule::Kind::PerProcess;
+    let watched = Arc::downgrade(listeners);
+    job.off = Some(Arc::new(move |_realm: &str| {
+        Ok(watched
+            .upgrade()
+            .map_or_else(String::new, |all| all.renewal_off_reason()))
+    }));
+    let owner = Arc::downgrade(listeners);
+    let (threads, audit) = (stack.threads.clone(), stack.audit.clone());
+    job.run = Some(Arc::new(move |_ctx| {
+        let (owner, audit) = (owner.clone(), audit.clone());
+        let blocking = threads.blocking.clone();
+        Box::pin(async move {
+            let work = move || match owner.upgrade() {
+                Some(all) => all.renew_presented(&audit, chrono::Utc::now()),
+                None => "not due",
+            };
+            let done = blocking.run(work).await.map_err(|e| e.to_string())?;
+            Ok(serde_json::json!({ "summary": done }))
+        })
+    }));
+    stack.scheduler.register(job)
+}
+
 /// THE PLAIN-HTTP REVOCATION LISTENER (`pki_service.ts`'s `listen()`):
 /// `/pki/`, SCEP and `/healthcheck` only, on the http:// address every
 /// certificate names. Recorded rather than fatal, as Node's is. Bound before
@@ -525,7 +575,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     let material = match certificates::settle(
         &settings,
         stack.pki.get().map(|a| a.as_ref()),
-        Some((&stack.listener_keys, stack.node_name.as_str())),
+        Some((&*stack.listener_keys, stack.node_name.as_str())),
     ) {
         Ok(m) => m,
         Err(p) => fatal(p.code, &p.message),
@@ -535,6 +585,11 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
         material,
         truststore,
         stack.trust.clone(),
+        stack.pki.get().map(|authority| listeners::Issuer {
+            authority: authority.clone(),
+            keys: stack.listener_keys.clone(),
+            node: stack.node_name.clone(),
+        }),
     );
     stack
         .saml
@@ -578,6 +633,16 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
         definitions: custom.clone(),
     }));
     register_renew_job(&stack, &listeners)?;
+    register_listener_renewal(&stack, &listeners)?;
+    if let Some(authority) = stack.pki.get() {
+        let staples = stapling::Staples::new(
+            authority.clone(),
+            settings.clone(),
+            stack.threads.blocking.clone(),
+        );
+        stack.scheduler.register(staples.job())?;
+        listeners.staple_from(staples);
+    }
     // 6.
     let port = settings.value_of("global.port").as_int();
     let https = settings.value_of("global.https").as_bool();
@@ -726,7 +791,38 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     Ok(())
 }
 
+/// `node risk/risk_install.js`: the operator's own loader, and nothing of
+/// the service.
+fn load_datasets(
+    words: &[String],
+    operator: serde_json::Value,
+    env: HashMap<String, String>,
+) -> i32 {
+    let options = match install::Options::of(words) {
+        Ok(options) => options,
+        Err(why) => {
+            eprintln!("{why}");
+            return 2;
+        }
+    };
+    let made = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build();
+    let runtime = match made {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("risk_install: {e}");
+            return 1;
+        }
+    };
+    let settings = || install::settings_for(operator, env);
+    let status = runtime.block_on(install::run(settings, &options));
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    status
+}
+
 fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
     // 1. The appconfig layer (`common/config_file.js`): CONFIG_FILE,
     // resolved against the package root and then the working directory,
     // evaluated as the module it is. A file that cannot be loaded is
@@ -762,6 +858,9 @@ fn main() {
         &sts_core::startup::Files::new(app.config_file.clone(), &root),
     ) {
         fatal_line(&e);
+    }
+    if words.first().is_some_and(|word| word == install::COMMAND) {
+        std::process::exit(load_datasets(&words[1..], app.operator, env));
     }
     // The request threads and the blocking threads (`threads.*`).
     let sizes = sts_threads::sizes::ThreadSizes::from_settings(

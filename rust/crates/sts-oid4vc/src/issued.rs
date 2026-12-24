@@ -274,11 +274,18 @@ impl Issued<'_> {
     /// `rowsForSubject()`: the rows that may still sign a person in.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn rows_for(&self, subject: &str) -> Vec<IssuedRow> {
+        let mut rows = self.standing();
+        rows.retain(|row| row.subject == subject);
+        rows
+    }
+
+    /// `rowsForSubject(null)`: everybody's.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn standing(&self) -> Vec<IssuedRow> {
         let mut rows = self.store.all();
         rows.retain(|row| {
             let newest = row.credentials.last();
-            row.subject == subject
-                && self.lives(row)
+            self.lives(row)
                 && newest.is_none_or(|one| self.fact(row, one).is_none())
         });
         rows
