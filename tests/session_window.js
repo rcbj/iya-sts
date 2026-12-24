@@ -835,6 +835,32 @@ async function tombstoneCase(t) {
   log.debug("Leaving tombstoneCase().");
 }
 
+// A session list read in the operation that ends a session finds its row in
+// the store still: the end is not committed yet.
+async function endedHereCase(t) {
+  log.debug("Entering endedHereCase().");
+  t.log.info('on: a session ended here is not read back from its old row');
+  freshWindow();
+  const row = sessionBody('ended-here');
+  const digest = sidDigest(row.id);
+  const stored = { body: sealSession(row) };
+  queryFn = function (name, args) {
+    return name === 'session.read' ? stored : emptyAnswer(name, args);
+  };
+  const before = sessionWindow.loadByDigest(REALM, digest);
+  t.equal(before.ok, true, 'the stored session is read by its digest');
+  authn.sessions.delete(row.id);
+  const pending = sessionWindow.loadByDigest(REALM, digest);
+  t.equal(pending.ok, false, 'not once it is ended and not yet written');
+  t.equal(sessionWindow.slotState(REALM, row.id).cached, false,
+          'and it is not held again');
+  await minted.flush(stubDriver());
+  const after = sessionWindow.loadByDigest(REALM, digest);
+  t.equal(after.ok, false, 'nor after that, from a read begun earlier');
+  t.equal(authn.sessions.get(row.id), undefined, 'nobody is served it');
+  log.debug("Leaving endedHereCase().");
+}
+
 async function dirtyCase(t) {
   log.debug("Entering dirtyCase().");
   t.log.info('on: a dirty pin keeps this process\'s object, merged');
@@ -1635,6 +1661,7 @@ async function onHalf(t) {
   await dropErrorCase(t);
   cascadeCase(t);
   await tombstoneCase(t);
+  await endedHereCase(t);
   await dirtyCase(t);
   await dirtyClientCase(t);
   await upgradedElsewhereCase(t);
