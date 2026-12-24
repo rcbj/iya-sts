@@ -110,6 +110,10 @@ that act for them. The realm's `agent-authorization` policy decides each of
 them as it decides a token, so one change of it closes all three. **The back
 end must take nothing else**: no shared account for the bridge.
 
+Product mode also asks whether the applications may delegate, for these as for
+a token: name the bridge's client in `appAllowedToActOnBehalfOf` of the back
+end. [Agent tokens](agent-tokens.md) has the whole table.
+
 ### What every gateway needs in the realm
 
 1. An [application](applications.md) for the gateway with a client secret,
