@@ -2767,7 +2767,8 @@ class GnapGrants {
         // The session a person was asked to approve a transaction in.
         sessionId: grant.agentClaims && grant.agentClaims.sessionId,
         transaction: named ? { operation: named.actions[0],
-                               resource: named.identifier } : null }) : null;
+                               resource: named.identifier,
+                               id: named.transaction_id } : null }) : null;
     if (!granted || granted.ok !== true) {
       log.debug("Leaving GnapGrants.agentItself(). Refused.");
       return { refused: this.refusal(
@@ -3541,7 +3542,8 @@ class GnapGrants {
     const input: Record<string, any> = {
       protocol: 'gnap',
       transaction: named ? { operation: named.actions[0],
-                             resource: named.identifier } : null,
+                             resource: named.identifier,
+                             id: named.transaction_id } : null,
       client: { instance_id: instanceId },
       access: this.flatAccess(tokens),
       sessionId: String(agentSession || ''),
