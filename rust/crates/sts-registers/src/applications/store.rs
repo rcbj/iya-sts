@@ -14,9 +14,12 @@
 //! under its canonical spelling, sorted by lower-cased name, `entryDN`
 //! added, with the row's `origin`, `createdAt` and `modifiedAt`.
 
+use std::sync::PoisonError;
+
 use serde_json::{json, Map, Value};
 use sts_core::errors::codes;
 use sts_directory::directory::OPERATIONAL;
+use sts_directory::shared::TreeGuard;
 use sts_directory::{Directory, DirectoryModel, Entry, EntryExt, Field};
 use sts_ldap::service_dn::{escape_dn_value, is_under, normalize_dn};
 
@@ -163,13 +166,21 @@ impl ApplicationRegistry {
             })
     }
 
+    // A HOT PATH: every read of an application, so no span.
+    // A holder that panicked does not make the registry an empty one: the
+    // tree is read on, as by everything else that shares it.
+    fn tree(&self) -> Option<TreeGuard<'_>> {
+        let directory = self.directory.as_ref()?;
+        Some(directory.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
     /// `readApplication(identifier)`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn read_application(
         &self,
         identifier: &str,
     ) -> Option<StoredApplication> {
-        let dir = self.directory.as_ref()?.lock().ok()?;
+        let dir = self.tree()?;
         let r = Self::realm_index(&dir)?;
         self.application_entry(&dir, r, identifier)
             .map(StoredApplication::of)
@@ -178,8 +189,7 @@ impl ApplicationRegistry {
     /// `allApplications()`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn all_applications(&self) -> Vec<StoredApplication> {
-        let Some(dir) = self.directory.as_ref().and_then(|d| d.lock().ok())
-        else {
+        let Some(dir) = self.tree() else {
             return Vec::new();
         };
         let Some(r) = Self::realm_index(&dir) else {
@@ -194,8 +204,7 @@ impl ApplicationRegistry {
     /// `applicationCount()`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn count(&self) -> usize {
-        let Some(dir) = self.directory.as_ref().and_then(|d| d.lock().ok())
-        else {
+        let Some(dir) = self.tree() else {
             return 0;
         };
         Self::realm_index(&dir)
@@ -206,7 +215,7 @@ impl ApplicationRegistry {
     /// `containerDn()`: the realm's `ou=applications`, or None.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn container_dn(&self) -> Option<String> {
-        let dir = self.directory.as_ref()?.lock().ok()?;
+        let dir = self.tree()?;
         let r = Self::realm_index(&dir)?;
         Some(Self::applications_dn(&dir, r))
     }
@@ -229,8 +238,7 @@ impl ApplicationRegistry {
         attributes: &[(String, Vec<String>)],
         owned: &[String],
     ) -> bool {
-        let Some(mut dir) = self.directory.as_ref().and_then(|d| d.lock().ok())
-        else {
+        let Some(mut dir) = self.tree() else {
             return false;
         };
         let Some(r) = Self::realm_index(&dir) else {
@@ -306,8 +314,7 @@ impl ApplicationRegistry {
     /// `deleteApplicationEntry(identifier)`: `false` when it was not there.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn delete_application_entry(&self, identifier: &str) -> bool {
-        let Some(mut dir) = self.directory.as_ref().and_then(|d| d.lock().ok())
-        else {
+        let Some(mut dir) = self.tree() else {
             return false;
         };
         let Some(r) = Self::realm_index(&dir) else {
@@ -351,8 +358,7 @@ impl ApplicationRegistry {
     /// subject) or a group (its cn or DN) of the realm.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn resolve_owner(&self, value: &str) -> Owner {
-        let Some(dir) = self.directory.as_ref().and_then(|d| d.lock().ok())
-        else {
+        let Some(dir) = self.tree() else {
             return Owner::default();
         };
         let Some(r) = Self::realm_index(&dir) else {
