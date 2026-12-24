@@ -234,6 +234,13 @@ class SelfSignedSubject {
             { agentId: agentId, hostId: hostId }));
           run = taken && taken.ok === true ? taken : null;
           refused = taken && taken.ok !== true ? taken : null;
+          if (refused) {
+            // As at the other doors: a new kind of error or a HIGH risk
+            // ends what let the run repeat.
+            await standing.noteError(row.relationshipId, String(
+              refused.refused ? refused.refused.code
+                : errorCodes.codeOf(refused) || ''));
+          }
         }
       }
     }

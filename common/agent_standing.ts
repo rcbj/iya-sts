@@ -1064,7 +1064,9 @@ class AgentStanding {
 
   /**
    * An agent's request on a delegation failed. The first failure of a class
-   * a standing approval has not met ends it.
+   * a standing approval has not met ends it. One of a class it knows is no
+   * new error, and still ends it where the risk does: a run refused at a
+   * HIGH risk is refused before its standing approval is asked for.
    *
    * @param relationshipId - the delegation
    * @param errorClass - the refusal's own error code, read by the caller
@@ -1079,10 +1081,9 @@ class AgentStanding {
     for (const id of errorClass && !AgentStanding.NO_ERROR.test(errorClass)
       ? store.keys('relationship:' + relationshipId) : []) {
       const row = store.get(id);
-      const reason = this.isActive(row) &&
-        row.knownErrors.indexOf(errorClass) < 0
-        ? this.endedBy(this.about(row), row,
-                       this.runOf(row, row.taken + 1, true)) : '';
+      const reason = this.isActive(row)
+        ? this.endedBy(this.about(row), row, this.runOf(row, row.taken + 1,
+          row.knownErrors.indexOf(errorClass) < 0)) : '';
       if (reason) {
         store.touch(id, function (copy) {
           copy.knownErrors = AgentStore.union(copy.knownErrors,

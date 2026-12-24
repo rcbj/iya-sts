@@ -338,6 +338,13 @@ function overlap(t, grants, ready) {
     tokens: access(WIDE)
   });
   const result = call.projected;
+  const outside = project(grants, { grantId: 'derived-own-outside',
+    instanceId: INSTANCE, sub: PERSON_SUB, username: PERSON,
+    tokens: access(['pay.write']) }).projected;
+  t.check(!!outside && outside.ok === false && !!ready.primaryRel &&
+    outside.refusedOn === ready.primaryRel && !outside.relationshipId,
+  '2. a refusal says on which delegation, for its standing approvals',
+  JSON.stringify(outside));
   const scopes = result && result.kept && result.kept.scopes;
   const actor = result && result.actor;
   const urn = urnOf(ready.primary);

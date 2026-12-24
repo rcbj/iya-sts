@@ -52,7 +52,7 @@ const REQ = { method: 'POST', headers: {}, get: function () {
 } };
 
 const state = { approval: 'ciba', stopped: '', alive: null, minted: [],
-                noted: [] };
+                noted: [], toldOf: [] };
 let ids = 0;
 
 function right() {
@@ -203,6 +203,7 @@ function surround() {
   const note = standing.noteError.bind(standing);
   standing.noteError = function (id, code) {
     state.noted.push(code);
+    state.toldOf.push(id);
     return note(id, code);
   };
   renewal.root = function () {
@@ -415,8 +416,11 @@ async function strays(t, grants) {
   log.debug('Entering strays().');
   const count = state.minted.length;
   const bare = made('');
+  state.noted.length = 0;
   t.check(kept(await grants.settle(REQ, bare), 'STS-AGENT-0490'),
     'E. an approval with no transaction');
+  t.equal(state.noted.join(), 'STS-AGENT-0490',
+    'E. which its standing approvals are told');
   state.approval = 'none';
   const stray = made(next());
   t.check(kept(await grants.settle(REQ, stray), 'STS-AGENT-0490') &&
@@ -488,6 +492,29 @@ async function derived(t, grants) {
   log.debug('Leaving derived().');
 }
 
+// A grant that was never released names no delegation of its own yet.
+async function firstRefusal(t, grants) {
+  log.debug('Entering firstRefusal().');
+  const real = grants.projectDerived;
+  grants.projectDerived = function () {
+    return { applies: true, ok: false, code: 'STS-AGENT-0352',
+      why: 'Stopped.', kept: { scopes: [], targets: [] },
+      refusedOn: state.rel };
+  };
+  state.noted.length = 0;
+  state.toldOf.length = 0;
+  try {
+    const got = await grants.settle(REQ, made(next()));
+    t.check(errorCodes.codeOf(got) === 'STS-AGENT-0352' &&
+      state.noted.join() === 'STS-AGENT-0352' &&
+      state.toldOf.join() === state.rel, 'H. a first request that is ' +
+      'refused is told of too', brief([got, state.noted]));
+  } finally {
+    grants.projectDerived = real;
+  }
+  log.debug('Leaving firstRefusal().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const restore = surround();
@@ -498,9 +525,10 @@ async function run(t) {
     told(t, grants);
     await another(t, grants, grant);
     const standingId = await repeats(t, grants, grant);
-    await strays(t, grants);
     await stops(t, grants, standingId);
+    await strays(t, grants);
     await derived(t, grants);
+    await firstRefusal(t, grants);
   } finally {
     restore();
   }

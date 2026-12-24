@@ -430,7 +430,8 @@ class AgentIssuance {
    *
    * @param wanted - as `issue()`'s, with `named`, and `own`
    * @returns `issue()`'s answer with `relationshipId`, `situation` and
-   *   `subject`, or `issueItself()`'s
+   *   `subject`, or `issueItself()`'s. A refusal on a delegation has its
+   *   `relationshipId` too, for the door to tell its standing approvals
    */
   issueAlone(wanted: Wanted): Json {
     const { log } = this.deps;
@@ -466,6 +467,8 @@ class AgentIssuance {
     if (out.ok === true) {
       Object.assign(out, { relationshipId: found.id,
         situation: 'agent-for-sponsor', subject: String(wanted.agentId) });
+    } else {
+      out.relationshipId = found.id;
     }
     log.debug("Leaving AgentIssuance.issueAlone(). " + out.ok);
     return out;

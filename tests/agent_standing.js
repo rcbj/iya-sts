@@ -474,6 +474,18 @@ async function restoreCases(t) {
   JSON.stringify(back));
   t.equal(await w.engine.noteError('rel-1', 'STS-AGENT-0106'), 0,
     'F. that class does not end it again');
+  const risky = world();
+  const again = give(risky).id;
+  await risky.engine.noteError('rel-1', 'STS-AGENT-0106');
+  risky.engine.restore(again, 'the-admin');
+  risky.risk = 'MEDIUM';
+  t.equal(await risky.engine.noteError('rel-1', 'STS-AGENT-0106'), 0,
+    'F. nor at a MEDIUM risk');
+  risky.risk = 'HIGH';
+  t.check(await risky.engine.noteError('rel-1', 'STS-AGENT-0106') === 1 &&
+    risky.engine.get(again).reason === 'risk',
+  'F. but a run refused with it at a HIGH risk does, for the risk',
+  JSON.stringify(risky.engine.get(again)));
   t.equal((await there.engine.take(id)).ok, false,
     'F. a node that heard of neither takes no run');
   t.equal((await takes(w.engine, id, 9)).join(), '4,5',
