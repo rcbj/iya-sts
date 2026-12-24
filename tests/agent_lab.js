@@ -459,6 +459,17 @@ async function tool(t, w) {
   await w.run({ script: 'list-and-read' });
   t.equal(r.forms.length && r.forms[0].get('scope'), door,
     '4e. an agent asks for the gateway\'s own scope there, where it has one');
+  await w.setup({ agents: [{ name: 'worker', client: 'worker' },
+    { name: 'helper', client: 'helper', audience: 'https://helper.example' }]
+  });
+  r.forms.length = 0;
+  await w.run({ script: 'delegate-child', child: 'helper' });
+  t.equal(r.forms.slice(0, 2).map(function (one) {
+    return [one.get('client_id'), one.get('resource'),
+            one.get('scope')].join(' ');
+  }).join(), 'worker https://helper.example openid,helper ' + GATEWAY +
+    ' lab.read', '4f. an agent with an address of its own is handed a token ' +
+    'for it, and exchanges that one for the gateway');
   await w.setup();
 
   const seen = [];

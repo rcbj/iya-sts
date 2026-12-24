@@ -38,6 +38,8 @@ const log = util.logger("iya-sts-companion-agent-runner");
 
 const LIST = "list";
 const CALL = "call";
+// What a token handed to another agent asks for: whose work it is.
+const IDENTITY = "openid";
 // As CALL, with a token for the run's own tool and the name of another one.
 const OUTSIDE = "outside";
 // The person's own token, sent to the gateway as it is.
@@ -161,7 +163,9 @@ class AgentRunner {
   async handOn(agent, run) {
     log.debug("Entering AgentRunner.handOn().");
     const child = this.lab.agent(run.asked.child);
-    const mine = await this.gatewayToken(agent, run.subject, run.tool);
+    const mine = child.audience ? await this.lab.service.exchange(
+      agent.client, run.subject, { audience: child.audience, scope: IDENTITY })
+      : await this.gatewayToken(agent, run.subject, run.tool);
     const theirs = mine.error ? mine
       : await this.gatewayToken(child, mine.token, run.tool);
     if (theirs.error) {

@@ -157,7 +157,10 @@ class Lab {
     });
     const agents = rows(b.agents).map(function (one) {
       return { name: String(one.name || ""),
-               client: String(one.client || "") };
+               client: String(one.client || ""),
+               // Its own address, for a token another agent hands it. Left
+               // out, it is handed one for the gateway.
+               audience: String(one.audience || "") };
     });
     const mode = String(b.mode || MODES[0]);
     const named = tools.concat(agents).every(function (one) {

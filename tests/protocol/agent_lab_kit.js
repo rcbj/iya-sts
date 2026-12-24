@@ -114,6 +114,12 @@ async function lab(root, realm) {
   };
   const played = ['worker', 'helper', 'careful'];
   const others = ['own', 'signer'];
+  // Where an agent is handed a token of another agent's.
+  const addressOf = function (name) {
+    log.debug('Entering addressOf().');
+    log.debug('Leaving addressOf().');
+    return 'https://' + clientOf(name) + '.example.com';
+  };
   // The API behind an address: the gateway is the agent that is one.
   const apiOf = function (tool) {
     log.debug('Entering apiOf().');
@@ -129,7 +135,8 @@ async function lab(root, realm) {
                    client: clientOf('gateway'),
                    pep: pep }, tools: tools,
         agents: played.map(function (name) {
-          return { name: name, client: clientOf(name) };
+          return { name: name, client: clientOf(name),
+                   audience: addressOf(name) };
         }) }, changed || {}));
     log.debug('Leaving setup(). ' + r.status);
     return r;
@@ -265,8 +272,7 @@ async function lab(root, realm) {
       appAllowedToActOnBehalfOf: others.map(clientOf) });
   }
   const receivers = tools.map(apiOf);
-  // The gateway takes a token from each agent, also one that another agent
-  // had first, and exchanges what it took for a tool's.
+  // The gateway takes a token from each agent, and exchanges it for a tool's.
   await application(door, keys[door], { oauthAudience: [gateway],
     oauthPermissionBaseUri: gateway, oauthPermission: [ENTER],
     oauthDelegatedPermission: permissions.filter(function (one) {
@@ -274,10 +280,11 @@ async function lab(root, realm) {
     }),
     oauthGrantType: [EXCHANGE],
     appDelegationSemantics: ['delegation', 'impersonation'],
-    appAllowedToActOnBehalfOf: callers.concat(door),
+    appAllowedToActOnBehalfOf: callers,
     appAllowedToDelegateTo: receivers });
   await application(web, null, { oauthRedirectUri: [redirect],
-    oauthAudience: [site], appAllowedToDelegateTo: receivers.concat(door),
+    oauthAudience: [site],
+    appAllowedToDelegateTo: receivers.concat(door, played.map(clientOf)),
     oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] });
 
   await application(pep, keys[pep], {
@@ -298,8 +305,12 @@ async function lab(root, realm) {
     const client = clientOf(name);
     if (client !== door) {
       await application(client, keys[client], {
-        oauthAudience: ['https://' + client + '.example.com'],
+        oauthAudience: [addressOf(name)],
         oauthGrantType: [EXCHANGE],
+        appAllowedToActOnBehalfOf: played.map(clientOf).filter(
+          function (one) {
+            return one !== client;
+          }),
         appDelegationSemantics: ['delegation', 'impersonation'],
         appAllowedToDelegateTo: receivers.concat(door) });
     }
@@ -307,12 +318,13 @@ async function lab(root, realm) {
                                    name + ' ' + stamp);
     agents[name].host = (await kit.host(base, dn, client)).id;
   }
-  const audiences = [gateway].concat(within.map(function (one) {
-    return one.audience;
-  }));
+  const audiences = [gateway, addressOf('helper')].concat(
+    within.map(function (one) {
+      return one.audience;
+    }));
   const held = within.map(function (one) {
     return one.scope;
-  }).concat(enter);
+  }).concat(enter, 'openid');
 
   // One delegation, `to` below `from`'s own when it has one.
   async function delegate(from, to, terms) {

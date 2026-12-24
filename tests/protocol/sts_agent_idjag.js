@@ -88,11 +88,15 @@ async function setUp() {
   state.outside = platforms.issuer('https://login-' + STAMP +
     '.example.com');
   state.holder = platforms.issuer('holder');
-  state.agent = await world.agent('desk');
+  // Also for its own address: a token it means to exchange is for itself.
+  state.agent = await world.agent('desk', true);
+  state.own = 'https://' + state.agent.client + '.example.com';
+  state.agent.delegation = (await kit.delegate(BASE, world.dn,
+    state.agent.urn, world.dn, { scopes: [world.scope, 'openid'],
+      heldScopes: [world.scope, 'openid'],
+      audiences: [world.audience, state.own],
+      operations: ['read', 'list'] })).id;
   state.other = await world.agent('other');
-  // The tool takes a token that was addressed to it and exchanged again.
-  await kit.admin(BASE, '/applications/add', { application: world.tool,
-    attribute: 'appAllowedToActOnBehalfOf', value: world.tool });
   await kit.admin(BASE, '/federation/create', { id: LOGIN,
     role: 'service-provider', protocol: 'oidc',
     peer: state.outside.issuer });
@@ -100,7 +104,8 @@ async function setUp() {
     name: 'Partner sign-in', profile: 'id-jag',
     issuer: state.outside.issuer,
     jwks: JSON.stringify(state.outside.jwks), federation: LOGIN,
-    scopes: [world.scope], audiences: [world.audience] });
+    scopes: [world.scope, 'openid', 'email'],
+    audiences: [world.audience, state.own] });
   log.debug('Leaving setUp().');
 }
 
@@ -166,7 +171,7 @@ async function refusals() {
     job.check('2. a grant ' + one[1] + ' is refused', function () {});
   }
   await kit.refusedAs(BASE, 'STS-AGENT-0106', function () {
-    return redeem({}, { scope: 'openid' });
+    return redeem({}, { scope: 'email' });
   }, refused('invalid_scope'));
   job.check('3. a scope the person did not delegate is refused',
     function () {});
@@ -211,8 +216,11 @@ async function issued() {
   job.check('4. and says who that is at the other issuer', function () {
     assert.deepStrictEqual(claims.sts_origin, origin);
   });
+  const mine = await redeem({}, { resource: state.own, scope: 'openid' });
+  assert.ok(exchanges.issued(mine), mine.text.slice(0, 300));
+  const first = exchanges.claimsOf(mine.json.access_token);
   const later = await state.world.token(state.agent.client, {
-    grant_type: exchanges.EXCHANGE, subject_token: got.json.access_token,
+    grant_type: exchanges.EXCHANGE, subject_token: mine.json.access_token,
     subject_token_type: exchanges.TYPE + 'access_token',
     requested_token_type: exchanges.TYPE + 'refresh_token',
     resource: state.world.audience, scope: state.world.scope },
@@ -221,8 +229,8 @@ async function issued() {
     ? exchanges.claimsOf(later.json.access_token) : null;
   job.check('5. an exchange of it keeps that, and does not outlive it',
     function () {
-      assert.ok(after && after.jti !== claims.jti &&
-        after.exp <= claims.exp + 1 &&
+      assert.ok(after && after.jti !== first.jti &&
+        after.exp <= first.exp + 1 &&
         later.json.refresh_token === undefined,
       later.text.slice(0, 300) + ' ' + JSON.stringify(after));
       assert.deepStrictEqual(after.sts_origin, origin);

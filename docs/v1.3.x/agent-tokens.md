@@ -89,7 +89,7 @@ the tool's permission by its full identifier.
 client.** The first agent exchanges the person's token for one addressed to the
 second agent's client, and the second exchanges that one for the tool. A token
 already addressed to the tool cannot be exchanged for the same tool by another
-client, unless the tool's `appAllowedToActOnBehalfOf` also names the tool. The first agent's delegation then lists the second agent's audience too.
+client. The first agent's delegation then lists the second agent's audience too.
 
 A refresh token issued in an exchange stands on the same delegation. The
 agent, its credential, the delegation and any hold are read again at each
