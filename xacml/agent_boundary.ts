@@ -68,6 +68,13 @@ const FACT = Object.freeze({
   LINK_APPROVAL: NS + 'link-approval',
   // The links that list at least one operation, by id.
   LISTS_OPERATIONS: NS + 'link-lists-operations',
+  // The links that let their agent run with nobody present, by id, and
+  // whether an agent that asks for itself was ever let act for its sponsor
+  // instead.
+  LINK_UNATTENDED: NS + 'link-unattended',
+  HAS_UNATTENDED: NS + 'has-unattended',
+  // Whether whoever let it is the sponsor of the first agent of the chain.
+  BY_SPONSOR: NS + 'unattended-by-sponsor',
   // "<parent id> <party>": who each link below a parent is from, and to; whom
   // the parent let act, and whom it named.
   LINK_FROM: NS + 'link-from',
@@ -312,6 +319,15 @@ class AgentBoundary {
                B.value(TYPE.STRING, 'itself')),
           A.within(A.env(AGENT.GRANT), A.words(['client_credentials',
                                                 'agent-credential']))]))])],
+      ['has-sponsor', 'An agent whose sponsor let it run with nobody ' +
+        'present acts on that delegation, and never on none. A credential ' +
+        'about the agent carries nothing of the delegation.', A.both([
+        A.doing(HOSTED.concat([ACTION.USE])),
+        A.not(same(A.one(FACT.BASIS, TYPE.STRING, 'string'),
+                   B.value(TYPE.STRING, 'delegation'))),
+        A.one(FACT.HAS_UNATTENDED, TYPE.BOOLEAN, 'boolean'),
+        A.not(A.within(A.env(AGENT.GRANT),
+                       A.words(['agent-credential'])))])],
       // Before the direction, which would refuse some of the same chains.
       ['not-person', 'An identity assertion is about a person, who let the ' +
         'agent act.', when([ACTION.ISSUE], chain(A.both([
@@ -394,6 +410,18 @@ class AgentBoundary {
       ['semantics', 'The delegation allows acting as the person.', when(RUNS,
         A.not(A.within(A.bag(FACT.SEMANTICS),
                        A.bag(FACT.ALLOWED_SEMANTICS))))],
+      ['unattended', 'Every link of the chain lets its agent run with ' +
+        'nobody present, where nobody is.', when(RUNS, chain(A.both([
+        A.one(AGENT.NOBODY_PRESENT, TYPE.BOOLEAN, 'boolean'),
+        A.not(A.within(A.env(FACT.LINK), A.bag(FACT.LINK_UNATTENDED)))])))],
+      ['not-sponsor', 'Nobody but the sponsor of the first agent of a chain ' +
+        'lets an agent run with nobody present.', chain(A.both([
+        A.any([A.both([A.doing(GRANTS), B.apply(F1 + 'integer-greater-than',
+          [A.size(A.bag(FACT.LINK_UNATTENDED)),
+           B.value(TYPE.INTEGER, '0')])]),
+          A.both([A.doing(RUNS),
+            A.one(AGENT.NOBODY_PRESENT, TYPE.BOOLEAN, 'boolean')])]),
+        A.not(A.one(FACT.BY_SPONSOR, TYPE.BOOLEAN, 'boolean'))]))],
       ['no-principal', 'A hold is on one person\'s agents, so the delegation ' +
         'says whose they are.', when(HOSTED, same(
         A.one(AGENT.PRINCIPAL, TYPE.STRING, 'string'),

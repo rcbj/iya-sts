@@ -41,6 +41,7 @@ live one does not by itself issue a token.
 | `approval` | `none`, `ciba` or `webauthn`. See [Agent approvals](agent-approvals.md) |
 | `backupApproverGroup` | A group of the realm that is asked when the first person cannot answer. Not on a delegation that has a parent |
 | `operationClasses` | What its operations do, as `operation=class`. It can only make one stricter. See [What an agent may do alone](agent-governance.md#what-an-agent-may-do-alone) |
+| `unattended` | `true` lets the agent run with nobody present. The default is `false`. See [An agent that runs with nobody present](#an-agent-that-runs-with-nobody-present) |
 | `depth` | How many hops it covers, itself included. The default is 1: the agent may act and may not pass anything on |
 | `delegates` | The agents it may be passed on to |
 | `parent` | The delegation this one is made under |
@@ -182,11 +183,55 @@ A delegation under another can only be narrower. It cannot:
 * add a scope, an audience, a resource, an operation or a further agent;
 * start earlier or end later than its parent;
 * ask for a weaker approval;
+* let its agent run with nobody present where the parent does not. Where the
+  parent does, the new one still has to say so;
 * go deeper than its parent allows;
 * name an agent already on the chain.
 
 Each limit is checked when the delegation is made and again at every use,
 against the parent as it is then. A chain is at most 64 delegations long.
+
+## An agent that runs with nobody present
+
+An agent that works on a schedule has no person's token to exchange. Its
+sponsor makes it a delegation with `unattended` set to `true`, or ticks **May
+run with nobody present** in the portal. The agent then asks for a token with
+its own credential alone:
+
+```
+POST /oauth2/token
+grant_type=client_credentials&scope=ledger.read&resource=https://ledger.example.com
+```
+
+The token is about the agent: `sub` is the agent, and `situation` is
+`agent-for-sponsor`. It has a `relationshipId` and a `sessionId`, and no more
+than the delegation passes on. There is no refresh token. The agent has to run
+on a known [agent host](agents.md#agent-hosts).
+
+* **Only the agent's sponsor can grant this.** When the agent gets a new
+  sponsor, what the former one granted stops, and the new sponsor grants it
+  again.
+* **An agent that was let once has no token of its own again.** While the
+  delegation is suspended, expired or revoked, or when the term was taken
+  away, the request is refused. It does not fall back to a token that no
+  delegation limits. Tokens it holds of its own stop when the delegation is
+  made.
+* **An operation that needs a person's approval still needs it.** The agent
+  names the action in `authorization_details`, and waits, as in
+  [Agent approvals](agent-approvals.md).
+* With several such delegations the request names one in `agent_delegation`,
+  or a session of it in `agent_session`. Without a name it is refused. One
+  that another agent passed on is used only when it is named, and takes
+  nothing from the agent's own token.
+
+In GNAP the agent's client asks for a token with no user, and names a
+delegation in `agent_delegation` beside `access_token`. In WS-Trust it issues a
+token about itself. A WS-Trust request can name neither a delegation nor an
+action, so with several delegations, or where an approval is needed, it is
+refused there.
+
+An agent that nobody ever gave such a delegation has a token of its own, which
+acts for nobody. See [What an agent may do](agents.md#what-an-agent-may-do).
 
 ## Withdrawing it
 

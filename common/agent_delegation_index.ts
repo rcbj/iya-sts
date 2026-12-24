@@ -50,9 +50,10 @@ const KINDS: Record<string, string> = {
   'ou=agents': 'agent'
 };
 
-const BY = ['delegator', 'delegate', 'sponsor', 'parent', 'pair'] as const;
+const BY = ['delegator', 'delegate', 'sponsor', 'parent', 'pair',
+            'unattended'] as const;
 
-type By = 'delegator' | 'delegate' | 'sponsor' | 'parent' | 'pair';
+type By = typeof BY[number];
 
 interface Party {
   kind: string;
@@ -65,6 +66,7 @@ interface Named {
   delegate?: unknown;
   sponsor?: unknown;
   parent?: unknown;
+  unattended?: unknown;
   status?: unknown;
   expiresAt?: unknown;
   /** When the row was made. Any text that sorts by time. */
@@ -134,7 +136,8 @@ class AgentDelegationIndex {
     delegate: new Map(),
     sponsor: new Map(),
     parent: new Map(),
-    pair: new Map()
+    pair: new Map(),
+    unattended: new Map()
   };
 
   /**
@@ -274,7 +277,11 @@ class AgentDelegationIndex {
       delegate: to ? to.identity : '',
       sponsor: sponsor ? sponsor.identity : '',
       parent: String(row.parent || ''),
-      pair: from && to ? AgentDelegationIndex.pairKey(from, to) : ''
+      pair: from && to ? AgentDelegationIndex.pairKey(from, to) : '',
+      // The agent, for a row its sponsor made that says something of running
+      // with nobody present, whatever it says. One that another agent passed
+      // on is not here, or an agent could end the tokens of another.
+      unattended: row.unattended && !row.parent && to ? to.identity : ''
     };
   }
 
@@ -382,7 +389,8 @@ class AgentDelegationIndex {
   /**
    * The keys filed under one value.
    *
-   * @param by - `delegator`, `delegate`, `sponsor`, `parent` or `pair`
+   * @param by - `delegator`, `delegate`, `sponsor`, `parent`, `pair`
+   *   or `unattended`
    * @param value - a party identity, a parent id or a `pairKey()`
    * @returns the keys, in the order they were filed
    */

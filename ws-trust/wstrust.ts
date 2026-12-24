@@ -3704,7 +3704,9 @@ class WsTrust {
       subjectRealm = subjectSpn.realm;
     }
     const transitedServices = (c.delegates || []).map((one: any): string => {
-      const app = this.applicationOf(one.nameId);
+      // An agent is named by its own client, as any other party is (#3028).
+      const app = this.applicationOf((/^urn:uuid:/i.test(one.nameId) &&
+        require('../common/agents').clientOf(one.nameId)) || one.nameId);
       const sp = app ? krb5Tokens.servicePrincipalOf(app) : null;
       return sp ? sp.spn + '@' + sp.realm
                 : String(app ? app.identifier : one.nameId);
@@ -4757,7 +4759,8 @@ class WsTrust {
         // Live, not only stored: its instants, and every hop above it.
         const hop = delegations.live(delegator, delegate);
         const token = held.agentToken || {};
-        const row = hop && hop.ok && hop.relationship ? hop.relationship
+        const row = hop && hop.ok && hop.relationship
+          ? agentExchange.arrivedWith(hop.relationship, token)
           : agentExchange.onward(token, delegate);
         if (row) {
           input.relationship = row;
@@ -4940,15 +4943,23 @@ class WsTrust {
         const scope = !krb5Tokens.isType(tokenTypeReq) &&
           this.tokenTypeAsked(tokenTypeReq) === JWT_TOKEN_TYPE
           ? this.configuredScope(this.appliesToApplication(audience)) : '';
-        const granted = require('../common/agent_issuance').issueItself({
+        // No transaction can be named here, so what needs a person's approval
+        // is refused, and so is an agent with several delegations to choose
+        // from.
+        const granted = require('../common/agent_issuance').issueAlone({
           agentId: agentId, clientIds: clientId ? [clientId] : [],
           door: 'ws-trust', grant: 'client_credentials',
           scopes: scope.split(/\s+/).filter(Boolean),
           audiences: audience ? [audience] : [] });
         refused = granted.ok === true ? null : granted;
         own = granted.ok === true ? { scopes: granted.scopes,
-          audiences: granted.audiences, resources: [], operations: [],
-          stsAgent: agentId } : null;
+          audiences: granted.audiences, resources: [],
+          operations: granted.operations || [], stsAgent: agentId } : null;
+        if (own && granted.relationshipId) {
+          Object.assign(own, { situation: granted.situation,
+            subject: granted.subject, relationshipId: granted.relationshipId,
+            sessionId: granted.sessionId });
+        }
       }
       if (refused) {
         break;

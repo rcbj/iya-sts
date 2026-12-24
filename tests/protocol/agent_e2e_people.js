@@ -280,11 +280,13 @@ function person(who) {
             return field && field.value === asked.hidden[name];
           });
         });
-        // Two forms of a page may do one act, each with fields of its own.
+        // Two forms of a page may do one act, each with fields of its own,
+        // and each answer to one question may be a form with its own button.
         const form = forms.filter(function (one) {
-          return Object.keys(asked.values || {}).every(function (name) {
-            return one.elements[name];
-          });
+          return (!asked.button || one.querySelector(asked.button)) &&
+            Object.keys(asked.values || {}).every(function (name) {
+              return one.elements[name];
+            });
         })[0] || forms[0];
         if (!form) { return 'there is no such form'; }
         for (const name of Object.keys(asked.values || {})) {
@@ -328,15 +330,16 @@ function person(who) {
       assert.strictEqual(said, '', what + ': ' + said + '.' +
         (said ? await evidence() : ''));
     };
-    let proved = 0;
-    await steps.press(once, { settled: async function () {
-      // The screen that asks for the passkey has a button of its own.
-      if (Date.now() - proved > 4000 && await present('#wa-go')) {
-        proved = Date.now();
-        await driver.findElement(By.css('#wa-go')).click();
+    await steps.press(once, {
+      settled: async function () {
+        return await script(DRAWN, MARK, mark) === 'drawn';
+      },
+      // No press of these people ends at a sign-in on purpose, so one seen
+      // there is a step of the press, also where no window opened first.
+      stepping: function () {
+        return script('return /\\/authn\\//.test(location.pathname);');
       }
-      return await script(DRAWN, MARK, mark) === 'drawn';
-    } });
+    });
     await until(what + ' is answered', async function () {
       return await script(DRAWN, MARK, mark) === 'drawn';
     });
@@ -448,11 +451,10 @@ function person(who) {
       return present(css);
     });
     const shown = await shows(css);
-    // Each answer is a form of its own.
     const button = 'button[data-act="' + act + '"]';
     const once = function () {
-      return press(act, { form: css + ' form:has(' + button + ')',
-                          values: values || {}, button: button });
+      return press(act, { form: css + ' form', values: values || {},
+                          button: button });
     };
     await once();
     if (await present(css + ' ' + button)) {

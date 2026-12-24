@@ -743,7 +743,8 @@ The application the delegated token was issued for (S, to the
   their own realm wrote);
 * an `ActAs` ticket names every party that acted in its PAC's
   `S4U_DELEGATION_INFO`, the requester last: a Kerberos service by
-  `SPN@REALM`, an application with no SPN by its identifier. An
+  `SPN@REALM`, an application with no SPN by its identifier, an agent by the
+  application of its OAuth client ([Kerberos](kerberos.md)). An
   `OnBehalfOf` ticket adds nobody;
 * the Authenticator's subkey is returned in `wst:RequestedProofToken` as a
   `wst:BinarySecret`, so the request must arrive over TLS;

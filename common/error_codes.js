@@ -27472,6 +27472,40 @@ const CODES = [
       'it would let more agents act one after another than ' +
       'agents.personDelegationDepth allows (#3028).',
     spec: '' },
+  // An agent with nobody present: 0790 to 0799.
+  { code: 'STS-AGENT-0790',
+    summary: 'An agent asked to act with nobody present on a delegation ' +
+      'that does not let it, or no longer does. The sponsor of the ' +
+      'agent grants a delegation with the term unattended (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0791',
+    summary: 'An agent that its sponsor once let run with nobody present ' +
+      'asked for a token of its own, or used one. It acts on such a ' +
+      'delegation or not at all (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0792',
+    summary: 'An agent with several delegations that let it run with ' +
+      'nobody present named none of them. Send agent_delegation ' +
+      'with the id of one (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0793',
+    summary: 'Somebody who is not the sponsor of the first agent of a ' +
+      'chain granted, or was the source of, a delegation that lets ' +
+      'an agent run with nobody present. A new sponsor grants it ' +
+      'again (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0794',
+    summary: 'A GNAP request sent agent_delegation with no value, or ' +
+      'beside existing_access_token, whose token says on which ' +
+      'delegation the agent acts (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0795',
+    summary: 'An operation of an agent was refused because the realm\'s ' +
+      'agent authorization policy needs workload evidence for its class ' +
+      '(evidenceClasses) and the run has none: the agent presented no ' +
+      'JWT-SVID, it ran out, its credential was revoked, or the ' +
+      'session it was presented in has ended (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

@@ -91,7 +91,13 @@ function s256(value) {
  * @param {string} root - the service's base URL
  * @param {object} spec - the scenario's: `people`, `agents`, `services`,
  *   `peers`, `issuers` (a name, or `{ name, people }` where some of the
- *   people have an account), `rules` (the model's), `classes`, `overrides`
+ *   people have an account), `rules` (the model's), `classes`, `overrides`,
+ *   `backends`: `{ name, kind, records, over }`, kind `saml` or `kerberos`,
+ *   which take no token of this service's (`over: 'ws-trust'` for a ticket
+ *   asked for at that endpoint). A service whose tools name one as their
+ *   `backend` is a bridge to it, and an agent too: name it in `agents`. A
+ *   tool's `under` puts its resource below that path of the service, where
+ *   one word covers several
  * @param {object} gateway - the adapter (`agent_e2e_gateways.js`)
  * @param {object} state - its `w` is the world once there is a realm, for a
  *   caller that cleans up a world half made
@@ -108,7 +114,7 @@ async function make(root, spec, gateway, state) {
   const hops = Number((spec.overrides || {})[HOPS] || PORTAL_HOPS);
   const w = { id: id, root: root, base: base, lab: lab, stamp: stamp,
     gateway: gateway, spec: spec, people: {}, agents: {}, services: {},
-    peers: {}, issuers: {}, anchors: [], secrets: {}, grants: {},
+    peers: {}, issuers: {}, backends: {}, anchors: [], secrets: {}, grants: {},
     audience: 'https://gateway' + host, companion: COMPANION,
     model: { name: 'small',
       key: 'sk-provider-' + crypto.randomBytes(20).toString('hex') } };
@@ -162,7 +168,8 @@ async function make(root, spec, gateway, state) {
 
   async function application(identifier, jwk, fields) {
     log.debug('Entering application(). ' + identifier);
-    secrets[identifier] = 'Secret-' + kit.stamp() + kit.stamp();
+    secrets[identifier] = secrets[identifier] ||
+      'Secret-' + kit.stamp() + kit.stamp();
     await kit.admin(base, '/applications/create', { identifier: identifier,
       kind: 'oauth2-client', name: identifier, protocols: ['oauth2'],
       fields: Object.assign({ oauthClientId: [identifier],
@@ -197,13 +204,22 @@ async function make(root, spec, gateway, state) {
     return secrets[identifier];
   };
 
+  // A realm has a KDC of its own only where it is made with one.
+  if ((spec.backends || []).some(function (one) {
+    return one.kind === 'kerberos';
+  })) {
+    w.kerberosRealm = (id + '.example.net').toUpperCase();
+  }
   await kit.admin(root, '/realms/create', { id: id,
     domain: id + '.example.net', name: spec.title + ', ' + gateway.title,
     overrides: Object.assign({ 'global.mode': 'development',
       'mail.transport': 'off',
       'authzen.callerAuthentication': gateway.asksWithCertificate
-        ? 'mtls' : 'bearer' }, gateway.overrides || {},
-    spec.overrides || {}) });
+        ? 'mtls' : 'bearer' }, w.kerberosRealm ? {
+      'krb5.realm': w.kerberosRealm, 'krb5.enabled': true,
+      'oauth2.tokenExchangeKerberosOutput': true,
+      'wstrust.issueKerberos': true } : {},
+    gateway.overrides || {}, spec.overrides || {}) });
   state.w = w;
   const classes = [SEEING + '=read'].concat(spec.classes || []);
   await kit.classify(base, classes.join(','));
@@ -269,6 +285,7 @@ async function make(root, spec, gateway, state) {
           return { name: one.name, client: service.client,
             audience: service.audience, asks: !can.asksAuthzen,
             application: own, records: recordsOf(one),
+            secret: isAgent(one.name) ? secrets[service.client] : undefined,
             tools: one.tools.map(function (tool) {
               return Object.assign({ resource: w.resource(tool.name) }, tool);
             }) };
@@ -289,12 +306,57 @@ async function make(root, spec, gateway, state) {
             people: (one.people || []).map(function (who) {
               return who + '-at-' + name + '-' + stamp;
             }) };
+        }),
+        backends: (spec.backends || []).map(function (one) {
+          return Object.assign({ records: one.records, over: one.over },
+                               w.backends[one.name]);
         }) }, changed || {}));
     assert.strictEqual(r.status, HttpStatus.OK, 'the companion: ' +
       r.text.slice(0, 400));
     log.debug('Leaving setup().');
     return r.json;
   };
+
+  // What was there before: a relying party of assertions, or a Kerberos
+  // service with a keytab. Each is one more place a token can be for.
+  const receivers = [clientOf('gateway-api')];
+  w.gatewayApi = receivers[0];
+  for (const one of spec.backends || []) {
+    const audience = 'https://' + one.name + host;
+    const kept = w.backends[one.name] = { name: one.name, kind: one.kind,
+      audience: audience, party: 'backend:' + one.name };
+    if (one.kind === 'kerberos') {
+      const made = await kit.admin(base, '/kerberos/principals/create-service',
+                                   { spn: 'HTTP/' + one.name + host });
+      kept.principal = 'HTTP/' + one.name + host + '@' + w.kerberosRealm;
+      kept.keytab = made.keytab;
+      w.secrets[one.name + '\'s keytab'] = made.keytab;
+      for (const named of ['oauthAudience', 'wstrustAppliesTo']) {
+        await kit.admin(base, '/applications/add', { application:
+          kept.principal, attribute: named, value: audience });
+      }
+      receivers.push(kept.principal);
+    } else {
+      await application(clientOf(one.name), null, { oauthAudience: [audience],
+        wstrustAppliesTo: [audience], samlEntityId: [audience] });
+      receivers.push(clientOf(one.name));
+    }
+  }
+
+  // Whether a service is one of the agents, and what an agent's client needs.
+  function isAgent(name) {
+    log.debug('Entering isAgent(). ' + name);
+    log.debug('Leaving isAgent().');
+    return (spec.agents || []).indexOf(name) >= 0;
+  }
+  const ACTS = { oauthGrantType: [EXCHANGE, 'client_credentials',
+    'urn:ietf:params:oauth:grant-type:jwt-bearer'],
+  appDelegationSemantics: ['delegation'],
+  appAllowedToDelegateTo: receivers };
+  Object.keys(w.services).filter(isAgent).forEach(function (name) {
+    secrets[w.services[name].client] = 'Secret-' + kit.stamp() + kit.stamp();
+    w.secrets[name + '\'s client secret'] = secrets[w.services[name].client];
+  });
 
   /** The service a tool is at. */
   w.serviceOf = function (tool) {
@@ -312,8 +374,12 @@ async function make(root, spec, gateway, state) {
   /** What AuthZEN is asked about one tool. */
   w.resource = function (tool) {
     log.debug('Entering resource().');
+    const service = w.serviceOf(tool);
+    const under = service.tools.filter(function (one) {
+      return one.name === tool;
+    })[0].under;
     log.debug('Leaving resource().');
-    return w.serviceOf(tool).audience + '/' + tool;
+    return service.audience + '/' + (under ? under + '/' : '') + tool;
   };
 
   const set = await w.setup();
@@ -323,12 +389,18 @@ async function make(root, spec, gateway, state) {
   });
   await application(web, null, { oauthRedirectUri: [landing],
     oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] });
-  const receivers = [clientOf('gateway-api')];
   await application(receivers[0], null, { oauthAudience: [w.audience] });
   for (const name of Object.keys(w.services)) {
     const service = w.services[name];
+    // A bridge asks by a key where it can. WS-Trust's UsernameToken has a
+    // secret.
     await application(service.client, set.keys[service.client],
-                      { oauthAudience: [service.audience] });
+      Object.assign({ oauthAudience: [service.audience] }, isAgent(name)
+        ? Object.assign({ oauthClientSecret: secrets[service.client] }, ACTS)
+        : {}));
+    if (isAgent(name)) {
+      w.agents[name] = { name: name, client: service.client, urn: '' };
+    }
     receivers.push(service.client);
   }
   for (const one of spec.peers || []) {
@@ -387,15 +459,14 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering party(). ' + name);
     const client = clientOf(name);
     await application(client, jwk, Object.assign({
-      oauthAudience: ['https://' + client + '.example.com'],
-      oauthGrantType: [EXCHANGE, 'client_credentials',
-                       'urn:ietf:params:oauth:grant-type:jwt-bearer'],
-      appDelegationSemantics: ['delegation'],
-      appAllowedToDelegateTo: receivers }, fields || {}));
+      oauthAudience: ['https://' + client + '.example.com'] }, ACTS,
+    fields || {}));
     w.agents[name] = { name: name, client: client, urn: '' };
     log.debug('Leaving party().');
   }
-  for (const name of spec.agents || []) {
+  for (const name of (spec.agents || []).filter(function (one) {
+    return !w.services[one];
+  })) {
     await party(name, set.keys[clientOf(name)]);
   }
   await party('gateway', gateway.inCompanion ? set.keys[own] : null,
@@ -488,6 +559,8 @@ async function make(root, spec, gateway, state) {
    * @param {string} agent - the agent
    * @param {object} terms - `scopes`, `services`, `operations`, `days`,
    *   `approval`, `delegates` (agents), `peers`, `depth` (2 unless said),
+   *   `backends`, and `bridges`, the agents behind the gateway that reach
+   *   them, each with a delegation below the gateway's,
    *   `unattended`, for an agent that also runs with nobody present,
    *   and `gatewayApproval`: `ciba` has each call an exchanging gateway makes
    *   for the agent wait for the person, and nothing else
@@ -505,11 +578,14 @@ async function make(root, spec, gateway, state) {
       return w.services[name].audience;
     }).concat((terms.peers || []).map(function (name) {
       return w.peers[name].audience;
+    }), (terms.backends || []).map(function (name) {
+      return w.backends[name].audience;
     }));
+    const bridges = terms.bridges || [];
     const audiences = (can.exchanges ? [w.audience] : []).concat(reached);
     const operations = [SEEING].concat(terms.operations);
     const delegates = (can.exchanges && !alone ? ['gateway'] : []).concat(
-      terms.delegates || []).map(function (name) {
+      bridges, terms.delegates || []).map(function (name) {
       return w.agents[name].urn;
     });
     const approval = terms.approval || 'none';
@@ -535,7 +611,15 @@ async function make(root, spec, gateway, state) {
       // What the agent lets the gateway do for it, below what it was given.
       // No person's act: an operator puts a gateway in front of an agent.
       made.onward = await below(made, w.agents[agent].urn, 'gateway',
-        terms.gatewayApproval ? { approval: terms.gatewayApproval } : {});
+        Object.assign(terms.gatewayApproval
+          ? { approval: terms.gatewayApproval } : {}, bridges.length
+          ? { depth: 2, delegates: bridges.map(function (name) {
+            return w.agents[name].urn;
+          }) } : {}));
+    }
+    for (const name of bridges) {
+      w.grants[name] = { id: await below(Object.assign({}, made,
+        { id: made.onward }), w.agents.gateway.urn, name, {}) };
     }
     if (!can.exchanges && (terms.peers || []).length) {
       // The gateway holds what it uses at a service. To ask another agent the

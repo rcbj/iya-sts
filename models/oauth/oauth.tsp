@@ -298,6 +298,13 @@ model TokenRequest {
   @param(#{ maxLength: 128, cite: "this service's own (#3028)" })
   agent_session?: string;
 
+  /**
+   * The delegation an agent's client credentials grant acts on. Needed only
+   * where several let the agent run with nobody present.
+   */
+  @param(#{ maxLength: 128, cite: "this service's own (#3028)" })
+  agent_delegation?: string;
+
   /** What the caller adds to a Transaction Token: a JSON object (#3028). */
   @param(#{ cap: "TEXT",
             cite: "draft-ietf-oauth-transaction-tokens-11 section 11.1" })

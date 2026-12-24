@@ -47,7 +47,7 @@ const TWO = 'https://tools.example/two';
 const DAY = 24 * 60 * 60 * 1000;
 const START = Date.parse('2030-01-01T00:00:00Z');
 const SHAPE = 'agentId,audience,delegationId,endReason,endedAt,expiresAt,' +
-  'id,live,openedAt';
+  'from,id,live,openedAt,workload,workloadExpiresAt';
 
 // The two registers, a clock, and as many processes as a check asks for.
 function world() {

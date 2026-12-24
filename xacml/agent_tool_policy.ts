@@ -55,6 +55,7 @@ interface Facts {
   lifecycle: string;
   capabilities: string[];
   workloads: string[];
+  presented?: string[];
   operation: string;
   resource: string;
   relationshipId: string;
@@ -73,6 +74,7 @@ interface Facts {
   grant?: string;
   principalKind?: string;
   approvalKind?: string;
+  unattended?: boolean;
   // The classes of the operation, what is asked for and what was approved.
   // Not `approvedFor`: a caller that passes `AgentFacts` whole has one, of
   // another shape.
@@ -116,7 +118,8 @@ interface Loaded {
 interface Verdict {
   permit: boolean;
   code: string;
-  // `class-approval` where a person could approve it, else `policy`.
+  // `class-approval` where a person could approve it, `workload-evidence`
+  // where the agent has to present its workload, else `policy`.
   reason: string;
   why: string;
   policy: PolicyRef;
@@ -308,6 +311,9 @@ class AgentToolPolicy {
       .environment(AGENT.GRANT, one(facts.grant || ''))
       .environment(AGENT.PRINCIPAL_KIND, one(facts.principalKind || ''))
       .environment(AGENT.APPROVAL_KIND, one(facts.approvalKind || ''))
+      .environment(AGENT.NOBODY_PRESENT, [facts.unattended === true],
+                   model.TYPE.BOOLEAN)
+      .environment(AgentClassRule.ATTRIBUTE.PRESENTED, facts.presented || [])
       .action(AGENT.OPERATION_CLASS, facts.operationClasses || [])
       .environment(AGENT.ASKS_FOR, facts.asksFor || [])
       .environment(AGENT.APPROVED_FOR, facts.approvedActs || []);
@@ -345,11 +351,13 @@ class AgentToolPolicy {
     return out;
   }
 
-  // Whether a Deny says that a person could approve this. Another rule that
-  // denied as well has attached nothing or something else; then it is a no.
-  private asksPerson(attached: Json[]): boolean {
+  // Whether a Deny gives this one reason, as "a person could approve it".
+  // Another rule that denied as well has attached nothing or something else;
+  // then it is a no. That a person can approve it, said beside the reason for
+  // an enforcement point, is no other reason.
+  private says(attached: Json[], reason: string): boolean {
     const { log } = this.deps;
-    log.debug("Entering AgentToolPolicy.asksPerson().");
+    log.debug("Entering AgentToolPolicy.says().");
     const obligations = attached.filter(function (one: Json): boolean {
       return one.id !== AgentClassRule.APPROVAL;
     });
@@ -357,9 +365,9 @@ class AgentToolPolicy {
       obligations[0].id === AgentClassRule.OBLIGATION &&
       (obligations[0].assignments || []).some(function (one: Json) {
         return String(one.lexical !== undefined ? one.lexical : one.value) ===
-          AgentClassRule.REASON;
+          reason;
       });
-    log.debug("Leaving AgentToolPolicy.asksPerson(). " + yes);
+    log.debug("Leaving AgentToolPolicy.says(). " + yes);
     return yes;
   }
 
@@ -377,7 +385,11 @@ class AgentToolPolicy {
     const obligations = (answer && answer.obligations) || [];
     let out = { code: '', why: 'the policy permitted it', reason: '' };
     if (decision === model.DECISION.DENY) {
-      out = this.asksPerson(obligations)
+      out = this.says(obligations, AgentClassRule.EVIDENCE)
+        ? { code: 'STS-AGENT-0795', reason: AgentClassRule.EVIDENCE,
+            why: 'the policy needs the workload credential of the agent, ' +
+              'presented in this run, for an operation of this class' }
+        : this.says(obligations, AgentClassRule.REASON)
         ? { code: 'STS-AGENT-0711', reason: AgentClassRule.REASON,
             why: 'the policy asks for an approval of an operation of this ' +
               'class' }

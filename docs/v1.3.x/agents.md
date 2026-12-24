@@ -300,8 +300,8 @@ application, changes it instead.
 
 **An agent does not change what limits agents.** An agent whose client or
 person holds Admin Write or `admin:security` uses the management API like any
-other caller, except for these. Each is refused with `403`, in its own realm
-and, for an agent of the default realm, in every realm:
+other caller, except for these. Each is refused with `403` in the agent's own
+realm. In any other realm an agent's token is not accepted at all (below):
 
 - the settings its rules are read from, set or reset, alone or among others, for
   the service or on a realm: every setting that begins with `agents.`,
@@ -344,14 +344,23 @@ display names, languages, reminders, and contact addresses of the protocols. An
 agent may still issue a certificate for an entry it may write, and revoke one. A
 setting that is on no list is refused.
 
+**What an agent does for itself stays open.** An agent may renew its own
+certificate over EST, ACME, or SCEP, and update its own OpenID Federation
+registration. Neither changes a limit of its own.
+
 **An agent's certificate or SPIFFE ID opens no other door.** A certificate that
 is an agent's credential does not bind to the directory with SASL EXTERNAL,
 whoever it was issued to, and a SPIFFE ID that is an agent's is no administrator of the
 SPIRE Server API, even when `spiffe.adminIds` or a registration entry says so.
-A token of an agent of the default realm is not accepted by another realm's
-management API. An agent approves, denies, and revokes no
+An agent approves, denies, and revokes no
 [AuthZEN access request](authzen.md), and is issued no token for a person's
 account in the portal: a person cannot delegate `account:manage`.
+
+**An agent works in one realm.** A person who administers the default realm
+reaches every realm's management API with one token. An agent does not: a token
+of an agent of the default realm is answered `401` by every other realm's
+management API, whatever roles the agent holds. To have an agent work in another
+realm, register it there.
 
 The people, groups, and roles in this list are refused over SCIM and the account
 API as well. This rule is built in. It is not part of the access-control
@@ -456,6 +465,35 @@ authenticated. The SVID of another agent, or of a suspended or revoked
 credential, is refused. It is evidence only: with no delegation nothing is
 issued.
 
+The [execution session](agent-tokens.md#execution-sessions) records which
+SPIFFE ID was presented and when the SVID runs out, as `workload` and
+`workloadExpiresAt`.
+**The agent presents it, not a gateway in front of it**: the actor token of an
+exchange is the client that exchanges. A gateway that exchanges the agent's
+token opens a session that goes on from the agent's, named in `from`, and rests
+on what the agent presented. What a gateway presents of itself does not count
+as the agent's. The evidence is gone when the SVID runs out, when the
+credential is suspended or revoked, and when the agent's session ends. The
+agent presents a new SVID by exchanging again in that session. An exchange that
+presents none and names no session is not put in a session where one was
+presented.
+
+A realm can demand it. The parameter `evidenceClasses` of the
+[`agent-authorization`](#the-policy) policy names the classes of operations
+that need workload evidence from this run, such as `consequential`. It is
+`none` at first. An operation of such a class is refused without evidence, and
+a person's approval does not replace it.
+
+- Only a token exchange takes an SVID as the actor. A GNAP or WS-Trust request
+  that goes on from an agent's token rests on that agent's evidence, and one
+  that begins a run there has none.
+- An agent that [runs with nobody
+  present](agent-delegation.md#an-agent-that-runs-with-nobody-present) signs in
+  with its own credential and presents no SVID, so such a class is refused it.
+- The token is not bound to the SVID's key and carries no `cnf` for it. To bind
+  a token to a key its holder must prove, use a [certificate-bound or DPoP-bound
+  token](oauth-security.md).
+
 `resolveCredential` names the agent a live reference is bound to. A
 revoked reference does not resolve. The act does not change the agent.
 An OAuth client that was deleted after it was recorded still resolves:
@@ -541,7 +579,11 @@ covers token exchange, a person's sign-in to the agent, assertion grants, the
 agent's own client credentials, GNAP and WS-Trust. A client that is not an
 agent's is not asked about. An agent that asks for its own token acts for
 nobody, so it needs no delegation and no host. Its lifecycle, its workload
-evidence, its risk and a hold at any host it has still decide.
+evidence, its risk and a hold at any host it has still decide. **Once its
+sponsor has let it [run with nobody
+present](agent-delegation.md#an-agent-that-runs-with-nobody-present), it has no
+token of its own**: the same request is decided on that delegation, and needs
+the host.
 
 The realm reads the rest from its own records: the owner, the sponsor, the
 lifecycle, the depth of the delegation, the host and its holds, the execution
@@ -585,7 +627,8 @@ also bound the depth of a delegation and name operations no agent may do. An
 edit decides the next question. **With the policy deleted, disabled or
 damaged, every agent is refused.** Its parameter `runsAlone` says which
 [classes of operations](agent-governance.md#what-an-agent-may-do-alone) need no
-approval.
+approval, and `evidenceClasses` which need [workload
+evidence](#credentials-and-workload-bindings).
 
 A rule reads these attributes. The operation and the resource are the
 standard `action-id` and `resource-id`, both strings.
@@ -603,6 +646,8 @@ standard `action-id` and `resource-id`, both strings.
 | `urn:sts:xacml:agent:host` | environment | The ids of the hosts the agent runs on |
 | `urn:sts:xacml:agent:risk-level` | environment | `LOW`, `MEDIUM` or `HIGH` |
 | `urn:sts:xacml:agent:approval` | environment | `not-required` or `approved` |
+| `urn:sts:xacml:agent:workload-presented` | environment | The SPIFFE ID presented in this run, while it counts. Empty otherwise |
+| `urn:sts:xacml:agent:nobody-present` | environment | Whether the agent acts on a delegation with nobody present, a boolean |
 
 For example, in ALFA, a policy that keeps agents out of one API:
 
@@ -1028,6 +1073,23 @@ an ended session is refused all the same, at the token endpoint and by
 AuthZEN. A stream keeps
 `ssf.maxQueuedEvents` events for a receiver that does not read them, and drops
 the oldest after that.
+
+**A gateway or a service that acts on an event refuses the tokens it already
+has**: those issued up to the event's `event_timestamp`, or the `iat` of the
+Security Event Token where there is none. That comparison alone is not enough:
+
+- Both times are whole seconds, so a token of the same second is refused too.
+- A token can be issued just after the event although it was decided just
+  before, and the clocks of two nodes differ. Refuse what is newer than the
+  event by no more than the clock difference you allow, or ask
+  [introspection](oauth-oidc.md#introspection-and-revocation) about it.
+- Compare each token by its own `iat`. An agent has one for each audience, and
+  they are not issued together.
+- Events can arrive late and out of order. The newest one about an agent, a
+  delegation, a session or a hold counts, not the last to arrive.
+
+Introspection answers what the register says now, so a party that asks it at
+each use needs no event.
 
 ## Across a cluster
 

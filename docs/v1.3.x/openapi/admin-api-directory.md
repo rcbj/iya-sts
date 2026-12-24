@@ -555,6 +555,7 @@ Scope: `admin:read`.
 | `relationship.scopes[]` | string |  |  |
 | `relationship.sponsor` | string | yes |  |
 | `relationship.status` | string | yes |  |
+| `relationship.unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 | `relationships` | list |  | The list: one page, newest first. |
 | `relationships[].delegate` | string | yes |  |
 | `relationships[].delegateName` | string | yes | The display name of the agent. |
@@ -575,9 +576,12 @@ Scope: `admin:read`.
 | `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
 | `sessions[].endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
 | `sessions[].expiresAt` | string | yes | When it ends on its own, ISO 8601. |
+| `sessions[].from` | string | yes | The session of the token this one began with, where another agent handed it on. Empty otherwise. |
 | `sessions[].id` | string | yes |  |
 | `sessions[].live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
 | `sessions[].openedAt` | string | yes | When it opened, ISO 8601. |
+| `sessions[].workload` | string | yes | The SPIFFE ID of the workload credential the agent presented in this session, verified. Empty where it presented none. |
+| `sessions[].workloadExpiresAt` | string | yes | When that credential runs out, ISO 8601. After that the session has no workload evidence until the agent presents another. |
 | `standing` | list |  | One relationship: its newest 50 standing approvals. |
 | `standing[].chosenBy` | string | yes | The person whose approval it came from. |
 | `standing[].endsAt` | string | yes |  |
@@ -686,6 +690,7 @@ Scope: `admin:write`.
 | `relationship.scopes[]` | string |  |  |
 | `relationship.sponsor` | string | yes |  |
 | `relationship.status` | string | yes |  |
+| `relationship.unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -762,6 +767,7 @@ Scope: `admin:write`.
 | `scopes` | list |  | Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one. Each is one the delegator holds. A permission of an API is written as its full identifier, the permission base URI and the name together. In product mode a scope that no application declares is refused. |
 | `scopes[]` | string |  |  |
 | `sponsor` | string |  | The sponsor: one enabled person. Not a group, an application or an agent. |
+| `unattended` | boolean |  | Whether the agent may run on this relationship with nobody present, asking with its own credential alone. False where it is left out, on a child as well. Only the agent's sponsor grants it, and a child has it only where its parent does. An agent that was let once has no token of its own again: with the relationship suspended, expired or revoked it is refused. |
 
 **200**: The relationship was recorded.
 
@@ -802,6 +808,7 @@ Scope: `admin:write`.
 | `relationship.scopes[]` | string |  |  |
 | `relationship.sponsor` | string | yes |  |
 | `relationship.status` | string | yes |  |
+| `relationship.unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -898,6 +905,7 @@ Scope: `admin:write`.
 | `relationship.scopes[]` | string |  |  |
 | `relationship.sponsor` | string | yes |  |
 | `relationship.status` | string | yes |  |
+| `relationship.unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -994,6 +1002,7 @@ Scope: `admin:write`.
 | `relationship.scopes[]` | string |  |  |
 | `relationship.sponsor` | string | yes |  |
 | `relationship.status` | string | yes |  |
+| `relationship.unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -1090,6 +1099,7 @@ Scope: `admin:write`.
 | `relationship.scopes[]` | string |  |  |
 | `relationship.sponsor` | string | yes |  |
 | `relationship.status` | string | yes |  |
+| `relationship.unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -2731,9 +2741,12 @@ Scope: `admin:read`.
 | `session.endReason` | string | yes | Why it is not live. Empty while it is. |
 | `session.endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
 | `session.expiresAt` | string | yes | When it ends on its own, ISO 8601. |
+| `session.from` | string | yes | The session of the token this one began with, where another agent handed it on. Empty otherwise. |
 | `session.id` | string | yes |  |
 | `session.live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
 | `session.openedAt` | string | yes | When it opened, ISO 8601. |
+| `session.workload` | string | yes | The SPIFFE ID of the workload credential the agent presented in this session, verified. Empty where it presented none. |
+| `session.workloadExpiresAt` | string | yes | When that credential runs out, ISO 8601. After that the session has no workload evidence until the agent presents another. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
 | `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
@@ -2743,9 +2756,12 @@ Scope: `admin:read`.
 | `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
 | `sessions[].endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
 | `sessions[].expiresAt` | string | yes | When it ends on its own, ISO 8601. |
+| `sessions[].from` | string | yes | The session of the token this one began with, where another agent handed it on. Empty otherwise. |
 | `sessions[].id` | string | yes |  |
 | `sessions[].live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
 | `sessions[].openedAt` | string | yes | When it opened, ISO 8601. |
+| `sessions[].workload` | string | yes | The SPIFFE ID of the workload credential the agent presented in this session, verified. Empty where it presented none. |
+| `sessions[].workloadExpiresAt` | string | yes | When that credential runs out, ISO 8601. After that the session has no workload evidence until the agent presents another. |
 
 **400**: The query was refused.
 
@@ -2851,9 +2867,12 @@ Scope: `admin:write`.
 | `session.endReason` | string | yes | Why it is not live. Empty while it is. |
 | `session.endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
 | `session.expiresAt` | string | yes | When it ends on its own, ISO 8601. |
+| `session.from` | string | yes | The session of the token this one began with, where another agent handed it on. Empty otherwise. |
 | `session.id` | string | yes |  |
 | `session.live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
 | `session.openedAt` | string | yes | When it opened, ISO 8601. |
+| `session.workload` | string | yes | The SPIFFE ID of the workload credential the agent presented in this session, verified. Empty where it presented none. |
+| `session.workloadExpiresAt` | string | yes | When that credential runs out, ISO 8601. After that the session has no workload evidence until the agent presents another. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
 | `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
@@ -2863,9 +2882,12 @@ Scope: `admin:write`.
 | `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
 | `sessions[].endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
 | `sessions[].expiresAt` | string | yes | When it ends on its own, ISO 8601. |
+| `sessions[].from` | string | yes | The session of the token this one began with, where another agent handed it on. Empty otherwise. |
 | `sessions[].id` | string | yes |  |
 | `sessions[].live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
 | `sessions[].openedAt` | string | yes | When it opened, ISO 8601. |
+| `sessions[].workload` | string | yes | The SPIFFE ID of the workload credential the agent presented in this session, verified. Empty where it presented none. |
+| `sessions[].workloadExpiresAt` | string | yes | When that credential runs out, ISO 8601. After that the session has no workload evidence until the agent presents another. |
 
 **400**: The operation was refused; `errors` says why and nothing was opened.
 
@@ -2974,9 +2996,12 @@ Scope: `admin:write`.
 | `session.endReason` | string | yes | Why it is not live. Empty while it is. |
 | `session.endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
 | `session.expiresAt` | string | yes | When it ends on its own, ISO 8601. |
+| `session.from` | string | yes | The session of the token this one began with, where another agent handed it on. Empty otherwise. |
 | `session.id` | string | yes |  |
 | `session.live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
 | `session.openedAt` | string | yes | When it opened, ISO 8601. |
+| `session.workload` | string | yes | The SPIFFE ID of the workload credential the agent presented in this session, verified. Empty where it presented none. |
+| `session.workloadExpiresAt` | string | yes | When that credential runs out, ISO 8601. After that the session has no workload evidence until the agent presents another. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
 | `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
@@ -2986,9 +3011,12 @@ Scope: `admin:write`.
 | `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
 | `sessions[].endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
 | `sessions[].expiresAt` | string | yes | When it ends on its own, ISO 8601. |
+| `sessions[].from` | string | yes | The session of the token this one began with, where another agent handed it on. Empty otherwise. |
 | `sessions[].id` | string | yes |  |
 | `sessions[].live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
 | `sessions[].openedAt` | string | yes | When it opened, ISO 8601. |
+| `sessions[].workload` | string | yes | The SPIFFE ID of the workload credential the agent presented in this session, verified. Empty where it presented none. |
+| `sessions[].workloadExpiresAt` | string | yes | When that credential runs out, ISO 8601. After that the session has no workload evidence until the agent presents another. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -3529,9 +3557,12 @@ Scope: `admin:read`.
 | `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
 | `sessions[].endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
 | `sessions[].expiresAt` | string | yes | When it ends on its own, ISO 8601. |
+| `sessions[].from` | string | yes | The session of the token this one began with, where another agent handed it on. Empty otherwise. |
 | `sessions[].id` | string | yes |  |
 | `sessions[].live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
 | `sessions[].openedAt` | string | yes | When it opened, ISO 8601. |
+| `sessions[].workload` | string | yes | The SPIFFE ID of the workload credential the agent presented in this session, verified. Empty where it presented none. |
+| `sessions[].workloadExpiresAt` | string | yes | When that credential runs out, ISO 8601. After that the session has no workload evidence until the agent presents another. |
 | `total` | integer |  |  |
 
 **404**: No agent has that id.
@@ -5789,6 +5820,7 @@ Scope: `admin:write`.
 | `delegations[].resources[]` | string |  |  |
 | `delegations[].scopes` | list |  |  |
 | `delegations[].scopes[]` | string |  |  |
+| `delegations[].unattended` | boolean |  | False takes away that the agent may run with nobody present. It is not given here. |
 | `id` | string | yes | The agent. |
 | `note` | string |  | Why. Kept with the review. |
 

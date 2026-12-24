@@ -281,7 +281,8 @@ class AgentAssistant {
         grant_type: JWT_BEARER,
         assertion: this.lab.issuers.sign(run.asked.assertion) }), run.key);
     }
-    return this.lab.service.exchange(client, subject, access);
+    return this.lab.service.exchange(client, subject, Object.assign({},
+      access, { workload: run.asked.workload }));
   }
 
   /**
@@ -423,19 +424,43 @@ class AgentAssistant {
   }
 
   /**
+   * The headers with a token a waiting task has, whatever became of it since.
+   *
+   * @param {object} agent - the agent
+   * @param {object} asked - `{ run, access: { audience } }`
+   * @returns {object} `{ headers }` or `{ error }`
+   */
+  again(agent, asked) {
+    log.debug("Entering AgentAssistant.again().");
+    const kept = this.runs.get(String(asked.run));
+    const audience = String((asked.access || {}).audience || "");
+    const held = kept && kept.agent.name === agent.name
+      ? Array.from(kept.tokens.keys()).filter(function (one) {
+        return JSON.parse(one)[0] === audience;
+      })[0] : undefined;
+    log.debug("Leaving AgentAssistant.again(). " + !!held);
+    return held ? { headers: { Authorization: (kept.key ? "DPoP " :
+      "Bearer ") + kept.tokens.get(held) },
+    send: this.proving(kept, kept.tokens.get(held)) }
+      : { error: "no-such-token" };
+  }
+
+  /**
    * One request the agent makes with a token of its own, and no model asked:
    * what an operator has an agent do once, and what a test has it try.
    *
    * @param {object} agent - the agent
    * @param {object} asked - `{ url, method, body, access }`, and who the
-   *   token is from, as a task's
+   *   token is from, as a task's. `run` is a task of its that waits, whose
+   *   token for `access.audience` it uses again and asks for no other
    * @returns {Promise<object>} `{ status, body }`
    */
   async call(agent, asked) {
     log.debug("Entering AgentAssistant.call(). " + agent.name);
     const run = { agent: agent, asked: asked, tokens: new Map(), steps: [],
                   key: asked.holds === true ? new AgentKey() : null };
-    const entered = await this.enter(run, "call", asked.access);
+    const entered = asked.run ? this.again(agent, asked)
+      : await this.enter(run, "call", asked.access);
     let r = { status: 0, text: "" };
     if (!entered.error) {
       r = await entered.send(String(asked.url), {

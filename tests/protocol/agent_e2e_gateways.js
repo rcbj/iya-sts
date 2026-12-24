@@ -25,6 +25,20 @@
 //   a2a               it stands in front of an agent others ask, over A2A
 //   a2aCarries        and that agent receives a token addressed to it
 //   a2aChecks         and a message without one goes no further
+//   hearsSignals      the realm tells it, over Shared Signals, that an agent
+//                     has to stop. Its adapter's `subscribe()` makes the
+//                     stream. Where it does not, each use is asked about
+//   rereadsAtModel    it asks the realm again before it passes a request to
+//                     the model. Its proof wants an agent that was stopped at
+//                     work: the scenario leaves what its task then said in
+//                     `s.afterwards`
+//   asksOtherwise     it asks the realm for a SAML assertion or a Kerberos
+//                     ticket, for a back end that takes no token. None does,
+//                     so a bridge behind it does (`backends` of a world)
+//   keepsGrant        once an agent that was stopped is let go on, it goes on
+//                     by itself. Where it does not, the person signs in there
+//                     again. Its proof wants what the first task then said, in
+//                     `s.resumed`
 //   checksKey         where a token is bound to the caller's key (RFC 9449) it
 //                     asks for the proof of it. This one is not among a
 //                     scenario's `needs`: a scenario with such a token asks
@@ -53,6 +67,7 @@ const HttpStatus = require('../../common/http_status');
 const serviceTrust = require('../tools/service_trust.js');
 const kit = require('./agent_job_kit.js');
 const gateways = require('./agent_gateway_kit.js');
+const ssfRoles = require('./ssf_roles.js');
 const worlds = require('./agent_e2e_world.js');
 
 const log = require('bunyan').createLogger({ name: 'agent_e2e_gateways',
@@ -63,27 +78,32 @@ const CAPABILITIES = {
          modelTakesToken: true, a2a: true, a2aCarries: true,
          a2aChecks: true, unattended: true,
          retrieves: true, approves: true,
-         checksKey: true },
+         checksKey: true, hearsSignals: true, rereadsAtModel: true,
+         asksOtherwise: false, keepsGrant: true },
   agentgateway: { takesToken: true, exchanges: true, asksAuthzen: true,
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: true, unattended: true,
                   retrieves: false, approves: false,
-                  checksKey: false },
+                  checksKey: false, hearsSignals: false, rereadsAtModel: false,
+                  asksOtherwise: false, keepsGrant: true },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
-                  a2aCarries: true, a2aChecks: false, unattended: true,
+                  a2aCarries: true, a2aChecks: false, unattended: false,
                   retrieves: false, approves: false,
-                  checksKey: false },
+                  checksKey: false, hearsSignals: false, rereadsAtModel: false,
+                  asksOtherwise: false, keepsGrant: true },
   bifrost: { takesToken: false, exchanges: false, asksAuthzen: false,
              model: true, modelTakesToken: false, a2a: true,
              a2aCarries: true, a2aChecks: false, unattended: false,
              retrieves: false, approves: false,
-             checksKey: false },
+             checksKey: false, hearsSignals: false, rereadsAtModel: false,
+             asksOtherwise: false, keepsGrant: false },
   obot: { takesToken: false, exchanges: false, asksAuthzen: false,
           model: true, modelTakesToken: false, a2a: false,
           a2aCarries: false, a2aChecks: false, unattended: false,
           retrieves: false, approves: false,
-          checksKey: false }
+          checksKey: false, hearsSignals: false, rereadsAtModel: false,
+          asksOtherwise: false, keepsGrant: false }
 };
 
 // Each capability, as a report says it.
@@ -98,6 +118,10 @@ const WORDS = {
   a2a: 'stand in front of an agent that others ask',
   a2aCarries: 'hand that agent a token addressed to it',
   a2aChecks: 'refuse a message for that agent that has no token for it',
+  hearsSignals: 'receive Shared Signals from the realm',
+  rereadsAtModel: 'ask the realm again before it calls the model',
+  asksOtherwise: 'ask the realm for a SAML assertion or a Kerberos ticket',
+  keepsGrant: 'go on by itself with an agent that is let go on',
   checksKey: 'ask for the proof of the key a token is bound to',
   approves: 'have a call wait for a person to approve it'
 };
@@ -170,7 +194,10 @@ function scopesOf(service) {
 // A tool nobody was given, which a gateway that asked would not call.
 function outside(s) {
   log.debug('Entering outside().');
-  const agent = Object.keys(s.grants)[0];
+  // One a person made. An agent behind the gateway has one below it.
+  const agent = Object.keys(s.grants).filter(function (name) {
+    return s.grants[name].person;
+  })[0];
   const found = [].concat.apply([], services(s).map(function (service) {
     return service.tools;
   })).filter(function (tool) {
@@ -309,6 +336,74 @@ async function passesOn(s) {
     'passed on, and ' + name + ' refused it (' + got.row.why + ').';
 }
 
+// The agent works with nobody present, and the service is called for whoever
+// signed in to the gateway.
+async function calledForSomebody(s) {
+  log.debug('Entering calledForSomebody().');
+  const agent = Object.keys(s.grants)[0];
+  const who = s.grants[agent].person;
+  const tool = s.serviceOf(outside(s).tool).tools.filter(function (one) {
+    return s.grants[agent].operations.indexOf(one.operation) >= 0;
+  })[0];
+  const party = s.serviceOf(tool.name).party;
+  await s.ask(agent, { self: true, message: worlds.trying(tool.name),
+                       services: [party.replace('service:', '')] });
+  const row = (await s.reached(party)).filter(function (one) {
+    return one.tool === tool.name && one.ok;
+  })[0];
+  assert.ok(row, 'the call of ' + tool.name + ' did not get through');
+  assert.strictEqual(row.claims.sub, s.people[who].sub,
+                     JSON.stringify(row.claims));
+  assert.notStrictEqual(row.claims.situation, 'agent-for-sponsor');
+  log.debug('Leaving calledForSomebody().');
+  return 'The agent worked with nobody present. The gateway called ' +
+    tool.name + ' with the token ' + who + ' had signed in for, so the ' +
+    'service saw ' + who + ' and not the agent.';
+}
+
+// The agent has a good token of its own, and the product lets nobody in who is
+// not a person it can name.
+async function knowsNoAgent(s) {
+  log.debug('Entering knowsNoAgent().');
+  const agent = Object.keys(s.grants)[0];
+  const service = services(s)[0];
+  const said = await s.ask(agent, { self: true, services: [service.name],
+    message: worlds.trying(service.tools[0].name) });
+  const own = s.tokenFor(said, service.name);
+  assert.ok(own, JSON.stringify(said).slice(0, 1500));
+  assert.strictEqual(own.sub, s.agents[agent].urn, JSON.stringify(own));
+  assert.strictEqual(own.username, undefined, JSON.stringify(own));
+  const listed = said.steps.filter(function (one) {
+    return one.step === 'tools';
+  })[0] || {};
+  assert.strictEqual(listed.status, HttpStatus.UNAUTHORIZED,
+                     JSON.stringify(said).slice(0, 1500));
+  assert.deepStrictEqual(await s.reached(service.party), []);
+  log.debug('Leaving knowsNoAgent().');
+  return 'The agent worked with nobody present and had a token of its own ' +
+    'for the gateway. The gateway takes a person\'s address from a token, ' +
+    'this one is about no person, and it answered 401.';
+}
+
+// The question goes to the model, and nothing is read for the person first.
+async function readsNothing(s) {
+  log.debug('Entering readsNothing().');
+  const said = await s.askModel(s.grants[Object.keys(s.grants)[0]].person,
+                                'Hello.');
+  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 400));
+  const rows = await s.reached();
+  assert.ok(rows.some(function (row) {
+    return row.party === 'model' && row.ok;
+  }), JSON.stringify(rows));
+  assert.ok(rows.every(function (row) {
+    return row.party === 'model';
+  }), JSON.stringify(rows));
+  log.debug('Leaving readsNothing().');
+  return 'A question to the model went through the gateway, and no service ' +
+    'was asked for anything. Here what a person may read is a tool the ' +
+    'agent calls.';
+}
+
 // A token bound to a key, with no proof of the key, and the call goes
 // through. `world.keyed` is the task a scenario did with a good one.
 async function anybodyHolds(s) {
@@ -367,50 +462,6 @@ async function neverWaits(s) {
     'refused, and ' + given.person + ' was asked nothing.';
 }
 
-// The agent works with nobody present, and the service is called for whoever
-// signed in to the gateway.
-async function calledForSomebody(s) {
-  log.debug('Entering calledForSomebody().');
-  const agent = Object.keys(s.grants)[0];
-  const who = s.grants[agent].person;
-  const tool = s.serviceOf(outside(s).tool).tools.filter(function (one) {
-    return s.grants[agent].operations.indexOf(one.operation) >= 0;
-  })[0];
-  const party = s.serviceOf(tool.name).party;
-  await s.ask(agent, { self: true, message: worlds.trying(tool.name),
-                       services: [party.replace('service:', '')] });
-  const row = (await s.reached(party)).filter(function (one) {
-    return one.tool === tool.name && one.ok;
-  })[0];
-  assert.ok(row, 'the call of ' + tool.name + ' did not get through');
-  assert.strictEqual(row.claims.sub, s.people[who].sub,
-                     JSON.stringify(row.claims));
-  assert.notStrictEqual(row.claims.situation, 'agent-for-sponsor');
-  log.debug('Leaving calledForSomebody().');
-  return 'The agent worked with nobody present. The gateway called ' +
-    tool.name + ' with the token ' + who + ' had signed in for, so the ' +
-    'service saw ' + who + ' and not the agent.';
-}
-
-// The question goes to the model, and nothing is read for the person first.
-async function readsNothing(s) {
-  log.debug('Entering readsNothing().');
-  const said = await s.askModel(s.grants[Object.keys(s.grants)[0]].person,
-                                'Hello.');
-  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 400));
-  const rows = await s.reached();
-  assert.ok(rows.some(function (row) {
-    return row.party === 'model' && row.ok;
-  }), JSON.stringify(rows));
-  assert.ok(rows.every(function (row) {
-    return row.party === 'model';
-  }), JSON.stringify(rows));
-  log.debug('Leaving readsNothing().');
-  return 'A question to the model went through the gateway, and no service ' +
-    'was asked for anything. Here what a person may read is a tool the ' +
-    'agent calls.';
-}
-
 // Nothing in the product takes the message.
 async function noPeer(s) {
   log.debug('Entering noPeer().');
@@ -429,6 +480,149 @@ async function noPeer(s) {
     'would be there is no agent card (' + answers.join(', ') + ').';
 }
 
+// Whose streams the realm has. A gateway that heard anything has one.
+async function hearsNothing(s) {
+  log.debug('Entering hearsNothing().');
+  const r = await kit.call('GET', s.base + '/admin-api/ssf');
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  assert.ok(Array.isArray(r.json.streams), r.text.slice(0, 300));
+  const host = new URL(gateways.gatewayUrl(s.gateway.name)).host;
+  const text = JSON.stringify(r.json.streams);
+  [s.gatewayClient, s.gatewayApi, host].forEach(function (one) {
+    assert.strictEqual(text.indexOf(one), -1, one + ' has a stream: ' +
+                       text.slice(0, 600));
+  });
+  log.debug('Leaving hearsNothing().');
+  return 'The gateway is set up and working, and the realm has no Shared ' +
+    'Signals stream of its. Nothing tells it that an agent has to stop, so ' +
+    'each use has to be asked about.';
+}
+
+// What a task said that began after the agent was let go on.
+function askedAgain(s) {
+  log.debug('Entering askedAgain().');
+  assert.ok(s.resumed, 'no agent was let go on before this proof');
+  const call = s.resumed.said.steps.filter(function (one) {
+    return one.step === 'call';
+  })[0];
+  assert.ok(call && !call.ok && /auth/i.test(call.error),
+    'the gateway asked for no sign-in: ' +
+    JSON.stringify(s.resumed.said.steps).slice(0, 900));
+  assert.ok(s.resumed.rows.every(function (row) {
+    return !row.ok;
+  }), JSON.stringify(s.resumed.rows).slice(0, 600));
+  log.debug('Leaving askedAgain().');
+}
+
+async function droppedGrant(s) {
+  log.debug('Entering droppedGrant().');
+  askedAgain(s);
+  log.debug('Leaving droppedGrant().');
+  return 'The agent was let go on, and the gateway had dropped what it held ' +
+    'for the person. It asked for a new sign-in, and the agent could work ' +
+    'once the person had signed in there again.';
+}
+
+// Bifrost keeps what the realm no longer takes, and counts it as good: its
+// own tool for signing in says that there is nothing to do.
+async function keptDead(s) {
+  log.debug('Entering keptDead().');
+  askedAgain(s);
+  const held = await bifrost.held(s);
+  assert.ok(held.length && held.every(function (row) {
+    return row.status === 'active';
+  }), 'the gateway knows that it was refused: ' +
+    JSON.stringify(held).slice(0, 900));
+  log.debug('Leaving keptDead().');
+  return 'The agent was let go on, and the gateway went on with the token ' +
+    'the realm had ended, which it still lists as active. It offers the ' +
+    'person no sign-in by itself. Its administrator has to start one, and ' +
+    'the agent could work once the person had signed in there again.';
+}
+
+// What the realm issued the gateway, once an agent reached every back end.
+async function noOther(s) {
+  log.debug('Entering noOther().');
+  const r = await kit.call('GET', s.base + '/admin-api/agent-sessions');
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  const own = (r.json.sessions || []).filter(function (one) {
+    return s.agents.gateway.urn.indexOf(one.agentId.replace('urn:uuid:',
+                                                            '')) >= 0;
+  });
+  assert.ok(own.length, 'the gateway has no session: ' + r.text.slice(0, 300));
+  const text = JSON.stringify(own);
+  Object.keys(s.backends).forEach(function (name) {
+    assert.strictEqual(text.indexOf(s.backends[name].audience), -1,
+                       'the gateway has a session for ' + name + ': ' + text);
+  });
+  log.debug('Leaving noOther().');
+  return 'The gateway asked the realm for nothing a back end takes: its ' +
+    'sessions are for the bridges behind it, each of which got a token of ' +
+    'the realm\'s and asked for the rest.';
+}
+
+async function modelGoesOn(s) {
+  log.debug('Entering modelGoesOn().');
+  assert.ok(s.afterwards, 'no agent was stopped at work before this proof');
+  const steps = s.afterwards.said.steps.filter(function (one) {
+    return one.step === 'model';
+  });
+  assert.ok(steps[steps.length - 1].ok && s.afterwards.model.some(
+    function (row) {
+      return row.ok;
+    }), 'the model was not reached: ' +
+      JSON.stringify(steps).slice(0, 500));
+  log.debug('Leaving modelGoesOn().');
+  return 'The agent was stopped, and the gateway still let it ask the ' +
+    'model, with what it was given before. The tool was refused. A token ' +
+    'is good at the model until it expires.';
+}
+
+const CAEP = 'https://schemas.openid.net/secevent/caep/event-type/';
+const RISC = 'https://schemas.openid.net/secevent/risc/event-type/';
+const OWN = 'urn:iya:sts:secevent:event-type:';
+
+/**
+ * The gateway's stream at the realm, pushed to the companion. It is its API's
+ * application that asks, because that is what a delegation names.
+ *
+ * @param {object} s - the scenario's side of the world. Its realm needs
+ *   `ssf.pushAllowHttp`, where the companion has no TLS
+ * @returns {Promise<string>} the stream's id
+ */
+async function subscribe(s) {
+  log.debug('Entering subscribe().');
+  const wanted = 'ssf.read ssf.manage';
+  for (const one of wanted.split(' ').map(function (scope) {
+    return { attribute: 'oauthAllowedScope', value: scope };
+  }).concat({ attribute: 'oauthGrantType', value: 'client_credentials' })) {
+    await kit.admin(s.base, '/applications/add',
+                    Object.assign({ application: s.gatewayApi }, one));
+  }
+  await ssfRoles.mapApplication(function (url, body) {
+    return kit.call('POST', url, body);
+  }, s.base + '/admin-api', s.gatewayApi, wanted);
+  const got = await s.token(s.gatewayApi, { grant_type: 'client_credentials',
+                                            scope: wanted });
+  assert.ok(got.json.access_token, got.text.slice(0, 300));
+  const authorization = 'Bearer ' + secret();
+  s.secrets['the realm\'s word to the gateway'] = authorization;
+  const made = await kit.call('POST', s.base + '/ssf/stream', {
+    delivery: { method: 'urn:ietf:rfc:8935', endpoint_url: s.lab +
+      '/signals', authorization_header: authorization },
+    events_requested: [CAEP + 'session-revoked', RISC + 'account-disabled',
+      OWN + 'agent-status-changed', OWN + 'agent-delegation-changed',
+      OWN + 'agent-hold-changed', OWN + 'agent-runtime-compromised'] },
+  { Authorization: 'Bearer ' + got.json.access_token });
+  assert.strictEqual(made.status, HttpStatus.CREATED,
+                     made.text.slice(0, 400));
+  const taken = await s.at('/_signals', { audience: [].concat(made.json.aud)[0],
+    authorization: authorization });
+  assert.strictEqual(taken.status, HttpStatus.OK, taken.text.slice(0, 300));
+  log.debug('Leaving subscribe().');
+  return made.json.stream_id;
+}
+
 const NOTHING = async function () {
   log.debug('Entering NOTHING().');
   log.debug('Leaving NOTHING().');
@@ -440,6 +634,8 @@ const NOTHING = async function () {
 const lab = {
   name: 'lab', tag: 'lab', title: 'the lab\'s own gateway',
   inCompanion: true,
+  // The others ask for every scope of a service, whatever tool is called.
+  scopePerTool: true,
   limits: ['It is this repository\'s own, written to do every step.'],
   here: function () {
     log.debug('Entering here().');
@@ -449,6 +645,7 @@ const lab = {
   setUp: NOTHING,
   connect: NOTHING,
   close: NOTHING,
+  subscribe: subscribe,
   version: async function () {
     log.debug('Entering version().');
     log.debug('Leaving version().');
@@ -475,7 +672,7 @@ const lab = {
     return { card: w.lab + '/a2a/' + peer.name +
       '/.well-known/agent-card.json' };
   },
-  proofs: {}
+  proofs: { asksOtherwise: noOther }
 };
 
 // ---------------------------------------------------------------------------
@@ -679,7 +876,8 @@ const agentgateway = {
       '/.well-known/agent-card.json' };
   },
   proofs: { retrieves: readsNothing, approves: neverWaits,
-            checksKey: anybodyHolds }
+    checksKey: anybodyHolds, hearsSignals: hearsNothing,
+    rereadsAtModel: modelGoesOn, asksOtherwise: noOther }
 };
 
 // ---------------------------------------------------------------------------
@@ -712,7 +910,8 @@ const contextforge = {
   setUp: async function (w) {
     log.debug('Entering setUp().');
     const root = await serviceTrust.serviceRoot(w.root);
-    const state = w.product = { password: secret(), gateways: {}, known: {} };
+    const state = w.product = { password: secret(), gateways: {}, known: {},
+                                met: {} };
     const inside = [];
     for (const name of [hostOf(w.root), hostOf(w.companion)]) {
       inside.push((await dns.promises.lookup(name, { family: 4 })).address +
@@ -805,6 +1004,14 @@ const contextforge = {
       log.debug('Leaving refresh(). ' + r.json.status);
       return r.json;
     };
+    if (names.every(function (name) {
+      return (state.met[who] || []).indexOf(name) >= 0;
+    })) {
+      // It knows the person and the tools. Another delegation is the realm's
+      // business and changes nothing here.
+      log.debug('Leaving connect(). Known.');
+      return;
+    }
     const first = await refresh(names[0]);
     assert.strictEqual(first.status, HttpStatus.FORBIDDEN, 'a person ' +
       'ContextForge never saw filled its catalog: ' + JSON.stringify(first));
@@ -838,6 +1045,7 @@ const contextforge = {
           return one.id;
         }) }, visibility: 'public' })).id;
     }
+    state.met[who] = (state.met[who] || []).concat(names);
     log.debug('Leaving connect().');
   },
   close: NOTHING,
@@ -871,8 +1079,9 @@ const contextforge = {
     return { url: gateways.gatewayUrl(CF) + '/v1' };
   },
   proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn,
-    retrieves: readsNothing, approves: neverWaits,
-    checksKey: anybodyHolds }
+    unattended: knowsNoAgent, retrieves: readsNothing, approves: neverWaits,
+    checksKey: anybodyHolds, hearsSignals: hearsNothing,
+    rereadsAtModel: modelGoesOn, asksOtherwise: noOther }
 };
 
 // ---------------------------------------------------------------------------
@@ -951,7 +1160,7 @@ const bifrost = {
   },
   setUp: async function (w) {
     log.debug('Entering setUp().');
-    const state = w.product = { password: secret(),
+    const state = w.product = { password: secret(), checked: [],
                                 key: 'sk-bf-' + secret().slice(4) };
     w.secrets['the gateway\'s key for the agent'] = state.key;
     w.secrets['the gateway administrator\'s password'] = state.password;
@@ -977,13 +1186,26 @@ const bifrost = {
       });
     log.debug('Leaving setUp().');
   },
+  // What it holds for the agent's key, one row for each service.
+  held: async function (w) {
+    log.debug('Entering held().');
+    const r = await w.product.managed('GET', '/api/mcp/sessions?limit=100');
+    log.debug('Leaving held().');
+    return r.sessions.filter(function (row) {
+      return row.kind === 'token' && row.auth_mode === 'vk';
+    });
+  },
   // Its administrator signs in once for each service, which it checks and
-  // then drops. Then the person does, from the link it gives their agent.
+  // then drops. Then the person does, from the link it gives their agent. A
+  // service it holds a token for gets no such link, whatever the token is
+  // worth: its administrator starts that sign-in, and the person follows it.
   connect: async function (w, who, agent, names) {
     log.debug('Entering connect(). ' + who);
     const state = w.product;
     const back = gateways.gatewayUrl(BF);
-    for (const name of names) {
+    for (const name of names.filter(function (one) {
+      return state.checked.indexOf(one) < 0;
+    })) {
       const begun = await state.managed('POST', '/api/mcp/client/' + name +
         '/initiate-verification', {});
       await w.people[who].visit(begun.authorize_url, back);
@@ -993,14 +1215,27 @@ const bifrost = {
             'authorized';
         });
       await state.managed('POST', begun.complete_url, {});
+      state.checked.push(name);
     }
     const mcp = gateways.mcp(gateways.gatewayUrl(BF) + '/mcp',
                              { 'x-bf-vk': state.key });
     await mcp.open();
+    const held = await bifrost.held(w);
     for (const name of names) {
-      const r = await mcp.call(name + '-connect');
-      const flow = (/[?&]flow=([A-Za-z0-9_-]+)/.exec(r.text) || [])[1];
-      assert.ok(flow, 'no sign-in link: ' + r.text.slice(0, 600));
+      const row = held.filter(function (one) {
+        return one.mcp_client && one.mcp_client.client_id === name;
+      })[0];
+      // Either way it is a page of the gateway's own, which goes on to the
+      // realm from its `start`.
+      let flow = '';
+      if (row) {
+        flow = (await state.managed('POST', '/api/mcp/sessions/' + row.id +
+          '/reauth', {})).session_id;
+      } else {
+        const r = await mcp.call(name + '-connect');
+        flow = (/[?&]flow=([A-Za-z0-9_-]+)/.exec(r.text) || [])[1];
+        assert.ok(flow, 'no sign-in link: ' + r.text.slice(0, 600));
+      }
       const begun = await state.managed('GET', '/api/oauth/per-user/flows/' +
         flow + '/start');
       await w.people[who].visit(begun.authorize_url, back);
@@ -1043,7 +1278,9 @@ const bifrost = {
     retrieves: readsNothing, takesToken: doorShut,
     exchanges: neverExchanged,
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
-    a2aChecks: passesOn, checksKey: doorShut }
+    a2aChecks: passesOn, checksKey: doorShut,
+    hearsSignals: hearsNothing, rereadsAtModel: modelGoesOn,
+    asksOtherwise: noOther, keepsGrant: keptDead }
 };
 
 // ---------------------------------------------------------------------------
@@ -1258,11 +1495,14 @@ const obot = {
     exchanges: neverExchanged,
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
     a2a: noPeer, a2aCarries: noPeer, a2aChecks: noPeer,
-    checksKey: doorShut }
+    checksKey: doorShut, hearsSignals: hearsNothing,
+    rereadsAtModel: modelGoesOn, asksOtherwise: noOther,
+    keepsGrant: droppedGrant }
 };
 
 // What an adapter owes for a capability it has.
-const PLACES = { model: 'modelPlace', a2a: 'peerPlace' };
+const PLACES = { model: 'modelPlace', a2a: 'peerPlace',
+                 hearsSignals: 'subscribe' };
 
 const ALL = [lab, agentgateway, contextforge, bifrost, obot];
 ALL.forEach(function (one) {

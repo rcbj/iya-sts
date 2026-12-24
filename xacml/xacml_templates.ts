@@ -1130,6 +1130,8 @@ const AGENT_ATTRIBUTE = {
   // the approval the delegation asks for: `none`, `ciba` or `webauthn`.
   PRINCIPAL_KIND: 'urn:sts:xacml:agent:principal-kind',
   APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind',
+  // Whether the agent acts on a delegation with nobody present. A boolean.
+  NOBODY_PRESENT: 'urn:sts:xacml:agent:nobody-present',
   // The classes of the operation asked about, `unclassified` where the realm
   // gave it none; and what is asked for beside what a person approved, each
   // "operation <name>" or "resource <value>".
@@ -4571,7 +4573,7 @@ const TEMPLATES: TemplateRow[] = [
         dflt: '', type: 'string',
         help: 'Comma separated operation names, as a delegation spells ' +
               'them. Empty builds no such rule.' },
-      AgentClassRule.PARAMETER
+      AgentClassRule.PARAMETER, AgentClassRule.EVIDENCE_PARAMETER
     ],
     build: function (answers, options) {
       log.debug('Entering buildAgentAuthorization().');
@@ -4653,6 +4655,12 @@ const TEMPLATES: TemplateRow[] = [
               B.requiredDesignator(env, AGENT_ATTRIBUTE.DEPTH,
                                    TYPE.INTEGER)]),
             B.value(TYPE.INTEGER, depth)])));
+      }
+      // Before the rule that asks a person: no approval makes up for it.
+      const proven = levels(AgentClassRule.EVIDENCE_PARAMETER.name,
+                            AgentClassRule.EVIDENCE_PARAMETER.dflt);
+      if (proven.length) {
+        rules.push(AgentClassRule.evidence(B, proven, options.idBase));
       }
       rules.push(AgentClassRule.rule(B, listed(
         AgentClassRule.PARAMETER.name, AgentClassRule.PARAMETER.dflt),

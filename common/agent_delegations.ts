@@ -133,6 +133,9 @@ const CHILD_GROUP_CODE = 'STS-AGENT-0707';
 const NO_OPERATIONS_CODE = 'STS-AGENT-0708';
 const COMPLETE_CODE = 'STS-AGENT-0709';
 const DELEGATE_CODE = 'STS-AGENT-0717';
+const UNATTENDED_CODE = 'STS-AGENT-0790';
+const SEVERAL_CODE = 'STS-AGENT-0792';
+const NOT_SPONSOR_CODE = 'STS-AGENT-0793';
 
 // One completion of one relationship, across every node.
 const COMPLETE_SCOPE = 'agent-delegation-complete';
@@ -177,6 +180,18 @@ const NO_OPERATIONS = 'A delegation lists the operations it allows.';
 const NOT_NARROWER = 'A review takes away from a delegation and never ' +
   'adds to it.';
 
+// What a row says of running with nobody present. A row that never had the
+// term says nothing.
+const UNATTENDED = 'yes';
+const WITHDRAWN = 'withdrawn';
+
+const NOT_UNATTENDED = 'That delegation does not let the agent run with ' +
+  'nobody present.';
+const SEVERAL = 'Several delegations let the agent run with nobody ' +
+  'present. Name one of them in agent_delegation.';
+const NOT_SPONSOR = 'Only the sponsor of the agent lets it run with nobody ' +
+  'present.';
+
 const COMPLETE = 'That delegation already lists its operations.';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -200,7 +215,9 @@ const SENTENCES: Record<string, string> = {
   [STANDING_CODE]: STANDING,
   [SPONSOR_CODE]: SPONSORED,
   [UNKNOWN_CODE]: UNREADABLE,
-  [TARGET_CODE]: TARGET
+  [TARGET_CODE]: TARGET,
+  [UNATTENDED_CODE]: NOT_UNATTENDED,
+  [NOT_SPONSOR_CODE]: NOT_SPONSOR
 };
 
 const DIMS = ['scopes', 'audiences', 'resources', 'operations'];
@@ -281,6 +298,11 @@ interface Row {
   backupApproverGroup: string;
   /** `operation=class`, which only makes an operation stricter. */
   operationClasses: string[];
+  /**
+   * `yes` where the agent may run with nobody present, `withdrawn` where it
+   * may not and once could, and '' where it never could.
+   */
+  unattended: string;
   notBefore: string;
   seq: number;
 }
@@ -615,6 +637,8 @@ class DirectoryStore {
       approval: String(concept.approval || ''),
       backupApproverGroup: String(concept.backupApproverGroup || ''),
       operationClasses: DirectoryStore.texts(concept.operationClasses),
+      unattended: concept.unattended === true ? UNATTENDED
+        : (concept.unattended === false ? WITHDRAWN : ''),
       notBefore: String(concept.notBefore || ''),
       seq: 0
     };
@@ -668,6 +692,10 @@ class DirectoryStore {
     }
     if (row.operationClasses.length > 0) {
       attributes.stsDelegationOperationClass = row.operationClasses.slice();
+    }
+    if (row.unattended) {
+      attributes.stsDelegationUnattended =
+        [row.unattended === UNATTENDED ? 'TRUE' : 'FALSE'];
     }
     if (row.notBefore) {
       attributes.stsDelegationNotBefore = [row.notBefore];
@@ -1208,6 +1236,7 @@ class AgentDelegations {
       approval: row.approval,
       backupApproverGroup: row.backupApproverGroup || null,
       operationClasses: (row.operationClasses || []).slice(),
+      unattended: row.unattended === UNATTENDED,
       notBefore: row.notBefore || null
     };
     log.debug("Leaving AgentDelegations.view().");
@@ -1284,6 +1313,7 @@ class AgentDelegations {
             '') +
           (row.operationClasses.length ?
             ', classes ' + row.operationClasses.join(' ') : '') +
+          (row.unattended === UNATTENDED ? ', with nobody present' : '') +
           (row.notBefore ? ', from ' + row.notBefore : '') +
           ', until ' + row.expiresAt,
         scopes: row.scopes, audiences: row.audiences,
@@ -1357,6 +1387,7 @@ class AgentDelegations {
       approval: row.approval,
       backupApproverGroup: row.backupApproverGroup || '',
       operationClasses: copy.operationClasses,
+      unattended: row.unattended || '',
       notBefore: row.notBefore || '',
       seq: row.seq
     };
@@ -1825,6 +1856,12 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.limitsOf(). Classes.");
       return this.refuse(WIDEN_CODE, REJECTED);
     }
+    // Never copied from the parent: whoever passes a delegation on says it.
+    const said = form.unattended;
+    if (said !== undefined && said !== null && typeof said !== 'boolean') {
+      log.debug("Leaving AgentDelegations.limitsOf(). Unattended.");
+      return this.refuse(WIDEN_CODE, REJECTED);
+    }
     const time = this.timeOf(form, parent, expiry);
     if (time.ok !== true) {
       log.debug("Leaving AgentDelegations.limitsOf(). Time.");
@@ -1842,6 +1879,7 @@ class AgentDelegations {
       approval: approval.value,
       backupApproverGroup: group.value,
       operationClasses: classes,
+      unattended: said === true ? UNATTENDED : '',
       expiresAt: time.expiresAt,
       notBefore: time.notBefore
     };
@@ -1986,11 +2024,16 @@ class AgentDelegations {
    * Frees the ordered pair when the previous row is dead. A live or
    * suspended row refuses the second grant.
    *
+   * A row that let the agent run with nobody present is not forgotten: the
+   * one that takes its place says that it was withdrawn, so that the agent is
+   * not left with a token of its own that nothing limits.
+   *
    * @param from - the delegator
    * @param to - the delegate
+   * @param shaped - the constraints of the new row
    * @returns a refusal, or null when the pair is free
    */
-  private takePair(from: Party, to: Party): Json | null {
+  private takePair(from: Party, to: Party, shaped: Json): Json | null {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.takePair().");
     const rows = this.lookup('pair', AgentDelegationIndex.pairKey(from, to));
@@ -1998,6 +2041,9 @@ class AgentDelegations {
       const refused = this.refuse(DIRECTION_CODE, ALREADY);
       log.debug("Leaving AgentDelegations.takePair(). Held.");
       return refused;
+    }
+    if (!shaped.unattended && rows.some((row) => !!row.unattended)) {
+      shaped.unattended = WITHDRAWN;
     }
     rows.forEach((row) => this.removeRow(row.id));
     log.debug("Leaving AgentDelegations.takePair(). Replaced.");
@@ -2028,6 +2074,7 @@ class AgentDelegations {
       approval: shaped.approval,
       backupApproverGroup: shaped.backupApproverGroup,
       operationClasses: shaped.operationClasses,
+      unattended: shaped.unattended,
       notBefore: shaped.notBefore || '',
       seq: this.seq
     };
@@ -2153,7 +2200,7 @@ class AgentDelegations {
         return this.notDeclared(who.delegator, denied) ||
           this.refusedAs(denied);
       }
-      taken = this.takePair(who.delegator, who.delegate);
+      taken = this.takePair(who.delegator, who.delegate, shaped);
     } catch (e) {
       // Without the register there is no telling whether this pair, or
       // its parent, may be granted. Nothing has been stored.
@@ -2230,6 +2277,56 @@ class AgentDelegations {
     }
     const out = this.liveById(hop.relationship.id);
     log.debug("Leaving AgentDelegations.live().");
+    return out;
+  }
+
+  /**
+   * The delegation an agent acts on when nobody is present. An agent that
+   * was once let do that acts on such a delegation and on nothing else, so
+   * one that is over is answered where there is no other, and the policy
+   * refuses it.
+   * Of several that are not over the request names one.
+   *
+   * @param agent - the agent, as a urn or a DN
+   * @param named - the delegation the request names, or ''
+   * @returns `{ ok: true, id }`, with '' for an agent that was never let, or
+   *   a refusal where the request has to name one or the register cannot be
+   *   read
+   */
+  unattendedOf(agent: string, named: string = ''): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.unattendedOf().");
+    let out: Json;
+    try {
+      const party = AgentDelegations.party(agent);
+      const rows = named || !party ? []
+        : this.lookup('unattended', party.identity);
+      const usable = rows.filter((row) => this.occupies(row) &&
+        row.unattended === UNATTENDED);
+      out = usable.length > 1 ? this.refuse(SEVERAL_CODE, SEVERAL)
+        : { ok: true, id: named ||
+            String((usable[0] || rows[0] || { id: '' }).id) };
+    } catch (e) {
+      out = this.unreadable('unattendedOf', e);
+    }
+    log.debug("Leaving AgentDelegations.unattendedOf(). " + out.ok);
+    return out;
+  }
+
+  /**
+   * Whether an agent was ever let run with nobody present, whatever became
+   * of the delegation. Throws when the register cannot be read.
+   *
+   * @param agent - the agent, as a urn or a DN
+   * @returns whether it has such a delegation
+   */
+  hadUnattended(agent: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.hadUnattended().");
+    const party = AgentDelegations.party(agent);
+    const out = !!party &&
+      this.lookup('unattended', party.identity).length > 0;
+    log.debug("Leaving AgentDelegations.hadUnattended(). " + out);
     return out;
   }
 
@@ -2568,7 +2665,8 @@ class AgentDelegations {
    *
    * @param id - the relationship id
    * @param terms - what is kept: `scopes`, `audiences`, `resources`,
-   *   `operations`, `delegates`, `expiresAt`, `approval`; one left out stays
+   *   `operations`, `delegates`, `expiresAt`, `approval`, `unattended`; one
+   *   left out stays
    * @param by - who narrows it, and by which door
    * @returns the relationship, or a refusal
    */
@@ -2606,6 +2704,11 @@ class AgentDelegations {
       good = good && order.indexOf(form.approval) >=
         order.indexOf(row.approval);
       next.approval = String(form.approval);
+    }
+    if (sent('unattended') && form.unattended !==
+        (row.unattended === UNATTENDED)) {
+      good = good && form.unattended === false;
+      next.unattended = WITHDRAWN;
     }
     if (!good || !next.operations.length) {
       log.debug("Leaving AgentDelegations.narrow(). Not narrower.");
@@ -3045,5 +3148,7 @@ export = {
   delegatorsOf: slot.forward('delegatorsOf'),
   delegatesOf: slot.forward('delegatesOf'),
   sponsoredBy: slot.forward('sponsoredBy'),
+  unattendedOf: slot.forward('unattendedOf'),
+  hadUnattended: slot.forward('hadUnattended'),
   SCHEMA: AgentDelegations.SCHEMA
 };

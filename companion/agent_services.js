@@ -71,14 +71,15 @@ function read(given, origin) {
           resource: String(tool.resource || audience),
           effect: String(tool.effect || EFFECTS[0]),
           collection: String(tool.collection || ""),
+          backend: String(tool.backend || ""),
           owned: tool.owned === true,
           transactionToken: tool.transactionToken === true,
           inputSchema: tool.inputSchema || SCHEMA };
       });
     const bad = tools.some(function (tool) {
       return !tool.name || !tool.scope || !tool.operation ||
-        EFFECTS.indexOf(tool.effect) < 0 || !(one.records &&
-          Array.isArray(one.records[tool.collection]));
+        EFFECTS.indexOf(tool.effect) < 0 || !(tool.backend ||
+          (one.records && Array.isArray(one.records[tool.collection])));
     });
     if (!one.name || !one.client || !tools.length || bad) {
       why = "a service is { name, client, tools, records }, and a tool of " +
@@ -86,6 +87,7 @@ function read(given, origin) {
     }
     return { name: String(one.name || ""), url: url, audience: audience,
       client: String(one.client || ""), asks: one.asks === true,
+      secret: String(one.secret || ""),
       tools: tools,
       records: JSON.parse(JSON.stringify(one.records || {})) };
   });
@@ -247,14 +249,20 @@ class AgentServices {
       row.why = said.body.ok ? "" : said.body.reason;
       row.transaction = said.body.transaction || null;
     }
+    let result = null;
+    if (!row.why && tool.backend) {
+      const done = await this.lab.bridge.call(service, tool, read.token, args);
+      row.why = done.why || "";
+      result = done.result;
+    }
     if (row.why) {
       log.debug("Leaving AgentServices.call(). " + row.why);
       return { error: { code: mcp.RPC.REFUSED, message: "Not permitted.",
         data: { reason: tool ? row.why : "not-permitted" } } };
     }
     row.ok = true;
-    const result = AgentServices.effect(service, tool, args,
-                                        read.caller.subject);
+    result = result || AgentServices.effect(service, tool, args,
+                                            read.caller.subject);
     log.debug("Leaving AgentServices.call(). Done.");
     return { result: { isError: false, structuredContent: result,
       content: [{ type: "text", text: JSON.stringify(result) }] } };

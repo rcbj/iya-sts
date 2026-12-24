@@ -33,6 +33,7 @@ const log = util.logger("iya-sts-companion-agent-lab-service");
 
 const EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 const ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token";
+const JWT = "urn:ietf:params:oauth:token-type:jwt";
 const ASSERTION = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 const EVALUATE = "authzen:evaluate";
 const FOR_SPONSOR = "agent-for-sponsor";
@@ -197,8 +198,10 @@ class AgentLabService extends PepAppIdentity {
    *
    * @param {string} client - the exchanging agent's client
    * @param {string} subject - the token it was handed
-   * @param {object} wanted - `audience`, `scope`, and `details`, the RFC
-   *   9396 entries, when there are any
+   * @param {object} wanted - `audience`, `scope`, `details`, the RFC 9396
+   *   entries, when there are any, `type`, the `requested_token_type`, where
+   *   it is not an access token, and `workload`, a JWT-SVID the agent shows
+   *   as the actor token
    * @returns {Promise<object>} as `token()`
    */
   exchange(client, subject, wanted) {
@@ -206,8 +209,15 @@ class AgentLabService extends PepAppIdentity {
     const form = { grant_type: EXCHANGE, subject_token: subject,
       subject_token_type: ACCESS_TOKEN, resource: wanted.audience,
       scope: wanted.scope };
+    if (wanted.type) {
+      form.requested_token_type = wanted.type;
+    }
     if (wanted.details) {
       form.authorization_details = JSON.stringify(wanted.details);
+    }
+    if (wanted.workload) {
+      form.actor_token = wanted.workload;
+      form.actor_token_type = JWT;
     }
     log.debug("Leaving AgentLabService.exchange().");
     return this.token(client, form);

@@ -99,6 +99,43 @@ The provider receives the gateway's key and nothing of the person's.
 the four keep a token for some time. Introspection is what makes a hold or a
 revocation take effect at once.
 
+**At the model there is nobody to introspect.** None of the four asks the realm
+again before it passes a request to the model provider. An agent whose
+delegation is suspended, or that is held, is refused at the next tool call and
+can still ask the model with what it has: a token until it expires, a
+gateway's own key until it is taken away. Keep the gateway's tokens short,
+and take the key away too. As they are set up here, none of the four receives
+[Shared Signals](agents.md#telling-others-shared-signals) that would tell it.
+
+**After a stop, two of the four want the person back.** When the delegation is
+resumed or the hold lifted, an agent behind agentgateway or ContextForge works
+again by itself. Obot has by then dropped the person's authorization and asks
+them to sign in again. **Bifrost keeps the token the realm ended and lists it as
+active**, and its `connect` tool answers that it is already connected. Its
+administrator starts the sign-in with `POST /api/mcp/sessions/{id}/reauth`, and
+the person follows the link in the answer.
+
+### A back end that takes no token
+
+A back end that is older than OAuth2 may take only a SAML assertion or a
+Kerberos ticket. **Put a bridge in front of it**: a tool server of its own,
+which is also an agent with a [delegation](agent-delegation.md) below the
+gateway's. It exchanges the token it received for what its back end takes:
+
+| The back end takes | The bridge asks for it at | The realm needs |
+|---|---|---|
+| a SAML 2.0 assertion | WS-Trust, with the token in [`ActAs`](ws-trust.md) | the back end as an application with a `wstrustAppliesTo` |
+| a Kerberos ticket | the token endpoint, with a Kerberos [`requested_token_type`](configure-oauth2-grants.md), or WS-Trust | the back end as a [Kerberos service](kerberos.md) of the realm; `oauth2.tokenExchangeKerberosOutput` or `wstrust.issueKerberos` on |
+
+The assertion and the ticket are about the person, and both name the agents
+that act for them. The realm's `agent-authorization` policy decides each of
+them as it decides a token, so one change of it closes all three. **The back
+end must take nothing else**: no shared account for the bridge.
+
+Product mode also asks whether the applications may delegate, for these as for
+a token: name the bridge's client in `appAllowedToActOnBehalfOf` of the back
+end. [Agent tokens](agent-tokens.md) has the whole table.
+
 ### An agent that hands on part of its task
 
 An agent can [pass part of its delegation](agent-delegation.md) to another
@@ -184,7 +221,10 @@ it reads keys from, set
   `SSO_API_TOKEN_AUTH_ENABLED=true` and `MCP_REQUIRE_AUTH=true`. It knows a
   person by an address, and an agent's token carries none but the person's
   name in `username`. Set `email_claim` to `username` in the provider's
-  `provider_metadata`, for people whose user names are addresses.
+  `provider_metadata`, for people whose user names are addresses. It
+  identifies every caller by that name, so an
+  [agent that runs with nobody present](agent-delegation.md#an-agent-that-runs-with-nobody-present),
+  whose token has none, is not let in: it is answered 401.
 - Register each tool server with `oauth_config` set to
   `grant_type: token-exchange`, the realm's token endpoint, the server's
   audience as `target_audience`, and `subject_token_type` set to the access

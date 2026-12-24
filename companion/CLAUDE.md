@@ -355,12 +355,14 @@ the lab's own. `agent_lab.js`'s header lists their paths:
 * `agent_services.js`: MCP services with records. A payroll, a ledger and a
   store of per-person documents are three setups, never code.
 * `agent_model.js`: a model provider in the OpenAI shape. It is a table of
-  rules the setup gives, and takes its own key alone.
+  rules the setup gives, and takes its own key alone. `{context}` in an answer
+  is what its caller gave it as system messages.
 * `agent_assistant.js`: an agent that asks that model what to do and does it.
   `POST agents/{name}/call` has it make one request instead, with a token of
   its own and no model. An `access` says how it is let in somewhere: headers,
   or a token it asks for. `header` puts that token in another header, and
   `gate` is a second token for a gateway in front of a peer that has its own.
+  `workload` in a task is a JWT-SVID it shows as the actor token.
   `agent_a2a.js`: an agent that others ask, over A2A 1.0.
 * `agent_issuers.js`: another organization's issuer. A person signs in there
   on a page with a button for each of its people and no password, and its
@@ -382,10 +384,27 @@ the lab's own. `agent_lab.js`'s header lists their paths:
   `signature-only`** on `gateway` or `service:{name}` turns all of that off: it
   is the party that never asks, and shows that a withdrawn agent goes on until
   its token expires. The gateway still needs a decision for each tool call.
+* `agent_backends.js` and `agent_bridge.js`: back ends that take a SAML 2.0
+  assertion or a Kerberos ticket and no token, a bus in front of them, and what
+  a tool that names a `backend` does to reach one. The bridge asks the realm,
+  over WS-Trust's `ActAs` or by an RFC 8693 exchange for an AP-REQ, so the
+  realm's policy decides there as everywhere. **MIT Kerberos reads its keytab
+  from the environment, which the process shares**, so `MitAcceptor.accept()`
+  is given a keytab and takes one at a time. The ticket is answered as the
+  encrypted one it is, for a job that holds the key to open.
+
+**A tool that is not there and one that is not permitted are refused in the
+same words**, by the gateway and the service. Two answers would tell a caller
+what discovery hid from it.
 * `agent_arrivals.js`: what reached each of them. **A job asserts on this,
   never on what an agent said it sent.** A row has a token's claims and never
   the token. A job names the secrets it knows, and each row answers which of
   them were in it.
+
+**With `model.retrieval` the lab's gateway reads for the model**: it exchanges
+the token of whoever asks, calls that one tool for them, and puts the answer
+before the question. It asks the provider nothing when the read is refused, and
+the provider never has the token.
 
 **A tool that is not there and one that is not permitted are refused in the
 same words**, by the gateway and the service. Two answers would tell a caller

@@ -697,6 +697,9 @@ model AgentDelegation {
   @fromAttr(#{attr: "stsDelegationOperationClass"})
   operationClasses?: string[];
 
+  @fromAttr(#{attr: "stsDelegationUnattended"})
+  unattended?: boolean;
+
   @fromAttr(#{attr: "stsDelegationNotBefore"})
   notBefore?: string;
 

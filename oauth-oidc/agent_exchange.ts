@@ -127,6 +127,7 @@ interface Norm {
   fakeAgent: boolean;
   actions: string[];
   transaction: unknown;
+  workload: unknown;
 }
 
 /**
@@ -201,11 +202,31 @@ class AgentExchange {
     const out = hop && hop.ok === true &&
       hop.relationship.parent === from.relationship.id &&
       this.beganWith(hop.relationship.id, token)
-      ? Object.assign({}, hop.relationship,
-        { presentedSession: this.text(token.sessionId) }) : null;
+      ? this.arrivedWith(hop.relationship, token) : null;
     log.debug("Leaving AgentExchange.onward(). " +
               (out ? 'Found.' : 'None.'));
     return out;
+  }
+
+  /**
+   * A delegation, with the session of the token it is used with, where that
+   * token was issued on another one. What follows runs on from there, and
+   * rests on what the first agent presented.
+   *
+   * @param relationship - the live delegation
+   * @param token - the claims of a token this realm issued, or its record
+   * @returns the delegation, with `presentedSession` where there is one
+   */
+  arrivedWith(relationship: Record<string, unknown>,
+      token: Record<string, unknown>): Record<string, unknown> {
+    log.debug("Entering AgentExchange.arrivedWith().");
+    const held = token || {};
+    const session = this.text(held.relationshipId) &&
+      held.relationshipId !== relationship.id
+      ? this.text(held.sessionId) : '';
+    log.debug("Leaving AgentExchange.arrivedWith(). " + !!session);
+    return session ? Object.assign({}, relationship,
+      { presentedSession: session }) : relationship;
   }
 
   /**
@@ -358,6 +379,9 @@ class AgentExchange {
           hostIds: host ? [host] : [],
           // An RST has no transaction to approve.
           settles: norm.door !== 'ws-trust',
+          fromSessionId: self.text((self.record(norm.relationship) ||
+            {}).presentedSession),
+          workload: norm.workload || undefined,
           actions: norm.actions, transaction: norm.transaction || null,
           semantics: norm.onBehalfOf ? ['impersonation'] : [],
           scopes: list(asked.scopes),
@@ -607,6 +631,7 @@ class AgentExchange {
       grant: this.text(body.grant_type),
       actions: protocol === 'gnap' ? this.gnapAccess(body).actions : [],
       transaction: this.record(body.transaction),
+      workload: this.record(body.workload),
       fakeAgent: agentId !== '' &&
         (agentId === clientId || !this.isAgent(agentId))
     };

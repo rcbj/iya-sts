@@ -4014,6 +4014,7 @@ function fileDelegation(index, key, stored) {
     delegate: first('stsdelegationdelegate'),
     sponsor: first('stsdelegationsponsor'),
     parent: first('stsdelegationparent'),
+    unattended: first('stsdelegationunattended'),
     status: first('stsdelegationstatus'),
     expiresAt: first('stsdelegationexpiresat'),
     created: first('createtimestamp')

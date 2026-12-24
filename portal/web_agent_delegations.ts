@@ -112,7 +112,7 @@ class AgentDelegationPages {
       t.html('portalAgents.delegation.grantLead') + '</p>' +
       '<form method="post" action="' + AgentDelegationPages.LIST +
       '" data-array="scopes audiences resources operations delegates" ' +
-      'data-integer="expiresInDays depth">' +
+      'data-integer="expiresInDays depth" data-boolean="unattended">' +
       AgentDelegationPages.field(t.html('portalAgents.delegation.agentId'),
         'agent', t.html('portalAgents.delegation.agentHint'), ' required') +
       AgentDelegationPages.field(t.html('portalAgents.delegation.scopes'),
@@ -147,6 +147,10 @@ class AgentDelegationPages {
       AgentDelegationPages.field(
         t.html('portalAgents.delegation.backupGroup'), 'backupApproverGroup',
         t.html('portalAgents.delegation.backupGroupHint'), '') +
+      '<p><label><input type="checkbox" name="unattended"> ' +
+      t.html('portalAgents.delegation.unattended') + '</label><br>' +
+      '<span class="sub">' +
+      t.html('portalAgents.delegation.unattendedHint') + '</span></p>' +
       '<p><button type="submit">' +
       t.html('portalAgents.delegation.grant') + '</button></p></form></div>';
   }
@@ -304,6 +308,8 @@ class AgentDelegationPages {
       AgentDelegationPages.row(label('backupGroup'),
         kit.esc(String(row.backupApproverGroup || '')) ||
           t.html('portalAgents.host.none')) +
+      AgentDelegationPages.row(label('unattended'),
+        label(row.unattended ? 'unattendedYes' : 'unattendedNo')) +
       AgentDelegationPages.row(label('expires'),
         kit.esc(row.expiresAt || '')) +
       '</table>' + acts + '<h3>' + label('history') + '</h3>' +

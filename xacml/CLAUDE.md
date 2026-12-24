@@ -4541,6 +4541,11 @@ issue ask through `common/agent_issuance.ts`, a renewal and a use through
 * **A fact is never an answer.** The gatherer says what a register holds, and
   a rule says what follows. **An `if` beside a door that repeats a rule is a
   defect**: it is a second copy that the next change forgets.
+* **NOBODY PRESENT IS A FACT, NOT A DOOR'S CLAIM**: it is a delegation asked
+  about under `client_credentials`, or a session opened that way. Three rules
+  read it (`has-sponsor`, `unattended`, `not-sponsor`). `not-sponsor` holds at
+  the use too, or somebody other than the sponsor could end an agent's own
+  tokens by granting it one delegation.
 * **A register that cannot be read refuses before the PDP is asked.** The
   gatherer answers `ok: false` with a word, and no policy sees a guess.
 * **One question for each value**: one scope, audience, resource, operation or
@@ -4621,6 +4626,12 @@ written was read. **Never route it through `access_gate.ts`**: `xacml.enabled`,
   an enforcement point is handed (`authzen/CLAUDE.md`, *AN AGENT AS THE
   SUBJECT*); a policy without that one still asks a person, and does not say
   so.
+* **WHICH CLASS NEEDS WORKLOAD EVIDENCE IS TOO** (`AgentClassRule.evidence()`,
+  the parameter `evidenceClasses`, `none` by default, so no stored policy
+  changes). It reads `agent:workload-presented`, which holds what was shown in
+  THIS run and is not `agent:workload`, every SPIFFE ID recorded. It stands
+  before the rule above, and its reason is read first: no approval makes up for
+  it (STS-AGENT-0795). `continue` is not asked it.
 * **A STORED POLICY FROM BEFORE THE RULE** is found by the rule's id
   (`heldBy()`), and the built-in rule is asked beside it. Both have to permit.
 * **`continue` IS THE SCHEDULER'S QUESTION**: may this agent go on, given its
