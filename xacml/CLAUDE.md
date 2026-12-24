@@ -4521,6 +4521,10 @@ them. Upgrading the stored document was the alternative: it would rewrite an
 administrator's policy without asking. Every other question is still one
 evaluation.
 
+**The standing `registrant` is an agent that registers itself (#3309).** It
+has no relation to the agent it asks for, so its rows give it one act, the
+registration, and nothing on an agent that exists.
+
 **Only a plain Permit permits.** The access gate allows when enforcement is
 off, and in development when it faults; `decide()` reads that as no decision
 and refuses (`STS-AGENT-0518`). `RECOVERY` there is what an administrator may

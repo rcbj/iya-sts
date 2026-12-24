@@ -11280,7 +11280,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'unapproved_software_statement. The client_id prefix, the random ' +
           'sizes and ' +
           'client_secret_expires_at are settings ' +
-          '(oauth2.registeredClientIdPrefix and its neighbours).' },
+          '(oauth2.registeredClientIdPrefix and its neighbours). While ' +
+          'agents.registrationSponsor names a person, the member ' +
+          'agent_registration, an extension of this service, registers an ' +
+          'AI agent with the client: both or neither, the agent pending and ' +
+          'owned by that person.' },
   { path: '/oauth2/register/:client_id', group: 'OAuth 2.0 / OIDC',
     name: 'Registered client management', specs: ['rfc7592', 'rfc6750'],
     what: 'Read, update or delete a registered client, guarded by its ' +
