@@ -202,6 +202,8 @@ model AgentPortalDelegation {
   `backupApproverGroup`: string;
   @js(#{`description`:"What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does."})
   `operationClasses`: string[];
+  @js(#{`description`:"Whether the agent may run on it with nobody present."})
+  `unattended`: boolean;
   `expiresAt`: string;
   @js(#{`description`:"When it may first be used, or empty."})
   `notBefore`: string;
@@ -869,6 +871,8 @@ op grantOwnAgentDelegation(
     `backupApproverGroup`?: string;
     @js(#{`description`:"What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does.",`maxItems`:64})
     `operationClasses`?: AgentPortalDelegationWord[];
+    @js(#{`description`:"Whether the agent may run with nobody present. Only the agent's sponsor may say so. Left out, it may not."})
+    `unattended`?: boolean;
   },
   `responses/200/content/application~1json/schema`: AgentPortalDelegationGranted,
   @js(#{

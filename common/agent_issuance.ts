@@ -51,12 +51,18 @@ interface Wanted extends Asking {
   targets?: string[];
   // A session the presented token was issued in, used when none is named.
   priorSessionId?: string;
+  fromSessionId?: string;
+  workload?: { spiffeId: string, expiresAt: number };
   // The door settles an approval next, where one is asked for.
   settles?: boolean;
   // Which of the scopes are operations: the actions of GNAP rights.
   actions?: string[];
   // The one action the request names for a person to approve.
   transaction?: { operation: string, resource: string } | null;
+  // For `issueAlone()`: the delegation the request names, and the audiences
+  // of a token about the agent itself where the request names none.
+  named?: string;
+  own?: string[];
   // Told the policies' refusal, where a protocol has more than one error.
   onRefusal?: (verdict: Verdict) => void;
 }
@@ -68,6 +74,7 @@ interface IssuanceDeps {
   verdicts: { ask(asked: Asked): Verdict;
               refusal(verdict: Verdict, sentence?: string): Json };
   sessions(): Json;
+  delegations(): Json;
   correlation(): Json;
   explanations(): Json;
 }
@@ -114,6 +121,9 @@ class AgentIssuance {
       verdicts: verdicts,
       sessions: function (): Json {
         return require('./agent_sessions');
+      },
+      delegations: function (): Json {
+        return require('./agent_delegations');
       },
       correlation: function (): Json {
         return require('./agent_correlation');
@@ -360,7 +370,9 @@ class AgentIssuance {
       AgentIssuance.values(verdict.kept, 'target')[0] || '');
     const session = this.deps.sessions().resolve({ agentId: wanted.agentId,
       delegationId: wanted.relationshipId, audience: audience,
-      named: wanted.sessionId, prior: wanted.priorSessionId });
+      named: wanted.sessionId, prior: wanted.priorSessionId,
+      unattended: facts.unattended, from: wanted.fromSessionId,
+      workload: wanted.workload });
     if (!session || session.ok !== true) {
       log.debug("Leaving AgentIssuance.issue(). No session.");
       return session;
@@ -406,6 +418,56 @@ class AgentIssuance {
       targets: AgentIssuance.values(verdict.kept, 'target') }
       : this.deps.verdicts.refusal(verdict);
     log.debug("Leaving AgentIssuance.issueItself(). " + verdict.ok);
+    return out;
+  }
+
+  /**
+   * Decides a token an agent asks for with its own credential alone. Once its
+   * sponsor has let it run with nobody present, it is decided on that
+   * delegation, as an exchange is, and never as a token of its own: a
+   * delegation that is over refuses. An agent nobody let has a token of its
+   * own (`issueItself()`).
+   *
+   * @param wanted - as `issue()`'s, with `named`, and `own`
+   * @returns `issue()`'s answer with `relationshipId`, `situation` and
+   *   `subject`, or `issueItself()`'s
+   */
+  issueAlone(wanted: Wanted): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.issueAlone(). " + wanted.door);
+    const delegations = this.deps.delegations();
+    let named = String(wanted.named || '');
+    if (!named && wanted.sessionId) {
+      const held = this.deps.sessions().get(wanted.sessionId);
+      if (held.ok !== true) {
+        log.debug("Leaving AgentIssuance.issueAlone(). No session.");
+        return held;
+      }
+      named = String(held.session.delegationId);
+    }
+    const found = delegations.unattendedOf(wanted.agentId, named);
+    if (found.ok !== true) {
+      log.debug("Leaving AgentIssuance.issueAlone(). Not one.");
+      return found;
+    }
+    const asked = (wanted.audiences || []).length > 0 ||
+      (wanted.targets || []).length > 0;
+    if (!found.id) {
+      log.debug("Leaving AgentIssuance.issueAlone(). For itself.");
+      return this.issueItself(asked || !wanted.own ? wanted
+        : Object.assign({}, wanted, { audiences: wanted.own }));
+    }
+    const row = delegations.read(found.id);
+    const only = !asked && row.ok === true &&
+      row.relationship.audiences.length === 1
+      ? row.relationship.audiences : wanted.own;
+    const out = this.issue(Object.assign({}, wanted,
+      { relationshipId: found.id }, asked ? {} : { audiences: only || [] }));
+    if (out.ok === true) {
+      Object.assign(out, { relationshipId: found.id,
+        situation: 'agent-for-sponsor', subject: String(wanted.agentId) });
+    }
+    log.debug("Leaving AgentIssuance.issueAlone(). " + out.ok);
     return out;
   }
 
@@ -524,6 +586,7 @@ export = {
   issue: (wanted: Wanted): Json => shared.issue(wanted),
   wouldIssue: (wanted: Wanted): boolean => shared.wouldIssue(wanted),
   issueItself: (wanted: Wanted): Json => shared.issueItself(wanted),
+  issueAlone: (wanted: Wanted): Json => shared.issueAlone(wanted),
   mayIssue: (wanted: Wanted): Json => shared.mayIssue(wanted),
   mayAsk: (wanted: Wanted): Json => shared.mayAsk(wanted),
   mayRenew: (wanted: Wanted, questions: Question[]): Json =>

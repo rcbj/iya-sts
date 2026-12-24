@@ -922,6 +922,7 @@
   "stsAgentPauseCondition": 1810,
   "stsAgentPauseRule": 1811,
   "stsAgentDrill": 1812,
+  "stsDelegationUnattended": 1840,
   "stsDelegationOperationClass": 1808
  },
  "classes": {

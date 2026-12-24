@@ -26,14 +26,12 @@
 // ===========================================================================
 
 const assert = require('assert');
-const grpc = require('@grpc/grpc-js');
-const protoLoader = require('@grpc/proto-loader');
-const path = require('path');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const exchangeKit = require('./agent_exchange_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
 const facts = require('./service_facts.js');
+const { place: workloadApi, svid } = require('./agent_svid_kit.js');
 const { declineToRun } = require('./expectation.js');
 
 const log = require('bunyan').createLogger({ name: 'sts_agent_svid',
@@ -45,38 +43,6 @@ const JWT = exchangeKit.TYPE + 'jwt';
 const SHORT_S = 5;
 const job = kit.counter(log);
 const entries = [];
-
-async function svid(place, id, audience) {
-  log.debug('Entering svid(). ' + id);
-  let last = null;
-  // The Workload API may be another node's, which reads the entry when the
-  // store reaches it.
-  for (let i = 0; i < 40; i += 1) {
-    last = await new Promise(function (resolve) {
-      const client = new place.Service(place.target,
-        grpc.credentials.createInsecure(),
-        { 'grpc.use_local_subchannel_pool': 1 });
-      const metadata = new grpc.Metadata();
-      metadata.set('workload.spiffe.io', 'true');
-      client.FetchJWTSVID({ audience: [audience], spiffe_id: id }, metadata,
-        { deadline: Date.now() + 10000 }, function (error, value) {
-          client.close();
-          resolve({ error: error, value: value });
-        });
-    });
-    const got = !last.error && (last.value.svids || [])[0];
-    if (got) {
-      log.debug('Leaving svid().');
-      return got.svid;
-    }
-    await new Promise(function (resolve) {
-      setTimeout(resolve, 500);
-    });
-  }
-  log.debug('Leaving svid(). None.');
-  return assert.fail('no JWT-SVID for ' + id + ': ' +
-    (last.error && last.error.details));
-}
 
 async function register(place, id, ttl) {
   log.debug('Entering register(). ' + id);
@@ -210,15 +176,11 @@ async function main() {
     log.debug('Leaving main(). Skipped.');
     return;
   }
-  const definition = grpc.loadPackageDefinition(protoLoader.loadSync(
-    'workloadapi.proto', { keepCase: true, longs: String, enums: String,
-      defaults: true, oneofs: true,
-      includeDirs: [path.join(__dirname, '..', '..', 'spiffe', 'protos')] }));
-  const place = { Service: definition.SpiffeWorkloadAPI,
-    target: new URL(BASE).hostname + ':' + port,
+  const place = Object.assign(workloadApi(new URL(BASE).hostname + ':' +
+    port), {
     trust: 'spiffe://' + settings['spiffe.trustDomain'],
     selectors: 'transport:tcp, endpoint:' + settings['spiffe.grpcHost'] +
-      ':' + port };
+      ':' + port });
   try {
     await kit.classified(BASE, function () {
       return walk(place);

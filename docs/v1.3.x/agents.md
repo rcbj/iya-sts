@@ -465,6 +465,35 @@ authenticated. The SVID of another agent, or of a suspended or revoked
 credential, is refused. It is evidence only: with no delegation nothing is
 issued.
 
+The [execution session](agent-tokens.md#execution-sessions) records which
+SPIFFE ID was presented and when the SVID runs out, as `workload` and
+`workloadExpiresAt`.
+**The agent presents it, not a gateway in front of it**: the actor token of an
+exchange is the client that exchanges. A gateway that exchanges the agent's
+token opens a session that goes on from the agent's, named in `from`, and rests
+on what the agent presented. What a gateway presents of itself does not count
+as the agent's. The evidence is gone when the SVID runs out, when the
+credential is suspended or revoked, and when the agent's session ends. The
+agent presents a new SVID by exchanging again in that session. An exchange that
+presents none and names no session is not put in a session where one was
+presented.
+
+A realm can demand it. The parameter `evidenceClasses` of the
+[`agent-authorization`](#the-policy) policy names the classes of operations
+that need workload evidence from this run, such as `consequential`. It is
+`none` at first. An operation of such a class is refused without evidence, and
+a person's approval does not replace it.
+
+- Only a token exchange takes an SVID as the actor. A GNAP or WS-Trust request
+  that goes on from an agent's token rests on that agent's evidence, and one
+  that begins a run there has none.
+- An agent that [runs with nobody
+  present](agent-delegation.md#an-agent-that-runs-with-nobody-present) signs in
+  with its own credential and presents no SVID, so such a class is refused it.
+- The token is not bound to the SVID's key and carries no `cnf` for it. To bind
+  a token to a key its holder must prove, use a [certificate-bound or DPoP-bound
+  token](oauth-security.md).
+
 `resolveCredential` names the agent a live reference is bound to. A
 revoked reference does not resolve. The act does not change the agent.
 An OAuth client that was deleted after it was recorded still resolves:
@@ -550,7 +579,11 @@ covers token exchange, a person's sign-in to the agent, assertion grants, the
 agent's own client credentials, GNAP and WS-Trust. A client that is not an
 agent's is not asked about. An agent that asks for its own token acts for
 nobody, so it needs no delegation and no host. Its lifecycle, its workload
-evidence, its risk and a hold at any host it has still decide.
+evidence, its risk and a hold at any host it has still decide. **Once its
+sponsor has let it [run with nobody
+present](agent-delegation.md#an-agent-that-runs-with-nobody-present), it has no
+token of its own**: the same request is decided on that delegation, and needs
+the host.
 
 The realm reads the rest from its own records: the owner, the sponsor, the
 lifecycle, the depth of the delegation, the host and its holds, the execution
@@ -594,7 +627,8 @@ also bound the depth of a delegation and name operations no agent may do. An
 edit decides the next question. **With the policy deleted, disabled or
 damaged, every agent is refused.** Its parameter `runsAlone` says which
 [classes of operations](agent-governance.md#what-an-agent-may-do-alone) need no
-approval.
+approval, and `evidenceClasses` which need [workload
+evidence](#credentials-and-workload-bindings).
 
 A rule reads these attributes. The operation and the resource are the
 standard `action-id` and `resource-id`, both strings.
@@ -612,6 +646,8 @@ standard `action-id` and `resource-id`, both strings.
 | `urn:sts:xacml:agent:host` | environment | The ids of the hosts the agent runs on |
 | `urn:sts:xacml:agent:risk-level` | environment | `LOW`, `MEDIUM` or `HIGH` |
 | `urn:sts:xacml:agent:approval` | environment | `not-required` or `approved` |
+| `urn:sts:xacml:agent:workload-presented` | environment | The SPIFFE ID presented in this run, while it counts. Empty otherwise |
+| `urn:sts:xacml:agent:nobody-present` | environment | Whether the agent acts on a delegation with nobody present, a boolean |
 
 For example, in ALFA, a policy that keeps agents out of one API:
 

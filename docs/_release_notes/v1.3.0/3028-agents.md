@@ -130,6 +130,23 @@ allow there. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
 
+**An agent runs with nobody present only where its sponsor lets it.** A
+delegation has a new limit, `unattended`, off by default and shown in the
+portal as **May run with nobody present**. The agent's client credentials grant
+is then decided on that delegation, and is refused when the delegation is over.
+An operation that needs an approval still needs it.
+[An agent that runs with nobody
+present](agent-delegation.md#an-agent-that-runs-with-nobody-present) has the
+request.
+
+**A realm can demand workload evidence for an operation.** The execution
+session records the SPIFFE ID an agent presented as the actor token and when it
+runs out, and the session of a gateway that exchanges the agent's token goes on
+from it. The parameter `evidenceClasses` of the `agent-authorization` policy
+names the classes of operations that are refused without it. It is `none` at
+first. [Credentials and workload
+bindings](agents.md#credentials-and-workload-bindings) has the rules.
+
 **The governance of agents over SCIM**, off by default. With
 `scim.agentGovernance` and `scim.agents` on, an Agent carries the lifecycle
 state, autonomy level and validity of an individual Internet-Draft,

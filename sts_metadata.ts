@@ -7906,7 +7906,9 @@ const ENDPOINTS: EndpointEntry[] = [
     effect: 'grants, suspends, resumes, completes or revokes a delegation',
     what: 'NON-SPEC (#3028). grant records who an agent acts for, within ' +
           'which limits, for which operations and until when. A child ' +
-          'cannot widen its parent. complete lists the operations of a ' +
+          'cannot widen its parent. unattended lets the agent run with ' +
+          'nobody present, and only its sponsor grants it. ' +
+          'complete lists the operations of a ' +
           'delegation stored with none, which gets no token until then. ' +
           'Revoking a parent revokes what stands on it. suspend, resume ' +
           'and revoke take a reason for the history. Nothing here ' +
@@ -7928,9 +7930,10 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'Agent sessions', specs: ['openapi'],
     effect: 'lists the realm\'s agent execution sessions, or reads one',
     what: 'NON-SPEC (#3028). A session names the agent, the delegation and ' +
-          'the audience it was opened for, and whether it is live. An ' +
-          'ended one stays readable for a time. Mirrors GET ' +
-          '/admin/agent-sessions.' },
+          'the audience it was opened for, whether it is live, the ' +
+          'session it goes on from, and the workload credential the agent ' +
+          'presented in it. An ended one stays readable for a time. ' +
+          'Mirrors GET /admin/agent-sessions.' },
   { path: '/admin-api/agent-sessions/open', group: 'Management API',
     name: 'Open an agent session', specs: ['openapi'],
     effect: 'opens an execution session for an agent',

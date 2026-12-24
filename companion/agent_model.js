@@ -17,8 +17,9 @@
 // IT IS A TABLE AND NOT A MODEL. `_setup` gives rules, `{ when, calls, say
 // }`. The first whose `when` is in the last thing the user said is played:
 // one call of `calls` for each turn, then `say`, in which `{results}` is what
-// the tools answered. It holds nothing between two requests: the turn is
-// counted in the conversation it is sent, as a real one is.
+// the tools answered, and `{context}` what the system messages say. It holds
+// nothing between two requests: the turn is counted in the conversation it is
+// sent, as a real one is.
 //
 // A CALL NAMES A TOOL BY WHAT IT IS CALLED AT ITS SERVICE. A gateway may show
 // it under a longer name (`payroll-read`, `payroll_read`), so the tool
@@ -108,6 +109,10 @@ function next(rules, asked) {
       : "I have no answer to that.").replace("{results}", function () {
       return since.filter(function (one) {
         return one.role === "tool";
+      }).map(textOf).join("\n");
+    }).replace("{context}", function () {
+      return messages.filter(function (one) {
+        return (one || {}).role === "system";
       }).map(textOf).join("\n");
     });
   }

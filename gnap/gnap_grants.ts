@@ -2449,6 +2449,7 @@ class GnapGrants {
       request: { tokens: asked.tokens, multiple: asked.multiple,
                  subject: asked.subject,
                  agentSession: asked.agentSession,
+                 agentDelegation: asked.agentDelegation,
                  transaction: asked.transaction || null,
                  interact: asked.interact },
       userHint: resolved.username,
@@ -2746,19 +2747,26 @@ class GnapGrants {
     return { kept: projected.kept, approval: projected.approval || null };
   }
 
-  // What an agent's client may have as that agent, acting for nobody. Its
+  // What an agent's client may have with nobody present: on the delegation
+  // its sponsor lets it run on, or as that agent, acting for nobody. Its
   // tokens name the agent, so that every use asks again.
   private agentItself(grant, app, caller): Record<string, any> {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.agentItself().");
     const wanted = grant.decision.tokens || [];
+    const named = grant.request.transaction;
     const rights = require('../oauth-oidc/agent_renewal').rights(
       this.flatAccess(wanted));
     const granted = caller.ok === true
-      ? require('../common/agent_issuance').issueItself({
+      ? require('../common/agent_issuance').issueAlone({
         agentId: caller.agentId, clientIds: this.clientNames(grant, app),
         door: 'gnap', grant: 'client_credentials', scopes: rights.scopes,
-        actions: rights.actions, targets: rights.targets }) : null;
+        actions: rights.actions, targets: rights.targets, settles: true,
+        named: grant.request.agentDelegation,
+        // The session a person was asked to approve a transaction in.
+        sessionId: grant.agentClaims && grant.agentClaims.sessionId,
+        transaction: named ? { operation: named.actions[0],
+                               resource: named.identifier } : null }) : null;
     if (!granted || granted.ok !== true) {
       log.debug("Leaving GnapGrants.agentItself(). Refused.");
       return { refused: this.refusal(
@@ -2769,9 +2777,33 @@ class GnapGrants {
         'request_denied', HttpStatus.FORBIDDEN) };
     }
     grant.agentClaims = { sts_agent: caller.agentId };
-    log.debug("Leaving GnapGrants.agentItself(). Granted.");
-    return { kept: { scopes: granted.scopes, targets: granted.targets,
-                     all: true }, approval: null };
+    if (!granted.relationshipId) {
+      log.debug("Leaving GnapGrants.agentItself(). For itself.");
+      return { kept: { scopes: granted.scopes, targets: granted.targets,
+                       all: true }, approval: null };
+    }
+    const kept = { scopes: granted.scopes, targets: granted.targets };
+    const held = require('../common/agent_delegations').liveById(
+      granted.relationshipId);
+    if (held.ok !== true || !this.rightsOnly(wanted, kept).length) {
+      log.debug("Leaving GnapGrants.agentItself(). Nothing left.");
+      return { refused: this.refusal(held.ok === true ? 'STS-AGENT-0106'
+        : 'STS-AGENT-0105', 'The intersection of the request and the ' +
+        'relationship is empty.', 'request_denied', HttpStatus.FORBIDDEN) };
+    }
+    this.copyAgentClaims(granted, grant.agentClaims);
+    grant.actorChain = require('../oauth-oidc/agent_act_chain')
+      .onRelationship(undefined, caller.agentId, grant.grantEndpoint,
+                      grant.client.identifier, granted.relationshipId);
+    const needed = granted.asks === true || require(
+      '../common/agent_approvals').requiresApproval(held.relationship);
+    log.debug("Leaving GnapGrants.agentItself(). On a delegation.");
+    return { kept: kept, approval: !needed ? null : {
+      relationship: held.relationship, agentId: caller.agentId,
+      hostId: this.clientNames(grant, app).map((one) => String(
+        require('../common/agent_hosts').hostForClient(one) || ''))
+        .filter(Boolean)[0] || '',
+      risk: String(granted.risk || '') } };
   }
 
   // The token a derived grant came from, while it is one to derive from.
@@ -3506,6 +3538,9 @@ class GnapGrants {
       if (!relationship) {
         relationship = require('../oauth-oidc/agent_exchange').onward(
           existing || {}, agentId);
+      } else {
+        relationship = require('../oauth-oidc/agent_exchange').arrivedWith(
+          relationship, existing || {});
       }
       input.agentId = agentId;
       input.subject = this.derivedSubject(agentId, username,

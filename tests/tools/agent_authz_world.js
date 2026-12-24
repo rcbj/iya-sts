@@ -251,6 +251,7 @@ function doorsOf(w) {
 }
 
 module.exports = {
+  FUTURE: FUTURE,
   RESOURCE: RESOURCE,
   registers: registers,
   must: must,

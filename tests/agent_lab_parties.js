@@ -721,10 +721,13 @@ async function signals(t, w) {
         agent_host: { format: 'opaque', id: 'h-1' } } } };
   for (const name of Object.keys(cases)) {
     await listen();
+    // The token `doors()` makes is one from before the event. Made after it,
+    // in a later second, it would be let in.
+    const before = { iat: Math.floor(Date.now() / 1000) };
     const taken = await push(w, cases[name]);
     w.realm.questions.length = 0;
     w.realm.introspected.length = 0;
-    each[name] = [taken.status, await doors(w, token),
+    each[name] = [taken.status, await doors(w, token, before),
       w.realm.questions.length + w.realm.introspected.length > 0].join(' ');
   }
   const stops = '202 401,401,401 false';

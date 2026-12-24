@@ -64,6 +64,7 @@ declare namespace IyaDomain {
     approval?: string;
     backupApproverGroup?: string;
     operationClasses?: string[];
+    unattended?: boolean;
     notBefore?: string;
     realm?: string;
   }

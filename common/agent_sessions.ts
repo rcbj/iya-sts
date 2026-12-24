@@ -112,6 +112,15 @@ interface SessionRow {
   openedAt: number;
   expiresAt: number;
   mark: string;
+  // Whether it was opened with nobody present. A session of that kind is
+  // never joined by a request with somebody there, nor the other way round.
+  unattended?: boolean;
+  // The session of the token this one began with, another agent's, or ''.
+  from?: string;
+  // The workload credential the agent presented in this session, verified,
+  // and the instant it runs out.
+  workload?: string;
+  workloadUntil?: number;
   endedAt: number;
   endReason: string;
 }
@@ -127,6 +136,15 @@ interface SessionView {
   expiresAt: string;
   endedAt: string;
   endReason: string;
+  from: string;
+  workload: string;
+  workloadExpiresAt: string;
+}
+
+/** A workload credential an agent presented, as a door verified it. */
+interface Workload {
+  spiffeId: string;
+  expiresAt: number;
 }
 
 interface SessionDeps {
@@ -145,6 +163,8 @@ interface OpenBody {
   agentId?: unknown;
   delegationId?: unknown;
   audience?: unknown;
+  unattended?: unknown;
+  from?: unknown;
 }
 
 interface SessionOk {
@@ -198,14 +218,21 @@ const SESSION_ROWS = {
     }
     return keys;
   },
-  // Ending is one way. Two endings become the earlier one.
+  // Ending is one way. Two endings become the earlier one. Of two workloads
+  // presented, the one that lasts longer stays, whichever ending does.
   mergeRow: function (mine: SessionRow, theirs: SessionRow): SessionRow {
     helpers.log.debug("Entering mergeSession().");
     const mineFirst = mine.endedAt !== theirs.endedAt
       ? (!theirs.endedAt || (!!mine.endedAt && mine.endedAt < theirs.endedAt))
       : mine.endReason >= theirs.endReason;
+    const kept = mineFirst ? mine : theirs;
+    const other = mineFirst ? theirs : mine;
+    const out = (other.workloadUntil || 0) > (kept.workloadUntil || 0)
+      ? Object.assign({}, kept, { workload: other.workload,
+                                  workloadUntil: other.workloadUntil })
+      : kept;
     helpers.log.debug("Leaving mergeSession().");
-    return mineFirst ? mine : theirs;
+    return out;
   },
   expiresAt: function (row: SessionRow): number {
     return (row.endedAt || row.expiresAt) + RETAIN_MS;
@@ -642,7 +669,10 @@ class AgentSessions {
       openedAt: iso(now.openedAt),
       expiresAt: iso(now.expiresAt),
       endedAt: iso(now.endedAt),
-      endReason: now.endReason || (dead ? dead.reason : '')
+      endReason: now.endReason || (dead ? dead.reason : ''),
+      from: now.from || '',
+      workload: now.workload || '',
+      workloadExpiresAt: iso(now.workloadUntil || 0)
     };
     log.debug("Leaving AgentSessions.view(). " + out.live);
     return out;
@@ -726,7 +756,8 @@ class AgentSessions {
   /**
    * Opens one session in the ambient realm.
    *
-   * @param input - `agentId`, `delegationId` and `audience`
+   * @param input - `agentId`, `delegationId`, `audience`, and for an
+   *   issuance `unattended` and `from`
    * @returns the session, or a refusal
    */
   open(input: unknown): SessionOk | Refused {
@@ -785,6 +816,8 @@ class AgentSessions {
       expiresAt: Math.min(Date.parse(relationship.expiresAt),
         at + LIFETIME_MS),
       mark: chain.mark,
+      unattended: body.unattended === true,
+      from: this.text(body.from),
       endedAt: 0,
       endReason: ''
     };
@@ -897,10 +930,70 @@ class AgentSessions {
     const out = row ? { agent: 'agent:' + row.agentId,
       delegationId: row.delegationId, audience: row.audience,
       expiresAt: new Date(row.expiresAt).toISOString(),
+      unattended: row.unattended === true,
       state: row.endedAt ? 'ended'
         : (row.mark === mark ? 'open' : 'suspended') } : null;
     log.debug("Leaving AgentSessions.stored(). " + (out && out.state));
     return out;
+  }
+
+  /**
+   * Records the workload credential an agent presented in a session. The one
+   * that lasts longer stays, so an older request that ends later changes
+   * nothing.
+   *
+   * @param id - the agent's own session
+   * @param shown - the credential, as the door verified it
+   */
+  private presented(id: string, shown: Workload): void {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.presented().");
+    store.change(id, function (row: SessionRow): void {
+      if (shown.expiresAt > (row.workloadUntil || 0)) {
+        row.workload = shown.spiffeId;
+        row.workloadUntil = shown.expiresAt;
+      }
+    });
+    log.debug("Leaving AgentSessions.presented().");
+  }
+
+  /**
+   * Whether a session went on from another agent's.
+   *
+   * @param id - the session
+   * @returns true when it did
+   */
+  wentOn(id: unknown): boolean {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.wentOn().");
+    const row = store.get(this.text(id));
+    log.debug("Leaving AgentSessions.wentOn().");
+    return !!row && !!row.from;
+  }
+
+  /**
+   * The workload credential of a run: what was presented in the session the
+   * work began with, which is this one or the first of those its tokens came
+   * from. A gateway's own is not the agent's, so nothing on the way counts.
+   * An unreadable store throws, and its caller refuses.
+   *
+   * @param id - the session asked about
+   * @returns whose it is and which, or null where none was presented, it ran
+   *   out, or that session is over
+   */
+  evidence(id: unknown): { agentId: string, spiffeId: string } | null {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.evidence().");
+    let row = store.get(this.text(id));
+    for (let hops = 0; row && row.from && hops < CHAIN_MAX; hops += 1) {
+      row = store.get(row.from);
+    }
+    const now = this.deps.now();
+    const stands = !!row && !row.from && !row.endedAt && !!row.workload &&
+      row.expiresAt > now && (row.workloadUntil || 0) > now;
+    log.debug("Leaving AgentSessions.evidence(). " + stands);
+    return stands ? { agentId: 'urn:uuid:' + (row as SessionRow).agentId,
+      spiffeId: String((row as SessionRow).workload) } : null;
   }
 
   /**
@@ -1013,8 +1106,10 @@ class AgentSessions {
    * delegation, at this audience. It is not replaced by another: an
    * ended session ends what was started in it.
    *
-   * @param input - `agentId`, `delegationId`, `audience`, and the
-   *   optional `named` and `prior` session ids
+   * @param input - `agentId`, `delegationId`, `audience`, `unattended`,
+   *   whether nobody is present, `from`, the session of another agent's
+   *   token it was asked with, `workload`, the credential the agent presented
+   *   beside it, and the optional `named` and `prior` session ids
    * @returns the session, or a refusal
    */
   resolve(input: Json): SessionOk | Refused {
@@ -1025,28 +1120,49 @@ class AgentSessions {
     const delegationId = this.text(body.delegationId);
     const audience = this.text(body.audience);
     const id = this.text(body.named) || this.text(body.prior);
+    const unattended = body.unattended === true;
+    const from = this.text(body.from);
+    const joined = (session: SessionView): SessionOk => {
+      if (body.workload) {
+        this.presented(session.id, body.workload);
+      }
+      return { ok: true, session: session };
+    };
     if (id) {
       const held = this.get(id);
       let out = held;
       if (held.ok === true) {
         const one = held.session;
         if (one.agentId !== agentId || one.delegationId !== delegationId ||
-            one.audience !== audience) {
+            one.audience !== audience ||
+            // A token presented again stays in the session it was issued in.
+            (!!this.text(body.named) && unattended !==
+             !!(store.get(one.id) as SessionRow).unattended) ||
+            // Nor may a run name one that went on from another's.
+            (!this.text(body.prior) && one.from !== from)) {
           out = this.refuse('STS-AGENT-0394', OTHER_SESSION);
         } else if (!one.live) {
           out = this.refuse('STS-AGENT-0092', NOT_LIVE);
+        } else {
+          out = joined(one);
         }
       }
       log.debug("Leaving AgentSessions.resolve(). Named: " + out.ok);
       return out;
     }
     const rows = this.ordered(store.keys('open:' + agentId + '\n' +
-      delegationId + '\n' + audience));
+      delegationId + '\n' + audience)).filter((row) =>
+      (row.unattended === true) === unattended &&
+      (row.from || '') === from &&
+      // A request that shows no credential does not get what another showed,
+      // and one that does lends nothing to a run that had none.
+      (row.workload || '') === (body.workload
+        ? body.workload.spiffeId : ''));
     for (let i = rows.length - 1; i >= 0; i -= 1) {
       const one = this.view(rows[i]);
       if (one.live) {
         log.debug("Leaving AgentSessions.resolve(). The newest.");
-        return { ok: true, session: one };
+        return joined(one);
       }
     }
     // The next request takes this session before this one has ended, so it is
@@ -1054,12 +1170,13 @@ class AgentSessions {
     // the other's token names would be gone. One with no token in it gives
     // nobody anything.
     const opened = writeScope.independent(() => this.open({
-      agentId: agentId, delegationId: delegationId, audience: audience })) as
-        SessionOk | Refused;
+      agentId: agentId, delegationId: delegationId, audience: audience,
+      unattended: unattended, from: from })) as SessionOk | Refused;
     if (opened.ok === true) {
       this.audited('agent.session.opened',
         store.get(opened.session.id) as SessionRow,
         'An issuance opened an execution session.');
+      joined(opened.session);
     }
     log.debug("Leaving AgentSessions.resolve(). Opened: " + opened.ok);
     return opened;

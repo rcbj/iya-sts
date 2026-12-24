@@ -71,7 +71,7 @@ const CAPABILITIES = {
                   checksKey: false },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
-                  a2aCarries: true, a2aChecks: false, unattended: true,
+                  a2aCarries: true, a2aChecks: false, unattended: false,
                   retrieves: false, approves: false,
                   checksKey: false },
   bifrost: { takesToken: false, exchanges: false, asksAuthzen: false,
@@ -309,6 +309,74 @@ async function passesOn(s) {
     'passed on, and ' + name + ' refused it (' + got.row.why + ').';
 }
 
+// The agent works with nobody present, and the service is called for whoever
+// signed in to the gateway.
+async function calledForSomebody(s) {
+  log.debug('Entering calledForSomebody().');
+  const agent = Object.keys(s.grants)[0];
+  const who = s.grants[agent].person;
+  const tool = s.serviceOf(outside(s).tool).tools.filter(function (one) {
+    return s.grants[agent].operations.indexOf(one.operation) >= 0;
+  })[0];
+  const party = s.serviceOf(tool.name).party;
+  await s.ask(agent, { self: true, message: worlds.trying(tool.name),
+                       services: [party.replace('service:', '')] });
+  const row = (await s.reached(party)).filter(function (one) {
+    return one.tool === tool.name && one.ok;
+  })[0];
+  assert.ok(row, 'the call of ' + tool.name + ' did not get through');
+  assert.strictEqual(row.claims.sub, s.people[who].sub,
+                     JSON.stringify(row.claims));
+  assert.notStrictEqual(row.claims.situation, 'agent-for-sponsor');
+  log.debug('Leaving calledForSomebody().');
+  return 'The agent worked with nobody present. The gateway called ' +
+    tool.name + ' with the token ' + who + ' had signed in for, so the ' +
+    'service saw ' + who + ' and not the agent.';
+}
+
+// The agent has a good token of its own, and the product lets nobody in who is
+// not a person it can name.
+async function knowsNoAgent(s) {
+  log.debug('Entering knowsNoAgent().');
+  const agent = Object.keys(s.grants)[0];
+  const service = services(s)[0];
+  const said = await s.ask(agent, { self: true, services: [service.name],
+    message: worlds.trying(service.tools[0].name) });
+  const own = s.tokenFor(said, service.name);
+  assert.ok(own, JSON.stringify(said).slice(0, 1500));
+  assert.strictEqual(own.sub, s.agents[agent].urn, JSON.stringify(own));
+  assert.strictEqual(own.username, undefined, JSON.stringify(own));
+  const listed = said.steps.filter(function (one) {
+    return one.step === 'tools';
+  })[0] || {};
+  assert.strictEqual(listed.status, HttpStatus.UNAUTHORIZED,
+                     JSON.stringify(said).slice(0, 1500));
+  assert.deepStrictEqual(await s.reached(service.party), []);
+  log.debug('Leaving knowsNoAgent().');
+  return 'The agent worked with nobody present and had a token of its own ' +
+    'for the gateway. The gateway takes a person\'s address from a token, ' +
+    'this one is about no person, and it answered 401.';
+}
+
+// The question goes to the model, and nothing is read for the person first.
+async function readsNothing(s) {
+  log.debug('Entering readsNothing().');
+  const said = await s.askModel(s.grants[Object.keys(s.grants)[0]].person,
+                                'Hello.');
+  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 400));
+  const rows = await s.reached();
+  assert.ok(rows.some(function (row) {
+    return row.party === 'model' && row.ok;
+  }), JSON.stringify(rows));
+  assert.ok(rows.every(function (row) {
+    return row.party === 'model';
+  }), JSON.stringify(rows));
+  log.debug('Leaving readsNothing().');
+  return 'A question to the model went through the gateway, and no service ' +
+    'was asked for anything. Here what a person may read is a tool the ' +
+    'agent calls.';
+}
+
 // A token bound to a key, with no proof of the key, and the call goes
 // through. `world.keyed` is the task a scenario did with a good one.
 async function anybodyHolds(s) {
@@ -367,50 +435,6 @@ async function neverWaits(s) {
     'refused, and ' + given.person + ' was asked nothing.';
 }
 
-// The agent works with nobody present, and the service is called for whoever
-// signed in to the gateway.
-async function calledForSomebody(s) {
-  log.debug('Entering calledForSomebody().');
-  const agent = Object.keys(s.grants)[0];
-  const who = s.grants[agent].person;
-  const tool = s.serviceOf(outside(s).tool).tools.filter(function (one) {
-    return s.grants[agent].operations.indexOf(one.operation) >= 0;
-  })[0];
-  const party = s.serviceOf(tool.name).party;
-  await s.ask(agent, { self: true, message: worlds.trying(tool.name),
-                       services: [party.replace('service:', '')] });
-  const row = (await s.reached(party)).filter(function (one) {
-    return one.tool === tool.name && one.ok;
-  })[0];
-  assert.ok(row, 'the call of ' + tool.name + ' did not get through');
-  assert.strictEqual(row.claims.sub, s.people[who].sub,
-                     JSON.stringify(row.claims));
-  assert.notStrictEqual(row.claims.situation, 'agent-for-sponsor');
-  log.debug('Leaving calledForSomebody().');
-  return 'The agent worked with nobody present. The gateway called ' +
-    tool.name + ' with the token ' + who + ' had signed in for, so the ' +
-    'service saw ' + who + ' and not the agent.';
-}
-
-// The question goes to the model, and nothing is read for the person first.
-async function readsNothing(s) {
-  log.debug('Entering readsNothing().');
-  const said = await s.askModel(s.grants[Object.keys(s.grants)[0]].person,
-                                'Hello.');
-  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 400));
-  const rows = await s.reached();
-  assert.ok(rows.some(function (row) {
-    return row.party === 'model' && row.ok;
-  }), JSON.stringify(rows));
-  assert.ok(rows.every(function (row) {
-    return row.party === 'model';
-  }), JSON.stringify(rows));
-  log.debug('Leaving readsNothing().');
-  return 'A question to the model went through the gateway, and no service ' +
-    'was asked for anything. Here what a person may read is a tool the ' +
-    'agent calls.';
-}
-
 // Nothing in the product takes the message.
 async function noPeer(s) {
   log.debug('Entering noPeer().');
@@ -440,6 +464,8 @@ const NOTHING = async function () {
 const lab = {
   name: 'lab', tag: 'lab', title: 'the lab\'s own gateway',
   inCompanion: true,
+  // The others ask for every scope of a service, whatever tool is called.
+  scopePerTool: true,
   limits: ['It is this repository\'s own, written to do every step.'],
   here: function () {
     log.debug('Entering here().');
@@ -871,7 +897,7 @@ const contextforge = {
     return { url: gateways.gatewayUrl(CF) + '/v1' };
   },
   proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn,
-    retrieves: readsNothing, approves: neverWaits,
+    unattended: knowsNoAgent, retrieves: readsNothing, approves: neverWaits,
     checksKey: anybodyHolds }
 };
 

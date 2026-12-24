@@ -52,7 +52,7 @@ const ACT_OF: Record<string, string> = Object.freeze({ narrow: 'restrict',
   end: 'revoke' });
 
 const NARROWS = Object.freeze(['scopes', 'audiences', 'resources',
-  'operations', 'delegates', 'expiresAt', 'approval']);
+  'operations', 'delegates', 'expiresAt', 'approval', 'unattended']);
 
 const OVER = Object.freeze(['revoked', 'terminated', 'expired']);
 
