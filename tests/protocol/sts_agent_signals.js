@@ -34,10 +34,13 @@
 
 const assert = require("assert");
 const http = require("http");
+const https = require("https");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_agent_signals");
+const facts = require("./service_facts.js");
 const HttpStatus = require('../../common/http_status');
 const exchange = require("./agent_exchange_kit.js");
+const testCa = require("./outbound_test_ca.js");
 const kit = require("./agent_job_kit.js");
 const portalSignin = require("./portal_signin.js");
 const ssfRoles = require("./ssf_roles.js");
@@ -164,7 +167,10 @@ async function quiet(one) {
 // ---------------------------------------------------------------- the world
 async function setUp(prefix, overrides) {
   log.debug("Entering setUp(). " + prefix);
-  const realm = await K.realm(prefix, "development", overrides);
+  // The mode of the service: that kit makes a development realm unasked.
+  const product = await facts.isProduct(K.base + "/admin-api");
+  const realm = await K.realm(prefix, product ? "product" : "development",
+                              overrides);
   const world = await exchange.world(K.rb(realm));
   world.realm = realm;
   world.tool = "agw-tool-" + world.stamp;
@@ -193,7 +199,7 @@ async function repeats(world) {
   log.debug("Entering repeats().");
   const agent = await world.agent("repeats", true);
   await kit.delegate(world.base, world.dn, agent.urn, world.dn, {
-    scopes: [exchange.SCOPE], heldScopes: [exchange.SCOPE],
+    scopes: [world.scope], heldScopes: [world.scope],
     audiences: [world.audience], approval: "ciba", operations: ["delete"] });
   await act(world, "/xacml/create-from-template", {
     template: "agent-approval", name: "repeat", p_personChooses: "yes",
@@ -203,7 +209,7 @@ async function repeats(world) {
   const asked = await world.exchange(agent.client, await world.signIn(), {
     authorization_details: JSON.stringify([{ type: "agent_transaction",
       transaction_id: "run-1", actions: ["delete"],
-      identifier: world.audience + "/exports",
+      identifier: world.audience + "exports",
       details: { reason: "expired" } }]) });
   assert.strictEqual(asked.json.error, "authorization_pending", asked.text);
   const portal = await portalSignin.signInToThePortal(world.base,
@@ -307,8 +313,8 @@ async function everyType(world, concerned, stranger) {
     delegator: await kit.personDn(world.base, other), delegate: agent.urn,
     sponsor: world.dn,
     expiresAt: "2099-01-01T00:00:00Z", operations: ["read"],
-    scopes: [exchange.SCOPE],
-    heldScopes: [exchange.SCOPE], audiences: [world.audience],
+    scopes: [world.scope],
+    heldScopes: [world.scope], audiences: [world.audience],
     resources: [world.audience] }, ["agent-delegation-changed granted"]);
   const row = { id: granted.relationship.id };
   await caused("/agent-delegations/suspend", row,
@@ -399,11 +405,12 @@ async function many(world, concerned) {
 }
 
 // ------------------------------------------------------ 4: a partner's word
-// The partner's transmitter: discovery, keys, a token, one poll stream.
-function partnerAt(tx) {
+// The partner's transmitter: discovery, keys, a token, one poll stream. With
+// `tls` it is asked over https.
+function partnerAt(tx, tls) {
   log.debug("Entering partnerAt().");
   log.debug("Leaving partnerAt().");
-  return http.createServer(function (req, res) {
+  const answered = function (req, res) {
     const path = new URL(req.url, "http://x").pathname;
     const answers = {
       "/jwks": { keys: [Object.assign(TX_KEY.publicKey.export(
@@ -411,8 +418,7 @@ function partnerAt(tx) {
       "/token": { access_token: "tx-token", token_type: "Bearer",
                   expires_in: 300 },
       "/stream": { stream_id: "s-1", iss: tx.iss, aud: "realm-receiver",
-        delivery: {
-        method: POLL, endpoint_url: tx.root + "/poll" } }
+        delivery: { method: POLL, endpoint_url: tx.root + "/poll" } }
     };
     const body = path.indexOf("/.well-known/ssf-configuration") === 0
       ? { issuer: tx.iss, jwks_uri: tx.root + "/jwks",
@@ -429,7 +435,27 @@ function partnerAt(tx) {
                     { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     });
-  });
+  };
+  return tls ? https.createServer(tls, answered) : http.createServer(answered);
+}
+
+// What the partner needs to be dialled in product: https, a certificate the
+// realm is told to trust, and its host on the realm's list. Null in
+// development, where it is asked in the clear.
+async function trusted(world) {
+  log.debug("Entering trusted().");
+  if (!await facts.isProduct(world.base + "/admin-api")) {
+    log.debug("Leaving trusted(). Development.");
+    return null;
+  }
+  const ca = await testCa.makeCa();
+  const file = testCa.publishCa(ca);
+  assert.ok(file, testCa.skipReason());
+  await K.set(world.realm, "federation.outboundCaFile", file);
+  await K.set(world.realm, "security.outboundAllowedHosts",
+              K.HOST + ",private,loopback");
+  log.debug("Leaving trusted().");
+  return testCa.listenerCertificate(ca, K.HOST);
 }
 
 // A partner's level of risk: one more assessment, which never lowers.
@@ -495,11 +521,12 @@ async function compromise(world, concerned) {
   log.debug("Entering compromise().");
   log.info("=== 4. a partner reports an agent compromised ===");
   const tx = { polls: [], root: "", iss: "" };
-  const server = partnerAt(tx);
+  const tls = await trusted(world);
+  const server = partnerAt(tx, tls);
   await new Promise(function (resolve) {
     server.listen(0, "0.0.0.0", resolve);
   });
-  tx.root = "http://" + K.HOST + ":" + server.address().port;
+  tx.root = (tls ? "https://" : "http://") + K.HOST + ":" + server.address().port;
   tx.iss = tx.root + "/partner";
   try {
     const agent = await world.agent("hit");

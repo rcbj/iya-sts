@@ -113,6 +113,13 @@ An agent's access token names the delegations above its own in
 tokens belong together.
 [Transaction Tokens](agent-tokens.md) has the request and the claims.
 
+**In product mode an API's scope is declared before a person can delegate
+it.** A scope no application declares is refused with a sentence that says so,
+and `STS-AGENT-0740` in the audit log. [Declaring a
+scope](agent-delegation.md#declaring-a-scope-so-that-it-can-be-delegated) has
+the steps. A GNAP action and a Transaction Token's scope match a permission
+declared this way.
+
 An audience and a resource follow the same rule: a delegator passes on only
 one whose application they may use themselves, and in product mode only one
 that an application registers. **A person delegates to an agent on the
@@ -228,6 +235,18 @@ owner, deputy, sponsor and operators, whoever may approve what it asks for,
 who answers for the host it runs on, and its own OAuth client or that of an
 agent above it. Nested groups are included. A registered client that an agent
 holds no longer updates or deletes its registration (RFC 7592).
+
+**An agent does not change what limits agents.** With Admin Write or
+`admin:security` it is still refused, over the management API and SCIM, the
+settings its rules read, every policy and what policies read, the roles and
+groups that give it its rights, who administers this service, undoing a
+revocation, resetting every setting at once, and removing a realm. The rule is
+built in: no policy, parameter or setting turns it off.
+
+**A change to an application that was not stored is answered as one.** Client
+secrets, observed addresses and certificates, registrations (RFC 7591 and RFC
+7592), AuthZEN caller scopes and access types answered success, with an audit
+row, when the directory had refused the entry. They answer the refusal now.
 
 **An agent has somebody who answers for it and something that stops it.** The
 sponsor is one enabled person, and when that person leaves, their manager is

@@ -92,6 +92,7 @@
   "delegation.agentHint": "The id the agent's owner gave you.",
   "delegation.several": "Separate several with a space.",
   "delegation.scopes": "Scopes",
+  "delegation.scopesHint": "What the agent may do. For a permission of an API, give its full identifier, which its owner knows. Separate several with a space.",
   "delegation.audiences": "Audiences",
   "delegation.audiencesHint": "Where the agent may use this. Separate several with a space. A service not named here is refused.",
   "delegation.resources": "Resources",

@@ -155,7 +155,7 @@ async function agentFor(w, name, named) {
   log.debug('Entering agentFor(). ' + name);
   const agent = await w.agent(name, true);
   agent.delegation = (await kit.delegate(BASE, w.dn, agent.urn, w.dn, {
-    scopes: [exchangeKit.SCOPE], heldScopes: [exchangeKit.SCOPE],
+    scopes: [w.scope], heldScopes: [w.scope],
     audiences: [w.audience], approval: 'ciba',
     operations: ['delete', 'archive', 'pay'] })).id;
   if (named) {
@@ -166,7 +166,7 @@ async function agentFor(w, name, named) {
   agent.act = function (changed, extra) {
     const detail = Object.assign({ type: 'agent_transaction',
       transaction_id: fresh(), actions: ['delete'],
-      identifier: w.audience + '/exports',
+      identifier: w.audience + 'exports',
       details: { reason: 'expired', megabytes: '500' } }, changed || {});
     return w.exchange(agent.client, subject, Object.assign({
       authorization_details: JSON.stringify([detail]) }, extra || {}));
@@ -393,7 +393,7 @@ async function hundred(w, alice) {
       assert.strictEqual(Date.parse(row.endsAt) - Date.parse(row.at),
                          DAYS * DAY_MS);
       assert.deepStrictEqual([row.operation, row.resource, row.chosenBy],
-        ['delete', w.audience + '/exports', w.username]);
+        ['delete', w.audience + 'exports', w.username]);
       assert.deepStrictEqual(row.limits.map(function (one) {
         return [one.name, one.value, one.limit];
       }).sort(), [['megabytes', '500', 'up-to'],
@@ -441,7 +441,7 @@ async function limits(w, alice) {
     limits: ['exact:reason', 'up-to:megabytes'] });
   const small = { reason: 'expired', megabytes: '1' };
   for (const changed of [{ actions: ['archive'] },
-    { identifier: w.audience + '/invoices' },
+    { identifier: w.audience + 'invoices' },
     { details: { reason: 'cancelled', megabytes: '1' } },
     { details: { reason: 'expired', megabytes: '500.01' } },
     { details: { megabytes: '1' } }, { details: { reason: 'expired' } },
@@ -474,7 +474,7 @@ async function payment(w, alice) {
   log.debug('Entering payment().');
   const agent = await agentFor(w, 'payer', true);
   const pay = function (amount, payee) {
-    return { actions: ['pay'], identifier: w.audience + '/accounts/1',
+    return { actions: ['pay'], identifier: w.audience + 'accounts/1',
       details: undefined, payee: payee || 'Acme Ltd', amount: amount,
       currency: 'EUR' };
   };
@@ -510,8 +510,14 @@ async function heldAndFailed(w, alice, agent) {
     assert.deepStrictEqual([row.state, row.runs], ['active', 2]);
   });
   runs(await agent.act(inside), '8. and once lifted, it goes on');
+  // An API this client may reach, and that the delegation does not name.
+  const other = 'std-other-' + STAMP;
+  const elsewhere = 'https://' + other + '.example.com';
+  await w.application(other, { oauthAudience: [elsewhere],
+    oauthDelegatedPermission: [],
+    appAllowedToActOnBehalfOf: [w.web, agent.client] });
   const wrong = function () {
-    return agent.act(inside, { audience: 'https://elsewhere.example' });
+    return agent.act(inside, { resource: elsewhere, scope: 'openid' });
   };
   const failed = await wrong();
   row = (await rowsOf(agent))[0];

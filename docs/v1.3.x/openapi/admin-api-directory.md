@@ -676,7 +676,7 @@ Scope: `admin:write`.
 | `parent` | string |  | The parent relationship's id. An agent delegator with none is refused. |
 | `resources` | list |  | Resources the relationship allows. A child cannot add one. One that is an absolute URI, or that names an application, is asked about as an audience is. |
 | `resources[]` | string |  |  |
-| `scopes` | list |  | Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one. |
+| `scopes` | list |  | Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one. Each is one the delegator holds. A permission of an API is written as its full identifier, the permission base URI and the name together. In product mode a scope that no application declares is refused. |
 | `scopes[]` | string |  |  |
 | `sponsor` | string |  | The sponsor: one enabled person. Not a group, an application or an agent. |
 

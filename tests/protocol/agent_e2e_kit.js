@@ -425,7 +425,7 @@ function stage(scenario, w, report) {
           return it.name === facts.tool;
         })[0];
       if (!tool || (made.resource === w.resource(facts.tool) &&
-          made.operation === tool.operation)) {
+          made.operation === (asked.operation || tool.operation))) {
         const policy = made.policy || {};
         row = one;
         why = made.decision + ', because ' + made.why + (policy.name
@@ -434,8 +434,9 @@ function stage(scenario, w, report) {
         break;
       }
     }
-    assert.ok(why || !seen.length, 'no decision is about calling ' +
-      facts.tool + ': ' + seen.join('; '));
+    assert.ok(why || !seen.length, 'no decision is about ' +
+      (asked.operation || 'calling') + ' ' + facts.tool + ': ' +
+      seen.join('; '));
     log.debug('Leaving auditAgrees().');
     return { row: row, query: query, why: why };
   }
@@ -503,7 +504,8 @@ function stage(scenario, w, report) {
    *   `received` `{ at, times, arguments }`; `at` is 'service:x', 'peer:x'
    *              or 'model'
    *   `audit`    `{ action, session | q, agent, delegation, outcome, code,
-   *              contains }`
+   *              contains }`, and for a decision `operation`, where it was
+   *              about something else than calling `facts.tool`
    *   or `{ none: 'why' }` for any of the four
    * @returns {Promise<object>} `{ row, audit }`: what arrived and the audit
    *   row

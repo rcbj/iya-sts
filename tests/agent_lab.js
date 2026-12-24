@@ -344,10 +344,16 @@ async function gateway(t, w) {
       }), '3d. refused, and nothing exchanged: ' + what,
     call.text + list.text);
     log.debug('Leaving refuse().');
+    return call.json.error;
   };
-  await refuse('a no', function () {
+  const no = await refuse('a no', function () {
     return { decision: false };
   });
+  const absent = (await w.mcp(token, 'tools/call',
+                              { name: 'nothing' })).json.error;
+  absent.data.tool = no.data.tool;
+  t.equal(JSON.stringify(absent), JSON.stringify(no),
+          '3d. in the same words as a tool there is not');
   await refuse('a yes that is text', function () {
     return { decision: 'true' };
   });
@@ -529,6 +535,42 @@ async function tool(t, w) {
   t.check((await w.tool(plain)).json.ok && (await w.tool(plain)).json.ok,
     '4d. one without a transaction is good until it expires');
 
+  // A permission asked for by its identifier is on its API's token by name.
+  const home = 'https://notes.example/';
+  const door = GATEWAY + '/lab.enter';
+  const declared = async function (scope) {
+    await w.setup({ gateway: { audience: GATEWAY, client: 'edge',
+      pep: 'asks', scope: door },
+    tools: [Object.assign({}, TOOLS[1], { audience: home, scope: scope })] });
+    const said = [];
+    for (const one of ['lab.read', 'lab.reading', home + 'lab.read']) {
+      const got = await w.tool(r.agent(home, { scope: one }));
+      said.push(got.json.ok ? 'ok' : got.json.reason);
+    }
+    return said.join();
+  };
+  t.equal(await declared(home + 'lab.read'), 'ok,another-scope,another-scope',
+    '4e. a declared permission is the name its own API gave it');
+  t.equal(await declared('https://other.example/lab.read'),
+    'another-scope,another-scope,another-scope',
+    '4e. and not one of the same name at another API');
+  r.forms.length = 0;
+  await w.run({ script: 'list-and-read' });
+  t.equal(r.forms.length && r.forms[0].get('scope'), door,
+    '4e. an agent asks for the gateway\'s own scope there, where it has one');
+  await w.setup({ agents: [{ name: 'worker', client: 'worker' },
+    { name: 'helper', client: 'helper', audience: 'https://helper.example' }]
+  });
+  r.forms.length = 0;
+  await w.run({ script: 'delegate-child', child: 'helper' });
+  t.equal(r.forms.slice(0, 2).map(function (one) {
+    return [one.get('client_id'), one.get('resource'),
+            one.get('scope')].join(' ');
+  }).join(), 'worker https://helper.example openid,helper ' + GATEWAY +
+    ' lab.read', '4f. an agent with an address of its own is handed a token ' +
+    'for it, and exchanges that one for the gateway');
+  await w.setup();
+
   const seen = [];
   w.lab.labs.get('default').tools.check(async function (call) {
     seen.push(call.headers['txn-token']);
@@ -643,7 +685,7 @@ async function shapes(t, w) {
     none.status === HttpStatus.UNAUTHORIZED &&
     /Bearer/.test(none.headers.get('www-authenticate')) &&
     person.json.error.data.reason === 'not-an-agent' &&
-    odd.json.error.code === -32601 && lost.json.error.code === -32602 &&
+    odd.json.error.code === -32601 && lost.json.error.code === -32001 &&
     text.json.error.code === -32700 && note.status === HttpStatus.ACCEPTED,
     '6a. MCP over HTTP', [init, none, person, odd, lost, text, note].map(
       function (one) {
@@ -734,5 +776,6 @@ module.exports = {
     'scripts play',
   run: run,
   // The stand-in realm and the lab, for `agent_lab_parties.js`.
+  WORKER: WORKER,
   world: world
 };

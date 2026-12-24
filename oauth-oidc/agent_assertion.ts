@@ -78,7 +78,11 @@ class AgentAssertion {
 
   /**
    * Whether a signed token's own header declares either kind, read without
-   * verifying: it is only ever a reason to refuse.
+   * verifying. It believes nothing the token says: elsewhere it is a reason
+   * to refuse, and at the token endpoint it sends the assertion to
+   * `AgentPlatformGrant.redeem()`, which verifies it against a registration
+   * and holds every scope to that. A grant that names no client is excused
+   * from a client's permission check for that reason alone.
    *
    * @param token - the token, or anything else
    * @returns true for either kind

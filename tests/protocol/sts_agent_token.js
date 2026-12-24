@@ -60,6 +60,15 @@
 //    delegation of one is not used for a token about the other, and the
 //    application's own token is served on its own delegation.
 //
+// SET UP AS AN INSTALLATION IS, so it runs in product mode as well: the tool
+// defines what is delegated as permissions of its API, the person's token is
+// for the web application, which delegates to the APIs, and each API accepts
+// the agents' clients (`agent_exchange_kit.js` argues it). A scope is asked
+// for and delegated by its identifier (`READ`), and a token for the tool
+// carries its name (`READ_NAME`). An agent hands its work on with a token for
+// the next agent's client (`handedTo()`), which is the application that then
+// exchanges it.
+//
 // `local: true`. The realm is removed.
 // ===========================================================================
 
@@ -70,6 +79,7 @@ const kit = require('./agent_job_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
 const portalSignin = require('./portal_signin.js');
 const registry = require('./sts_applications.js');
+const facts = require('./service_facts.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -100,9 +110,12 @@ const TOOL = 'agx-tool-' + STAMP;
 const OTHER = 'agx-other-' + STAMP;
 const AUDIENCE = 'https://' + TOOL + '.example.com/';
 const ELSEWHERE = 'https://' + OTHER + '.example.com';
-const REDIRECT = 'https://' + WEB + '.example.com/callback';
-const READ = 'agx.read';
-const WRITE = 'agx.write';
+const SITE = 'https://' + WEB + '.example.com/';
+const REDIRECT = SITE + 'callback';
+const READ_NAME = 'agx.read';
+const WRITE_NAME = 'agx.write';
+const READ = AUDIENCE + READ_NAME;
+const WRITE = AUDIENCE + WRITE_NAME;
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const TYPE = 'urn:ietf:params:oauth:token-type:';
 const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -116,6 +129,7 @@ const VAULT = 'agx-vault-' + STAMP;
 const VAULT_API = 'https://' + VAULT + '.example.com';
 const PAYER = 'agx-payer-' + STAMP;
 const KEEPER = 'agx-keeper-' + STAMP;
+const READER = 'agx-reader-' + STAMP;
 const AT_ONCE = 12;
 const EXPIRES_MS = 4000;
 
@@ -132,7 +146,8 @@ async function application(identifier, fields) {
     fields: Object.assign({ oauthClientId: [identifier],
       oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
       oauthTokenEndpointAuthMethod: 'client_secret_post',
-      oauthAllowedScope: [READ, WRITE, PAY] }, fields) });
+      oauthAllowedScope: [READ, WRITE, PAY, 'openid'],
+      oauthDelegatedPermission: [READ, WRITE] }, fields) });
   log.debug('Leaving application().');
 }
 
@@ -144,9 +159,30 @@ async function agentClient(name, fields) {
     oauthGrantType: [EXCHANGE, 'client_credentials', 'refresh_token'],
     appDelegationSemantics: ['delegation', 'impersonation'],
     appAllowedToDelegateTo: [TOOL, OTHER, VAULT] }, fields));
+  for (const api of [TOOL, OTHER]) {
+    await kit.admin(BASE, '/applications/add', { application: api,
+      attribute: 'appAllowedToActOnBehalfOf', value: client });
+  }
   const made = await kit.agent(BASE, ALICE, client, name + ' ' + STAMP);
   log.debug('Leaving agentClient().');
   return made;
+}
+
+function audienceOf(agent) {
+  log.debug('Entering audienceOf().');
+  log.debug('Leaving audienceOf().');
+  return 'https://' + agent.client + '.example.com';
+}
+
+// `from`, holding a token for the application `source`, may be issued one
+// for the client of `to`.
+async function hands(source, from, to) {
+  log.debug('Entering hands().');
+  await kit.admin(BASE, '/applications/add', { application: source,
+    attribute: 'appAllowedToDelegateTo', value: to.client });
+  await kit.admin(BASE, '/applications/add', { application: to.client,
+    attribute: 'appAllowedToActOnBehalfOf', value: from.client });
+  log.debug('Leaving hands().');
 }
 
 function token(client, form) {
@@ -165,11 +201,12 @@ function exchange(client, subject, extra) {
     resource: AUDIENCE, scope: READ + ' ' + WRITE }, extra || {}));
 }
 
-async function introspect(value, ended) {
+async function introspect(value, ended, as) {
   log.debug('Entering introspect().');
+  const client = as || TOOL;
   const r = await kit.call('POST', BASE + '/oauth2/introspect',
-    new URLSearchParams({ token: value, client_id: TOOL,
-      client_secret: secrets[TOOL] }));
+    new URLSearchParams({ token: value, client_id: client,
+      client_secret: secrets[client] }));
   assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   assert.strictEqual(r.json.active, !ended, r.text.slice(0, 300));
   log.debug('Leaving introspect().');
@@ -185,6 +222,15 @@ function refusal(status, error) {
   };
 }
 
+// The token `from` is issued for the next agent, from `subject`.
+async function handedTo(from, to, subject) {
+  log.debug('Entering handedTo().');
+  const r = await exchange(from.client, subject,
+    { resource: audienceOf(to), scope: 'openid' });
+  log.debug('Leaving handedTo().');
+  return issued(r, 'a token for the next agent');
+}
+
 function issued(r, what) {
   log.debug('Entering issued().');
   assert.ok(r.status === HttpStatus.OK && r.json.access_token,
@@ -195,11 +241,11 @@ function issued(r, what) {
 
 // A new token of the person's. Each agent is given its own: one that an
 // agent has exchanged is refused to another.
-async function signIn(who, scope) {
+async function signIn(who) {
   log.debug('Entering signIn().');
   const granted = await chain.authorizationCode(BASE, { clientId: WEB,
     redirectUri: REDIRECT, username: who || ALICE, password: PASSWORD,
-    scope: scope || READ + ' ' + WRITE, extra: { resource: AUDIENCE } });
+    scope: 'openid', extra: { resource: SITE } });
   const r = await token(WEB, { grant_type: 'authorization_code',
     code: granted.code, redirect_uri: REDIRECT,
     code_verifier: granted.verifier });
@@ -226,14 +272,16 @@ async function overlap() {
   await kit.host(BASE, world.alice, world.a.client);
   await kit.host(BASE, world.alice, world.b.client);
   world.first = await kit.delegate(BASE, world.alice, world.a.urn,
-    world.alice, { scopes: [READ], heldScopes: [READ, WRITE],
-      audiences: [AUDIENCE], depth: 2, delegates: [world.b.urn] });
+    world.alice, { scopes: [READ, 'openid'],
+      heldScopes: [READ, WRITE, 'openid'],
+      audiences: [AUDIENCE, audienceOf(world.b), audienceOf(world.c)],
+      depth: 2, delegates: [world.b.urn] });
   const r = await exchange(world.a.client, world.person);
   world.forPerson = issued(r, 'the agent\'s exchange');
   const seen = await introspect(world.forPerson);
   job.check('2. the token is the overlap and names the relationship',
     function () {
-      assert.strictEqual(seen.scope, READ);
+      assert.strictEqual(seen.scope, READ_NAME);
       assert.deepStrictEqual([].concat(seen.aud), [AUDIENCE]);
       assert.strictEqual(seen.relationshipId, world.first.id);
     });
@@ -245,7 +293,7 @@ async function overlap() {
         wider.text.slice(0, 300));
     });
   const away = await exchange(world.a.client, world.person,
-    { resource: ELSEWHERE });
+    { resource: ELSEWHERE, scope: 'openid' });
   const other = await exchange(world.b.client, world.person);
   const hidden = await exchange(world.a.client, world.person,
     { exchange_semantics: 'impersonation' });
@@ -268,14 +316,16 @@ async function situations() {
   log.debug('Entering situations().');
   const onward = await kit.delegate(BASE, world.a.urn, world.b.urn,
     world.alice, {
-    parent: world.first.id, scopes: [READ], heldScopes: [READ],
-    audiences: [AUDIENCE], depth: 1 });
+    parent: world.first.id, scopes: [READ, 'openid'],
+    heldScopes: [READ, 'openid'],
+    audiences: [AUDIENCE, audienceOf(world.c)], depth: 1 });
   const own = issued(await token(world.a.client, {
-    grant_type: 'client_credentials', scope: READ, resource: AUDIENCE }),
+    grant_type: 'client_credentials', scope: 'openid', resource: AUDIENCE }),
   'the agent\'s own token');
-  const nested = issued(await exchange(world.b.client, world.forPerson),
+  const nested = issued(await exchange(world.b.client,
+    await handedTo(world.a, world.b, await signIn())),
     'the second agent\'s exchange');
-  const seen = { person: await introspect(world.person),
+  const seen = { person: await introspect(world.person, false, WEB),
     forPerson: await introspect(world.forPerson),
     own: await introspect(own), forAgent: await introspect(nested) };
   log.info('situations: ' + JSON.stringify(seen));
@@ -295,7 +345,7 @@ async function situations() {
     assert.deepStrictEqual(seen.forAgent.relationshipAncestors,
                            [world.first.id]);
     assert.strictEqual(seen.forPerson.relationshipAncestors, undefined);
-    assert.strictEqual(seen.forAgent.scope, READ);
+    assert.strictEqual(seen.forAgent.scope, READ_NAME);
   });
   // Read off the token itself, and not only what introspection says.
   const acting = payload(nested).act;
@@ -306,10 +356,11 @@ async function situations() {
     assert.strictEqual(acting.act.act, undefined, told);
     assert.strictEqual(seen.forAgent.act.sub, world.b.urn);
   });
-  const third = await agentClient('third');
-  await kit.host(BASE, world.alice, third.client);
+  await kit.host(BASE, world.alice, world.c.client);
+  const presented = await handedTo(world.b, world.c,
+    await handedTo(world.a, world.b, await signIn()));
   await kit.refusedAs(BASE, 'STS-AGENT-0105', function () {
-    return exchange(third.client, nested);
+    return exchange(world.c.client, presented);
   }, refusal(HttpStatus.BAD_REQUEST, 'invalid_request'));
   job.check('15. a presented chain gives a third agent nothing',
     function () {});
@@ -395,7 +446,7 @@ async function renewal() {
     function () {
       assert.strictEqual(seen.relationshipId, relationship.id);
       assert.strictEqual(seen.situation, 'agent-for-person');
-      assert.strictEqual(seen.scope, READ);
+      assert.strictEqual(seen.scope, READ_NAME);
     });
   await kit.admin(BASE, '/agent-delegations/revoke',
     { id: relationship.id });
@@ -424,7 +475,7 @@ async function sessions() {
   const rival = await agentClient('rival');
   await kit.host(BASE, world.alice, agent.client);
   await kit.host(BASE, world.alice, rival.client);
-  const terms = { scopes: [READ], heldScopes: [READ],
+  const terms = { scopes: [READ, 'openid'], heldScopes: [READ, 'openid'],
     audiences: [AUDIENCE, ELSEWHERE] };
   const held = await kit.delegate(BASE, world.alice, agent.urn,
     world.alice, terms);
@@ -449,7 +500,8 @@ async function sessions() {
   const invalid = refusal(HttpStatus.BAD_REQUEST, 'invalid_request');
   const wrong = [
     ['another session', agent.client, p1, { agent_session: two.id }],
-    ['another audience', agent.client, p1, { resource: ELSEWHERE }],
+    ['another audience', agent.client, p1,
+      { resource: ELSEWHERE, scope: 'openid' }],
     ['another agent', rival.client, p1, {}],
     ['another agent\'s session', agent.client, p2,
       { agent_session: foreign.id }],
@@ -534,8 +586,9 @@ async function readAgain() {
   const below = await agentClient('lower');
   await kit.host(BASE, world.alice, above.client);
   await kit.host(BASE, world.alice, below.client);
-  const terms = { scopes: [READ], heldScopes: [READ],
-    audiences: [AUDIENCE] };
+  await hands(WEB, above, below);
+  const terms = { scopes: [READ, 'openid'], heldScopes: [READ, 'openid'],
+    audiences: [AUDIENCE, audienceOf(below)] };
   const issue = async function (extra) {
     const row = await kit.delegate(BASE, world.alice, above.urn,
       world.alice, Object.assign({ depth: 2, delegates: [below.urn] },
@@ -549,7 +602,8 @@ async function readAgain() {
     const made = await issue();
     await kit.delegate(BASE, above.urn, below.urn, world.alice,
       Object.assign({ parent: made.row.id, depth: 1 }, terms));
-    made.value = issued(await exchange(below.client, made.value),
+    made.value = issued(await exchange(below.client,
+      await handedTo(above, below, await signIn(ALICE))),
       'the second agent\'s token');
     await introspect(made.value);
     return made;
@@ -599,7 +653,7 @@ async function atTheTool() {
   // The person's own token, for the web application and not for the tool.
   const granted = await chain.authorizationCode(BASE, { clientId: WEB,
     redirectUri: REDIRECT, username: ALICE, password: PASSWORD,
-    scope: READ, extra: { resource: ELSEWHERE } });
+    scope: 'openid', extra: { resource: ELSEWHERE } });
   const own = issued(await token(WEB, { grant_type: 'authorization_code',
     code: granted.code, redirect_uri: REDIRECT,
     code_verifier: granted.verifier }), 'the person\'s own token');
@@ -630,8 +684,8 @@ async function whoIsAnAgent() {
   });
   job.check('10. a DN under another OU is not an agent', function () {});
   const direct = await token(world.a.client, { grant_type: EXCHANGE,
-    subject_token: world.forPerson, subject_token_type: TYPE +
-      'access_token', resource: ELSEWHERE, scope: READ });
+    subject_token: await signIn(), subject_token_type: TYPE +
+      'access_token', resource: ELSEWHERE, scope: 'openid' });
   job.check('10. an agent named by its urn is held to its relationship',
     function () {
       assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(direct),
@@ -824,18 +878,24 @@ async function ownClient() {
     function () {
       assert.strictEqual(gone.active, false, JSON.stringify(gone));
     });
-  const front = await fetch(BASE + '/oauth2/authorize?' +
-    new URLSearchParams({ client_id: agent.client, response_type: 'token',
-      redirect_uri: redirectUri, scope: READ, state: 's' }),
-  { redirect: 'manual' });
+  // Sent back to the client in development. In product a person who has not
+  // signed in is sent nowhere by a refusal (RFC 9700 section 4.11.2).
+  await kit.refusedAs(BASE, 'STS-AGENT-0399', async function () {
+    const front = await fetch(BASE + '/oauth2/authorize?' +
+      new URLSearchParams({ client_id: agent.client, response_type: 'token',
+        redirect_uri: redirectUri, scope: READ, state: 's' }),
+    { redirect: 'manual' });
+    return { status: front.status, json: {},
+             text: String(front.headers.get('location') || '') };
+  }, function (r) {
+    return r.text ? /error=unauthorized_client/.test(r.text)
+      : r.status === HttpStatus.BAD_REQUEST;
+  });
   job.check('12. the authorization endpoint issues it no token',
-    function () {
-      assert.ok(/error=unauthorized_client/.test(
-        front.headers.get('location') || ''), front.status + ' ' +
-        front.headers.get('location'));
-    });
+    function () {});
+  // For no API, so that nothing but whose it is can refuse it.
   const self = issued(await token(world.a.client, {
-    grant_type: 'client_credentials', scope: READ, resource: AUDIENCE }),
+    grant_type: 'client_credentials', scope: 'openid' }),
   'the agent\'s own token');
   const reused = [await exchange(world.a.client, self),
     await exchange(world.b.client, self)];
@@ -851,12 +911,21 @@ async function ownClient() {
 
 async function namesakes() {
   log.debug('Entering namesakes().');
-  await application(ALICE, { oauthAudience: ['https://' + ALICE +
-    '.example.com'], oauthGrantType: ['client_credentials'] });
+  const itself = 'https://' + ALICE + '.example.com';
+  await application(ALICE, { oauthAudience: [itself],
+    appAllowedToDelegateTo: [TOOL],
+    oauthGrantType: ['client_credentials'] });
   const dn = 'cn=' + ALICE + ',ou=applications,' +
     world.alice.replace(/^[^,]+,[^,]+,/, '');
   const terms = { scopes: [READ], heldScopes: [READ],
     audiences: [AUDIENCE] };
+  // An application holds an API's permission through a role. A person holds
+  // this one without.
+  await kit.admin(BASE, '/roles/create-role', { role: READER });
+  await kit.admin(BASE, '/roles/add-permission', { role: READER,
+    permission: READ });
+  await kit.admin(BASE, '/roles/add-member', { role: READER,
+    kind: 'application', member: ALICE });
   const hers = await agentClient('hers');
   const its = await agentClient('its');
   await kit.host(BASE, world.alice, hers.client);
@@ -865,7 +934,7 @@ async function namesakes() {
   const own = await kit.delegate(BASE, dn, its.urn, world.alice, terms);
   const about = async function () {
     return issued(await token(ALICE, { grant_type: 'client_credentials',
-      scope: READ, resource: AUDIENCE }), 'the application\'s own token');
+      scope: 'openid', resource: itself }), 'the application\'s own token');
   };
   const refused = refusal(HttpStatus.BAD_REQUEST, 'invalid_request');
   const person = await signIn();
@@ -927,13 +996,13 @@ function member(on, role) {
 }
 
 // The tool's permission and the vault, each behind a role of its own.
-async function gatedApis() {
+async function gatedApis(agent) {
   log.debug('Entering gatedApis().');
   await kit.admin(BASE, '/applications/add', { application: TOOL,
     attribute: 'oauthRoleGatedPermission', value: 'pay' });
   await application(VAULT, { oauthAudience: [VAULT_API],
     appRequiredRole: [KEEPER],
-    appAllowedToActOnBehalfOf: [WEB, TOOL] });
+    appAllowedToActOnBehalfOf: [WEB, TOOL, agent.client] });
   for (const role of [PAYER, KEEPER]) {
     await kit.admin(BASE, '/roles/create-role', { role: role });
   }
@@ -944,13 +1013,13 @@ async function gatedApis() {
 
 async function heldNow() {
   log.debug('Entering heldNow().');
-  await gatedApis();
   const agent = await agentClient('held');
+  await gatedApis(agent);
   await kit.host(BASE, world.alice, agent.client);
   const bad = refusal(HttpStatus.BAD_REQUEST, 'invalid_request');
   const grant = { delegator: world.alice, delegate: agent.urn,
     sponsor: world.alice, expiresAt: '2099-01-01T00:00:00Z',
-    scopes: [READ, PAY], audiences: [AUDIENCE, VAULT_API],
+    scopes: [READ, PAY, 'openid'], audiences: [AUDIENCE, VAULT_API],
     resources: [AUDIENCE, VAULT_API], operations: ['read'] };
   await kit.refusedAs(BASE, 'STS-AGENT-0416', function () {
     return kit.call('POST', BASE + '/admin-api/agent-delegations/grant',
@@ -969,8 +1038,8 @@ async function heldNow() {
   // `delegation`, so that the exchange policy judges the person by the
   // application the token came from, and not by the vault.
   const ask = async function (scope, resource, more) {
-    return exchange(agent.client, await signIn('', READ + ' ' + WRITE +
-      ' ' + PAY), Object.assign({ scope: scope, resource: resource,
+    return exchange(agent.client, await signIn(), Object.assign({
+      scope: scope, resource: resource,
       exchange_semantics: 'delegation' }, more || {}));
   };
   // THE AGENT'S OWN CLIENT IS A BOUND TOO. The person holds the permission
@@ -978,41 +1047,52 @@ async function heldNow() {
   const early = await ask(READ + ' ' + PAY, AUDIENCE);
   job.check('14. a permission the agent\'s client was not granted is left out',
     function () {
-      assert.strictEqual(payload(issued(early, 'the first')).scope, READ);
+      assert.strictEqual(payload(issued(early, 'the first')).scope,
+        READ_NAME);
     });
   await kit.admin(BASE, '/applications/add', { application: agent.client,
     attribute: 'oauthDelegatedPermission', value: PAY });
   const renewable = { requested_token_type: TYPE + 'refresh_token' };
   const paid = await ask(READ + ' ' + PAY, AUDIENCE, renewable);
-  const vault = await ask(READ, VAULT_API, renewable);
+  const vault = await ask('openid', VAULT_API, renewable);
   job.check('14. with the roles, both are issued', function () {
     // On a token for its one API a permission is its bare name.
     assert.strictEqual(payload(issued(paid, 'payroll')).scope,
-      READ + ' pay');
+      READ_NAME + ' pay');
     assert.deepStrictEqual([].concat(payload(issued(vault, 'vault')).aud),
       [VAULT_API]);
   });
   const renewed = await token(agent.client, { grant_type: 'refresh_token',
     refresh_token: vault.json.refresh_token });
   issued(renewed, 'the vault\'s refresh');
-  issued(await token(agent.client, { grant_type: 'refresh_token',
-    refresh_token: paid.json.refresh_token }), 'the payment\'s refresh');
+  // Product mode revokes what a person was issued when a role of theirs is
+  // taken away. Development narrows it to the scopes still held.
+  const product = await facts.isProduct(BASE + '/admin-api');
+  const again = await token(agent.client, { grant_type: 'refresh_token',
+    refresh_token: paid.json.refresh_token });
+  issued(again, 'the payment\'s refresh');
+  // Product mode replaces a refresh token when it is used.
+  const refresh = again.json.refresh_token || paid.json.refresh_token;
   const payOnly = issued(await ask(PAY, AUDIENCE), 'the payment alone');
   const full = await introspect(paid.json.access_token);
-  const renews = await introspect(paid.json.refresh_token);
+  // Its own client asks about a refresh token: no API is told of one.
+  const renews = await introspect(refresh, false,
+                                  agent.client);
   await member(false, PAYER);
-  const narrowed = await introspect(paid.json.access_token);
-  const renewsLess = await introspect(paid.json.refresh_token);
+  const narrowed = await introspect(paid.json.access_token, product);
+  const renewsLess = await introspect(refresh, product,
+                                      agent.client);
   const emptied = await introspect(payOnly, true);
   await member(false, KEEPER);
   const shutOut = await introspect(renewed.json.access_token, true);
   job.check('14. a token has the scopes the person still holds, and is ' +
     'not active with none', function () {
-    assert.strictEqual(full.scope, READ + ' pay');
-    assert.strictEqual(narrowed.active, true, JSON.stringify(narrowed));
-    assert.strictEqual(narrowed.scope, READ);
+    assert.strictEqual(full.scope, READ_NAME + ' pay');
+    assert.strictEqual(narrowed.active, !product, JSON.stringify(narrowed));
+    assert.strictEqual(narrowed.scope, product ? undefined : READ_NAME);
     assert.strictEqual(renews.scope.split(' ').length, 2, renews.scope);
-    assert.strictEqual(renewsLess.scope, READ);
+    // A refresh token is for no API, so it has what was granted.
+    assert.strictEqual(renewsLess.scope, product ? undefined : READ);
     assert.strictEqual(emptied.active, false, JSON.stringify(emptied));
   });
   job.check('14. nor for an API the person may no longer use', function () {
@@ -1020,7 +1100,7 @@ async function heldNow() {
   });
   const unpaid = await ask(PAY, AUDIENCE);
   const less = await ask(READ + ' ' + PAY, AUDIENCE);
-  const shut = await ask(READ, VAULT_API);
+  const shut = await ask('openid', VAULT_API);
   const stale = await token(agent.client, { grant_type: 'refresh_token',
     refresh_token: renewed.json.refresh_token ||
       vault.json.refresh_token });
@@ -1028,7 +1108,8 @@ async function heldNow() {
     '/admin-api/agent-delegations?relationship=' + row.id);
   job.check('14. without its role the scope is not issued', function () {
     assert.ok(!unpaid.json.access_token, unpaid.text.slice(0, 300));
-    assert.strictEqual(payload(issued(less, 'the rest')).scope, READ);
+    assert.strictEqual(payload(issued(less, 'the rest')).scope,
+      READ_NAME);
   });
   job.check('14. nor the audience, by an exchange or a refresh',
     function () {
@@ -1040,12 +1121,12 @@ async function heldNow() {
     function () {
       assert.deepStrictEqual(read.json.relationship.audiences,
         grant.audiences);
-      assert.deepStrictEqual(read.json.passesOn, { scopes: [READ],
-        operations: ['read'], audiences: [AUDIENCE],
+      assert.deepStrictEqual(read.json.passesOn, {
+        scopes: [READ, 'openid'], operations: ['read'], audiences: [AUDIENCE],
         resources: [AUDIENCE] });
     });
   await member(true, KEEPER);
-  const back = await ask(READ, VAULT_API);
+  const back = await ask('openid', VAULT_API);
   job.check('14. the role back, the audience is issued again', function () {
     issued(back, 'the vault again');
   });
@@ -1073,20 +1154,20 @@ async function parentRevoked() {
   for (const one of pair) {
     await kit.host(BASE, world.alice, one.client);
   }
-  const terms = { scopes: [READ], audiences: [AUDIENCE] };
+  await hands(WEB, pair[0], pair[1]);
+  const terms = { scopes: [READ, 'openid'],
+    audiences: [AUDIENCE, audienceOf(pair[1])] };
   const top = await kit.delegate(BASE, world.alice, pair[0].urn,
     world.alice, Object.assign({ depth: 2, delegates: [pair[1].urn] },
       terms));
   await kit.delegate(BASE, pair[0].urn, pair[1].urn,
     world.alice, Object.assign({ parent: top.id, depth: 1 }, terms));
   // Each exchange opens the session it runs in.
-  const first = issued(await exchange(pair[0].client, await signIn()),
-    'the parent agent');
+  const first = await handedTo(pair[0], pair[1], await signIn());
   issued(await exchange(pair[1].client, first), 'the child agent');
   const before = await liveSessions(pair);
   // A token the child has not exchanged, bought before the revoke.
-  const unused = issued(await exchange(pair[0].client, await signIn()),
-    'the parent agent again');
+  const unused = await handedTo(pair[0], pair[1], await signIn());
   await kit.admin(BASE, '/agent-delegations/revoke', { id: top.id });
   const bad = refusal(HttpStatus.BAD_REQUEST, 'invalid_request');
   const above = await exchange(pair[0].client, await signIn());
@@ -1134,7 +1215,7 @@ async function atOnce() {
   const row = await kit.delegate(BASE, world.alice, agent.urn, world.alice,
     { scopes: [READ], audiences: [AUDIENCE] });
   const people = [];
-  for (let i = 0; i < 2 * AT_ONCE + 1; i += 1) {
+  for (let i = 0; i < 3 * AT_ONCE + 1; i += 1) {
     people.push(await signIn());
   }
   const together = await Promise.all(people.slice(0, AT_ONCE)
@@ -1146,28 +1227,63 @@ async function atOnce() {
       together.forEach(function (r, i) {
         const seen = payload(issued(r, 'exchange ' + i));
         assert.strictEqual(seen.relationshipId, row.id);
-        assert.strictEqual(seen.scope, READ);
+        assert.strictEqual(seen.scope, READ_NAME);
       });
     });
-  // Each request writes to the one session's record. None may be rolled back
-  // over another, and none may leave its token out of it.
-  const seen = together.map(function (r) {
-    return payload(issued(r, 'an exchange at once'));
+  const read = function (answers) {
+    log.debug('Entering read().');
+    log.debug('Leaving read().');
+    return answers.map(function (r) {
+      return payload(issued(r, 'an exchange at once'));
+    });
+  };
+  // What the records of the sessions these tokens name say was issued.
+  const recorded = async function (tokens) {
+    log.debug('Entering recorded().');
+    const out = [];
+    for (const id of new Set(tokens.map(function (one) {
+      return one.sessionId;
+    }))) {
+      const kept = await kit.session(BASE, id);
+      kept.correlation.events.forEach(function (event) {
+        if (event.kind === 'issuance') {
+          out.push(id + ' ' + event.ref);
+        }
+      });
+    }
+    log.debug('Leaving recorded(). ' + out.length);
+    return out.sort();
+  };
+  const named = function (tokens) {
+    log.debug('Entering named().');
+    log.debug('Leaving named().');
+    return tokens.map(function (one) {
+      return one.sessionId + ' ' + one.jti;
+    }).sort();
+  };
+  // The first exchanges find no session. Each process that answers one opens
+  // its own, and every token is in the record of the session it names.
+  const first = read(together);
+  const opened = await recorded(first);
+  job.check('18. in a session whose record names it', function () {
+    assert.deepStrictEqual(opened, named(first));
   });
-  const kept = await kit.session(BASE, seen[0].sessionId);
-  job.check('18. in one session, whose record names every token issued',
+  // The next find one, and each request writes to its record. None may be
+  // rolled back over another, and none may leave its token out of it.
+  const next = read(await Promise.all(people.slice(2 * AT_ONCE, 3 * AT_ONCE)
+    .map(function (one) {
+      return exchange(agent.client, one);
+    })));
+  const kept = await recorded(next);
+  job.check('18. the next are in one session, whose record names them all',
     function () {
-      assert.strictEqual(new Set(seen.map(function (one) {
+      assert.strictEqual(new Set(next.map(function (one) {
         return one.sessionId;
       })).size, 1);
-      const named = kept.correlation.events.filter(function (event) {
-        return event.kind === 'issuance';
-      }).map(function (event) {
-        return event.ref;
-      });
-      assert.deepStrictEqual(named.sort(), seen.map(function (one) {
-        return one.jti;
-      }).sort());
+      assert.deepStrictEqual(kept, named(next.concat(first.filter(
+        function (one) {
+          return one.sessionId === next[0].sessionId;
+        }))));
     });
   const racing = people.slice(AT_ONCE, 2 * AT_ONCE).map(function (one) {
     return exchange(agent.client, one);
@@ -1176,7 +1292,7 @@ async function atOnce() {
     { id: row.id });
   const raced = await Promise.all(racing);
   await revoking;
-  const late = await exchange(agent.client, people[2 * AT_ONCE]);
+  const late = await exchange(agent.client, people[3 * AT_ONCE]);
   const bad = refusal(HttpStatus.BAD_REQUEST, 'invalid_request');
   job.check('18. with a revoke among them each is issued or refused, and ' +
     'none after it', function () {
@@ -1200,38 +1316,43 @@ async function formerly() {
     appDelegationSemantics: ['delegation', 'impersonation'],
     oauthGrantType: ['authorization_code', 'refresh_token', EXCHANGE,
       'client_credentials'] });
-  const authorize = function (extra) {
+  const authorize = function (scope, extra) {
     return chain.authorizationCode(BASE, { clientId: client,
       redirectUri: redirectUri, username: ALICE, password: PASSWORD,
-      scope: 'openid ' + READ, extra: extra });
+      scope: scope, extra: extra });
   };
   const redeem = function (granted) {
     return token(client, { grant_type: 'authorization_code',
       code: granted.code, redirect_uri: redirectUri,
       code_verifier: granted.verifier });
   };
-  const signedIn = await redeem(await authorize({ resource: AUDIENCE }));
+  await kit.admin(BASE, '/roles/add-member', { role: READER,
+    kind: 'application', member: client });
+  const read = 'openid ' + READ;
+  const signedIn = await redeem(await authorize(read,
+    { resource: AUDIENCE }));
   const held = { 'the person\'s access token':
     issued(signedIn, 'the code of an ordinary client'),
   'the person\'s token for UserInfo': issued(await redeem(
-    await authorize({})), 'a second code'),
+    await authorize('openid', {})), 'a second code'),
   'the refresh token': signedIn.json.refresh_token,
   'the client\'s own token': issued(await token(client, {
     grant_type: 'client_credentials', scope: READ, resource: AUDIENCE }),
   'its own token') };
-  const unspent = await authorize({ resource: AUDIENCE });
+  const unspent = await authorize(read, { resource: AUDIENCE });
   const userinfo = function () {
     return kit.call('GET', BASE + '/oauth2/userinfo', undefined, {
       Authorization: 'Bearer ' +
         held['the person\'s token for UserInfo'] });
   };
   for (const what of Object.keys(held)) {
-    await introspect(held[what]);
+    // Its own client asks: no API is told of a token that is not for it.
+    await introspect(held[what], false, client);
   }
   assert.strictEqual((await userinfo()).status, HttpStatus.OK);
   await kit.agent(BASE, ALICE, client, 'former ' + STAMP);
   for (const what of Object.keys(held)) {
-    await introspect(held[what], true);
+    await introspect(held[what], true, client);
     job.check('20. ' + what + ' is inactive once its client is an agent\'s',
       function () {});
   }
@@ -1298,16 +1419,23 @@ async function main() {
   await kit.classify(BASE);
   await registry.ensurePerson(BASE, ALICE, PASSWORD);
   await registry.ensurePerson(BASE, BOB, PASSWORD);
+  // First: a permission is defined before it is granted.
+  await application(TOOL, { oauthAudience: [AUDIENCE],
+    oauthPermissionBaseUri: AUDIENCE,
+    oauthPermission: [READ_NAME, WRITE_NAME, 'pay'],
+    oauthDelegatedPermission: [], appAllowedToDelegateTo: [OTHER] });
+  await application(OTHER, { oauthAudience: [ELSEWHERE] });
   await application(WEB, { oauthRedirectUri: [REDIRECT],
+    oauthAudience: [SITE], appAllowedToDelegateTo: [TOOL, OTHER, VAULT],
     oauthGrantType: ['authorization_code', 'refresh_token'],
     oauthResponseType: ['code'] });
-  await application(TOOL, { oauthAudience: [AUDIENCE],
-    oauthPermissionBaseUri: AUDIENCE, oauthPermission: ['pay'] });
-  await application(OTHER, { oauthAudience: [ELSEWHERE] });
   world.alice = await kit.personDn(BASE, ALICE);
   world.bob = await kit.personDn(BASE, BOB);
   world.a = await agentClient('a');
   world.b = await agentClient('b');
+  world.c = await agentClient('c');
+  await hands(WEB, world.a, world.b);
+  await hands(world.b.client, world.b, world.c);
   world.person = await signIn();
   await withoutDelegation();
   await overlap();

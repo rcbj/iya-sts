@@ -1011,10 +1011,13 @@ class Scim {
     const name = anonymous ? '' : String(decision.principal);
     const isClient = !anonymous && !!decision.isClient;
     const realm = realms.currentId();
+    const caller = this.callerActor(req);
     log.debug("Leaving Scim.writePrincipal().");
     return {
       door: 'scim',
       who: name,
+      limits: caller ? require('../common/agent_limits').guard(caller) :
+        undefined,
       holdsAdminWrite: function (): boolean {
         if (anonymous) {
           return false;

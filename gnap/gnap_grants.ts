@@ -4070,7 +4070,9 @@ class GnapGrants {
   /**
    * One right cut to what was kept, or null when nothing of it is left. A
    * reference string is kept or not. A right that names no actions, or no
-   * locations, was for every one, so it is given those that were kept.
+   * locations, was for every one, so it is given those that were kept. An
+   * action is kept when it is at every location that is left, by the names a
+   * delegation has for it there (`AgentRenewal.spelled()`).
    *
    * @param right - a reference string or an access object
    * @param kept - the `scopes` and the `targets`, and `all` for an agent
@@ -4088,12 +4090,18 @@ class GnapGrants {
     // An agent for itself has no delegation, so what a right leaves out is
     // left out, and only what it names was asked about.
     const whole = (named) => kept.all === true && !Array.isArray(named);
+    const renewal = require('../oauth-oidc/agent_renewal');
+    const holds = (action, locations) => renewal
+      .spelled(String(action), locations)
+      .every((one) => kept.scopes.indexOf(one) >= 0);
     let out = null;
     if (typeof right === 'string') {
-      out = kept.scopes.indexOf(right) >= 0 ? right : null;
+      out = holds(right, kept.targets) ? right : null;
     } else if (right && typeof right === 'object' && !Array.isArray(right)) {
-      const actions = within(right.actions, kept.scopes);
       const locations = within(right.locations, kept.targets);
+      const actions = Array.isArray(right.actions)
+        ? [...new Set(right.actions)].filter((one) => holds(one, locations))
+        : renewal.actions(kept.scopes, locations);
       out = (actions.length || whole(right.actions)) &&
         (locations.length || whole(right.locations))
         ? Object.assign({}, right,

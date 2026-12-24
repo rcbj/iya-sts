@@ -20,7 +20,7 @@
 //
 // Credentials and a workload attestation are sts_agent_credentials.js
 // and sts_agent_workload.js. Delegation and a session have no HTTP
-// door here. A password grant covers an owner and an administrator
+// door here. A sign-in covers an owner and an administrator
 // who is also listed as an operator.
 //
 // `local: true`. The realm is removed.
@@ -562,21 +562,23 @@ async function withPassword(username, password) {
   log.debug('Leaving withPassword().');
 }
 
-async function passwordClient(name) {
-  log.debug('Entering passwordClient().');
+async function signInClient(name) {
+  log.debug('Entering signInClient().');
   const id = ('agt-' + (name || 'pw') + '-' + STAMP).slice(0, 48);
+  const redirectUri = 'https://' + id + '.example.net/cb';
   const secret = crypto.randomBytes(24).toString('hex');
   const made = await call('POST', '/admin-api/applications/create', {
     identifier: id, kind: 'oauth2-client', name: id,
-    protocols: ['oauth2'],
+    protocols: ['oauth2', 'oidc'],
     fields: {
       oauthClientId: [id],
       oauthClientSecret: secret,
       oauthTokenEndpointAuthMethod: 'client_secret_post',
-      oauthGrantType: ['password'],
+      oauthGrantType: ['authorization_code'],
+      oauthResponseType: ['code'],
       oauthAllowedScope: ['openid', 'admin:read', 'admin:write',
         'owner:read', 'owner:write'],
-      oauthRedirectUri: ['https://' + id + '.example.net/cb'],
+      oauthRedirectUri: [redirectUri],
       oauthDelegatedPermission: [
         'urn:sts:admin-api:admin:read',
         'urn:sts:admin-api:admin:write',
@@ -587,41 +589,19 @@ async function passwordClient(name) {
   });
   assert.strictEqual(made.status, HttpStatus.OK,
     made.text.slice(0, 400));
-  log.debug('Leaving passwordClient().');
-  return { id: id, secret: secret };
+  log.debug('Leaving signInClient().');
+  return { id: id, secret: secret, redirectUri: redirectUri };
 }
 
 async function personToken(username, password, client, scope) {
   log.debug('Entering personToken(). ' + username);
-  const form = new URLSearchParams({
-    grant_type: 'password',
-    username: username,
-    password: password,
-    client_id: client.id,
-    client_secret: client.secret,
+  const value = await kit.personToken(site(), { client: client.id,
+    secret: client.secret, redirectUri: client.redirectUri,
+    username: username, password: password,
     scope: scope || 'openid admin:read admin:write',
-    resource: site() + '/admin-api'
-  });
-  const response = await fetch(site() + '/oauth2/token', {
-    method: 'POST', redirect: 'manual',
-    headers: {
-      'content-type': 'application/x-www-form-urlencoded'
-    },
-    body: form.toString()
-  });
-  const text = await response.text();
-  let body = null;
-  try {
-    body = JSON.parse(text);
-  } catch (e) {
-    log.debug('Caught in personToken(): ' + ((e && e.message) || e));
-    body = null;
-  }
-  assert.strictEqual(response.status, HttpStatus.OK,
-    text.slice(0, 400));
-  assert.ok(body && body.access_token, text.slice(0, 300));
+    resource: site() + '/admin-api' });
   log.debug('Leaving personToken().');
-  return body.access_token;
+  return value;
 }
 
 async function grantWrite(username) {
@@ -849,7 +829,7 @@ async function passwordActors() {
   await withPassword(opName, opPassword);
   await grantWrite(ownerName);
   await grantWrite(opName);
-  const client = await passwordClient();
+  const client = await signInClient();
   const ownerToken = await personToken(ownerName, password, client);
   const opToken = await personToken(opName, opPassword, client);
   const owned = await act('create', {
@@ -943,8 +923,8 @@ async function dnOf(username) {
 async function delegation(id, sponsor, extra) {
   log.debug('Entering delegation().');
   const made = await kit.delegate(site(), await dnOf(ALICE),
-    'urn:uuid:' + id, sponsor, Object.assign({ scopes: ['agt.read'],
-      heldScopes: ['agt.read'], audiences: ['https://agt.example.com'] },
+    'urn:uuid:' + id, sponsor, Object.assign({ scopes: ['openid'],
+      heldScopes: ['openid'], audiences: ['https://agt.example.com'] },
     extra || {}));
   log.debug('Leaving delegation().');
   return made.id;
@@ -977,7 +957,7 @@ async function stewards() {
   // The stranger owns another agent, so the token is an owner's token.
   await act('create', { owner: names.str, sponsor: ALICE,
     purpose: 'stranger ' + STAMP });
-  const client = await passwordClient('own');
+  const client = await signInClient('own');
   const token = {};
   for (const role of Object.keys(names)) {
     token[role] = bearer(await personToken(names[role], secret, client,
@@ -1075,7 +1055,7 @@ async function cascades() {
     delegates: ['urn:uuid:' + below] });
   const childBody = { delegator: 'urn:uuid:' + id,
     delegate: 'urn:uuid:' + below, sponsor: sponsor, parent: parent,
-    scopes: ['agt.read'], audiences: ['https://agt.example.com'],
+    scopes: ['openid'], audiences: ['https://agt.example.com'],
     resources: ['https://agt.example.com'], operations: ['read'],
     expiresAt: '2098-01-01T00:00:00Z', depth: 1 };
   const child = (await kit.admin(site(), '/agent-delegations/grant',
@@ -1104,7 +1084,7 @@ async function cascades() {
   });
   await act('restrict', { id: id });
   const further = await call('POST', '/admin-api/agent-delegations/grant',
-    Object.assign({}, childBody, { scopes: ['agt.read'] }));
+    Object.assign({}, childBody, { scopes: ['openid'] }));
   check('a restricted agent delegates no further', function () {
     noCode(further.text);
     assert.strictEqual(further.status, HttpStatus.BAD_REQUEST,
@@ -1279,6 +1259,12 @@ async function main() {
   await kit.classify(base + prefix);
   await person(ALICE);
   await person(BOB);
+  // The API the delegations are for.
+  await kit.admin(site(), '/applications/create', {
+    identifier: 'agt-api-' + STAMP, kind: 'oauth2-client',
+    name: 'agt-api-' + STAMP, protocols: ['oauth2'],
+    fields: { oauthClientId: ['agt-api-' + STAMP],
+              oauthAudience: ['https://agt.example.com'] } });
 
   const unnamed = await act('create', {});
   check('a create with no owner names an owner', function () {
