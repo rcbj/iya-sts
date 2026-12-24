@@ -6738,6 +6738,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1134` | A WS-Federation console or management API action was refused: an unknown action, no relying party named, no metadata document sent, or consuming it was refused (#2993). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1135` | A revoke of the Security Administrator's role was refused: the person is the last one holding it in the realm, and the last one is never removed, by anybody (rcbj, 2026-12-19, #3072). The same for a write or delete of the realm's Security Administrator group, or a delete of its last person, by any door. | HTTP 400 { ok: false, errors } (API); SCIM 400 scimType mutability; LDAP constraintViolation (19) |
 | `STS-ADMIN-1136` | A revoke of the Security Administrator's role was refused: another removal from the same roster held the claim that keeps two removals of the last two apart across nodes, or the claim store could not be asked. Nothing was changed (#3072). | HTTP 400 { ok: false, errors } (API); SCIM 400 scimType mutability; LDAP constraintViolation (19) |
+| `STS-ADMIN-1137` | A change of a realm's two-person approval settings was sent in one request with a setting of the whole service. Different administrators decide the two, so nothing was changed; send them apart (#3174). | HTTP 400 { ok: false, errors } |
 
 ## STS-API
 

@@ -2356,7 +2356,18 @@ class AdminApi {
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Never held.");
       return false;
     }
-    const row = dualControl.heldRowFor(operationId, act.body, act.realm);
+    act.requester = (res.locals && res.locals.apiCaller) || {};
+    act.body = dualControl.bodyToHold(act);
+    // Two changes that different administrators decide are asked for apart.
+    const split = dualControl.splitProblem(act);
+    if (split) {
+      errorCodes.mark(res, 'STS-ADMIN-1137');
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false,
+                                                   errors: [split] });
+      log.debug("Leaving AdminApi.holdForSecondAdministrator(). Split it.");
+      return true;
+    }
+    const row = dualControl.heldRowFor(act);
     if (!row) {
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Not held.");
       return false;
@@ -2383,7 +2394,6 @@ class AdminApi {
     // HELD WHERE THE PEOPLE WHO MAY DECIDE IT ARE (`holderOf()`), and run where
     // it was asked, or in the realm a run named.
     const here = String(realms.currentId());
-    act.requester = (res.locals && res.locals.apiCaller) || {};
     const holder = dualControl.holderOf(act);
     const also = dualControl.alsoDecides(act);
     const runsIn = act.realm || here;

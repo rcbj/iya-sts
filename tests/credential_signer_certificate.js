@@ -475,9 +475,10 @@ function childMain() {
         m.config.setOverride('admin.dualControl', true);
         try {
           return w.inRealm(function () {
-            return !!dualControl.heldRowFor('revokePkiCertificate',
-              { ca: 'jose', serialHex: live.serialHex,
-                reason: 'superseded' });
+            return !!dualControl.heldRowFor({
+              operationId: 'revokePkiCertificate',
+              body: { ca: 'jose', serialHex: live.serialHex,
+                      reason: 'superseded' } });
           });
         } finally {
           m.config.setOverride('admin.dualControl', false);

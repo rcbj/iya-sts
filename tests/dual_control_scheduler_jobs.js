@@ -23,7 +23,9 @@
 //      and that realm's own administrator can neither find it nor, had it been
 //      stored there, approve it. A realm's own act stays in the realm;
 //   F. EITHER ROSTER DECIDES an act on one realm whose own setting is on:
-//      who is counted, who sees it, who may decide it, and only once.
+//      who is counted, who sees it, who may decide it, and only once;
+//   G. THE ADDRESS DOES NOT DECIDE whether an act is held, and a setting that
+//      lands on the whole process is no realm's business.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -418,9 +420,12 @@ async function checks(t) {
     realms.run(realms.get('dcjobsx'), function () {
       config.setOverride('admin.dualControl', true);
     });
+    // Its own setting holds it, not the realm's (G).
+    config.setOverride('admin.dualControl', true);
     const theKek = within(function () {
       return ask(ROUTE, 'run', { job: KEK });
     });
+    config.setOverride('admin.dualControl', false);
     const elsewhere = press(undefined, JOB, 'dcjobsx');
     for (const one of [['of the whole service', theKek, ''],
                        ['of another realm', elsewhere, 'dcjobsx']]) {
@@ -531,6 +536,88 @@ async function checks(t) {
             !seenIn('dcjobs', (only.body.approval || {}).id),
             'F. held by the service\'s setting alone, a realm whose own is ' +
             'off does not decide it', JSON.stringify(only));
+
+    // G. The service's setting on, dcjobs's and dcjobsx's explicitly off.
+    realms.run(realms.get('dcjobsx'), function () {
+      config.setOverride('admin.dualControl', false);
+    });
+    const answersAt = function (route, action, body) {
+      return [ask(route, action, body), within(function () {
+        return ask(route, action, body);
+      })].map(function (got) {
+        return got.answered && got.status === HttpStatus.ACCEPTED;
+      }).join();
+    };
+    const wideActs = past.concat([
+      ['/admin-api/tls/trust/:action', 'add', { certificates: 'x' }],
+      [ROUTE, 'run', { job: JOB, realm: 'dcjobsx' }]]).filter(function (one) {
+      return adminApi.ROUTES.some(function (entry) {
+        return entry.method === 'POST' && entry.route === one[0];
+      });
+    });
+    const wrongOn = wideActs.filter(function (one) {
+      return answersAt(one[0], one[1], one[2]) !== 'true,true';
+    });
+    t.check(wideActs.length === past.length + 2 && !wrongOn.length,
+            'G. a service-wide act, and a run in another realm, are held by ' +
+            'the service\'s setting at the address of a realm whose own is off',
+            JSON.stringify(wrongOn));
+    config.setOverride('admin.dualControl', false);
+    within(function () {
+      config.setOverride('admin.dualControl', true);
+    });
+    const wrongOff = wideActs.filter(function (one) {
+      return answersAt(one[0], one[1], one[2]) !== 'false,false';
+    });
+    t.check(!wrongOff.length,
+            'G. and by neither address when only that realm\'s setting is on',
+            JSON.stringify(wrongOff));
+
+    // A setting every realm shares, changed at the realm's address.
+    const SHARED = 'admin.openWhenEmpty';
+    const stands = config.text(SHARED);
+    const changed = String(stands) === 'true' ? 'false' : 'true';
+    const withShared = function (value) {
+      return within(function () {
+        return ask(CONFIG, 'set-many', { 'admin.dualControl': 'false',
+                                         [SHARED]: value });
+      });
+    };
+    const size = dualControl.list().length;
+    const mix = withShared(changed);
+    t.check(config.isProcessWide(SHARED) &&
+            config.isProcessWide('realms.enabled') &&
+            !config.isProcessWide('global.mode') &&
+            mix.status === HttpStatus.BAD_REQUEST &&
+            dualControl.list().length === size,
+            'G. changing a setting every realm shares together with the ' +
+            'realm\'s own control is refused, and nothing waits',
+            JSON.stringify(mix));
+    const saved = withShared(stands);
+    const savedRow = dualControl.get((saved.body.approval || {}).id) || {};
+    t.check(saved.status === HttpStatus.ACCEPTED &&
+            savedRow.also === 'dcjobs' &&
+            JSON.stringify(savedRow.body) ===
+              JSON.stringify({ 'admin.dualControl': 'false' }),
+            'G. posted back unchanged, as a section\'s Save does, it is left ' +
+            'out and the realm decides', JSON.stringify([saved, savedRow]));
+    const resetShared = within(function () {
+      return [ask(CONFIG, 'reset', { key: SHARED }).answered,
+        ask(CONFIG, 'set', { key: SHARED, value: changed }).answered];
+    });
+    t.check(resetShared.join() === 'false,false',
+            'G. alone it is no change of the control, so it is not held',
+            JSON.stringify(resetShared));
+    within(function () {
+      config.setOverride('admin.dualControl', false);
+    });
+    config.setOverride('admin.dualControl', true);
+    const service = withShared(changed);
+    const serviceRow = dualControl.get((service.body.approval || {}).id) || {};
+    t.check(service.status === HttpStatus.ACCEPTED && serviceRow.also === '' &&
+            !seenIn('dcjobs', serviceRow.id),
+            'G. held by the service\'s setting alone, it is the ' +
+            'service\'s to decide', JSON.stringify([service, serviceRow]));
   } finally {
     config.setOverride('admin.dualControl', false);
   }

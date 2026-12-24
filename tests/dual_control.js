@@ -539,8 +539,11 @@ async function run(t) {
       seenIn.push(realmId);
       return realmId === 'dc-other';
     };
-    t.check(elsewhere.heldRowFor('rotateSigningKeys', {}, 'dc-other') &&
-            !elsewhere.heldRowFor('rotateSigningKeys', {}, 'dc-third'),
+    const runIn = function (realm) {
+      return { operationId: 'rotateSigningKeys', body: {}, realm: realm };
+    };
+    t.check(elsewhere.heldRowFor(runIn('dc-other')) &&
+            !elsewhere.heldRowFor(runIn('dc-third')),
             'L3. a run in another realm is held by that realm\'s setting',
             JSON.stringify(seenIn));
     const service = new dualControl.DualControl(Object.assign(
@@ -548,10 +551,9 @@ async function run(t) {
     service.on = function (realmId) {
       return realmId === 'default';
     };
-    t.check(service.heldRowFor('rotateKek', {}) &&
-            !service.heldRowFor('rotateSigningKeys', {}, 'dc-third'),
+    t.check(service.heldRowFor({ operationId: 'rotateKek', body: {} }),
             'L3b. the one key-encryption key is held by the service\'s own ' +
-            'setting, at whichever realm\'s address it is asked');
+            'setting');
 
     // L4. A RUN IN ANOTHER REALM is approved here and runs THERE.
     const cryptoMetadata = require('../admin-ui/crypto_metadata');
@@ -603,8 +605,8 @@ async function run(t) {
           } };
         } }));
     const revokes = function (body) {
-      return !!signs.heldRowFor('revokePkiCertificate',
-                                Object.assign({ ca: 'jose' }, body));
+      return !!signs.heldRowFor({ operationId: 'revokePkiCertificate',
+        body: Object.assign({ ca: 'jose' }, body) });
     };
     const cases = [
       [{ serialHex: 'c' }, true], [{ serialHex: 'n' }, true],
@@ -630,7 +632,7 @@ async function run(t) {
       one.on = function (realmId) {
         return realmId === realmOn;
       };
-      return !!one.heldRowFor(operationId, body);
+      return !!one.heldRowFor({ operationId: operationId, body: body });
     };
     const wrong = [];
     ['buildPkiScope', 'reissuePkiUseCase', 'rekeyPkiCaIntoHsm', 'importPkiCa',

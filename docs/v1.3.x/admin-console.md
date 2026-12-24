@@ -259,8 +259,15 @@ resetting all of its settings) also waits in the default realm. While
 two-person approval is on in the realm it is about, that realm's
 administrators see it on their own **Pending approvals** and may decide it as
 well. That holds when a write of the realm's settings also changes one that
-belongs to the whole service, and it still holds for a waiting act if the
-realm's two-person approval is turned off later.
+names the whole service, such as `global.mode`, and it still holds for a
+waiting act if the realm's two-person approval is turned off later.
+
+A few settings have one value for every realm, such as `realms.*` and
+`workers.*`. Change those in a request of their own: one that changes both such
+a setting and a realm's two-person approval is refused.
+
+Whether a service-wide act waits depends on two-person approval in the default
+realm, whichever realm's address it is asked at.
 
 **What the first administrator sees.** The console says the act is waiting. A
 program calling `/admin-api` gets HTTP **202** with `pending: true`,

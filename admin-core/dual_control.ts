@@ -79,6 +79,7 @@ import SecurityOperations = require('../common/security_operations');
 import stsCrypto = require('../common/crypto');
 import writeScope = require('../persistence/write_scope');
 import AdminCoreProperties = require('./properties');
+import configDump = require('./config_dump');
 import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
@@ -627,43 +628,128 @@ class DualControl {
 
   /**
    * The row that holds this act, when two-person approval is on where it
-   * applies and the row's condition holds for this body.
+   * applies and the row's condition holds for this body. THE ADDRESS DOES NOT
+   * DECIDE IT (#3174): the settings read are those of the realm that would
+   * hold the act (`holderOf()`) and of the one it is about (`subjectOf()`), so
+   * a service-wide act is held by the service's setting at the address of a
+   * realm that turned its own off, too.
    *
-   * @param operationId - the `/admin-api` operation
-   * @param body - the request body, as the schema passed it
-   * @param realm - another realm the act runs in, whose own setting then
-   *   holds it too
+   * @param act - the act, as `holderOf()` takes it, its body as the schema
+   *   passed it
    * @returns the row, or null when the act runs at once
    */
-  heldRowFor(operationId: string, body: Json, realm?: string): HeldRow | null {
+  heldRowFor(act: Json): HeldRow | null {
     const { log } = this.deps;
-    const self = this;
-    log.debug("Entering DualControl.heldRowFor(). " + operationId);
-    const row = self.rowOf(operationId);
+    log.debug("Entering DualControl.heldRowFor(). " + act.operationId);
+    const row = this.rowOf(act.operationId);
     if (!row) {
       log.debug("Leaving DualControl.heldRowFor(). Not a held act.");
       return null;
     }
-    const other = row.alsoIn ? row.alsoIn(body) : '';
-    if (!self.on('') && !(other && self.on(other)) &&
-        !(realm && self.on(realm))) {
+    const subject = this.subjectOf(act);
+    if (!this.on(this.holderOf(act)) && !(subject && this.on(subject))) {
       log.debug("Leaving DualControl.heldRowFor(). Off.");
       return null;
     }
+    const held = this.conditionHolds(row, act.body);
+    log.debug("Leaving DualControl.heldRowFor(). " + held);
+    return held ? row : null;
+  }
+
+  // Whether a row's condition holds for this body.
+  private conditionHolds(row: HeldRow, body: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.conditionHolds().");
     let held = true;
     if (typeof row.when === 'function') {
       try {
-        held = !!row.when(body, self.rowContext());
+        held = !!row.when(body, this.rowContext());
       } catch (e) {
         // A condition that cannot be worked out holds the act: the control
         // fails closed, and the approver sees what was asked.
-        log.debug("Caught in DualControl.heldRowFor(): " +
+        log.debug("Caught in DualControl.conditionHolds(): " +
                   ((e && e.message) || e));
         held = true;
       }
     }
-    log.debug("Leaving DualControl.heldRowFor(). " + held);
-    return held ? row : null;
+    log.debug("Leaving DualControl.conditionHolds(). " + held);
+    return held;
+  }
+
+  // The settings an act writes at a realm's address that land on the whole
+  // process all the same (`config.isProcessWide()`). A `reset` puts back that
+  // one setting, whatever else its form carries.
+  private processWrites(act: Json): string[] {
+    const { log, config, realms } = this.deps;
+    log.debug("Entering DualControl.processWrites().");
+    const row = this.rowOf(act.operationId);
+    const here = String(realms.currentId() || realms.DEFAULT_ID);
+    if (!row || !row.settings || here === realms.DEFAULT_ID) {
+      log.debug("Leaving DualControl.processWrites(). Not at a realm.");
+      return [];
+    }
+    const reset = String((act.body && act.body.reset) || '').trim();
+    const out = (reset ? [reset]
+      : SecurityOperations.settingsNamedIn(act.body)).filter(
+      function (key: string): boolean {
+        return config.isProcessWide(key);
+      });
+    log.debug("Leaving DualControl.processWrites(). " + out.length);
+    return out;
+  }
+
+  /**
+   * An act's body without the process-wide settings a section's Save posts back
+   * as they stand: they change nothing, and stored with a held act they would
+   * be written again, as they were, when it is approved.
+   *
+   * @param act - the act, as `holderOf()` takes it
+   * @returns the body to hold; the act's own when there is nothing to leave out
+   */
+  bodyToHold(act: Json): Json {
+    const { log, config } = this.deps;
+    log.debug("Entering DualControl.bodyToHold(). " + act.operationId);
+    if (act.operationId !== 'setSettings') {
+      log.debug("Leaving DualControl.bodyToHold(). As it is.");
+      return act.body;
+    }
+    const body = Object.assign({}, act.body);
+    const known = config.SETTINGS;
+    this.processWrites(act).forEach(function (key: string): void {
+      const setting = known.filter(function (one: Json) {
+        return one.key === key;
+      })[0];
+      if (setting && Object.prototype.hasOwnProperty.call(body, key) &&
+          (String(body[key]) === String(config.text(key)) ||
+           configDump.isEchoOfMask(config.describe(setting), body[key]))) {
+        delete body[key];
+      }
+    });
+    log.debug("Leaving DualControl.bodyToHold().");
+    return body;
+  }
+
+  /**
+   * Why an act cannot be asked for in one request, or '' (#3174): it changes a
+   * realm's own two-person approval, which that realm's administrators have a
+   * say in, and a setting of the whole service, which they have none in.
+   * Neither roster could decide both, and left to the service's alone the
+   * second would carry the first past the realm.
+   *
+   * @param act - the act, as `holderOf()` takes it
+   * @returns the sentence, or ''
+   */
+  splitProblem(act: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.splitProblem(). " + act.operationId);
+    const wide = this.processWrites(act);
+    const row = this.rowOf(act.operationId);
+    const refused = wide.length > 0 && !!row && this.on('') &&
+      this.conditionHolds(row, act.body);
+    log.debug("Leaving DualControl.splitProblem(). " + refused);
+    return refused ? 'This changes the realm\'s two-person approval and ' +
+      wide.slice(0, 5).join(', ') + ', which belongs to the whole service. ' +
+      'Send the two in separate requests.' : '';
   }
 
   /**
@@ -707,7 +793,8 @@ class DualControl {
   // ALWAYS HAS A SAY IN ITS OWN SETTINGS (rcbj on #3174), a service-only one
   // written with them included: or adding one would let a lone service
   // administrator turn the realm's control off alone. '' for an act on the
-  // service, such as re-keying the Root, wherever it was asked: a realm's
+  // service, such as re-keying the Root or a setting no realm holds a value of
+  // its own for (`processWrites()`), wherever it was asked: a realm's
   // administrators never decide those.
   private subjectOf(act: Json): string {
     const { log, realms } = this.deps;
@@ -716,7 +803,7 @@ class DualControl {
     const named = String(act.realm ||
                          (row && row.alsoIn ? row.alsoIn(act.body) : '') || '');
     let out = named;
-    if (!named && row && row.settings) {
+    if (!named && row && row.settings && !this.processWrites(act).length) {
       out = String(realms.currentId() || '');
     }
     log.debug("Leaving DualControl.subjectOf(). " + out);
@@ -1095,7 +1182,8 @@ class DualControl {
     log.debug("Entering DualControl.list().");
     const out = self.rows().map(function (row: Json) {
       return self.get(row.id);
-    }).filter(Boolean).concat(self.sharedRows()).sort(function (a: Json, b: Json) {
+    }).filter(Boolean).concat(self.sharedRows()).sort(
+      function (a: Json, b: Json) {
       const pa = a.status === 'pending' ? 0 : 1;
       const pb = b.status === 'pending' ? 0 : 1;
       return pa - pb || Number(b.createdAt) - Number(a.createdAt);
@@ -2134,6 +2222,8 @@ export = {
   rowOf: slot.forward('rowOf'),
   table: slot.forward('table'),
   heldRowFor: slot.forward('heldRowFor'),
+  bodyToHold: slot.forward('bodyToHold'),
+  splitProblem: slot.forward('splitProblem'),
   actOfRun: slot.forward('actOfRun'),
   holderOf: slot.forward('holderOf'),
   alsoDecides: slot.forward('alsoDecides'),
