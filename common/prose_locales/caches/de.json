@@ -555,6 +555,18 @@
     "en": "37ee5778f968cdd3",
     "text": "Kein Ablauf: ersetzt in dem Augenblick, in dem sich sein Datensatz ändert (die Bytes des Datensatzes werden bei jeder Verwendung verglichen), und mit dem Datensatz verworfen; niemals dauerhaft gespeichert."
   },
+  "caches.store.ldap.agent-index.title": {
+    "en": "88675234d8dc7f16",
+    "text": "Verzeichnisindex der Agenten-Berechtigungsnachweise"
+  },
+  "caches.store.ldap.agent-index.description": {
+    "en": "9d3d2a00b919d54c",
+    "text": "Jede Berechtigungsnachweis-Referenz, die ein Agent aufzeichnet, zu seinem Eintrag unter ou=agents, sodass das Finden des Agenten eines OAuth-Clients am Token-Endpunkt das Register nicht liest (#3028)."
+  },
+  "caches.store.ldap.agent-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "Ein Eintrag wird beim ersten Nachschlagen nach seinem Schreiben in jedem Prozess neu gelesen. Ein Index pro Vertrauensbereich."
+  },
   "caches.store.ldap.credential-tallies.title": {
     "en": "41d340493639d53a",
     "text": "Personen und Inhaber von Anmeldedaten, gezählt"
@@ -570,6 +582,18 @@
   "caches.store.ldap.credential-tallies.lifetime": {
     "en": "e89a24bb9d11f866",
     "text": "Bis etwas unter dem ou=users des Vertrauensbereichs geschrieben wird, und in einem Prozess, der das Verzeichnis als Fenster auf den Datenspeicher hält, höchstens zehn Sekunden."
+  },
+  "caches.store.ldap.delegation-index.title": {
+    "en": "f2b1bba782b45424",
+    "text": "Verzeichnisindex der Delegierungen"
+  },
+  "caches.store.ldap.delegation-index.description": {
+    "en": "c870c70e9942855e",
+    "text": "Die Delegierungsbeziehungen danach, wen jede nennt, sodass eine Token-Anfrage eine findet, ohne jeden Eintrag unter ou=delegations zu lesen (#3028)."
+  },
+  "caches.store.ldap.delegation-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "Ein Eintrag wird beim ersten Nachschlagen nach seinem Schreiben in jedem Prozess neu gelesen. Ein Index pro Vertrauensbereich."
   },
   "caches.store.ldap.device-index.title": {
     "en": "cb268f1d4224510b",
@@ -668,8 +692,8 @@
     "text": "Erzwungen: 64 Container-Auflistungen pro Vertrauensbereich, die älteste wird verworfen und beim nächsten Anfordern erneut durchlaufen."
   },
   "caches.store.ldap.subtree-listings.lifetime": {
-    "en": "57e3e963207e4be2",
-    "text": "Bis ein Eintrag unter dem Container hinzugefügt, entfernt oder geschrieben wird, ohne anzugeben wo; ein Eintrag je aufgelistetem Container."
+    "en": "03bcef903fcff157",
+    "text": "Bis etwas geschrieben wird, ohne anzugeben wo. Ein unter dem Container geschriebener Eintrag wird einzeln neu gelesen."
   },
   "caches.store.ldap.username-index.title": {
     "en": "f619a8c6ea91bc8f",
