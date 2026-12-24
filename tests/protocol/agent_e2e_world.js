@@ -311,7 +311,10 @@ async function make(root, spec, gateway, state) {
   await kit.admin(root, '/realms/create', { id: id,
     domain: id + '.example.net', name: spec.title + ', ' + gateway.title,
     overrides: Object.assign({}, w.mode === 'product' ? AS_SHIPPED
-      : { 'global.mode': w.mode }, w.front.caFile
+      : { 'global.mode': w.mode }, {
+      // Where the gateway is told of what changed.
+      'security.outboundAllowedHosts': 'private,loopback,' +
+        new URL(landing).hostname }, w.front.caFile
       ? { 'ssf.pushCaFile': w.front.caFile } : {}, { 'mail.transport': 'off',
       'authzen.callerAuthentication': gateway.asksWithCertificate
         ? 'mtls' : 'bearer' }, w.kerberosRealm ? {
@@ -371,6 +374,15 @@ async function make(root, spec, gateway, state) {
   assert.strictEqual(metadata.status, HttpStatus.OK,
                      metadata.text.slice(0, 300));
   w.metadata = metadata.json;
+  // A product realm makes and certifies the last of its keys when its key set
+  // is first read, and a gateway gives that read seconds. It is read here, as
+  // whoever sets up a gateway tries the address, and how long it took is said.
+  const asked = Date.now();
+  const keys = await kit.call('GET', metadata.json.jwks_uri);
+  assert.ok(keys.status === HttpStatus.OK && (keys.json.keys || []).length,
+            'the realm publishes its keys: ' + keys.status);
+  log.info('the first read of the realm\'s ' + keys.json.keys.length +
+           ' keys took ' + (Date.now() - asked) + ' ms');
   w.setup = async function (changed) {
     log.debug('Entering setup().');
     const r = await kit.call('POST', COMPANION + '/agent-lab/_setup',
