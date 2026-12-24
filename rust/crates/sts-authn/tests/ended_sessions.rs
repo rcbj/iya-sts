@@ -14,8 +14,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine;
 use plain::{sign_in, Jar, Plain};
 use serde_json::{json, Value};
 use sts_authn::ports::Response;
@@ -407,11 +405,11 @@ async fn two_nodes(database: Database) {
     let Some(url) = database.address() else {
         return;
     };
-    // One key for a database, which opens for no other.
+    // The one key of every test on a shared database: a row sealed under
+    // another stops each start after it.
     let name = format!("sts-ended-{database:?}-{}", std::process::id());
     let kek = std::env::temp_dir().join(name);
-    let key = sts_crypto::random::random_bytes(32).unwrap();
-    std::fs::write(&kek, STANDARD.encode(key)).unwrap();
+    std::fs::write(&kek, "ab".repeat(32)).unwrap();
     let mine = std::fs::Permissions::from_mode(0o600);
     std::fs::set_permissions(&kek, mine).unwrap();
     for on in [false, true] {
