@@ -26,6 +26,7 @@ use sts_ldap::service_dn::{escape_dn_value, is_under, normalize_dn};
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::paging::{Options, Paging};
 use sts_policy::describe::{describe, fill};
+use sts_policy::kinds::passkey::PasskeyPolicy;
 use sts_policy::ports::{
     Container, GroupReference, OfferedRow, PeopleNaming, PolicyDirectory,
     PolicyEntry, PolicyEnvironment, Ports, RealmFacts, RegistrationRows,
@@ -211,6 +212,25 @@ impl ConsolePolicies {
             "paging": { "page": 1, "per": per, "pages": 1, "total": 0 },
             "actions": { "clear": "clear-passkey-client",
                          "clearAll": "clear-passkey-clients" } })
+    }
+
+    /// The `passkeyPolicies` of an application's page (#609, #1235), of its
+    /// view (`applicationPasskeyPolicies(row)`): the policy it names, and
+    /// the one a sign-in for it gets before anybody is known.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn passkeys_of_application(&self, row: &Json) -> Json {
+        let named = match &row["fields"]["appPasskeyPolicy"] {
+            Json::Array(all) => all.first().cloned().unwrap_or_default(),
+            one => one.clone(),
+        };
+        let named = json!(js::or_empty(Some(&named)));
+        let mut out = PasskeyPolicy::new(self.ports())
+            .for_application(&realm::current_id(), &named);
+        out["link"] = json!(match out["applies"].as_str() {
+            None | Some("default") => "/admin/policies#passkey".to_string(),
+            Some(name) => format!("/admin/policies#passkey-profile-{name}"),
+        });
+        out
     }
 
     /// `policiesAction(body, { via: 'api', actor })`.

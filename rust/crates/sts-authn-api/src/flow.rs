@@ -43,9 +43,11 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 use crate::pending::PendingStores;
 use crate::ports::{PostLogin, SignInFacts};
 
+mod after_partner;
 mod partners;
 mod passkeys;
 pub mod roles;
+pub use after_partner::AfterPartner;
 pub use passkeys::POST_LOGIN_PATH;
 
 /// The screen.
@@ -181,6 +183,23 @@ fn num(n: f64) -> Json {
 /// `encodeURIComponent()`.
 fn encode_component(s: &str) -> String {
     sts_credentials::totp::encode_uri_component(s)
+}
+
+/// `MfaMechanisms.allowsStepFactor()`: whether an application's list (#475)
+/// has a step's factor; an empty one has every factor.
+// A read of a list: a hot path.
+fn allows_step_factor(allowed: &[String], factor: &str) -> bool {
+    let has = |id: &str| allowed.iter().any(|a| a == id);
+    allowed.is_empty()
+        || match factor {
+            "webauthn" => has("securityKey"),
+            "backup" => has("recoveryCode"),
+            // One step for three kinds: asked for where any is listed. The
+            // kind that answered is the event's, and the issuance policy
+            // holds that to the list.
+            "totp" => ["totp", "hotp", "yubico-otp"].into_iter().any(has),
+            other => has(other),
+        }
 }
 
 /// The sign-in surface's logic.
@@ -1590,17 +1609,7 @@ impl SignIn {
         if allowed.is_empty() || truthy(step.get("thenEnrol")) {
             return;
         }
-        let allows = |factor: &str| match factor {
-            "webauthn" => allowed.iter().any(|a| a == "securityKey"),
-            "backup" => allowed.iter().any(|a| a == "recoveryCode"),
-            // One step for three kinds: asked for where any is listed. The
-            // kind that answered is the event's, and the issuance policy
-            // holds that to the list.
-            "totp" => allowed
-                .iter()
-                .any(|a| ["totp", "hotp", "yubico-otp"].contains(&a.as_str())),
-            other => allowed.iter().any(|a| a == other),
-        };
+        let allows = |factor: &str| allows_step_factor(&allowed, factor);
         let alternate = text(step.get("alternate"));
         if !alternate.is_empty() && !allows(&alternate) {
             step["alternate"] = json!("");
@@ -1790,8 +1799,10 @@ impl SignIn {
         }
         if page == "password" {
             return match step {
+                // Nor does one answer a step-up after a partner.
                 Some(s)
-                    if !SignIn::first_amr_of(&s).iter().any(|a| a == "pwd") =>
+                    if !SignIn::first_amr_of(&s).iter().any(|a| a == "pwd")
+                        && !after_partner::is_after_partner(&s) =>
                 {
                     Ok(s)
                 }

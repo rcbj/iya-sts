@@ -22,7 +22,8 @@
 //   V. THE VALIDATIONS: a Basic credential, an access token, a SAML
 //      assertion and a session, each good and bad;
 //   I. THE IDENTITY: the claims of a headers route and no others, a token
-//      and an assertion for the route's application, and the refusals;
+//      and an assertion for the route's application, and the refusals, a
+//      conditional access policy's among them;
 //   Q. a policy information request about a person;
 //   A. who joins `remote-peps` is a service account;
 //   L. a listener's certificate, certified from the PEP's own request;
@@ -361,6 +362,28 @@ async function identities(ticket) {
     assert.strictEqual(elsewhere.json.valid, false, K.shown(elsewhere));
     assert.strictEqual(altered.json.valid, false, K.shown(altered));
   });
+  await K.set(realm, "conditionalAccess.enabled", true);
+  await K.ok(api("/conditional-access/save"), { policy: { id: "door",
+    name: "door", effect: "deny", actions: [{ type: "deny" }],
+    assignments: { applications: [APP, ENTITY] } } }, "saved a policy");
+  const refused = await K.coded(realm, "STS-CA-0003", async function () {
+    return [await identity("jwt", ticket), await identity("saml", ticket)];
+  });
+  await K.ok(api("/conditional-access/remove"), { id: "door" },
+             "removed the policy");
+  const after = await identity("jwt", ticket);
+  await K.unset(realm, "conditionalAccess.enabled");
+  check("I5. a conditional access policy that denies the application " +
+        "refuses its token and its assertion (STS-CA-0003), until it is " +
+        "removed", function () {
+    refused.answer.forEach(function (r) {
+      assert.strictEqual(r.status, HttpStatus.FORBIDDEN, K.shown(r));
+      assert.strictEqual(r.json.error, "access_denied", K.shown(r));
+      assert.ok(r.text.indexOf("STS-") < 0, K.shown(r));
+    });
+    assert.ok(refused.rose >= 2, "STS-CA-0003 rows: " + refused.rose);
+    assert.strictEqual(after.status, HttpStatus.OK, K.shown(after));
+  });
   log.debug("Leaving identities().");
 }
 
@@ -603,4 +626,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 19);
+K.main(test, 20);
