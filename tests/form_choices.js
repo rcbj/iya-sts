@@ -16,8 +16,9 @@
 //   A  the same rows: the tick is on its own row
 //   B  the list has moved: the tick is on its own row still
 //   C  another row took the place: no tick anywhere, and the page says that a
-//      value could not be put back
-//   D  one field drawn otherwise is another form; so are two that are the same
+//      value could not be put back, and not that the choices were
+//   D  one field drawn otherwise is another form; so are two that are the
+//      same, also where only one of them is left
 //   E  no id and nothing typed is stored
 // ===========================================================================
 
@@ -119,7 +120,9 @@ function onPage(surface, held, forms) {
   };
   log.debug('Leaving onPage().');
   return { rt: rt, said: function () {
-    return said.join('|').replace(/<[^>]*>/g, '');
+    return said.join('|').replace(/<[^>]*>/g, '').trim();
+  }, ok: function () {
+    return /class="ok"/.test(said.join('|'));
   } };
 }
 
@@ -132,7 +135,7 @@ async function across(surface, before, after) {
   const back = onPage(surface, held, after);
   await back.rt.restorePageState();
   log.debug('Leaving across().');
-  return { kept: kept, said: back.said(),
+  return { kept: kept, said: back.said(), ok: back.ok(),
     ticks: after.map(function (form) {
       return form.elements[2].checked ? 'on' : 'off';
     }).join() };
@@ -143,21 +146,22 @@ async function checkSurface(t, surface) {
   const before = function () {
     return [row('one'), row('two', { ticked: true, typed: 'typed words' })];
   };
-  const lost = /1 value could not be put back/;
+  // All that the page says where nothing was put back.
+  const lost = /^1 value could not be put back[^.]*\.$/;
   const same = await across(surface, before(), [row('one'), row('two')]);
   t.check(same.ticks === 'off,on' && /nothing was sent/.test(same.said) &&
-          !lost.test(same.said),
+          !/could not/.test(same.said) && same.ok,
           'A. ' + surface.what + ': the tick is back on its own row',
           JSON.stringify(same));
   t.check(!/typed words|"one"|"two"|drawn/.test(same.kept),
           'E. ' + surface.what + ': no id and nothing typed is stored',
           same.kept);
   const moved = await across(surface, before(), [row('two'), row('three')]);
-  t.check(moved.ticks === 'on,off' && !lost.test(moved.said),
+  t.check(moved.ticks === 'on,off' && !/could not/.test(moved.said),
           'B. ' + surface.what + ': also where the list has moved',
           JSON.stringify(moved));
   const gone = await across(surface, before(), [row('one'), row('three')]);
-  t.check(gone.ticks === 'off,off' && lost.test(gone.said),
+  t.check(gone.ticks === 'off,off' && lost.test(gone.said) && !gone.ok,
           'C. ' + surface.what + ': it is on no row that took its place, ' +
           'and the page says so', JSON.stringify(gone));
   const other = await across(surface, before(),
@@ -169,6 +173,19 @@ async function checkSurface(t, surface) {
   t.check(pair.ticks === 'off,off' && lost.test(pair.said),
           'D. ' + surface.what + ': nor on either of two that are the same',
           JSON.stringify(pair));
+  const left = await across(surface,
+    [row('two'), row('two', { ticked: true })], [row('two')]);
+  t.check(left.ticks === 'off' && lost.test(left.said),
+          'D. ' + surface.what + ': nor on the one of them that is left',
+          JSON.stringify(left));
+  const some = await across(surface,
+    [row('one', { ticked: true }), row('two', { ticked: true })],
+    [row('one'), row('three')]);
+  t.check(some.ticks === 'on,off' && !some.ok &&
+          /were put back|was put back/.test(some.said) &&
+          /1 value could not be put back/.test(some.said),
+          'F. ' + surface.what + ': one back and one not is said as that',
+          JSON.stringify(some));
   log.debug('Leaving checkSurface().');
 }
 
@@ -183,6 +200,6 @@ async function run(t) {
 module.exports = {
   name: 'form_choices',
   describe: 'A choice kept across a sign-in goes back only into the form it ' +
-            'was made in, never into one that took its place',
+            'was made in',
   run: run
 };

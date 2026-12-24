@@ -915,11 +915,12 @@ class ConsoleRuntime extends SpaClient {
     // In English where no catalog has it yet (drawReauthBar()).
     const t = this.t;
     const said = t.has('consoleRuntime.restored');
-    this.noteOnPage('<div class="ok">' +
-      (said ? t.html('consoleRuntime.restored')
-            : 'You are signed in again. What you had typed on this page was ' +
-              'put back, and nothing was sent: press the button again to ' +
-              'send it.') +
+    this.noteOnPage('<div class="' + (done.unplaced ? 'err' : 'ok') + '">' +
+      (done.unplaced && !done.restored ? ''
+        : (said ? t.html('consoleRuntime.restored')
+                : 'You are signed in again. What you had typed on this page ' +
+                  'was put back, and nothing was sent: press the button ' +
+                  'again to send it.')) +
       (done.unplaced
         ? (said ? t.html('consoleRuntime.restored.unplaced',
                          { n: done.unplaced })

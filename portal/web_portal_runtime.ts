@@ -945,8 +945,9 @@ class PortalRuntime extends SpaClient {
     const main = doc && doc.querySelector ? doc.querySelector('.main') : null;
     if (main && t && t.has(key)) {
       WebSafeDom.insert(main, 'afterbegin', '<div class="' +
-        (done.state === 'other' ? 'err' : 'ok') + '" role="status">' +
-        t.html(key) + (done.unplaced
+        (done.state === 'other' || done.unplaced ? 'err' : 'ok') +
+        '" role="status">' +
+        (done.unplaced && !done.restored ? '' : t.html(key)) + (done.unplaced
           ? t.html('browser.stateUnplaced', { n: done.unplaced }) : '') +
         '</div>');
     }

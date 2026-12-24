@@ -1558,8 +1558,11 @@ class ReportRuntime extends SpaClient {
     if (done.state === 'other') {
       this.flash('err', this.t.text('browser.stateOtherPerson'));
     } else if (done.state !== 'none') {
-      this.flash('ok', this.t.text('browser.stateRestored') + (done.unplaced
-        ? this.t.text('browser.stateUnplaced', { n: done.unplaced }) : ''));
+      const said = done.unplaced
+        ? this.t.text('browser.stateUnplaced', { n: done.unplaced }) : '';
+      this.flash(done.unplaced ? 'err' : 'ok',
+        done.unplaced && !done.restored ? said.trim()
+          : this.t.text('browser.stateRestored') + said);
     }
   }
 

@@ -2,6 +2,7 @@
 title: "A choice kept across a sign-in goes back only into the form it was made in"
 kind: fixed
 issue: 3240
+pr: 3241
 backport: "1.2.x, 1.1.x"
 ---
 
