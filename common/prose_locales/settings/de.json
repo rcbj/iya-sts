@@ -10568,8 +10568,8 @@
     "text": "Behaltene SETs des Partners"
   },
   "ssf.foreignInboxMax|description": {
-    "en": "7587eccccb3cf813",
-    "text": "Wie viele Security Event Tokens von Föderationspartnern je Vertrauensbereich höchstens behalten werden, wobei die ältesten zuerst verworfen werden. Was behalten wird, ist auch das, woran ein wiederholtes jti erkannt wird."
+    "en": "00b3078e9fcebe97",
+    "text": "Wie viele Security Event Tokens von Föderationspartnern je Vertrauensbereich höchstens behalten werden, wobei die ältesten zuerst verworfen werden."
   },
   "ssf.foreignTimeoutMs|label": {
     "en": "e44d029ff1277c96",
