@@ -771,7 +771,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0046` | A secret provider is selected but its location (file path, secret id, resource name, vault URL or read path) is not configured. | — |
 | `STS-KEYS-0047` | The file holding a secret could not be read. | — |
 | `STS-KEYS-0048` | A secret store answered with no value, or without the named field. | — |
-| `STS-KEYS-0049` | The database password's location is shared with the key-encryption key and holds something that is not a JSON object, so it was refused rather than handing the key to a database. | — |
+| `STS-KEYS-0049` | A password's location is shared with the key-encryption key (or, for an attribute source, with any secret of this service's own) and holds something that is not a JSON object, or the source names no field of its own there, so it was refused rather than handing that secret to a database. | — |
 | `STS-KEYS-0050` | A secret's provider setting names a provider that does not exist. | — |
 | `STS-KEYS-0051` | The secret store accepted the client certificate at the cert auth method and returned no token. | — |
 | `STS-KEYS-0052` | keys.vaultCertAuthMount is not a mount path this service will put into a request. | — |
