@@ -28808,6 +28808,25 @@ function setOverride(key, raw) {
   return { ok: true, errors: [], key: key, realm: realm ? realm.id : null };
 }
 
+/**
+ * The text a setting would have were its override here dropped: what
+ * `clearOverride()` would leave.
+ *
+ * @param key - the setting's key
+ * @returns the text; '' for a setting with no value or not known
+ */
+function fallbackText(key) {
+  log.debug("Entering fallbackText(). key=" + key);
+  if (!byKey[key]) {
+    log.debug("Leaving fallbackText(). Unknown key.");
+    return '';
+  }
+  const realm = realmFor(key);
+  const after = valueWithout(realm ? realm.overrides : overrides, key);
+  log.debug("Leaving fallbackText().");
+  return after === undefined || after === null ? '' : String(after);
+}
+
 // Drop one override, so the setting falls back to the environment, the file or
 // the default — whichever it would have used had nothing ever been set.
 /**
@@ -29867,6 +29886,7 @@ module.exports = {
   value: value,
   text: text,
   sourceOf: sourceOf,
+  fallbackText: fallbackText,
   managementApiBaseUrl: managementApiBaseUrl,
   registerLogger: registerLogger,
   checkOverride: checkOverride,

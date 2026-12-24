@@ -19727,6 +19727,10 @@ op `getGroups`(`parameters/0/schema`: string,
         `description`:"The DN it was created at, the membership values written, and which of them name nothing.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -19761,6 +19765,7 @@ op `createGroup`(@js(#{
     }) `mail`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors56`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors56`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -20770,6 +20775,7 @@ op `revokeAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"read"}]}) `r
         "addRoleMember",
         "addRoleConferringClient",
         "addGroupMember",
+        "createGroup",
         "revokeAdminRole",
         "buildPkiRoot",
         "buildPkiScope",
@@ -21039,6 +21045,7 @@ op `withdrawHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `request
         "addRoleMember",
         "addRoleConferringClient",
         "addGroupMember",
+        "createGroup",
         "revokeAdminRole",
         "buildPkiRoot",
         "buildPkiScope",
