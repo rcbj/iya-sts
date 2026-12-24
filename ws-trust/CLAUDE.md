@@ -53,7 +53,7 @@ advertised moves with what is accepted:
   where WCF reads it; drawn per request, no-store, so a rotation shows)
   **only while `wstrust.advertiseEndpointIdentity` is on — off by default**
   (*THE ENDPOINT IDENTITY*, below).
-  **The IYA-STS suite** (`SUITE_NS`, AES-256-GCM, RSA-OAEP-SHA256,
+  **The Iya-STS suite** (`SUITE_NS`, AES-256-GCM, RSA-OAEP-SHA256,
   RSA-SHA256), product's, is in a policy of its own on eight `IyaSuite`
   ports: CXF refuses a policy whose suite it has no loader for, and one
   unbuildable alternative took the whole RequesterAuthentication with it.
@@ -75,7 +75,7 @@ advertised moves with what is accepted:
   alternative, and WSS4J 3.0.3's own sign-then-encrypt, encrypt-then-sign
   and encrypted-signature requests were answered (`tests/wstrust_metadata.js`
   P holds the policies; the CXF and WSS4J run is not in the tests image).
-* **The capability document is an IYA-STS extension, not a standard**
+* **The capability document is an Iya-STS extension, not a standard**
   (`urn:iya-sts:metadata:token-capabilities:1`): WS-SecurityPolicy cannot
   say which credential is exchanged for which token type, and the ticket
   required every pair to be stated rather than inferred. Every

@@ -3536,17 +3536,17 @@ async fn the_start_page_is_what_go_to_the_start_page_opens() {
         csp
     );
     let html = r.text().await.unwrap();
-    assert!(html.contains("<title>IYA STS</title>"), "{}", html);
+    assert!(html.contains("<title>Iya-STS</title>"), "{}", html);
     assert!(html.contains("class=\"front\""), "{}", html);
     assert!(
         html.contains(
             "src=\"/.iya-pep/logo.png\" width=\"906\" height=\"269\" \
-         alt=\"IYA STS — Security Token Service\""
+         alt=\"Iya-STS — Security Token Service\""
         ),
         "{}",
         html
     );
-    assert!(html.contains("<h1>IYA STS</h1>"), "{}", html);
+    assert!(html.contains("<h1>Iya-STS</h1>"), "{}", html);
     assert!(html.contains("class=\"sts-footer\""), "{}", html);
     assert!(
         html.contains("Iya CyberSecurity Solutions, LLC"),
@@ -3591,7 +3591,7 @@ async fn the_start_page_is_what_go_to_the_start_page_opens() {
     let r = as_browser(h.get("/")).send().await.unwrap();
     assert_eq!(r.status(), 200);
     let html = r.text().await.unwrap();
-    assert!(html.contains("<h1>IYA STS</h1>"), "{}", html);
+    assert!(html.contains("<h1>Iya-STS</h1>"), "{}", html);
     let r = as_browser(h.get("/public/page")).send().await.unwrap();
     the_page(r, 404, "Page not found").await;
     assert_eq!(hits(&h), before + 1, "nothing else was forwarded");

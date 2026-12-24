@@ -21,7 +21,7 @@ using IyaSts.Api.Common;
 @apiDocument(#{
   `openapi`:"3.1.0",
   `info`:#{
-    `title`:"IYA STS GNAP interaction transactions",
+    `title`:"Iya-STS GNAP interaction transactions",
     `version`:"0.0.0",
     `description`:"Transaction replay protection for GNAP's interaction API (#2447). The interaction index itself stays hand-built at GET /gnap-api. These five operations are the doors, and the two interaction acts that redeem an identifier are declared beside them (#2491). They are not served as this service's OpenAPI. A call is bound to the browser's session cookie by a CSRF token. The interaction pages do not present an access token."
   },

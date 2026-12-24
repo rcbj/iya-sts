@@ -1183,7 +1183,7 @@ class PortalRuntime extends SpaClient {
     // replaced on each. Nothing where the shell carries no brand, which is
     // every shell of a realm that set nothing.
     const brand = WebSurface.brandOf(doc.documentElement);
-    doc.title = title + ' — ' + (brand.name || 'IYA STS');
+    doc.title = title + ' — ' + (brand.name || 'Iya-STS');
     // THE PAGE FOOTER the shell drew, below every page, framed or bare, in
     // the person's language (`common/web_footer.ts`).
     const footer = WebFooter.drawnIn(doc, this.t);
@@ -1238,7 +1238,7 @@ class PortalRuntime extends SpaClient {
     this.flash = null;
     const body = v.page.render(v.json, ctx);
     if ((v.page.access || 'person') !== 'person') {
-      const title = v.page.title ? v.page.title(v.json, ctx) : 'IYA STS';
+      const title = v.page.title ? v.page.title(v.json, ctx) : 'Iya-STS';
       // `bare()` stays path-agnostic: a problem page and "not a page" use
       // it too, and neither is a portal page with documentation (#895).
       this.put(title, PortalShell.bare(
