@@ -488,6 +488,26 @@ impl Risk {
         self.service.shared()
     }
 
+    /// What it was not given as the runtime was built. Without it a person
+    /// would seem to hold no device and no session, so the service does not
+    /// start ([`crate::stack::Stack::start`]).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn unfilled(&self) -> Vec<&'static str> {
+        let slots = [
+            (
+                self.service.shared.get().is_some(),
+                "what risk acts through",
+            ),
+            (
+                self.review.0.get().is_some(),
+                "conditional access on a risk",
+            ),
+            (self.around.scheduler.get().is_some(), "the jobs of risk"),
+        ];
+        let empty = slots.into_iter().filter(|(filled, _)| !filled);
+        empty.map(|(_, name)| name).collect()
+    }
+
     /// `factsForIssuance()`: what an issuance policy is told of the person
     /// or the session a question is about, in the ambient realm.
     #[tracing::instrument(level = "debug", skip_all)]
