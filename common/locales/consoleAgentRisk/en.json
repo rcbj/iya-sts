@@ -1,5 +1,5 @@
 {
-  "lead": "The risk level of an agent, and what it stands on. The policy <code>agent-authorization</code> decides what a level does. An agent marked as compromised is refused whatever a policy says. Open an agent from <a href=\"/admin/agents\">Agents</a> to score it or to mark it.",
+  "lead": "The risk level of an agent, and what it stands on. The policy <code>agent-authorization</code> decides what a level does. An agent marked as compromised is refused whatever a policy says. Open an agent from Agents to score it or to mark it.",
   "marked": "Agents marked as compromised",
   "assessments": "Assessments",
   "agent": "Agent",
