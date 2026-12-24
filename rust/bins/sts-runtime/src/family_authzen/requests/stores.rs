@@ -112,6 +112,8 @@ pub(crate) struct Stores {
     // One writer at a time of the rows that list tasks, in this process.
     listing: Arc<Mutex<()>>,
     /// The realms whose store of denials was found full, each said once.
+    // realm: its name may stay; one made again under it takes it out at its
+    // first denial, whose store has room.
     pub(super) full: Mutex<HashSet<String>>,
 }
 

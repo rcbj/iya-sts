@@ -229,7 +229,7 @@ fn delivery_view(one: &Value) -> Value {
 }
 
 /// A denial that may be requested, before anything of it is signed.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Denied {
     pub evaluation_id: String,
     pub jti: String,
@@ -362,6 +362,31 @@ pub fn approval_claims(task: &Value, approval: &Value) -> Value {
         "approver": approval["approver"], "caller": task["requester"],
         "application": task["application"]
     })
+}
+
+/// The claims whoever signs a document adds to it.
+const SIGNED: [&str; 3] = ["iss", "iat", "exp"];
+
+/// Whether a token of this realm is a document of that kind: signed as one,
+/// and with the claims [`Denied::claims`] or [`approval_claims`] writes, all
+/// of them and no other. Its `typ` claim alone says too little: what a
+/// person's attributes are called may be a claim of a token about them.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn is_document(header_typ: &str, claims: &Value, kind: &str) -> bool {
+    let written = match kind {
+        DENIAL_TYPE => Denied::default().claims(),
+        APPROVAL_TYPE => approval_claims(&Value::Null, &Value::Null),
+        _ => return false,
+    };
+    let (Some(written), Some(has)) = (written.as_object(), claims.as_object())
+    else {
+        return false;
+    };
+    let mut named = written.keys().map(String::as_str).chain(SIGNED);
+    header_typ == "JWT"
+        && has.get("typ").is_some_and(|typ| typ == kind)
+        && has.len() == written.len() + SIGNED.len()
+        && named.all(|name| has.contains_key(name))
 }
 
 /// Why an approval a question presented is not used.
@@ -578,6 +603,35 @@ mod tests {
         assert_eq!(all(&[of("approved"), of("approved")]), "approved");
         assert_eq!(all(&[of("expired"), None]), "expired");
         assert_eq!(all(&[of("approved"), None]), "partial");
+    }
+
+    #[test]
+    fn a_document_has_the_claims_of_its_kind_and_no_other() {
+        let signed = |mut claims: Value| {
+            for name in SIGNED {
+                claims[name] = json!(1);
+            }
+            claims
+        };
+        let denial = signed(Denied::default().claims());
+        let approval = signed(approval_claims(&Value::Null, &Value::Null));
+        for (claims, kind, other) in [
+            (&denial, DENIAL_TYPE, APPROVAL_TYPE),
+            (&approval, APPROVAL_TYPE, DENIAL_TYPE),
+        ] {
+            assert!(is_document("JWT", claims, kind));
+            assert!(!is_document("JWT", claims, other));
+            assert!(!is_document("at+jwt", claims, kind));
+            assert!(!is_document("", claims, kind));
+            let mut more = claims.clone();
+            more["client_id"] = json!("a client");
+            assert!(!is_document("JWT", &more, kind));
+            for name in claims.as_object().unwrap().keys() {
+                let mut less = claims.clone();
+                less.as_object_mut().unwrap().remove(name);
+                assert!(!is_document("JWT", &less, kind), "no {name}");
+            }
+        }
     }
 
     #[test]

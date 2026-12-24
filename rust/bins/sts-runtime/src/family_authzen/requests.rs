@@ -183,7 +183,10 @@ impl Requests {
                 tracing::debug!("authzen: no document of this realm: {why}");
             })
             .ok()
-            .filter(|claims| claims["typ"] == kind)
+            .filter(|claims| {
+                let typ = sts_oauth::js::header_member(token, "typ");
+                shown::is_document(&typ, claims, kind)
+            })
     }
 
     // ---- how it is shown --------------------------------------------------

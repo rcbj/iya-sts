@@ -45,6 +45,10 @@
 //      decides once `authzen.accessRequestActorRouting` is on, and an
 //      issuer's assertion proves a chain once, by a key set assigned to it
 //      (0154, 0166, 0167);
+//   T. ANOTHER TOKEN OF THIS REALM is neither a denial nor an approval,
+//      whatever a person's attributes put in its claims (0073, 0084);
+//   U. A resource of User-Managed Access is never denied so that it may be
+//      requested here;
 //   G. SHARED SIGNALS: off, no event; on, one to the application's stream;
 //   L. A request nobody decided expires, and an approval is no longer than
 //      `authzen.accessRequestMaxApprovalS`.
@@ -1138,6 +1142,140 @@ async function byActor() {
   log.debug("Leaving byActor().");
 }
 
+// The claims of a denial that are text: the ones a person may have as
+// attributes, and the ones an administrator types.
+const COPIED = ["typ", "caller"];
+const TYPED = ["evaluation_id", "denial_expires_at", "binding_hash"];
+
+// The tokens of a code flow that somebody whose attributes are those claims
+// signs in to, meant for the endpoint of the access requests.
+async function tokensLike(said) {
+  log.debug("Entering tokensLike().");
+  const at = K.rb(realm) + AR;
+  const back = "https://rp.arr.example.test/cb";
+  const copied = {};
+  for (const name of COPIED) {
+    copied[name] = said[name];
+    await K.ok(api("/policies/define-person-attribute"), { name: name,
+      label: name, syntax: "string" }, "defined " + name);
+  }
+  await K.ok(api("/users/create"), { username: "arrcopy", invent: false,
+    password: PASSWORD, attributes: Object.assign({ cn: "arrcopy",
+      sn: "arrcopy", givenName: "arrcopy", mail: "arrcopy@arr.example" },
+      copied) }, "created arrcopy");
+  for (const set of ["access_token", "id_token"]) {
+    await K.ok(api("/claims/attributes"), { set: set, attributes: COPIED },
+               "released in the " + set);
+    await K.ok(api("/claims/replace"), { set: set,
+      claims: TYPED.map(function (name) {
+        return { name: name, value: said[name] };
+      }) }, "typed in the " + set);
+  }
+  await K.ok(api("/applications/create"), { identifier: at, name: "arr-like",
+    kind: "oauth2-client", protocols: ["oauth2", "oidc"], fields: {
+      oauthClientId: [at], oauthClientSecret: SECRET,
+      oauthTokenEndpointAuthMethod: "client_secret_post",
+      oauthRedirectUri: [back], oauthAllowedScope: ["openid"],
+      oauthGrantType: ["authorization_code"],
+      oauthResponseType: ["code"] } }, "registered a client of that name");
+  await K.ok(api("/consent/grant-global-consent"), { client: at,
+    scope: "openid" }, "consented");
+  const pkce = K.pkce();
+  const b = K.browser();
+  const first = await b.go(K.rb(realm) + "/oauth2/authorize?" +
+    new URLSearchParams({ response_type: "code", client_id: at,
+      redirect_uri: back, scope: "openid", state: "s", nonce: "n",
+      resource: at, code_challenge: pkce.challenge,
+      code_challenge_method: "S256" }));
+  const r = await K.signIn(realm, b, first, "arrcopy", PASSWORD);
+  const code = new URL(r.location).searchParams.get("code");
+  assert.ok(code, "a code: " + K.shown(r));
+  const got = await fetch(K.rb(realm) + "/oauth2/token", { method: "POST",
+    body: new URLSearchParams({ grant_type: "authorization_code", code: code,
+      redirect_uri: back, client_id: at, client_secret: SECRET, resource: at,
+      code_verifier: pkce.verifier }) });
+  const tokens = await got.json();
+  assert.ok(tokens.access_token && tokens.id_token, JSON.stringify(tokens));
+  log.debug("Leaving tokensLike().");
+  return tokens;
+}
+
+async function anotherToken() {
+  log.debug("Entering anotherToken().");
+  log.info("=== T. another token of this realm ===");
+  await refusedClaim("typ");
+  const one = await denied(question("t-1"));
+  const said = K.decode(one.denial.binding_token).payload;
+  const tokens = await tokensLike(said);
+  const access = K.decode(tokens.access_token).payload;
+  check("T2. an access token for the endpoint has the caller and the hash " +
+        "of the denial, and its own type", function () {
+    assert.ok([].concat(access.aud).some(function (aud) {
+      return aud === said.aud;
+    }), JSON.stringify(access));
+    assert.strictEqual(access.caller, said.caller, JSON.stringify(access));
+    assert.strictEqual(access.binding_hash, said.binding_hash);
+    assert.strictEqual(access.typ, "Bearer");
+  });
+  await coded("STS-AUTHZEN-0073", "T3. and is no denial", function () {
+    return pep(creds.pep, "POST", AR, Object.assign({}, one.asked, {
+      denial: { binding_token: tokens.access_token,
+                expires_at: one.denial.expires_at } }));
+  }, refused(HttpStatus.BAD_REQUEST));
+  const task = await submitted(one);
+  await decide("approve", task.id);
+  const approval = (await statusOf(task.id)).json.result.approval;
+  const asked = function (state) {
+    return pep(creds.pep, "POST", "/access/v1/evaluation",
+      question("t-1", { context: { application: "todo-app",
+        approval: { id: approval.id, state: state } } }));
+  };
+  const good = await asked(approval.state);
+  check("T4. an approval is used with its own state", function () {
+    assert.strictEqual(good.json.decision, true, good.text);
+  });
+  await coded("STS-AUTHZEN-0084", "T5. and not with an access token",
+              function () {
+    return asked(tokens.access_token);
+  }, function (r) {
+    assert.strictEqual(r.json.decision, false, r.text);
+  });
+  log.debug("Leaving anotherToken().");
+}
+
+// No administrator types a claim of that name into a token.
+async function refusedClaim(name) {
+  log.debug("Entering refusedClaim().");
+  for (const set of ["access_token", "id_token"]) {
+    const r = await K.send(api("/claims/replace"), { json: { set: set,
+      claims: [{ name: name, value: "x" }] } });
+    check("T1. a claim named " + name + " is refused in the " + set,
+          function () {
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
+    });
+  }
+  log.debug("Leaving refusedClaim().");
+}
+
+async function ofUma() {
+  log.debug("Entering ofUma().");
+  log.info("=== U. a resource of User-Managed Access ===");
+  const asked = question("u-1", { resource: { type: "uma_resource",
+                                              id: "u-1" } });
+  for (const on of [false, true]) {
+    await K.set(realm, "uma.enabled", on);
+    const r = await pep(creds.pep, "POST", "/access/v1/evaluation", asked);
+    check("U1. is denied, and says nothing of how to request it, with UMA " +
+          (on ? "on" : "off"), function () {
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
+      assert.strictEqual(r.json.decision, false);
+      assert.ok(!(r.json.context || {}).access_request, r.text);
+    });
+  }
+  await K.unset(realm, "uma.enabled");
+  log.debug("Leaving ofUma().");
+}
+
 async function signals() {
   log.debug("Entering signals().");
   log.info("=== G. Shared Signals ===");
@@ -1225,6 +1363,8 @@ async function test() {
     await actor();
     await numbers();
     await byActor();
+    await anotherToken();
+    await ofUma();
     await signals();
     await bulk();
     await callbacks();
@@ -1235,4 +1375,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 69);
+K.main(test, 77);
