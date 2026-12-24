@@ -139,6 +139,9 @@ async function places(ids) {
         return one.split(':').slice(0, 2).join(':');
       })).size >= 2, seen);
     });
+  } else if (/^[^ ]*:front$/.test(seen)) {
+    // The cells mode runs one process a cell, without request workers.
+    log.info('  - 3. this service has no request workers');
   } else if (seen) {
     job.check('3. by two request workers', function () {
       assert.ok(origins.size >= 2, seen);
