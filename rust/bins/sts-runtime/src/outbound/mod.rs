@@ -53,7 +53,9 @@ use sts_core::mode::Mode;
 use sts_core::settings::Settings;
 use sts_core::unit;
 use sts_trust::door::Door;
-use sts_trust::outbound::hosts::{Exemption, Hosts, NotDialled, Resolver};
+use sts_trust::outbound::hosts::{
+    Exemption, Hosts, Kind, NotDialled, Resolver,
+};
 use sts_trust::outbound::policy::{Anchors, Family, Policy};
 use sts_trust::outbound::profiles::TlsProfiles;
 use sts_trust::ports::{
@@ -127,6 +129,9 @@ pub struct Unanswered {
     /// Where the refusal has a name of its own; a caller gives any other its
     /// own.
     pub code: Option<ErrorCode>,
+    /// Whether the host's name had no address just now, which another time
+    /// it may have.
+    pub unresolved: bool,
     pub why: String,
 }
 
@@ -135,6 +140,7 @@ impl Unanswered {
         Unanswered {
             how,
             code: None,
+            unresolved: false,
             why: why.into(),
         }
     }
@@ -149,7 +155,10 @@ impl Unanswered {
 
 impl From<NotDialled> for Unanswered {
     fn from(refused: NotDialled) -> Unanswered {
-        Unanswered::new(How::Host, refused.why)
+        Unanswered {
+            unresolved: refused.kind == Kind::Unresolved,
+            ..Unanswered::new(How::Host, refused.why)
+        }
     }
 }
 
@@ -635,6 +644,7 @@ impl OutboundDoor {
         if !secure && !ask.signed_artifact {
             self.parts.policy.plain_http(ask.family, &host).map_err(
                 |refused| Unanswered {
+                    unresolved: false,
                     how: How::Url,
                     code: refused.code,
                     why: refused.why,

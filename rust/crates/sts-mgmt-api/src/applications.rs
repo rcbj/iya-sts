@@ -168,6 +168,9 @@ pub fn list(setup: &Setup<'_>, query: &Query, base: &str) -> Option<Answered> {
             offer_realms(&mut config, &body["page"]["krb5Across"]);
             body["page"]["config"] = config;
             body["page"]["fga"] = json!(setup.ports.application_fga(one));
+            if let Some(held) = setup.ports.application_passkey_policies(&row) {
+                body["page"]["passkeyPolicies"] = held;
+            }
             if let Some(held) =
                 setup.ports.application_software_statements(&row)
             {

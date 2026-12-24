@@ -534,6 +534,31 @@ impl Persistence {
     // What a unit's commit (`unit_commit.rs`) reads and does here; each is
     // on the hot path of every commit and carries no span.
 
+    /// A flush, or a commit, that has not ended for longer than it may: this
+    /// process stores nothing meanwhile.
+    // Hot path (every health answer): no span.
+    pub fn stands_still(&self) -> Option<crate::flush_turn::StandsStill> {
+        let minted = || self.minted()?.stands_still();
+        self.flush_lock.stands_still().or_else(minted)
+    }
+
+    /// The commit of whoever holds the flushes off ([`FlushTurn::watched`]).
+    ///
+    /// [`FlushTurn::watched`]: crate::flush_turn::FlushTurn
+    // Hot path: no span.
+    pub(crate) async fn watched<T>(
+        &self,
+        work: impl std::future::Future<Output = T>,
+    ) -> T {
+        self.flush_lock.watched(work).await
+    }
+
+    /// What it waits for from here on.
+    // Hot path: no span.
+    pub(crate) fn flush_waits_for(&self, what: &'static str) {
+        self.flush_lock.at(what);
+    }
+
     // Hot path: no span.
     pub(crate) async fn hold_flushes(&self) -> impl Sized + '_ {
         self.flush_lock.hold().await
@@ -915,6 +940,7 @@ impl Persistence {
             return Ok(false);
         };
         let minted = self.minted();
+        self.flush_waits_for("the turn of the minted rows");
         let _turn = match minted.as_ref() {
             Some(m) => Some(m.turn().await),
             None => None,
@@ -951,10 +977,12 @@ impl Persistence {
         // and an entry too, which holds what its writer sealed. After the
         // whole flush was read, since another thread may have made a key and
         // sealed an entry with it meanwhile.
+        self.flush_waits_for("the data keys to be stored");
         let sealed = match keys.settle().await {
             Ok(()) => self.seal_settings(&mut batch).await,
             Err(why) => Err(why),
         };
+        self.flush_waits_for("the store to take the transaction");
         let fate = match sealed {
             Ok(()) => Committer::new(driver).commit(batch, Poison::Drop).await,
             Err(why) => Fate::NotStored(StoreError::new(why)),

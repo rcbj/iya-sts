@@ -134,6 +134,8 @@ fn logout_channels(
 
 /// What the composition root hands [`OAuthStack::declare`].
 pub struct OAuthParts {
+    /// What a delegation is numbered with.
+    pub numbers: Arc<sts_store::seq_allocator::SeqAllocator>,
     /// This process's name on a row it is sending.
     pub node_name: String,
     pub signals: crate::account_events::Signals,
@@ -1135,15 +1137,17 @@ impl OAuthStack {
                 &parts.lifecycle,
                 &parts.handles,
             ),
-            // THIS PROCESS'S OWN `seq`, rising from the instant it
-            // started: unique within the process, and told apart from
-            // Node's blocks (`seq_allocator.ts`) by `origin`.
+            // One that no other node gives; where this process is the only
+            // one, its own, rising from the instant it started.
             seq: {
+                let leased = parts.numbers.clone();
                 let next = Arc::new(std::sync::atomic::AtomicI64::new(
                     chrono::Utc::now().timestamp_millis(),
                 ));
                 Arc::new(move || {
-                    next.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                    leased.next("delegation").unwrap_or_else(|| {
+                        next.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                    })
                 })
             },
             origin: {
@@ -1644,7 +1648,7 @@ impl OAuthStack {
                 let (me, h) = (me.clone(), h.clone());
                 move |r: AxumRequest| {
                     let (me, h) = (me.clone(), h.clone());
-                    async move { me.token(h, r).await }
+                    async move { Box::pin(me.token(h, r)).await }
                 }
             })
             .fallback(unrouted),

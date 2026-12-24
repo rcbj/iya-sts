@@ -39,6 +39,7 @@ mod saml_answer;
 mod signout;
 mod slo;
 mod start;
+mod step_up;
 mod stores;
 mod wire;
 
@@ -589,6 +590,10 @@ impl Family for Federation {
                 axum::routing::post(at(|turn| turn.notified())).fallback(none),
             )
             .route(&one("link"), get(at(|turn| turn.link())).fallback(none))
+            .route(
+                &one("stepup"),
+                get(at(|turn| turn.step_up())).fallback(none),
+            )
             .route(
                 &one("profile"),
                 get(at(|turn| turn.profile()))

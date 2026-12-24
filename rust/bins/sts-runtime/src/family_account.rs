@@ -13,6 +13,7 @@
 //! handler may verify, hash and wait for the directory. What it redeems is
 //! asked of the registry on its own task, between the gate and the handler.
 
+mod access_requests;
 mod activation;
 mod certificates;
 pub(crate) mod claim_locales;
@@ -682,6 +683,12 @@ impl AccountPorts for Account {
             "findDelegateCandidates" => self.delegate_candidates(asked),
             "getDeviceRequest" => self.device_request(asked),
             "answerDeviceRequest" => self.answer_device(asked),
+            "getAccessRequestForm" => self.access_request_form(asked),
+            "submitAccessRequestForm" => self.submit_access_request(asked),
+            "getAccessRequests" => self.access_requests(asked),
+            "decideAccessRequest" => {
+                return self.decide_access_request(asked);
+            }
             "getGnapGrants" => return self.gnap_grants(asked),
             "revokeGnapGrant" => return self.revoke_gnap_grant(asked),
             "getShared" => return self.shared_resources(asked),

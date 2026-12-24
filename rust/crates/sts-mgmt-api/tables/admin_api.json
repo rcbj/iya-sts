@@ -27417,6 +27417,105 @@
      "url": "/vc-api/dereference",
      "route": "/vc-api/dereference"
     }
+   ],
+   "getOidfed": [
+    {
+     "name": "The Entity Configuration",
+     "methods": [
+      "GET"
+     ],
+     "url": "/.well-known/openid-federation",
+     "route": "/.well-known/openid-federation"
+    },
+    {
+     "name": "Fetch a Subordinate Statement",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oidfed/fetch",
+     "route": "/oidfed/fetch"
+    },
+    {
+     "name": "Subordinate Listing",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oidfed/list",
+     "route": "/oidfed/list"
+    },
+    {
+     "name": "Resolve an entity",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oidfed/resolve",
+     "route": "/oidfed/resolve"
+    },
+    {
+     "name": "The Trust Mark endpoint",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oidfed/trust-mark",
+     "route": "/oidfed/trust-mark"
+    },
+    {
+     "name": "Trust Mark Status",
+     "methods": [
+      "POST"
+     ],
+     "url": "/oidfed/trust-mark-status",
+     "route": "/oidfed/trust-mark-status"
+    },
+    {
+     "name": "Trust Marked Entities Listing",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oidfed/trust-mark-list",
+     "route": "/oidfed/trust-mark-list"
+    },
+    {
+     "name": "Federation Historical Keys",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oidfed/historical-keys",
+     "route": "/oidfed/historical-keys"
+    },
+    {
+     "name": "Explicit Registration",
+     "methods": [
+      "POST"
+     ],
+     "url": "/oidfed/register",
+     "route": "/oidfed/register"
+    },
+    {
+     "name": "Extended Subordinate Listing",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oidfed/extended-list",
+     "route": "/oidfed/extended-list"
+    },
+    {
+     "name": "Entity Collection",
+     "methods": [
+      "GET",
+      "POST"
+     ],
+     "url": "/oidfed/collection",
+     "route": "/oidfed/collection"
+    },
+    {
+     "name": "Subordinate Events",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oidfed/subordinate-events",
+     "route": "/oidfed/subordinate-events"
+    }
    ]
   }
  },

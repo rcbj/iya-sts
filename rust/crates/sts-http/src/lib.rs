@@ -1090,13 +1090,27 @@ async fn serve(
         session,
         api_caller: state.caller.lock().ok().and_then(|c| c.clone()),
         quiet_when_ok: false,
-        incident: Some(state.take_incident()).filter(|n| *n > 0),
+        incident: None,
     };
-    match realm {
-        Some(r) => realm::run_sync(r, || log.record_http(&exchange)),
-        None => log.record_http(&exchange),
+    let printed = state.take_incident();
+    let record = || {
+        let row = log.record_http(&exchange);
+        match row {
+            Some(row) => row.seq,
+            // A page of a request nobody records has a number all the same.
+            None if printed > 0 => log.reserve_incident(),
+            None => 0,
+        }
     };
-    response
+    let seq = match realm {
+        Some(r) => realm::run_sync(r, record),
+        None => record(),
+    };
+    if printed > 0 {
+        call_log::numbered(response, printed, seq).await
+    } else {
+        response
+    }
 }
 
 /// The middleware itself.

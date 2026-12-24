@@ -197,7 +197,6 @@ oauth2.accessTokenCertificateHeader
 oauth2.idTokenCertificateHeader
 oauth2.introspectionCertificateHeader
 oauth2.refreshTokenCertificateHeader
-oauth2.signedMetadataCertificateHeader
 oauth2.userinfoCertificateHeader
 oid4vci.trustedListCertificateHeader
 
