@@ -14504,6 +14504,31 @@ async function signRawSignatureAsync(scheme, privateKey, data) {
   return out;
 }
 
+// A SIGNATURE WITH A REALM'S KEY THAT IS NOT IN A JWS, by its JOSE name
+// (#3028's audit trail). A key in the HSM is signed with there; a
+// post-quantum one off the event loop; ES256 as r||s.
+/**
+ * Signs octets with a signing key of a realm, as `ML-DSA-65` or `ES256`.
+ *
+ * @param alg - the JOSE algorithm
+ * @param key - the key, as `helpers.signingKeyForAsync()` gives it
+ * @param data - the octets
+ * @returns a promise of the signature
+ */
+async function signOctetsAs(alg, key, data) {
+  log.debug("Entering signOctetsAs(). " + alg);
+  if (alg !== 'ES256' && alg !== 'ML-DSA-65') {
+    log.debug("Leaving signOctetsAs(). Refused.");
+    throw new Error('signOctetsAs: ' + alg + ' is not signed here.');
+  }
+  const out = isHsmKey(key) ? jwsSignatureOver(alg, key, data)
+    : await signRawSignatureAsync(alg === 'ES256'
+      ? { family: 'ecdsa', hash: 'sha256' } : { family: 'pq', alg: alg },
+    key, data);
+  log.debug("Leaving signOctetsAs().");
+  return Buffer.from(out);
+}
+
 // HMAC-SHA-256 of `data` under `key` — ecdsa-sd-2023's blank node labels
 // (vc-di-ecdsa section 3.4.4, createHmacIdLabelMapFunction).
 /**
@@ -28429,6 +28454,7 @@ module.exports = {
   signaturePolicy: signaturePolicy,
   bbs: bbs,
   signRawSignatureAsync: signRawSignatureAsync,
+  signOctetsAs: signOctetsAs,
   coseSign1Sign: coseSign1Sign,
   coseSign1SignAsync: coseSign1SignAsync,
   coseSign1Verify: coseSign1Verify,

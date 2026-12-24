@@ -35,6 +35,7 @@ import executor = require('./executor');
 import Query = require('./query');
 import Catalog = require('./catalog');
 import Limits = require('./limits');
+import AgentRows = require('./agent_rows');
 import OpenApi = require('./openapi');
 import responseChecks = require('../common/response_models');
 // What a request may name and hold (#1483): a leaf that registers nothing.
@@ -43,6 +44,7 @@ import ModelZod = require('../common/model_zod');
 import version = require('../common/version');
 import Classes = require('../common/domain_classes');
 import HttpStatus = require('../common/http_status');
+import TokenStanding = require('../common/token_standing');
 
 const log = bunyan.createLogger({ name: 'sts-report-api' });
 
@@ -76,8 +78,6 @@ function reportDepsOf(): any {
     reportDeps = {
       helpers: require('../common/helpers'),
       oauth2: require('../oauth-oidc/oauth2'),
-      stats: require('../common/admin_stats'),
-      accountState: require('../common/account_state'),
       jwt: require('../oauth-oidc/jwt_access_token'),
       opaque: require('../oauth-oidc/opaque_access_token'),
       dpop: require('../oauth-oidc/dpop'),
@@ -114,6 +114,7 @@ function reportHttpStatus(code: string): number {
     case 'STS-REPORT-0063':
       status = HttpStatus.TOO_MANY_REQUESTS;
       break;
+    case 'STS-AGENT-0733':
     case 'STS-REPORT-0011':
     case 'STS-REPORT-0016':
     case 'STS-REPORT-0017':
@@ -122,6 +123,9 @@ function reportHttpStatus(code: string): number {
     case 'STS-REPORT-0045':
     case 'STS-REPORT-0061':
       status = HttpStatus.FORBIDDEN;
+      break;
+    case 'STS-AGENT-0734':
+      status = HttpStatus.SERVICE_UNAVAILABLE;
       break;
     case 'STS-REPORT-0006':
     case 'STS-REPORT-0007':
@@ -643,10 +647,11 @@ function reportAuthenticate(req: any, res: any): any {
     return null;
   }
   const realms = require('../common/realms');
+  const asked = String(realms.currentId());
   let who: any = null;
   if (reportServiceToken(presentation.token)) {
     who = realms.run(realms.get(realms.DEFAULT_ID), function (): any {
-      return reportAuthenticateToken(req, res, presentation);
+      return reportAuthenticateToken(req, res, presentation, asked);
     });
     if (!who) {
       log.debug("Leaving reportAuthenticate(). The default realm refused.");
@@ -664,7 +669,7 @@ function reportAuthenticate(req: any, res: any): any {
     }
     who.realm = realms.DEFAULT_ID;
   } else {
-    who = reportAuthenticateToken(req, res, presentation);
+    who = reportAuthenticateToken(req, res, presentation, asked);
     if (!who) {
       log.debug("Leaving reportAuthenticate(). Refused.");
       return null;
@@ -698,8 +703,10 @@ function reportAuthenticate(req: any, res: any): any {
 
 // The token's own checks, in the realm they are asked in: the ambient one,
 // or the default realm's for a service administrator's token (above).
-function reportAuthenticateToken(req: any, res: any, presentation: any):
-    any {
+// `asked` is the realm the request is about, whose audit log records a
+// refusal, as `/admin-api`'s does.
+function reportAuthenticateToken(req: any, res: any, presentation: any,
+    asked: string): any {
   log.debug("Entering reportAuthenticateToken().");
   const deps = reportDepsOf();
   let claims: any = null;
@@ -788,21 +795,57 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
   // `sub` first: it cannot be reassigned and a username can (ASVS 5.0.0 10.3.3).
   const person = String(deps.helpers.nameForSubject(claims.sub) ||
     claims.username || '');
-  if ((claims.jti && deps.stats.isRevoked(String(claims.jti))) ||
-      (person && deps.accountState.isDisabled(person))) {
-    reportUnauthenticated(res, 'STS-REPORT-0012', 'invalid_token',
-      'That access token has been revoked, or the account it was ' +
-      'issued to is disabled.');
-    log.debug("Leaving reportAuthenticateToken(). Revoked or disabled.");
+  // Judged where it was issued, which is the realm these checks run in: the
+  // default realm for a service administrator's token (above).
+  const standing = TokenStanding.refusal(claims,
+    String(require('../common/realms').currentId()), asked);
+  if (standing === 'unreadable') {
+    reportSend(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-REPORT-0064',
+               'temporarily_unavailable',
+      'Whether that access token still stands could not be read. Try again.');
+    log.debug("Leaving reportAuthenticateToken(). Unreadable.");
     return null;
   }
-  const sid = claims.jti ? String(deps.stats.sessionIdOfJti(
-    String(claims.jti)) || '') : '';
-  if (sid && !deps.oauth2.sessionIsLive(sid)) {
+  if (standing === 'session') {
     reportUnauthenticated(res, 'STS-REPORT-0013', 'invalid_token',
       'That access token was issued on a sign-on session that has ' +
       'ended.');
     log.debug("Leaving reportAuthenticateToken(). Session ended.");
+    return null;
+  }
+  if (standing === 'elsewhere') {
+    reportUnauthenticated(res, 'STS-REPORT-0065', 'invalid_token',
+      'That access token was issued to an agent of another realm. An agent ' +
+      'works in its own realm only.');
+    log.debug("Leaving reportAuthenticateToken(). An agent of another realm.");
+    return null;
+  }
+  if (standing === 'registration') {
+    // Its own code and row, as `/admin-api` has it (#1395); the caller is
+    // told what a revoked token's is.
+    const realms = require('../common/realms');
+    realms.run(realms.get(asked), function (): void {
+      require('../common/audit').audit({
+        action: 'authentication.refused', actor: String(claims.sub || ''),
+        errorCode: 'STS-SREG-0014', protocol: 'Report API',
+        channel: 'http', target: String(claims.sub || ''),
+        summary: 'a report API token was refused: the account it was ' +
+                 'issued to has a registration status that blocks ' +
+                 'authentication',
+        detail: { door: 'report-api' }
+      });
+    });
+    reportUnauthenticated(res, 'STS-SREG-0014', 'invalid_token',
+      'That access token has been revoked, or the account it was ' +
+      'issued to is disabled.');
+    log.debug("Leaving reportAuthenticateToken(). Registration.");
+    return null;
+  }
+  if (standing) {
+    reportUnauthenticated(res, 'STS-REPORT-0012', 'invalid_token',
+      'That access token has been revoked, or the account it was ' +
+      'issued to is disabled.');
+    log.debug("Leaving reportAuthenticateToken(). " + standing + ".");
     return null;
   }
   const certificateProblem = deps.mtls.checkBinding(claims, req, true);
@@ -1542,6 +1585,10 @@ async function reportAcceptQuery(
       startedMs: Date.now(),
       budgetMs: limits.syncMaxMs(),
       execution: 'sync',
+      // Who the report runs as, as a job's has it (`sources.ts`).
+      owner: who.username,
+      ownerRealm: String(who.realm || ''),
+      ownerKind: who.kind,
       cancelled: function (): boolean {
         return false;
       },
@@ -2002,6 +2049,12 @@ async function reportServeResult(
   if (sourceRefused) {
     reportApplyRefusal(res, who, sourceRefused, job, 'retrieve');
     log.debug("Leaving reportServeResult(). The source is refused.");
+    return;
+  }
+  const agentsRefused = AgentRows.resultRefusal(job, who);
+  if (agentsRefused) {
+    reportApplyRefusal(res, who, agentsRefused, job, 'retrieve');
+    log.debug("Leaving reportServeResult(). Not this reader's agents.");
     return;
   }
   if (job.status !== 'completed') {

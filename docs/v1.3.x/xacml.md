@@ -81,7 +81,10 @@ uses a backreference, or applies a quantifier to a group that is itself
 quantified or an alternation, such as `(a+)+` or `(a|aa)*`
 (`STS-XACML-0338`); write the repetition once, as `a+`. A policy stored
 before 1.2.0 still loads, and the Policies page lists such a pattern among
-its problems. At evaluation the same shapes, and a value longer than 4096
+its problems. The page also says when the realm's `signal-response` policy has
+no rule for an event about an AI agent, as one saved before 1.3.0 has none
+([What a partner reports](agents.md#what-a-partner-reports)). At evaluation the
+same shapes, and a value longer than 4096
 characters, make the match **Indeterminate** (`STS-XACML-0339`), whether the
 pattern was written in the policy or taken from an attribute. A remote PEP
 decides the same way.
@@ -312,6 +315,20 @@ different writes a repository entry with the name in the setting, and that
 override applies only to its own realm. Delete the entry and the built-in
 document is used again. **The issuance and access policies are never sent to
 a remote PEP.**
+
+A fifth policy, `agent-authorization`, decides what an AI agent may do with a
+delegation. It is in the repository, not built in: a realm with no such
+policy refuses every agent. It is never sent to a remote PEP either.
+[Agents](agents.md#what-an-agent-may-do) has its attributes and an example.
+
+A sixth, `transaction-token-issuance`, decides which client may be issued a
+[Transaction Token](agent-tokens.md#transaction-tokens), and how often one may
+be replaced. A realm with no policy of that name uses the built-in one, which
+permits a client bound to an agent host. A disabled policy refuses everybody.
+For work that began at another issuer it is given that issuer, as
+`urn:sts:xacml:transaction-token:origin-issuer`, and `outsideIssuers` limits
+which are permitted.
+It is never sent to a remote PEP.
 
 When there is no issuance policy to decide with, the answer depends on the
 application:

@@ -878,6 +878,25 @@ const TYPES = {
           return patterns;
         }
       }
+      // A ROW THAT DECLARES `csvClasses` (#3028) is a list of `name=class`,
+      // each class one of those. A stored one is not checked: its reader
+      // refuses a list it does not understand.
+      const classes = setting && setting.csvClasses &&
+        !(opts && opts.stored) ? setting.csvClasses : null;
+      const unread = classes && (Array.isArray(raw) ? raw :
+        String(raw === undefined || raw === null ? '' : raw).split(','))
+        .map(function (part) {
+          return String(part).trim();
+        }).filter(function (part) {
+          const cut = part.lastIndexOf('=');
+          return part.length > 0 && (!part.slice(0, Math.max(cut, 0)).trim() ||
+            classes.indexOf(part.slice(cut + 1).trim().toLowerCase()) < 0);
+        })[0];
+      if (unread) {
+        log.debug("Leaving check(). Not a class: " + unread);
+        return 'must be a list of operation=class, each class one of ' +
+               classes.join(', ') + ', got "' + unread + '"';
+      }
       const allowed = setting && Array.isArray(setting.csvValues)
         ? setting.csvValues : null;
       if (!allowed) {
@@ -1607,6 +1626,31 @@ const SETTINGS = [
     description: 'How many connections an HTTP listener holds open at once; ' +
                  'one more is closed as it arrives. 0, the default, is no ' +
                  'limit (node\'s own).' },
+  // HOW LARGE A REQUEST'S HEADERS MAY BE (#3235). Node's HTTP/1.1 parser
+  // stops at 16 KiB, and an ML-DSA-87 access token with a DPoP proof in the
+  // same algorithm is 18,174 characters, so this service answered 431 to a
+  // request made with algorithms it offers. 64 KiB leaves room for
+  // the largest signature it makes, twice, and is the maximum too: node ends
+  // an HTTP/2 session at 100,000 whatever it is told, so much more would be a
+  // promise only one of the two protocols keeps. It bounds both
+  // (`tls_server.js` `applyHttpPolicy()`). RUNTIME: node reads it from the
+  // server at each new connection.
+  { key: 'http.maxHeaderBytes', group: 'HTTP connections',
+    label: 'Request headers at most (bytes)',
+    env: 'STS_HTTP_MAX_HEADER_BYTES', type: 'int', dflt: 65536,
+    min: 8192, max: 65536, runtime: true, perProcess: true,
+    description: 'How many bytes the request line and all the headers of ' +
+                 'one request may take together, cookies included; a larger ' +
+                 'HTTP/1.1 request is answered 431. 65536, the default, ' +
+                 'leaves room for an access token and a DPoP proof signed ' +
+                 'with ML-DSA-87, which are about 18 KB together. An HTTP/2 ' +
+                 'request is held to the same limit, counted with 32 more ' +
+                 'bytes for each header, and its stream is refused past ' +
+                 'it. Until this is set, a --max-http-header-size in ' +
+                 'NODE_OPTIONS decides instead, and may be larger. A proxy ' +
+                 'or load ' +
+                 'balancer in front has a limit of its own, often 8 KB. A new ' +
+                 'connection follows a change at once.' },
   // HTTP/2 ON EVERY TLS HTTP LISTENER (#407, 2026-10-19; rcbj: "enabled by
   // default on all listeners. But, the user can disable it if necessary").
   // Each is node's http2 secure server with HTTP/1.1 allowed, and this
@@ -4235,7 +4279,7 @@ const SETTINGS = [
   { key: 'webauthn.rpName', group: 'WebAuthn',
     label: 'Relying party name', path: 'webauthn.rpName',
     env: 'STS_WEBAUTHN_RP_NAME', type: 'string',
-    dflt: 'IYA STS', runtime: true,
+    dflt: 'Iya-STS', runtime: true,
     description: 'The `rp.name` handed to `navigator.credentials.create()`. ' +
                  'It is what a browser and a password manager show the ' +
                  'person while they decide whether to create a credential, ' +
@@ -7319,7 +7363,9 @@ const SETTINGS = [
                  'default) or a 256-bit opaque handle (opaque). The claims ' +
                  'of an opaque token stay in this realm; refresh tokens ' +
                  'stay nested JWTs and ID tokens stay JWTs. A token already ' +
-                 'issued keeps the shape it was minted with.' },
+                 'issued keeps the shape it was minted with. An ' +
+                 'application\'s oauthAccessTokenFormat decides before this: ' +
+                 'the resource server\'s, then the client\'s.' },
 
   // JARM (#139, #143): how long a JWT-secured authorization response is good
   // for. JARM section 2.1 recommends a short-lived `exp`, ten minutes at most.
@@ -8626,8 +8672,8 @@ const SETTINGS = [
     description: 'How many opaque access tokens this realm remembers. ' +
                  'When it is full, expired rows are dropped and a further ' +
                  'mint is refused (STS-OAUTH-0979) rather than evicting a ' +
-                 'live token. Applies when oauth2.accessTokenFormat is ' +
-                 'opaque.' },
+                 'live token. Applies when oauth2.accessTokenFormat, or an ' +
+                 'application\'s oauthAccessTokenFormat, is opaque.' },
 
   { key: 'oauth2.allowUndeclaredGrants', group: 'OAuth 2.0 / OIDC',
     label: 'Let a client with no grant list use any grant',
@@ -16095,7 +16141,7 @@ const SETTINGS = [
   { key: 'oid4vci.issuerDisplayName', group: 'OID4VCI',
     label: 'Issuer display name',
     env: 'OID4VCI_ISSUER_DISPLAY_NAME', type: 'string',
-    dflt: 'Iya STS Credential Issuer', runtime: true,
+    dflt: 'Iya-STS Credential Issuer', runtime: true,
     description: 'The `display.name` of the credential issuer metadata — ' +
                  'what a wallet shows as who is offering the credential. The ' +
                  'credential configurations\' own display names and colours ' +
@@ -16668,7 +16714,7 @@ const SETTINGS = [
                  'and copies this at startup. So changing it here changes ' +
                  'what the next Reset produces, and the request on the wire ' +
                  'only once that Reset is pressed (or POST ' +
-                 '/admin-api/verifier-request/reset is called). It is a ' +
+                 '/admin-api/verifier-request/defaults is called). It is a ' +
                  'reset target rather than a live value on purpose: a ' +
                  'deployment that configured this should get ITS list back ' +
                  'from Reset and not the catalogue\'s defaults. A claim this ' +
@@ -17101,6 +17147,22 @@ const SETTINGS = [
                  'batch carries the same DID, so they are linkable — the ' +
                  'trade this makes. Empty binds every configuration to a ' +
                  'key, as before. did:web is not offered.' },
+
+  // #3028: off, because each is a new thing this realm signs.
+  { key: 'oid4vci.agentCredentials', group: 'OID4VCI',
+    label: 'Agent credentials',
+    env: 'OID4VCI_AGENT_CREDENTIALS', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Whether this issuer offers two more dc+sd-jwt ' +
+                 'configurations: AgentCredential, about an agent of the ' +
+                 'agent register, and DelegationCredential, about a ' +
+                 'delegation to one. OFF by default. Each is issued only to ' +
+                 'that agent, to its owner or to an administrator, from the ' +
+                 'verified access token in every mode; the Credential ' +
+                 'Request names which one (agent_id, delegation_id). It ' +
+                 'grants nothing: a verifier here reads the register again, ' +
+                 'and the status list says suspended or invalid as soon as ' +
+                 'the register does. The types are this service\'s own.' },
 
   // --- A person's published did:web (#1291) --------------------------------
   //
@@ -18462,6 +18524,34 @@ const SETTINGS = [
                  'they were before 1.2.0, and the Security Administrator\'s ' +
                  'group and its holders still need a caller holding ' +
                  'SECURITY_ADMIN.' },
+
+  // #3028: the agent register over SCIM. Off, because it is a new door onto
+  // the register for whoever holds scim:write and ADMIN_WRITE already.
+  { key: 'scim.agents', group: 'SCIM', label: 'Agent resource',
+    env: 'SCIM_AGENTS', type: 'bool', dflt: false, runtime: true,
+    description: 'Whether /scim/v2/Agents answers, and /ResourceTypes and ' +
+                 '/Schemas list the Agent resource. OFF by default. A write ' +
+                 'goes through the acts of /admin-api/agents: beside ' +
+                 'scim:write the caller holds ADMIN_WRITE, or owns or ' +
+                 'operates the agent; an agent is refused, and each act is ' +
+                 'audited. A read needs ADMIN_READ or ADMIN_WRITE beside ' +
+                 'scim:read, or that ownership for one agent. The names are ' +
+                 'those of an expired individual Internet-Draft ' +
+                 '(draft-wzdk-scim-agent-resource-00), not of a standard, ' +
+                 'and may change.' },
+
+  { key: 'scim.agentGovernance', group: 'SCIM',
+    label: 'Governance extension of the Agent resource',
+    env: 'SCIM_AGENT_GOVERNANCE', type: 'bool', dflt: false, runtime: true,
+    description: 'Whether an Agent over SCIM carries the extension of ' +
+                 'draft-kushwaha-scim-agent-governance-00: the lifecycle ' +
+                 'state with its reason, the autonomy level, and when the ' +
+                 'agent is valid. OFF by default, and nothing without ' +
+                 'scim.agents. Writing a state makes the same act as ' +
+                 '/admin-api/agents, with the same checks. An agent that ' +
+                 'was terminated is then read as archived, and one deleted ' +
+                 'over SCIM stays not found. The names are an individual ' +
+                 'Internet-Draft\'s and may change.' },
 
   { key: 'scim.authRealm', group: 'SCIM', label: 'Authentication realm',
     env: 'SCIM_AUTH_REALM', type: 'string', dflt: 'SCIM', runtime: true,
@@ -22053,6 +22143,18 @@ const SETTINGS = [
                  'stored in a database, retention removes the excess, but the ' +
                  'store keeps at least the newest 1000 events and every event ' +
                  'of the last thirty days in each realm.' },
+
+  { key: 'audit.retentionDays', group: 'Audit log',
+    label: 'Keep every event for (days)',
+    env: 'AUDIT_RETENTION_DAYS', type: 'int', dflt: 0, min: 0, max: 3650,
+    runtime: true,
+    description: 'Every audit event of the realm is kept at least this long ' +
+                 'in the database, whatever audit.maxEvents says; 184 ' +
+                 'covers any six months. 0, the default, leaves it to that ' +
+                 'count. Each realm sets its own. The page still shows the ' +
+                 'newest audit.maxEvents. Where the log is not stored in a ' +
+                 'database the count decides, and the events it drops ' +
+                 'before their time are counted and shown.' },
 
   { key: 'audit.protocolCalls', group: 'Audit log',
     label: 'Record protocol endpoint calls',
@@ -26241,6 +26343,49 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  { key: 'portalPages.agentApprovals', group: 'Portal pages',
+    label: 'Show Agent approvals', env: 'STS_PORTAL_PAGES_AGENT_APPROVALS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.agentNotifications', group: 'Portal pages',
+    label: 'Show Agent notifications',
+    env: 'STS_PORTAL_PAGES_AGENT_NOTIFICATIONS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.agentHosts', group: 'Portal pages',
+    label: 'Show Agent hosts', env: 'STS_PORTAL_PAGES_AGENT_HOSTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.agentDelegations', group: 'Portal pages',
+    label: 'Show Agent delegations',
+    env: 'STS_PORTAL_PAGES_AGENT_DELEGATIONS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.agentSponsorships', group: 'Portal pages',
+    label: 'Show Agent sponsorships',
+    env: 'STS_PORTAL_PAGES_AGENT_SPONSORSHIPS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
   { key: 'portalPages.device', group: 'Portal pages',
     label: 'Show Sign in a device', env: 'STS_PORTAL_PAGES_DEVICE',
     type: 'bool', dflt: true, runtime: true,
@@ -26647,7 +26792,149 @@ const SETTINGS = [
     maxLength: 2048, runtime: true,
     description: 'Where the privacy notice is published. Public on the ' +
                  'discovery document when privacy consent is required. At ' +
-                 'most 2048 characters.' }
+                 'most 2048 characters.' },
+  { key: 'agents.requireAttestation', group: 'Agents',
+    label: 'Require a current attestWorkload digest',
+    env: 'STS_AGENTS_REQUIRE_ATTESTATION', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'On, an agent is issued nothing and its SPIFFE ' +
+                 'credentials do not resolve unless one holds an ' +
+                 'unexpired attestWorkload digest. Off, the default, an ' +
+                 'agent with no digest is not asked for one; an agent ' +
+                 'that has any still needs a current one. A read that ' +
+                 'fails refuses. Only a Security Administrator may ' +
+                 'change it.' },
+  { key: 'agents.unassessedRisk', group: 'Agents',
+    label: 'Risk of an agent nobody assessed',
+    env: 'STS_AGENTS_UNASSESSED_RISK', type: 'enum',
+    enumValues: ['LOW', 'MEDIUM', 'HIGH', 'refuse'], dflt: 'LOW',
+    runtime: true,
+    description: 'What the agent authorization policy is told of an agent ' +
+                 'that has no risk assessment: LOW, MEDIUM or HIGH, which ' +
+                 'the policy treats as any other level, or refuse, which ' +
+                 'issues it nothing and accepts none of its tokens until ' +
+                 'it is assessed. One agent\'s own value replaces this ' +
+                 'one. Records that cannot be read refuse whatever this ' +
+                 'says. Only a Security Administrator may change it.' },
+  { key: 'agents.operationClasses', group: 'Agents',
+    label: 'Classes of operations',
+    env: 'STS_AGENTS_OPERATION_CLASSES', type: 'csv', dflt: '',
+    csvClasses: ['read', 'reversible', 'consequential'], runtime: true,
+    description: 'What an operation does, as operation=class: read, ' +
+                 'reversible or consequential. The access-control policy ' +
+                 'about AI agents (agent-authorization) says which classes ' +
+                 'an agent runs alone, read and reversible unless it is ' +
+                 'changed. An operation of any other class needs a person\'s ' +
+                 'approval of that one action, and so does one that is not ' +
+                 'listed here. Empty, the default, every operation does. ' +
+                 'An agent or a delegation may only make an operation ' +
+                 'stricter. Only a Security Administrator may change it.' },
+  { key: 'agents.neverOperations', group: 'Agents',
+    label: 'Operations no agent may do',
+    env: 'STS_AGENTS_NEVER_OPERATIONS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Refused to every agent of the realm, whatever its ' +
+                 'delegation allows and whoever approves. Compared without ' +
+                 'the case. A scope of the same name is refused too. Only a ' +
+                 'Security Administrator may change it.' },
+  { key: 'agents.neverResources', group: 'Agents',
+    label: 'Resources no agent may use',
+    env: 'STS_AGENTS_NEVER_RESOURCES', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Refused to every agent of the realm, whatever its ' +
+                 'delegation allows and whoever approves: an audience or a ' +
+                 'resource that is one of these, or begins with one. One ' +
+                 'with a comma in it cannot be written here; put it on the ' +
+                 'agent. Only a Security Administrator may change it.' },
+  { key: 'agents.reviewIntervalDays', group: 'Agents',
+    label: 'Review agents every (days)',
+    env: 'STS_AGENTS_REVIEW_INTERVAL_DAYS', type: 'int',
+    dflt: 0, min: 0, max: 3650, runtime: true,
+    description: 'How often an agent and its delegations are reviewed: ' +
+                 'confirmed, narrowed or ended by an administrator who is ' +
+                 'not its owner, deputy or operator. Its people and the ' +
+                 'administrators are reminded two weeks before, and told ' +
+                 'when it is overdue. 0, the default, is no review unless ' +
+                 'the agent has an interval of its own. A change applies ' +
+                 'from the next review of each agent.' },
+  { key: 'agents.accountablePerson', group: 'Agents',
+    label: 'Person who answers for the agents',
+    env: 'STS_AGENTS_ACCOUNTABLE_PERSON', type: 'string', dflt: '',
+    maxLength: 256, runtime: true,
+    description: 'The username of the one person who reads and signs the ' +
+                 'accountability record of the realm\'s agents in the user ' +
+                 'portal. Empty, the default, nobody signs it. It gives ' +
+                 'no right over an agent. Only a Security Administrator ' +
+                 'may change it.' },
+  { key: 'agents.auditTrailExport', group: 'Agents',
+    label: 'Export an agent\'s audit trail ' +
+           '(draft-sharif-agent-audit-trail-12)',
+    env: 'STS_AGENTS_AUDIT_TRAIL_EXPORT', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'On, an administrator can export what the realm holds ' +
+                 'about one agent or one session as a chain of signed ' +
+                 'records that another party can check, at ' +
+                 '/admin-api/agent-audit-trail. The format is that of ' +
+                 'draft-sharif-agent-audit-trail-12, an individual ' +
+                 'Internet-Draft that may change. The service writes the ' +
+                 'records, never the agent. Off, the default, nothing is ' +
+                 'exported.' },
+  { key: 'agents.decisionRetentionDays', group: 'Agents',
+    label: 'Keep decisions about agents (days)',
+    env: 'STS_AGENTS_DECISION_RETENTION_DAYS', type: 'int',
+    dflt: 30, min: 1, max: 3650, runtime: true,
+    description: 'How long the record of why an agent was permitted or ' +
+                 'refused is kept. 184 covers any six months. A record ' +
+                 'keeps the period that was set when it was written. ' +
+                 'agents.decisionsKept bounds how many there are, and what ' +
+                 'that removes earlier is counted, audited and shown with ' +
+                 'the decisions.' },
+  { key: 'agents.decisionsKept', group: 'Agents',
+    label: 'Most decisions about agents kept',
+    env: 'STS_AGENTS_DECISIONS_KEPT', type: 'int',
+    dflt: 10000, min: 1000, max: 200000, runtime: true,
+    description: 'How many of those records the realm holds. Every process ' +
+                 'holds them in memory, about one kilobyte each. Past it ' +
+                 'the oldest tenth is removed, at most 1,000 at once.' },
+  { key: 'agents.personDelegationDepth', group: 'Agents',
+    label: 'Most agents in a row a person may allow',
+    env: 'STS_AGENTS_PERSON_DELEGATION_DEPTH', type: 'int',
+    dflt: 2, min: 1, max: 64, runtime: true,
+    description: 'How deep a delegation a person may grant in the user ' +
+                 'portal: how many agents may act one after another on ' +
+                 'it, the first one and a gateway that exchanges tokens ' +
+                 'included. An agent that asks another agent through such ' +
+                 'a gateway needs 3. The access-control policy refuses a ' +
+                 'deeper one, which an administrator can still grant. A ' +
+                 'change does not alter a delegation that was granted ' +
+                 'before it.' },
+  { key: 'agents.approvalLifetimeS', group: 'Agents',
+    label: 'Approval request lifetime (seconds)',
+    env: 'STS_AGENTS_APPROVAL_LIFETIME_S', type: 'int',
+    dflt: 3600, min: 60, max: 604800, runtime: true,
+    description: 'How long a transaction an agent asks a person to approve ' +
+                 'waits. After half of it, a request its first approver ' +
+                 'did not answer goes to the group behind them, when there ' +
+                 'is one.' },
+  { key: 'agents.approvalAuthenticationAgeS', group: 'Agents',
+    label: 'Oldest sign-in that may approve (seconds)',
+    env: 'STS_AGENTS_APPROVAL_AUTHENTICATION_AGE_S', type: 'int',
+    dflt: 300, min: 30, max: 3600, runtime: true,
+    description: 'A person whose sign-in is older than this signs in again ' +
+                 'before they approve an agent\'s transaction.' },
+  { key: 'agents.approvedTokenLifetimeS', group: 'Agents',
+    label: 'Approved transaction token lifetime (seconds)',
+    env: 'STS_AGENTS_APPROVED_TOKEN_LIFETIME_S', type: 'int',
+    dflt: 300, min: 30, max: 3600, runtime: true,
+    description: 'The longest an access token issued on an approved ' +
+                 'transaction lives. No refresh token is issued beside ' +
+                 'it.' },
+  { key: 'agents.transactionTokenLifetimeS', group: 'Agents',
+    label: 'Transaction Token lifetime (seconds)',
+    env: 'STS_AGENTS_TRANSACTION_TOKEN_LIFETIME_S', type: 'int',
+    dflt: 300, min: 10, max: 300, runtime: true,
+    description: 'The longest a Transaction Token lives. A replacement ' +
+                 'never outlives the token it replaces.' }
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),
@@ -26729,6 +27016,8 @@ const PER_LISTENER_SETTINGS = [
   { name: 'maxRequestsPerSocket', base: 'http.maxRequestsPerSocket',
     listeners: ['main', 'debugger', 'revocation'] },
   { name: 'maxConnections', base: 'http.maxConnections',
+    listeners: ['main', 'debugger', 'revocation'] },
+  { name: 'maxHeaderBytes', base: 'http.maxHeaderBytes',
     listeners: ['main', 'debugger', 'revocation'] },
   // HTTP/2, on every TLS HTTP listener (#407): not the revocation listener,
   // which is plain HTTP and has no handshake to offer it in.
@@ -28762,6 +29051,12 @@ function rememberOverride(realm, key, where) {
 
 function setOverride(key, raw) {
   log.debug("Entering setOverride(). key=" + key);
+  const limited = require('./protected_fields').limitRefusal(
+    { write: 'setting', settings: [key] });
+  if (limited) {
+    log.debug("Leaving setOverride(). It limits agents.");
+    return limited;
+  }
   // WHICH REALM THIS WRITE LANDS IN IS DECIDED FIRST, BECAUSE THE CHECK
   // DEPENDS ON IT.
   //
@@ -28850,6 +29145,12 @@ function setOverride(key, raw) {
  */
 function clearOverride(key) {
   log.debug("Entering clearOverride(). key=" + key);
+  const limited = require('./protected_fields').limitRefusal(
+    { write: 'setting', settings: [key] });
+  if (limited) {
+    log.debug("Leaving clearOverride(). It limits agents.");
+    return limited;
+  }
   const setting = byKey[key];
   if (!setting) {
     log.debug("Leaving clearOverride(). Unknown key.");
@@ -28919,6 +29220,12 @@ function clearOverride(key) {
  */
 function clearAllOverrides(keeps) {
   log.debug("Entering clearAllOverrides().");
+  const limited = require('./protected_fields').limitRefusal(
+    { write: 'reset' });
+  if (limited) {
+    log.debug("Leaving clearAllOverrides(). It limits agents.");
+    return Object.assign(limited, { cleared: [] });
+  }
   // In a realm this clears the REALM's settings and leaves the process-wide
   // overrides alone, which is the same rule the two functions above follow: a
   // "reset everything" button on a realm's configuration page that also reset

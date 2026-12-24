@@ -2361,6 +2361,7 @@ Scope: `admin:read`.
 | `custom[].http.http2MaxConcurrentStreams` | number |  |  |
 | `custom[].http.keepAliveTimeoutS` | number |  |  |
 | `custom[].http.maxConnections` | number |  |  |
+| `custom[].http.maxHeaderBytes` | number |  |  |
 | `custom[].http.maxRequestsPerSocket` | number |  |  |
 | `custom[].id` | string |  |  |
 | `custom[].label` | string, or null |  |  |
@@ -2400,6 +2401,7 @@ Scope: `admin:read`.
 | `listeners[].http.http2MaxConcurrentStreams` | number |  |  |
 | `listeners[].http.keepAliveTimeoutS` | number |  |  |
 | `listeners[].http.maxConnections` | number |  |  |
+| `listeners[].http.maxHeaderBytes` | number |  |  |
 | `listeners[].http.maxRequestsPerSocket` | number |  |  |
 | `listeners[].id` | string |  |  |
 | `listeners[].name` | string |  |  |
@@ -2683,7 +2685,7 @@ Scope: `admin:read`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `template` | query | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `second-factor-refused`, `address-changed`, `account-connected`, `registration-attempted`, `registration-signup`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `layout`, `test-message` |  | A message id, to answer its wording. |
+| `template` | query | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `second-factor-refused`, `address-changed`, `account-connected`, `registration-attempted`, `registration-signup`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `agent-evidence-link`, `agent-hold-placed`, `agent-approval-waiting`, `agent-state`, `agent-sponsor-asked`, `agent-sponsor-missing`, `agent-review-due`, `agent-hold-restored`, `layout`, `test-message` |  | A message id, to answer its wording. |
 | `lang` | query | string |  | The language of `template`; `en` by default. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
@@ -3096,7 +3098,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `lang` | string | yes | A BCP 47 tag. |
-| `template` | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `second-factor-refused`, `address-changed`, `account-connected`, `registration-attempted`, `registration-signup`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `layout`, `test-message` | yes | The message id. |
+| `template` | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `second-factor-refused`, `address-changed`, `account-connected`, `registration-attempted`, `registration-signup`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `agent-evidence-link`, `agent-hold-placed`, `agent-approval-waiting`, `agent-state`, `agent-sponsor-asked`, `agent-sponsor-missing`, `agent-review-due`, `agent-hold-restored`, `layout`, `test-message` | yes | The message id. |
 
 **200**: Whether it was reset.
 
@@ -3206,7 +3208,7 @@ Scope: `admin:write`.
 | `html` | string | yes | The HTML part. |
 | `lang` | string | yes | A BCP 47 tag. |
 | `subject` | string | yes | One line. |
-| `template` | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `second-factor-refused`, `address-changed`, `account-connected`, `registration-attempted`, `registration-signup`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `layout`, `test-message` | yes | The message id. |
+| `template` | one of `password-reset`, `account-activation`, `address-verification`, `pseudonym-verification`, `password-changed`, `credential-changed`, `account-disabled`, `sessions-ended`, `credential-compromised`, `recovery-started`, `sign-in-alert`, `sign-in-refusals`, `second-factor-refused`, `address-changed`, `account-connected`, `registration-attempted`, `registration-signup`, `access-request`, `uma-approval`, `authzen-access-request`, `authzen-emergency-access`, `authzen-access-revoked`, `pki-pin-status`, `administrator-alert`, `sign-in-code`, `sign-in-link`, `report-ready`, `post-login-reminder`, `post-login-reminder-mail-encryption`, `post-login-reminder-piv-reissue`, `reset-refused-attempt`, `credential-expiring`, `agent-evidence-link`, `agent-hold-placed`, `agent-approval-waiting`, `agent-state`, `agent-sponsor-asked`, `agent-sponsor-missing`, `agent-review-due`, `agent-hold-restored`, `layout`, `test-message` | yes | The message id. |
 | `text` | string | yes | The text part. |
 
 **200**: Whether it was saved.

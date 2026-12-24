@@ -26,12 +26,17 @@
 // projection. Sealed at rest under this cell's key like every cell-tier row
 // (`cells.deliveries`).
 //
-// A LIBRARY: no route. Its sweep job is registered when the store is first
-// used (`scheduleSweep()`).
+// A LIBRARY: no route. **IT IS LOADED WITH THE SERVICE**
+// (`protocol_stack.ts`), never first by a delivery: a store that is not
+// declared when persistence starts is not restored, so what was queued when
+// the node stopped would stay in the database unsent. `install()` registers
+// the sweep there too, because after a restart nothing may be queued again
+// for a long time. `tests/cell_delivery_restart.js`.
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
 import realms = require('./realms');
+import cells = require('./cells');
 import errorCodes = require('./error_codes');
 import outbound = require('../oauth-oidc/outbound_delivery');
 import HttpStatus = require('./http_status');
@@ -51,7 +56,6 @@ const ATTEMPT_SCOPE = 'cells.delivery-attempt';
  */
 class CellDeliveries {
   private readonly outbox: any;
-  private swept = false;
 
   /**
    * Builds the kind over the shared outbound queue.
@@ -141,6 +145,18 @@ class CellDeliveries {
   }
 
   /**
+   * Registers the sweep where the service is deployed as cells. Called once
+   * the service loads; `deliver()` asks again, and the job is one.
+   */
+  install(): void {
+    log.debug("Entering CellDeliveries.install().");
+    if (cells.isMulti()) {
+      this.outbox.scheduleSweep();
+    }
+    log.debug("Leaving CellDeliveries.install().");
+  }
+
+  /**
    * Queues an operation for another cell, durably, and tries it now.
    *
    * @param cellId - the cell
@@ -150,10 +166,7 @@ class CellDeliveries {
    */
   deliver(cellId: string, op: string, body: any): any {
     log.debug("Entering CellDeliveries.deliver(). " + op + " -> " + cellId);
-    if (!this.swept) {
-      this.swept = true;
-      this.outbox.scheduleSweep();
-    }
+    this.outbox.scheduleSweep();
     const queued = this.outbox.queue({
       cell: String(cellId), op: String(op), body: body || {},
       clientId: 'cell:' + String(cellId), uri: 'cell:' + String(cellId)
@@ -212,6 +225,7 @@ const cellDeliveries = new CellDeliveries();
  */
 export = {
   CellDeliveries: CellDeliveries,
+  install: (): void => cellDeliveries.install(),
   deliver: (cellId: string, op: string, body: any): any =>
     cellDeliveries.deliver(cellId, op, body),
   rows: (options: any): any[] => cellDeliveries.rows(options),

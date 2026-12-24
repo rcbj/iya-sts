@@ -1,0 +1,124 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# The documentation's videos on YouTube, the channel @iyasec (rcbj,
+# 2026-12-21). Each key is a video's file name, the name it has under
+# a version's videos/ folder (v1.3.x/ and v1.2.x/), and its value the
+# video's YouTube `id` and `title`. _includes/video.html draws the player
+# from it, for every page of every version; a page's links write the id
+# inline, and tests/docs_videos.js holds them to this file. A video with no entry is drawn from its MP4: the six YubiKey
+# videos, which rcbj decided are not uploaded, and nothing else
+# (tests/docs_videos.js).
+#
+# Do not edit the entries by hand. When more uploads have finished:
+#
+#   node tests/tools/video-ids.js \
+#     ../youtube-tools/videos-manifest.json
+#
+# which rewrites everything below the next line and keeps this header.
+# --- generated below by tests/tools/video-ids.js ---
+01-oidc-code-pkce.mp4:
+  id: "BVeKzj_QgxE"
+  title: "OIDC and SAML demo 1 of 10: authorization code with PKCE | iya-sts"
+02-oidc-implicit-id-token.mp4:
+  id: "28Gzmt38qFw"
+  title: "OIDC and SAML demo 2 of 10: implicit flow, ID token only | iya-sts"
+03-oidc-implicit-id-token-token.mp4:
+  id: "tZonecEoqzE"
+  title: "OIDC and SAML demo 3 of 10: implicit flow, ID token and access token | iya-sts"
+04-oidc-hybrid-code-id-token.mp4:
+  id: "vIUvJgdEhaU"
+  title: "OIDC and SAML demo 4 of 10: hybrid flow, code and ID token | iya-sts"
+05-oidc-hybrid-code-token.mp4:
+  id: "8sSORMTcTMM"
+  title: "OIDC and SAML demo 5 of 10: hybrid flow, code and access token | iya-sts"
+06-oidc-hybrid-code-id-token-token.mp4:
+  id: "gyWPZ8u9omo"
+  title: "OIDC and SAML demo 6 of 10: hybrid flow, code, ID token and access token"
+07-oidc-device.mp4:
+  id: "JDm_e4K196w"
+  title: "OIDC and SAML demo 7 of 10: device authorization | iya-sts"
+08-saml2-redirect-post.mp4:
+  id: "1daxaaNW674"
+  title: "OIDC and SAML demo 8 of 10: SAML 2.0, HTTP-Redirect to HTTP-POST | iya-sts"
+09-saml2-post-post.mp4:
+  id: "aRuPjNjzZtI"
+  title: "OIDC and SAML demo 9 of 10: SAML 2.0, HTTP-POST to HTTP-POST | iya-sts"
+10-saml11-browser-post.mp4:
+  id: "AERc2qXNcHg"
+  title: "OIDC and SAML demo 10 of 10: SAML 1.1 Browser/POST profile | iya-sts"
+authentication-libraries.mp4:
+  id: "RWgQDd3ByYA"
+  title: "iya-sts authentication libraries, with the Node.js demos"
+caep-and-risc-signals.mp4:
+  id: "kHmhhIeleWc"
+  title: "CAEP and RISC: the Shared Signals iya-sts sends"
+delegation-1-configuration.mp4:
+  id: "umRAsseOZdI"
+  title: "Delegation 1 of 6: one configuration for every protocol | iya-sts"
+delegation-2-token-exchange.mp4:
+  id: "4mv6q9Y8mJc"
+  title: "Delegation 2 of 6: RFC 8693 token exchange | iya-sts"
+delegation-3-wstrust-actas-onbehalfof.mp4:
+  id: "O3JDFZMEM2Q"
+  title: "Delegation 3 of 6: WS-Trust ActAs and OnBehalfOf | iya-sts"
+delegation-4-kerberos-s4u.mp4:
+  id: "lXBIMS1mJRo"
+  title: "Delegation 4 of 6: Kerberos S4U2Proxy and S4U2Self | iya-sts"
+delegation-5-kerberos-microsoft-extensions.mp4:
+  id: "sHxj7bqQaLg"
+  title: "Delegation 5 of 6: Kerberos, the Microsoft extensions | iya-sts"
+delegation-6-gnap.mp4:
+  id: "WY96Uv8kJ9o"
+  title: "Delegation 6 of 6: GNAP interaction, user assertion and derivation | iya-sts"
+federation-oauth2.mp4:
+  id: "sruSL9XtEbc"
+  title: "Federation between two trust realms: OAuth 2.0 | iya-sts"
+federation-oidc.mp4:
+  id: "TLsWbLZQPTM"
+  title: "Federation between two trust realms: OpenID Connect | iya-sts"
+federation-saml11.mp4:
+  id: "kTJ6HC-6xv4"
+  title: "Federation between two trust realms: SAML 1.1 | iya-sts"
+federation-saml2.mp4:
+  id: "c68Hbp0t2Rg"
+  title: "Federation between two trust realms: SAML 2.0 | iya-sts"
+federation-wsfed.mp4:
+  id: "dVVznbay-FU"
+  title: "Federation between two trust realms: WS-Federation | iya-sts"
+https-listeners-tls.mp4:
+  id: "kZjRQ_pdBC8"
+  title: "Post-quantum TLS on the iya-sts HTTPS listeners"
+jwt-ml-dsa-code-flow.mp4:
+  id: "iVkTCRbM_98"
+  title: "Post-quantum JWT signatures: ML-DSA, verified on idptools.com | iya-sts"
+ldap-ldaps-session-demo.mp4:
+  id: "G1kg7Wb0NC0"
+  title: "The iya-sts LDAP directory over LDAPS, with the protocol debugger"
+pqc-hybrid-overview.mp4:
+  id: "Pw2zjBJamlM"
+  title: "Post-quantum and hybrid cryptography in iya-sts: an overview"
+risk-scoring.mp4:
+  id: "BqdPTa0R8EQ"
+  title: "Risk scoring in iya-sts"
+scim-servers-and-clients.mp4:
+  id: "oPiI-15koU0"
+  title: "SCIM 2.0: SCIM servers and SCIM clients | iya-sts"
+vc-issuance-openid4vci.mp4:
+  id: "jm4Xls0IOrc"
+  title: "Verifiable credentials 1 of 2: issuance over OpenID4VCI | iya-sts"
+vc-pqc-issuance-openid4vci.mp4:
+  id: "CXryjbj0SLA"
+  title: "Post-quantum verifiable credentials 1 of 2: issuance over OpenID4VCI | iya-sts"
+vc-pqc-presentation-openid4vp.mp4:
+  id: "5WqY9A2Y31s"
+  title: "Post-quantum verifiable credentials 2 of 2: presentation over OpenID4VP"
+vc-presentation-openid4vp.mp4:
+  id: "lOC6hKhdod4"
+  title: "Verifiable credentials 2 of 2: presentation over OpenID4VP | iya-sts"
+ws-federation-passive-requestor.mp4:
+  id: "SNoma4IoAPk"
+  title: "WS-Federation passive requestor profile, with idptools.com | iya-sts"
+wstrust-post-quantum.mp4:
+  id: "0thFnrT-FXo"
+  title: "WS-Trust, post-quantum on every leg, with idptools.com | iya-sts"

@@ -206,7 +206,7 @@ AES-256-CBC and RSA-OAEP with MGF1-SHA-1, is read only where broken
 algorithms and legacy hashes are allowed: never in product mode.
 
 Eight more ports, the same names with the suffix `IyaSuite`, carry the
-IYA-STS algorithm suite in `RequesterAuthenticationIyaSuite`. It is this
+Iya-STS algorithm suite in `RequesterAuthenticationIyaSuite`. It is this
 service's own assertion under `sp:AlgorithmSuite`, the extension WS-SecurityPolicy
 leaves open, because no WS-SecurityPolicy 1.2 or 1.3 suite names AES-GCM:
 
@@ -256,7 +256,7 @@ the suite's ports:
 Every `wsdl:output` names `ResponseProtection` (or
 `ResponseProtectionIyaSuite`) only when the service-wide response cipher is
 that port's suite's: `aes256-cbc` with `rsa-oaep-mgf1p` for
-`sp:Basic256Sha256`, `aes256-gcm` with `rsa-oaep` for the IYA-STS suite,
+`sp:Basic256Sha256`, `aes256-gcm` with `rsa-oaep` for the Iya-STS suite,
 which is product's default. It offers encryption of the Body's content and
 the WS-Addressing header, and never signing. The answer is encrypted to the
 `InitiatorToken`, the signer's certificate, unless the application names
@@ -275,7 +275,7 @@ more only when it is configured to.
 
 WS-SecurityPolicy can list what is accepted and what is issued, but it cannot
 say which credential can be exchanged for which token type. So
-`GET /sts/metadata/capabilities` answers that as an IYA-STS extension, not a
+`GET /sts/metadata/capabilities` answers that as an Iya-STS extension, not a
 WS-* standard: `application/xml`, `Cache-Control: no-store`, namespace
 `urn:iya-sts:metadata:token-capabilities:1`, validated by the schema at
 `GET /sts/metadata/capabilities.xsd`. The WSDL names both in an optional
@@ -621,8 +621,9 @@ token endpoint names clients that way (RFC 9700 mode, which product mode
 implies), and the bare client_id otherwise.
 
 In product mode a token presented as the credential must be addressed to
-its holder — an audience the holder's application registers, which is what
-a token a tier asked for itself carries — or to this identity provider: the
+its holder — a `wstrustAppliesTo` value, the `samlEntityId` or the identifier
+of the holder's application, which is what a token a tier asked for itself
+carries, and not an `oauthAudience` — or to this identity provider: the
 WS-Trust issuer name `GET /sts` reports, the realm's SAML entityID, the
 realm's OAuth issuer, or the `/sts` address. A person who wants a token to
 present as their own credential asks for one with one of those names as the
@@ -742,7 +743,8 @@ The application the delegated token was issued for (S, to the
   their own realm wrote);
 * an `ActAs` ticket names every party that acted in its PAC's
   `S4U_DELEGATION_INFO`, the requester last: a Kerberos service by
-  `SPN@REALM`, an application with no SPN by its identifier. An
+  `SPN@REALM`, an application with no SPN by its identifier, an agent by the
+  application of its OAuth client ([Kerberos](kerberos.md)). An
   `OnBehalfOf` ticket adds nobody;
 * the Authenticator's subkey is returned in `wst:RequestedProofToken` as a
   `wst:BinarySecret`, so the request must arrive over TLS;
@@ -1124,7 +1126,7 @@ requester that signs with ML-DSA and wants its answer encrypted gives the
 application an ML-KEM certificate as `wstrustEncryptionCertificate`.
 
 **The WSDL does not advertise these.** WS-SecurityPolicy names no
-post-quantum algorithm suite, and the IYA-STS suite names RSA-OAEP and
+post-quantum algorithm suite, and the Iya-STS suite names RSA-OAEP and
 RSA-SHA256. A client configures the post-quantum algorithms out of band.
 All the identifiers come from draft-eastlake-rfc9231bis-xmlsec-uris, an
 individual Internet-Draft.

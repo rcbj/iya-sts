@@ -1,0 +1,820 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_e2e_kit.js
+//
+// ---------------------------------------------------------------------------
+// ONE SCENARIO OF THE AGENT WHITE PAPER, OVER A LIST OF GATEWAYS (#3028).
+//
+//   e2e.play({
+//     name: 'read-only', paper: '14.1', title: '...',
+//     needs: ['exchanges', 'model'],
+//     world: { people, agents, services, peers, issuers, rules, classes },
+//     run: async function (s) { ... }
+//   });
+//
+// `run` is called once for each gateway of the run, with a world of its own
+// (`agent_e2e_world.js`). `s` is that world with three things more:
+//
+//   s.step(step)     ONE NUMBERED STEP OF THE PAPER, and the only way to put
+//                    one in the report. See below.
+//   s.can(name)      whether the gateway can (`agent_e2e_gateways.js`,
+//                    CAPABILITIES). The first `false` runs the proof that it
+//                    really cannot and puts the gap in the report.
+//   s.check(what, f) a check beside the steps.
+//
+// and `s.connect()` proves each gap among `needs`, once the person's grant
+// stands.
+//
+// FOUR WITNESSES HAVE TO AGREE AT A STEP. `facts` says once what is true, and
+// each witness is held to it:
+//
+//   page       what a person's page shows
+//   token      what a token says
+//   received   what reached the tool, the peer or the model
+//   audit      what the audit log recorded
+//
+// None may be left out. A step where one has nothing to say writes
+// `{ none: 'why' }`, and the report shows the reason. `page` alone has a
+// default: the auditor's own page of the audit rows the step names.
+//
+// EVERY GATEWAY RUNS even where an earlier one failed, and the job fails
+// naming each that did. A world that passed is removed; one that failed is
+// kept. `E2E_GATEWAYS=lab,obot` is a hand run over some.
+//
+// Not a job.
+// ---------------------------------------------------------------------------
+
+const assert = require('assert');
+const HttpStatus = require('../../common/http_status');
+const kit = require('./agent_job_kit.js');
+const chain = require('./token_exchange_chain_kit.js');
+const expectation = require('./expectation.js');
+const adapters = require('./agent_e2e_gateways.js');
+const worlds = require('./agent_e2e_world.js');
+const reports = require('./agent_e2e_report.js');
+
+const log = require('bunyan').createLogger({ name: 'agent_e2e_kit',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const WITNESSES = ['page', 'token', 'received', 'audit'];
+const DECISION = 'authzen.decision';
+const OUTCOMES = ['done', 'refused'];
+const APPROVALS = '/portal/agent-approvals';
+const NOTHING_WAITS = 'Nothing is waiting.';
+const PROVIDER_KEY = 'the model provider\'s key';
+const REALM_WORD = 'the realm\'s word to the gateway';
+// The gateways a run of this suite started, as the launcher starts them: all
+// or none.
+const NONE = 'STS_COMPANION_URL';
+
+function chainOf(claims) {
+  log.debug('Entering chainOf().');
+  const out = [];
+  for (let act = (claims || {}).act; act; act = act.act) {
+    out.push(act.sub);
+  }
+  log.debug('Leaving chainOf().');
+  return out;
+}
+
+/**
+ * The scenario's side of one world.
+ *
+ * @param {object} scenario - what `play()` was given
+ * @param {object} w - the world
+ * @param {object} report - its page
+ * @returns {object} `s`
+ */
+function stage(scenario, w, report) {
+  log.debug('Entering stage().');
+  const s = Object.create(w);
+  const gateway = w.gateway;
+  const proven = {};
+  const rows = [];
+  let mark = 0;
+  s.checks = 0;
+  s.world = w;
+
+  function what(name) {
+    log.debug('Entering what().');
+    log.debug('Leaving what().');
+    return '[' + gateway.name + '] ' + name;
+  }
+
+  /** A check beside the steps. */
+  s.check = function (name, fn) {
+    log.debug('Entering check().');
+    try {
+      fn();
+    } catch (e) {
+      log.debug('Caught in check(): ' + ((e && e.message) || e));
+      e.message = what(name) + ': ' + e.message;
+      throw e;
+    }
+    s.checks += 1;
+    log.info('  ok ' + what(name));
+    log.debug('Leaving check().');
+  };
+
+  // Every row that reached a party, once. No party but the provider may have
+  // been given one of the run's secrets, the provider only its own key.
+  async function collect() {
+    log.debug('Entering collect().');
+    for (const row of await w.arrived()) {
+      // Another organization's issuer is shown the tokens it issued.
+      const allowed = { model: [PROVIDER_KEY], signals: [REALM_WORD] }[
+        row.party] || (/^issuer:/.test(row.party) ?
+        Object.keys(w.secrets).filter(function (name) {
+          return name.indexOf(worlds.IDENTITY) >= 0;
+        }) : []);
+      s.check('nothing that is somebody else\'s reached ' + row.party,
+        function () {
+          assert.deepStrictEqual(row.holds.filter(function (name) {
+            return allowed.indexOf(name) < 0;
+          }), []);
+        });
+      rows.push(row);
+    }
+    log.debug('Leaving collect().');
+  }
+
+  /** Everything that reached anybody in the last task, for a failure. */
+  s.lately = async function () {
+    log.debug('Entering lately().');
+    const more = await w.arrived();
+    log.debug('Leaving lately().');
+    return rows.slice(mark).concat(more);
+  };
+
+  // What a gateway cannot do is proven while the person's grant stands, so
+  // that nothing else can be what stopped it.
+  s.connect = async function (who, agent, names) {
+    log.debug('Entering connect(). ' + who);
+    await w.connect(who, agent, names);
+    for (const name of scenario.needs || []) {
+      await s.can(name);
+    }
+    log.debug('Leaving connect().');
+  };
+
+  /** What reached a party since the last task began. */
+  s.reached = async function (party) {
+    log.debug('Entering reached(). ' + party);
+    await collect();
+    log.debug('Leaving reached().');
+    return rows.slice(mark).filter(function (row) {
+      return !party || row.party === party;
+    });
+  };
+
+  /** The call of a tool that ran since the last task began. */
+  s.ran = async function (tool) {
+    log.debug('Entering ran(). ' + tool);
+    const found = (await s.reached(w.serviceOf(tool).party)).filter(
+      function (row) {
+        return row.tool === tool && row.ok;
+      });
+    log.debug('Leaving ran(). ' + found.length);
+    return found[found.length - 1] || null;
+  };
+
+  // A task, or the rest of one, and everything that arrives counts from it.
+  s.ask = async function (agent, asked) {
+    log.debug('Entering ask().');
+    await collect();
+    mark = rows.length;
+    const said = await w.ask(agent, asked);
+    log.debug('Leaving ask().');
+    return said;
+  };
+  s.askModel = async function (who, message) {
+    log.debug('Entering askModel().');
+    await collect();
+    mark = rows.length;
+    log.debug('Leaving askModel().');
+    return w.askModel(who, message);
+  };
+  s.goOn = async function (agent, waiting) {
+    log.debug('Entering goOn().');
+    await collect();
+    mark = rows.length;
+    log.debug('Leaving goOn().');
+    return w.goOn(agent, waiting);
+  };
+
+  /** The claims of the token an agent used at a place of its last task. */
+  s.tokenFor = function (said, place) {
+    log.debug('Entering tokenFor(). ' + place);
+    const step = said.steps.filter(function (one) {
+      return one.step === 'token' && (!place || one.place === place);
+    })[0];
+    log.debug('Leaving tokenFor().');
+    return step ? step.claims : null;
+  };
+
+  /**
+   * What an agent sends with a call that a person has to approve, for the
+   * `meta` of `ask()`.
+   *
+   * @param {string} tool - the tool
+   * @param {string} id - the agent's own id for the transaction
+   * @param {object} terms - what else the person is shown, the same as the
+   *   call's arguments
+   * @returns {object} the `meta`
+   */
+  s.transaction = function (tool, id, terms) {
+    log.debug('Entering transaction(). ' + id);
+    const operation = w.serviceOf(tool).tools.filter(function (one) {
+      return one.name === tool;
+    })[0].operation;
+    log.debug('Leaving transaction().');
+    return { [tool]: { authorization_details: [Object.assign({
+      type: 'agent_transaction', transaction_id: id, actions: [operation],
+      identifier: w.resource(tool) }, terms)] } };
+  };
+
+  /** A check that a task waits for a person. */
+  s.waits = function (said, name) {
+    log.debug('Entering waits().');
+    s.check(name, function () {
+      assert.strictEqual(said.status, 'waiting',
+                         JSON.stringify(said).slice(0, 1500));
+    });
+    log.debug('Leaving waits().');
+  };
+
+  /** A check that the last task ended, and that a tool did not run in it. */
+  s.stopped = async function (said, tool, name) {
+    log.debug('Entering stopped(). ' + tool);
+    const ran = await s.ran(tool);
+    s.check(name, function () {
+      assert.notStrictEqual(said.status, 'waiting',
+                            JSON.stringify(said).slice(0, 1500));
+      assert.strictEqual(ran, null, JSON.stringify(ran));
+    });
+    log.debug('Leaving stopped().');
+  };
+
+  /**
+   * A person denies what waits, on their page. The task ends, the tool does
+   * not run, and the realm wrote down who denied it.
+   *
+   * @param {string} who - the person
+   * @param {string} agent - whose task waits
+   * @param {object} said - the task
+   * @param {string} tool - the tool
+   * @param {string} transaction - the agent's id for it
+   * @returns {Promise<string>} what the page showed of it
+   */
+  s.denies = async function (who, agent, said, tool, transaction) {
+    log.debug('Entering denies(). ' + transaction);
+    const shown = await w.people[who].answer('', 'deny');
+    const after = await s.goOn(agent, said);
+    await s.stopped(after, tool, 'and is not made when ' + who +
+                    ' denies it: ' + transaction);
+    const r = await kit.call('GET', w.base + '/admin-api/audit?' +
+      new URLSearchParams({ per: '200', action: 'agent.approval.denied' }));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    const rows = r.json.events.filter(function (row) {
+      return row.detail.transactionId === transaction;
+    });
+    s.check('the log says that ' + who + ' denied ' + transaction,
+      function () {
+        assert.strictEqual(rows.length, 1, r.text.slice(0, 800));
+        assert.strictEqual(rows[0].outcome, 'refused');
+        assert.strictEqual(rows[0].actor, w.people[who].username);
+        assert.strictEqual(rows[0].detail.answeredBy,
+                           w.people[who].username);
+      });
+    log.debug('Leaving denies().');
+    return shown;
+  };
+
+  /** A check that nothing waits for a person, on their own page. */
+  s.nothingWaits = async function (who, name) {
+    log.debug('Entering nothingWaits(). ' + who);
+    await w.people[who].open(APPROVALS);
+    const page = await w.people[who].shows();
+    s.check(name, function () {
+      assert.ok(page.indexOf(NOTHING_WAITS) >= 0, page.slice(0, 800));
+    });
+    log.debug('Leaving nothingWaits().');
+  };
+
+  /** A message for a peer with no token for it: `{ answer, row }`. */
+  s.stranger = function (peer) {
+    log.debug('Entering stranger(). ' + peer);
+    log.debug('Leaving stranger().');
+    return adapters.stranger(s, peer);
+  };
+
+  /**
+   * What the token for a service may do: the tool's scope where the gateway
+   * asks for that, and else what was granted of all the service has.
+   *
+   * @param {string} agent - whose grant it is
+   * @param {string} name - the tool that is called
+   * @returns {string[]} the scopes
+   */
+  s.carries = function (agent, name) {
+    log.debug('Entering carries(). ' + name);
+    const service = w.serviceOf(name);
+    const scopes = service.tools.filter(function (tool) {
+      return !gateway.scopePerTool || tool.name === name;
+    }).map(function (tool) {
+      return tool.scope;
+    }).filter(function (scope, at, all) {
+      return all.indexOf(scope) === at &&
+        w.grants[agent].scopes.indexOf(scope) >= 0;
+    });
+    log.debug('Leaving carries().');
+    return scopes;
+  };
+
+  /**
+   * Whose decision a call through this gateway was: the caller's where the
+   * gateway asks the realm, and the gateway's own where the service does.
+   *
+   * @param {string} agent - the agent behind the gateway
+   * @param {object} said - what its task answered
+   * @param {object} arrived - the row at the service, where one arrived
+   * @returns {object} `{ session, agent, delegation }`
+   */
+  s.decided = function (agent, said, arrived) {
+    log.debug('Entering decided().');
+    const own = s.tokenFor(said);
+    const caller = gateway.can.asksAuthzen;
+    const claims = caller ? own : (arrived || {}).claims;
+    log.debug('Leaving decided().');
+    return { session: (claims || {}).sessionId,
+      agent: caller ? agent : 'gateway',
+      delegation: caller ? w.grants[agent].id : w.grants[agent].onward };
+  };
+
+  /** Whether the gateway can. A gap is proven, once, and reported. */
+  s.can = async function (name) {
+    log.debug('Entering can(). ' + name);
+    assert.ok(name in gateway.can, 'no capability is called ' + name);
+    if (!gateway.can[name] && !proven[name]) {
+      proven[name] = true;
+      const found = await gateway.proofs[name](s);
+      s.checks += 1;
+      log.info('  ok ' + what('the gap is real: ' + name + '. ' + found));
+      report.add({ kind: 'gap', heading: 'What ' + gateway.title +
+        ' does not do: ' + adapters.WORDS[name], say: found });
+    }
+    log.debug('Leaving can().');
+    return gateway.can[name];
+  };
+
+  // --- the witnesses -----------------------------------------------------
+
+  // What a token says, against the facts.
+  function tokenAgrees(facts, claims, whose) {
+    log.debug('Entering tokenAgrees(). ' + whose);
+    const told = whose + ' says ' + JSON.stringify(claims);
+    assert.ok(claims, whose + ' cannot be read');
+    if (claims.format) {
+      otherAgrees(facts, claims, told);
+      log.debug('Leaving tokenAgrees(). No token of ours.');
+      return;
+    }
+    if (facts.person) {
+      assert.strictEqual(claims.sub, w.people[facts.person].sub, told);
+    }
+    if (facts.subject) {
+      assert.strictEqual(claims.sub, w.agents[facts.subject].urn, told);
+    }
+    if (facts.agents) {
+      assert.deepStrictEqual(chainOf(claims), facts.agents.map(
+        function (name) {
+          return w.agents[name].urn;
+        }), told);
+    }
+    if (facts.audience) {
+      const party = w.services[facts.audience] || w.peers[facts.audience];
+      assert.deepStrictEqual([].concat(claims.aud), [party ? party.audience
+        : w.audience], told);
+    }
+    if (facts.scopes) {
+      assert.deepStrictEqual(String(claims.scope || '').split(' ').sort(),
+                             facts.scopes.slice().sort(), told);
+    }
+    if (facts.delegation) {
+      assert.strictEqual(claims.relationshipId, facts.delegation, told);
+    }
+    log.debug('Leaving tokenAgrees().');
+  }
+
+  // A SAML assertion or a Kerberos ticket, which name people by their
+  // accounts, and have no scope and no delegation's id. MIT Kerberos tells a
+  // back end nothing of a delegate.
+  function otherAgrees(facts, claims, told) {
+    log.debug('Entering otherAgrees(). ' + claims.format);
+    const kerberos = claims.format === 'kerberos';
+    if (facts.person) {
+      // MIT Kerberos writes an "@" that is part of a name with a backslash.
+      const username = w.people[facts.person].username;
+      assert.strictEqual(claims.sub, kerberos ? username.replace(/@/g,
+        '\\@') + '@' + w.kerberosRealm : username, told);
+    }
+    if (facts.agents) {
+      assert.deepStrictEqual(chainOf(claims), kerberos ? []
+        : facts.agents.map(function (name) {
+          return w.agents[name].urn;
+        }), told);
+    }
+    if (facts.audience) {
+      const at = w.backends[facts.audience];
+      assert.strictEqual(claims.aud, kerberos ? at.principal : at.audience,
+                         told);
+    }
+    log.debug('Leaving otherAgrees().');
+  }
+
+  async function receivedAgrees(facts, asked) {
+    log.debug('Entering receivedAgrees(). ' + asked.at);
+    const reached = await s.reached(asked.at);
+    const of = reached.filter(function (row) {
+      return !facts.tool || row.tool === facts.tool;
+    });
+    const good = of.filter(function (row) {
+      return row.ok;
+    });
+    const told = asked.at + ' received ' + JSON.stringify(of);
+    let text = '';
+    if (facts.outcome === 'refused') {
+      assert.strictEqual(good.length, 0, told);
+      text = of.length ? 'The call arrived and was refused: ' +
+        of[of.length - 1].why + '. Nothing was done.'
+        : 'Nothing arrived.';
+    } else {
+      assert.strictEqual(good.length, asked.times || 1, told);
+      const row = good[good.length - 1];
+      if (row.claims) {
+        tokenAgrees(facts, row.claims, 'the token at ' + asked.at);
+      }
+      if (asked.arguments) {
+        assert.deepStrictEqual(row.arguments, asked.arguments, told);
+      }
+      text = (row.tool ? 'It ran ' + row.tool + ' with ' +
+        JSON.stringify(row.arguments || {}) + '. ' : '') +
+        (row.claims ? 'The token it was given is addressed to it and names ' +
+          (facts.person || facts.subject || 'the agent') + '.'
+          : 'It was given no token and nothing of the person\'s.');
+    }
+    log.debug('Leaving receivedAgrees().');
+    return { text: text, row: good[good.length - 1] || of[of.length - 1] };
+  }
+
+  // The audit log's row for the step, and why the service decided it.
+  async function auditAgrees(facts, asked) {
+    log.debug('Entering auditAgrees(). ' + asked.action);
+    const agent = asked.agent || (facts.agents || [])[0];
+    const query = Object.assign({ per: '200', action: asked.action },
+      asked.session ? { session: asked.session } : {},
+      asked.q ? { q: asked.q } : {});
+    const r = await kit.call('GET', w.base + '/admin-api/audit?' +
+      new URLSearchParams(query).toString());
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    const want = [agent ? w.agents[agent].urn.replace('urn:uuid:', '') : '',
+      asked.delegation || (asked.agent ? '' : facts.delegation) || '',
+      asked.has || ''].concat(asked.contains || []).filter(Boolean);
+    const outcome = asked.outcome || (facts.outcome === 'refused' ? ''
+      : 'success');
+    const found = (r.json.events || []).filter(function (row) {
+      const text = JSON.stringify(row);
+      return row.action === asked.action && want.every(function (one) {
+        return text.indexOf(one) >= 0;
+      }) && (outcome ? row.outcome === outcome : row.outcome !== 'success') &&
+        (!asked.code || row.errorCode === asked.code);
+    });
+    assert.ok(found.length, 'the audit log has no ' + asked.action + ' (' +
+      (outcome || 'refused') + (asked.code ? ' ' + asked.code : '') +
+      ') row with ' + want.join(', ') + ' for ' + JSON.stringify(query) +
+      '. Its rows lack: ' + JSON.stringify((r.json.events || []).filter(
+      function (row) {
+        return row.action === asked.action;
+      }).slice(0, 5).map(function (row) {
+        return row.outcome + ' ' + row.errorCode + ' ' +
+          want.filter(function (one) {
+            return JSON.stringify(row).indexOf(one) < 0;
+          }).join(', ');
+      })) + ': ' + JSON.stringify((r.json.events || []).slice(0, 5)));
+    // A session has a decision for each tool it was shown and each it called.
+    // The row meant is the one about this tool being called.
+    const seen = [];
+    let row = found[0];
+    let why = '';
+    for (const one of found) {
+      const id = (one.detail || {}).decisionId;
+      if (asked.action !== DECISION) {
+        break;
+      }
+      assert.ok(id, 'the row of a decision does not say which: ' +
+        JSON.stringify(one));
+      const d = await kit.call('GET', w.base + '/admin-api/agent-decisions?' +
+        'id=' + encodeURIComponent(id));
+      const made = (d.json || {}).decision || {};
+      assert.ok(made.decision, 'the decision ' + id + ' cannot be read: ' +
+        d.text.slice(0, 300));
+      seen.push(made.decision + ' ' + made.operation + ' ' + made.resource);
+      const tool = facts.tool && w.serviceOf(facts.tool).tools.filter(
+        function (it) {
+          return it.name === facts.tool;
+        })[0];
+      if (!tool || (made.resource === w.resource(facts.tool) &&
+          made.operation === (asked.operation || tool.operation))) {
+        const policy = made.policy || {};
+        row = one;
+        why = made.decision + ', because ' + made.why + (policy.name
+          ? ' (policy ' + policy.name + ', revision ' + policy.revision + ')'
+          : ' (no policy had to be asked)');
+        break;
+      }
+    }
+    assert.ok(why || !seen.length, 'no decision is about ' +
+      (asked.operation || 'calling') + ' ' + facts.tool + ': ' +
+      seen.join('; '));
+    log.debug('Leaving auditAgrees().');
+    return { row: row, query: query, why: why };
+  }
+
+  // The auditor's own page of the row, where a step names no other page.
+  async function auditPage(found) {
+    log.debug('Entering auditPage().');
+    const row = found.row;
+    const shown = await w.people.auditor.audit(found.query);
+    const mine = shown.filter(function (text) {
+      return text.indexOf(row.action) >= 0 && text.indexOf(row.outcome) >= 0 &&
+        (!row.errorCode || text.indexOf(row.errorCode) >= 0) &&
+        Object.keys(row.detail || {}).every(function (key) {
+          return text.indexOf(key + '=' + row.detail[key]) >= 0;
+        });
+    });
+    assert.ok(mine.length, 'none of the ' + shown.length + ' rows the ' +
+      'auditor\'s page shows is ' + JSON.stringify(row) + ': ' +
+      shown.slice(0, 5).join(' | '));
+    log.debug('Leaving auditPage().');
+    return 'The auditor finds the row in the audit log.';
+  }
+
+  async function pageAgrees(facts, asked) {
+    log.debug('Entering pageAgrees().');
+    const person = w.people[asked.who];
+    let text = asked.text;
+    if (asked.delegation) {
+      text = await person.delegation(asked.delegation);
+    } else if (asked.open) {
+      await person.open(asked.open);
+      text = await person.shows(asked.css);
+    } else if (text === undefined) {
+      text = await person.shows(asked.css);
+    }
+    const want = [].concat(asked.shows || []);
+    if (asked.delegation) {
+      // The page is held to the facts whether or not the step repeats them.
+      want.push.apply(want, (facts.scopes || []).concat(
+        facts.agents ? [w.agents[facts.agents[0]].urn] : []));
+    }
+    want.forEach(function (one) {
+      assert.ok(text.indexOf(one) >= 0, asked.who + '\'s page does not ' +
+        'show ' + one + ': ' + text.replace(/\s+/g, ' ').slice(0, 900));
+    });
+    [].concat(asked.hides || []).forEach(function (one) {
+      assert.ok(text.indexOf(one) < 0, asked.who + '\'s page shows ' + one);
+    });
+    log.debug('Leaving pageAgrees().');
+    return asked.who + '\'s page shows ' + (want.join(', ') ||
+      'what it should') + '.';
+  }
+
+  /**
+   * One numbered step of the paper: what is true, and the four who say so.
+   *
+   * @param {object} step -
+   *   `number`   the paper's
+   *   `say`      one plain sentence of who did what, for the report
+   *   `facts`    `person` or `subject` (an agent that works for nobody),
+   *              `agents` with the last to act first, `audience` (a service,
+   *              a peer or 'gateway'), `scopes`, `delegation`, `tool`,
+   *              `outcome`: 'done' or 'refused'
+   *   `page`     `{ who, delegation | open | text, css, shows, hides }`
+   *   `token`    claims, or 'received' for those of the token that arrived
+   *   `received` `{ at, times, arguments }`; `at` is 'service:x', 'peer:x'
+   *              or 'model'
+   *   `audit`    `{ action, session | q, agent, delegation, outcome, code,
+   *              contains }`, and for a decision `operation`, where it was
+   *              about something else than calling `facts.tool`
+   *   or `{ none: 'why' }` for any of the four
+   * @returns {Promise<object>} `{ row, audit }`: what arrived and the audit
+   *   row
+   */
+  s.step = async function (step) {
+    log.debug('Entering step(). ' + step.number);
+    const facts = step.facts || {};
+    const title = 'Step ' + step.number + ': ' + step.say;
+    assert.ok(step.number && step.say && OUTCOMES.indexOf(facts.outcome) >= 0,
+      'a step has a number, a sentence, and facts with an outcome');
+    WITNESSES.forEach(function (name) {
+      assert.ok(step[name] || (name === 'page' && step.audit &&
+        !step.audit.none), title + ' does not say what the ' + name +
+        ' shows. Write { none: \'why\' } where it can show nothing.');
+    });
+    const out = {};
+    const lines = [];
+    const claims = {};
+    const pictures = [];
+    try {
+      if (step.received.none) {
+        lines.push(['Received', step.received.none]);
+      } else {
+        const got = await receivedAgrees(facts, step.received);
+        out.row = got.row;
+        lines.push(['Received', got.text]);
+      }
+      if (step.token.none) {
+        lines.push(['Token', step.token.none]);
+      } else {
+        const said = step.token === 'received' ? (out.row || {}).claims
+          : step.token;
+        tokenAgrees(facts, said, 'the token');
+        claims['What the token says'] = said;
+        lines.push(['Token', 'For ' + (facts.person || facts.subject) +
+          (facts.agents && facts.agents.length ? ', acted on by ' +
+            facts.agents.join(', then ') : '') + ', addressed to ' +
+          (facts.audience || 'one place') + ', for ' + said.scope + '.']);
+      }
+      if (step.audit.none) {
+        lines.push(['Audit log', step.audit.none]);
+      } else {
+        const found = await auditAgrees(facts, step.audit);
+        out.audit = found.row;
+        lines.push([found.why ? 'Iya-STS decided' : 'Iya-STS recorded',
+          found.why || found.row.summary]);
+        lines.push(['Audit log', found.row.action + ', ' +
+          found.row.outcome + (found.row.errorCode ? ', ' +
+            found.row.errorCode : '') + ', row ' + found.row.seq + '.']);
+        if (!step.page) {
+          lines.push(['Page', await auditPage(found)]);
+          pictures.push([report.picture(await w.people.auditor.screenshot()),
+            'The audit log, as the auditor sees it']);
+        }
+      }
+      if (step.page && step.page.none) {
+        lines.push(['Page', step.page.none]);
+      } else if (step.page) {
+        lines.push(['Page', await pageAgrees(facts, step.page)]);
+        pictures.push([report.picture(step.page.picture ||
+          await w.people[step.page.who].screenshot()),
+        'What ' + step.page.who + ' sees']);
+      }
+    } catch (e) {
+      log.debug('Caught in step(): ' + ((e && e.message) || e));
+      e.message = what(title) + ' ' + e.message;
+      throw e;
+    }
+    s.checks += 1;
+    log.info('  ok ' + what(title));
+    report.add({ heading: 'Step ' + step.number, say: step.say, rows: lines,
+                 claims: claims, pictures: pictures });
+    log.debug('Leaving step().');
+    return out;
+  };
+
+  log.debug('Leaving stage().');
+  return s;
+}
+
+// One scenario over one gateway. Answers how many checks passed.
+async function once(scenario, gateway) {
+  log.debug('Entering once(). ' + gateway.name);
+  const root = chain.serviceBase();
+  const secrets = {};
+  const report = reports.open({ scenario: scenario.name,
+    paper: scenario.paper, title: scenario.title, gateway: gateway.name,
+    gatewayTitle: gateway.title, version: await gateway.version(),
+    limits: gateway.limits }, function () {
+    return secrets;
+  });
+  // A world that is not the same behind every gateway is a function of it.
+  const spec = Object.assign({ title: scenario.title },
+    typeof scenario.world === 'function' ? scenario.world(gateway)
+      : scenario.world);
+  const state = {};
+  let failed = null;
+  let s = null;
+  try {
+    const w = await worlds.make(root, spec, gateway, state);
+    w.secrets = Object.assign(secrets, w.secrets);
+    await gateway.setUp(w);
+    if ((spec.peers || []).length) {
+      await w.peerUp();
+    }
+    s = stage(scenario, w, report);
+    await scenario.run(s);
+    await s.reached();
+  } catch (e) {
+    log.debug('Caught in once(): ' + ((e && e.message) || e));
+    failed = e;
+    for (const name of Object.keys((state.w || {}).people || {})) {
+      const person = state.w.people[name];
+      if (person.started()) {
+        const image = await person.screenshot().catch(function (x) {
+          log.warn('no picture of ' + name + '\'s page: ' + x.message);
+          return null;
+        });
+        if (image) {
+          report.add({ kind: 'failed', heading: 'Where ' + name + ' was when ' +
+            'it failed', say: '', pictures: [[report.picture(image), name]] });
+        }
+      }
+    }
+    const lately = s ? await s.lately().catch(function (x) {
+      log.warn('what arrived is not known: ' + x.message);
+      return [];
+    }) : [];
+    log.info('what arrived in the last task: ' + JSON.stringify(lately));
+    // An error may quote what it was given. The log has all of it.
+    report.add({ kind: 'failed', heading: 'It failed here', claims: {
+      'What arrived in the last task': lately },
+      say: String(e.message).replace(/eyJ[A-Za-z0-9_.-]+/g, '(a token)')
+        .slice(0, 3000) });
+  }
+  if (state.w) {
+    try {
+      await gateway.close(state.w);
+      await state.w.close(null);
+      if (!failed) {
+        await kit.admin(root, '/realms/remove', { id: state.w.id });
+      }
+    } catch (e) {
+      log.debug('Caught in once(): ' + ((e && e.message) || e));
+      failed = failed || e;
+    }
+  }
+  if (failed) {
+    log.debug('Leaving once(). Failed.');
+    throw failed;
+  }
+  log.info('[' + gateway.name + '] ' + s.checks + ' checks passed; ' +
+           report.directory + '/index.html');
+  log.debug('Leaving once().');
+  return s.checks;
+}
+
+/**
+ * Runs a scenario over every gateway this run has.
+ *
+ * @param {object} scenario - see the header
+ */
+async function play(scenario) {
+  log.debug('Entering play(). ' + scenario.name);
+  try {
+    if (!process.env[NONE]) {
+      expectation.declineToRun(log, 'this run has no companion (' + NONE +
+        ' is unset), and the agents and services of a scenario live there.');
+      log.debug('Leaving play(). Skipped.');
+      return;
+    }
+    const asked = String(process.env.E2E_GATEWAYS || '').split(',')
+      .filter(Boolean);
+    const here = adapters.all.filter(function (one) {
+      return one.here() && (!asked.length || asked.indexOf(one.name) >= 0);
+    });
+    adapters.all.forEach(function (one) {
+      if (here.indexOf(one) < 0) {
+        log.warn('NOT RUN over ' + one.name + ': ' + (one.here()
+          ? 'E2E_GATEWAYS leaves it out. ' : 'this run has none. ') +
+          './run-tests.sh starts the products in the modes ' +
+          'STS_TEST_AGENT_GATEWAYS_MODES names (none by default).');
+      }
+    });
+    assert.ok(here.length, 'no gateway to run over');
+    let checks = 0;
+    const failures = [];
+    for (const gateway of here) {
+      try {
+        checks += await once(scenario, gateway);
+      } catch (e) {
+        log.error('[' + gateway.name + '] ' + ((e && e.stack) || e));
+        failures.push(gateway.name + ': ' + String((e && e.message) || e)
+          .slice(0, 400));
+      }
+    }
+    assert.strictEqual(failures.length, 0, 'failed over ' +
+      failures.join('\n'));
+    log.info(checks + ' checks passed over ' + here.map(function (one) {
+      return one.name;
+    }).join(', ') + '. Test completed successfully.');
+  } catch (e) {
+    log.error((e && e.stack) || String(e));
+    process.exitCode = 1;
+  }
+  log.debug('Leaving play().');
+}
+
+module.exports = { play: play };

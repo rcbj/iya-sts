@@ -293,6 +293,32 @@ class CommonProperties {
   static readonly NONCE_MAX_BYTES = 64;
   // common/device_enrolment.ts
   static readonly NONCE_DEFAULT_BYTES = 32;
+  // common/agents.ts
+  static readonly AGENT_DISPLAY_NAME_MAX = 256;
+  // common/agents.ts: purpose, description and a lifecycle reason
+  static readonly AGENT_TEXT_MAX = 1024;
+  // common/agents.ts: the list's own page, the console's sizes
+  static readonly AGENT_PAGE_DEFAULT = 50;
+  // common/agents.ts
+  static readonly AGENT_PAGE_MAX = 300;
+  // common/agents.ts: credentials and attestations kept on one agent
+  static readonly AGENT_CREDENTIAL_MAX = 32;
+  // common/agents.ts
+  static readonly AGENT_ATTESTATION_MAX = 32;
+  // common/agents.ts: events kept on one credential
+  static readonly AGENT_HISTORY_MAX = 16;
+  // common/agents.ts: the attestation text that is hashed and not stored
+  static readonly AGENT_ATTESTATION_TEXT_MAX = 4096;
+  // common/agents.ts: declared capabilities stored on one agent
+  static readonly AGENT_CAPABILITY_MAX = 32;
+  // common/agents.ts: one declared capability
+  static readonly AGENT_CAPABILITY_ITEM_MAX = 256;
+  // common/agents.ts: named operators stored on one agent
+  static readonly AGENT_OPERATOR_MAX = 32;
+  // common/agent_delegations.ts: values in one list of a delegation, and the
+  // length of one, as the portal's model has them
+  static readonly AGENT_DELEGATION_LIST_MAX = 64;
+  static readonly AGENT_DELEGATION_VALUE_MAX = 1024;
   // common/devices.ts
   static readonly ANDROID_BATCH = 200;
   // common/devices.ts and others
@@ -467,7 +493,7 @@ class CommonProperties {
   // common/outbound_limits.ts
   static readonly MAX_REQUEST_TARGET_BYTES = 8192;
   // common/outbound_limits.ts
-  static readonly MAX_HEADER_BYTES = 16384;
+  static readonly MAX_HEADER_BYTES = 65536;
   // common/outbound_tls_profiles.ts
   static readonly MAX_RULES = 1024;
   // common/outbound_tls_profiles.ts
@@ -617,10 +643,19 @@ class CommonProperties {
   static readonly MAX_PACKAGES = 2000;
   // common/realms.js
   static readonly ABSENT_MS = 60 * 1000;
+  // common/realms.js and persistence/persistence_minted.js: how long a row
+  // that could not be read is not asked for again (#3219).
+  static readonly UNREAD_MS = 5 * 1000;
+  // persistence/persistence_minted.js: how many of them are remembered as
+  // logged.
+  static readonly UNREAD_LOGGED_MAX = 10000;
   // common/realms.js
   static readonly RETIRING_GRACE_MS = 30000;
   // common/realms.js
   static readonly PAGE_FROM_ROWS = 500;
+
+  /** The most rows a full agent register drops at one write (#3028). */
+  static readonly AGENT_STORE_BATCH = 100;
   // common/request_headers.ts and others
   static readonly MAX_NAME_SAID = 128;
   // common/request_phases.js and others
@@ -690,6 +725,8 @@ class CommonProperties {
   static readonly REPLAY_BODY_BYTES = 1024 * 1024;
   // common/request_pool.js
   static readonly WORKER_ANSWER_MAX_HEADER_BYTES = 1024 * 1024;
+  // common/request_worker.ts, common/cell_channel.ts
+  static readonly WORKER_REQUEST_MAX_HEADER_BYTES = 1024 * 1024;
   // common/request_pool.js
   static readonly LOOP_LAG_FRESH_MS = 30 * 1000;
   // common/request_pool.js

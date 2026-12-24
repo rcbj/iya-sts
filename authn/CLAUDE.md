@@ -197,6 +197,15 @@ leaves the visitorId on `window.stsDeviceFingerprint` too.
 `/authn/webauthn.js` was served for `/authn/webauthn` until #572 converted
 that page; nothing draws a page that loads it now, and it is gone.
 
+**The autofill ends when a form of the screen is submitted (#3028,
+2026-12-24).** Both act on the one pending sign-in, and the first to arrive
+spends it. The autofill stayed armed under a password being checked, so a
+passkey answered then was sent for a sign-in that was gone (STS-AUTHN-0003),
+and the refusal was drawn over the password's next step or lost. `submit()`
+now aborts it, a refusal of one already sent is not drawn, and a refused
+password draws the screen again, which arms it again. A passkey that came
+FIRST is still followed. `tests/webauthn_one_pending.js` 6 to 8.
+
 **A page with nowhere to go** gets a way off (`AuthnSurface.put()`). The
 problem page — a sign-in this service no longer has, or any other refusal
 that drew no view — shows the language chooser and the sentence (in the

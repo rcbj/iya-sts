@@ -4,7 +4,7 @@
 // File: sts_admin_api_operations.js
 //
 // ---------------------------------------------------------------------------
-// EVERY OPERATION OF IYA STS'S MANAGEMENT API, DRIVEN FOR REAL.
+// EVERY OPERATION OF Iya-STS'S MANAGEMENT API, DRIVEN FOR REAL.
 //
 // `admin_api.js` next door asserts that the API is SHAPED right: that the
 // OpenAPI document is well formed, that every console page and every console
@@ -1205,6 +1205,19 @@ async function everyReadAnswersAboutThisRealm(doc) {
       assert.strictEqual(typeof nobody.body, "object",
         "GET " + api + path + "'s 400 should be a JSON object; it was " +
         String(nobody.raw).slice(0, 200));
+      continue;
+    }
+    // GET /agent-audit-trail is a JSON Lines file about one agent or one
+    // session (#3028), and its setting ships off: the documented refusal is
+    // a JSON 403. sts_agent_governance.js reads the file itself.
+    if (path === "/agent-audit-trail") {
+      const off = await get(path);
+      assert.strictEqual(off.status, HttpStatus.FORBIDDEN,
+        "GET " + api + path + " with its setting off should answer 403; it " +
+        "answered " + off.status + " " + String(off.raw).slice(0, 200));
+      assert.strictEqual(typeof off.body, "object",
+        "GET " + api + path + "'s 403 should be a JSON object; it was " +
+        String(off.raw).slice(0, 200));
       continue;
     }
     const reply = await get(path);
@@ -5487,6 +5500,54 @@ async function settleThenStatus(previous) {
   return snapshot;
 }
 
+// THE AGENT OPERATIONS (#3028), by the job that drives each. None carries an
+// example: every one names an agent, a host, a delegation or a session by an
+// id the service assigned, for people the realm has to hold.
+function agentRows() {
+  log.debug("Entering agentRows().");
+  const jobs = {
+    "sts_agent_identity.js": ["agents/create", "agents/update",
+      "agents/activate", "agents/suspend", "agents/resume",
+      "agents/restrict", "agents/expire", "agents/revoke",
+      "agents/terminate"],
+    "sts_agent_credentials.js": ["agents/issueCredential",
+      "agents/rotateCredential", "agents/activateCredential",
+      "agents/suspendCredential", "agents/revokeCredential",
+      "agents/resolveCredential"],
+    "sts_agent_workload.js": ["agents/attestWorkload",
+      "agent-evidence/offer"],
+    "sts_agent_delegation.js": ["agent-delegations/grant",
+      "agent-delegations/suspend", "agent-delegations/resume",
+      "agent-delegations/revoke"],
+    "sts_agent_platform.js": ["agent-platforms/register",
+      "agent-platforms/update", "agent-platforms/suspend",
+      "agent-platforms/resume", "agent-platforms/remove"],
+    "sts_agent_session.js": ["agent-sessions/open",
+      "agent-sessions/terminate"],
+    "sts_agent_standing.js": ["agents/setApprovalPolicy",
+      "agent-standing/restore", "agent-standing/schedule"],
+    "sts_agent_txn_token.js": ["agent-standing/revoke"],
+    "sts_agent_risk.js": ["agents/setUnassessedRisk", "agent-risk/assess",
+      "agent-risk/compromise", "agent-risk/clearCompromise"],
+    "sts_agent_host.js": ["agent-hosts/create", "agent-hosts/update",
+      "agent-holds/place", "agent-holds/restore", "agent-holds/check"],
+    "sts_agent_host_metrics.js": ["agent-hosts/delete",
+      "agent-hosts/end-session"],
+    "sts_agent_governance.js": ["agents/unrestrict", "agents/quarantine",
+      "agents/releaseQuarantine", "agents/askSponsor", "agents/review",
+      "agents/runDrill", "agent-delegations/complete"]
+  };
+  const out = {};
+  Object.keys(jobs).forEach(function (job) {
+    jobs[job].forEach(function (path) {
+      out["POST /" + path] = job + " drives it; it names an id the service " +
+        "assigned, so it carries no example (#3028).";
+    });
+  });
+  log.debug("Leaving agentRows().");
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // THE LEDGER, ASKED. Both checks read the document and this run's own call
 // list, and neither of them drives anything — so they go last, after every
@@ -5521,7 +5582,7 @@ async function settleThenStatus(previous) {
 // The table stays rather than the constant being deleted, because the next
 // operation that cannot be driven here needs somewhere to say why — and an
 // empty object is a much better prompt for that than no object at all.
-const NOT_DRIVEN_HERE = {
+const NOT_DRIVEN_HERE = Object.assign({
   // TRANSACTION REPLAY PROTECTION (#2447). Driven by
   // `transaction_protection.js`, section 7: create, redeem, replay, status
   // and revoke in a realm that enforces `on`, which a walk from examples
@@ -5667,7 +5728,7 @@ const NOT_DRIVEN_HERE = {
   // lists an AppID, imports a key made at run time and signs in with it.
   "POST /users/import-u2f-key": "sts_webauthn_u2f_import.js drives it in a " +
     "realm that lists the AppID, and signs in with the key it imported"
-};
+}, agentRows());
 
 // ---------------------------------------------------------------------------
 // DIRECTORY → REGISTRATION'S THREE ACTS (#1395, #3064). They carry no
@@ -6183,7 +6244,7 @@ async function test() {
 const program = new Command();
 program
   .name("sts_admin_api_operations")
-  .description("Drive every operation of IYA STS's management API at " +
+  .description("Drive every operation of Iya-STS's management API at " +
       "/admin-api for real: replay each documented example, round-trip each " +
       "write through a read, and check that a configuration change reaches " +
       "the persistence store.")

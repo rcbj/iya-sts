@@ -295,6 +295,7 @@
   "federation.what.relationshipNotUsable": "Esa relación no se puede usar",
   "federation.what.requestObjectNotSigned": "No se pudo firmar el Request Object",
   "federation.what.signsNobodyIn": "Ese socio no inicia la sesión de nadie",
+  "gnap.agentUndelegated": "Esta aplicación es propia de un agente. Solo puede actuar por usted después de que usted delegue en ese agente.",
   "gnap.alreadyAnswered": "Ya se registró una respuesta a esta solicitud: en esta página en otra pestaña, o por un segundo envío. Se responde una sola vez.",
   "gnap.answerNotCompleted": "No se pudo completar la respuesta.",
   "gnap.changedSinceShown": "Esta solicitud cambió después de que se le mostrara, por lo que su respuesta no se ha registrado. Lea lo que pide ahora y responda de nuevo.",

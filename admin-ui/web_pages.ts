@@ -84,6 +84,13 @@ import PostLoginActivitiesPage = require('./web_post_login_activities');
 import HardwareTokensPage = require('./web_hardware_tokens');
 import RegistrationAdmin = require('./web_registration');
 import OpenPgpPage = require('./web_openpgp');
+import AgentsPage = require('./web_agents');
+import AgentGovernancePage = require('./web_agent_governance');
+import AgentDelegationsPage = require('./web_agent_delegations');
+import AgentHoldsPage = require('./web_agent_holds');
+import AgentPlatformsPage = require('./web_agent_platforms');
+import AgentStandingPage = require('./web_agent_standing');
+import AgentRiskPage = require('./web_agent_risk');
 import PkiPage = require('./web_pki');
 import ProtocolSettingsPage = require('./web_protocol_settings');
 import PoliciesPage = require('./web_policies');
@@ -399,7 +406,7 @@ const PROTOCOL_TABS: Record<string, string[]> = {
   // MONITORING AND SERVER CONFIGURATION (rcbj, 2026-10-12), the pages with
   // more than one section; each renderer marks its own. Listeners draws
   // tabs of its own and is not here.
-  '/admin/metrics': ['calls', 'tokens', 'artifacts', 'sessions'],
+  '/admin/metrics': ['calls', 'tokens', 'artifacts', 'sessions', 'agents'],
   '/admin/sessions': ['live', 'unauthenticated', 'accounts'],
   '/admin/tokens': ['invalidate', 'issued'],
   '/admin/delegation': ['happened', 'chains', 'register', 'kerberos',
@@ -743,6 +750,26 @@ const PAGES: WebPage[] = [
     } },
   { path: '/admin/devices', title: 'Devices',
     operation: '/admin-api/devices', render: DevicesPage.render },
+  { path: '/admin/agents', title: 'Agents',
+    operation: '/admin-api/agents', render: AgentsPage.render },
+  // Reached from the list: the record a named person signs (#3028).
+  { path: '/admin/agent-accountability', title: 'Agent accountability',
+    operation: '/admin-api/agent-accountability',
+    render: AgentGovernancePage.render },
+  { path: '/admin/agent-delegations', title: 'Agent delegations',
+    operation: '/admin-api/agent-delegations',
+    render: AgentDelegationsPage.render },
+  { path: '/admin/agent-holds', title: 'Agent holds',
+    operation: '/admin-api/agent-holds',
+    render: AgentHoldsPage.render },
+  { path: '/admin/agent-platforms', title: 'Agent platforms',
+    operation: '/admin-api/agent-platforms',
+    render: AgentPlatformsPage.render },
+  { path: '/admin/agent-standing', title: 'Standing approvals',
+    operation: '/admin-api/agent-standing',
+    render: AgentStandingPage.render },
+  { path: '/admin/agent-risk', title: 'Agent risk',
+    operation: '/admin-api/agent-risk', render: AgentRiskPage.render },
   // DIRECTORY → DEVICES → REGISTER A DEVICE (#1132), reached from the
   // list's Register tab.
   { path: '/admin/devices/new', title: 'Register a device',

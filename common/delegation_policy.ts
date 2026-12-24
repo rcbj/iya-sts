@@ -54,6 +54,13 @@
 // development issues anyway and writes the refusal on the act's row as
 // "would have been refused: …".
 //
+// **AN AGENT PARTY IS DECIDED ELSEWHERE (#3028).** What an agent may be
+// issued is the agent issuance policy's (`agent_issuance.ts`), asked by each
+// door after this one. `agentParty()` only says who is an agent: a client
+// id, a bare UUID, `ou=secret-agents`, `ou=agentsmith`, and a person under
+// `ou=users` are not. A `urn:uuid:` is one only when the register holds
+// that id, and a DN when its immediate parent RDN is exactly `ou=agents`.
+//
 // A LIBRARY (rule 3): no route, no store of its own — `ou=applications` and
 // the person's entry are the store, read through `applications.js` and
 // `credentials.ts`'s directory slot. It adds NO slot (rule 3e): everything it
@@ -102,6 +109,9 @@ interface DecideQuestion {
   // Who the token will be about: a username, a `urn:uuid:` subject, or an
   // application's identifier or client_id.
   subject: string;
+  // The client the subject token says it was issued to, '' where it says
+  // none. An agent is known by it.
+  subjectClient?: string;
   // The application the subject token was issued for, as candidates in
   // order (its `aud` values, then its `client_id` / `azp`); the first that
   // resolves to an application is S.
@@ -168,7 +178,8 @@ interface Decision {
  *
  * Kerberos's constrained-delegation model on application entries, the
  * person's flags, `may_act` — facts the issuance policy decides on. Enforced in
- * product mode; recorded in development.
+ * product mode; recorded in development. An agent party also requires one
+ * live delegation in the asked direction (#3028).
  */
 class DelegationPolicy {
   /** The four application-entry attributes the policy reads, by role. */
@@ -535,10 +546,12 @@ class DelegationPolicy {
    *
    * @param name - an application identifier or client_id, or a person's
    *   name or `urn:uuid:` subject
+   * @param issuedTo - the client a token about this party was issued to,
+   *   which an agent is known by
    * @returns `{ id, kind, registered, roles, notDelegated, groups,
    *   semantics, defaultSemantics, delegatesTo, subjectGroups, mayAct }`
    */
-  partyFacts(name: string): Json {
+  partyFacts(name: string, issuedTo?: string): Json {
     const { log, credentials, roles } = this.deps;
     log.debug("Entering DelegationPolicy.partyFacts().");
     const wanted = String(name || '').trim();
@@ -600,6 +613,16 @@ class DelegationPolicy {
         mayAct: String(facts.mayAct || '')
       };
     }
+    // AN AGENT IN ITS OWN TOKEN (#3028): `sub` is the agent, and its client's
+    // entry says what it holds and whether it may be delegated. Read as
+    // nobody, it had not even EVERYBODY's role, and in product mode a gateway
+    // could do nothing for an agent that runs with nobody present.
+    const client = /^urn:uuid:/i.test(wanted)
+      ? this.clientOfAgent(wanted, String(issuedTo || '')) : '';
+    if (client && this.applicationFor(client)) {
+      log.debug("Leaving DelegationPolicy.partyFacts(). An agent.");
+      return Object.assign(this.partyFacts(client), { id: wanted });
+    }
     log.debug("Leaving DelegationPolicy.partyFacts(). Nobody known.");
     return { id: wanted, kind: /^urn:uuid:/i.test(wanted) ? 'user'
                                                          : 'application',
@@ -627,7 +650,8 @@ class DelegationPolicy {
     const self = this;
     log.debug("Entering DelegationPolicy.decide(). " + question.protocol +
               " by " + question.actor + " for " + question.subject);
-    const subject = this.partyFacts(question.subject);
+    const subject = this.partyFacts(question.subject,
+                                    question.subjectClient);
     const actor = this.partyFacts(question.actor);
     // S: the first candidate that resolves to an application — AND IS NOT AN
     // API RESOURCE OBJECT (#1139). A token's audience comes first among the
@@ -788,9 +812,153 @@ class DelegationPolicy {
         actor.id + '" for "' + subject.id + '": ' + decision.why);
     }
     log.debug("Leaving DelegationPolicy.decide(). " +
-              (allowed ? 'Allowed, ' + decision.semantics + '.'
+              (allowed ? 'Allowed, ' + semantics + '.'
                        : 'Refused: ' + decision.refusal));
     return decision;
+  }
+
+  /**
+   * Whether the text is an agent. A client id, a username and a bare
+   * UUID are not. A DN is an agent only when its immediate parent RDN
+   * is exactly `ou=agents`. A `urn:uuid:` is an agent only when the
+   * register holds that id. A missing register, or a throw, fails
+   * closed for a urn: the urn is treated as an agent, which needs a
+   * delegation. A register answer of null is not an agent, which is how
+   * a person's `urn:uuid:` stays a person.
+   *
+   * @param text - the subject or the actor, as the door named it
+   * @returns true when that party is an agent
+   */
+  agentParty(text: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering DelegationPolicy.agentParty().");
+    const raw = String(text || '').trim();
+    if (!raw) {
+      log.debug("Leaving DelegationPolicy.agentParty(). Empty.");
+      return false;
+    }
+    const lower = raw.toLowerCase();
+    if (lower.indexOf('urn:uuid:') !== 0 && raw.indexOf('=') < 0) {
+      log.debug("Leaving DelegationPolicy.agentParty(). Not a name.");
+      return false;
+    }
+    const delegations = require('./agent_delegations');
+    let party: Json = null;
+    try {
+      party = delegations.AgentDelegations.party(raw);
+    } catch (e) {
+      // The classifier threw. A urn and a DN directly under ou=agents
+      // still have to be checked, rather than skipped as non-agents.
+      log.debug("Caught in DelegationPolicy.agentParty(): " +
+                ((e && e.message) || e));
+      if (lower.indexOf('urn:uuid:') === 0) {
+        log.debug("Leaving DelegationPolicy.agentParty(). Closed.");
+        return true;
+      }
+      const parent = this.agentsParent(raw);
+      log.debug("Leaving DelegationPolicy.agentParty(). " + parent);
+      return parent;
+    }
+    if (!party || party.kind !== 'agent') {
+      log.debug("Leaving DelegationPolicy.agentParty(). Not an agent.");
+      return false;
+    }
+    if (lower.indexOf('urn:uuid:') !== 0) {
+      log.debug("Leaving DelegationPolicy.agentParty(). A DN.");
+      return true;
+    }
+    const id = lower.slice('urn:uuid:'.length);
+    const registered = this.agentRegistered(id);
+    log.debug("Leaving DelegationPolicy.agentParty(). " + registered);
+    return registered;
+  }
+
+  // The client an agent is known by, or '': its own one that the token was
+  // issued to, else the only one it has. A token that somebody exchanged
+  // names their client, which says nothing about the agent. It has to be one
+  // that the agent may authenticate with now, so an agent that was stopped,
+  // or whose client was, is nobody here and holds no role. So is one with two
+  // clients and nothing to say which, and one whose register cannot be read.
+  private clientOfAgent(name: string, issuedTo: string): string {
+    const { log } = this.deps;
+    log.debug("Entering DelegationPolicy.clientOfAgent().");
+    let out = '';
+    try {
+      const agents = require('./agents');
+      const id = name.replace(/^urn:uuid:/i, '').toLowerCase();
+      const own = function (one: string): boolean {
+        return !!one &&
+          String(agents.holderOfClient(one)).toLowerCase() === id;
+      };
+      const named = issuedTo.replace(/^urn:sts:client:/, '');
+      const usable = (own(named) ? [named]
+        : agents.clientsOf(id, Date.now())).filter(function (one: string):
+          boolean {
+        return own(one) && !agents.oauthClientBlock(one);
+      });
+      out = usable.length === 1 ? String(usable[0]) : '';
+    } catch (e) {
+      log.debug("Caught in DelegationPolicy.clientOfAgent(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving DelegationPolicy.clientOfAgent(). " + !!out);
+    return out;
+  }
+
+  /**
+   * Whether the register holds this agent id. No `agentStore` function,
+   * or a throw, fails closed. A null entry is not an agent.
+   *
+   * @param id - the UUID from a `urn:uuid:`
+   * @returns true when the id is an agent, or when the lookup cannot
+   *   be trusted
+   */
+  agentRegistered(id: string): boolean {
+    const { log, credentials } = this.deps;
+    log.debug("Entering DelegationPolicy.agentRegistered().");
+    const store = credentials && credentials.agentStore;
+    if (typeof store !== 'function') {
+      log.debug("Leaving DelegationPolicy.agentRegistered(). Closed.");
+      return true;
+    }
+    try {
+      const entry = store.call(credentials, 'readAgentEntry', [id]);
+      const yes = !!(entry && entry.dn);
+      log.debug("Leaving DelegationPolicy.agentRegistered(). " + yes);
+      return yes;
+    } catch (e) {
+      // The register could not be read. Treat the urn as an agent so
+      // the act is not allowed for want of a lookup.
+      log.debug("Caught in DelegationPolicy.agentRegistered(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving DelegationPolicy.agentRegistered(). Closed.");
+      return true;
+    }
+  }
+
+  /**
+   * Whether the second RDN is exactly `ou=agents`. Used only when the
+   * party classifier throws. `ou=agentsmith` and `ou=secret-agents`
+   * are not that RDN, and nor is a later `ou=agents`.
+   *
+   * @param text - a distinguished name
+   * @returns true when the immediate parent RDN is `ou=agents`
+   */
+  agentsParent(text: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering DelegationPolicy.agentsParent().");
+    const parts = String(text || '').split(',');
+    if (parts.length < 2) {
+      log.debug("Leaving DelegationPolicy.agentsParent(). Short.");
+      return false;
+    }
+    const rdn = parts[1].trim().toLowerCase();
+    const eq = rdn.indexOf('=');
+    const key = eq < 0 ? '' :
+      (rdn.slice(0, eq).trim() + '=' + rdn.slice(eq + 1).trim());
+    const yes = key === 'ou=agents';
+    log.debug("Leaving DelegationPolicy.agentsParent(). " + yes);
+    return yes;
   }
 
   // The attribute each refusal is about, for the act's row.
@@ -879,9 +1047,9 @@ class DelegationPolicy {
           : 'Nothing allows this delegation to ' + target + ': the actor ' +
             'must be the application ' + (question.protocol === 'WS-Trust'
               ? 'the token inside <wst14:ActAs> was issued for'
-              : 'the subject token was issued for') + ' or ' +
-            'the target, and that application must delegate to the ' +
-            'target (appAllowedToDelegateTo on it, or ' +
+              : 'the subject token was issued for') + ', the ' +
+            'target, or one the target accepts, and that application must ' +
+            'delegate to the target (appAllowedToDelegateTo on it, or ' +
             'appAllowedToActOnBehalfOf on the target).'),
       // #430: across a Kerberos trust.
       'trust-disabled': 'The trust with ' + String((facts.trust || {})
@@ -1284,11 +1452,15 @@ export = {
   ATTRIBUTES: DelegationPolicy.ATTRIBUTES,
   mayActNames: DelegationPolicy.mayActNames,
   decide: slot.forward('decide'),
+  agentParty: slot.forward('agentParty'),
+  // The names the token exchange already asks. Client id is not resolved here.
+  agentsParent: slot.forward('agentsParent'),
   rowText: slot.forward('rowText'),
   mayActClaimFor: slot.forward('mayActClaimFor'),
   list: slot.forward('list'),
   resolveTarget: slot.forward('resolveTarget'),
   applicationFor: slot.forward('applicationFor'),
   partyFacts: slot.forward('partyFacts'),
-  subjectProtected: slot.forward('subjectProtected')
+  subjectProtected: slot.forward('subjectProtected'),
+  protectedGroupKeys: slot.forward('protectedGroupKeys')
 };

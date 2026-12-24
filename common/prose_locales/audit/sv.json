@@ -1003,6 +1003,10 @@
     "en": "134b88075c58eab3",
     "text": "En operatör importerade en U2F-säkerhetsnyckel åt någon"
   },
+  "audit.actions.admin.security.setting.label": {
+    "en": "1740e9ce7b70288f",
+    "text": "En inställning som bara en säkerhetsadministratör ändrar ändrades"
+  },
   "audit.actions.admin.password.reset.label": {
     "en": "079b0b2fbe1a3633",
     "text": "En operatör återställde någons lösenord"
@@ -1206,6 +1210,238 @@
   "audit.actions.spiffe.entry.delete.label": {
     "en": "53297b800cad6afc",
     "text": "En registreringspost togs bort"
+  },
+  "audit.actions.agent.lifecycle.label": {
+    "en": "8ca5bc58a5f175c6",
+    "text": "En AI-agent registrerades eller dess livscykel ändrades"
+  },
+  "audit.actions.agent.reassign.label": {
+    "en": "b61e58613e29f152",
+    "text": "En AI-agent fick en annan ägare eller sponsor"
+  },
+  "audit.actions.agent.update.label": {
+    "en": "1609046a015e3f1b",
+    "text": "En AI-agents beskrivning, syfte, utgångstid eller förmågor ändrades"
+  },
+  "audit.actions.agent.operators.label": {
+    "en": "9bb4022429a162ca",
+    "text": "En AI-agents operatörer ändrades"
+  },
+  "audit.actions.agent.decisions.dropped.label": {
+    "en": "c902f916265bbdbc",
+    "text": "Beslut om agenter togs bort i förtid"
+  },
+  "audit.actions.agent.review.label": {
+    "en": "da16afa846a0e7c2",
+    "text": "En agent och dess delegeringar granskades"
+  },
+  "audit.actions.agent.review.due.label": {
+    "en": "9987cd5fe2b4f5e7",
+    "text": "En agent ska granskas"
+  },
+  "audit.actions.agent.accountability.signed.label": {
+    "en": "eab640efcfcc371c",
+    "text": "Ansvarsredovisningen för agenterna undertecknades"
+  },
+  "audit.actions.agent.drill.label": {
+    "en": "5ae0f29a11489e5b",
+    "text": "En avstängningsövning kördes på en agent"
+  },
+  "audit.actions.agent.paused.label": {
+    "en": "e367b74700944318",
+    "text": "En pausregel stoppade en agent"
+  },
+  "audit.actions.agent.sponsor.offer.label": {
+    "en": "ac6cabc437d58793",
+    "text": "En person ombads vara sponsor för en AI-agent vars sponsor har slutat, eller så kunde ingen tillfrågas"
+  },
+  "audit.actions.agent.sponsor.answer.label": {
+    "en": "b502a3b8998063fd",
+    "text": "En person godtog eller avböjde att vara sponsor för en AI-agent"
+  },
+  "audit.actions.agent.credential.label": {
+    "en": "526e50868f08b23d",
+    "text": "En AI-agents autentiseringsuppgift utfärdades, roterades eller ändrades"
+  },
+  "audit.actions.agent.attestation.label": {
+    "en": "355897f3f662ab17",
+    "text": "En arbetslastattestering registrerades för en AI-agent"
+  },
+  "audit.actions.agent.risk.assessed.label": {
+    "en": "ed9ca4c97aed6dd7",
+    "text": "En AI-agents risk bedömdes"
+  },
+  "audit.actions.agent.risk.compromised.label": {
+    "en": "21d76782f9832673",
+    "text": "En AI-agent märktes som komprometterad"
+  },
+  "audit.actions.agent.risk.cleared.label": {
+    "en": "b0330749e0ee3c02",
+    "text": "En AI-agents märkning som komprometterad togs bort"
+  },
+  "audit.actions.agent.evidence.offered.label": {
+    "en": "a8f0a756a8449d58",
+    "text": "En länk för arbetslastbevis skickades med e-post till en person"
+  },
+  "audit.actions.agent.delegation.cascaded.label": {
+    "en": "60194ca7e65f0864",
+    "text": "En delegering stängdes av eller återkallades tillsammans med sin agent eller sponsor"
+  },
+  "audit.actions.agent.platform.label": {
+    "en": "918f3d816a528bbe",
+    "text": "Registreringen av en agentplattform ändrades"
+  },
+  "audit.actions.agent.workload.label": {
+    "en": "c618d2734b4335df",
+    "text": "En AI-agent visade upp sin arbetslastidentitet"
+  },
+  "audit.actions.agent.workload.refused.label": {
+    "en": "86e4fbcd74a74f8a",
+    "text": "En arbetslastidentitet som en AI-agent visade upp avvisades"
+  },
+  "audit.actions.agent.administration.refused.label": {
+    "en": "2978c0d8eb178ad7",
+    "text": "En skrivning till agentregistret avvisades"
+  },
+  "audit.actions.delegation.administration.refused.label": {
+    "en": "63069dadd41ddabc",
+    "text": "En skrivning till en agentdelegering avvisades"
+  },
+  "audit.actions.delegation.grant.label": {
+    "en": "2a6f2eee9c480be6",
+    "text": "En agentdelegering beviljades"
+  },
+  "audit.actions.delegation.suspend.label": {
+    "en": "ff6a9192de750cd2",
+    "text": "En agentdelegering stängdes av"
+  },
+  "audit.actions.delegation.resume.label": {
+    "en": "f5b1e26567c310f7",
+    "text": "En agentdelegering återupptogs"
+  },
+  "audit.actions.delegation.sponsor.label": {
+    "en": "b0025d536dcbaf2a",
+    "text": "En annan person blev sponsor för en agentdelegering"
+  },
+  "audit.actions.delegation.narrow.label": {
+    "en": "080400c21c5c836f",
+    "text": "En granskning snävade in en agentdelegering"
+  },
+  "audit.actions.delegation.complete.label": {
+    "en": "1cfd7e2f7b63cf46",
+    "text": "En agentdelegerings åtgärder angavs"
+  },
+  "audit.actions.delegation.revoke.label": {
+    "en": "91063e9e63fd74f7",
+    "text": "En agentdelegering återkallades"
+  },
+  "audit.actions.agent.session.opened.label": {
+    "en": "88ee87e2a770f599",
+    "text": "En agents körningssession öppnades"
+  },
+  "audit.actions.agent.session.terminated.label": {
+    "en": "d1bcd292d2ea795f",
+    "text": "En agents körningssession avslutades"
+  },
+  "audit.actions.agent.host.created.label": {
+    "en": "f41aff036c69eca8",
+    "text": "En agentvärd skapades"
+  },
+  "audit.actions.agent.host.updated.label": {
+    "en": "5f34574048cc8bcf",
+    "text": "En agentvärd ändrades"
+  },
+  "audit.actions.agent.host.deleted.label": {
+    "en": "d3f28161a8395c41",
+    "text": "En agentvärd togs bort"
+  },
+  "audit.actions.agent.host.session-ended.label": {
+    "en": "9efbbb45155ec198",
+    "text": "En agentvärdssession avslutades"
+  },
+  "audit.actions.agent.hold.placed.label": {
+    "en": "23ef31a686108b2f",
+    "text": "En agent spärrades på en värd"
+  },
+  "audit.actions.agent.hold.restored.label": {
+    "en": "a019830625c566dd",
+    "text": "En agentspärr hävdes"
+  },
+  "audit.actions.agent.approval.requested.label": {
+    "en": "a9396d04ed248a3f",
+    "text": "En agent bad en person godkänna en transaktion"
+  },
+  "audit.actions.agent.approval.escalated.label": {
+    "en": "ddc76f29aedd35c0",
+    "text": "En obesvarad agenttransaktion lades fram för en grupp"
+  },
+  "audit.actions.agent.approval.approved.label": {
+    "en": "cae9026e4289d708",
+    "text": "En person godkände en agents transaktion"
+  },
+  "audit.actions.agent.approval.denied.label": {
+    "en": "158900c68eb5cbaf",
+    "text": "En person nekade en agents transaktion"
+  },
+  "audit.actions.agent.approval.cancelled.label": {
+    "en": "4cd1b70c4e2a13a5",
+    "text": "En person drog tillbaka ett godkännande innan det förbrukades"
+  },
+  "audit.actions.agent.approval.expired.label": {
+    "en": "dcbfa458e96b72a6",
+    "text": "Ingen svarade på en agents transaktion i tid"
+  },
+  "audit.actions.agent.approval.spent.label": {
+    "en": "bb8da57dc8e1fb19",
+    "text": "Ett godkännande förbrukades för en agents token"
+  },
+  "audit.actions.agent.notice.failed.label": {
+    "en": "c2b41386b673e32b",
+    "text": "Någon meddelades inte om en agentspärr"
+  },
+  "audit.actions.agent.standing.granted.label": {
+    "en": "b8974164d1ce62ca",
+    "text": "En person lät en agent upprepa en åtgärd"
+  },
+  "audit.actions.agent.standing.ended.label": {
+    "en": "15984b3659fea80b",
+    "text": "Ett stående godkännande upphörde"
+  },
+  "audit.actions.agent.standing.revoked.label": {
+    "en": "2193af1e0948f9da",
+    "text": "Ett stående godkännande återkallades"
+  },
+  "audit.actions.agent.standing.restored.label": {
+    "en": "c8d897bb5736428e",
+    "text": "Ett stående godkännande återställdes efter en granskning"
+  },
+  "audit.actions.agent.standing.shortened.label": {
+    "en": "49efd625a2335cea",
+    "text": "Ett stående godkännandes tidsplan förkortades"
+  },
+  "audit.actions.agent.transaction-token.issued.label": {
+    "en": "dbe9a70f73143cfa",
+    "text": "En Transaction Token utfärdades"
+  },
+  "audit.actions.agent.transaction-token.replaced.label": {
+    "en": "41e7c047c19584b6",
+    "text": "En Transaction Token ersattes"
+  },
+  "audit.actions.agent.session.administration.refused.label": {
+    "en": "232084621657ff2b",
+    "text": "En skrivning till en agentsession avvisades"
+  },
+  "audit.actions.agent.host.administration.refused.label": {
+    "en": "e0e153f188d0e02a",
+    "text": "En skrivning till en agentvärd avvisades"
+  },
+  "audit.actions.agent.hold.administration.refused.label": {
+    "en": "8159eb5a9281a4a0",
+    "text": "En skrivning till en agentspärr avvisades"
+  },
+  "audit.actions.agent.risk.administration.refused.label": {
+    "en": "7ef03eba412a7ce4",
+    "text": "En skrivning till en agents risk avvisades"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

@@ -1242,6 +1242,13 @@ function checkName(name) {
  */
 function write(name, record) {
   log.debug('Entering write(). name=' + name);
+  const limited = require('./protected_fields').limitRefusal({
+    write: 'entry', role: { name: String(name), after: record || {} } });
+  if (limited) {
+    log.debug('Leaving write(). It limits agents.');
+    return errorCodes.mark({ ok: false, why: limited.errors.join(' ') },
+                           errorCodes.codeOf(limited));
+  }
   const problem = checkName(name);
   if (problem) {
     log.debug('Leaving write(). ' + problem);
@@ -1537,6 +1544,13 @@ function write(name, record) {
  */
 function remove(name) {
   log.debug('Entering remove(). name=' + name);
+  const limited = require('./protected_fields').limitRefusal({
+    write: 'entry', role: { name: String(name), after: null } });
+  if (limited) {
+    log.debug('Leaving remove(). It limits agents.');
+    return errorCodes.mark({ ok: false, why: limited.errors.join(' ') },
+                           errorCodes.codeOf(limited));
+  }
   if (isBuiltIn(name)) {
     log.debug('Leaving remove(). Built in.');
     return errorCodes.mark({ ok: false,
@@ -2535,7 +2549,10 @@ function forgetConferrer(identifier) {
     }
     const record = recordWithOwners(row, row.owners || []);
     record.conferredBy = kept;
-    const result = write(row.name, record);
+    // A consequence of the delete, so the directory's own write.
+    const result = ProtectedFields.asDirectory(function () {
+      return write(row.name, record);
+    });
     if (result.ok) {
       changed.push(row.name);
     } else {
@@ -2674,7 +2691,10 @@ function replaceOwner(from, to) {
         owners.push(value);
       }
     });
-    const result = write(row.name, recordWithOwners(row, owners));
+    // A consequence of a delete or a rename, so the directory's own write.
+    const result = ProtectedFields.asDirectory(function () {
+      return write(row.name, recordWithOwners(row, owners));
+    });
     if (result.ok) {
       changed.push(row.name);
     } else {

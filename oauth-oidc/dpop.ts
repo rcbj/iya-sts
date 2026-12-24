@@ -1410,6 +1410,17 @@ class Dpop {
     }
     const scheme = match[1].toLowerCase();
     const accessToken = match[2];
+    // NEVER A TRANSACTION TOKEN, IN EVERY MODE (#3028;
+    // draft-ietf-oauth-transaction-tokens-11 section 13.12), and before the
+    // unverified read below, which would take one for a foreign token.
+    if (helpers.isTransactionToken(accessToken)) {
+      res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
+      errorCodes.mark(res, 'STS-AGENT-0657');
+      vciError(res, 401, 'invalid_token',
+               'A Transaction Token is not an access token.');
+      log.debug("Leaving Dpop.presentedAccessToken(). A Transaction Token.");
+      return null;
+    }
 
     // What the token says about its own binding. Verified where possible: an
     // unverified token could have a cnf its holder wrote.
@@ -1549,6 +1560,26 @@ class Dpop {
         log.debug("Leaving Dpop.presentedAccessToken().");
         return null;
       }
+    }
+
+    // AN AGENT'S TOKEN IS READ AGAIN AT EVERY USE (#3028): its delegation,
+    // its agent and its execution session, and any other token whether its
+    // client has become an agent's. Required here and not at the top: this
+    // file may join no cycle.
+    const agentUse = verified ? require('./agent_renewal').use(claims) : null;
+    const agentCode = agentUse ? agentUse.code : '';
+    if (agentCode) {
+      res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
+      log.debug("Leaving Dpop.presentedAccessToken(). An agent's token whose " +
+                "delegation or session has ended.");
+      errorCodes.mark(res, agentCode);
+      // error-code: none — marked on the line above
+      vciError(res, 401, 'invalid_token',
+               'The access token is no longer active.');
+      return null;
+    }
+    if (agentUse && claims.scope && agentUse.scope !== claims.scope) {
+      claims = Object.assign({}, claims, { scope: agentUse.scope });
     }
 
     // RFC 8705 section 3.1 — the OTHER sender constraint, checked here for

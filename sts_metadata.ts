@@ -1533,7 +1533,7 @@ const SPECS: Spec[] = [
     coverage: 'partial: Issue, Renew, Validate and Cancel over SOAP 1.1 and ' +
               '1.2. GET /sts/metadata is WSDL 1.1, a port type per trust ' +
               'version, with the credentials as WS-SecurityPolicy; the ' +
-              'credential/token-type pairs are an IYA-STS extension at ' +
+              'credential/token-type pairs are an Iya-STS extension at ' +
               '/sts/metadata/capabilities; WS-MetadataExchange answers at ' +
               '/sts/mex. ' +
               'A WS-Security signature over the Body and the Timestamp is ' +
@@ -2132,6 +2132,15 @@ const SPECS: Spec[] = [
     coverage: 'full: every member section 2 defines, plus a genuinely signed ' +
               'signed_metadata. Served at the well-known path and with an ' +
               'issuer path component appended.' },
+  { id: 'txn-tokens', name: 'OAuth 2.0 Transaction Tokens (draft 11)',
+    where: 'IETF', url: 'https://datatracker.ietf.org/doc/' +
+      'draft-ietf-oauth-transaction-tokens/',
+    coverage: 'partial: issued and replaced at the token endpoint for an ' +
+              'authenticated client that the realm\'s policy permits, from an ' +
+              'access token of this realm or a Transaction Token. A refresh ' +
+              'token, an ID Token, a SAML assertion and unsigned_json are ' +
+              'refused as the subject. The trust domain is the realm\'s ' +
+              'issuer.' },
   { id: 'rfc8693', name: 'RFC 8693 — Token Exchange',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc8693',
     coverage: 'partial: the grant is accepted at the token endpoint and the ' +
@@ -4268,7 +4277,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'applications that enforce fine-grained authorization, inside ' +
           'the sync token: the edge PDP forwards an evaluation about one ' +
           'of them to this realm\'s POST /access/v1/evaluation rather than ' +
-          'decide it (#564).' },
+          'decide it (#564). agentSubjects does the same for a subject that ' +
+          'may be an AI agent (#3028).' },
   { path: '/xacml/pep/authzen-callers', group: 'XACML',
     name: 'The AuthZEN callers, for a remote PEP to ADMIT',
     specs: ['xacml30', 'authzen10'],
@@ -5296,7 +5306,7 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'User and Group, with the schema and the endpoint of each (RFC ' +
           '7643 section 6) — and, on User, the enterprise extension as a ' +
           'schemaExtension, because the extension is DECLARED here rather ' +
-          'than only mapped.' },
+          'than only mapped. Agent as well, where scim.agents is on.' },
   { path: '/scim/v2/ResourceTypes/:id', group: 'SCIM',
     name: 'One resource type',
     specs: ['rfc7643'],
@@ -5372,6 +5382,31 @@ const ENDPOINTS: EndpointEntry[] = [
           'find the group still populated. A member naming nothing is ' +
           'REFUSED (400 invalidValue): a group lists only what is there, ' +
           'and a delete takes an entry out of every group.' },
+  { path: '/scim/v2/Agents', group: 'SCIM', name: 'Agents: list and create',
+    specs: ['rfc7644', 'rfc7643'],
+    effect: 'POST registers an agent, and activates it when active is true',
+    what: 'Off by default (scim.agents): 501. The agent register over SCIM, ' +
+          'through the same acts as /admin-api/agents. A list needs ' +
+          'ADMIN_READ or ADMIN_WRITE beside the read scope, and a create ' +
+          'ADMIN_WRITE beside the write scope. The names are those of ' +
+          'draft-wzdk-scim-agent-resource-00, an expired individual draft; ' +
+          'no conformance to it is claimed. scim.agentGovernance adds the ' +
+          'extension of draft-kushwaha-scim-agent-governance-00, on the ' +
+          'same terms.' },
+  { path: '/scim/v2/Agents/.search', group: 'SCIM', name: 'Agents: search by ' +
+      'POST',
+    specs: ['rfc7644'],
+    what: 'Section 3.4.3, for agents. Off with scim.agents.' },
+  { path: '/scim/v2/Agents/:id', group: 'SCIM', name: 'One agent: read, ' +
+                                                      'replace, modify, delete',
+    specs: ['rfc7644', 'rfc7643'],
+    effect: 'PUT and PATCH update the agent, and active moves its lifecycle; ' +
+            'DELETE terminates it',
+    what: 'For an administrator, or for whoever owns or operates that agent. ' +
+          'An agent is refused, whatever its client holds. active: false ' +
+          'suspends, active: true activates or resumes, and nothing lifts a ' +
+          'restriction or revives an ended agent. A PUT leaves out what it ' +
+          'does not say of this service\'s own extension.' },
   { path: '/scim/v2/.search', group: 'SCIM', name: 'Search across both ' +
                                                    'resource types',
     specs: ['rfc7644'],
@@ -7828,6 +7863,216 @@ const ENDPOINTS: EndpointEntry[] = [
     effect: 'removes one federation link from a person',
     what: 'NON-SPEC (#1395). Removes the link the body names. Mirrors ' +
           'POST /admin/registration.' },
+  { path: '/admin-api/agents', group: 'Management API',
+    name: 'Agents', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). What Directory → Agents draws: the agents ' +
+          'this realm has registered, each an entry of its own under ' +
+          'ou=agents, paged and filtered by a substring, a lifecycle and ' +
+          'an owner. An agent is not a person, a client, a service ' +
+          'account or a device. One id is one agent. Mirrors GET ' +
+          '/admin/agents.' },
+  { path: '/admin-api/agents/clientTokens', group: 'Management API',
+    name: 'Tokens a client would lose', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). How many live access and refresh tokens ' +
+          'recording an OAuth client for an agent would revoke, and for ' +
+          'how many people, as numbers only. The console asks it before ' +
+          'it records one, with the scope that recording takes. It ' +
+          'changes nothing. Mirrors POST /admin/agents.' },
+  { path: '/admin-api/agents/:action', group: 'Management API',
+    name: 'Agent acts', specs: ['openapi'],
+    effect: 'registers an agent, moves its lifecycle, or records a ' +
+            'credential',
+    what: 'NON-SPEC (#3028). create starts an agent at pending. update ' +
+          'changes its name, purpose, description, start, expiry, ' +
+          'autonomy level, owner, deputy, operators or sponsor. ' +
+          'activate, suspend, resume, restrict, unrestrict, ' +
+          'quarantine, releaseQuarantine, expire, revoke and ' +
+          'terminate move the lifecycle, and each that stops the agent also changes the ' +
+          'credentials. askSponsor asks a person to take over as its ' +
+          'sponsor. review records what a reviewer said of the agent ' +
+          'and of each live delegation, and carries it out. runDrill ' +
+          'suspends the agent, times each door until it refuses, and ' +
+          'restores the agent. ' +
+          'issueCredential, rotateCredential, activateCredential, ' +
+          'suspendCredential and revokeCredential record a reference. ' +
+          'attestWorkload stores a digest. resolveCredential names the ' +
+          'agent a live reference is bound to. A credential confers no ' +
+          'authority. Nothing here changes a token. Mirrors POST ' +
+          '/admin/agents.' },
+  { path: '/admin-api/agent-delegations', group: 'Management API',
+    name: 'Agent delegations', specs: ['openapi'],
+    effect: 'lists the delegations of an agent or a person, or reads one',
+    what: 'NON-SPEC (#3028). A page of the delegations of the agent and ' +
+          'the person named, or the newest of the realm, in the state ' +
+          'asked for. With relationship, one: its limits, its status, its ' +
+          'history, the chain above it, what was passed on from it, its ' +
+          'open sessions and its approvals. Mirrors GET ' +
+          '/admin/agent-delegations.' },
+  { path: '/admin-api/agent-delegations/:action', group: 'Management API',
+    name: 'Agent delegation acts', specs: ['openapi'],
+    effect: 'grants, suspends, resumes, completes or revokes a delegation',
+    what: 'NON-SPEC (#3028). grant records who an agent acts for, within ' +
+          'which limits, for which operations and until when. A child ' +
+          'cannot widen its parent. unattended lets the agent run with ' +
+          'nobody present, and only its sponsor grants it. ' +
+          'complete lists the operations of a ' +
+          'delegation stored with none, which gets no token until then. ' +
+          'Revoking a parent revokes what stands on it. suspend, resume ' +
+          'and revoke take a reason for the history. Nothing here ' +
+          'issues a token. Mirrors POST /admin/agent-delegations.' },
+  { path: '/admin-api/agent-platforms', group: 'Management API',
+    name: 'Agent platforms', specs: ['openapi'],
+    effect: 'lists the platforms whose agent assertions the realm redeems',
+    what: 'NON-SPEC (#3028). Each registration: the issuer, the grant it is ' +
+          'for, its keys, its sponsor and its limits. Mirrors GET ' +
+          '/admin/agent-platforms.' },
+  { path: '/admin-api/agent-platforms/:action', group: 'Management API',
+    name: 'Agent platform acts', specs: ['openapi'],
+    effect: 'registers, changes, suspends or removes an agent platform',
+    what: 'NON-SPEC (#3028). A Security Administrator\'s. A registration ' +
+          'says who is believed and authorizes nothing: a redeemed grant ' +
+          'still needs a live delegation. Mirrors POST ' +
+          '/admin/agent-platforms.' },
+  { path: '/admin-api/agent-sessions', group: 'Management API',
+    name: 'Agent sessions', specs: ['openapi'],
+    effect: 'lists the realm\'s agent execution sessions, or reads one',
+    what: 'NON-SPEC (#3028). A session names the agent, the delegation and ' +
+          'the audience it was opened for, whether it is live, the ' +
+          'session it goes on from, and the workload credential the agent ' +
+          'presented in it. An ended one stays readable for a time. ' +
+          'Mirrors GET /admin/agent-sessions.' },
+  { path: '/admin-api/agent-sessions/open', group: 'Management API',
+    name: 'Open an agent session', specs: ['openapi'],
+    effect: 'opens an execution session for an agent',
+    what: 'NON-SPEC (#3028). A session confers no authority: the ' +
+          'delegation is still read at each issuance. Mirrors POST ' +
+          '/admin/agent-sessions/open.' },
+  { path: '/admin-api/agent-sessions/terminate', group: 'Management API',
+    name: 'Terminate an agent session', specs: ['openapi'],
+    effect: 'ends one execution session',
+    what: 'NON-SPEC (#3028). The delegation and the agent\'s other ' +
+          'sessions stay as they are. Mirrors POST ' +
+          '/admin/agent-sessions/terminate.' },
+  { path: '/admin-api/agent-decisions', group: 'Management API',
+    name: 'Agent decisions', specs: ['openapi'],
+    effect: 'reads why agents were permitted or refused',
+    what: 'NON-SPEC (#3028). One decision by its id, or the newest of an ' +
+          'agent, of a session or of the realm: the question, the ' +
+          'delegation, the session, the facts, the policy with its ' +
+          'revision and digest, and the reason. Each is kept for ' +
+          'agents.decisionRetentionDays days, 30 unless that is set. ' +
+          'Mirrors GET /admin/agent-decisions.' },
+  { path: '/admin-api/agent-accountability', group: 'Management API',
+    name: 'Agent accountability record', specs: ['openapi'],
+    effect: 'reads who answers for each agent, and whether it is signed',
+    what: 'NON-SPEC (#3028). One row for each agent of the realm: its ' +
+          'purpose, reach, people, limits, last drill and last review, and ' +
+          'whether each row is still what the accountable person signed. ' +
+          'Mirrors GET /admin/agent-accountability.' },
+  { path: '/admin-api/agent-audit-trail', group: 'Management API',
+    name: 'Agent audit trail', specs: ['openapi'],
+    effect: 'exports what is held about one agent or session',
+    what: 'draft-sharif-agent-audit-trail-12, an individual Internet-Draft ' +
+          '(#3028). JSON Lines: each record names the digest of the one ' +
+          'before it and is signed with a key of the realm. The chain is ' +
+          'made when it is exported. Off by default ' +
+          '(agents.auditTrailExport).' },
+  { path: '/admin-api/agent-standing', group: 'Management API',
+    name: 'Standing approvals', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). What people let agents repeat, newest ' +
+          'first. None is granted here: one comes from the ' +
+          'person\'s own approval in the user portal. Mirrors GET ' +
+          '/admin/agent-standing.' },
+  { path: '/admin-api/agent-standing/revoke', group: 'Management API',
+    name: 'Revoke a standing approval', specs: ['openapi'],
+    effect: 'ends one standing approval for good',
+    what: 'NON-SPEC (#3028). The agent\'s next request asks the person. ' +
+          'Mirrors POST /admin/agent-standing.' },
+  { path: '/admin-api/agent-standing/restore', group: 'Management API',
+    name: 'Restore a standing approval', specs: ['openapi'],
+    effect: 'puts back one that ended on an error or on risk',
+    what: 'NON-SPEC (#3028). After a review. A revoked one stays revoked. ' +
+          'Mirrors POST /admin/agent-standing.' },
+  { path: '/admin-api/agent-standing/schedule', group: 'Management API',
+    name: 'Shorten a standing approval', specs: ['openapi'],
+    effect: 'gives one fewer days or fewer runs',
+    what: 'NON-SPEC (#3028). Only where the agent-approval policy lets an ' +
+          'administrator choose, and never longer than the person ' +
+          'approved. Mirrors POST /admin/agent-standing.' },
+  { path: '/admin-api/agent-risk', group: 'Management API',
+    name: 'Agent risk', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). The risk level of one agent, whether it is ' +
+          'marked as compromised, and the assessments behind them. With ' +
+          'no agent named, the agents that are marked. ' +
+          'Mirrors GET /admin/agent-risk.' },
+  { path: '/admin-api/agent-risk/:action', group: 'Management API',
+    name: 'Agent risk acts', specs: ['openapi'],
+    effect: 'scores an agent, or puts the compromise mark on or takes it off',
+    what: 'NON-SPEC (#3028). A score, never a level: the agent ' +
+          'authorization policy says what the level changes. A marked agent ' +
+          'is suspended and refused everywhere, and only a Security ' +
+          'Administrator takes the mark off. Mirrors POST ' +
+          '/admin/agent-risk.' },
+  { path: '/admin-api/agent-hosts', group: 'Management API',
+    name: 'Agent hosts', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). The hosts this realm\'s agents run on ' +
+          'and their session counters. ?host= is one host. Mirrors ' +
+          'GET /admin/agent-hosts.' },
+  { path: '/admin-api/agent-hosts/create', group: 'Management API',
+    name: 'Create an agent host', specs: ['openapi'],
+    effect: 'creates an agent host',
+    what: 'NON-SPEC (#3028). An administrator names the owners and ' +
+          'operators, each a person or a group in the directory. ' +
+          'Mirrors POST /admin/agent-hosts/create.' },
+  { path: '/admin-api/agent-hosts/update', group: 'Management API',
+    name: 'Change an agent host', specs: ['openapi'],
+    effect: 'changes an agent host',
+    what: 'NON-SPEC (#3028). The last owner cannot be removed. ' +
+          'Mirrors POST /admin/agent-hosts/update.' },
+  { path: '/admin-api/agent-hosts/delete', group: 'Management API',
+    name: 'Delete an agent host', specs: ['openapi'],
+    effect: 'deletes an agent host',
+    what: 'NON-SPEC (#3028). Its sessions and holds go with it, ' +
+          'and its agents are refused for want of a host. Mirrors ' +
+          'POST /admin/agent-hosts/delete.' },
+  { path: '/admin-api/agent-hosts/end-session', group: 'Management API',
+    name: 'End an agent-host session', specs: ['openapi'],
+    effect: 'ends one agent-host session',
+    what: 'NON-SPEC (#3028). The ended session still counts ' +
+          'among the unique sessions. Mirrors POST ' +
+          '/admin/agent-hosts/end-session.' },
+  { path: '/admin-api/agent-holds', group: 'Management API',
+    name: 'Agent holds', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). One page of the restriction holds ' +
+          'on this realm\'s agent hosts, held ones first, by ?host=, ' +
+          '?agent=, ?delegation=, ?platform=, ?person= and ?state=. A ' +
+          'hold is on one person at one host. Mirrors GET ' +
+          '/admin/agent-holds.' },
+  { path: '/admin-api/agent-holds/place', group: 'Management API',
+    name: 'Hold agents on a host', specs: ['openapi'],
+    effect: 'places a restriction hold',
+    what: 'NON-SPEC (#3028). Stops the agents acting for one ' +
+          'person on one agent host, in every process, and ' +
+          'notifies the person and every administrator. Mirrors ' +
+          'POST /admin/agent-holds.' },
+  { path: '/admin-api/agent-holds/restore', group: 'Management API',
+    name: 'Lift a hold on agents', specs: ['openapi'],
+    effect: 'lifts a restriction hold',
+    what: 'NON-SPEC (#3028). Lifts a hold once and keeps the ' +
+          'standing approvals under it. Mirrors POST ' +
+          '/admin/agent-holds.' },
+  { path: '/admin-api/agent-holds/check', group: 'Management API',
+    name: 'Check a hold', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). Whether an agent may proceed on a ' +
+          'host. No host is a refusal. No console page has it: a gateway ' +
+          'or a script asks.' },
+  { path: '/admin-api/agent-evidence/offer', group: 'Management API',
+    name: 'Offer a workload-evidence link', specs: ['openapi'],
+    effect: 'mails a workload-evidence link',
+    what: 'NON-SPEC (#3028). Mails a single-use link to the ' +
+          'agent\'s owner, an operator or an administrator, at the ' +
+          'address the directory holds. Mirrors POST ' +
+          '/admin/agent-evidence/offer.' },
   { path: '/admin-api/hardware-tokens', group: 'Management API',
     name: 'Hardware tokens', specs: ['openapi'],
     what: 'NON-SPEC (#1955). What Directory → Hardware tokens draws: the ' +
@@ -8914,7 +9159,7 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/sts/metadata/capabilities', group: 'WS-Trust',
     name: 'WS-Trust token capabilities',
     specs: ['ws-trust'],
-    what: 'An IYA-STS extension (urn:iya-sts:metadata:token-capabilities:1' +
+    what: 'An Iya-STS extension (urn:iya-sts:metadata:token-capabilities:1' +
           '): every credential /sts accepts, every token type it issues, ' +
           'and each pair as supported, conditional or unsupported with ' +
           'its conditions, built from the running settings. Served with ' +
@@ -10592,7 +10837,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'for a client that registered none, product does not — and ' +
           'state goes back with it. Refusals are pages, not JSON.' },
   { path: '/oauth2/token', group: 'OAuth 2.0 / OIDC', name: 'Token endpoint',
-    specs: ['rfc6749', 'oidc', 'rfc8693', 'ena-oauth2-chaining',
+    specs: ['rfc6749', 'oidc', 'rfc8693', 'txn-tokens', 'ena-oauth2-chaining',
             'mitre-token-chaining', 'rfc9396', 'oid4vci', 'rfc9449',
             'rfc7800', 'rfc9700', 'oidc-native-sso', 'oidc-ciba',
             'rfc8628', 'oidc-key-binding',
@@ -12683,7 +12928,7 @@ class StsMetadata {
       // The service's own name since the 2026-09-15 rename (it read
       // 'idptools mock Security Token Service', the parent project's), as
       // the OpenAPI documents and the README spell it.
-      service: 'IYA STS — Security Token Service',
+      service: 'Iya-STS — Security Token Service',
       // WHICH BUILD PRODUCED THIS DOCUMENT. The endpoint list below is read
       // from the running router, so it describes the process that answered —
       // and this says which process that was. Downloaded, the two travel

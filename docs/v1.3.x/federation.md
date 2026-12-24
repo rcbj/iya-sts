@@ -838,7 +838,8 @@ A partner that signs nobody in is an **`ssf` relationship**
 Signals fields and nothing else, is offered on no sign-in screen, and names
 its people through links an administrator writes on each person's page. By
 default its events are recorded and nothing more, except a device's
-compliance, which is set.
+compliance, which is set, and an AI agent it reports compromised, which is
+suspended.
 
 [Shared Signals](shared-signals.md#receiving-from-a-federation-partner) has
 the steps, the fields and the default reactions. Every arrival is on

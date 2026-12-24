@@ -272,8 +272,8 @@
     "text": "partial : les parties qu’un répondeur doit fournir. HTTP en clair (section 5) — le répondeur répond sur `pki.httpPort` ainsi que sur le port principal TLS, et les certificats nomment celui en clair ; GET avec la requête en base64 ajoutée ; aucune fraction de seconde dans aucun GeneralizedTime (section 2.2.4) ; l’identifiant du répondeur par hachage de clé (section 2.2.2) ; `unauthorized` pour une requête pour laquelle il ne fait pas autorité (section 2.2.3) ; et les en-têtes de mise en cache de la section 6.2 — max-age au plus tard à nextUpdate, Last-Modified, Expires et un ETag fort, jamais no-cache ni no-store sur une réponse qui fait autorité. NON FAITS : les réponses sont signées à la demande plutôt que PRÉ-PRODUITES (la section 2.2.1 recommande la pré-production pour les gros volumes), et une réponse à une requête portant un nonce est marquée private plutôt que servie depuis un cache."
   },
   "stsmetadata.specs.ws-trust.coverage": {
-    "en": "34e462a3c1215584",
-    "text": "partial : Issue, Renew, Validate et Cancel sur SOAP 1.1 et 1.2. GET /sts/metadata est un WSDL 1.1, avec un port type par version de trust, dont les identifiants figurent en WS-SecurityPolicy ; les paires identifiant/type de jeton sont une extension IYA-STS à /sts/metadata/capabilities ; WS-MetadataExchange répond à /sts/mex. Une signature WS-Security portant sur le Body et le Timestamp est un identifiant (#521), vérifiée en mode produit. OnBehalfOf et ActAs sont décidés par la politique d’émission (#186, les règles que partagent l’échange de jetons et Kerberos S4U) — OnBehalfOf demande l’usurpation d’identité et ActAs la délégation, la sémantique de délégation des entrées doit le permettre, l’AppliesTo doit être une application enregistrée que les relations de délégation autorisent, et un demandeur qui est une personne a besoin de delegation.actorRole — et sont refusés avec une faute wst:RequestFailed (section 11) en mode produit ; les deux éléments à la fois donnent wst:InvalidRequest ; le développement consigne ce qui aurait été refusé. En mode PRODUIT (2026-09-12), chaque opération exige un identifiant — un UsernameToken vérifié contre l’annuaire, une assertion SAML 2.0 ou SAML 1.1 ou un JWT que ce STS a émis, une signature WS-Security, ou un jeton Kerberos pour le SPN propre de ce service — et un OnBehalfOf/ActAs exige l’identifiant propre du demandeur et un jeton que ce STS a émis à l’intérieur ; le développement n’en accepte aucun, comme il l’a toujours fait. Dans les deux modes, une wst:Lifetime demandée est plafonnée (wstrust.maxTokenLifetimeMin) et l’AuthnContext de l’assertion émise nomme l’identifiant plutôt qu’un mot de passe. Un demandeur dont le wsse:Security ne porte aucun identifiant est authentifié, dans les deux modes, par le certificat client TLS de la connexion lorsque ce domaine l’a délivré à une personne ou à une application (#1046), ou lorsqu’il provient d’une autorité de certification externe et est enregistré dans userCertificate sur exactement une de leurs entrées (#1061)."
+    "en": "5be45ce02923df77",
+    "text": "partial : Issue, Renew, Validate et Cancel sur SOAP 1.1 et 1.2. GET /sts/metadata est un WSDL 1.1, avec un port type par version de trust, dont les identifiants figurent en WS-SecurityPolicy ; les paires identifiant/type de jeton sont une extension Iya-STS à /sts/metadata/capabilities ; WS-MetadataExchange répond à /sts/mex. Une signature WS-Security portant sur le Body et le Timestamp est un identifiant (#521), vérifiée en mode produit. OnBehalfOf et ActAs sont décidés par la politique d’émission (#186, les règles que partagent l’échange de jetons et Kerberos S4U) — OnBehalfOf demande l’usurpation d’identité et ActAs la délégation, la sémantique de délégation des entrées doit le permettre, l’AppliesTo doit être une application enregistrée que les relations de délégation autorisent, et un demandeur qui est une personne a besoin de delegation.actorRole — et sont refusés avec une faute wst:RequestFailed (section 11) en mode produit ; les deux éléments à la fois donnent wst:InvalidRequest ; le développement consigne ce qui aurait été refusé. En mode PRODUIT (2026-09-12), chaque opération exige un identifiant — un UsernameToken vérifié contre l’annuaire, une assertion SAML 2.0 ou SAML 1.1 ou un JWT que ce STS a émis, une signature WS-Security, ou un jeton Kerberos pour le SPN propre de ce service — et un OnBehalfOf/ActAs exige l’identifiant propre du demandeur et un jeton que ce STS a émis à l’intérieur ; le développement n’en accepte aucun, comme il l’a toujours fait. Dans les deux modes, une wst:Lifetime demandée est plafonnée (wstrust.maxTokenLifetimeMin) et l’AuthnContext de l’assertion émise nomme l’identifiant plutôt qu’un mot de passe. Un demandeur dont le wsse:Security ne porte aucun identifiant est authentifié, dans les deux modes, par le certificat client TLS de la connexion lorsque ce domaine l’a délivré à une personne ou à une application (#1046), ou lorsqu’il provient d’une autorité de certification externe et est enregistré dans userCertificate sur exactement une de leurs entrées (#1061)."
   },
   "stsmetadata.specs.ws-mex.coverage": {
     "en": "252983aa08edd8d9",
@@ -418,6 +418,10 @@
   "stsmetadata.specs.rfc8414.coverage": {
     "en": "c7a460440d529bfc",
     "text": "full : chaque membre que définit la section 2, plus un signed_metadata réellement signé. Servi au chemin well-known et avec un composant de chemin d’émetteur ajouté."
+  },
+  "stsmetadata.specs.txn-tokens.coverage": {
+    "en": "6e55b4e84ff73ca6",
+    "text": "partial : émis et remplacés au point de terminaison de jeton pour un client authentifié que la politique du domaine autorise, à partir d’un jeton d’accès de ce domaine ou d’un Transaction Token. Un jeton de rafraîchissement, un ID Token, une assertion SAML et unsigned_json sont refusés comme sujet. Le domaine de confiance est l’émetteur du domaine."
   },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
@@ -892,8 +896,8 @@
     "text": "Chaque politique ACTIVÉE et celle qui est la racine, plus un jeton de synchronisation portant exactement sur ces octets ; ?since=<token> répond 304. LA RÉCUPÉRATION EST LE CONTRAT — un PEP distant interroge ce point à son propre intervalle et évalue localement avec sa propre copie du moteur, car un PEP qui interrogerait à chaque requête serait /xacml/pdp avec un saut réseau devant chaque décision d’accès. Exige REMOTE_PEPS — un rôle DIFFÉRENT du XACML_USER qu’exigent les quatre points de terminaison ci-dessus, et un groupe différent, car c’est le point de terminaison qui publie les documents avec lesquels ce service contrôle son propre accès. Une politique DÉSACTIVÉE est omise plutôt qu’envoyée avec un indicateur, car un PEP qui la chargerait appliquerait une politique que ce service n’applique pas."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "Le catalogue d'attributs AuthZEN du domaine — les lignes de authzenAttribute sur sts-authzen-api, lues comme POST /access/v1/evaluation les lit — et les paramètres AuthZEN qui changent la correspondance ou la réponse, plus un jeton de synchronisation qui lui est propre ; ?since=<token> répond 304. Récupéré à côté des politiques par le conteneur xacml-pep, dont le PDP de périphérie répond à AuthZEN avec exactement ces lignes, si bien qu'une requête est mise en correspondance de la même façon aux deux endroits. Exige REMOTE_PEPS, comme la récupération des politiques. Additif : /xacml/pep/policies est inchangé. fgaApplications nomme les applications qui appliquent l'autorisation à grain fin, et figure dans le jeton de synchronisation : le PDP de périphérie transmet une évaluation portant sur l'une d'elles au POST /access/v1/evaluation de ce domaine au lieu de la décider lui-même (#564)."
+    "en": "549c79d777d3ed5f",
+    "text": "Le catalogue d'attributs AuthZEN du domaine — les lignes de authzenAttribute sur sts-authzen-api, lues comme POST /access/v1/evaluation les lit — et les paramètres AuthZEN qui changent la correspondance ou la réponse, plus un jeton de synchronisation qui lui est propre ; ?since=<token> répond 304. Récupéré à côté des politiques par le conteneur xacml-pep, dont le PDP de périphérie répond à AuthZEN avec exactement ces lignes, si bien qu'une requête est mise en correspondance de la même façon aux deux endroits. Exige REMOTE_PEPS, comme la récupération des politiques. Additif : /xacml/pep/policies est inchangé. fgaApplications nomme les applications qui appliquent l'autorisation à grain fin, et figure dans le jeton de synchronisation : le PDP de périphérie transmet une évaluation portant sur l'une d'elles au POST /access/v1/evaluation de ce domaine au lieu de la décider lui-même (#564). agentSubjects fait de même pour un sujet qui peut être un agent d’IA (#3028)."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -1292,8 +1296,8 @@
     "text": "RFC 7643 section 5. Le filtrage, le tri, PATCH et bulk sont pris en charge ; ETag et changePassword ne le sont PAS, et sont annoncés comme non pris en charge plutôt qu’à moitié implémentés — une version fondée sur un horodatage à la seconde serait un contrôle de concurrence auquel un client se fierait et qui serait faux, et aucun mot de passe n’est vérifié ici, il n’y en a donc aucun à changer. LE DOCUMENT EST LE SERVEUR : le même objet dans lequel les points de terminaison lisent leurs limites le construit ; il ne peut donc pas annoncer une taille de page ou une limite bulk qui ne soit pas celle appliquée — et la même table qui construit chaque challenge WWW-Authenticate construit authenticationSchemes, de sorte qu’un schéma désactivé disparaît des deux à la fois. TROIS des sept schémas publiés n’ont pas de `type` canonique dans la section 5 de la RFC 7643 (un certificat client, un cookie et HOBA, tous trois nommés par la section 2 de la RFC 7644) et portent un type propre honnête plutôt que d’être omis. LISIBLE SANS JUSTIFICATIF, sauf si scim.authDiscovery en dispose autrement : c’est là qu’un client apprend quels schémas existent."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User et Group, avec le schéma et le point de terminaison de chacun (RFC 7643 section 6) — et, sur User, l’extension enterprise en tant que schemaExtension, car l’extension est DÉCLARÉE ici plutôt que seulement mise en correspondance."
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User et Group, avec le schéma et le point de terminaison de chacun (RFC 7643 section 6) — et, sur User, l’extension enterprise en tant que schemaExtension, car l’extension est DÉCLARÉE ici plutôt que seulement mise en correspondance. Agent également, lorsque scim.agents est activé."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -1346,6 +1350,26 @@
   "stsmetadata.endpoints./scim/v2/Groups/:id.effect": {
     "en": "590332223e3866ae",
     "text": "PUT et PATCH réécrivent une entrée de groupe ; DELETE la supprime"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.what": {
+    "en": "bb9a58ae0f952c72",
+    "text": "Désactivé par défaut (scim.agents) : 501. Le registre des agents par SCIM, au moyen des mêmes actes que /admin-api/agents. Une liste exige ADMIN_READ ou ADMIN_WRITE outre la portée de lecture, et une création ADMIN_WRITE outre la portée d’écriture. Les noms sont ceux de draft-wzdk-scim-agent-resource-00, un brouillon individuel expiré ; aucune conformité à celui-ci n’est revendiquée. scim.agentGovernance ajoute l’extension de draft-kushwaha-scim-agent-governance-00, aux mêmes conditions."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.effect": {
+    "en": "9cdde9ce077fb5ad",
+    "text": "POST enregistre un agent, et l’active lorsque active vaut true"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/.search.what": {
+    "en": "c960a7077b4dd5ff",
+    "text": "Section 3.4.3, pour les agents. Désactivé avec scim.agents."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.what": {
+    "en": "c09e31d1bc4ec992",
+    "text": "Pour un administrateur, ou pour quiconque possède ou exploite cet agent. Un agent est refusé, quoi que détienne son client. active: false suspend, active: true active ou reprend, et rien ne lève une restriction ni ne ranime un agent auquel il a été mis fin. Un PUT ignore ce qu’il ne précise pas de l’extension propre à ce service."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.effect": {
+    "en": "6a13b3e26d2fda66",
+    "text": "PUT et PATCH mettent l’agent à jour, et active fait avancer son cycle de vie ; DELETE y met fin"
   },
   "stsmetadata.endpoints./scim/v2/.search.what": {
     "en": "1507f0a2e16f557f",
@@ -2463,6 +2487,210 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). Ce que dessine Annuaire → Agents : les agents que ce domaine a enregistrés, chacun une entrée à part sous ou=agents, paginés et filtrés par une sous-chaîne, un cycle de vie et un propriétaire. Un agent n'est pas une personne, un client, un compte de service ni un appareil. Un identifiant est un agent. Reflète GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
+    "en": "e22529cfa6bdf2fb",
+    "text": "NON-SPEC (#3028). Combien de jetons d’accès et de rafraîchissement en vigueur l’enregistrement d’un client OAuth pour un agent révoquerait, et pour combien de personnes, en chiffres seulement. La console le demande avant d’en enregistrer un, avec la portée que cet enregistrement exige. Cela ne change rien. Reflète POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "6c547e41c3a89202",
+    "text": "NON-SPEC (#3028). create crée un agent à l’état pending. update change son nom, son objet, sa description, son début, son expiration, son niveau d’autonomie, son propriétaire, son suppléant, ses opérateurs ou son parrain. activate, suspend, resume, restrict, unrestrict, quarantine, releaseQuarantine, expire, revoke et terminate font avancer le cycle de vie, et chacun de ceux qui arrêtent l’agent change aussi les justificatifs. askSponsor demande à une personne de prendre la relève comme parrain. review consigne ce qu’un réviseur a dit de l’agent et de chaque délégation en vigueur, et l’applique. runDrill suspend l’agent, mesure le temps que met chaque porte à refuser, et rétablit l’agent. issueCredential, rotateCredential, activateCredential, suspendCredential et revokeCredential consignent une référence. attestWorkload enregistre un condensé. resolveCredential nomme l’agent auquel une référence encore valide est liée. Un justificatif ne confère aucune autorité. Rien ici ne change un jeton. Reflète POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "enregistre un agent, fait avancer son cycle de vie ou consigne un justificatif"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.what": {
+    "en": "ca1e5961d790ec0f",
+    "text": "NON-SPEC (#3028). Une page des délégations de l’agent et de la personne nommés, ou les plus récentes du domaine, dans l’état demandé. Avec relationship, une seule : ses limites, son état, son historique, la chaîne au-dessus d’elle, ce qui a été transmis à partir d’elle, ses sessions ouvertes et ses approbations. Reflète GET /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.effect": {
+    "en": "eeeb80a0fb82c7ae",
+    "text": "liste les délégations d’un agent ou d’une personne, ou en lit une"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.what": {
+    "en": "c491100cf1e49c4e",
+    "text": "NON-SPEC (#3028). grant consigne pour qui un agent agit, dans quelles limites, pour quelles opérations et jusqu’à quand. Une délégation enfant ne peut pas élargir sa parente. unattended laisse l’agent s’exécuter sans personne présente, et seul son parrain l’accorde. complete énumère les opérations d’une délégation enregistrée sans aucune, qui n’obtient aucun jeton jusque-là. Révoquer une délégation parente révoque ce qui en dépend. suspend, resume et revoke prennent un motif pour l’historique. Rien ici n’émet de jeton. Reflète POST /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.effect": {
+    "en": "9d813eda2daecef9",
+    "text": "accorde, suspend, reprend, complète ou révoque une délégation"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.what": {
+    "en": "8d45c284241c4ea5",
+    "text": "NON-SPEC (#3028). Chaque enregistrement : l’émetteur, le type d’octroi auquel il sert, ses clés, son parrain et ses limites. Reflète GET /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.effect": {
+    "en": "4e95b28fa2e158d9",
+    "text": "liste les plateformes dont le domaine accepte les assertions d’agent"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.what": {
+    "en": "119f6bb8f1b4488f",
+    "text": "NON-SPEC (#3028). Réservé à un administrateur de la sécurité. Un enregistrement dit qui est cru et n’autorise rien : un octroi échangé exige toujours une délégation en vigueur. Reflète POST /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.effect": {
+    "en": "a53b42c34a9fb180",
+    "text": "enregistre, modifie, suspend ou supprime une plateforme d’agents"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.what": {
+    "en": "23f209785da5f959",
+    "text": "NON-SPEC (#3028). Une session nomme l’agent, la délégation et le destinataire pour lesquels elle a été ouverte, et indique si elle est active, la session qu’elle prolonge et le justificatif de charge de travail que l’agent y a présenté. Une session terminée reste lisible pendant un temps. Reflète GET /admin/agent-sessions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.effect": {
+    "en": "759d3d4f8d5228b6",
+    "text": "liste les sessions d’exécution d’agent du domaine, ou en lit une"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.what": {
+    "en": "885ecf4c7b324dd9",
+    "text": "NON-SPEC (#3028). Une session ne confère aucune autorité : la délégation est toujours lue à chaque émission. Reflète POST /admin/agent-sessions/open."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.effect": {
+    "en": "2c3f111fd21352d7",
+    "text": "ouvre une session d’exécution pour un agent"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.what": {
+    "en": "4835e74547c4fc5b",
+    "text": "NON-SPEC (#3028). La délégation et les autres sessions de l’agent restent inchangées. Reflète POST /admin/agent-sessions/terminate."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.effect": {
+    "en": "5fb5eac9209277bf",
+    "text": "met fin à une session d’exécution"
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.what": {
+    "en": "d220b6189e5c3279",
+    "text": "NON-SPEC (#3028). Une décision d’après son identifiant, ou les plus récentes d’un agent, d’une session ou du domaine : la question, la délégation, la session, les faits, la politique avec sa révision et son condensé, et le motif. Chacune est conservée pendant agents.decisionRetentionDays jours, 30 sauf réglage contraire. Reflète GET /admin/agent-decisions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
+    "en": "439ee77e85f2649d",
+    "text": "lit pourquoi des agents ont été autorisés ou refusés"
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.what": {
+    "en": "651bf85b7bbc9465",
+    "text": "NON-SPEC (#3028). Une ligne par agent du domaine : son objet, sa portée d’action, ses personnes, ses limites, son dernier exercice et sa dernière révision, et si chaque ligne est toujours ce que la personne responsable a signé. Reflète GET /admin/agent-accountability."
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.effect": {
+    "en": "190b02c8d8d81f9d",
+    "text": "lit qui répond de chaque agent, et si c’est signé"
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.what": {
+    "en": "fb806ba6b0661b35",
+    "text": "draft-sharif-agent-audit-trail-12, un Internet-Draft individuel (#3028). JSON Lines : chaque enregistrement porte le condensé de celui qui le précède et est signé avec une clé du domaine. La chaîne est constituée au moment de l’export. Désactivé par défaut (agents.auditTrailExport)."
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.effect": {
+    "en": "9cb2a33c605be78d",
+    "text": "exporte ce qui est conservé sur un agent ou une session"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing.what": {
+    "en": "b238fe2c513b378a",
+    "text": "NON-SPEC (#3028). Ce que des personnes laissent des agents répéter, du plus récent au plus ancien. Aucune n’est accordée ici : elle vient de l’approbation de la personne elle-même dans le portail utilisateur. Reflète GET /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "d50f55521016a1c1",
+    "text": "NON-SPEC (#3028). La prochaine demande de l’agent est soumise à la personne. Reflète POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "5974910c2d02bd09",
+    "text": "met fin définitivement à une approbation permanente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.what": {
+    "en": "1fe7b3ce876d7d31",
+    "text": "NON-SPEC (#3028). Après une révision. Une approbation révoquée le reste. Reflète POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.effect": {
+    "en": "6bd8f90d5d335475",
+    "text": "rétablit une approbation qui a pris fin sur une erreur ou à cause du risque"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.what": {
+    "en": "ceb9277d2d11d3e6",
+    "text": "NON-SPEC (#3028). Seulement là où la politique agent-approval laisse un administrateur choisir, et jamais plus longtemps que ce que la personne a approuvé. Reflète POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.effect": {
+    "en": "383a48ba526c5041",
+    "text": "donne à une approbation moins de jours ou moins d’exécutions"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk.what": {
+    "en": "809f0ffb72cd5428",
+    "text": "NON-SPEC (#3028). Le niveau de risque d’un agent, s’il est marqué comme compromis, et les évaluations qui le fondent. Sans agent nommé, les agents marqués. Reflète GET /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.what": {
+    "en": "c05f8bf33804b37f",
+    "text": "NON-SPEC (#3028). Un score, jamais un niveau : la politique d’autorisation des agents dit ce que le niveau change. Un agent marqué est suspendu et refusé partout, et seul un administrateur de la sécurité retire la marque. Reflète POST /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.effect": {
+    "en": "b23929f9a63c8ffa",
+    "text": "attribue un score à un agent, ou pose ou retire la marque de compromission"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts.what": {
+    "en": "1faeaa42b3d7c5c3",
+    "text": "NON-SPEC (#3028). Les hôtes sur lesquels s’exécutent les agents de ce domaine et leurs compteurs de sessions. ?host= désigne un seul hôte. Reflète GET /admin/agent-hosts."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
+    "en": "8066bb7f1a105cfb",
+    "text": "NON-SPEC (#3028). Un administrateur nomme les propriétaires et les opérateurs, chacun étant une personne ou un groupe de l’annuaire. Reflète POST /admin/agent-hosts/create."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
+    "en": "d6db5246da585097",
+    "text": "crée un hôte d’agent"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
+    "en": "13bc00f3046cfdee",
+    "text": "NON-SPEC (#3028). Le dernier propriétaire ne peut pas être retiré. Reflète POST /admin/agent-hosts/update."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
+    "en": "6f9a7fd8bb8a7509",
+    "text": "modifie un hôte d’agent"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
+    "en": "4c77b508534f4349",
+    "text": "NON-SPEC (#3028). Ses sessions et ses retenues disparaissent avec lui, et ses agents sont refusés faute d’hôte. Reflète POST /admin/agent-hosts/delete."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
+    "en": "b1fafd289b2cc1a0",
+    "text": "supprime un hôte d’agent"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
+    "en": "20ffb6ec9b42b0f9",
+    "text": "NON-SPEC (#3028). La session terminée compte toujours parmi les sessions uniques. Reflète POST /admin/agent-hosts/end-session."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
+    "en": "4c86241f9f0d9b72",
+    "text": "met fin à une session d’hôte d’agent"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds.what": {
+    "en": "06d124b32d185ee4",
+    "text": "NON-SPEC (#3028). Une page des retenues de restriction sur les hôtes d’agent de ce domaine, celles en vigueur d’abord, selon ?host=, ?agent=, ?delegation=, ?platform=, ?person= et ?state=. Une retenue porte sur une personne sur un hôte. Reflète GET /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.what": {
+    "en": "1689b34e66b4f11e",
+    "text": "NON-SPEC (#3028). Arrête, dans chaque processus, les agents qui agissent pour une personne sur un hôte d’agent, et prévient la personne et chaque administrateur. Reflète POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.effect": {
+    "en": "b6c4b5f76c26a6fb",
+    "text": "pose une retenue de restriction"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
+    "en": "05047c9791bb689d",
+    "text": "NON-SPEC (#3028). Lève une retenue une seule fois et conserve les approbations permanentes qui en dépendent. Reflète POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
+    "en": "d6db07fc2dee78d4",
+    "text": "lève une retenue de restriction"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/check.what": {
+    "en": "9853cc0b8187fc0f",
+    "text": "NON-SPEC (#3028). Indique si un agent peut continuer sur un hôte. L’absence d’hôte est un refus. Aucune page de la console ne le propose : c’est une passerelle ou un script qui pose la question."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.what": {
+    "en": "d9a8168017bfd06e",
+    "text": "NON-SPEC (#3028). Envoie par e-mail un lien à usage unique au propriétaire de l’agent, à un opérateur ou à un administrateur, à l’adresse que détient l’annuaire. Reflète POST /admin/agent-evidence/offer."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.effect": {
+    "en": "b5203db9e56c00d7",
+    "text": "envoie par e-mail un lien de preuve de charge de travail"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). Ce que dessine Annuaire → Jetons matériels : les clés de sécurité et cartes à puce physiques que ce domaine a enregistrées, chacune à partir de sa propre attestation, paginées et recherchées par numéro de série ou par personne, avec les clés d'accès et certificats de chacune. Reflète GET /admin/hardware-tokens."
@@ -2932,8 +3160,8 @@
     "text": "WSDL 1.1 avec WS-SecurityPolicy. Chaque version de trust (mai 2004, février 2005, 1.3 et 1.4) a son propre port type avec les opérations qu’elle définit, chaque entrée et chaque sortie nommant son wsa:Action, ainsi qu’un port SOAP 1.1 et un port SOAP 1.2 à /sts. Les identifiants sont un UsernameToken, une assertion SAML 2.0 ou SAML 1.1, un JWT, une signature X.509, un jeton Kerberos lorsque wstrust.acceptKerberos est activé, et un certificat client TLS lorsque wstrust.acceptClientCertificate est activé. Servi avec Cache-Control: no-store."
   },
   "stsmetadata.endpoints./sts/metadata/capabilities.what": {
-    "en": "58631087b8e5323a",
-    "text": "Une extension IYA-STS (urn:iya-sts:metadata:token-capabilities:1) : chaque identifiant que /sts accepte, chaque type de jeton qu’il émet, et chaque paire indiquée comme prise en charge, conditionnelle ou non prise en charge avec ses conditions, construite à partir des paramètres en vigueur. Servi avec Cache-Control: no-store."
+    "en": "1fa51ec667c5e803",
+    "text": "Une extension Iya-STS (urn:iya-sts:metadata:token-capabilities:1) : chaque identifiant que /sts accepte, chaque type de jeton qu’il émet, et chaque paire indiquée comme prise en charge, conditionnelle ou non prise en charge avec ses conditions, construite à partir des paramètres en vigueur. Servi avec Cache-Control: no-store."
   },
   "stsmetadata.endpoints./sts/metadata/capabilities.xsd.what": {
     "en": "c38652777c26f595",

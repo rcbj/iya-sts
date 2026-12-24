@@ -47,7 +47,7 @@ using IyaSts.ApiLib;
 @apiDocument(#{
   `openapi`:"3.1.0",
   `info`:#{
-    `title`:"IYA STS remote PEP control plane",
+    `title`:"Iya-STS remote PEP control plane",
     `version`:"1",
     `description`:"What the identity service serves for a remote XACML PEP: registration and heartbeat, the pulls (policies, AuthZEN attribute catalogue and callers, reverse-proxy configuration, managed settings and listeners), a defined listener's certificate, the reverse proxy's five validation doors and the PIP. Paths are under PEP_PDP_URL, which carries the realm's prefix (/realm/<id>). Every operation needs a client certificate the service verifies whose entry holds REMOTE_PEPS (the access-control policy on xacml-pep-api: READ for the pulls, the doors and the PIP; WRITE for register, heartbeat and listener-certificate); a refusal is 403 access_denied (STS-XACML-0007, 0008, 0009, 0010, 0179, 0180, or the revocation's code). xacml.enabled off is 501 (STS-XACML-0001), xacml.remotePeps off 501 (0002), both before the gate. A pull's sync token is base64url SHA-256, sent as ETag in quotes; ?since=<token> equal to it answers 304, and so does an If-None-Match that matches the ETag (RFC 9110 section 13.1.2: *, or a list of entity tags compared weakly). Errors are the Error object, with Cache-Control: no-store, except at POST /xacml/pip, where every refusal (the gate's and the off switches' included) is a PIPError in XML; a request refused before any endpoint sees it (a body over 5 MB, 413; in a character set or content encoding the service does not read, 415; cut short of its Content-Length, or a control character or a parameter named __proto__, constructor or prototype in the query, 400; over the ceiling on one address's requests, 429 with Retry-After) is answered in the same shapes; no error code is ever in a body, except a route's resolved.code inside the proxy pull. The PEP sends Accept: application/xml on POST /xacml/pip and Accept: application/json everywhere else, and User-Agent: sts/<version> (xacml-pep), and follows no redirect."
   },
@@ -437,6 +437,11 @@ op `getPolicies`(`responses/200/content/application~1json/schema`: `PolicySet`,
   `tokenExchangeTokenTypes`: string[];
 }
 
+@component model `AgentSubjects` {
+  @js(#{`description`:"The realm has at least one AI agent, or the service could not tell."}) `held`: boolean;
+  @js(#{`description`:"The subject types whose plain id names a person and never an agent's OAuth client."}) `personTypes`: string[];
+}
+
 @component model `AuthzenCatalogue` {
   `syncToken`: string;
   @js(#{`description`:"The realm's id; empty for the default realm."}) `realm`: string;
@@ -446,6 +451,8 @@ op `getPolicies`(`responses/200/content/application~1json/schema`: `PolicySet`,
   `settings`: `AuthzenSettings`;
   @js(#{`description`:"Applications enforcing fine-grained authorization, whose evaluations the PEP forwards; each non-empty, at most 256 characters, or the PEP refuses the whole catalogue."})
   `fgaApplications`?: string[];
+  @js(#{`description`:"Which subjects may be an AI agent, whose evaluations the PEP forwards. While held is true: every subject except a plain id (not urn:uuid: and not a distinguished name) of one of personTypes. Absent on a service older than agents."})
+  `agentSubjects`?: `AgentSubjects`;
   `note`: string;
 }
 
@@ -842,6 +849,13 @@ op `postListenerCertificate`(`requestBody/content/application~1json/schema`: `Li
   `iat`?: numeric;
   `token_type`?: string;
   @js(#{`$apTrue`:true,`$noProps`:true}) `cnf`?: {};
+  @js(#{`$apTrue`:true,`$noProps`:true,`description`:"Who acted, the current one outermost (RFC 8693 section 4.1)."}) `act`?: {};
+  @js(#{`description`:"The AI agent the token is for (#3028)."}) `sts_agent`?: string;
+  @js(#{`description`:"The delegation an agent acts on."}) `relationshipId`?: string;
+  @js(#{`description`:"The agent's execution session."}) `sessionId`?: string;
+  `situation`?: string;
+  `actor`?: string;
+  @js(#{`items`:#{`type`:"object",`additionalProperties`:true},`description`:"RFC 9396."}) `authorization_details`?: unknown[];
 }
 
 @component model `BasicRequest` {
@@ -879,6 +893,7 @@ op `postListenerCertificate`(`requestBody/content/application~1json/schema`: `Li
   `issuer`?: string;
   `notOnOrAfter`?: string;
   `sessionIndex`?: string;
+  @js(#{`$apTrue`:true,`$noProps`:true,`description`:"Who acted for the subject, by its Delegation Restriction condition, as RFC 8693's act."}) `act`?: {};
 }
 
 @component model `SessionRequest` {

@@ -356,6 +356,37 @@ class ProtocolStack {
     // #130: the device register (ou=devices), a library over the directory
     // hooks `credentials.ts` carries; Native SSO mints its devices.
     this.build('common/devices', require('./devices'), 'Devices');
+    // #3028: the agent register (ou=agents). A library over the directory
+    // hooks credentials.ts carries. It registers nothing, changes no
+    // token, and is not a person, a client, a service account or a device.
+    this.build('common/agents', require('./agents'), 'Agents');
+    // Their hosts, the holds and the workload-evidence links (#3028).
+    // Required here and not where a request first asks: a store that
+    // is not declared when persistence starts is not restored, so every
+    // hold placed before a restart would be gone after it.
+    require('./agent_hosts');
+    require('./agent_holds');
+    require('./agent_notices');
+    require('./agent_evidence_mail');
+    // Why an agent was permitted or refused, for the same reason.
+    require('../xacml/agent_explanations').registerJobs();
+    // Their reviews and their pause rules.
+    require('./agent_watch').registerJobs();
+    // Their execution sessions, what each exchange is bound to and what
+    // happened in each session, for the same reason.
+    require('./agent_sessions');
+    require('./agent_projection');
+    require('./agent_correlation');
+    // The transactions agents ask a person to approve, for the same reason.
+    require('./agent_approvals');
+    // And its standing approvals: a store declared at the first use is
+    // not restored at the start, and hears no other node before that.
+    require('./agent_standing');
+    // And the signed accountability record, for the same reason: a process
+    // that had not read it yet said that nobody had signed.
+    require('./agent_accountability');
+    // What is known of their risk, and which are marked as compromised.
+    require('../risk/agent_facts');
     // #1955 P1: the hardware token register, the device register's sibling
     // (its header says why it is not one of its entries). A library (rule
     // 3) over a store of its own; `credentials.addKey()` reaches it at the
@@ -619,6 +650,29 @@ class ProtocolStack {
     // #131: /portal/ciba, where a person answers a backchannel sign-in.
     this.build('portal/portal_ciba', require('../portal/portal_ciba'),
                'PortalCiba');
+    // #3028: approval tasks, notifications and agent hosts. Built
+    // here, before the account API registers their operations.
+    this.build('portal/portal_agent_approvals',
+               require('../portal/portal_agent_approvals'),
+               'PortalAgentApprovals');
+    this.build('portal/portal_agent_notices',
+               require('../portal/portal_agent_notices'),
+               'PortalAgentNotices');
+    this.build('portal/portal_agent_hosts',
+               require('../portal/portal_agent_hosts'),
+               'PortalAgentHosts');
+    this.build('portal/portal_agent_delegations',
+               require('../portal/portal_agent_delegations'),
+               'PortalAgentDelegations');
+    this.build('portal/portal_agent_sponsorships',
+               require('../portal/portal_agent_sponsorships'),
+               'PortalAgentSponsorships');
+    this.build('portal/portal_agent_accountability',
+               require('../portal/portal_agent_accountability'),
+               'PortalAgentAccountability');
+    this.build('portal/portal_agent_evidence',
+               require('../portal/portal_agent_evidence'),
+               'PortalAgentEvidence');
     // #1180: /portal/access-requests, where an approver decides an AuthZEN
     // access request. It reaches the AuthZEN family (23c-ii) only when
     // asked, so building it here loads none of it.
@@ -1539,6 +1593,10 @@ class ProtocolStack {
     // and reach its facades only at a ceremony, never while loading.
     this.build('common/passkey_clients', require('./passkey_clients'),
                'PasskeyClients');
+    // 18j-v-b. THE AGENT STORES' RETENTION JOB (#3028): a library that
+    // registers its job when built, and no route.
+    this.build('common/agent_retention', require('./agent_retention'),
+               'AgentRetention');
     // 18j-vi. STARTED POST-LOGIN ACTIVITIES (#1111): a library that registers
     // its scheduler job when built, and no route — so here, with the
     // scheduler in hand, beside the passkey report. It reaches the
@@ -1861,6 +1919,12 @@ class ProtocolStack {
     // (built beside the token register) is reached lazily.
     this.build('mgmt-api/openpgp_api', require('../mgmt-api/openpgp_api'),
                'OpenPgpApi');
+    // #3028: the agent operations, spread the same way. The register is
+    // built beside the device register and reached from the handlers.
+    // Building the API here, before admin_api, is what makes ROUTES
+    // exist when that spread runs.
+    this.build('mgmt-api/agents_api', require('../mgmt-api/agents_api'),
+               'AgentsApi');
     // #641: the audit export operations, spread by `mgmt-api/admin_api`.
     // The register is built at 18j-vii and reached from the handlers lazily.
     this.build('mgmt-api/audit_export_api',
@@ -1886,6 +1950,34 @@ class ProtocolStack {
                'ProviderCommandsApi');
     this.build('ssf/ssf_transmitters_api',
                require('../ssf/ssf_transmitters_api'), 'SsfTransmittersApi');
+    // #3028: delegation and session operations, spread by admin_api
+    // the same way the agent register is. Building them here, before
+    // admin_api, is what makes ROUTES exist when that spread runs,
+    // and the instance stays the root's.
+    this.build('mgmt-api/agent_delegations_api',
+               require('../mgmt-api/agent_delegations_api'),
+               'AgentDelegationsApi');
+    this.build('mgmt-api/agent_platforms_api',
+               require('../mgmt-api/agent_platforms_api'),
+               'AgentPlatformsApi');
+    this.build('mgmt-api/agent_hosts_api',
+               require('../mgmt-api/agent_hosts_api'),
+               'AgentHostsApi');
+    this.build('mgmt-api/agent_holds_api',
+               require('../mgmt-api/agent_holds_api'),
+               'AgentHoldsApi');
+    this.build('mgmt-api/agent_evidence_api',
+               require('../mgmt-api/agent_evidence_api'),
+               'AgentEvidenceApi');
+    this.build('mgmt-api/agent_decisions_api',
+               require('../mgmt-api/agent_decisions_api'),
+               'AgentDecisionsApi');
+    this.build('mgmt-api/agent_accountability_api',
+               require('../mgmt-api/agent_accountability_api'),
+               'AgentAccountabilityApi');
+    this.build('mgmt-api/agent_sessions_api',
+               require('../mgmt-api/agent_sessions_api'),
+               'AgentSessionsApi');
     this.build('mgmt-api/admin_api', require('../mgmt-api/admin_api'),
                'AdminApi');
     this.register(app, require('../mgmt-api/admin_api'), 'mgmt-api/admin_api');
@@ -2192,6 +2284,10 @@ class ProtocolStack {
     // And re-homing's receiving half (#98 §8.8): `adopt-person`, the same
     // arrangement — a library whose install() registers one operation.
     require('./cell_rehome').install();
+    // And the queue of what one cell owes another: its store is declared
+    // before persistence starts, so a start takes up what was queued, and
+    // its sweep is registered. No route, no slot.
+    require('./cell_deliveries').install();
     // 23b-ii. SIGNING KEY ROTATION (#42, 2026-09-22): a library that registers
     // its two scheduler jobs when built and no route. After `ssf/ssf`, whose
     // signingKeyRotated() it calls (lazily, so the order is for a reader).

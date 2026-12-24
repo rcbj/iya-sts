@@ -39,6 +39,7 @@
   "heldOf": "; {held} held of {recorded} recorded since this process started",
   "someDropped": ", and <strong>{dropped} dropped</strong> — the log holds at most {max} events and discards the oldest first. Raise <code>audit.maxEvents</code> in the settings at the foot of this page if that is losing something you need.",
   "noneDropped": ". The cap is {max} events and nothing has been dropped yet.",
+  "droppedEarly": " <strong>{dropped}</strong> of this realm were dropped before the {days} days of <code>audit.retentionDays</code> were over.",
   "seqNote": "The <strong>#</strong> column is a sequence number, unique across every process of this service and never reused — including across a drop and a restart — and rising within each process. That is what makes it a stable name for an event, where a row number would silently name a different event as soon as anything was discarded. It is NOT one order across processes: several worker threads or cluster nodes each number from blocks of their own. To read what is new, resume by time (<code>at</code>), with <code>seq</code> as the tie-break. <code>?format=json</code> carries <code>oldestSeq</code> and <code>newestSeq</code>, the numbers of the oldest and newest events held.",
   "whereRowsComeFrom": "Where the rows come from",
   "sixCategories": "Six categories and five recording points, rather than a recording site per feature. Each of these is a funnel this service already had:",

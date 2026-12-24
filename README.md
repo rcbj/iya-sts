@@ -1,11 +1,11 @@
-<p align="center"><img src="docs/logo.png" alt="IYA STS — Security Token Service" width="453"></p>
+<p align="center"><img src="docs/logo.png" alt="Iya-STS — Security Token Service" width="453"></p>
 
 # iya-sts
 
 An **identity provider and security token service** that speaks the protocol
 families below from one process, with a certificate authority of its own.
 
-It started as IYA STS inside the [OAuth2/OIDC Debugger](https://idptools.com)
+It started as Iya-STS inside the [OAuth2/OIDC Debugger](https://idptools.com)
 project's test suite, and it runs in one of two modes, per trust realm
 (`global.mode`):
 
@@ -71,7 +71,7 @@ One identity layer. Multiple protocols. Multiple trust relationships. Modern app
 iya-sts is built for organizations that don't want to replace their entire identity infrastructure just to build what's next.
 
 # OpenID Connect Certification
-<p align="left"><img src="docs/v1.3.x/oid-l-certification-mark-l-cmyk-150dpi-90mm.jpg" alt="IYA STS — Security Token Service"></p>
+<p align="left"><img src="docs/v1.3.x/oid-l-certification-mark-l-cmyk-150dpi-90mm.jpg" alt="Iya-STS — Security Token Service"></p>
 
 **Iya-STS v1.0.0**, from Iya CyberSecurity Solutions, has achieved OpenID Connect Provider (OP) certification through the OpenID Foundation across all seven published OP conformance profiles and all four OpenID Connect logout profiles.
 
@@ -171,7 +171,7 @@ it. Entries marked *draft* follow a document that may still change.
 
 | Group | Specifications |
 |---|---|
-| OAuth 2.0 | RFC 6749, RFC 6750, RFC 7009, RFC 7521, RFC 7522, RFC 7523, RFC 7591, RFC 7592, RFC 7636, RFC 7662, RFC 7800, RFC 8176, RFC 8414, RFC 8628, RFC 8693, RFC 8705, RFC 8707, RFC 9068, RFC 9101, RFC 9126, RFC 9207, RFC 9396, RFC 9440, RFC 9449, RFC 9470, RFC 9700, RFC 9701, RFC 9728; BCP 47 (RFC 5646, RFC 4647); The OAuth 2.1 Authorization Framework (draft); OAuth 2.0 Attestation-Based Client Authentication (draft); OAuth 2.0 Multiple Response Type Encoding Practices; OAuth 2.0 Form Post Response Mode; JWT Secured Authorization Response Mode for OAuth 2.0 (JARM); Grant Management for OAuth 2.0 (draft); Ena OAuth 2.0 Token Exchange Profile for Chaining Identity and Authorization (draft); MITRE Token and Identity Chaining Between Protected Resources Using OAuth Token Exchange (PR 21-1421, PR 21-1422) |
+| OAuth 2.0 | RFC 6749, RFC 6750, RFC 7009, RFC 7521, RFC 7522, RFC 7523, RFC 7591, RFC 7592, RFC 7636, RFC 7662, RFC 7800, RFC 8176, RFC 8414, RFC 8628, RFC 8693, RFC 8705, RFC 8707, RFC 9068, RFC 9101, RFC 9126, RFC 9207, RFC 9396, RFC 9440, RFC 9449, RFC 9470, RFC 9700, RFC 9701, RFC 9728; BCP 47 (RFC 5646, RFC 4647); The OAuth 2.1 Authorization Framework (draft); OAuth 2.0 Attestation-Based Client Authentication (draft); OAuth 2.0 Multiple Response Type Encoding Practices; OAuth 2.0 Form Post Response Mode; JWT Secured Authorization Response Mode for OAuth 2.0 (JARM); Grant Management for OAuth 2.0 (draft); Ena OAuth 2.0 Token Exchange Profile for Chaining Identity and Authorization (draft); MITRE Token and Identity Chaining Between Protected Resources Using OAuth Token Exchange (PR 21-1421, PR 21-1422); OAuth 2.0 Transaction Tokens (draft 11) |
 | OpenID Connect | OpenID Connect Core 1.0; OpenID Connect Discovery 1.0; OpenID Connect Dynamic Client Registration 1.0; OpenID Connect Session Management 1.0; OpenID Connect Front-Channel Logout 1.0; OpenID Connect Back-Channel Logout 1.0; OpenID Connect RP-Initiated Logout 1.0; OpenID Connect Client-Initiated Backchannel Authentication Flow — Core 1.0 (CIBA); OpenID Connect Native SSO for Mobile Apps 1.0; OpenID Connect Key Binding 1.0; OpenID Connect EAP ACR Values 1.0; OpenID Connect for Identity Assurance 1.0; OpenID Connect for Identity Assurance Claims Registration 1.0; OpenID Connect Claims Aggregation; OpenID Provider Commands 1.0 (draft); OpenID Connect Enterprise Extensions 1.0 (draft); OpenID Connect Ephemeral Subject Identifier (draft); WebFinger (RFC 7033) |
 | FAPI | FAPI 1.0 Part 1: Baseline Security Profile; FAPI 1.0 Part 2: Advanced Security Profile; FAPI 2.0 Security Profile, with its Attacker Model; FAPI 2.0 Message Signing; FAPI 2.0 Http Signatures (draft); FAPI: Client Initiated Backchannel Authentication Profile |
 | OpenID Federation | OpenID Federation 1.1; OpenID Federation for OpenID Connect 1.1; OpenID Federation Extended Subordinate Listing 1.0 (draft); OpenID Federation Entity Collection Endpoint 1.0 (draft); OpenID Federation Subordinate Events Endpoint 1.0 (draft) |

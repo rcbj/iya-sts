@@ -178,7 +178,7 @@ using IyaSts.Api.Common;
   `x-iya-every-operation`:#[#{`name`:"DPoP",`in`:"header",`required`:false,`schema`:#{`type`:"string"},`description`:"RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires."},#{`name`:"X-Requested-With",`in`:"header",`required`:false,`schema`:#{`type`:"string"},`description`:"Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it."}],
   `openapi`:"3.1.0",
   `info`:#{
-    `title`:"IYA STS Account API",
+    `title`:"Iya-STS Account API",
     `version`:"0.0.0",
     `description`:"The user portal's API: everything a person can see and do about their own account in this trust realm. The person is ALWAYS the access token's subject — no operation takes a username, an id or a DN naming whose account it is. A token is obtained by the authorization code flow with PKCE (S256) as the public client `sts-user-portal`, with `resource` set to this API, and is DPoP-bound (RFC 9449): send it as `Authorization: DPoP <token>` with a `DPoP` proof carrying `ath`. It stops working when the sign-on session it was issued on ends. The few operations marked `x-access: link` take no token: they spend the single-use secret of an activation or reset link they carry."
   },
@@ -208,6 +208,9 @@ using IyaSts.Api.Common;
     #{`name`:"Wallet"},
     #{`name`:"Devices"},
     #{`name`:"Sign-in requests"},
+    #{`name`:"Approval tasks"},
+    #{`name`:"Notifications"},
+    #{`name`:"Agent hosts"},
     #{`name`:"Access requests"},
     #{`name`:"Request access"},
     #{`name`:"Sign in a device"},
@@ -427,6 +430,11 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `ciba`?: boolean;
         `accessRequests`?: boolean;
         `accessRequest`?: boolean;
+        `agentApprovals`?: boolean;
+        `agentNotifications`?: boolean;
+        `agentHosts`?: boolean;
+        `agentDelegations`?: boolean;
+        `agentSponsorships`?: boolean;
         `device`?: boolean;
         `claimSources`?: boolean;
         `connectedAccounts`?: boolean

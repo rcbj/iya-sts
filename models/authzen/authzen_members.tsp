@@ -111,6 +111,10 @@ model DecisionContext {
   @member(#{ cite: "this service's own (#1175)", own: true })
   incomplete?: boolean;
 
+  /** Which decision about an AI agent this was (#3028). */
+  @member(#{ cite: "this service's own (#3028)", own: true })
+  sts_agent?: Record<unknown>;
+
   /** The Token Issuance Profile's envelope (#1181). */
   @member(#{ cite: "AuthZEN Token Issuance Profile, context.issuance" })
   issuance?: Record<unknown>;

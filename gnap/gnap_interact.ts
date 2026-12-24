@@ -332,7 +332,7 @@ class GnapInteract {
     const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
       scripts: shellScripts,
-      title: 'GNAP authorization server — IYA STS',
+      title: 'GNAP authorization server — Iya-STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-authn', authnAt],
                     ['data-sts-state', state]] as Array<[string, string]>)
@@ -720,7 +720,9 @@ class GnapInteract {
   }
 
   // -------------------------------------------------------------------------
-  // The ownership check: true when the page has refused (and answered).
+  // The ownership check: true when the page has refused (and answered). It
+  // carries the one before it too (#3028): a client that is an agent's own,
+  // and nothing delegated to that agent by the person here.
   // -------------------------------------------------------------------------
   private async ownershipRefused(req: Req, res: Res, grant: any,
                                  session: any): Promise<boolean> {
@@ -731,6 +733,13 @@ class GnapInteract {
     if (!refused) {
       log.debug("Leaving GnapInteract.ownershipRefused(). The owner.");
       return false;
+    }
+    if (refused.errorCode === 'STS-AGENT-0398') {
+      this.interactionError(res, 'STS-AGENT-0398',
+        Sentence.say('refusals.gnap.heading.cannotApprove'),
+        Sentence.say('refusals.gnap.agentUndelegated'));
+      log.debug("Leaving GnapInteract.ownershipRefused(). No delegation.");
+      return true;
     }
     this.interactionError(res, 'STS-GNAP-0862',
       Sentence.say('refusals.gnap.heading.cannotApprove'),
@@ -1346,7 +1355,7 @@ class GnapInteract {
   apiIndex(res: Res): void {
     const { log } = this.deps;
     log.debug("Entering GnapInteract.apiIndex().");
-    this.answer(res, HttpStatus.OK, { api: 'IYA STS GNAP interaction',
+    this.answer(res, HttpStatus.OK, { api: 'Iya-STS GNAP interaction',
                             operations: GnapInteract.operations() });
     log.debug("Leaving GnapInteract.apiIndex().");
   }

@@ -295,9 +295,6 @@ import rbac = require('../admin-ui/admin_rbac');
 // taking the ids from it moves no route and cannot let this document offer a
 // set the service does not have.
 import stats = require('../common/admin_stats');
-// A DISABLED ACCOUNT (2026-09-17): the gate refuses a person's token once
-// their account is disabled. A library loaded long before this file.
-import accountState = require('../common/account_state');
 // The applications registry, for the `enum` of protocol family ids on the
 // create body. A library too — it registers nothing and admin.js required it
 // long before this line — so this moves no route, and taking the ids from the
@@ -343,7 +340,7 @@ import vcIssuer = require('../oid4vc/vc_issuer');
 // nothing; `xacml_model` is the XACML family's table and loads here earlier
 // than the family does (23c), which moves no route because it has none.
 import audit = require('../common/audit');
-import RegistrationGate = require('../common/registration_gate');
+import TokenStanding = require('../common/token_standing');
 import delegation = require('../common/delegation');
 import usedAssertions = require('../common/used_assertions');
 import issuanceGate = require('../common/issuance_gate');
@@ -580,7 +577,6 @@ interface AdminApiDeps {
   config: typeof config;
   rbac: typeof rbac;
   stats: typeof stats;
-  accountState: typeof accountState;
   applications: typeof applications;
   resourceMetadata: typeof resourceMetadata;
   spec: typeof spec;
@@ -630,6 +626,30 @@ interface AdminApiDeps {
   loadRegistrationApi(): typeof import('./registration_api');
   // Directory → OpenPGP keys' operations (#1955 P6).
   loadOpenPgpApi(): typeof import('./openpgp_api');
+  // Directory → Agents' operations (#3028).
+  loadAgentsApi(): typeof import('./agents_api');
+  // Directory → Agent delegations' operations (#3028).
+  loadAgentDelegationsApi(): typeof import('./agent_delegations_api');
+  // Directory → the platforms whose agent assertions are redeemed (#3028).
+  loadAgentPlatformsApi(): typeof import('./agent_platforms_api');
+  // Directory → Agent sessions' operations (#3028). The module
+  // exports a route table when it has one. A missing table is no
+  // rows, so building this API does not throw.
+  loadAgentSessionsApi(): typeof import('./agent_sessions_api') & {
+    ROUTES?: any[];
+  };
+  // Directory → why an agent was permitted or refused (#3028).
+  loadAgentDecisionsApi(): typeof import('./agent_decisions_api');
+  loadAgentAccountabilityApi():
+    typeof import('./agent_accountability_api');
+  // Directory → standing approval (#3028).
+  loadAgentStandingApi(): typeof import('./agent_standing_api');
+  loadAgentRiskApi(): typeof import('./agent_risk_api');
+  // Directory → agent hosts, their holds, and the workload-evidence
+  // link (#3028).
+  loadAgentHostsApi(): typeof import('./agent_hosts_api');
+  loadAgentHoldsApi(): typeof import('./agent_holds_api');
+  loadAgentEvidenceApi(): typeof import('./agent_evidence_api');
   // Monitoring → Audit export's operations (#641).
   loadAuditExportApi(): typeof import('./audit_export_api');
   // Server configuration → Sign-in appearance's operations (#717).
@@ -894,7 +914,6 @@ class AdminApi {
       config: config,
       rbac: rbac,
       stats: stats,
-      accountState: accountState,
       applications: applications,
       resourceMetadata: resourceMetadata,
       spec: spec,
@@ -965,6 +984,39 @@ class AdminApi {
       },
       loadOpenPgpApi: function () {
         return require('./openpgp_api');
+      },
+      loadAgentsApi: function () {
+        return require('./agents_api');
+      },
+      loadAgentDelegationsApi: function () {
+        return require('./agent_delegations_api');
+      },
+      loadAgentPlatformsApi: function () {
+        return require('./agent_platforms_api');
+      },
+      loadAgentSessionsApi: function () {
+        return require('./agent_sessions_api');
+      },
+      loadAgentDecisionsApi: function () {
+        return require('./agent_decisions_api');
+      },
+      loadAgentAccountabilityApi: function () {
+        return require('./agent_accountability_api');
+      },
+      loadAgentStandingApi: function () {
+        return require('./agent_standing_api');
+      },
+      loadAgentRiskApi: function () {
+        return require('./agent_risk_api');
+      },
+      loadAgentHostsApi: function () {
+        return require('./agent_hosts_api');
+      },
+      loadAgentHoldsApi: function () {
+        return require('./agent_holds_api');
+      },
+      loadAgentEvidenceApi: function () {
+        return require('./agent_evidence_api');
       },
       loadAuditExportApi: function () {
         return require('./audit_export_api');
@@ -1681,7 +1733,15 @@ class AdminApi {
     // action built around the refusal, the caller is told it was not
     // allowed, and why, as every other refusal of this gate is — a 403.
     const principal = ProtectedFields.principal();
-    if (principal && principal.refused && status >= HttpStatus.BAD_REQUEST &&
+    // A refusal with its own code (#3028) is said whatever the action made
+    // of it: the entry was not written.
+    const own = principal && principal.refused && principal.refused.answer;
+    if (own && status !== HttpStatus.INTERNAL_SERVER_ERROR) {
+      errorCodes.mark(res, errorCodes.codeOf(own));
+      status = HttpStatus.FORBIDDEN;
+      body = { error: 'forbidden', errors: own.errors };
+    } else if (principal && principal.refused &&
+        status >= HttpStatus.BAD_REQUEST &&
         status < HttpStatus.INTERNAL_SERVER_ERROR) {
       errorCodes.mark(res, 'STS-API-0152');
       status = HttpStatus.FORBIDDEN;
@@ -3496,6 +3556,12 @@ class AdminApi {
             loadPasskeyReportApi, loadPostLoginActivitiesApi,
             loadHardwareTokensApi, loadRegistrationApi,
             loadOpenPgpApi,
+            loadAgentsApi,
+            loadAgentDelegationsApi, loadAgentPlatformsApi,
+            loadAgentSessionsApi, loadAgentDecisionsApi,
+            loadAgentAccountabilityApi, loadAgentStandingApi,
+            loadAgentRiskApi, loadAgentHostsApi,
+            loadAgentHoldsApi, loadAgentEvidenceApi,
             loadAuditExportApi, loadBrandingApi,
             loadConditionalAccessApi,
             loadScimClientsApi,
@@ -3609,7 +3675,7 @@ class AdminApi {
           log.debug("Entering the management API index.");
           const base = baseUrlOf(req);
           self.sendJson(res, 200, {
-            name: 'IYA STS management API',
+            name: 'Iya-STS management API',
             version: VERSION,
             // WHICH BUILD THIS IS, BROKEN OUT (#1298, #1317). `version` is
             // M.N.O.<build>; `build` is the build number on its own (the UTC
@@ -9089,7 +9155,11 @@ class AdminApi {
           // rejection is a defect here rather than something a request can
           // cause — so it is a 500 naming the message rather than an unhandled
           // rejection that hangs the request.
-          Promise.resolve(adminActions.xacmlAction(self.withAction(req, body)))
+          Promise.resolve(adminActions.xacmlAction(self.withAction(req, body),
+            // What the gate held to admin:security. With no gate, as for
+            // every other act, nobody is asked.
+            { security: !self.tokenRequired() ||
+                        !!(res.locals && res.locals.securityChange) }))
             .then(function (result) {
               if (!result.ok) {
                 errorCodes.mark(res,
@@ -11998,6 +12068,43 @@ class AdminApi {
       // and mail encryption, and the portal's seven acts for them
       // (`mgmt-api/openpgp_api.ts`).
       ...loadOpenPgpApi().ROUTES,
+      // DIRECTORY → AGENTS (#3028): the register and its lifecycle acts
+      // (`mgmt-api/agents_api.ts`). An agent is not a person.
+      ...loadAgentsApi().ROUTES,
+      // DIRECTORY → AGENT DELEGATIONS (#3028): one relationship, and
+      // grant, suspend, resume and revoke
+      // (`mgmt-api/agent_delegations_api.ts`). A relationship is not
+      // authority.
+      ...loadAgentDelegationsApi().ROUTES,
+      // DIRECTORY → AGENT PLATFORMS (#3028): the outside issuers whose agent
+      // assertions this realm redeems. Every write is a Security
+      // Administrator's (`mgmt-api/agent_platforms_api.ts`).
+      ...loadAgentPlatformsApi().ROUTES,
+      // DIRECTORY → AGENT SESSIONS (#3028): the retained sessions,
+      // open and terminate (`mgmt-api/agent_sessions_api.ts`). Ending
+      // one session does not end its delegation. No route table is
+      // no rows, so a missing ROUTES does not stop the start.
+      ...(loadAgentSessionsApi().ROUTES || []),
+      // DIRECTORY → AGENT DECISIONS (#3028): why an agent was permitted or
+      // refused, read only (`mgmt-api/agent_decisions_api.ts`).
+      ...loadAgentDecisionsApi().ROUTES,
+      // DIRECTORY → AGENT ACCOUNTABILITY (#3028): the signed record, and
+      // one agent's audit trail for somebody else to check, read only
+      // (`mgmt-api/agent_accountability_api.ts`).
+      ...loadAgentAccountabilityApi().ROUTES,
+      // DIRECTORY → STANDING APPROVALS (#3028): the list, revoking,
+      // restoring and shortening one (`mgmt-api/agent_standing_api.ts`).
+      ...(loadAgentStandingApi().ROUTES || []),
+      // DIRECTORY → AGENT RISK (#3028): how an agent stands, a person's own
+      // assessment, and the compromise mark (`mgmt-api/agent_risk_api.ts`).
+      ...loadAgentRiskApi().ROUTES,
+      // DIRECTORY → AGENT HOSTS (#3028): the hosts agents run on, the
+      // holds on them, and the workload-evidence link
+      // (`mgmt-api/agent_hosts_api.ts`, `agent_holds_api.ts`,
+      // `agent_evidence_api.ts`).
+      ...loadAgentHostsApi().ROUTES,
+      ...loadAgentHoldsApi().ROUTES,
+      ...loadAgentEvidenceApi().ROUTES,
       // MONITORING → AUDIT EXPORT (#641): the destinations and their six
       // acts (`mgmt-api/audit_export_api.ts`).
       ...loadAuditExportApi().ROUTES,
@@ -12809,6 +12916,189 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
+  // AN OWNER'S QUESTION ABOUT AN AGENT OR AN AGENT HOST (#3028).
+  // ---------------------------------------------------------------------------
+  /**
+   * Asks the access-control policy whether somebody with an owner's token
+   * may do one thing to one agent, or to the holds on one agent host.
+   *
+   * @param owned - what `ownedOperationOf()` read off the request
+   * @param effective - the subject and the roles the decision is made on
+   * @param claims - the verified claims
+   * @param tokenRealm - the realm that issued the token
+   * @returns the answer, in the access gate's shape
+   */
+  agentOwnerDecision(owned: any, effective: any, claims: any,
+      tokenRealm: string): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.agentOwnerDecision().");
+    const administration = require('../common/agent_administration');
+    const { AgentAdministration } = administration;
+    const application = effective.subject.kind === 'application';
+    const caller = administration.describe({
+      name: effective.subject.name,
+      kind: application ? 'application' : 'person',
+      sub: claims.sub, clientId: claims.client_id, realm: tokenRealm,
+      parties: AgentAdministration.partiesOf(claims),
+      delegated: AgentAdministration.delegated(claims),
+      standing: AgentAdministration.standingOf(effective.roles, application)
+    });
+    const kind = owned.kind === 'agent' ? 'agent' : 'agent-hold';
+    const facts = administration.objectFacts(caller, kind, owned.id);
+    const refused = administration.decide({ kind: kind, id: owned.id,
+      act: owned.action, caller: caller, relations: facts.relations,
+      state: facts.state });
+    log.debug("Leaving AdminApi.agentOwnerDecision(). " + !refused);
+    // error-code: none — carries the refusal's own to the gate
+    return { code: refused ? this.deps.errorCodes.codeOf(refused) : '',
+             allowed: !refused, decision: refused ? 'Deny' : 'Permit',
+             why: refused ? refused.errors.join(' ') : '', policy: null };
+  }
+
+  // ---------------------------------------------------------------------------
+  // AN AGENT AND WHO ANSWERS FOR IT (#3028, rcbj 2026-12-23). The resources
+  // whose acts write a person, a group or an application, and the members of
+  // a body that name one. It is asked before the act: some issue a key or a
+  // certificate before they write the entry. An application is asked about
+  // again where it is written, so an act that names one another way is
+  // refused there (`ProtectedFields.applicationRefusal()`).
+  // ---------------------------------------------------------------------------
+  /**
+   * The entries one request of the management API names, by kind.
+   *
+   * @param path - its path under the API's base
+   * @param body - its parsed body
+   * @returns the names of people, groups and applications
+   */
+  private entriesNamed(path: string, body: any): Record<string, string[]> {
+    const { log, rbac, config } = this.deps;
+    log.debug("Entering AdminApi.entriesNamed().");
+    const out: Record<string, string[]> = { person: [], group: [],
+      application: [] };
+    const add = function (kind: string, ...members: string[]): void {
+      members.forEach(function (one) {
+        const text = String(body[one] == null ? '' : body[one]).trim();
+        if (text) {
+          out[kind].push(text);
+        }
+      });
+    };
+    // A role that belongs to an application is named with it.
+    const ofRole = function (name: unknown): void {
+      const text = String(name == null ? '' : name);
+      const cut = text.lastIndexOf('@');
+      if (cut >= 0) {
+        out.application.push(text.slice(cut + 1).trim());
+      }
+    };
+    const at = path.split('/')[1];
+    const act = path.slice(path.lastIndexOf('/') + 1);
+    if (['users', 'mfa', 'registration', 'hardware-tokens', 'openpgp',
+      'kerberos', 'claim-providers'].indexOf(at) >= 0) {
+      add('person', 'user', 'username');
+    }
+    if (at === 'users' && act === 'import-ldif') {
+      const file = body.file || {};
+      out.person.push(String(personLdif.usernameOf(
+        String(body.ldif || '').trim() ? body.ldif : (file.text || '')) ||
+        '').trim());
+    }
+    if (at === 'groups') {
+      add('group', 'group', 'displayName');
+    }
+    if (at === 'rbac') {
+      const role = rbac.roleFor(body.role);
+      out.group.push(role ? String(config.value(role.setting) || '') : '');
+    }
+    if (['applications', 'saml2', 'saml11', 'wsfed', 'uma', 'permissions',
+      'kerberos', 'xacml', 'secret-destinations', 'scim',
+      'roles'].indexOf(at) >= 0) {
+      add('application', 'application', 'client', 'identifier');
+    }
+    if (at === 'permissions') {
+      add('application', 'resource');
+    }
+    if (at === 'secret-destinations' || at === 'scim') {
+      add('application', 'id');
+    }
+    if (at === 'roles') {
+      ofRole(body.role);
+      if (body.kind === 'application') {
+        add('application', 'member');
+      }
+    }
+    // The four that say which kind they name.
+    const kind = String((at === 'pki' ? body.target : body.kind) ||
+      'application').trim();
+    if (['est', 'acme', 'scep', 'pki'].indexOf(at) >= 0) {
+      add(kind === 'person' ? 'person' : 'application', 'identifier');
+    }
+    if (at === 'ownership') {
+      if (kind === 'role') {
+        ofRole(body.name);
+      } else {
+        add(kind === 'service-account' ? 'person'
+          : (kind === 'group' ? 'group' : 'application'), 'name');
+      }
+    }
+    log.debug("Leaving AdminApi.entriesNamed().");
+    return out;
+  }
+
+  /**
+   * Asks the access-control policy whether an agent may write what a
+   * request names.
+   *
+   * @param req - the request, inside the gate
+   * @param path - its path under the API's base
+   * @param caller - the caller the gate verified
+   * @param claims - the verified claims
+   * @returns the refusal, or null; a caller that is no agent is not refused
+   */
+  stewardRefusalOf(req: any, path: string, caller: any, claims: any): any {
+    const { log, parseBody } = this.deps;
+    log.debug("Entering AdminApi.stewardRefusalOf().");
+    const ldap = require('../ldap/ldap_server');
+    const stewards = require('../common/agent_stewards');
+    const named = this.entriesNamed(path, parseBody(req) || {});
+    const actor = this.agentActorOf(caller, claims);
+    const last = path.slice(path.lastIndexOf('/') + 1);
+    const act = last === 'create' || last === 'import-ldif' ? 'create' :
+      (last === 'delete' || last === 'forget' ? 'delete' : 'update');
+    let refused: any = null;
+    named.person.filter(Boolean).forEach(function (name) {
+      refused = refused || stewards.refusal({ actor: actor, act: act,
+        kind: 'directory-person', door: 'admin-api',
+        dn: String(ldap.groupsOfUser(name).dn || name) });
+    });
+    named.group.filter(Boolean).forEach(function (name) {
+      refused = refused || stewards.refusal({ actor: actor, act: act,
+        kind: 'directory-group', door: 'admin-api',
+        dn: /=/.test(name) ? name : ldap.groupDnFor(name) });
+    });
+    named.application.filter(Boolean).forEach(function (name) {
+      refused = refused || stewards.applicationRefusal({ actor: actor,
+        act: act, name: name, door: 'admin-api' });
+    });
+    // And what limits every agent, before the act is begun (#3028).
+    refused = refused || require('../common/agent_limits').routeRefusal(
+      actor, path, parseBody(req) || {});
+    log.debug("Leaving AdminApi.stewardRefusalOf(). " + !!refused);
+    return refused;
+  }
+
+  // The caller as `Agents.actorIsAgent()` takes one.
+  private agentActorOf(caller: any, claims: any): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.agentActorOf().");
+    const { AgentAdministration } = require('../common/agent_administration');
+    log.debug("Leaving AdminApi.agentActorOf().");
+    return { name: caller.name, kind: caller.kind, sub: caller.sub,
+      clientId: caller.clientId, realm: caller.realm,
+      parties: AgentAdministration.partiesOf(claims) };
+  }
+
+  // ---------------------------------------------------------------------------
   // A WRITE ONLY A SECURITY ADMINISTRATOR MAY MAKE (#645): asked of
   // `common/security_operations.ts` with the console operation this request
   // mirrors and what it reads of the realm the request is about. Null for a
@@ -12885,6 +13175,11 @@ class AdminApi {
         log.debug("Entering fieldsCoveredBy().");
         log.debug("Leaving fieldsCoveredBy().");
         return adminActions.fieldsCoveredBy(given);
+      },
+      changesStanding: function (given) {
+        log.debug("Entering changesStanding().");
+        log.debug("Leaving changesStanding().");
+        return adminActions.xacmlChangesStanding(given);
       },
       // A named realm's `reset-all` clears that realm's values only.
       resetAllClears: function (setting) {
@@ -13050,54 +13345,6 @@ class AdminApi {
     const required = mode.valueInForce('adminApi.authRequired') === true;
     log.debug("Leaving AdminApi.tokenRequired(). " + required);
     return required;
-  }
-
-  // ---------------------------------------------------------------------------
-  // A TOKEN DIES WITH THE SIGN-ON SESSION IT WAS ISSUED ON (#446, 2026-10-05).
-  //
-  // The server-rendered console held a relying-party session that named the
-  // sign-on session it came from and ended with it (`common/oidc_rp.ts`), so
-  // signing out, or a session running out, closed the console at once. A
-  // console that is a client of this API holds a TOKEN instead, and a token
-  // is good until it expires unless somebody asks — so this gate asks.
-  //
-  // No token carries a session identifier (`common/admin_stats.js`,
-  // `signJwt()`'s third argument): the token registry was told which session
-  // an issuance ran on, and is asked by `jti`. The session is then asked of
-  // `authn/`, through `oauth2.sessionIsLive()`, the one answer to "is this
-  // session live" a token-bearing door uses. Both in the realm that issued
-  // the token, which is where the code flow ran.
-  //
-  // TWO THINGS IT DELIBERATELY DOES NOT REFUSE. A token issued on NO session
-  // — `client_credentials`, and the API explorer's — has nothing to end. And
-  // a token the registry no longer holds (it is capped, and drops the oldest)
-  // answers no session and is honoured until it expires: refusing what the
-  // registry forgot would turn a cache's eviction into a sign-out.
-  // ---------------------------------------------------------------------------
-  /**
-   * Returns the sign-on session a token was issued on when that session has
-   * ended.
-   *
-   * @param claims - the token's verified claims
-   * @param tokenRealm - the id of the realm that issued the token
-   * @returns the session's id, or '' when the token was issued on no session,
-   *   the registry does not hold it, or its session is live
-   */
-  endedSessionOf(claims, tokenRealm): string {
-    const { log, realms, stats } = this.deps;
-    log.debug("Entering AdminApi.endedSessionOf().");
-    const jti = String((claims && claims.jti) || '');
-    if (!jti) {
-      log.debug("Leaving AdminApi.endedSessionOf(). No jti.");
-      return '';
-    }
-    const ended = realms.run(realms.get(tokenRealm), function () {
-      const sid = String(stats.sessionIdOfJti(jti) || '');
-      return sid && !oauth2.sessionIsLive(sid) ? sid : '';
-    });
-    log.debug("Leaving AdminApi.endedSessionOf(). " +
-              (ended ? 'Ended.' : 'Live, or none.'));
-    return ended;
   }
 
   // ---------------------------------------------------------------------------
@@ -13479,13 +13726,13 @@ class AdminApi {
 
   // THE GATE'S ROWS, READ OFF THE LOOP BEFORE THE SYNCHRONOUS CHECKS (#880).
   //
-  // `endedSessionOf()` reads the token register by jti and then the session,
-  // and the disabled-account and role checks read the person. On a request
+  // `TokenStanding` reads the token register by jti and then the session,
+  // and its account check and the role check read the person. On a request
   // worker each of those is a synchronous store read the first time that
   // caller is seen, and it holds the event loop. The rows are asked here,
   // together, before those checks run, so the checks find them held. A warm
-  // that fails holds nothing and the checks read as they always did: the
-  // decision is not cached, and a failed warm is not a refusal.
+  // that fails holds nothing and the checks read for themselves: the
+  // decision is not cached, and what they cannot read either is refused.
   //
   // The directory is required HERE and not at the top. `ldap/ldap_server.js`
   // registers its routes when it is required, and it is position 21, after
@@ -13508,7 +13755,6 @@ class AdminApi {
     const sub = String((claims && claims.sub) || '');
     const clientId = String((claims && claims.client_id) || '');
     const person = sub && sub !== clientId ? sub : '';
-    const ambient = realms.currentId();
     try {
       await realms.run(realms.get(tokenRealm), async function () {
         if (jti) {
@@ -13534,12 +13780,6 @@ class AdminApi {
         }
         await ldap.serviceAccountNamesAsync();
       });
-      // `isDisabled()` runs in the request's realm, which is not always the
-      // realm that issued the token. The person is warmed there too.
-      if (person && ambient !== tokenRealm) {
-        const ldap = require('../ldap/ldap_server');
-        await ldap.warmSubjectsAsync([person]);
-      }
     } catch (e) {
       log.debug("Caught in AdminApi.warmGateRows(): " +
                 ((e && e.message) || e));
@@ -13821,20 +14061,24 @@ class AdminApi {
         // until it expired after a global logout — or after their account was
         // disabled, which is the one case the disable exists for.
         // `invalid_token` for both: RFC 6750 section 3.1's "revoked".
-        const { accountState } = self.deps;
+        //
+        // ASKED IN THE REALM THAT ISSUED THE TOKEN, whichever realm this
+        // request is about: `common/token_standing.ts`, the one place these
+        // questions are asked for a door that takes another realm's token.
         const person = String(claims.sub || '');
-        const revoked = !!(claims.jti &&
-          self.deps.stats.isRevoked(String(claims.jti)));
-        const account = !!(person &&
-          person !== String(claims.client_id || ''));
-        const disabled = !!(account && accountState.isDisabled(person));
-        // Beside the disability test (#1395). The JSON sentence stays the
-        // one this gate already sends. The registration case is not
-        // collapsed into STS-API-0122.
-        const registrationBlocked = !!(account &&
-          RegistrationGate.blocks(person));
-        if (revoked || disabled || registrationBlocked) {
-          const code = !revoked && registrationBlocked
+        const standing = TokenStanding.refusal(claims, tokenRealm);
+        if (standing === 'unreadable') {
+          errorCodes.mark(res, 'STS-API-0154');
+          return self.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, {
+            error: 'temporarily_unavailable', errors: [
+              'Whether that access token still stands could not be read. ' +
+              'Try again.'] });
+        }
+        if (standing === 'revoked' || standing === 'disabled' ||
+            standing === 'registration') {
+          // The registration case is not collapsed into STS-API-0122
+          // (#1395). The JSON sentence stays the one this gate sends.
+          const code = standing === 'registration'
             ? 'STS-SREG-0014' : 'STS-API-0122';
           errorCodes.mark(res, code);
           if (code === 'STS-SREG-0014') {
@@ -13855,12 +14099,20 @@ class AdminApi {
             'That access token has been revoked, or the account it was ' +
             'issued to is disabled.'] });
         }
-        // AND A TOKEN WHOSE SIGN-ON SESSION HAS ENDED (#446, 2026-10-05) —
-        // see `endedSessionOf()`. `invalid_token`, as for a revoked one: to
-        // the caller it is the same fact, a credential that stopped being
-        // one, and the code says which.
-        const endedSession = self.endedSessionOf(claims, tokenRealm);
-        if (endedSession) {
+        // AN AGENT WORKS IN ONE REALM (#3028): its token is none here.
+        if (standing === 'elsewhere') {
+          errorCodes.mark(res, 'STS-API-0155');
+          res.set('WWW-Authenticate',
+                  'Bearer error="invalid_token", scope="' + scopesWanted + '"');
+          return self.sendJson(res, 401, { error: 'invalid_token', errors: [
+            'That access token was issued to an agent of another realm. An ' +
+            'agent works in its own realm only.'] });
+        }
+        // AND A TOKEN WHOSE SIGN-ON SESSION HAS ENDED (#446, 2026-10-05).
+        // `invalid_token`, as for a revoked one: to the caller it is the
+        // same fact, a credential that stopped being one, and the code says
+        // which.
+        if (standing === 'session') {
           errorCodes.mark(res, 'STS-API-0126');
           res.set('WWW-Authenticate',
                   'Bearer error="invalid_token", scope="' + scopesWanted + '"');
@@ -14121,10 +14373,14 @@ class AdminApi {
             'This access token carries ' + ownerScope + ' and not ' +
             scopesWanted + ', so it is an OWNER\'s token, and an owner\'s ' +
             'token reaches only the operations on one role, group, service ' +
-            'account or application it names — GET ' + BASE + '/roles?role=, ' +
-            '/groups?group=, /applications?application= or ' +
-            '/service-accounts?account=, and POST ' + BASE + '/roles/{action}, ' +
-            '/groups/{action}, /applications/{action} or /users/{action} ' +
+            'account, application, agent or agent host it names — GET ' +
+            BASE +
+            '/roles?role=, /groups?group=, /applications?application=, ' +
+            '/service-accounts?account=, /agents?agent= or ' +
+            '/agent-holds?host=, and POST ' + BASE +
+            '/roles/{action}, /groups/{action}, /applications/{action}, ' +
+            '/users/{action}, /agents/{action} or ' +
+            '/agent-holds/{place|restore} ' +
             'naming the object' + (owned ? ', in the realm that issued the ' +
             'token' : '') + '. A list is not one: what you own is ' +
             '/account-api/owned/{kind}. ' + req.method + ' ' +
@@ -14169,7 +14425,8 @@ class AdminApi {
             (ownerPath
               ? 'An owner\'s scope is authorized by owning something in ' +
                 'the realm that issued the token: be named an owner of a ' +
-                'role, group, service account or application there'
+                'role, group, service account or application there, or an ' +
+                'owner or operator of an agent or an agent host'
               : neededScope === 'xacml:pep-audit'
               // #1827: the remote PEPs' group, not a configured role.
               ? 'Put the PEP\'s entry in the group roles.remotePepGroup ' +
@@ -14320,7 +14577,14 @@ class AdminApi {
           requiredRole: req.method === 'GET' ? 'OWNER_READ' : 'OWNER_WRITE',
           person: String(effective.subject.name || '')
         } : null;
-        const policy = accessGate.check({
+        // AN AGENT AND AN AGENT HOST HAVE RULES OF THEIR OWN (#3028): who
+        // the caller is to it, and whether its owner can still act, are
+        // facts of the question, and the policy says what each is worth.
+        const agentQuestion = !!owned &&
+          (owned.kind === 'agent' || owned.kind === 'agent-host');
+        const policy = agentQuestion
+          ? self.agentOwnerDecision(owned, effective, claims, tokenRealm)
+          : accessGate.check({
           resource: accessGate.RESOURCE.MANAGEMENT_API,
           action: req.method === 'GET' || readingPost
             ? accessGate.ACTION.READ : accessGate.ACTION.WRITE,
@@ -14338,6 +14602,13 @@ class AdminApi {
                      sessionId: null },
           context: { method: req.method, path: req.originalUrl || req.url }
         });
+        if (!policy.allowed && ownedObject &&
+            policy.code === 'STS-AGENT-0700') {
+          // It is theirs, and its quarantine is what refuses them.
+          errorCodes.mark(res, 'STS-AGENT-0700');
+          return self.sendJson(res, 403, { error: 'forbidden',
+                                           errors: [policy.why] });
+        }
         if (!policy.allowed && ownedObject) {
           log.info('admin-api: the access policy\'s owner rule refused ' +
                    req.method + ' ' + (req.originalUrl || req.url) + ' for ' +
@@ -14445,6 +14716,18 @@ class AdminApi {
         // its token is the session, so the caller this gate verified is
         // who they are asked about.
         req.adminApiCaller = res.locals.apiCaller;
+        // AN AGENT DOES NOT CHANGE WHO ANSWERS FOR IT (#3028), here as over
+        // SCIM: see stewardRefusalOf().
+        const steward = req.method === 'GET' || readingPost ? null
+          : self.stewardRefusalOf(req, path, res.locals.apiCaller, claims);
+        if (steward) {
+          log.info('admin-api: refusing an agent ' + path + ': it is who ' +
+                   'answers for it, or what limits it.');
+          errorCodes.mark(res, errorCodes.codeOf(steward));
+          // error-code: none — the policy's code, marked above
+          return self.sendJson(res, 403, { error: 'forbidden',
+                                           errors: steward.errors });
+        }
         // THE CLAIMS THE DECISION WAS MADE ON, for `GET /admin-api/me`'s
         // `holds` (#2168): asked there only, never on every request.
         res.locals.apiTokenClaims = claims;
@@ -14584,6 +14867,10 @@ class AdminApi {
     return {
       door: 'admin-api',
       who: String(caller.name || ''),
+      applicationRefusal: require('../common/agent_stewards')
+        .applicationGuard(this.agentActorOf(caller, claims), 'admin-api'),
+      limits: require('../common/agent_limits')
+        .guard(this.agentActorOf(caller, claims)),
       holdsAdminWrite: function (): boolean {
         if (scopes.indexOf('admin:write') < 0) {
           return false;
@@ -15020,7 +15307,92 @@ class AdminApi {
         });
       });
     });
+    // AGENT SESSIONS (#3028). The table spread carries these once the
+    // module exports ROUTES. Until it does, its registerRoutes mounts
+    // the handlers, and that call has to follow the gate, which
+    // registerGate() has already installed. Rows already in the table
+    // are not registered a second time.
+    const sessionApi = this.deps.loadAgentSessionsApi();
+    const sessionRows = sessionApi && sessionApi.ROUTES;
+    if (!sessionRows && sessionApi &&
+        typeof sessionApi.registerRoutes === 'function') {
+      sessionApi.registerRoutes(app);
+    }
+    this.registerUnknownActions(app);
     log.debug("Leaving AdminApi.registerRoutes().");
+  }
+
+  // -------------------------------------------------------------------------
+  // AN UNKNOWN ACTION OF A RESOURCE WHOSE ACTIONS ARE EACH A ROUTE (#3028).
+  // `/users/:action` reaches one handler, which refuses an action it does
+  // not know by naming those it does. `/agent-hosts/create` and its siblings
+  // are a row each, so an unknown one matched nothing and was Express's 404,
+  // which tells a caller nothing. The same refusal is made here from the
+  // table, so a resource added later has it with nothing to remember.
+  //
+  // Middleware and not a route: it adds no operation, so there is nothing
+  // for the document or `sts_metadata.ts` to describe. It is behind the gate
+  // like every row, and passes on what is not its own.
+  // -------------------------------------------------------------------------
+  /**
+   * The actions of each resource whose POST operations have fixed paths.
+   *
+   * @returns the action names, by the resource's path
+   */
+  fixedActions(): Map<string, string[]> {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.fixedActions().");
+    const out = new Map<string, string[]>();
+    const patterns = new Set<string>();
+    ROUTES.forEach(function (entry) {
+      if (entry.method !== 'POST') {
+        return;
+      }
+      const path = String(entry.route || entry.path);
+      const at = path.lastIndexOf('/');
+      const resource = path.slice(0, at);
+      if (path.slice(at + 1).indexOf(':') === 0) {
+        patterns.add(resource);
+      } else if (resource.length > BASE.length) {
+        out.set(resource, (out.get(resource) || []).concat(
+          path.slice(at + 1)));
+      }
+    });
+    // A pattern's own handler already answers for its resource.
+    patterns.forEach(function (resource) {
+      out.delete(resource);
+    });
+    log.debug("Leaving AdminApi.fixedActions(). " + out.size);
+    return out;
+  }
+
+  /**
+   * Refuses an unknown action of a resource with fixed paths, naming the
+   * actions it has.
+   *
+   * @param app - the express app
+   */
+  registerUnknownActions(app: RouteApp): void {
+    const { log, errorCodes } = this.deps;
+    const self = this;
+    log.debug("Entering AdminApi.registerUnknownActions().");
+    const fixed = this.fixedActions();
+    app.use(function (req, res, next) {
+      const path = String(req.path || '');
+      const at = path.lastIndexOf('/');
+      const known = req.method === 'POST' && at > 0
+        ? fixed.get(path.slice(0, at)) : undefined;
+      const asked = path.slice(at + 1);
+      if (!known || !asked || known.indexOf(asked) >= 0) {
+        next();
+        return;
+      }
+      errorCodes.mark(res, 'STS-API-0130');
+      self.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: [
+        'Unknown action "' + asked.slice(0, 64) + '". The actions are: ' +
+        known.join(', ') + '.'] });
+    });
+    log.debug("Leaving AdminApi.registerUnknownActions(). " + fixed.size);
   }
 }
 
@@ -15180,6 +15552,42 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
                owners: (a.page && a.page.owners) || [],
                maxOwners: a.page && a.page.maxOwners };
     } },
+  // ONE AGENT (#3028), for its owner and its operators. `create` names no
+  // agent and so is no owner's operation: registering is an administrator's.
+  { method: 'GET', kind: 'agent', path: '/agents',
+    target: function target(query) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return String(query.agent || '');
+    },
+    project: function project(answer) {
+      log.debug("Entering project().");
+      log.debug("Leaving project().");
+      return { found: !!(answer && answer.found),
+               agent: (answer && answer.agent) || null };
+    } },
+  { method: 'POST', kind: 'agent', pattern: /^\/agents\/([a-zA-Z]+)$/,
+    target: function target(query, body) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return String(body.id || '');
+    } },
+  // THE HOLDS ON ONE AGENT HOST (#3028), for its owners and its operators.
+  // A restore names the hold, so its host is read from the hold as stored
+  // and never from the body.
+  { method: 'GET', kind: 'agent-host', path: '/agent-holds',
+    target: function target(query) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return String(query.host || '');
+    } },
+  { method: 'POST', kind: 'agent-host',
+    pattern: /^\/agent-holds\/(place|restore)$/,
+    target: function target(query, body) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return require('./agent_holds_api').hostOf(body);
+    } },
   { method: 'GET', kind: 'service-account', path: '/service-accounts',
     target: function target(query) {
       log.debug("Entering target().");
@@ -15245,11 +15653,6 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
 import accessGate = require('../common/access_gate');
 // The mode. A LEAF (rule 3): registers nothing, requires only `config`.
 import mode = require('../common/mode');
-// THE AUTHORIZATION SERVER, for the one question the gate asks it (#446):
-// whether the sign-on session a token was issued on is still live. Built at
-// 9 and this module at 19, so this is a cache hit that moves nothing; since
-// #50's R1 a require of a converted module registers no route either.
-import oauth2 = require('../oauth-oidc/oauth2');
 import InstanceSlot = require('../common/instance_slot');
 
 // ---------------------------------------------------------------------------

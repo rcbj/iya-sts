@@ -131,9 +131,13 @@ import scopePolicy = require('../common/scope_policy');
 // Kerberos rows where something is. A library like the two above: it registers
 // no route.
 import delegation = require('../common/delegation');
+import TokenParty = require('../common/token_party');
 // WHO MAY ACT FOR WHOM (#108, 2026-09-23): the policy `OnBehalfOf` and
 // `ActAs` are now decided by. A library (rule 3) requiring only libraries.
 import delegationPolicy = require('../common/delegation_policy');
+// THE AGENT PROJECTION (#3028). ActAs and OnBehalfOf call it. A
+// library: it registers no route and does not require this module.
+import agentExchange = require('../oauth-oidc/agent_exchange');
 // THE SESSION STORE. A plain require in the ordinary direction, and it is why
 // this module moved BELOW authn.js in the require order on 2026-09-05 rather
 // than keeping its old place — see the note on its line in
@@ -249,6 +253,36 @@ interface WsTrustDeps {
 interface RouteRegistrar {
   get(path: string, ...handlers: any[]): unknown;
   post(path: string, ...handlers: any[]): unknown;
+}
+
+// The rights an agent projection issued (#3028). They replace the
+// configured scope on a JWT. They are not a proof-key confirmation.
+// situation, subject, actor and relationshipId are that projection's
+// situation. sessionId is the execution session already placed on
+// the input. Each is set only when it is a non-empty string, so
+// introspection can tell the situations apart, and sessionId is
+// not a browser `sid`. A refusal and a projection that does not
+// apply carry none of them.
+interface AgentConfirmation {
+  scopes: string[];
+  audiences: string[];
+  resources: string[];
+  operations: string[];
+  situation?: string;
+  subject?: string;
+  actor?: string;
+  relationshipId?: string;
+  sessionId?: string;
+  // The agent of a token it asked for as itself.
+  stsAgent?: string;
+}
+
+interface AgentProjectionAnswer {
+  ok: boolean;
+  applies: boolean;
+  errorCode: string;
+  why: string;
+  confirmation: AgentConfirmation | null;
 }
 
 const WST_NS = WsModel.term('wst.namespace', 'trust13');
@@ -556,11 +590,13 @@ class WsTrust {
   //     two cannot disagree.
   // ---------------------------------------------------------------------------
   private buildJwt(subject, audience, lifetimeMin, delegates?, requester?,
-                   application?, jwtIssuer?, amr?: string[]) {
+                   application?, jwtIssuer?, amr?: string[],
+                   confirmation?: AgentConfirmation | null) {
     const { log, logArtifact, signJwtAs } = this.deps;
     log.debug("Entering WsTrust.buildJwt().");
     const draft = this.jwtDraft(subject, audience, lifetimeMin, delegates,
-                                requester, application, jwtIssuer, amr);
+                                requester, application, jwtIssuer, amr,
+                                confirmation);
     // `wstrust.jwtCertificateHeader` decides the `x5c` / `x5u`.
     const signed = signJwtAs(draft.payload, draft.alg, null,
                              { certificateHeader: 'wstrust-jwt',
@@ -575,11 +611,13 @@ class WsTrust {
   // (#1955 P8 follow-up): `helpers.signJwtAsOffLoop()`.
   private async buildJwtAsync(subject, audience, lifetimeMin, delegates?,
                               requester?, application?, jwtIssuer?,
-                              amr?: string[]) {
+                              amr?: string[],
+                              confirmation?: AgentConfirmation | null) {
     const { log, logArtifact } = this.deps;
     log.debug("Entering WsTrust.buildJwtAsync().");
     const draft = this.jwtDraft(subject, audience, lifetimeMin, delegates,
-                                requester, application, jwtIssuer, amr);
+                                requester, application, jwtIssuer, amr,
+                                confirmation);
     const signed = await helpers.signJwtAsOffLoop(draft.payload, draft.alg,
       null, { certificateHeader: 'wstrust-jwt', header: draft.header });
     logArtifact('WS-Trust JWT', 'after signing', signed);
@@ -591,7 +629,8 @@ class WsTrust {
   // Everything `buildJwt()` does but the signature: the claims, the
   // algorithm and the header, logged before signing.
   private jwtDraft(subject, audience, lifetimeMin, delegates?, requester?,
-                   application?, jwtIssuer?, amr?: string[]) {
+                   application?, jwtIssuer?, amr?: string[],
+                   confirmation?: AgentConfirmation | null) {
     const {
       config, log, logArtifact, randomId, subjectForName, delegationPolicy
     } = this.deps;
@@ -642,7 +681,63 @@ class WsTrust {
     // scopes and the issuance policy's per-scope question, and one audit
     // row (STS-OAUTH-0579) naming what was left off. None configured, or
     // none left: no `scope` at all.
-    const scope = this.configuredScope(application);
+    // AN AGENT PROJECTION (#3028) replaces that list, and the audience,
+    // with the intersection. An empty intersection scope is no scope:
+    // the configured list is not put back. The situation, the subject,
+    // the actor and the relationship id are copied only when each is a
+    // non-empty string. The session id is copied the same way, and it
+    // is not `sid`. No confirmation, and an empty string, assign
+    // nothing: a token no agent was a party to does not gain them.
+    // The person's `sub` is not this `subject`.
+    let scope = '';
+    if (confirmation) {
+      scope = (confirmation.scopes || []).join(' ');
+      if (confirmation.audiences && confirmation.audiences.length) {
+        const audiences = confirmation.audiences;
+        if (audiences.length === 1) {
+          claims.aud = audiences[0];
+        } else {
+          claims.aud = audiences.slice();
+        }
+      }
+      if (confirmation.resources && confirmation.resources.length) {
+        claims.resource = confirmation.resources.slice();
+      }
+      if (confirmation.operations && confirmation.operations.length) {
+        claims.operation = confirmation.operations.slice();
+      }
+      const situationText = this.agentClaimText(confirmation.situation);
+      if (situationText) {
+        claims.situation = situationText;
+      }
+      const subjectText = this.agentClaimText(confirmation.subject);
+      if (subjectText) {
+        claims.subject = subjectText;
+      }
+      const actorText = this.agentClaimText(confirmation.actor);
+      if (actorText) {
+        claims.actor = actorText;
+      }
+      const relationshipText = this.agentClaimText(
+        confirmation.relationshipId);
+      if (relationshipText) {
+        claims.relationshipId = relationshipText;
+        const above = require('../oauth-oidc/agent_act_chain')
+          .ancestors(relationshipText);
+        if (above.length) {
+          claims.relationshipAncestors = above;
+        }
+      }
+      const sessionText = this.agentClaimText(confirmation.sessionId);
+      if (sessionText) {
+        claims.sessionId = sessionText;
+      }
+      if (confirmation.stsAgent) {
+        claims.sts_agent = confirmation.stsAgent;
+      }
+    } else {
+      scope = this.configuredScope(application);
+    }
     if (scope) {
       claims.scope = scope;
     }
@@ -672,8 +767,36 @@ class WsTrust {
       }
       act = next;
     });
-    if (act) {
-      claims.act = act;
+    // THE STORED AGENT CHAIN (#3028). issuedAct walks only when the
+    // register says this token's subject is an agent. A person's urn,
+    // a client id and a username keep this delegates act, the same
+    // object. A null walk leaves it in place. The presented act is
+    // not copied onto an agent token. SAML asks issuedAct from its
+    // own branches and is not this call. This is the JWT act, the
+    // claim the exchange writes. The require stays at the call.
+    let tokenAct = act;
+    const issuedSub = String(claims.sub || '');
+    if (issuedSub) {
+      try {
+        const agentActChain = require('../oauth-oidc/agent_act_chain');
+        // An accepted agent's is the chain of the relationship it was
+        // accepted on.
+        tokenAct = claims.relationshipId
+          ? agentActChain.onRelationship(act, issuedSub, issuer,
+              String(clientId || ''), String(claims.relationshipId))
+          : agentActChain.issuedAct(act, issuedSub, issuer,
+              String(clientId || ''));
+      } catch (e) {
+        // The chain could not be asked. The delegates act stays,
+        // which is what a token about a person already carries.
+        const err = e as { message?: string };
+        log.debug("Caught in WsTrust.jwtDraft(): " +
+          ((err && err.message) || e));
+        tokenAct = act;
+      }
+    }
+    if (tokenAct && typeof tokenAct === 'object') {
+      claims.act = tokenAct;
     }
     // And RFC 8693 section 4.4's `may_act`, from the person's own choice
     // (`stsMayAct`) — the same claim an access token about them carries.
@@ -1141,11 +1264,14 @@ class WsTrust {
    * request's or the process's base when absent
    * @param amr - #1046: the RFC 8176 methods of the requester's own
    * authentication, for a JWT about the requester; none when absent
+   * @param confirmation - #3028: the agent projection's intersection,
+   * for a JWT; absent when today's token is kept
    * @returns the token's XML, its reference, its token type and its id
    */
   buildToken(tokenType, subject, audience, lifetimeMin,
                       authnContextClassRef, delegates?, requester?,
-                      application?, jwtIssuer?, amr?: string[]) {
+                      application?, jwtIssuer?, amr?: string[],
+                      confirmation?: AgentConfirmation | null) {
     const { buildSamlAssertion, log } = this.deps;
     log.debug("Entering WsTrust.buildToken(). tokenType=" + tokenType + ", " +
         "subject=" +
@@ -1154,20 +1280,24 @@ class WsTrust {
       const forApp = application || this.appliesToApplication(audience);
       const built = this.buildJwt(subject, audience, lifetimeMin,
                                   delegates, requester, forApp, jwtIssuer,
-                                  amr);
+                                  amr, confirmation);
       log.debug("Leaving WsTrust.buildToken(). Issued a JWT.");
       return this.jwtTokenFrom(built);
     }
     if (tokenType === SAML11_TOKEN_TYPE) {
+      const parties = this.samlDelegates(subject, delegates, requester,
+        jwtIssuer, confirmation);
       const built11 = this.buildSaml11Token(subject, audience, lifetimeMin,
                                             authnContextClassRef, application,
-                                            delegates, jwtIssuer);
+                                            parties, jwtIssuer);
       log.debug("Leaving WsTrust.buildToken(). Issued a SAML 1.1 assertion.");
       return built11;
     }
     // The options, and why, are saml2TokenOptions()'s.
+    const parties = this.samlDelegates(subject, delegates, requester,
+      jwtIssuer, confirmation);
     const assertion = buildSamlAssertion(subject, audience, lifetimeMin,
-      this.saml2TokenOptions(audience, authnContextClassRef, delegates,
+      this.saml2TokenOptions(audience, authnContextClassRef, parties,
                              application, jwtIssuer));
     log.debug("Leaving WsTrust.buildToken(). Issued a SAML 2.0 assertion.");
     return this.saml2TokenFrom(assertion);
@@ -1190,37 +1320,150 @@ class WsTrust {
    * @param application - as `buildToken()`'s
    * @param jwtIssuer - as `buildToken()`'s
    * @param amr - as `buildToken()`'s
+   * @param confirmation - as `buildToken()`'s
    * @returns a promise of what `buildToken()` answers
    */
   async buildTokenAsync(tokenType, subject, audience, lifetimeMin,
                         authnContextClassRef, delegates?, requester?,
-                        application?, jwtIssuer?, amr?: string[]) {
+                        application?, jwtIssuer?, amr?: string[],
+                        confirmation?: AgentConfirmation | null) {
     const { buildSamlAssertionAsync, log } = this.deps;
     log.debug("Entering WsTrust.buildTokenAsync(). tokenType=" + tokenType);
     if (tokenType === JWT_TOKEN_TYPE) {
       const forApp = application || this.appliesToApplication(audience);
       const built = await this.buildJwtAsync(subject, audience, lifetimeMin,
                                              delegates, requester, forApp,
-                                             jwtIssuer, amr);
+                                             jwtIssuer, amr, confirmation);
       log.debug("Leaving WsTrust.buildTokenAsync(). Issued a JWT.");
       return this.jwtTokenFrom(built);
     }
     if (tokenType === SAML11_TOKEN_TYPE) {
+      const parties = this.samlDelegates(subject, delegates, requester,
+        jwtIssuer, confirmation);
       const assertion11 = await this.deps.buildSaml11AssertionAsync(
         this.saml11TokenOptions(subject, audience, lifetimeMin,
-                                authnContextClassRef, application, delegates,
+                                authnContextClassRef, application, parties,
                                 jwtIssuer));
       log.debug("Leaving WsTrust.buildTokenAsync(). Issued a SAML 1.1 " +
                 "assertion.");
       return this.saml11TokenFrom(assertion11);
     }
+    const parties = this.samlDelegates(subject, delegates, requester,
+      jwtIssuer, confirmation);
     const assertion = await buildSamlAssertionAsync(subject, audience,
       lifetimeMin, this.saml2TokenOptions(audience, authnContextClassRef,
-                                          delegates, application,
-                                          jwtIssuer));
+                                          parties, application, jwtIssuer));
     log.debug("Leaving WsTrust.buildTokenAsync(). Issued a SAML 2.0 " +
               "assertion.");
     return this.saml2TokenFrom(assertion);
+  }
+
+  // The delegates a SAML assertion names (#3028). SAML lists parties
+  // least to most recent, the reverse of the JWT `act` nest. The
+  // RST's delegates are nested the way `jwtDraft()` nests them and
+  // handed to `issuedAct` as the existing act. The walk runs only
+  // inside `issuedAct`, and only when that subject is an agent. The
+  // same object back is this array, the same reference: a person, a
+  // client id, a `urn:sts:client:`, a username, an empty subject,
+  // and a null walk. A different object is the stored chain,
+  // flattened innermost first into `{ nameId: sub }` entries, with
+  // no `iss`. The builders keep their own naming; nothing here is
+  // rewritten to `urn:sts:client:`. An empty flatten, and a throw,
+  // keep this array. The chain is not authority, so a missing chain
+  // does not refuse the token. The require stays at this call.
+  // `jwtDraft()` is not asked again.
+  private samlDelegates(subject, delegates, requester, jwtIssuer,
+                        confirmation) {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.samlDelegates().");
+    const issuedSub = String(subject || '');
+    let chosen = delegates;
+    if (issuedSub) {
+      const issuer = String(jwtIssuer || this.oauthIssuer(''));
+      const clientId = this.clientIdOf(requester);
+      const act = this.rstAct(delegates, issuer);
+      try {
+        const agentActChain = require('../oauth-oidc/agent_act_chain');
+        const relationshipId = this.agentClaimText(
+          confirmation && confirmation.relationshipId);
+        const tokenAct = relationshipId
+          ? agentActChain.onRelationship(act, issuedSub, issuer,
+              String(clientId || ''), relationshipId)
+          : agentActChain.issuedAct(act, issuedSub, issuer,
+              String(clientId || ''));
+        if (tokenAct !== act) {
+          const flat = this.flattenIssuedAct(tokenAct);
+          if (flat.length) {
+            chosen = flat;
+          }
+        }
+      } catch (e) {
+        // The chain could not be asked. The RST delegates stay,
+        // which is what a token about a person already carries.
+        // Issuance is not refused: the chain is not authority.
+        const err = e as { message?: string };
+        log.debug("Caught in WsTrust.samlDelegates(): " +
+          ((err && err.message) || e));
+        chosen = delegates;
+      }
+    }
+    log.debug("Leaving WsTrust.samlDelegates().");
+    return chosen;
+  }
+
+  // The RST delegates nested as `jwtDraft()` nests them: each entry
+  // `{ sub, iss }`, the most recent outside. `sub` is
+  // `actorSubjectOf`, the name a JWT `act` would carry. SAML does
+  // not write this object. It is the existing act `issuedAct` keeps
+  // or replaces. An empty list is null, which is what no delegates
+  // are there too.
+  private rstAct(delegates, issuer) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering WsTrust.rstAct().");
+    const namespaced = this.clientSubjectsNamespaced();
+    let act = null;
+    (delegates || []).forEach(function (one) {
+      const next: any = { sub: self.actorSubjectOf(String(one.nameId),
+                                                   namespaced) };
+      if (issuer) {
+        next.iss = String(issuer);
+      }
+      if (act) {
+        next.act = act;
+      }
+      act = next;
+    });
+    log.debug("Leaving WsTrust.rstAct().");
+    return act;
+  }
+
+  // The stored `act`, innermost first, as SAML names parties: least
+  // to most recent. The outside entry was recorded first, so the
+  // walk collects it first and the result is reversed. Each entry is
+  // `{ nameId: sub }`. `iss` is not copied, and the subject of the
+  // token is not an entry. A cycle stops the walk. Anything that is
+  // not that chain contributes no name.
+  private flattenIssuedAct(node) {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.flattenIssuedAct().");
+    const chain = [];
+    const seen = new Set();
+    let cursor = node;
+    while (cursor && typeof cursor === 'object' && !seen.has(cursor)) {
+      seen.add(cursor);
+      chain.push(cursor);
+      cursor = cursor.act;
+    }
+    const out = [];
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const sub = chain[i].sub;
+      if (typeof sub === 'string' && sub) {
+        out.push({ nameId: sub });
+      }
+    }
+    log.debug("Leaving WsTrust.flattenIssuedAct(). " + out.length);
+    return out;
   }
 
   // A JWT's token element, around the signed JWT.
@@ -2832,9 +3075,10 @@ class WsTrust {
   //
   // A token is about its subject and FOR its audience. Presented as a
   // credential it says "I am the subject", and it may say so only to a party
-  // it was addressed to: the subject's own application (an audience that
-  // application registers — the token a tier was issued for itself), or this
-  // IdP. Anything else is a token issued to somebody else: a tier holding a
+  // it was addressed to: the subject's own application — a
+  // `wstrustAppliesTo` value, the `samlEntityId` or the identifier of that
+  // application, and no other audience registered on it: the token a tier
+  // was issued for itself — or this IdP. Anything else is a token issued to somebody else: a tier holding a
   // token about a person, addressed to the tier, would otherwise be
   // authenticated AS that person by presenting it in wsse:Security. Product
   // mode, where a credential token is verified at all; '' when it may be
@@ -2864,7 +3108,8 @@ class WsTrust {
       String(subject) + '" and addressed to ' +
       (list.length ? JSON.stringify(list) : 'nobody') + '. In product mode a ' +
       'token is accepted as a credential only when it is addressed to its ' +
-      'holder — an audience the holder\'s application registers — or to ' +
+      'holder — a wstrustAppliesTo value, the samlEntityId or the ' +
+      'identifier of the holder\'s application — or to ' +
       'this identity provider (' + JSON.stringify(this.idpAudiences(base)) +
       ').';
   }
@@ -3462,7 +3707,9 @@ class WsTrust {
       subjectRealm = subjectSpn.realm;
     }
     const transitedServices = (c.delegates || []).map((one: any): string => {
-      const app = this.applicationOf(one.nameId);
+      // An agent is named by its own client, as any other party is (#3028).
+      const app = this.applicationOf((/^urn:uuid:/i.test(one.nameId) &&
+        require('../common/agents').clientOf(one.nameId)) || one.nameId);
       const sp = app ? krb5Tokens.servicePrincipalOf(app) : null;
       return sp ? sp.spn + '@' + sp.realm
                 : String(app ? app.identifier : one.nameId);
@@ -3718,15 +3965,26 @@ class WsTrust {
                refused: read.reason };
     }
     const claims = read.claims;
+    if (claims.sts_origin) {
+      // An RSTR has nowhere to say where the work began (#3028).
+      log.debug("Leaving WsTrust.delegatedJwt(). It began elsewhere.");
+      return { subject: '', element: element, tokenId: '',
+               errorCode: 'STS-AGENT-0632', trustFault: 'InvalidRequest',
+               refused: 'The JWT is of work that began at another issuer, ' +
+                 'which only the token endpoint exchanges.' };
+    }
     const audiences = [].concat(claims.aud === undefined ? [] : claims.aud)
       .map(String).filter(function (one) { return !!one; });
     log.debug("Leaving WsTrust.delegatedJwt(). " + (read.subject ||
               'delegated-subject') + ".");
     return { subject: read.subject || 'delegated-subject', element: element,
-             tokenKind: 'JWT',
+             tokenKind: 'JWT', subjectKind: !read.subject ? ''
+               : (read.isClient ? 'application' : 'person'),
              tokenId: String(claims.jti || ''), audiences: audiences,
              delegates: this.delegatesInAct(claims.act),
              mayAct: this.verifiedMayAct(String(jwtEl.textContent || '')
+               .trim(), claims),
+             agentToken: this.verifiedClaims(String(jwtEl.textContent || '')
                .trim(), claims) };
   }
 
@@ -3747,24 +4005,34 @@ class WsTrust {
   // carries no such claim and is decided as before. Null for none.
   // ---------------------------------------------------------------------------
   private verifiedMayAct(token, claims): any {
-    const { mode, log } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering WsTrust.verifiedMayAct().");
-    let verified: any = mode.verifiesCredentials() ? claims : null;
-    if (!verified) {
-      try {
-        verified = helpers.verifyOwnJws(token);
-      } catch (e) {
-        log.debug("Caught in WsTrust.verifiedMayAct(): " +
-                  ((e && e.message) || e));
-        // Development's unverified JWT: its may_act is nobody's word.
-        verified = null;
-      }
-    }
+    const verified = this.verifiedClaims(token, claims);
     const mayAct = verified && verified.may_act &&
       typeof verified.may_act === 'object' ? verified.may_act : null;
     log.debug("Leaving WsTrust.verifiedMayAct(). " +
               (mayAct ? 'A claim.' : 'None.'));
     return mayAct;
+  }
+
+  // The claims of a delegated JWT this realm's own key signed, or null: what
+  // `may_act` and an agent's relationship (#3028) are read off. Development
+  // reads the rest of a JWT unverified, and neither of those from one.
+  private verifiedClaims(token, claims): any {
+    const { mode, log } = this.deps;
+    log.debug("Entering WsTrust.verifiedClaims().");
+    let verified: any = mode.verifiesCredentials() ? claims : null;
+    if (!verified) {
+      try {
+        verified = helpers.verifyOwnJws(token);
+      } catch (e) {
+        log.debug("Caught in WsTrust.verifiedClaims(): " +
+                  ((e && e.message) || e));
+        verified = null;
+      }
+    }
+    log.debug("Leaving WsTrust.verifiedClaims(). " + !!verified);
+    return verified;
   }
 
   // A JWT presented to this STS, in either seat — the requester's credential
@@ -3779,6 +4047,13 @@ class WsTrust {
     const { mode, log } = this.deps;
     log.debug("Entering WsTrust.readOwnJwt(). " + what);
     let claims: any = null;
+    // In every mode: development would read it for its name (#3028).
+    if (helpers.isTransactionToken(token)) {
+      log.debug("Leaving WsTrust.readOwnJwt(). A Transaction Token.");
+      return { ok: false, errorCode: 'STS-AGENT-0657',
+               reason: 'The ' + what + ' is a Transaction Token, which is ' +
+                       'no credential.' };
+    }
     if (mode.verifiesCredentials()) {
       try {
         claims = helpers.verifyOwnJws(token);
@@ -3839,6 +4114,16 @@ class WsTrust {
         claims = {};
       }
     }
+    // AN AGENT'S TOKEN IS READ AGAIN AT EVERY USE (#3028): one whose
+    // delegation, agent or execution session has ended is no credential.
+    const agentCode = require('../oauth-oidc/agent_renewal').ended(claims);
+    if (agentCode) {
+      log.debug("Leaving WsTrust.readOwnJwt(). Its delegation or session " +
+                "has ended.");
+      return { ok: false, errorCode: agentCode,
+               reason: 'The ' + what + ' was issued on a delegation or an ' +
+                       'execution session that has ended.' };
+    }
     // A person by their `urn:uuid:` subject; else (#519) an application by
     // its client subject, which is what an application's own JWT carries.
     const person = this.nameOfSubject(String(claims.sub || ''));
@@ -3856,6 +4141,40 @@ class WsTrust {
     log.debug("Leaving WsTrust.readOwnJwt(). " + (subject || 'nobody') + ".");
     return { ok: true, claims: claims, subject: subject,
              isClient: !!application };
+  }
+
+  // What is wrong with an agent's JWT inside a ValidateTarget (#3028), or null
+  // for one that stands and for a token that is no agent's.
+  private agentTokenProblem(token):
+      { errorCode: string, reason: string } | null {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.agentTokenProblem().");
+    let claims: any = null;
+    try {
+      claims = JSON.parse(Buffer.from(token.split('.')[1] || '',
+                                      'base64url').toString('utf8'));
+    } catch (e) {
+      log.debug("Caught in WsTrust.agentTokenProblem(): " +
+                ((e && e.message) || e));
+    }
+    if (!claims || (!claims.relationshipId && !claims.sessionId &&
+        !claims.sts_agent &&
+        !require('../oauth-oidc/agent_renewal').former(claims))) {
+      log.debug("Leaving WsTrust.agentTokenProblem(). No agent's.");
+      return null;
+    }
+    const verified = this.verifiedClaims(token, null);
+    if (!verified) {
+      log.debug("Leaving WsTrust.agentTokenProblem(). Not verified.");
+      return { errorCode: 'STS-WSTRUST-0026',
+               reason: 'The token does not verify with this security token ' +
+                       'service\'s own key, or it has expired.' };
+    }
+    const code = require('../oauth-oidc/agent_renewal').ended(verified);
+    log.debug("Leaving WsTrust.agentTokenProblem(). " + (code || 'Stands.'));
+    return code ? { errorCode: code,
+                    reason: 'The delegation or the execution session the ' +
+                            'token was issued on has ended.' } : null;
   }
 
   // A person's username from the `urn:uuid:` subject this service gave them.
@@ -4084,6 +4403,10 @@ class WsTrust {
           both: !!delegatedBy.both,
           requester: credential ? credential.subject : '',
           requesterMethod: credential ? credential.method : '',
+          // #3028: a person or an application, where the token said which.
+          requesterKind: credential && credential.isClient &&
+            credential.kind !== 'assertion' ? 'application' : '',
+          subjectKind: delegatedBy.subjectKind || '',
           // #519: the identifier of the requester's own token, where its
           // credential was one this STS issued (an assertion or a JWT).
           requesterTokenId: credential ? String(credential.tokenId || '') :
@@ -4106,6 +4429,12 @@ class WsTrust {
           // with.
           mayAct: delegatedBy.mayAct || null,
           requesterIssuer: credential ? String(credential.issuer || '') : '',
+          // #3028: the verified delegated JWT's own claims, which say what
+          // relationship and session an agent's token was issued on.
+          agentToken: delegatedBy.agentToken || null,
+          // The execution session the RST named, or ''.
+          agentSession: (this.deps.textByLocal(doc, 'AgentSession') || '')
+            .trim(),
           // #658: the accepted Kerberos ticket the subject was delegated
           // with, null for any other token — its PAC is what a Kerberos
           // token issued for a subject of another realm carries.
@@ -4291,6 +4620,564 @@ class WsTrust {
             'and was not enforced (#108, #186).'
     });
     log.debug("Leaving WsTrust.recordDelegatedSubject().");
+  }
+
+  /**
+   * The agent projection of an OnBehalfOf or ActAs request (#3028).
+   *
+   * `protocol` is `wstrust` and `element` is the element the request
+   * carried. A client id is not an agent id. A person's `urn:uuid:` is
+   * handed over as a directory DN, so the exchange's form check does
+   * not treat every person as an agent. A requester that is already an
+   * agent DN or urn stays that agent, and the register is not asked.
+   * Otherwise the client id `clientIdOf` already returned — not a
+   * value read from SOAP, the RST or the AppliesTo — is asked of the
+   * register. One agent holding that OAuth credential is the
+   * delegate and the person is the delegator. The client id stays
+   * the credential. No holder is today's issuance. Two holders, or a
+   * lookup that cannot be read, refuse before `evaluate`, because
+   * falling through would issue as though no agent had authenticated.
+   * When an agent was named, that same client id is asked of the
+   * host index. One host is `evaluate`'s second argument. None, or
+   * two, is today's call with no host. A SOAP element is not a host.
+   * The execution session is the projection's, as at every door: the
+   * one `<wst:AgentSession>` named, or the one it settled.
+   * Read `ok` before `applies`: a
+   * refusal has `applies` true and is not issued. `applies === false`
+   * keeps today's token. The confirmation is the intersection. The
+   * situation, the subject, the actor and the relationship id are
+   * copied onto it only when each is a non-empty string. An object,
+   * a blank and a missing field are left off. A refusal and a
+   * projection that does not apply do not carry them. An RST has no
+   * transaction to approve, so the policy refuses a delegation that asks
+   * for an approval.
+   *
+   * @param auth - `authenticate()`'s answer
+   * @param audience - the AppliesTo
+   * @param tokenTypeReq - the requested token type
+   * @returns whether to keep today's token, fault, or issue the
+   *   intersection
+   */
+  private projectDelegation(auth, audience: string,
+      tokenTypeReq): AgentProjectionAnswer {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering WsTrust.projectDelegation().");
+    const held = auth.delegation || {};
+    const element = held.element === 'OnBehalfOf' ? 'OnBehalfOf' : 'ActAs';
+    const jwt = !krb5Tokens.isType(tokenTypeReq) &&
+      this.tokenTypeAsked(tokenTypeReq) === JWT_TOKEN_TYPE;
+    const scope = jwt ?
+      this.configuredScope(this.appliesToApplication(audience)) : '';
+    const subject = String(auth.subject || '').trim();
+    const requester = String(held.requester || '').trim();
+    const clientId = this.clientIdOf(requester);
+    const requesterAgent = this.agentParty(requester) &&
+      requester !== clientId;
+    const subjectAgent = this.agentParty(subject) && subject !== clientId;
+    // The requester's OAuth client id is a credential, not an agent.
+    // It is the id clientIdOf already took from the registered
+    // application, not a value read from SOAP, the RST or the
+    // AppliesTo. An agent DN or urn already named stays that agent,
+    // so this lookup does not run. One holder is the delegate and
+    // the person is the delegator. None leaves today's issuance.
+    // Two holders, or a lookup that throws, refuse before evaluate.
+    // Falling through would issue as though no agent had
+    // authenticated.
+    let oauthAgent = '';
+    let ownerRefused = false;
+    if (!requesterAgent && clientId) {
+      try {
+        const agents = require('../common/agents');
+        const owner = agents.agentForOauthClient(clientId);
+        if (!owner || owner.ok !== true) {
+          ownerRefused = true;
+        } else if (typeof owner.agentId === 'string') {
+          const named = owner.agentId.trim();
+          if (named) {
+            oauthAgent = named;
+          }
+        }
+      } catch (e) {
+        // The register could not say whether this client is an
+        // agent's credential. That is not an ordinary requester.
+        log.debug("Caught in WsTrust.projectDelegation(): " +
+          ((e && e.message) || e));
+        ownerRefused = true;
+      }
+    }
+    if (ownerRefused) {
+      const refused: AgentProjectionAnswer = {
+        ok: false, applies: true, errorCode: 'STS-AGENT-0105',
+        why: 'The agent projection refused this request.',
+        confirmation: null
+      };
+      log.debug("Leaving WsTrust.projectDelegation(). Refused.");
+      return refused;
+    }
+    const agentId = requesterAgent ? requester
+      : (oauthAgent ? oauthAgent
+        : (subjectAgent ? subject : ''));
+    let delegator = '';
+    let delegate = '';
+    if (agentId && agentId === subject) {
+      delegator = this.partyName(requester, requesterAgent,
+                                 held.requesterKind);
+      delegate = subject;
+    } else if (agentId) {
+      delegator = this.partyName(subject, subjectAgent, held.subjectKind);
+      delegate = agentId;
+    }
+    const input: Record<string, unknown> = {
+      protocol: 'wstrust',
+      element: element,
+      sessionId: String(held.agentSession || ''),
+      exchangeId: String(held.tokenId || ''),
+      expiresAt: Number(held.agentToken && held.agentToken.exp) || undefined
+    };
+    const namedSubject = subjectAgent ? subject
+      : this.partyName(subject, false, held.subjectKind) || subject;
+    if (namedSubject && !/^urn:uuid:/i.test(namedSubject)) {
+      input[element] = namedSubject;
+    }
+    if (clientId) {
+      input.requester = clientId;
+    } else if (requester && !requesterAgent) {
+      input.requester = requester;
+    }
+    if (agentId && agentId !== clientId && agentId !== input.requester) {
+      input.agentId = agentId;
+    }
+    if (requesterAgent) {
+      input.actor = requester;
+    }
+    if (audience) {
+      input.appliesTo = audience;
+    }
+    if (agentId && jwt && scope) {
+      input.scope = scope;
+    }
+    if (delegate && delegator) {
+      try {
+        const delegations = require('../common/agent_delegations');
+        // Live, not only stored: its instants, and every hop above it.
+        const hop = delegations.live(delegator, delegate);
+        const token = held.agentToken || {};
+        const row = hop && hop.ok && hop.relationship
+          ? agentExchange.arrivedWith(hop.relationship, token)
+          : agentExchange.onward(token, delegate);
+        if (row) {
+          input.relationship = row;
+          if (token.relationshipId === row.id) {
+            input.priorSessionId = token.sessionId;
+          }
+        }
+      } catch (e) {
+        // No row to hand over. An agent party is then the projection's
+        // missing-relationship refusal, and the other direction is not
+        // a second try.
+        log.debug("Caught in WsTrust.projectDelegation(): " +
+          ((e && e.message) || e));
+      }
+    }
+    if (!agentId && held.agentSession) {
+      const unowned: AgentProjectionAnswer = {
+        ok: false, applies: true, errorCode: 'STS-AGENT-0396',
+        why: 'An execution session is an agent\'s, and no agent is a ' +
+          'party to this request.',
+        confirmation: null
+      };
+      log.debug("Leaving WsTrust.projectDelegation(). No agent's session.");
+      return unowned;
+    }
+    // The host is the one already bound to the authenticated client,
+    // and only when this request named an agent. None, or two hosts
+    // for that client, is the call with no host, so an agent party
+    // stays the missing-host refusal. A SOAP element is not a host,
+    // and the host id is not written onto the input.
+    let projected: any = null;
+    try {
+      if (agentId) {
+        const hosts = require('../common/agent_hosts');
+        const hostId = hosts.hostForClient(clientId);
+        require('../common/agent_metrics').asked({ agentId: agentId });
+        if (hostId) {
+          // Only a requester whose credential this mode checks: elsewhere
+          // the name in it is only a name.
+          require('../common/agent_host_sessions').acting(clientId,
+            !!held.requesterMethod && this.deps.mode.verifiesCredentials(),
+            'wstrust');
+          projected = agentExchange.evaluate(input, hostId);
+        } else {
+          projected = agentExchange.evaluate(input);
+        }
+      } else {
+        projected = agentExchange.evaluate(input);
+      }
+    } catch (e) {
+      log.debug("Caught in WsTrust.projectDelegation(): " +
+        ((e && e.message) || e));
+      projected = null;
+    }
+    let answer: AgentProjectionAnswer;
+    // A throw, or a refusal that does not apply, must not change a
+    // request that named no agent. An agent party fails closed.
+    if (!projected && !agentId) {
+      answer = {
+        ok: true, applies: false, errorCode: '', why: '',
+        confirmation: null
+      };
+      log.debug("Leaving WsTrust.projectDelegation(). No agent.");
+      return answer;
+    }
+    if (!projected || projected.ok !== true) {
+      if (projected && projected.applies !== true && !agentId) {
+        answer = {
+          ok: true, applies: false, errorCode: '', why: '',
+          confirmation: null
+        };
+        log.debug("Leaving WsTrust.projectDelegation(). Unchanged.");
+        return answer;
+      }
+      let code = '';
+      if (projected) {
+        code = String(errorCodes.codeOf(projected) || '');
+      }
+      if (!code) {
+        code = 'STS-AGENT-0105';
+      }
+      let why = 'The agent projection refused this request.';
+      const errors = projected && projected.errors;
+      if (errors && errors.length) {
+        why = String(errors[0]);
+      }
+      answer = {
+        ok: false, applies: true, errorCode: code, why: why,
+        confirmation: null
+      };
+      log.debug("Leaving WsTrust.projectDelegation(). Refused.");
+      return answer;
+    }
+    if (projected.applies !== true) {
+      answer = {
+        ok: true, applies: false, errorCode: '', why: '',
+        confirmation: null
+      };
+      log.debug("Leaving WsTrust.projectDelegation(). Unchanged.");
+      return answer;
+    }
+    const sessionText = this.agentClaimText(projected.sessionId);
+    // The situation fields (#3028). Only a non-empty string is
+    // copied, and it is not trimmed. An object, a blank and a
+    // missing field are omitted. A refusal and a skip returned
+    // above, with no confirmation, so they do not gain the four.
+    // The session id is the one the projection settled.
+    const confirmation: AgentConfirmation = {
+      scopes: this.textList(projected.scopes),
+      audiences: this.textList(projected.audiences),
+      resources: this.textList(projected.resources),
+      operations: this.textList(projected.operations)
+    };
+    const situationText = this.agentClaimText(projected.situation);
+    if (situationText) {
+      confirmation.situation = situationText;
+    }
+    const subjectText = this.agentClaimText(projected.subject);
+    if (subjectText) {
+      confirmation.subject = subjectText;
+    }
+    const actorText = this.agentClaimText(projected.actor &&
+      typeof projected.actor === 'object' ? projected.actor.sub
+      : projected.actor);
+    if (actorText) {
+      confirmation.actor = actorText;
+    }
+    const relationshipText = this.agentClaimText(
+      projected.relationshipId);
+    if (relationshipText) {
+      confirmation.relationshipId = relationshipText;
+    }
+    if (sessionText) {
+      confirmation.sessionId = sessionText;
+    }
+    answer = {
+      ok: true, applies: true, errorCode: '', why: '',
+      confirmation: confirmation
+    };
+    log.debug("Leaving WsTrust.projectDelegation(). Intersection.");
+    return answer;
+  }
+
+  /**
+   * What an agent, or an agent's OAuth client, that is a party to an Issue or
+   * a Renew may be issued (#3028). A delegation was decided by the
+   * projection, and then only the client's own credential is asked about.
+   * With none the agent acts for itself, and the policies say whether it may.
+   *
+   * @param parties - who asked, and whom the token is about
+   * @param audience - the AppliesTo
+   * @param tokenTypeReq - the requested token type
+   * @param delegated - what the projection issued, or null
+   * @returns `{ errorCode, why }`, the rights an agent's own token has, or
+   *   null for a request that names no agent
+   */
+  private agentItself(parties: string[], audience: string, tokenTypeReq,
+      delegated: AgentConfirmation | null):
+      { errorCode: string, why: string, own: AgentConfirmation | null } |
+      null {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering WsTrust.agentItself().");
+    const agents = require('../common/agents');
+    let refused: any = null;
+    let own: AgentConfirmation | null = null;
+    const names = parties.map((one) => String(one || '').trim())
+      .filter((one, i, all) => !!one && one !== 'anonymous' &&
+        all.indexOf(one) === i);
+    for (const text of names) {
+      const clientId = this.clientIdOf(text);
+      refused = clientId ? agents.oauthClientBlock(clientId) : null;
+      const owner = !refused && clientId && !delegated
+        ? agents.agentForOauthClient(clientId) : null;
+      if (owner && owner.ok !== true) {
+        refused = owner;
+      }
+      const agentId = owner && owner.ok === true ? String(owner.agentId || '')
+        : (!clientId && !delegated && this.agentParty(text) ? text : '');
+      if (!refused && agentId) {
+        const scope = !krb5Tokens.isType(tokenTypeReq) &&
+          this.tokenTypeAsked(tokenTypeReq) === JWT_TOKEN_TYPE
+          ? this.configuredScope(this.appliesToApplication(audience)) : '';
+        // No transaction can be named here, so what needs a person's approval
+        // is refused, and so is an agent with several delegations to choose
+        // from.
+        const granted = require('../common/agent_issuance').issueAlone({
+          agentId: agentId, clientIds: clientId ? [clientId] : [],
+          door: 'ws-trust', grant: 'client_credentials',
+          scopes: scope.split(/\s+/).filter(Boolean),
+          audiences: audience ? [audience] : [] });
+        refused = granted.ok === true ? null : granted;
+        own = granted.ok === true ? { scopes: granted.scopes,
+          audiences: granted.audiences, resources: [],
+          operations: granted.operations || [], stsAgent: agentId } : null;
+        if (own && granted.relationshipId) {
+          Object.assign(own, { situation: granted.situation,
+            subject: granted.subject, relationshipId: granted.relationshipId,
+            sessionId: granted.sessionId });
+        }
+      }
+      if (refused) {
+        break;
+      }
+    }
+    const out = !refused && !own ? null : { own: refused ? null : own,
+      errorCode: refused ? String(errorCodes.codeOf(refused) ||
+                                  'STS-AGENT-0105') : '',
+      why: refused ? String((refused.errors && refused.errors[0]) ||
+                            'The agent may not do this now.') : '' };
+    log.debug("Leaving WsTrust.agentItself(). " + !!refused);
+    return out;
+  }
+
+  /**
+   * Whether this text is an agent of the register.
+   *
+   * A client id, a username and a bare UUID are not. A DN is an agent
+   * only when its immediate parent RDN is exactly `ou=agents`. A
+   * `urn:uuid:` is an agent only when the register holds that id. A
+   * null entry is not an agent, which is how a person's subject stays
+   * a person. A missing register, or a throw, fails closed for a urn.
+   *
+   * @param text - the subject or the requester
+   * @returns true when that party is an agent
+   */
+  private agentParty(text: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.agentParty().");
+    const raw = String(text || '').trim();
+    if (!raw) {
+      log.debug("Leaving WsTrust.agentParty(). Empty.");
+      return false;
+    }
+    const lower = raw.toLowerCase();
+    if (lower.indexOf('urn:uuid:') !== 0 && raw.indexOf('=') < 0) {
+      log.debug("Leaving WsTrust.agentParty(). Not a name.");
+      return false;
+    }
+    const delegations = require('../common/agent_delegations');
+    let party: any = null;
+    try {
+      party = delegations.AgentDelegations.party(raw);
+    } catch (e) {
+      // The classifier threw. A urn and a DN directly under ou=agents
+      // are still checked, rather than skipped as non-agents.
+      log.debug("Caught in WsTrust.agentParty(): " +
+        ((e && e.message) || e));
+      if (lower.indexOf('urn:uuid:') === 0) {
+        log.debug("Leaving WsTrust.agentParty(). Closed.");
+        return true;
+      }
+      const parent = this.agentsParent(raw);
+      log.debug("Leaving WsTrust.agentParty(). " + parent);
+      return parent;
+    }
+    if (!party || party.kind !== 'agent') {
+      log.debug("Leaving WsTrust.agentParty(). Not an agent.");
+      return false;
+    }
+    if (lower.indexOf('urn:uuid:') !== 0) {
+      log.debug("Leaving WsTrust.agentParty(). A DN.");
+      return true;
+    }
+    const id = lower.slice('urn:uuid:'.length);
+    const registered = this.agentRegistered(id);
+    log.debug("Leaving WsTrust.agentParty(). " + registered);
+    return registered;
+  }
+
+  /**
+   * Whether the register holds this agent id.
+   *
+   * No `agentStore` function, or a throw, fails closed. A null entry
+   * is not an agent.
+   *
+   * @param id - the UUID from a `urn:uuid:`
+   * @returns true when the id is an agent, or when the lookup cannot
+   *   be trusted
+   */
+  private agentRegistered(id: string): boolean {
+    const { log, credentials } = this.deps;
+    log.debug("Entering WsTrust.agentRegistered().");
+    const store = credentials && credentials.agentStore;
+    if (typeof store !== 'function') {
+      log.debug("Leaving WsTrust.agentRegistered(). Closed.");
+      return true;
+    }
+    try {
+      const entry = store.call(credentials, 'readAgentEntry', [id]);
+      const yes = !!(entry && entry.dn);
+      log.debug("Leaving WsTrust.agentRegistered(). " + yes);
+      return yes;
+    } catch (e) {
+      // The register could not be read. Treat the urn as an agent so
+      // the act is not issued for want of a lookup.
+      log.debug("Caught in WsTrust.agentRegistered(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving WsTrust.agentRegistered(). Closed.");
+      return true;
+    }
+  }
+
+  /**
+   * Whether the second RDN is exactly `ou=agents`.
+   *
+   * Used only when the party classifier throws. `ou=agentsmith` and a
+   * later `ou=agents` are not that RDN.
+   *
+   * @param text - a distinguished name
+   * @returns true when the immediate parent RDN is `ou=agents`
+   */
+  private agentsParent(text: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.agentsParent().");
+    const parts = String(text || '').split(',');
+    if (parts.length < 2) {
+      log.debug("Leaving WsTrust.agentsParent(). Short.");
+      return false;
+    }
+    const rdn = parts[1].trim().toLowerCase();
+    const eq = rdn.indexOf('=');
+    const key = eq < 0 ? ''
+      : (rdn.slice(0, eq).trim() + '=' + rdn.slice(eq + 1).trim());
+    const yes = key === 'ou=agents';
+    log.debug("Leaving WsTrust.agentsParent(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The name the projection may be shown for a party that is not an
+   * agent.
+   *
+   * An agent is passed as given, and anybody else is their directory DN. A
+   * person and an application may have one name: the token says which it is
+   * about, and a name with no kind is a party only when one has it. Nobody
+   * is '', and a `urn:uuid:` is never shown: the exchange treats every such
+   * urn as an agent, and a person's subject must not become one.
+   *
+   * @param text - the subject or the requester
+   * @param agent - whether `agentParty` said this text is an agent
+   * @param kind - `person`, `application`, or nothing where the token did
+   *   not say
+   * @returns the name to hand to the projection, or ''
+   */
+  private partyName(text: string, agent: boolean, kind?: string): string {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.partyName().");
+    const raw = String(text || '').trim();
+    if (!raw || agent) {
+      log.debug("Leaving WsTrust.partyName(). As given.");
+      return raw;
+    }
+    let out = '';
+    try {
+      if (/^urn:uuid:/i.test(raw)) {
+        out = TokenParty.dnOf(TokenParty.of({ sub: raw }));
+      } else {
+        out = kind ? TokenParty.dnOf({ kind: kind, name: raw })
+          : TokenParty.named(raw);
+      }
+    } catch (e) {
+      // Nobody, and so no relationship: an agent party is refused.
+      log.debug("Caught in WsTrust.partyName(): " +
+        ((e && e.message) || e));
+      out = '';
+    }
+    log.debug("Leaving WsTrust.partyName().");
+    return out;
+  }
+
+  /**
+   * A situation field the projection already returned, or ''.
+   *
+   * Only a non-empty string is carried. An object, a blank and a
+   * missing field are not turned into a claim. The text is not
+   * trimmed: a string of spaces stays that string, and a string
+   * that is empty under `typeof value === 'string' && value` is
+   * absent.
+   *
+   * @param value - the field
+   * @returns the text, or ''
+   */
+  private agentClaimText(value: unknown): string {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.agentClaimText().");
+    const text = typeof value === 'string' && value ? value : '';
+    log.debug("Leaving WsTrust.agentClaimText().");
+    return text;
+  }
+
+  /**
+   * Copies one issued list. A value that is not a list is none.
+   *
+   * @param value - the projection's list
+   * @returns the strings, without blanks
+   */
+  private textList(value: unknown): string[] {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.textList().");
+    const out: string[] = [];
+    if (Array.isArray(value)) {
+      let i = 0;
+      while (i < value.length) {
+        const raw = value[i];
+        const item = raw === undefined || raw === null ? ''
+          : String(raw).trim();
+        if (item) {
+          out.push(item);
+        }
+        i += 1;
+      }
+    }
+    log.debug("Leaving WsTrust.textList(). " + out.length);
+    return out;
   }
 
   /**
@@ -4618,20 +5505,28 @@ class WsTrust {
       const kerberosTarget = target ? this.kerberosElementsIn(target)[0] : null;
       const kerberosVerdict = kerberosTarget
         ? this.kerberosVerdictFor(kerberosTarget, options.connection) : null;
+      // An agent's JWT (#3028) is valid only while its delegation, its agent
+      // and its execution session are, and only where this realm signed it.
+      const jwtTarget = target && !kerberosTarget
+        ? this.delegatedJwtElement(target) : null;
+      const agentToken = jwtTarget ? this.agentTokenProblem(
+        String(jwtTarget.textContent || '').trim()) : null;
       const valid = kerberosTarget ? !!(kerberosVerdict && kerberosVerdict.ok)
-                                   : !!hasToken;
+                                   : !!hasToken && !agentToken;
       const code = valid ? statusValid : statusInvalid;
       // A wst:Status of invalid is this operation's refusal, delivered in a
       // 200.
       const invalidCode = valid ? ''
-        : (kerberosTarget ? 'STS-WSTRUST-0068' : 'STS-WSTRUST-0014');
+        : (kerberosTarget ? 'STS-WSTRUST-0068'
+          : (agentToken ? agentToken.errorCode : 'STS-WSTRUST-0014'));
       const reason = kerberosTarget
         ? (valid ? 'The Kerberos token is valid: its ticket was accepted ' +
                    'under this service\'s key.'
                  : (kerberosVerdict ? kerberosVerdict.reason
                      : 'The Kerberos token was not checked: ' +
                        'wstrust.acceptKerberos is off.'))
-        : (hasToken ? 'The token is valid.' : 'No token to validate.');
+        : (agentToken ? agentToken.reason
+          : (hasToken ? 'The token is valid.' : 'No token to validate.'));
       const rstr = this.response(trustNs, {
         tokenType: '<wst:TokenType>' + statusTokenType + '</wst:TokenType>',
         status: '<wst:Status>' + WsModel.children('wst.Status', {
@@ -4789,6 +5684,35 @@ class WsTrust {
       }
     }
 
+    // AN AGENT PARTY IS THE PROJECTION (#3028), after the issuance
+    // policy and before the subject is recorded. No agent party keeps
+    // today's token. A refusal is not issued. What an agent is issued
+    // is the intersection, not the request.
+    let confirmation: AgentConfirmation | null = null;
+    if (auth.delegation) {
+      const projected = this.projectDelegation(auth,
+        String(audience || ''), tokenTypeReq);
+      if (!projected.ok) {
+        require('../common/agent_metrics').answered(false, false);
+        log.info('wstrust: the agent projection refused <wst:' +
+          auth.delegation.element + '> by "' +
+          String(auth.delegation.requester || '') + '" for "' +
+          String(auth.subject || '') + '" to "' + audience + '": ' +
+          projected.why);
+        log.debug("Leaving the RST handler. The agent projection " +
+          "refused it.");
+        return { status: HttpStatus.INTERNAL_SERVER_ERROR,
+          version: version,
+          errorCode: projected.errorCode,
+          // error-code: none — the projection's code rides out
+          body: this.soapFault(version, projected.why, 'RequestFailed',
+                               trustNs) };
+      }
+      if (projected.applies) {
+        confirmation = projected.confirmation;
+      }
+    }
+
     if (auth.delegation) {
       this.recordDelegatedSubject(String(auth.subject || ''), audience);
     }
@@ -4817,6 +5741,23 @@ class WsTrust {
                   "RenewTarget names, " + renewNamed + ".");
         subject = renewNamed;
       }
+    }
+    const stopped = this.agentItself([auth.delegation
+      ? String(auth.delegation.requester || '') : String(auth.subject || ''),
+      String(subject || '')], String(audience || ''), tokenTypeReq,
+    confirmation);
+    if (stopped && stopped.own) {
+      confirmation = stopped.own;
+    } else if (stopped) {
+      log.info('wstrust: refused a token for "' + String(subject) + '" to "' +
+               audience + '": ' + stopped.why);
+      log.debug("Leaving the RST handler. An agent that may not be issued " +
+                "one.");
+      return { status: HttpStatus.FORBIDDEN, version: version,
+               errorCode: stopped.errorCode,
+               // error-code: none — decided in agentItself(), carried above
+               body: this.soapFault(version, stopped.why, 'RequestFailed',
+                                    trustNs) };
     }
     // THE ROLE GATE, and this is the one issuance site here where the
     // application may be ABSENT and that is not an error. AppliesTo is optional
@@ -4939,7 +5880,7 @@ class WsTrust {
                       auth: auth, delegationDecision: delegationDecision,
                       lifetimeMin: lifetimeMin, keyTypeIssued: keyTypeIssued,
                       op: op, tokenType: tokenType, delegates: delegates,
-                      requester: requester };
+                      requester: requester, confirmation: confirmation };
     // #658: A KERBEROS TOKEN IS MINTED ASYNCHRONOUSLY (the KDC encrypts), so
     // this request's answer is a Promise; every other token is built here.
     if (kerberosOut) {
@@ -4956,7 +5897,8 @@ class WsTrust {
       log.debug("Leaving WsTrust.handleRst(). Signed off the event loop.");
       return this.buildTokenAsync(tokenType, subject, audience, lifetimeMin,
         this.authnContextOf(auth), delegates, requester, undefined,
-        jwtIssuer, auth.kind === 'delegated' ? [] : this.amrOf(auth))
+        jwtIssuer, auth.kind === 'delegated' ? [] : this.amrOf(auth),
+        confirmation)
         .then((built) => {
           return this.finishIssue(issuing, built);
         });
@@ -4964,7 +5906,8 @@ class WsTrust {
     const tok = this.buildToken(tokenType, subject, audience, lifetimeMin,
                            this.authnContextOf(auth), delegates, requester,
                            undefined, jwtIssuer,
-                           auth.kind === 'delegated' ? [] : this.amrOf(auth));
+                           auth.kind === 'delegated' ? [] : this.amrOf(auth),
+                           confirmation);
     log.debug("Leaving WsTrust.handleRst(). The token is built.");
     return this.finishIssue(issuing, tok);
   }
@@ -4979,6 +5922,12 @@ class WsTrust {
   private finishIssue(issuing: any, tok: any): any {
     const { log, xmlEscape, iso } = this.deps;
     log.debug("Entering WsTrust.finishIssue().");
+    if (issuing.confirmation && issuing.confirmation.sessionId) {
+      // A SAML assertion and a Kerberos ticket carry no session claim, so
+      // their issuance is known by this row alone (#3028).
+      require('../common/agent_correlation').append(
+        issuing.confirmation.sessionId, 'issuance', tok.id);
+    }
     const { doc, version, trustNs, audience, auth, lifetimeMin,
             keyTypeIssued, op } = issuing;
 
@@ -5198,6 +6147,7 @@ class WsTrust {
       // unknown name leaves the slot empty, exactly as before.
       const requesterApplication = auth.delegation.requester
         ? applications.get(auth.delegation.requester) : null;
+      require('../common/agent_metrics').answered(true, false);
       delegation.record({
         protocol: 'WS-Trust',
         type: via === 'ActAs' ? 'wstrust-actas' : 'wstrust-onbehalfof',

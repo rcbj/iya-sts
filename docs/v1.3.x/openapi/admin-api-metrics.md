@@ -51,6 +51,54 @@ Scope: `admin:read`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `agents` | object |  | The realm's agents. Counts of what has been done, kept as the other counters are; they decide nothing. |
+| `agents.approvalsRequested` | integer | yes | Approvals asked for by an agent. |
+| `agents.approvalsSpent` | integer | yes | Approvals spent. |
+| `agents.authenticated` | integer | yes | Times an agent's own client authenticated. |
+| `agents.authenticationsRefused` | integer | yes | Times it was refused. |
+| `agents.delegationsRecorded` | integer | yes | Delegations with an agent on either side recorded. |
+| `agents.delegationsRevoked` | integer | yes | Such delegations revoked. |
+| `agents.denies` | integer | yes | Access evaluations about an agent that were denied for the agent. |
+| `agents.destroyed` | integer | yes | Agents revoked or terminated, each once. |
+| `agents.hostSessions` | object | yes | The sessions of agent hosts, each with its own figures. |
+| `agents.hostSessions.held` | integer | yes | Sessions kept, open or ended. |
+| `agents.hostSessions.live` | integer | yes | Sessions still open. |
+| `agents.hostSessions.rows` | list | yes | The newest 200, newest first. |
+| `agents.hostSessions.rows[].approvalsRequested` | integer | yes | Approvals asked for by an agent. |
+| `agents.hostSessions.rows[].approvalsSpent` | integer | yes | Approvals spent. |
+| `agents.hostSessions.rows[].authenticated` | integer | yes | Times an agent's own client authenticated. |
+| `agents.hostSessions.rows[].authenticationsRefused` | integer | yes | Times it was refused. |
+| `agents.hostSessions.rows[].delegationsRecorded` | integer | yes | Delegations with an agent on either side recorded. |
+| `agents.hostSessions.rows[].delegationsRevoked` | integer | yes | Such delegations revoked. |
+| `agents.hostSessions.rows[].denies` | integer | yes | Access evaluations about an agent that were denied for the agent. |
+| `agents.hostSessions.rows[].destroyed` | integer | yes | Agents revoked or terminated, each once. |
+| `agents.hostSessions.rows[].endedAt` | string | yes | When it ended, or empty. |
+| `agents.hostSessions.rows[].host` | string | yes | The agent host's id. |
+| `agents.hostSessions.rows[].hostName` | string | yes | The agent host's display name. |
+| `agents.hostSessions.rows[].how` | string | yes | How the host authenticated: its client authentication method, `device`, `gnap` or `wstrust`. |
+| `agents.hostSessions.rows[].id` | string | yes | The session. It is not a credential and opens nothing. |
+| `agents.hostSessions.rows[].live` | boolean | yes | Whether it is still open. |
+| `agents.hostSessions.rows[].openedAt` | string | yes | When it opened. |
+| `agents.hostSessions.rows[].peakPresent` | integer | yes | The most agents present at one time. For a host session, of those registered in it. |
+| `agents.hostSessions.rows[].permits` | integer | yes | Access evaluations about an agent that its policy permitted. The application's own policy may still have denied one. |
+| `agents.hostSessions.rows[].registered` | integer | yes | Agents registered. |
+| `agents.hostSessions.rows[].riskDecisions` | integer | yes | Risk decisions recorded about an agent. |
+| `agents.hostSessions.rows[].sessionsEnded` | integer | yes | Execution sessions ended. |
+| `agents.hostSessions.rows[].sessionsStarted` | integer | yes | Execution sessions opened. |
+| `agents.hostSessions.rows[].tokensIssued` | integer | yes | Token requests answered with a token for an agent. |
+| `agents.hostSessions.rows[].tokensRefused` | integer | yes | Token requests about an agent that were refused, its client having been accepted. |
+| `agents.hostSessions.rows[].unique` | integer | yes | Different agents, each counted once. In the realm the count outlives the agent. |
+| `agents.hostSessions.rows[].usedAt` | string | yes | When the host was last issued a token in it. |
+| `agents.peakPresent` | integer | yes | The most agents present at one time. For a host session, of those registered in it. |
+| `agents.permits` | integer | yes | Access evaluations about an agent that its policy permitted. The application's own policy may still have denied one. |
+| `agents.present` | integer | yes | Agents that have not ended: not revoked, not terminated and not expired. |
+| `agents.registered` | integer | yes | Agents registered. |
+| `agents.riskDecisions` | integer | yes | Risk decisions recorded about an agent. |
+| `agents.sessionsEnded` | integer | yes | Execution sessions ended. |
+| `agents.sessionsStarted` | integer | yes | Execution sessions opened. |
+| `agents.tokensIssued` | integer | yes | Token requests answered with a token for an agent. |
+| `agents.tokensRefused` | integer | yes | Token requests about an agent that were refused, its client having been accepted. |
+| `agents.unique` | integer | yes | Different agents, each counted once. In the realm the count outlives the agent. |
 | `artifacts` | object |  |  |
 | `artifacts.byKind` | list |  |  |
 | `artifacts.byKind[].expired` | integer |  |  |

@@ -272,8 +272,8 @@
     "text": "partial: de delar som en responder är skyldig. Okrypterad HTTP (avsnitt 5) — respondern svarar på `pki.httpPort` såväl som på TLS-huvudporten, och certifikat namnger den okrypterade; GET med den base64-kodade förfrågan tillagd; inga bråkdelssekunder i någon GeneralizedTime (avsnitt 2.2.4); responder-ID:t efter nyckelhash (avsnitt 2.2.2); `unauthorized` för en förfrågan den inte är auktoritativ för (avsnitt 2.2.3); och cachehuvudena i avsnitt 6.2 — max-age inte senare än nextUpdate, Last-Modified, Expires och en stark ETag, aldrig no-cache eller no-store på ett auktoritativt svar. INTE GJORT: svar signeras på begäran snarare än att FÖRPRODUCERAS (avsnitt 2.2.1 rekommenderar förproduktion för stora volymer), och ett svar på en förfrågan som bär en nonce markeras som privat i stället för att betjänas från en cache."
   },
   "stsmetadata.specs.ws-trust.coverage": {
-    "en": "34e462a3c1215584",
-    "text": "partial: Issue, Renew, Validate och Cancel över SOAP 1.1 och 1.2. GET /sts/metadata är WSDL 1.1, en port type per trust-version, med autentiseringsuppgifterna som WS-SecurityPolicy; paren av autentiseringsuppgift/tokentyp är ett IYA-STS-tillägg på /sts/metadata/capabilities; WS-MetadataExchange svarar på /sts/mex. En WS-Security-signatur över Body och Timestamp är en autentiseringsuppgift (#521), verifierad i produktläge. OnBehalfOf och ActAs avgörs av utfärdandepolicyn (#186, reglerna som tokenutbytet och Kerberos S4U delar) — OnBehalfOf begär personifiering och ActAs delegering, posternas delegeringssemantik måste tillåta det, AppliesTo måste vara en registrerad applikation som delegeringsrelationerna tillåter, och en person som begärande kräver delegation.actorRole — och nekas med ett wst:RequestFailed-fel (avsnitt 11) i produktläge; båda elementen samtidigt ger wst:InvalidRequest; utvecklingsläge registrerar vad som skulle ha nekats. I PRODUKTläge (2026-09-12) kräver varje operation en autentiseringsuppgift — en UsernameToken verifierad mot katalogen, ett SAML 2.0- eller SAML 1.1-intyg eller en JWT som den här STS:en utfärdat, en WS-Security-signatur, eller en Kerberos-biljett för den här tjänstens eget SPN — och en OnBehalfOf/ActAs kräver den begärandes egen autentiseringsuppgift och en token som den här STS:en utfärdat inuti den; utvecklingsläge accepterar ingen, som det alltid har gjort. I båda lägena begränsas en begärd wst:Lifetime (wstrust.maxTokenLifetimeMin) och det utfärdade intygets AuthnContext namnger autentiseringsuppgiften snarare än ett lösenord. En beställare vars wsse:Security inte bär någon autentiseringsuppgift autentiseras, i båda lägena, med TLS-klientcertifikatet på anslutningen när denna sfär har utfärdat det till en person eller ett program (#1046), eller när det kommer från en extern certifikatutfärdare och är lagrat i userCertificate på exakt en av deras poster (#1061)."
+    "en": "5be45ce02923df77",
+    "text": "partial: Issue, Renew, Validate och Cancel över SOAP 1.1 och 1.2. GET /sts/metadata är WSDL 1.1, en port type per trust-version, med autentiseringsuppgifterna som WS-SecurityPolicy; paren av autentiseringsuppgift/tokentyp är ett Iya-STS-tillägg på /sts/metadata/capabilities; WS-MetadataExchange svarar på /sts/mex. En WS-Security-signatur över Body och Timestamp är en autentiseringsuppgift (#521), verifierad i produktläge. OnBehalfOf och ActAs avgörs av utfärdandepolicyn (#186, reglerna som tokenutbytet och Kerberos S4U delar) — OnBehalfOf begär personifiering och ActAs delegering, posternas delegeringssemantik måste tillåta det, AppliesTo måste vara en registrerad applikation som delegeringsrelationerna tillåter, och en person som begärande kräver delegation.actorRole — och nekas med ett wst:RequestFailed-fel (avsnitt 11) i produktläge; båda elementen samtidigt ger wst:InvalidRequest; utvecklingsläge registrerar vad som skulle ha nekats. I PRODUKTläge (2026-09-12) kräver varje operation en autentiseringsuppgift — en UsernameToken verifierad mot katalogen, ett SAML 2.0- eller SAML 1.1-intyg eller en JWT som den här STS:en utfärdat, en WS-Security-signatur, eller en Kerberos-biljett för den här tjänstens eget SPN — och en OnBehalfOf/ActAs kräver den begärandes egen autentiseringsuppgift och en token som den här STS:en utfärdat inuti den; utvecklingsläge accepterar ingen, som det alltid har gjort. I båda lägena begränsas en begärd wst:Lifetime (wstrust.maxTokenLifetimeMin) och det utfärdade intygets AuthnContext namnger autentiseringsuppgiften snarare än ett lösenord. En beställare vars wsse:Security inte bär någon autentiseringsuppgift autentiseras, i båda lägena, med TLS-klientcertifikatet på anslutningen när denna sfär har utfärdat det till en person eller ett program (#1046), eller när det kommer från en extern certifikatutfärdare och är lagrat i userCertificate på exakt en av deras poster (#1061)."
   },
   "stsmetadata.specs.ws-mex.coverage": {
     "en": "252983aa08edd8d9",
@@ -418,6 +418,10 @@
   "stsmetadata.specs.rfc8414.coverage": {
     "en": "c7a460440d529bfc",
     "text": "full: varje medlem som avsnitt 2 definierar, plus en äkta signerad signed_metadata. Betjänas på den välkända sökvägen och med en sökvägskomponent för utfärdaren tillagd."
+  },
+  "stsmetadata.specs.txn-tokens.coverage": {
+    "en": "6e55b4e84ff73ca6",
+    "text": "partial: utfärdas och ersätts vid tokenslutpunkten för en autentiserad klient som sfärens policy tillåter, från en åtkomsttoken i den här sfären eller en Transaction Token. En uppdateringstoken, en ID Token, en SAML-försäkran och unsigned_json avvisas som subjekt. Förtroendedomänen är sfärens utfärdare."
   },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
@@ -892,8 +896,8 @@
     "text": "Varje AKTIVERAD policy och vilken som är roten, plus en synktoken över exakt de byten; ?since=<token> svarar 304. HÄMTNINGEN ÄR KONTRAKTET — en fjärr-PEP pollar detta med sitt eget intervall och utvärderar lokalt med sin egen kopia av motorn, eftersom en PEP som frågade per begäran vore /xacml/pdp med ett nätverkshopp framför varje åtkomstbeslut. Kräver REMOTE_PEPS — en ANNAN roll än den XACML_USER som de fyra slutpunkterna ovan vill ha, och en annan grupp, eftersom detta är slutpunkten som publicerar de dokument som den här tjänsten upprätthåller sin egen åtkomst med. En INAKTIVERAD policy utelämnas snarare än skickas med en flagga, eftersom en PEP som laddade den skulle upprätthålla en policy som den här tjänsten inte gör."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "Sfärens AuthZEN-attributkatalog — raderna i authzenAttribute på sts-authzen-api, lästa så som POST /access/v1/evaluation läser dem — och de AuthZEN-inställningar som ändrar mappningen eller svaret, plus en egen synkroniseringstoken; ?since=<token> svarar 304. Hämtas bredvid policyerna av containern xacml-pep, vars kant-PDP besvarar AuthZEN med exakt dessa rader, så att en begäran mappas på ett och samma sätt på båda ställena. Kräver REMOTE_PEPS, liksom policyhämtningen. Ett tillägg: /xacml/pep/policies är oförändrad. fgaApplications namnger de applikationer som tillämpar finkornig auktorisering och ingår i synkroniseringstoken: edge-PDP:n vidarebefordrar en utvärdering som gäller en av dem till denna sfärs POST /access/v1/evaluation i stället för att avgöra den själv (#564)."
+    "en": "549c79d777d3ed5f",
+    "text": "Sfärens AuthZEN-attributkatalog — raderna i authzenAttribute på sts-authzen-api, lästa så som POST /access/v1/evaluation läser dem — och de AuthZEN-inställningar som ändrar mappningen eller svaret, plus en egen synkroniseringstoken; ?since=<token> svarar 304. Hämtas bredvid policyerna av containern xacml-pep, vars kant-PDP besvarar AuthZEN med exakt dessa rader, så att en begäran mappas på ett och samma sätt på båda ställena. Kräver REMOTE_PEPS, liksom policyhämtningen. Ett tillägg: /xacml/pep/policies är oförändrad. fgaApplications namnger de applikationer som tillämpar finkornig auktorisering och ingår i synkroniseringstoken: edge-PDP:n vidarebefordrar en utvärdering som gäller en av dem till denna sfärs POST /access/v1/evaluation i stället för att avgöra den själv (#564). agentSubjects gör detsamma för ett subjekt som kan vara en AI-agent (#3028)."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -1292,8 +1296,8 @@
     "text": "RFC 7643 avsnitt 5. Filtrering, sortering, PATCH och bulk stöds; ETag och changePassword gör det INTE, och annonseras som ej stödda snarare än halvt implementerade — en version byggd över en tidsstämpel med en sekunds upplösning vore en samtidighetskontroll som en klient litar på och som är fel, och inget lösenord kontrolleras här så det finns inget att byta. DOKUMENTET ÄR SERVERN: samma objekt som slutpunkterna läser sina gränser från bygger det, så det kan inte annonsera en sidstorlek eller en bulkgräns som inte är den som upprätthålls — och samma tabell som bygger varje WWW-Authenticate-utmaning bygger authenticationSchemes, så ett schema som stängs av försvinner från båda samtidigt. TRE av de sju publicerade schemana har ingen kanonisk `type` i RFC 7643 avsnitt 5 (ett klientcertifikat, en cookie och HOBA, alla tre namngivna av RFC 7644 avsnitt 2) och bär en ärlig egen typ snarare än att utelämnas. LÄSBAR UTAN INLOGGNINGSUPPGIFT, om inte scim.authDiscovery säger något annat: det är där en klient lär sig vilka scheman som finns."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User och Group, med schemat och slutpunkten för var och en (RFC 7643 avsnitt 6) — och, på User, enterprise-tillägget som en schemaExtension, eftersom tillägget DEKLARERAS här snarare än bara mappas."
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User och Group, med schemat och slutpunkten för var och en (RFC 7643 avsnitt 6) — och, på User, enterprise-tillägget som en schemaExtension, eftersom tillägget DEKLARERAS här snarare än bara mappas. Även Agent, där scim.agents är på."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -1346,6 +1350,26 @@
   "stsmetadata.endpoints./scim/v2/Groups/:id.effect": {
     "en": "590332223e3866ae",
     "text": "PUT och PATCH skriver om en grupppost; DELETE tar bort den"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.what": {
+    "en": "bb9a58ae0f952c72",
+    "text": "Av som standard (scim.agents): 501. Agentregistret över SCIM, genom samma åtgärder som /admin-api/agents. En lista kräver ADMIN_READ eller ADMIN_WRITE utöver läsomfattningen, och ett skapande ADMIN_WRITE utöver skrivomfattningen. Namnen är de i draft-wzdk-scim-agent-resource-00, ett individuellt utkast som har gått ut; ingen överensstämmelse med det hävdas. scim.agentGovernance lägger till tillägget i draft-kushwaha-scim-agent-governance-00, på samma villkor."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.effect": {
+    "en": "9cdde9ce077fb5ad",
+    "text": "POST registrerar en agent, och aktiverar den när active är true"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/.search.what": {
+    "en": "c960a7077b4dd5ff",
+    "text": "Avsnitt 3.4.3, för agenter. Av när scim.agents är av."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.what": {
+    "en": "c09e31d1bc4ec992",
+    "text": "För en administratör, eller för den som äger eller driver agenten. En agent avvisas, vad dess klient än har. active: false stänger av, active: true aktiverar eller återupptar, och ingenting häver en begränsning eller återupplivar en avslutad agent. En PUT lämnar orört det som den inte nämner i tjänstens eget tillägg."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.effect": {
+    "en": "6a13b3e26d2fda66",
+    "text": "PUT och PATCH uppdaterar agenten, och active flyttar dess livscykel; DELETE avslutar den"
   },
   "stsmetadata.endpoints./scim/v2/.search.what": {
     "en": "1507f0a2e16f557f",
@@ -2463,6 +2487,210 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). Det som Katalog → Agenter visar: de agenter den här sfären har registrerat, var och en en egen post under ou=agents, sidindelade och filtrerade på en delsträng, en livscykel och en ägare. En agent är inte en person, en klient, ett tjänstekonto eller en enhet. Ett id är en agent. Speglar GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
+    "en": "e22529cfa6bdf2fb",
+    "text": "NON-SPEC (#3028). Hur många giltiga åtkomst- och uppdateringstoken som skulle återkallas om en OAuth-klient registrerades för en agent, och för hur många personer, enbart som siffror. Konsolen frågar innan den registrerar en, med den omfattning som registreringen kräver. Det ändrar ingenting. Speglar POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "6c547e41c3a89202",
+    "text": "NON-SPEC (#3028). create startar en agent som pending. update ändrar dess namn, syfte, beskrivning, start, utgångstid, självständighetsnivå, ägare, ställföreträdare, operatörer eller sponsor. activate, suspend, resume, restrict, unrestrict, quarantine, releaseQuarantine, expire, revoke och terminate flyttar livscykeln, och var och en som stoppar agenten ändrar också autentiseringsuppgifterna. askSponsor ber en person ta över som dess sponsor. review registrerar vad en granskare sade om agenten och om varje gällande delegering, och verkställer det. runDrill stänger av agenten, tar tid på varje dörr tills den nekar, och återställer agenten. issueCredential, rotateCredential, activateCredential, suspendCredential och revokeCredential antecknar en referens. attestWorkload lagrar en hashsumma. resolveCredential namnger den agent som en giltig referens är bunden till. En autentiseringsuppgift ger ingen befogenhet. Ingenting här ändrar en token. Speglar POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "registrerar en agent, flyttar dess livscykel eller registrerar en autentiseringsuppgift"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.what": {
+    "en": "ca1e5961d790ec0f",
+    "text": "NON-SPEC (#3028). En sida med delegeringarna för den angivna agenten och personen, eller sfärens nyaste, i det tillstånd som begärs. Med relationship, en enda: dess gränser, status, historik, kedjan ovanför den, det som har förts vidare från den, dess öppna sessioner och dess godkännanden. Speglar GET /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.effect": {
+    "en": "eeeb80a0fb82c7ae",
+    "text": "listar en agents eller en persons delegeringar, eller läser en"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.what": {
+    "en": "c491100cf1e49c4e",
+    "text": "NON-SPEC (#3028). grant registrerar för vem en agent agerar, inom vilka gränser, för vilka åtgärder och till när. En underordnad delegering kan inte vidga den överordnade. unattended låter agenten köra utan att någon är närvarande, och bara dess sponsor beviljar det. complete anger åtgärderna för en delegering som lagrats utan några, och som inte får någon token förrän dess. Att återkalla en överordnad delegering återkallar det som vilar på den. suspend, resume och revoke tar emot ett skäl till historiken. Ingenting här utfärdar en token. Speglar POST /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.effect": {
+    "en": "9d813eda2daecef9",
+    "text": "beviljar, stänger av, återupptar, kompletterar eller återkallar en delegering"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.what": {
+    "en": "8d45c284241c4ea5",
+    "text": "NON-SPEC (#3028). Varje registrering: utfärdaren, den beviljandetyp som den gäller, dess nycklar, dess sponsor och dess gränser. Speglar GET /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.effect": {
+    "en": "4e95b28fa2e158d9",
+    "text": "listar de plattformar vars agentförsäkringar sfären löser in"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.what": {
+    "en": "119f6bb8f1b4488f",
+    "text": "NON-SPEC (#3028). För en säkerhetsadministratör. En registrering säger vem man litar på och auktoriserar ingenting: ett inlöst beviljande kräver fortfarande en gällande delegering. Speglar POST /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.effect": {
+    "en": "a53b42c34a9fb180",
+    "text": "registrerar, ändrar, stänger av eller tar bort en agentplattform"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.what": {
+    "en": "23f209785da5f959",
+    "text": "NON-SPEC (#3028). En session anger den agent, den delegering och den målgrupp som den öppnades för, om den är aktiv, den session som den fortsätter och den arbetslastuppgift som agenten visade upp i den. En avslutad går att läsa en tid. Speglar GET /admin/agent-sessions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.effect": {
+    "en": "759d3d4f8d5228b6",
+    "text": "listar sfärens körningssessioner för agenter, eller läser en"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.what": {
+    "en": "885ecf4c7b324dd9",
+    "text": "NON-SPEC (#3028). En session ger ingen befogenhet: delegeringen läses fortfarande vid varje utfärdande. Speglar POST /admin/agent-sessions/open."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.effect": {
+    "en": "2c3f111fd21352d7",
+    "text": "öppnar en körningssession för en agent"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.what": {
+    "en": "4835e74547c4fc5b",
+    "text": "NON-SPEC (#3028). Delegeringen och agentens andra sessioner förblir som de är. Speglar POST /admin/agent-sessions/terminate."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.effect": {
+    "en": "5fb5eac9209277bf",
+    "text": "avslutar en körningssession"
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.what": {
+    "en": "d220b6189e5c3279",
+    "text": "NON-SPEC (#3028). Ett beslut efter dess id, eller de nyaste för en agent, en session eller sfären: frågan, delegeringen, sessionen, fakta, policyn med dess revision och hashsumma, och skälet. Varje beslut behålls i agents.decisionRetentionDays dagar, 30 om inget annat är inställt. Speglar GET /admin/agent-decisions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
+    "en": "439ee77e85f2649d",
+    "text": "läser varför agenter tilläts eller nekades"
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.what": {
+    "en": "651bf85b7bbc9465",
+    "text": "NON-SPEC (#3028). En rad för varje agent i sfären: dess syfte, räckvidd, personer, gränser, senaste övning och senaste granskning, och om varje rad fortfarande är det som den ansvariga personen undertecknade. Speglar GET /admin/agent-accountability."
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.effect": {
+    "en": "190b02c8d8d81f9d",
+    "text": "läser vem som ansvarar för varje agent, och om det är undertecknat"
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.what": {
+    "en": "fb806ba6b0661b35",
+    "text": "draft-sharif-agent-audit-trail-12, ett individuellt Internet-Draft (#3028). JSON Lines: varje post anger hashsumman för den föregående och signeras med en av sfärens nycklar. Kedjan skapas när den exporteras. Av som standard (agents.auditTrailExport)."
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.effect": {
+    "en": "9cb2a33c605be78d",
+    "text": "exporterar det som finns lagrat om en agent eller session"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing.what": {
+    "en": "b238fe2c513b378a",
+    "text": "NON-SPEC (#3028). Det som personer låter agenter upprepa, nyast först. Inget beviljas här: det kommer från personens eget godkännande i användarportalen. Speglar GET /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "d50f55521016a1c1",
+    "text": "NON-SPEC (#3028). Agentens nästa begäran frågar personen. Speglar POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "5974910c2d02bd09",
+    "text": "avslutar ett stående godkännande för gott"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.what": {
+    "en": "1fe7b3ce876d7d31",
+    "text": "NON-SPEC (#3028). Efter en granskning. Ett återkallat förblir återkallat. Speglar POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.effect": {
+    "en": "6bd8f90d5d335475",
+    "text": "återställer ett som upphörde på grund av ett fel eller av risk"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.what": {
+    "en": "ceb9277d2d11d3e6",
+    "text": "NON-SPEC (#3028). Bara där policyn agent-approval låter en administratör välja, och aldrig längre än personen godkände. Speglar POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.effect": {
+    "en": "383a48ba526c5041",
+    "text": "ger ett godkännande färre dagar eller färre körningar"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk.what": {
+    "en": "809f0ffb72cd5428",
+    "text": "NON-SPEC (#3028). En agents risknivå, om den är märkt som komprometterad, och bedömningarna bakom. Om ingen agent anges, de agenter som är märkta. Speglar GET /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.what": {
+    "en": "c05f8bf33804b37f",
+    "text": "NON-SPEC (#3028). En poäng, aldrig en nivå: agentauktoriseringspolicyn säger vad nivån ändrar. En märkt agent stängs av och avvisas överallt, och bara en säkerhetsadministratör tar bort märkningen. Speglar POST /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.effect": {
+    "en": "b23929f9a63c8ffa",
+    "text": "poängsätter en agent, eller sätter eller tar bort märkningen som komprometterad"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts.what": {
+    "en": "1faeaa42b3d7c5c3",
+    "text": "NON-SPEC (#3028). De värdar som sfärens agenter körs på och deras sessionsräknare. ?host= är en värd. Speglar GET /admin/agent-hosts."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
+    "en": "8066bb7f1a105cfb",
+    "text": "NON-SPEC (#3028). En administratör anger ägarna och operatörerna, var och en en person eller en grupp i katalogen. Speglar POST /admin/agent-hosts/create."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
+    "en": "d6db5246da585097",
+    "text": "skapar en agentvärd"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
+    "en": "13bc00f3046cfdee",
+    "text": "NON-SPEC (#3028). Den sista ägaren kan inte tas bort. Speglar POST /admin/agent-hosts/update."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
+    "en": "6f9a7fd8bb8a7509",
+    "text": "ändrar en agentvärd"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
+    "en": "4c77b508534f4349",
+    "text": "NON-SPEC (#3028). Dess sessioner och spärrar försvinner med den, och dess agenter avvisas för att de saknar värd. Speglar POST /admin/agent-hosts/delete."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
+    "en": "b1fafd289b2cc1a0",
+    "text": "tar bort en agentvärd"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
+    "en": "20ffb6ec9b42b0f9",
+    "text": "NON-SPEC (#3028). Den avslutade sessionen räknas fortfarande bland de unika sessionerna. Speglar POST /admin/agent-hosts/end-session."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
+    "en": "4c86241f9f0d9b72",
+    "text": "avslutar en agentvärdssession"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds.what": {
+    "en": "06d124b32d185ee4",
+    "text": "NON-SPEC (#3028). En sida med begränsningsspärrarna på sfärens agentvärdar, de gällande först, efter ?host=, ?agent=, ?delegation=, ?platform=, ?person= och ?state=. En spärr gäller en person på en värd. Speglar GET /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.what": {
+    "en": "1689b34e66b4f11e",
+    "text": "NON-SPEC (#3028). Stoppar, i varje process, de agenter som agerar för en person på en agentvärd, och meddelar personen och varje administratör. Speglar POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.effect": {
+    "en": "b6c4b5f76c26a6fb",
+    "text": "sätter en begränsningsspärr"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
+    "en": "05047c9791bb689d",
+    "text": "NON-SPEC (#3028). Häver en spärr en gång och behåller de stående godkännandena under den. Speglar POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
+    "en": "d6db07fc2dee78d4",
+    "text": "häver en begränsningsspärr"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/check.what": {
+    "en": "9853cc0b8187fc0f",
+    "text": "NON-SPEC (#3028). Om en agent får fortsätta på en värd. Ingen värd innebär avvisning. Ingen konsolsida har den: en gateway eller ett skript frågar."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.what": {
+    "en": "d9a8168017bfd06e",
+    "text": "NON-SPEC (#3028). Skickar en engångslänk med e-post till agentens ägare, en operatör eller en administratör, på den adress som katalogen har. Speglar POST /admin/agent-evidence/offer."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.effect": {
+    "en": "b5203db9e56c00d7",
+    "text": "skickar en länk för arbetslastbevis med e-post"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). Det som Katalog → Maskinvarutokens visar: de fysiska säkerhetsnycklar och smarta kort som den här sfären registrerat, var och en utifrån sin egen attestering, sidindelade och sökbara på serienummer eller person, med nycklarna och certifikaten på var och en. Speglar GET /admin/hardware-tokens."
@@ -2932,8 +3160,8 @@
     "text": "WSDL 1.1 med WS-SecurityPolicy. Varje trust-version (maj 2004, februari 2005, 1.3 och 1.4) har en egen port type med de operationer den definierar, där varje indata och utdata namnger sin wsa:Action, och en SOAP 1.1- och en SOAP 1.2-port på /sts. Autentiseringsuppgifterna är en UsernameToken, ett SAML 2.0- eller SAML 1.1-intyg, en JWT, en X.509-signatur, en Kerberos-biljett när wstrust.acceptKerberos är på, och ett TLS-klientcertifikat när wstrust.acceptClientCertificate är på. Serveras med Cache-Control: no-store."
   },
   "stsmetadata.endpoints./sts/metadata/capabilities.what": {
-    "en": "58631087b8e5323a",
-    "text": "Ett IYA-STS-tillägg (urn:iya-sts:metadata:token-capabilities:1): varje autentiseringsuppgift som /sts accepterar, varje tokentyp den utfärdar, och varje par som stödd, villkorad eller ej stödd med sina villkor, byggt från de gällande inställningarna. Serveras med Cache-Control: no-store."
+    "en": "1fa51ec667c5e803",
+    "text": "Ett Iya-STS-tillägg (urn:iya-sts:metadata:token-capabilities:1): varje autentiseringsuppgift som /sts accepterar, varje tokentyp den utfärdar, och varje par som stödd, villkorad eller ej stödd med sina villkor, byggt från de gällande inställningarna. Serveras med Cache-Control: no-store."
   },
   "stsmetadata.endpoints./sts/metadata/capabilities.xsd.what": {
     "en": "c38652777c26f595",

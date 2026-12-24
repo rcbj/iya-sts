@@ -26,6 +26,11 @@ is why it is shaped the way it is.
 | `social_idps.js` | A dummy of each of the 39 named social providers (#1689), at `/social/{id}` |
 | `pep_app.js` | The application the remote XACML PEP protects as a reverse proxy (#1760), at `/pep-app`: every page echoes what reached it as JSON |
 | `pep_app_identity.js` | What `/pep-app` reads of the identity the proxy forwards (#1760, D11): a Bearer JWT decoded and checked, and the application's SAML ACS |
+| `agent_lab.js` | The agent lab (#3028), at `/agent-lab`: its setup, its call log and its paths |
+| `agent_services.js`, `agent_model.js`, `agent_assistant.js`, `agent_a2a.js`, `agent_issuers.js`, `agent_key.js`, `agent_outbound.js`, `agent_arrivals.js`, `agent_mcp.js` | The parties of a whole agent scenario, and what reached each (#3028) |
+| `agent_runner.js`, `agent_gateway.js`, `agent_tool.js` | The lab's three parties: agents that play a script, the MCP gateway, and the tools |
+| `agent_lab_service.js` | What the lab asks of the realm: its JWKS, its token endpoint with `private_key_jwt`, its AuthZEN endpoint |
+| `agent_lab_txn.js` | A gateway and a tool for a Transaction Token (#3028, section 22): `forward()` is the gateway's two headers, `TransactionTool.decide()` is what a tool checks before it acts. It mounts nothing and binds nothing; `tests/protocol/sts_agent_txn_token.js` runs both on sockets. `toolCheck()` is the same for the lab's own tools, added with `AgentTool.check()`. |
 | `payroll.js` | Payroll (#2441), a dummy application people sign in to with the service: `/payroll`, `POST /payroll/login`, `/payroll/callback`, `POST /payroll/logout` |
 
 Node built-ins, `bunyan`, `qrcode`, `kerberos`, and since #1760 `xml-crypto`
@@ -293,6 +298,131 @@ insert (2000 paths); the slow page's delay is one request's. It needs
 nothing of the service, so the test stack's companion runs with no
 bootstrap secret and its Kerberos TCP service off.
 
+## The agent lab (#3028)
+
+`/agent-lab` plays agents, a tool gateway and tools against one realm of the
+service. `agent_lab.js`'s header lists the paths. `_setup` names the realm, the
+tools and the clients, and answers a public key for each client; the caller
+registers them, with the delegations. Nothing in the code names a tool, an
+operation or a resource.
+
+A call is two exchanges and one decision:
+
+1. The agent exchanges the person's token for one addressed to the gateway.
+2. The gateway verifies it and asks the realm's AuthZEN endpoint about the
+   agent, the delegation and the session the token names.
+3. On a yes, the gateway exchanges that token, as the agent it is itself, for
+   one addressed to the one tool, and calls the tool with it.
+
+Each token is for one API and asks for that API's permission: the gateway's
+own (`gateway.scope`) and then the tool's. In product mode a token that asked
+for the permissions of several APIs would be addressed to all of them, and
+both the gateway and the tool refuse one addressed to anybody else. A tool's
+`scope` may be the permission's full identifier; its token carries the name.
+A Transaction Token has no scope that its access token has not, so the gateway
+declares a permission of the tool's name where one is to go through to it.
+
+What must stay true:
+
+* **A no that a person can lift says so** (use case 14.2), in the obligation
+  the gateway declares (`custom`). With `_meta.authorization_details` in the
+  call it exchanges, which asks the person, and asks AuthZEN about the token it
+  gets back before it calls the tool. Without them it answers
+  `approval-needed`. Any other no is final.
+* **The gateway enforces and never decides.** `tools/list` asks about each
+  tool, `tools/call` asks again, and an answer is used once. A rule about who
+  may use a tool belongs in the realm's `agent-authorization` policy.
+* **No answer is said as no answer.** Where the realm did not answer, the
+  gateway lists nothing, calls nothing and says `not-asked`, and the assistant
+  tells the person that. A list with the tool left out reads as "no such tool".
+  **The realm's keys are such a question too**: a token nobody could look at
+  is `not-asked`, or a 503 at a door that speaks plain HTTP, and never a 401,
+  which says that the token is bad (`bearerJwt()`'s `unread`, #3251).
+* **A tool trusts nobody**, the gateway included. Its `CHECKS` hold the token
+  it got against the call it got. Another check is added with `check()`, in a
+  file of its own.
+* **A Transaction Token is held to the access token by delegation ids**, never
+  by `act`. The gateway re-delegates, so the tool's token is of a delegation
+  under the caller's: `relationshipId` or one of `relationshipAncestors` has to
+  be `tctx.delegation`. Whether two signed tokens are of one chain is a check
+  of validity and stays here; who may do what is the realm's. A call that
+  brings one is always checked, and `transactionToken: true` on a tool in
+  `_setup` refuses a call without one.
+* **The parties reach each other over HTTP**, though they share a process, so
+  a test can stand in for any of them.
+* **It dials only the origins the companion was started with**, and always
+  verifies: `COMPANION_STS_TLS_INSECURE` does not reach it.
+* **No token is answered or logged.** The call log holds hashes.
+
+**The parties of a whole scenario are here too**, for the end-to-end jobs
+(`tests/protocol/sts_agent_e2e_*.js`), in front of any gateway and not only
+the lab's own. `agent_lab.js`'s header lists their paths:
+
+* `agent_services.js`: MCP services with records. A payroll, a ledger and a
+  store of per-person documents are three setups, never code.
+* `agent_model.js`: a model provider in the OpenAI shape. It is a table of
+  rules the setup gives, and takes its own key alone. `{context}` in an answer
+  is what its caller gave it as system messages.
+* `agent_assistant.js`: an agent that asks that model what to do and does it.
+  `POST agents/{name}/call` has it make one request instead, with a token of
+  its own and no model. An `access` says how it is let in somewhere: headers,
+  or a token it asks for. `header` puts that token in another header, and
+  `gate` is a second token for a gateway in front of a peer that has its own.
+  `workload` in a task is a JWT-SVID it shows as the actor token.
+  `agent_a2a.js`: an agent that others ask, over A2A 1.0.
+* `agent_issuers.js`: another organization's issuer. A person signs in there
+  on a page with a button for each of its people and no password, and its
+  token endpoint makes an Identity Assertion Authorization Grant of that
+  sign-in. The service consumes such a grant and issues none, so the issuer
+  has to be here.
+* `agent_key.js`: the key an agent's tokens are bound to, and its proofs (RFC
+  9449). **The lab's own gateway takes a bound token only with a fresh proof
+  for that request**, and a service, where nobody can check one, takes none.
+  A task's `proof` has it go wrong on purpose.
+* `agent_outbound.js`: the gateway another organization's requests leave by.
+  It forwards to the address its route names and reads nothing.
+* `agent_signals.js`: the lab's end of a Shared Signals push stream (RFC 8935).
+  A verified event stops every token issued up to then for the agent, the
+  delegation or the session it names, before the realm is asked anything. Each
+  door asks it. **A lost event may not let anybody in**: the model door and the
+  A2A front also ask the realm by introspection, and the MCP door asks AuthZEN,
+  so the event only makes the answer sooner. **`POST _fault` with
+  `signature-only`** on `gateway` or `service:{name}` turns all of that off: it
+  is the party that never asks, and shows that a withdrawn agent goes on until
+  its token expires. The gateway still needs a decision for each tool call.
+* `agent_backends.js` and `agent_bridge.js`: back ends that take a SAML 2.0
+  assertion or a Kerberos ticket and no token, a bus in front of them, and what
+  a tool that names a `backend` does to reach one. The bridge asks the realm,
+  over WS-Trust's `ActAs` or by an RFC 8693 exchange for an AP-REQ, so the
+  realm's policy decides there as everywhere. **MIT Kerberos reads its keytab
+  from the environment, which the process shares**, so `MitAcceptor.accept()`
+  is given a keytab and takes one at a time. The ticket is answered as the
+  encrypted one it is, for a job that holds the key to open.
+
+**A tool that is not there and one that is not permitted are refused in the
+same words**, by the gateway and the service. Two answers would tell a caller
+what discovery hid from it.
+* `agent_arrivals.js`: what reached each of them. **A job asserts on this,
+  never on what an agent said it sent.** A row has a token's claims and never
+  the token. A job names the secrets it knows, and each row answers which of
+  them were in it.
+
+**With `model.retrieval` the lab's gateway reads for the model**: it exchanges
+the token of whoever asks, calls that one tool for them, and puts the answer
+before the question. It asks the provider nothing when the read is refused, and
+the provider never has the token.
+
+**A tool that is not there and one that is not permitted are refused in the
+same words**, by the gateway and the service. Two answers would tell a caller
+what discovery hid from it.
+
+An agent's own token requests go to the realm; everything else it dials is an
+origin in `COMPANION_AGENT_ORIGINS` or the companion itself. **People are not
+here**: they are browser windows a job drives on the service's own pages.
+
+`mode: "passthrough"` forwards the caller's own token to the tool. It is the
+mistake the lab exists to show: the tool refuses it.
+
 ## Payroll: an application people sign in to (#2441)
 
 The PQC passkey demonstrations needed an application that is not the
@@ -375,9 +505,13 @@ not, the ACS accepting a signed response for its audience and setting
 foreign-audience or unsigned response refused with no cookie. Section 11 holds
 payroll: the authorization request a bound Sign in sends, the code exchanged
 with its challenge's verifier, a state that exchanges once, and an ID Token
-that fails its signature or its nonce signing nobody in.
+that fails its signature or its nonce signing nobody in. Section 12 holds
+where `/agent-lab` is dispatched; `tests/agent_lab.js` holds the lab against a
+stand-in realm, and `tests/agent_lab_parties.js` a scenario's parties.
 
-**ONE PROTOCOL JOB NEEDS THE COMPANION SINCE #1760**, and so it is on the
+**THREE PROTOCOL JOBS NEED THE COMPANION**: `sts_agent_mcp.js` and
+`sts_agent_audit.js` drive `/agent-lab` at `STS_COMPANION_URL` and skip where
+it is unset, and the remote PEP's has since #1760, and so it is on the
 test stack: `docker-compose-run-tests.yml`'s `companion`, in every local
 mode, pinned at `.49`, with `XACML_PEP_UPSTREAM_URL=http://companion:9700`
 handed to the runner. `tests/protocol/sts_xacml_remote_pep.js` section 10

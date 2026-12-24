@@ -484,6 +484,49 @@ either), and the payload permits **no member beyond `iss`, `sub`, `nbf`, `exp`
 and `vc`** — no `iat`. A verifier meeting an LD-proof entry should report it as
 unverifiable, not invalid: it is somebody else's conforming document.
 
+### Credentials about agents
+
+**Off by default.** With `oid4vci.agentCredentials` on, the issuer offers two
+more `dc+sd-jwt` configurations. The types are this service's own, not those of
+any specification.
+They are not the holder-made delegations of `draft-ietf-oauth-delegate-sd-jwt`,
+which this service neither issues nor verifies.
+
+| Configuration | Scope | `vct` | About |
+|---|---|---|---|
+| `AgentCredential` | `agent_credential` | `urn:iya:sts:sd-jwt-vc:agent` | an [agent](agents.md) |
+| `DelegationCredential` | `delegation_credential` | `urn:iya:sts:sd-jwt-vc:delegation` | a [delegation](agent-delegation.md) to one |
+
+**Who is issued one** is decided by the realm's `access-control`
+[XACML](xacml.md) policy: the agent itself, a person who owns it, or an
+administrator (`ADMIN_WRITE`). An operator, a sponsor and the person who
+delegated are not. Its `agentCredentialRelations` parameter changes the list.
+Who asks is read from the access token, which must be one this realm signed
+and has not revoked, in development mode too. An agent asks with its own
+client credentials token, and not with one it holds for a person. The
+Credential Request says only which one is wanted, with `agent_id` or
+`delegation_id`; an agent asking about itself needs no `agent_id`. Anybody
+else is answered `credential_request_denied`. A deferred credential is decided
+again when it is collected.
+
+**The agent must be good now**, by the same two policies that decide its
+tokens (see [What an agent may do](agents.md#what-an-agent-may-do)). None is
+issued about an agent that is suspended or on hold, whose sponsor is disabled,
+or that the realm's `agent-authorization` policy refuses. A
+`DelegationCredential` also needs what a token on that delegation needs:
+operations in the delegation, and an agent host. A delegation that asks for an
+approval of each use has none.
+
+**It grants nothing.** No endpoint here accepts it as a token, and it signs
+nobody in. When it is presented to this realm's Verifier, the policies are
+asked again: an agent that is suspended, held, expired or revoked since is
+refused, whatever the credential says. Other verifiers read the status list,
+which reports `SUSPENDED` or `INVALID` as the register changes. A hold, a
+disabled sponsor and a change of the policy are not in it. A
+credential ends no later than the agent or the delegation does.
+
+The portal's wallet page does not offer them.
+
 ### What is not built yet, and why
 
 The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#openid4vci).
@@ -545,7 +588,7 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 | `oid4vci.didHolderBinding` | `OID4VCI_DID_HOLDER_BINDING` | *(empty)* | yes | The configurations bound to the person's proved `did:jwk` or `did:key` instead of to a key. |
 | `oid4vci.statusListTtlS` | `OID4VCI_STATUS_LIST_TTL_S` | `300` | yes | The `ttl` (and HTTP `max-age`) of this realm's status lists. |
 | `oid4vci.statusListLifetimeS` | `OID4VCI_STATUS_LIST_LIFETIME_S` | `86400` | yes | How long a status list token, or a Bitstring Status List credential, says it is valid. |
-| `oid4vci.issuerDisplayName` | `OID4VCI_ISSUER_DISPLAY_NAME` | `Iya STS Credential Issuer` | yes | The metadata's `display.name`. |
+| `oid4vci.issuerDisplayName` | `OID4VCI_ISSUER_DISPLAY_NAME` | `Iya-STS Credential Issuer` | yes | The metadata's `display.name`. |
 | `oid4vci.domainLinkageLifetimeS` | `OID4VCI_DOMAIN_LINKAGE_LIFETIME_S` | `31536000` | yes | How long the Domain Linkage Credential says it is valid. |
 | `oid4vci.sdJwtIssuerDid` | `OID4VCI_SD_JWT_ISSUER_DID` | `false` | restart | Name the plain `dc+sd-jwt` configuration's issuer by `did:web`. |
 | `oid4vci.ldpVcIssuerDid` | `OID4VCI_LDP_VC_ISSUER_DID` | `false` | restart | The same for the plain `ldp_vc` configuration. |

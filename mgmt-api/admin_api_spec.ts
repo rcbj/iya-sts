@@ -199,7 +199,8 @@ class AdminApiSpec {
    * Returns the scope an operation needs: `admin:read` for a GET and for
    * `POST /admin-api/transactions/status` (#2447), `admin:write` for any
    * other method, `admin:security` for a write of
-   * `/admin-api/policies/{action}` (#645), `device:compliance` for `POST
+   * `/admin-api/policies/{action}` (#645), of `/admin-api/agent-platforms`
+   * and of an agent's approval policy (#3028), `device:compliance` for `POST
    * /admin-api/device-compliance`, and `xacml:pep-audit` for `POST
    * /admin-api/pep-audit` (#1827).
    *
@@ -236,6 +237,16 @@ class AdminApiSpec {
     // say `admin:write` and the scheme's description says the rest.
     if (String(method).toUpperCase() !== 'GET' &&
         /^\/admin-api\/policies\/\{action\}$/.test(String(path || ''))) {
+      return 'admin:security';
+    }
+    // Every write of an agent platform registration, and an agent's acts that
+    // are a security administrator's whatever their body says (#3028).
+    if (String(method).toUpperCase() === 'POST' &&
+        (/^\/admin-api\/agent-platforms\//.test(String(path || '')) ||
+         ['/admin-api/agents/setApprovalPolicy',
+          '/admin-api/agents/setUnassessedRisk',
+          '/admin-api/agent-risk/clearCompromise'].indexOf(
+           String(path || '')) >= 0)) {
       return 'admin:security';
     }
     // A POST the route table marks readsOnly (#2447). The gate asks
@@ -391,8 +402,8 @@ class AdminApiSpec {
     return {
       openapi: '3.1.0',
       info: {
-        title: consoleDocument ? 'IYA STS admin console operations'
-                               : 'IYA STS management API',
+        title: consoleDocument ? 'Iya-STS admin console operations'
+                               : 'Iya-STS management API',
         version: opts.version || '0.0.0',
         description: (consoleDocument ? CONSOLE_PARAGRAPH + '\n\n' : '') +
                      this.describe(authRequired),
@@ -543,7 +554,7 @@ const CONSOLE_PARAGRAPH =
   '/admin-api/openapi.json.';
 
 const DESCRIPTION_OPENING =
-  'The management API of IYA STS: everything the /admin console ' +
+  'The management API of Iya-STS: everything the /admin console ' +
   'shows and everything it can change, over JSON, with no browser.';
 
 // ---------------------------------------------------------------------------

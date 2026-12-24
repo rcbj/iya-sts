@@ -266,6 +266,11 @@ not drawn.
 | Connected claim sources | `/portal/claim-sources` |
 | Sign-in requests (CIBA) | `/portal/ciba` |
 | Access requests waiting for you as an approver, and approvals you gave that you can revoke (AuthZEN, #1180, #1203) | `/portal/access-requests` |
+| Agent approvals: tasks waiting for you (#3028) | `/portal/agent-approvals` |
+| Agent notifications (#3028) | `/portal/agent-notifications` |
+| What agents may do for you: delegate to an agent, suspend, resume and revoke (#3028) | `/portal/agent-delegations`, `/portal/agent-delegations/delegation` |
+| Agent hosts you own or operate (#3028) | `/portal/agent-hosts`, `/portal/agent-hosts/host` |
+| Workload evidence for an agent, from a mailed link (#3028) | `/portal/agent-evidence` |
 | Your devices | `/portal/devices` |
 | Your self-issued IDs | `/portal/self-issued` |
 | Add a credential to your wallet, and the ones issued to you | `/portal/wallet` |
@@ -278,6 +283,93 @@ not drawn.
 | Sign in a device | `/portal/device` |
 | Resources I own: roles, groups, service accounts, applications | `/portal/owned/roles`, `/portal/owned/groups`, `/portal/owned/service-accounts`, `/portal/owned/applications` |
 | Sharing: what you share through User-Managed Access, and what others share with you ([User-Managed Access](uma.md#sharing-on-the-portal)) | `/portal/shared`, `/portal/shared-with-me` |
+
+### Agent approvals, notifications, delegations and hosts
+
+Five pages in **How I sign in**, beside sign-in requests and access
+requests. An approval here is not a CIBA sign-in request, and it is
+not an AuthZEN access request.
+
+#### Agent approvals
+
+`/portal/agent-approvals` lists the actions agents have asked the signed-in
+person to approve, twenty at a time: the operation, the resource, every detail
+as the agent sent it, the agent, whom it acts for, the delegation, the
+session, the scopes, where the token would be used, the risk and when the
+request expires. A payment also shows its payee, amount and currency. **Approve** and **Deny**
+answer it. An approval may ask the person to sign in again, with a passkey
+where the delegation requires one. One that is approved and not used yet can
+be withdrawn. See [Approving one transaction](agents.md#approving-one-transaction).
+
+Where the [`agent-approval` policy](agent-approvals.md#the-policy)
+allows it, an approval has **Let this repeat**, with how long, how many runs
+and which details may differ. What still repeats is listed below the tasks,
+each with **Revoke**. See
+[A recurring activity](agent-approvals.md#a-recurring-activity).
+
+If the page cannot read the list, it says so. It never shows an empty list
+instead.
+
+#### Agent notifications
+
+`/portal/agent-notifications` lists what that person has been told about
+agents, the newest first, twenty at a time: a [restriction
+hold](agents.md#restriction-holds) placed or restored. A realm's
+administrators see there what they were told too.
+
+#### Agent delegations
+
+`/portal/agent-delegations` lists what you have let agents do for you,
+twenty at a time, and has the form that lets another one. You name the agent
+by its id, the scopes, the audiences and the operations it may use, and for how
+many days, up to 365. A delegation that lists no operations is refused. You can
+also name resources, the agents it may pass the delegation on to, how many
+agents may act one after another, and whether each use needs your approval.
+You can delegate only what you may do yourself, and what you lose the agent loses
+([Agents](agents.md)). A person has at most 100 delegations active or
+suspended at once.
+
+A row opens `/portal/agent-delegations/delegation`, with the limits, the
+history, and any delegation the agent has made from it. You can suspend it,
+resume what you suspended, or revoke it. Revoking ends everything the agent
+passed on as well, and cannot be undone. Somebody else's delegation is
+answered as one that does not exist.
+
+#### Agent sponsorships
+
+`/portal/agent-sponsorships` lists the agents somebody has asked you to
+[sponsor](agent-governance.md#when-a-sponsor-leaves), each with **Accept** and
+**Decline**, and the agents you are the deputy of, with whether their owner
+can act now. Accepting makes you the sponsor and resumes nothing.
+
+For the person a realm names as accountable, the page links to
+`/portal/agent-sponsorships/record`, the
+[accountability record](agent-governance.md#the-accountability-record), which
+they read and sign there.
+
+#### Agent hosts
+
+`/portal/agent-hosts` lists the agent hosts you own or operate,
+twenty at a time.
+
+#### One agent host
+
+A name on that list opens `/portal/agent-hosts/host`, with the host's
+id in the query. An owner can change the operators, the other roles
+and the owners, except the last owner. An operator can change roles
+and cannot assign operators. Creating, deleting and renaming a host
+are not done here. A security-administrator policy is not changed
+here.
+
+#### The workload-evidence page
+
+`/portal/agent-evidence` is the page a workload-evidence link opens. It is
+not in the column. Sign in as the person the message was sent to. The page
+names the agent and its SPIFFE credentials. Choose one, write what runs
+behind it, and say for how many days the evidence counts, up to 365. The
+service records a digest of the text and not the text, so keep a copy if you
+need the words again. The link works once, for fifteen minutes
+([Agents](agents.md#the-workload-evidence-link)).
 
 **Resources I own** is a section of the portal's column with four pages. Each
 lists the roles, groups, service accounts or applications whose owners name

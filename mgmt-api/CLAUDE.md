@@ -1495,12 +1495,13 @@ The server-rendered console held a relying-party session that named the
 sign-on session it came from and ended with it, so a sign-out or an expiry
 closed the console at once. A console that is a client of this API holds a
 token instead, and a token is good until it expires unless somebody asks. The
-gate asks, straight after the revoked-or-disabled check
-(`AdminApi.endedSessionOf()`, 401 `invalid_token`, `STS-API-0126`).
+gate asks, straight after the revoked-or-disabled check, all of it in
+`common/token_standing.ts` (401 `invalid_token`, `STS-API-0126`; 503
+`STS-API-0154` where the token register could not be read).
 
 * **NO TOKEN CARRIES A SESSION IDENTIFIER**, and none was added. The token
   registry was told which session an issuance ran on (`signJwt()`'s third
-  argument) and is asked by `jti` (`stats.sessionIdOfJti()`); the session is
+  argument) and is asked by `jti` (`stats.sessionIdOfJtiOrThrow()`); the session is
   asked of `authn/` through `oauth2.sessionIsLive()`. Both in the realm that
   issued the token, which is where the code flow ran.
 * **IT IS FOR EVERY CLIENT, NOT THE CONSOLE'S ALONE.** An administrative token
@@ -3019,6 +3020,44 @@ administrator's door to ask. **Since #595 it is the only door**: that
 demonstration document was deleted, and its principal rows are this
 operation's `database` (`?databasePage=`), which `sts_kerberos_samba.js` reads
 for the salts and kvnos it hands Samba.
+
+## AN AGENT AND WHAT LIMITS AGENTS (#3028, 2026-12-23)
+
+`stewardRefusalOf()` asks two things of every write an agent makes, before the
+act: whose entry it names (`entriesNamed()`, `common/agent_stewards.ts`) and
+whether the route or a setting in its body is something that limits agents
+(`common/agent_limits.ts`). **A new first path segment here is refused for an
+agent until it is in `AREAS` of `xacml/agent_limits_policy.ts`**, and an act
+that writes a policy, gives rights, undoes a revocation, or changes what is
+trusted, recorded or accepted goes in that file's other lists.
+`tests/agent_limits.js` F2 fails for a segment nobody listed.
+
+## THE AGENT OPERATIONS ASK ONE DOOR (#3028, 2026-12-23)
+
+`agent_door.ts` is what every `/admin-api/agent-*` operation asks before it
+reads the body's meaning: `admit()` puts the caller, the object and the act to
+the access-control policy (`common/agent_administration.ts`), and audits and
+answers a refusal. No module here reads a scope or a role. `/agents` asks from
+`common/agents.ts` instead, because the register knows which attributes an
+update changes, and `/agent-hosts` asks both: the door for the act, the
+register for the owners it would leave. **A new operation passes its kind, id
+and act**; `tests/agent_admin_policy.js` 4 walks each module's `ROUTES` with no
+policy deciding, and fails on one that answers. **`may()` is for a page that
+offers an act**: the same question with `preview`, which the policy point
+neither audits, counts nor signals, asked of the rows drawn and no others.
+
+**An unknown action of a resource whose actions are a row each**
+(`/agent-hosts/create` and its siblings, where `/users/:action` is one row)
+is a 400 naming the actions there are, never Express's 404.
+`registerUnknownActions()` makes it from the table, behind the gate and after
+every row, so a new resource needs nothing. It is middleware and not a route,
+or the metadata page would ask for a description of it.
+
+**`agent_accountability_api.ts` is the exception that asks nothing more**: both
+of its operations read the whole realm, so `admin:read` is the gate's to
+check. The record is signed on the portal, by the person a setting names, and
+no operation here signs it. The audit trail is answered as
+`application/jsonl`, a file, and 403 while its setting is off.
 
 ## OWNERS: `owner:read` AND `owner:write` (#607, 2026-10-13)
 

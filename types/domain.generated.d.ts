@@ -7,6 +7,96 @@
 
 declare namespace IyaDomain {
   /**
+   * An agent registered in a realm. It is not a person, a client, a service
+   * account or a device.
+   */
+  interface Agent {
+    identifier: string;
+    owner?: string;
+    sponsor?: string;
+    lifecycle?: string;
+    lifecycleChange?: string;
+    displayName?: string;
+    purpose?: string;
+    createdBy?: string;
+    expiresAt?: string;
+    description?: string;
+    capabilities?: string[];
+    operators?: string[];
+    approvalPolicy?: string;
+    unassessedRisk?: string;
+    compromised?: string;
+    counted?: string;
+    validFrom?: string;
+    autonomyLevel?: string;
+    deputy?: string;
+    sponsorOffer?: string;
+    forbiddenOperations?: string[];
+    forbiddenResources?: string[];
+    operationClasses?: string[];
+    review?: string;
+    pauseConditions?: string[];
+    pauseRules?: string[];
+    drill?: string;
+    records?: string;
+    realm?: string;
+  }
+
+  /**
+   * A human-to-agent relationship. It is not an OAuth delegated permission and
+   * it confers no authority.
+   */
+  interface AgentDelegation {
+    identifier: string;
+    delegator?: string;
+    delegate?: string;
+    sponsor?: string;
+    scopes?: string[];
+    audiences?: string[];
+    resources?: string[];
+    operations?: string[];
+    depth?: number;
+    expiresAt?: string;
+    status?: string;
+    history?: string;
+    parent?: string;
+    delegates?: string[];
+    approval?: string;
+    backupApproverGroup?: string;
+    operationClasses?: string[];
+    unattended?: boolean;
+    notBefore?: string;
+    realm?: string;
+  }
+
+  /**
+   * An outside platform whose agent assertions this realm redeems. It says who
+   * is believed. It authorizes nothing by itself.
+   */
+  interface AgentPlatform {
+    identifier: string;
+    name?: string;
+    profile?: string;
+    issuer?: string;
+    tenantClaim?: string;
+    tenantValue?: string;
+    jwks?: string;
+    jwksUri?: string;
+    sponsor?: string;
+    scopes?: string[];
+    audiences?: string[];
+    operations?: string[];
+    host?: string;
+    firstUse?: boolean;
+    agentLimit?: number;
+    delegationDays?: number;
+    federation?: string;
+    status?: string;
+    createdBy?: string;
+    realm?: string;
+  }
+
+  /**
    * Something this service issues to or accepts from, in any protocol.
    */
   interface Application {
@@ -642,6 +732,7 @@ declare namespace IyaDomain {
     tlsClientCertificateThumbprint?: string;
     confidential?: string;
     accessTokenTtlS?: string;
+    accessTokenFormat?: string;
     idTokenTtlS?: string;
     refreshTokenTtlS?: string;
     refreshIdleSeconds?: string;
@@ -1318,6 +1409,9 @@ declare namespace IyaDomain {
   }
 
   interface Concepts {
+    Agent: Agent;
+    AgentDelegation: AgentDelegation;
+    AgentPlatform: AgentPlatform;
     Application: Application;
     AttributePolicy: AttributePolicy;
     AttributeSource: AttributeSource;

@@ -154,6 +154,10 @@
 #                                             # SAML interoperability peers
 #                                             # (#189-#192; default memory and
 #                                             # single-node, empty for none)
+#   STS_TEST_AGENT_GATEWAYS_MODES=memory ./run-tests.sh
+#                                             # the modes that bring up the four
+#                                             # MCP gateways nobody here wrote
+#                                             # (#3028; default none)
 #   STS_TEST_PEP_CLUSTER_MODES=memory ./run-tests.sh
 #                                             # the modes that bring up the
 #                                             # two-member remote PEP cluster
@@ -431,6 +435,24 @@ STS_CONFORMANCE_TIMEOUT="${STS_CONFORMANCE_TIMEOUT:-15600}"
 # ---------------------------------------------------------------------------
 STS_TEST_SAML_PEERS_MODES="${STS_TEST_SAML_PEERS_MODES-memory,single-node}"
 STS_SAML_PEERS_TIMEOUT="${STS_SAML_PEERS_TIMEOUT:-900}"
+
+# ---------------------------------------------------------------------------
+# THE MCP GATEWAYS (#3028, section 19).
+#
+# agentgateway, ContextForge, Bifrost and Obot, each its project's own image by
+# digest, in a compose file of their own that is layered on only here, each
+# driven by a job of its own (tests/protocol/sts_agent_gateway_*.js).
+# tests/CLAUDE.md, *THE MCP GATEWAYS*, argues all of it.
+#
+#   STS_TEST_AGENT_GATEWAYS_MODES  a comma list of modes (default none: the
+#                                  four images are 0.8 GB to pull, and Obot
+#                                  runs a database of its own).
+#   STS_AGENT_GATEWAYS_TIMEOUT     seconds ADDED to such a mode's bound
+#                                  (default 900).
+# ---------------------------------------------------------------------------
+AGENT_GATEWAYS_COMPOSE_FILE="docker-compose-agent-gateways.yml"
+STS_TEST_AGENT_GATEWAYS_MODES="${STS_TEST_AGENT_GATEWAYS_MODES:-}"
+STS_AGENT_GATEWAYS_TIMEOUT="${STS_AGENT_GATEWAYS_TIMEOUT:-900}"
 
 # ---------------------------------------------------------------------------
 # THE REMOTE PEP CLUSTER (2026-11-16, rcbj: "add the reverse proxy cluster
@@ -754,6 +776,10 @@ printPlan()
     then
       bound=$(( bound + STS_SAML_PEERS_TIMEOUT ))
     fi
+    if printf ',%s,' "${STS_TEST_AGENT_GATEWAYS_MODES}" | grep -q ",${mode},";
+    then
+      bound=$(( bound + STS_AGENT_GATEWAYS_TIMEOUT ))
+    fi
     filter="$(stsModeJobFilter "${mode}")"
     echo ""
     echo "  ${mode}: $(stsModeDescription "${mode}")"
@@ -763,6 +789,8 @@ printPlan()
     stsModeIsMariadb "${mode}" && printf ' + %s' "${MARIADB_COMPOSE_FILE}"
     stsModeIsFuzz "${mode}" && printf ' + %s' "${FUZZ_COMPOSE_FILE}"
     stsModeIsCells "${mode}" && printf ' + %s' "${CELLS_COMPOSE_FILE}"
+    printf ',%s,' "${STS_TEST_AGENT_GATEWAYS_MODES}" | grep -q ",${mode}," &&
+      printf ' + %s' "${AGENT_GATEWAYS_COMPOSE_FILE}"
     echo ""
     echo "    jobs:   ${filter:-every job}${STS_TEST_ARGS:+ (narrowed by: ${STS_TEST_ARGS})}"
     if printf ',%s,' "${STS_TEST_PEP_CLUSTER_MODES}" | grep -q ",${mode},";
@@ -1340,13 +1368,16 @@ COMPOSE_ENV=(
   "STS_TEST_PEER_URL=http://test-peer:9600"
   "TEST_PEER_CA_FILE=/run/sts-test/test-peer/ca.crt"
   # ---- the companion (#1760) -----------------------------------------------
-  # In EVERY local mode, for one thing: `/pep-app`, the application the
-  # remote PEP's reverse proxy protects in sts_xacml_remote_pep.js. Pinned
-  # beside the test peer, for its reason. The URL is where the PEP and the
-  # runner both reach it; an AWS target names none, and that section skips.
+  # In EVERY local mode, for two things: `/pep-app`, the application the
+  # remote PEP's reverse proxy protects in sts_xacml_remote_pep.js, and
+  # `/agent-lab` (#3028), which the sts_agent_mcp.js and sts_agent_audit.js
+  # jobs drive. Pinned beside the test peer, for its reason. The URL is where
+  # the PEP and the runner both reach it; an AWS target names none, and what
+  # needs it skips.
   "STS_COMPANION_CONTAINER_NAME=${STS_COMPANION_CONTAINER_NAME}"
   "COMPANION_ADDRESS=${STS_NETWORK_PREFIX}.49"
   "XACML_PEP_UPSTREAM_URL=http://companion:9700"
+  "STS_COMPANION_URL=http://companion:9700"
   # ---- the client lab (#2056) ----------------------------------------------
   # In EVERY local mode: the real clients and the virtual OpenPGP and PIV
   # cards the realistic jobs (#2057-#2062) drive. Pinned at `.53`, above the
@@ -1356,6 +1387,12 @@ COMPOSE_ENV=(
   "STS_CLIENT_LAB_CONTAINER_NAME=${STS_CLIENT_LAB_CONTAINER_NAME}"
   "CLIENT_LAB_ADDRESS=${STS_NETWORK_PREFIX}.53"
   "CLIENT_LAB_URL=http://client-lab:9610"
+  # ---- the MCP gateways (#3028) --------------------------------------------
+  "AGENT_GATEWAYS_PREPARE_ADDRESS=${STS_NETWORK_PREFIX}.60"
+  "AGENTGATEWAY_ADDRESS=${STS_NETWORK_PREFIX}.61"
+  "CONTEXTFORGE_ADDRESS=${STS_NETWORK_PREFIX}.62"
+  "BIFROST_ADDRESS=${STS_NETWORK_PREFIX}.63"
+  "OBOT_ADDRESS=${STS_NETWORK_PREFIX}.64"
   "CONFIG_FILE=${CONFIG_FILE}"
   "STS_TEST_ARGS=${STS_TEST_ARGS}"
   # The #444 switch (rcbj, 2026-11-15), `off` unless --with-444 or the host
@@ -1583,6 +1620,16 @@ captureContainerLogs()
       "PEP member 2"
     captureOneContainerLog "${mode}" pep-cluster-lb "00-pep-cluster-lb.log" \
       "PEP balancer"
+  fi
+  # The MCP gateways' (#3028), in the modes that start them.
+  if printf ',%s,' "${STS_TEST_AGENT_GATEWAYS_MODES}" | grep -q ",${mode},";
+  then
+    local gateway
+    for gateway in agentgateway contextforge bifrost obot;
+    do
+      captureOneContainerLog "${mode}" "${gateway}" "00-${gateway}.log" \
+        "${gateway} log"
+    done
   fi
   captureOneContainerLog "${mode}" tests "00-test-runner.log"      "Runner log"
 }
@@ -2516,7 +2563,7 @@ recoverModeVerdict()
   return 0
 }
 
-echo "Bringing up ${COMPOSE_PROJECT}: IYA STS, the remote PEP and the"
+echo "Bringing up ${COMPOSE_PROJECT}: Iya-STS, the remote PEP and the"
 echo "test runner."
 if [ -n "${STS_TEST_ARGS}" ];
 then
@@ -2857,6 +2904,22 @@ do
     echo " The SAML interoperability peers run in this mode (#189-#192);" \
          "its bound is ${STS_MODE_TIMEOUT}s."
   fi
+  # ---- THE MCP GATEWAYS, IN THE MODES THAT RUN THEM (#3028) --------------
+  #
+  # Their file is layered on, which is what tells the jobs they are there.
+  # Each waits for its job to write its configuration. Not attached: one that
+  # dies fails its own job.
+  if printf ',%s,' "${STS_TEST_AGENT_GATEWAYS_MODES}" | grep -q ",${MODE},";
+  then
+    COMPOSE_FILE_ARGS+=(-f "${AGENT_GATEWAYS_COMPOSE_FILE}")
+    MODE_PROFILES+=(agent-gateways)
+    UP_NO_ATTACH+=(--no-attach agent-gateways-prepare
+                   --no-attach agentgateway --no-attach contextforge
+                   --no-attach bifrost --no-attach obot)
+    STS_MODE_TIMEOUT=$(( STS_MODE_TIMEOUT + STS_AGENT_GATEWAYS_TIMEOUT ))
+    echo " The MCP gateways run in this mode (#3028); its bound is" \
+         "${STS_MODE_TIMEOUT}s."
+  fi
   # ---- THE REMOTE PEP CLUSTER, IN THE MODES THAT RUN IT (2026-11-16) -----
   #
   # The profile starts its three containers with the runner's `up`; the
@@ -2913,11 +2976,11 @@ do
   touch "${MODE_MARKER}"
   if ! docker_compose "${COMPOSE_FILE_ARGS[@]}" up -d "${UP_SERVICES[@]}";
   then
-    echo "IYA STS would not start in mode ${MODE}. Nothing was run." >&2
+    echo "Iya-STS would not start in mode ${MODE}. Nothing was run." >&2
     MODE_RC=1
   elif ! waitForStsHealthy;
   then
-    echo "IYA STS never became healthy in mode ${MODE}. Nothing was" >&2
+    echo "Iya-STS never became healthy in mode ${MODE}. Nothing was" >&2
     echo "run — see the container log captured below." >&2
     MODE_RC=1
   elif stsModeIsCells "${MODE}" && ! waitForStsHealthy "${STS2_CONTAINER_NAME}";

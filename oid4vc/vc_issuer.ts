@@ -101,6 +101,7 @@ import pki = require('../common/pki');
 // instead.
 import stats = require('../common/admin_stats');
 import vcConfigs = require('./vc_configs');
+import VcAgent = require('./vc_agent');
 // Which JWS algorithms are offered, signed with and accepted, and the wallet
 // compatibility mode (#657).
 import VcAlgorithms = require('./vc_algorithms');
@@ -192,6 +193,8 @@ interface VcIssuerDeps {
   vciAuthorizationServer: typeof vcConfigs.vciAuthorizationServer;
   vciBatchSize: typeof vcConfigs.vciBatchSize;
   VCI_CONFIGS: typeof vcConfigs.VCI_CONFIGS;
+  // The agent register's two credentials (#3028).
+  vcAgent: VcAgent;
   VCI_CONFIG_ID: typeof vcConfigs.VCI_CONFIG_ID;
   VCI_JWT_CONFIG_ID: typeof vcConfigs.VCI_JWT_CONFIG_ID;
   VCI_JWT_SCOPE: typeof vcConfigs.VCI_JWT_SCOPE;
@@ -546,6 +549,7 @@ class VcIssuer {
       vciAuthorizationServer: vcConfigs.vciAuthorizationServer,
       vciBatchSize: vcConfigs.vciBatchSize,
       VCI_CONFIGS: vcConfigs.VCI_CONFIGS,
+      vcAgent: new VcAgent(VcAgent.defaultDeps()),
       VCI_CONFIG_ID: vcConfigs.VCI_CONFIG_ID,
       VCI_JWT_CONFIG_ID: vcConfigs.VCI_JWT_CONFIG_ID,
       VCI_JWT_SCOPE: vcConfigs.VCI_JWT_SCOPE,
@@ -777,7 +781,7 @@ class VcIssuer {
       display: [{
         name: String(config.value('oid4vci.issuerDisplayName') || ''),
         locale: 'en-US',
-        logo: { uri: base + '/images/logo.png', alt_text: 'Iya STS' }
+        logo: { uri: base + '/images/logo.png', alt_text: 'Iya-STS' }
       }]
     };
     meta.credential_configurations_supported[VCI_CONFIG_ID] = {
@@ -950,6 +954,31 @@ class VcIssuer {
       }],
       claims: mdocIssue.claimPaths()
     };
+    // AN AGENT'S CREDENTIAL AND A DELEGATION'S (#3028), where offered.
+    vciConfigIds().forEach((id) => {
+      const kind = this.deps.vcAgent.kindOf(id);
+      if (!kind) {
+        return;
+      }
+      meta.credential_configurations_supported[id] = {
+        format: 'dc+sd-jwt',
+        scope: VCI_CONFIGS[id].scope,
+        vct: VcAgent.vctOf(kind),
+        cryptographic_binding_methods_supported: ['jwk'],
+        credential_signing_alg_values_supported:
+          this.deps.vciSigningAlgsFor(id),
+        proof_types_supported: this.proofTypesSupported(
+          VcAlgorithms.offered(stsCrypto.JWS_ASYMMETRIC_ALGS)),
+        display: [{
+          name: kind === 'agent' ? 'Agent Credential'
+            : 'Delegation Credential',
+          locale: 'en-US',
+          background_color: '#37474f',
+          text_color: '#FFFFFF'
+        }],
+        claims: VcAgent.metadataClaims(kind)
+      };
+    });
     meta.issuer_did = stsDid(req);
     vciConfigIds().forEach((id) => {
       const entry = meta.credential_configurations_supported[id];
@@ -1819,7 +1848,7 @@ class VcIssuer {
 
   private async buildSdJwtVc(subjectClaims, holderJwk, credentialIssuer,
                              issuerDid, status, signingAlg?: string,
-                             holderKid?: string) {
+                             holderKid?: string, about?: any) {
     const { log, logArtifact, b64u, certificateHeaderForAsync, stsCrypto,
             VCI_VCT } = this.deps;
     // An extension, not the spec: draft-ietf-oauth-sd-jwt-vc defines no
@@ -1838,8 +1867,10 @@ class VcIssuer {
     // Everything the holder can choose to disclose, one Disclosure each. sub is
     // not among them: it stays a plain claim, so the credential always says who
     // it is about.
+    // Nor is what an agent's credential always says (#3028).
+    const visible: string[] = ['sub'].concat((about && about.visible) || []);
     const disclosures = Object.keys(subjectClaims)
-      .filter((name) => { return name !== 'sub'; })
+      .filter((name) => { return visible.indexOf(name) < 0; })
       .map((name) => {
         return this.makeDisclosure(name, subjectClaims[name]);
       });
@@ -1877,6 +1908,20 @@ class VcIssuer {
     // clear: a verifier has to find it without a Disclosure.
     if (status && status.status) {
       payload.status = status.status;
+    }
+    if (about) {
+      // AN AGENT'S CREDENTIAL (#3028): its own type, and an end no later
+      // than the agent's or the delegation's.
+      payload.vct = about.vct;
+      visible.forEach(function (name) {
+        if (subjectClaims[name] !== undefined) {
+          payload[name] = subjectClaims[name];
+        }
+      });
+      if (about.notAfterMs) {
+        payload.exp = Math.min(payload.exp,
+                               Math.floor(about.notAfterMs / 1000));
+      }
     }
     logArtifact('SD-JWT VC', 'before signing',
                 { header: { alg: signer.alg, typ: 'dc+sd-jwt',
@@ -2439,14 +2484,28 @@ class VcIssuer {
    *   configured one; one the configuration does not allow is refused
    * @param holderKid - the DID URL the credential is bound to, for a
    *   configuration bound to the person's DID (#693); '' binds to the key
+   * @param agentRequest - for an agent's or a delegation's credential, what
+   *   `VcAgent.requestOf()` read off the request; the claims are then the
+   *   register's and `subjectClaims` is not used
    * @returns `{ credential, disclosures, payload, ... }`
    */
   async buildCredentialFor(configId, subjectClaims, holderJwk,
                            credentialIssuer, issuerDid,
                            holderName, person?: string,
-                           signingAlg?: string, holderKid?: string) {
+                           signingAlg?: string, holderKid?: string,
+                           agentRequest?: any) {
     const { log, stats, vciFormatOf, vcStatus, vciSigningAlgsFor } = this.deps;
     log.debug("Entering VcIssuer.buildCredentialFor(). configId=" + configId);
+    // AN AGENT'S OR A DELEGATION'S CREDENTIAL (#3028, `vc_agent.ts`) is
+    // decided here, before a status index is taken, because both credential
+    // endpoints meet here. A person's claims are not used for one.
+    const agentKind = this.deps.vcAgent.kindOf(configId);
+    const about = agentKind
+      ? this.deps.vcAgent.issue(agentKind, agentRequest) : null;
+    if (about) {
+      subjectClaims = about.claims;
+      person = '';
+    }
     const format = vciFormatOf(configId);
     // THE ALGORITHM AN OFFER CHOSE (2026-10-16) is checked again here, at
     // the one point every format and both endpoints meet: the portal
@@ -2520,6 +2579,7 @@ class VcIssuer {
     // VALID once it had. `attach()` raises it to what was signed.
     const status = await vcStatus.allocate({
       base: credentialIssuer, format: format, configId: configId,
+      about: about ? about.about : '',
       expiresAt: this.statusExpiryFor(format) });
     let built;
     switch (format) {
@@ -2540,7 +2600,7 @@ class VcIssuer {
       default:
         built = await this.buildSdJwtVc(subjectClaims, holderJwk,
                                         credentialIssuer, issuerDid, status,
-                                        jwsAlg, holderKid || '');
+                                        jwsAlg, holderKid || '', about);
         break;
     }
     // Counted here, at the one point all three formats meet. The expiry is read
@@ -2643,7 +2703,10 @@ class VcIssuer {
   private signInSubjectOf(presented: any): string {
     const { log, stats, vcIssued, VCI_CONFIGS } = this.deps;
     log.debug("Entering VcIssuer.signInSubjectOf().");
-    const scopes = Object.keys(VCI_CONFIGS).map(function (id) {
+    // Not an agent's credential's scope (#3028), which signs nobody in.
+    const scopes = Object.keys(VCI_CONFIGS).filter(function (id) {
+      return !VCI_CONFIGS[id].agent;
+    }).map(function (id) {
       return VCI_CONFIGS[id].scope;
     });
     const claims = presented && presented.claims;
@@ -2967,7 +3030,9 @@ class VcIssuer {
       'openid_credential entry for it. Ask for that scope, or for that ' +
       'configuration in authorization_details, when the token is ' +
       'requested (OpenID4VCI section 8.2).';
-    if (mode.issuesUnauthorizedCredentialConfigurations()) {
+    // Never for an agent's credential (#3028), in any mode.
+    if (mode.issuesUnauthorizedCredentialConfigurations() &&
+        !this.deps.vcAgent.kindOf(configId)) {
       log.info('oid4vci: issuing "' + configId + '" on a token that does ' +
                'not authorize it, as development does; product mode ' +
                'refuses it (STS-VC-0188).');
@@ -3784,7 +3849,7 @@ class VcIssuer {
   registerRoutes(app: RouteApp): void {
     const { log, logArtifact, baseUrlOf, b64u, randomId, bbsKeyPair, vciError,
             stsCrypto, config, bbs2023, dpop, errorCodes, vciBatchSize,
-            VCI_CONFIGS, VCI_CONFIG_ID, configIdOfIdentifier, vciConfigIds,
+            VCI_CONFIG_ID, configIdOfIdentifier, vciConfigIds,
             vciFormatOf, issuerDidFor, deferredIntervalS, deferredReadyMs,
             deferredAccessTokens, deferredTransactions, offerTtlMs, vciNonces,
             notificationIds }
@@ -4018,7 +4083,7 @@ class VcIssuer {
             'credential_configuration_id MUST NOT be used (OID4VCI section ' +
             '8.2).');
         }
-        if (!VCI_CONFIGS[configId]) {
+        if (vciConfigIds().indexOf(configId) < 0) {
           errorCodes.mark(res, 'STS-VC-0013');
           // OpenID4VCI 1.0 section 8.3.1.2's name for it; the drafts'
           // unsupported_credential_type is gone from the final text (#187).
@@ -4226,6 +4291,10 @@ class VcIssuer {
         }
       }
       const holderJwk = holderJwks[0];
+      // WHO ASKS FOR WHICH AGENT'S CREDENTIAL (#3028), read off the token now
+      // and decided when it is built. The token is not kept.
+      const agentRequest = this.deps.vcAgent.kindOf(requestedConfigId)
+        ? this.deps.vcAgent.requestOf(presented, body) : null;
 
       // A deferred issuance (OID4VCI section 8.3 / Appendix H.3): the issuer
       // cannot produce the credential yet, so it answers 202 with a
@@ -4250,7 +4319,11 @@ class VcIssuer {
           attestations: attestations,
           // WHOM these credentials may sign in (#38), decided NOW against
           // the token that made the request — see signInSubjectOf().
-          signInSubject: this.signInSubjectOf(presented),
+          // Nobody, for an agent's credential.
+          signInSubject: agentRequest ? '' : this.signInSubjectOf(presented),
+          // Decided again at collection. The collecting token is not the
+          // caller. No `accessToken`.
+          agentRequest: agentRequest,
           // The format was chosen in the request that was deferred, not in the
           // one that collects it — the wallet asked for a credential, and
           // postponing the answer must not change which credential it gets.
@@ -4288,7 +4361,8 @@ class VcIssuer {
       // One credential per key the wallet proved possession of.
       const claims = this.subjectClaimsFrom(accessToken, requestedConfigId);
       const issuerId = this.vciMetadata(req).credential_issuer;
-      const signInSubject = this.signInSubjectOf(presented);
+      const signInSubject = agentRequest ? ''
+        : this.signInSubjectOf(presented);
       const signingAlg = this.deps.tokenSigningAlg(accessToken);
       let issued;
       try {
@@ -4298,7 +4372,8 @@ class VcIssuer {
                                          issuerDidFor(requestedConfigId, req),
                                          this.holderNameFrom(accessToken),
                                          signInSubject, signingAlg,
-                                         bindKids[i] || '');
+                                         bindKids[i] || '',
+                                         agentRequest);
         }));
       } catch (e) {
         log.debug("Caught in the OID4VCI credential endpoint: " +
@@ -4344,10 +4419,12 @@ class VcIssuer {
       };
       logArtifact('OID4VCI Credential Response', 'as returned', response);
       this.sendCredentialResponse(res, HttpStatus.OK, response, encryption);
+      const disclosureCount = issued[0] && issued[0].disclosures ?
+        issued[0].disclosures.length : 0;
       log.debug("Leaving the OID4VCI credential endpoint. Issued " +
                 issued.length + " " +
                 vciFormatOf(requestedConfigId) + " credential(s), " +
-                issued[0].disclosures.length +
+                disclosureCount +
                 " disclosure(s) each" +
                 (encryption ? ", encrypted to the wallet's key" : "") + ".");
     });
@@ -4452,7 +4529,8 @@ class VcIssuer {
                                          record.holderName,
                                          String(record.signInSubject || ''),
                                          String(record.signingAlg || ''),
-                                         deferredKids[i] || '');
+                                         deferredKids[i] || '',
+                                         record.agentRequest || null);
         }));
       } catch (e) {
         log.debug("Caught in the OID4VCI deferred credential endpoint: " +

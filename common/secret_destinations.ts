@@ -779,9 +779,14 @@ class SecretDestinations {
       }
       if (given.name !== undefined && String(given.name).trim() &&
           String(given.name).trim() !== before.name) {
-        applications.updateApplication(before.identifier, {
+        const named = applications.updateApplication(before.identifier, {
           attribute: 'appName', mode: 'set',
           value: String(given.name).trim(), actor: actor });
+        if (!named.ok) {
+          log.debug("Leaving SecretDestinations.act(). The name was refused.");
+          return this.refusal(errorCodes.codeOf(named) || 'STS-SECDEST-0011',
+                              named.errors || []);
+        }
       }
       const row = this.get(before.identifier);
       log.debug("Leaving SecretDestinations.act(). Changed.");

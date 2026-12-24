@@ -325,13 +325,13 @@ pub fn logo_response() -> Response<Body> {
 pub fn front_document(version: &str) -> String {
     let inner = format!(
         "<div class=\"front\"><div class=\"hero\"><img src=\"{src}\" \
-         width=\"906\" height=\"269\" alt=\"IYA STS — Security Token \
-         Service\"></div><div class=\"body\"><h1>IYA STS</h1><p \
+         width=\"906\" height=\"269\" alt=\"Iya-STS — Security Token \
+         Service\"></div><div class=\"body\"><h1>Iya-STS</h1><p \
          class=\"sub\">A policy enforcement point in front of this \
          realm&#39;s applications.</p></div></div>",
         src = LOGO_PATH,
     );
-    document_shell("IYA STS", &inner, version)
+    document_shell("Iya-STS", &inner, version)
 }
 
 impl ErrorPage {
@@ -708,13 +708,13 @@ mod tests {
     #[test]
     fn the_start_page_is_the_front_door() {
         let html = front_document("1.1.0.1");
-        assert!(html.contains("<title>IYA STS</title>"));
+        assert!(html.contains("<title>Iya-STS</title>"));
         assert!(html.contains("class=\"front\""));
         assert!(html.contains(&format!("src=\"{}\"", LOGO_PATH)));
         assert!(html.contains("width=\"906\""));
         assert!(html.contains("height=\"269\""));
-        assert!(html.contains("alt=\"IYA STS — Security Token Service\""));
-        assert!(html.contains("<h1>IYA STS</h1>"));
+        assert!(html.contains("alt=\"Iya-STS — Security Token Service\""));
+        assert!(html.contains("<h1>Iya-STS</h1>"));
         assert!(html.contains("policy enforcement point"));
         assert!(html.contains("class=\"sts-footer\""));
         assert!(html.contains("Iya CyberSecurity Solutions, LLC"));

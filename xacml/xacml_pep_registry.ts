@@ -124,6 +124,8 @@ import errorCodes = require('../common/error_codes');
 // depends on, so it can neither move a route nor close a cycle.
 import realms = require('../common/realms');
 import store = require('./xacml_store');
+import agentToolPolicy = require('./agent_tool_policy');
+import transactionTokenPolicy = require('./transaction_token_policy');
 // The managed settings' table and the reading of a PEP's report (#1760): a
 // library requiring only leaves, so it can neither move a route nor close
 // a cycle.
@@ -888,7 +890,7 @@ class PepRegistry {
   //     and PolicySetIdReference followed, transitively, among the enabled
   //     policies nobody owns. Never another application's policy or a
   //     role's (an owned policy is never a reference target, the store's
-  //     rule), and never this service's own four (access, issuance, risk
+  //     rule), and never this service's own five (access, issuance, risk
   //     response, signal response; #2662), which the
   //     repository pull withholds by name for its reason (*This service's
   //     own policies are never pushed*). A reference that resolves to none
@@ -914,14 +916,16 @@ class PepRegistry {
   boundPull(application: string): BoundPull {
     const { log, config, store, sha256Base64 } = this.deps;
     log.debug('Entering PepRegistry.boundPull(). ' + application);
-    // This service's own four, as `xacml.ts`'s `pepPull()` withholds them
+    // This service's own five, as `xacml.ts`'s `pepPull()` withholds them
     // (#2662: risk-response and signal-response joined).
     const internal = [config.value('xacml.accessPolicy') || 'access-control',
                       config.value('xacml.issuancePolicy') || 'role-issuance',
                       config.value('xacml.riskResponsePolicy') ||
                         'risk-response',
                       config.value('xacml.signalResponsePolicy') ||
-                        'signal-response']
+                        'signal-response',
+                      agentToolPolicy.POLICY_NAME,
+                      transactionTokenPolicy.POLICY_NAME]
       .map(function (one) {
         return String(one).toLowerCase();
       });

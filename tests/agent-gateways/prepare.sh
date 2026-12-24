@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# THE FOUR GATEWAYS' DIRECTORIES (#3028, section 19), made before any gateway
+# starts. Each is a volume of its own: the gateway mounts only its own, and
+# only to read. The runner writes there, as root, and a file takes the
+# directory's group, which is the group the gateway's image runs as.
+#
+# agentgateway watches its configuration file and has no shell to wait in, so
+# it starts on an empty one and reads the real one when its job writes it.
+# The other three wait for a file named `ready` (wait.sh).
+set -eu
+own()
+{
+  chown "0:$2" "/gateways/$1"
+  chmod 2750 "/gateways/$1"
+}
+own agentgateway 65532
+own contextforge 10001
+own bifrost 0
+own obot 0
+cp "$(dirname "$0")/wait.sh" /gateways/contextforge/
+cp "$(dirname "$0")/wait.sh" /gateways/bifrost/
+cp "$(dirname "$0")/wait.sh" /gateways/obot/
+printf '{}\n' > /gateways/agentgateway/config.yaml
+chmod 0640 /gateways/agentgateway/config.yaml
+chmod 0750 /gateways/contextforge/wait.sh /gateways/bifrost/wait.sh \
+  /gateways/obot/wait.sh

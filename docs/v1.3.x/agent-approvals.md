@@ -1,0 +1,284 @@
+---
+title: "Agent approvals"
+---
+
+# Agent approvals
+
+> **Draft for 1.3.0.** Approval of one transaction and standing approvals are
+> in place for token exchange and for GNAP.
+> [Agent identity](agent-identity.md#status) lists the state of each part.
+
+Some actions should wait for a person. A delegation can say so with
+`approval`:
+
+| Value | Before the agent's token is issued |
+|---|---|
+| `none` | Nothing is asked |
+| `ciba` | A person approves the action |
+| `webauthn` | A person approves it with a passkey or a security key |
+
+## One transaction
+
+This is the default in every realm. The agent names one action in its token
+exchange, waits while a person decides, and then gets one token for it.
+
+1. The agent sends `authorization_details` with the operation, the resource
+   and whatever else the person should know. That can be deleting a record,
+   sending a contract or paying an invoice. The members are in
+   [Approving one transaction](agents.md#approving-one-transaction).
+2. The answer is `authorization_pending`, and a person is asked.
+3. The person signs in to the user portal and opens **Agent approvals**. The
+   page has two parts. *Checked by this service* is what the service knows
+   itself: the agent that acts for the person, the agents the request came
+   through, such as a gateway, the operation and the resource, the
+   permissions, the risk and the time left. *What the agent says* is what
+   the agent wrote: the transaction's id, every detail as it was sent and,
+   for a payment, its payee, amount and currency.
+4. The agent repeats its request. Once approved, it is issued one short token.
+
+The email that says something waits names the same agents, by the names they
+are registered under. What they want to do is only on the page.
+
+The agent never handles the person's credential, and the realm's
+[CIBA](oauth-oidc.md#backchannel-sign-in-openid-connect-ciba-core-10) setting
+does not matter: `ciba` is the name of the kind only.
+
+An approval is for one action, and it is spent once. It is bound to the agent,
+the delegation, the session, the operation, the resource and every detail.
+Anything different is another action, and needs another approval.
+
+An approval is refused when it has expired, was denied, was already spent, or
+was answered by somebody who was not asked. **An agent cannot approve its own
+action**, with its own client or any other credential bound to it.
+
+**A transaction id is asked about once.** The same id is not put to anybody
+again until 24 hours after its request expired, even when it was denied. An
+agent cannot repeat a question until somebody says yes.
+
+### Who is asked
+
+The person who made the delegation is asked. When a group, an application or
+another agent made it, that is the person at the start of the chain, or the
+sponsor when the sponsor is a person.
+
+When that person is not available, everybody in the group with an email
+address in the directory is asked, and the first answer decides. Not available
+means that the account is disabled, or that nobody answered in the first half
+of the time. With nobody to ask, the action is refused.
+
+The mail only says that something is waiting. The answer is given signed in.
+
+Approving needs a sign-in of the last five minutes, and with `webauthn` one
+with a passkey or a security key. An approval that the agent has not used yet
+can be withdrawn on the same page.
+
+### Stopping the agent
+
+*Deny* refuses one action, and the agent goes on with the rest. **Deny and end
+the session** also stops what the agent is doing: the execution session the
+request was made in ends, and its tokens stop working the next time this
+service is asked about them. Nothing else ends. The delegation stays, and so
+do the agent's other sessions, so the agent can start again under the same
+delegation.
+
+The denial stands even when the session cannot be ended, and the page says
+when that happened. A client of the account API sends `endSession` with a
+`deny`, and reads `sessionEnded` in the answer.
+
+### What an approval does not do
+
+Approving does not widen the delegation. An action outside it stays refused.
+An approval is for one operation on one resource, and it counts for no other,
+at an enforcement point too.
+
+## A recurring activity
+
+Asking every Friday about the same thing teaches people to press *Approve*
+without reading. A **standing approval** covers one recurring activity
+instead: one agent, under one delegation, doing one operation on one resource,
+within limits.
+
+It is **off by default**. A security administrator allows it with the policy
+[`agent-approval`](#the-policy).
+
+**Only a person's own approval starts one.** When the policy allows it, the
+request on **Agent approvals** has a second choice: *Let this repeat*. The
+person fixes what may differ from one run to the next. No administrator, no
+API client and no agent can give one.
+
+| For each detail, the person chooses | A run is covered when |
+|---|---|
+| The same value *(the default)* | It carries exactly that value |
+| Up to this value, for a number | It carries a number no larger |
+| Any value | Whatever it says, and also when it is left out |
+
+The operation, the resource, the permissions and where the token is used are
+always fixed. A payment is the same rule: its payee and its currency are
+always fixed, and its amount is a ceiling unless the person fixes that too. A
+run that lacks a detail the person fixed or capped, or adds one, is outside the
+limits.
+
+Every run is still decided, and is still one transaction with an id of its
+own. The delegation, the credential, the session and any hold are read again
+each time. A run is counted once across all nodes. When it cannot be counted,
+nothing is issued.
+
+A standing approval ends at the first of these:
+
+| Limit | Default | The policy may set |
+|---|---|---|
+| A date | 90 days after the approval | 1 to 366 days |
+| A number of runs | 100, the approved action included. The next one asks a person | 1 to 1000 |
+| A new kind of error | The first refusal of a kind not seen before under this approval | Whether it ends one |
+| A rise in risk | A run whose risk level is HIGH | HIGH, or MEDIUM |
+
+A run that is refused counts wherever it was asked for: a token exchange, a
+run with nobody present, a GNAP grant or a Transaction Token. A risk that ends
+it does so also when another rule refuses the run first, and when it was put
+back after a review.
+The risk is read when a run is asked for: one that rose and fell again between
+two runs ends nothing.
+
+Leaving out a limit gives the policy's. It never means *no limit*. When the
+policy is made stricter, or is switched off, that counts from the next run.
+
+**A run outside the limits is not refused. It asks the person** about that one
+transaction, as if there were no standing approval.
+
+### The policy
+
+`agent-approval` is an [XACML](xacml.md) policy in the realm's repository. A
+realm has none until a security administrator makes one from the template
+*Standing approvals (AI agents)*, on the console or with
+`POST /admin-api/xacml/create-from-template`. Missing, disabled or damaged, it
+allows no standing approval.
+
+| The template asks | It means | Default |
+|---|---|---|
+| `personChooses` | The person chooses how long and how many runs. Off, they get exactly the limits below | no |
+| `administratorChooses` | An administrator may shorten a schedule | no |
+| `maxDays` | The longest it may last, 1 to 366 days | 90 |
+| `maxRuns` | The most runs it may cover, 1 to 1000 | 100 |
+| `endOnNewError` | It ends on the first refusal of a kind it has not met | yes |
+| `endAtRisk` | The risk level that ends it, `HIGH` or `MEDIUM` | `HIGH` |
+
+One agent can have another policy. A security administrator names it on the
+agent's page in the console, or with
+`POST /admin-api/agents/setApprovalPolicy`,
+`{"id": "…", "policy": "monthly"}`, and the agent's owner and its operators
+cannot. An agent whose named policy is gone may repeat nothing. The policy it
+names has to be a single XACML policy that sets the limits, as the template's
+does. A policy set, or a policy of another kind, is refused, and one that
+becomes so later allows nothing.
+
+**Only a [security administrator](security-administrator.md) can create,
+change, enable, disable, rename or delete such a policy**, on the console, with
+the management API (`admin:security`) or over LDAP. A realm administrator with
+Admin Write is refused, also when the change would turn an ordinary policy into
+one of these. Every other XACML policy stays with Admin Write, the realm's
+`agent-authorization` among them, and that one can only narrow what may repeat.
+
+**The realm's policy [`agent-authorization`](agents.md#the-policy) is asked as
+well, and both have to permit.** They are asked twice: with the action
+`let-repeat` when a person approves, and with `repeat` before every run. Each
+sees the attributes every agent policy sees, and these:
+
+| Attribute | What it holds |
+|---|---|
+| `urn:sts:xacml:agent:repeat-days` | For how many days, an integer |
+| `urn:sts:xacml:agent:repeat-runs` | How many runs, or the number of the run that is asked about |
+| `urn:sts:xacml:agent:repeat-chosen-by` | `policy`, `person` or `administrator`: who chose the schedule |
+| `urn:sts:xacml:agent:repeat-new-error` | Whether a new kind of error was met |
+
+A policy of your own states its limits in the advice of its Permit, as the
+template does. A Permit that states none allows nothing.
+
+### Ending one
+
+The person revokes it on **Agent approvals**, where everything that still
+repeats is listed. Withdrawing the approval that started it ends it too. The
+next run asks again.
+
+Administrators see them on **Directory → Standing approvals** of the console, or
+at `GET /admin-api/agent-standing`, can revoke one,
+and can shorten its schedule where the policy allows that. They can never
+lengthen it. After a review, one that ended on an error or on risk can be put
+back with `POST /admin-api/agent-standing/restore`, with the runs it had left.
+
+### Example: tidying up
+
+A support agent deletes the export files it made. Alice approves *delete* on
+`https://files.example/exports`, with the detail `reason` fixed to *expired*
+and `megabytes` up to 500, for 30 days. Each night the agent deletes them
+without a question. The night the reason says *cancelled*, or the size is 900,
+Alice is asked about that one.
+
+### Example: a payment
+
+Alice's assistant pays the same contractor 400 USD every Friday. She approves
+that once and lets it repeat. When the invoice is 450 USD, she is asked about
+that payment.
+
+## With GNAP
+
+A GNAP client asks for a transaction as an access right of type
+`agent_transaction`, with the same members, beside the rights the token is to
+carry:
+
+```json
+{
+  "access_token": {
+    "access": [
+      { "type": "crm", "actions": ["read"],
+        "locations": ["https://crm.example.com"] },
+      { "type": "agent_transaction", "transaction_id": "export-0412",
+        "actions": ["export"],
+        "identifier": "https://crm.example.com/contacts",
+        "details": { "format": "csv" } }
+    ]
+  }
+}
+```
+
+A request names one transaction, for one access token. While a person is
+asked, the answer holds only `continue`, and the client polls at the pace its
+`wait` gives. The approved token's access carries the transaction, and the
+token cannot be rotated.
+
+**The grant stays.** For the next transaction, the client modifies the same
+grant (RFC 9635, section 5.3) and names a new `transaction_id`. Inside a
+standing approval, the token is in that answer. Outside its limits, the grant
+is pending again and a person is asked. A transaction that is denied does not
+end the grant.
+
+A token derived from another one (RFC 9767, section 4) can wait for an approval
+too, for as long as the original token is active. An agent with a recurring
+activity needs a grant of its own, which the person approves once.
+
+## In the user portal
+
+A person sees what is waiting, approves or denies it, and revokes what still
+repeats on `/portal/agent-approvals`. Notices about their agents are on
+`/portal/agent-notifications`. Sign-in requests stay on their own page.
+
+An approval can need a newer sign-in, or a passkey. The page says so above the
+button. After **Approve**, the page stays and says why it needs the sign-in.
+**Continue** opens a window for it, and the approval is sent when the person
+has signed in there. When they cancel, nothing is sent.
+
+A browser that opens no window goes to the sign-in instead and comes back to
+this page. **Nothing is approved yet at that point.** The request says that the
+approval was not sent, and the person presses **Approve** again.
+
+The page of a delegation, under `/portal/agent-delegations`, says who else can
+ask. A delegation with `approval` `none` does not end the asking: the realm's
+policy can need an approval for an operation, and so can another delegation of
+the chain. Where the realm's policy asks each time for an operation the
+delegation lists, the page names that operation.
+
+## When something goes wrong
+
+A [restriction hold](agents.md#restriction-holds) stops every agent acting for
+one person on one host, and tells that person and an administrator. Standing
+approvals are kept through a hold, so nothing has to be approved again when
+the hold is lifted.

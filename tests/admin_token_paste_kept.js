@@ -17,9 +17,10 @@
 //      open, three that are not a JWT and a JWT with no jti: each refused
 //      STS-ADMIN-1133 at revoke and at both restores, and the value is in
 //      neither the revoked set, the debug log nor the answer
-//   B  what is read still works: a JWT's jti, a bare jti the register or
-//      the revoked set holds, and an opaque access token this realm issued,
-//      read to its jti with the handle nowhere
+//   B  what is read still works: the jti of a JWT this realm signed (one it
+//      did not is refused), a bare jti the register or the revoked set holds,
+//      and an opaque access token this realm issued, read to its jti with
+//      the handle nowhere
 //
 // In a CHILD PROCESS, because it logs at debug and captures every line.
 // ===========================================================================
@@ -109,8 +110,16 @@ async function childMain() {
   });
   // B. A JWT's jti.
   const jwtJti = 'atpk-jwt-' + process.pid;
-  const jwt = [b64u({ alg: 'ES256' }), b64u({ jti: jwtJti, sub: 'ada' }),
-               random()].join('.');
+  // certificate-header: none — a test's token, no use case.
+  const jwt = helpers.signJwtAs({ jti: jwtJti, sub: 'ada' }, 'RS256');
+  // Another's: not this realm's to revoke, and nothing is kept (#3219).
+  const foreignJti = 'atpk-foreign-' + process.pid;
+  const foreign = [b64u({ alg: 'ES256' }),
+                   b64u({ jti: foreignJti, sub: 'ada' }), random()].join('.');
+  const byForeign = actions.tokenAction({ action: 'revoke',
+                                          target: foreign });
+  out.read.foreign = { code: errorCodes.codeOf(byForeign), ok: byForeign.ok,
+                       revoked: stats.isRevoked(foreignJti) };
   const byJwt = actions.tokenAction({ action: 'revoke', target: jwt });
   out.read.jwt = { ok: byJwt.ok, revoked: stats.isRevoked(jwtJti) };
   // A bare jti the revoked set holds, restored by name.
@@ -181,6 +190,10 @@ async function run(t) {
   t.check(out.read.jwt.ok && out.read.jwt.revoked,
           'B1. a JWT\'s jti is still read and revoked',
           JSON.stringify(out.read.jwt));
+  t.check(!out.read.foreign.ok && !out.read.foreign.revoked &&
+          out.read.foreign.code === 'STS-ADMIN-1137',
+          'B1. a JWT this realm did not sign is refused, and its jti kept ' +
+          'nowhere', JSON.stringify(out.read.foreign));
   t.check(out.read.bare.ok && !out.read.bare.revoked,
           'B2. a bare jti the revoked set holds is still restored by name',
           JSON.stringify(out.read.bare));

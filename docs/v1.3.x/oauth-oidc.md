@@ -1630,6 +1630,33 @@ audience still have to match. `oauth2.maxOpaqueAccessTokens`
 (100000 per realm) is how many handles are remembered; a further mint is
 refused when that store is full, rather than forgetting a live token.
 
+#### Opaque access tokens for one application
+
+`oauthAccessTokenFormat` on an application (`jwt` or `opaque`) overrides the
+realm's `oauth2.accessTokenFormat`. For each new access token this is asked in
+order, and the first that has an answer decides:
+
+1. **the resource server**, found by the token's audience in `oauthAudience`.
+   If the token is for several and they disagree, it is opaque. One that sets
+   nothing has no say: if one of two sets `jwt`, the token is a JWT, and the
+   client is not asked;
+2. **the client** the token is issued to;
+3. **the realm's setting**.
+
+```bash
+api applications/set '{"application":"orders-api","attribute":"oauthAccessTokenFormat","value":"opaque"}'
+```
+
+Set it on the resource server where that server, or a proxy in front of it,
+cannot carry a large [post-quantum token](post-quantum.md#token-size-and-what-carries-the-token).
+That server then reads each token at `/oauth2/introspect`, so make sure it calls
+that endpoint before you change the format. A token already issued keeps its
+format, and an empty value goes back to the next choice in the list.
+
+Set it once every node runs a version that has it: an older node ignores the
+attribute and issues in the realm's format. Clear it before you go back to an
+older version.
+
 ### Token exchange (RFC 8693)
 
 With no `actor_token`, an exchange is **impersonation**: the token that comes
@@ -1845,7 +1872,8 @@ the request was a verified request object.
 `authorization_details` is accepted at the authorization, token and PAR
 endpoints. A **type belongs to the resource application that declares it**
 (`oauthAuthorizationDetailsType`, a name or a JSON definition with a JSON
-Schema), plus the built-in OpenID4VCI `openid_credential`. An unknown or
+Schema), plus the built-in OpenID4VCI `openid_credential` and, in a token
+exchange only, [`agent_transaction`](agents.md#approving-one-transaction). An unknown or
 non-conforming detail is refused `invalid_authorization_details` in every mode.
 The token is addressed to the type's resource. Consent draws each detail and is
 asked **every time**. The refresh token keeps the whole grant, and a token
@@ -1878,7 +1906,8 @@ and must compile (`STS-REG-0374`). A definition stored before then is still
 used as it is; the application's Access types tab marks it, and
 `/admin/mode`'s `access-type-schemas` row lists it, until it is rewritten.
 `authorization_details_types_supported` in both discovery documents is
-`openid_credential` plus every declared type in the realm. A named
+`openid_credential` and every declared type in the realm, then
+`agent_transaction` where an agent of the realm has an OAuth client. A named
 authorization server may publish a narrower list, and a client may register
 `authorization_details_types` (section 10) to limit itself. `authorization_details`
 is also accepted inside a request object.
@@ -2228,6 +2257,8 @@ it may not name this service's own protected scopes.
 An RFC 7592 update must name the client's own `client_id` and, if it sends a
 `client_secret`, the one it was issued. A registration access token for a
 client that no longer exists is revoked and answered `401 invalid_token`.
+An update or a delete of a client that an [agent](agents.md) holds is answered
+`403 access_denied`: an agent does not change its own client.
 
 A **software statement** (RFC 7591 section 2.3) is trusted when this realm
 issued it (from an application's page or

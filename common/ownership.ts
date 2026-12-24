@@ -89,6 +89,17 @@ type Json = any;
 const KINDS = Object.freeze(['role', 'group', 'service-account',
                              'application']);
 
+// An agent (#3028), which its owner and its operators administer. It is not
+// among `KINDS`: those are the objects an administrator may close to their
+// owners, and an agent has no such mark — what an operator may not do is the
+// agent register's own rule.
+const AGENT = 'agent';
+
+// An agent host (#3028), on the same terms: its owners and its operators
+// hold and restore the agents on it. What else they may do to the host is
+// the host register's own rule, at the portal.
+const AGENT_HOST = 'agent-host';
+
 // The reason an administrator's mark gives (rcbj's decision 4), named once so
 // `objectOf()` can say whether the mark is set as well as why it is closed.
 // THE CONSOLE MATCHES IT TO THE LETTER — `admin-ui/web_answers.ts`'s
@@ -107,6 +118,9 @@ interface OwnerIdentity {
   groups: { dn: string; cn: string }[];
   // `dnKey()` of the person's DN and of each group's.
   keys: string[];
+  // Present, and true, when the directory could not be read, so that
+  // "nobody" and "could not tell" are two answers (#3028).
+  unreadable?: boolean;
 }
 
 /**
@@ -135,6 +149,8 @@ interface OwnershipDeps {
   applications: () => Json;
   serviceAccounts: () => Json;
   scopePolicy: () => Json;
+  agents: () => Json;
+  agentHosts: () => Json;
 }
 
 /**
@@ -203,6 +219,16 @@ class Ownership {
         log.debug("Entering scopePolicy().");
         log.debug("Leaving scopePolicy().");
         return require('./scope_policy');
+      },
+      agents: function agents() {
+        log.debug("Entering agents().");
+        log.debug("Leaving agents().");
+        return require('./agents');
+      },
+      agentHosts: function agentHosts() {
+        log.debug("Entering agentHosts().");
+        log.debug("Leaving agentHosts().");
+        return require('./agent_hosts');
       }
     };
   }
@@ -266,6 +292,7 @@ class Ownership {
       // to.
       log.debug("Caught in Ownership.identityOf(): " +
                 ((e && e.message) || e));
+      out.unreadable = true;
     }
     out.keys = [out.dn].concat(out.groups.map(function (one) {
       return one.dn;
@@ -295,8 +322,9 @@ class Ownership {
   // and the first hit answers.
   // ---------------------------------------------------------------------------
   /**
-   * Tells whether a person owns anything of the four kinds in the ambient
-   * realm, directly or through a group they are in.
+   * Tells whether a person owns anything of the four kinds, or owns or
+   * operates an agent or an agent host, in the ambient realm, directly
+   * or through a group they are in.
    *
    * @param username - the person's username
    * @returns true when some object names them or a group of theirs
@@ -311,6 +339,17 @@ class Ownership {
     }
     const self = this;
     const asks: (() => boolean)[] = [
+      // First: reads of the directory's index and no listing (#3028).
+      function agents(): boolean {
+        log.debug("Entering agents().");
+        log.debug("Leaving agents().");
+        return self.deps.agents().ownsAny(who.keys);
+      },
+      function agentHosts(): boolean {
+        log.debug("Entering agentHosts().");
+        log.debug("Leaving agentHosts().");
+        return self.deps.agentHosts().ownsAny(who.keys);
+      },
       function roles(): boolean {
         log.debug("Entering roles().");
         log.debug("Leaving roles().");
@@ -380,9 +419,10 @@ class Ownership {
    * One object's ownership facts in the ambient realm: its DN, its owners as
    * stored, and whether it is closed to them and why.
    *
-   * @param kind - one of `KINDS`
+   * @param kind - one of `KINDS`, `agent` or `agent-host`
    * @param name - a role's name, a group's cn or DN, a service account's
-   *   username, an application's identifier
+   *   username, an application's identifier, an agent's or an
+   *   agent host's id
    * @returns the facts; `found: false` where there is no such object
    */
   objectOf(kind: unknown, name: unknown): ObjectFacts {
@@ -392,7 +432,8 @@ class Ownership {
                                name: String(name == null ? '' : name).trim(),
                                dn: '', owners: [], protected: false,
                                reasons: [], marked: false };
-    if (!Ownership.isKind(out.kind) || !out.name) {
+    const agentKind = out.kind === AGENT || out.kind === AGENT_HOST;
+    if ((!agentKind && !Ownership.isKind(out.kind)) || !out.name) {
       log.debug("Leaving Ownership.objectOf(). Nothing named.");
       return out;
     }
@@ -430,6 +471,25 @@ class Ownership {
           }
           break;
         }
+        case AGENT: {
+          const agent = this.deps.agents().ownership(out.name);
+          if (agent) {
+            out.found = true;
+            out.name = agent.id;
+            out.dn = agent.dn;
+            out.owners = agent.owners.slice(0);
+          }
+          break;
+        }
+        case AGENT_HOST: {
+          const host = this.deps.agentHosts().ownership(out.name);
+          if (host) {
+            out.found = true;
+            out.name = host.id;
+            out.owners = host.owners.slice(0);
+          }
+          break;
+        }
         default: {
           const app = this.deps.applications().get(out.name);
           if (app) {
@@ -449,7 +509,7 @@ class Ownership {
                 ((e && e.message) || e));
       out.found = false;
     }
-    if (out.found) {
+    if (out.found && !agentKind) {
       out.reasons = this.protectionOf(out.kind, out.name);
       out.protected = out.reasons.length > 0;
       out.marked = out.reasons.indexOf(MARKED) >= 0;
@@ -482,10 +542,14 @@ class Ownership {
   // ---------------------------------------------------------------------------
   // PROTECTED — see the header for each reason.
   // ---------------------------------------------------------------------------
-  // The permissions no owner may come to hold by administering something:
-  // this service's protected scopes (#110), the native roles' and the owner
-  // roles'.
-  private protectedPermissions(): string[] {
+  /**
+   * The permissions no owner may come to hold by administering something:
+   * this service's protected scopes (#110), the native roles' and the owner
+   * roles'.
+   *
+   * @returns the permissions
+   */
+  protectedPermissions(): string[] {
     const { log } = this.deps;
     log.debug("Entering Ownership.protectedPermissions().");
     const roles = this.deps.roles();
@@ -755,6 +819,7 @@ export = {
   KINDS: KINDS,
   GRANTING_GROUP_SETTINGS: Ownership.GRANTING_GROUP_SETTINGS,
   dnKey: Ownership.dnKey,
+  MARKED: MARKED,
   isKind: Ownership.isKind,
   /**
    * Installs the instance the composition root built.
@@ -769,5 +834,6 @@ export = {
   objectOf: slot.forward('objectOf'),
   owns: slot.forward('owns'),
   protectionOf: slot.forward('protectionOf'),
+  protectedPermissions: slot.forward('protectedPermissions'),
   setProtected: slot.forward('setProtected')
 };

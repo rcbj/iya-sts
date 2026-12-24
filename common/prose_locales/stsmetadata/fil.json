@@ -272,8 +272,8 @@
     "text": "partial: ang mga bahaging utang ng isang responder. Plain HTTP (section 5) — sumasagot ang responder sa `pki.httpPort` pati sa TLS main port, at ang plain ang pinangangalanan ng mga certificate; GET na may nakadugtong na base64 request; walang fractional second sa anumang GeneralizedTime (section 2.2.4); ang responder ID ayon sa key hash (section 2.2.2); `unauthorized` para sa request na hindi ito authoritative (section 2.2.3); at ang mga caching header ng section 6.2 — max-age na hindi lalampas sa nextUpdate, Last-Modified, Expires at isang strong ETag, hindi kailanman no-cache o no-store sa isang authoritative na sagot. HINDI PA TAPOS: sina-sign ang mga response kapag hiniling sa halip na PRE-PRODUCED (inirerekomenda ng section 2.2.1 ang pre-production para sa mataas na volume), at ang sagot sa request na may nonce ay minamarkahang private sa halip na ihain mula sa cache."
   },
   "stsmetadata.specs.ws-trust.coverage": {
-    "en": "34e462a3c1215584",
-    "text": "partial: Issue, Renew, Validate at Cancel sa SOAP 1.1 at 1.2. Ang GET /sts/metadata ay WSDL 1.1, isang port type bawat bersyon ng trust, na may mga credential bilang WS-SecurityPolicy; ang mga pares ng credential/token type ay isang IYA-STS extension sa /sts/metadata/capabilities; sumasagot ang WS-MetadataExchange sa /sts/mex. Ang WS-Security signature sa Body at sa Timestamp ay isang credential (#521), vine-verify sa product. Ang OnBehalfOf at ActAs ay pinagpapasyahan ng issuance policy (#186, ang mga patakarang pinagsasaluhan ng token exchange at Kerberos S4U) — humihingi ang OnBehalfOf ng impersonation at ang ActAs ng delegation, dapat itong payagan ng delegation semantics ng mga entry, ang AppliesTo ay dapat isang nakarehistrong application na pinapayagan ng mga delegation relationship, at kailangan ng taong requester ang delegation.actorRole — at tinatanggihan ng wst:RequestFailed fault (section 11) sa product mode; wst:InvalidRequest ang dalawang element nang sabay; itinatala ng development ang sana ay tinanggihan. Sa PRODUCT mode (2026-09-12), bawat operation ay nangangailangan ng credential — isang UsernameToken na vine-verify laban sa directory, isang SAML 2.0 o SAML 1.1 assertion o isang JWT na inisyu ng STS na ito, isang WS-Security signature, o isang Kerberos token para sa sariling SPN ng serbisyong ito — at ang OnBehalfOf/ActAs ay nangangailangan ng sariling credential ng requester at ng token na inisyu ng STS na ito sa loob nito; walang tinatanggap ang development, gaya ng dati. Sa parehong mode, nililimitahan ang hinihinging wst:Lifetime (wstrust.maxTokenLifetimeMin) at pinangangalanan ng AuthnContext ng inissue na assertion ang credential sa halip na password. Ang humihiling na walang dalang credential ang wsse:Security ay pinapatunayan, sa parehong mode, ng TLS client certificate sa koneksyon kapag inisyu ito ng realm na ito sa isang tao o isang application (#1046), o kapag galing ito sa isang panlabas na certificate authority at nakaimbak sa userCertificate sa eksaktong isa sa kanilang mga entry (#1061)."
+    "en": "5be45ce02923df77",
+    "text": "partial: Issue, Renew, Validate at Cancel sa SOAP 1.1 at 1.2. Ang GET /sts/metadata ay WSDL 1.1, isang port type bawat bersyon ng trust, na may mga credential bilang WS-SecurityPolicy; ang mga pares ng credential/token type ay isang Iya-STS extension sa /sts/metadata/capabilities; sumasagot ang WS-MetadataExchange sa /sts/mex. Ang WS-Security signature sa Body at sa Timestamp ay isang credential (#521), vine-verify sa product. Ang OnBehalfOf at ActAs ay pinagpapasyahan ng issuance policy (#186, ang mga patakarang pinagsasaluhan ng token exchange at Kerberos S4U) — humihingi ang OnBehalfOf ng impersonation at ang ActAs ng delegation, dapat itong payagan ng delegation semantics ng mga entry, ang AppliesTo ay dapat isang nakarehistrong application na pinapayagan ng mga delegation relationship, at kailangan ng taong requester ang delegation.actorRole — at tinatanggihan ng wst:RequestFailed fault (section 11) sa product mode; wst:InvalidRequest ang dalawang element nang sabay; itinatala ng development ang sana ay tinanggihan. Sa PRODUCT mode (2026-09-12), bawat operation ay nangangailangan ng credential — isang UsernameToken na vine-verify laban sa directory, isang SAML 2.0 o SAML 1.1 assertion o isang JWT na inisyu ng STS na ito, isang WS-Security signature, o isang Kerberos token para sa sariling SPN ng serbisyong ito — at ang OnBehalfOf/ActAs ay nangangailangan ng sariling credential ng requester at ng token na inisyu ng STS na ito sa loob nito; walang tinatanggap ang development, gaya ng dati. Sa parehong mode, nililimitahan ang hinihinging wst:Lifetime (wstrust.maxTokenLifetimeMin) at pinangangalanan ng AuthnContext ng inissue na assertion ang credential sa halip na password. Ang humihiling na walang dalang credential ang wsse:Security ay pinapatunayan, sa parehong mode, ng TLS client certificate sa koneksyon kapag inisyu ito ng realm na ito sa isang tao o isang application (#1046), o kapag galing ito sa isang panlabas na certificate authority at nakaimbak sa userCertificate sa eksaktong isa sa kanilang mga entry (#1061)."
   },
   "stsmetadata.specs.ws-mex.coverage": {
     "en": "252983aa08edd8d9",
@@ -418,6 +418,10 @@
   "stsmetadata.specs.rfc8414.coverage": {
     "en": "c7a460440d529bfc",
     "text": "full: bawat member na itinatakda ng section 2, kasama ang tunay na naka-sign na signed_metadata. Inihahain sa well-known path at may nakadugtong na issuer path component."
+  },
+  "stsmetadata.specs.txn-tokens.coverage": {
+    "en": "6e55b4e84ff73ca6",
+    "text": "partial: iniisyu at pinapalitan sa token endpoint para sa isang na-authenticate na client na pinapayagan ng patakaran ng realm, mula sa access token ng realm na ito o sa isang Transaction Token. Tinatanggihan bilang subject ang refresh token, ID Token, SAML assertion at unsigned_json. Ang trust domain ay ang issuer ng realm."
   },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
@@ -892,8 +896,8 @@
     "text": "Bawat NAKA-ENABLE na policy at kung alin ang root, kasama ang isang sync token sa eksaktong mga byte na iyon; ang ?since=<token> ay sumasagot ng 304. ANG PULL ANG KONTRATA — pina-poll ito ng remote PEP sa sarili nitong interval at nag-e-evaluate nang lokal gamit ang sarili nitong kopya ng engine, dahil ang PEP na nagtatanong bawat request ay magiging /xacml/pdp na may network hop sa harap ng bawat access decision. Nangangailangan ng REMOTE_PEPS — IBANG role mula sa XACML_USER na hinihingi ng apat na endpoint sa itaas, at ibang group, dahil ito ang endpoint na naglalathala ng mga dokumentong ginagamit ng serbisyong ito sa pagpapatupad ng sarili nitong access. Hindi isinasama ang NAKA-DISABLE na policy sa halip na ipadala nang may flag, dahil ang PEP na nag-load nito ay magpapatupad ng policy na hindi ipinapatupad ng serbisyong ito."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "Ang katalogo ng mga attribute ng AuthZEN ng realm — ang mga row ng authzenAttribute sa sts-authzen-api, binasa gaya ng pagbasa ng POST /access/v1/evaluation — at ang mga setting ng AuthZEN na nagbabago sa pagmamapa o sa sagot, kasama ang sarili nitong sync token; sumasagot ng 304 ang ?since=<token>. Kinukuha ito katabi ng mga patakaran ng container na xacml-pep, na ang edge PDP ay sumasagot sa AuthZEN gamit ang eksaktong mga row na ito, kaya iisa ang pagmamapa ng isang kahilingan sa dalawang lugar. Nangangailangan ng REMOTE_PEPS, gaya ng pagkuha ng mga patakaran. Karagdagan lamang: hindi nagbabago ang /xacml/pep/policies. Pinangangalanan ng fgaApplications ang mga application na nagpapatupad ng fine-grained na awtorisasyon, at kasama ito sa sync token: ipinapasa ng edge PDP ang isang ebalwasyon tungkol sa isa sa mga ito sa POST /access/v1/evaluation ng realm na ito sa halip na ito mismo ang magpasya (#564)."
+    "en": "549c79d777d3ed5f",
+    "text": "Ang katalogo ng mga attribute ng AuthZEN ng realm — ang mga row ng authzenAttribute sa sts-authzen-api, binasa gaya ng pagbasa ng POST /access/v1/evaluation — at ang mga setting ng AuthZEN na nagbabago sa pagmamapa o sa sagot, kasama ang sarili nitong sync token; sumasagot ng 304 ang ?since=<token>. Kinukuha ito katabi ng mga patakaran ng container na xacml-pep, na ang edge PDP ay sumasagot sa AuthZEN gamit ang eksaktong mga row na ito, kaya iisa ang pagmamapa ng isang kahilingan sa dalawang lugar. Nangangailangan ng REMOTE_PEPS, gaya ng pagkuha ng mga patakaran. Karagdagan lamang: hindi nagbabago ang /xacml/pep/policies. Pinangangalanan ng fgaApplications ang mga application na nagpapatupad ng fine-grained na awtorisasyon, at kasama ito sa sync token: ipinapasa ng edge PDP ang isang ebalwasyon tungkol sa isa sa mga ito sa POST /access/v1/evaluation ng realm na ito sa halip na ito mismo ang magpasya (#564). Ganoon din ang ginagawa ng agentSubjects para sa isang subject na maaaring AI na ahente (#3028)."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -1292,8 +1296,8 @@
     "text": "RFC 7643 section 5. Sinusuportahan ang filtering, sorting, PATCH at bulk; HINDI ang ETag at changePassword, at ina-advertise ang mga ito bilang hindi suportado sa halip na kalahating naka-implement — ang version na binuo sa isang segundong timestamp ay magiging concurrency control na pinagkakatiwalaan ng client at mali, at walang password dito na sinusuri kaya walang mapapalitan. ANG DOKUMENTO ANG SERVER: ang parehong object na pinagbabasahan ng mga endpoint ng kanilang mga limit ang bumubuo rito, kaya hindi ito makakapag-advertise ng page size o bulk limit na hindi siyang ipinapatupad — at ang parehong table na bumubuo sa bawat WWW-Authenticate challenge ang bumubuo sa authenticationSchemes, kaya ang scheme na pinatay ay sabay na nawawala sa dalawa. TATLO sa pitong inilathalang scheme ang walang canonical na `type` sa RFC 7643 section 5 (client certificate, cookie at HOBA, na tatlong pinangalanan ng RFC 7644 section 2) at may dalang tapat na sariling type sa halip na hindi isama. NABABASA NANG WALANG CREDENTIAL, maliban kung iba ang sinasabi ng scim.authDiscovery: dito nalalaman ng client kung aling mga scheme ang umiiral."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User at Group, kasama ang schema at endpoint ng bawat isa (RFC 7643 section 6) — at, sa User, ang enterprise extension bilang schemaExtension, dahil IDINIDEKLARA rito ang extension at hindi lang mina-map."
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User at Group, kasama ang schema at endpoint ng bawat isa (RFC 7643 section 6) — at, sa User, ang enterprise extension bilang schemaExtension, dahil IDINIDEKLARA rito ang extension at hindi lang mina-map. Pati Agent, kung saan naka-on ang scim.agents."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -1346,6 +1350,26 @@
   "stsmetadata.endpoints./scim/v2/Groups/:id.effect": {
     "en": "590332223e3866ae",
     "text": "isinusulat muli ng PUT at PATCH ang isang group entry; inaalis ito ng DELETE"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.what": {
+    "en": "bb9a58ae0f952c72",
+    "text": "Naka-off bilang default (scim.agents): 501. Ang rehistro ng mga ahente sa SCIM, sa pamamagitan ng parehong mga aksyon ng /admin-api/agents. Kailangan ng listahan ang ADMIN_READ o ADMIN_WRITE bukod sa read scope, at ng paggawa ang ADMIN_WRITE bukod sa write scope. Mula ang mga pangalan sa draft-wzdk-scim-agent-resource-00, isang nag-expire na indibidwal na draft; walang inaangking pagsunod dito. Idinaragdag ng scim.agentGovernance ang extension ng draft-kushwaha-scim-agent-governance-00, sa parehong mga kondisyon."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.effect": {
+    "en": "9cdde9ce077fb5ad",
+    "text": "Nagrerehistro ang POST ng isang ahente, at ina-activate ito kapag true ang active"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/.search.what": {
+    "en": "c960a7077b4dd5ff",
+    "text": "Section 3.4.3, para sa mga ahente. Naka-off kapag naka-off ang scim.agents."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.what": {
+    "en": "c09e31d1bc4ec992",
+    "text": "Para sa isang administrator, o para sa may-ari o tagapagpatakbo ng ahenteng iyon. Tinatanggihan ang isang ahente, anuman ang hawak ng client nito. Nagsususpinde ang active: false, nag-a-activate o nagpapatuloy ang active: true, at walang nag-aalis ng restriksyon o bumubuhay sa ahenteng winakasan na. Hindi ginagalaw ng PUT ang hindi nito binabanggit sa sariling extension ng serbisyong ito."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.effect": {
+    "en": "6a13b3e26d2fda66",
+    "text": "Ina-update ng PUT at PATCH ang ahente, at inililipat ng active ang siklo ng buhay nito; winawakasan ito ng DELETE"
   },
   "stsmetadata.endpoints./scim/v2/.search.what": {
     "en": "1507f0a2e16f557f",
@@ -2463,6 +2487,210 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). Ang iginuguhit ng Directory → Mga ahente: ang mga ahenteng nirehistro ng realm na ito, bawat isa ay sariling entry sa ilalim ng ou=agents, naka-page at sinasala ayon sa isang substring, isang lifecycle at isang may-ari. Ang ahente ay hindi tao, kliyente, service account o device. Isang id ay isang ahente. Sinasalamin ang GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
+    "en": "e22529cfa6bdf2fb",
+    "text": "NON-SPEC (#3028). Ilang buhay na access token at refresh token ang mababawi kapag nagtala ng OAuth client para sa isang ahente, at sa ilang tao, bilang mga numero lang. Itinatanong ito ng console bago ito magtala ng isa, gamit ang scope na kailangan ng pagtatalang iyon. Wala itong binabago. Sinasalamin ang POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "6c547e41c3a89202",
+    "text": "NON-SPEC (#3028). Nagsisimula ang create ng ahente sa pending. Binabago ng update ang pangalan, layunin, paglalarawan, simula, pag-expire, antas ng awtonomiya, may-ari, kahalili, mga tagapagpatakbo o sponsor nito. Inililipat ng activate, suspend, resume, restrict, unrestrict, quarantine, releaseQuarantine, expire, revoke at terminate ang siklo ng buhay, at ang bawat isa na nagpapatigil sa ahente ay nagbabago rin ng mga kredensyal. Hinihiling ng askSponsor sa isang tao na pumalit bilang sponsor nito. Itinatala ng review ang sinabi ng nagsusuri tungkol sa ahente at sa bawat buhay na delegasyon, at isinasagawa iyon. Sinususpinde ng runDrill ang ahente, inoorasan ang bawat pinto hanggang tumanggi ito, at ibinabalik ang ahente. Nagtatala ng reperensiya ang issueCredential, rotateCredential, activateCredential, suspendCredential at revokeCredential. Nag-iimbak ng digest ang attestWorkload. Pinapangalanan ng resolveCredential ang ahenteng nakatali sa isang buhay na reperensiya. Hindi nagbibigay ng awtoridad ang kredensyal. Walang token na binabago rito. Sinasalamin ang POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "nagrerehistro ng ahente, naglilipat ng lifecycle nito, o nagtatala ng kredensyal"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.what": {
+    "en": "ca1e5961d790ec0f",
+    "text": "NON-SPEC (#3028). Isang pahina ng mga delegasyon ng ahente at ng taong pinangalanan, o ang mga pinakabago sa realm, sa estadong hinihingi. Kapag may relationship, isa: ang mga limitasyon, katayuan at kasaysayan nito, ang kadena sa itaas nito, ang ipinasa mula rito, ang mga bukas nitong session at ang mga pag-apruba nito. Sinasalamin ang GET /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.effect": {
+    "en": "eeeb80a0fb82c7ae",
+    "text": "inililista ang mga delegasyon ng isang ahente o ng isang tao, o binabasa ang isa"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.what": {
+    "en": "c491100cf1e49c4e",
+    "text": "NON-SPEC (#3028). Itinatala ng grant kung para kanino kumikilos ang ahente, sa loob ng aling mga limitasyon, para sa aling mga operasyon at hanggang kailan. Hindi mapapalawak ng delegasyong anak ang pinagmulan nito. Hinahayaan ng unattended na tumakbo ang ahente nang walang taong naroroon, at sponsor lang nito ang nagbibigay niyon. Inililista ng complete ang mga operasyon ng delegasyong naimbak nang wala, na hindi nakakakuha ng token hanggang sa panahong iyon. Ang pagbawi sa pinagmulang delegasyon ay bumabawi sa nakasandig dito. Tumatanggap ang suspend, resume at revoke ng dahilan para sa kasaysayan. Walang token na iniisyu rito. Sinasalamin ang POST /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.effect": {
+    "en": "9d813eda2daecef9",
+    "text": "nagbibigay, nagsususpinde, nagpapatuloy, kumukumpleto o bumabawi ng isang delegasyon"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.what": {
+    "en": "8d45c284241c4ea5",
+    "text": "NON-SPEC (#3028). Bawat rehistro: ang issuer, ang grant na pinaglalaanan nito, ang mga key, ang sponsor at ang mga limitasyon nito. Sinasalamin ang GET /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.effect": {
+    "en": "4e95b28fa2e158d9",
+    "text": "inililista ang mga platform na ang mga assertion ng ahente ay tine-redeem ng realm"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.what": {
+    "en": "119f6bb8f1b4488f",
+    "text": "NON-SPEC (#3028). Para sa Security Administrator. Sinasabi ng rehistro kung sino ang pinaniniwalaan at wala itong pinahihintulutan: kailangan pa rin ng buhay na delegasyon ang na-redeem na grant. Sinasalamin ang POST /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.effect": {
+    "en": "a53b42c34a9fb180",
+    "text": "nagrerehistro, nagbabago, nagsususpinde o nag-aalis ng isang platform ng ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.what": {
+    "en": "23f209785da5f959",
+    "text": "NON-SPEC (#3028). Pinapangalanan ng session ang ahente, ang delegasyon at ang tatanggap na pinagbuksan nito, kung buhay ito, ang session na ipinagpapatuloy nito, at ang kredensyal ng workload na iniharap dito ng ahente. Nababasa pa rin nang ilang panahon ang natapos na. Sinasalamin ang GET /admin/agent-sessions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.effect": {
+    "en": "759d3d4f8d5228b6",
+    "text": "inililista ang mga execution session ng ahente sa realm, o binabasa ang isa"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.what": {
+    "en": "885ecf4c7b324dd9",
+    "text": "NON-SPEC (#3028). Hindi nagbibigay ng awtoridad ang session: binabasa pa rin ang delegasyon sa bawat pag-iisyu. Sinasalamin ang POST /admin/agent-sessions/open."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.effect": {
+    "en": "2c3f111fd21352d7",
+    "text": "nagbubukas ng execution session para sa isang ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.what": {
+    "en": "4835e74547c4fc5b",
+    "text": "NON-SPEC (#3028). Nananatiling ganoon ang delegasyon at ang ibang mga session ng ahente. Sinasalamin ang POST /admin/agent-sessions/terminate."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.effect": {
+    "en": "5fb5eac9209277bf",
+    "text": "tinatapos ang isang execution session"
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.what": {
+    "en": "d220b6189e5c3279",
+    "text": "NON-SPEC (#3028). Isang pasya ayon sa id nito, o ang mga pinakabago ng isang ahente, ng isang session o ng realm: ang tanong, ang delegasyon, ang session, ang mga katotohanan, ang patakaran kasama ang rebisyon at digest nito, at ang dahilan. Iniingatan ang bawat isa nang agents.decisionRetentionDays na araw, 30 kung hindi ito itinakda. Sinasalamin ang GET /admin/agent-decisions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
+    "en": "439ee77e85f2649d",
+    "text": "binabasa kung bakit pinayagan o tinanggihan ang mga ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.what": {
+    "en": "651bf85b7bbc9465",
+    "text": "NON-SPEC (#3028). Isang row para sa bawat ahente ng realm: ang layunin, abot, mga tao, mga limitasyon, huling pagsasanay at huling pagsusuri nito, at kung ang bawat row ay siya pa ring nilagdaan ng taong nananagot. Sinasalamin ang GET /admin/agent-accountability."
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.effect": {
+    "en": "190b02c8d8d81f9d",
+    "text": "binabasa kung sino ang nananagot sa bawat ahente, at kung nilagdaan ito"
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.what": {
+    "en": "fb806ba6b0661b35",
+    "text": "draft-sharif-agent-audit-trail-12, isang indibidwal na Internet-Draft (#3028). JSON Lines: binabanggit ng bawat record ang digest ng nauna rito at nilalagdaan gamit ang key ng realm. Ginagawa ang kadena kapag ine-export ito. Naka-off bilang default (agents.auditTrailExport)."
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.effect": {
+    "en": "9cb2a33c605be78d",
+    "text": "ine-export ang hawak tungkol sa isang ahente o session"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing.what": {
+    "en": "b238fe2c513b378a",
+    "text": "NON-SPEC (#3028). Ang pinahihintulutan ng mga tao na ulitin ng mga ahente, pinakabago muna. Walang ibinibigay rito: nagmumula iyon sa sariling pag-apruba ng tao sa user portal. Sinasalamin ang GET /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "d50f55521016a1c1",
+    "text": "NON-SPEC (#3028). Itatanong sa tao ang susunod na kahilingan ng ahente. Sinasalamin ang POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "5974910c2d02bd09",
+    "text": "tuluyang tinatapos ang isang nakatayong pag-apruba"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.what": {
+    "en": "1fe7b3ce876d7d31",
+    "text": "NON-SPEC (#3028). Pagkatapos ng pagsusuri. Nananatiling binawi ang binawi na. Sinasalamin ang POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.effect": {
+    "en": "6bd8f90d5d335475",
+    "text": "ibinabalik ang isang natapos dahil sa error o sa panganib"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.what": {
+    "en": "ceb9277d2d11d3e6",
+    "text": "NON-SPEC (#3028). Kung saan lang pinapapili ng patakarang agent-approval ang administrator, at hindi kailanman mas matagal kaysa sa inaprubahan ng tao. Sinasalamin ang POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.effect": {
+    "en": "383a48ba526c5041",
+    "text": "binibigyan ang isa ng mas kaunting araw o mas kaunting pagpapatakbo"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk.what": {
+    "en": "809f0ffb72cd5428",
+    "text": "NON-SPEC (#3028). Ang antas ng panganib ng isang ahente, kung minarkahan itong nakompromiso, at ang mga pagtatasang pinagbabatayan. Kapag walang pinangalanang ahente, ang mga ahenteng may marka. Sinasalamin ang GET /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.what": {
+    "en": "c05f8bf33804b37f",
+    "text": "NON-SPEC (#3028). Isang score, hindi kailanman isang antas: ang patakaran sa awtorisasyon ng ahente ang nagsasabi kung ano ang binabago ng antas. Ang ahenteng may marka ay suspendido at tinatanggihan kahit saan, at Security Administrator lang ang nag-aalis ng marka. Sinasalamin ang POST /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.effect": {
+    "en": "b23929f9a63c8ffa",
+    "text": "nagbibigay ng score sa ahente, o naglalagay o nag-aalis ng marka ng pagkakompromiso"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts.what": {
+    "en": "1faeaa42b3d7c5c3",
+    "text": "NON-SPEC (#3028). Ang mga host na pinagtatakbuhan ng mga ahente ng realm na ito at ang mga counter ng session ng mga iyon. Isang host ang ?host=. Sinasalamin ang GET /admin/agent-hosts."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
+    "en": "8066bb7f1a105cfb",
+    "text": "NON-SPEC (#3028). Pinapangalanan ng administrator ang mga may-ari at tagapagpatakbo, bawat isa ay tao o grupo sa directory. Sinasalamin ang POST /admin/agent-hosts/create."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
+    "en": "d6db5246da585097",
+    "text": "gumagawa ng host ng ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
+    "en": "13bc00f3046cfdee",
+    "text": "NON-SPEC (#3028). Hindi maaalis ang huling may-ari. Sinasalamin ang POST /admin/agent-hosts/update."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
+    "en": "6f9a7fd8bb8a7509",
+    "text": "binabago ang isang host ng ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
+    "en": "4c77b508534f4349",
+    "text": "NON-SPEC (#3028). Kasama nitong nawawala ang mga session at hold nito, at tinatanggihan ang mga ahente nito dahil walang host. Sinasalamin ang POST /admin/agent-hosts/delete."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
+    "en": "b1fafd289b2cc1a0",
+    "text": "binubura ang isang host ng ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
+    "en": "20ffb6ec9b42b0f9",
+    "text": "NON-SPEC (#3028). Kabilang pa rin sa bilang ng mga natatanging session ang session na natapos. Sinasalamin ang POST /admin/agent-hosts/end-session."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
+    "en": "4c86241f9f0d9b72",
+    "text": "tinatapos ang isang session ng host ng ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds.what": {
+    "en": "06d124b32d185ee4",
+    "text": "NON-SPEC (#3028). Isang pahina ng mga restriction hold sa mga host ng ahente ng realm na ito, una ang mga naka-hold pa, ayon sa ?host=, ?agent=, ?delegation=, ?platform=, ?person= at ?state=. Ang hold ay sa isang tao sa isang host. Sinasalamin ang GET /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.what": {
+    "en": "1689b34e66b4f11e",
+    "text": "NON-SPEC (#3028). Pinapatigil, sa bawat process, ang mga ahenteng kumikilos para sa isang tao sa isang host ng ahente, at inaabisuhan ang tao at ang bawat administrator. Sinasalamin ang POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.effect": {
+    "en": "b6c4b5f76c26a6fb",
+    "text": "naglalagay ng restriction hold"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
+    "en": "05047c9791bb689d",
+    "text": "NON-SPEC (#3028). Inaalis ang hold nang isang beses at pinananatili ang mga nakatayong pag-apruba sa ilalim nito. Sinasalamin ang POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
+    "en": "d6db07fc2dee78d4",
+    "text": "nag-aalis ng restriction hold"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/check.what": {
+    "en": "9853cc0b8187fc0f",
+    "text": "NON-SPEC (#3028). Kung maaaring magpatuloy ang isang ahente sa isang host. Pagtanggi ang kawalan ng host. Walang page ng console na may ganito: isang gateway o script ang nagtatanong."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.what": {
+    "en": "d9a8168017bfd06e",
+    "text": "NON-SPEC (#3028). Nag-i-email ng link na isang beses lang magagamit sa may-ari ng ahente, sa isang tagapagpatakbo o sa isang administrator, sa address na nasa directory. Sinasalamin ang POST /admin/agent-evidence/offer."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.effect": {
+    "en": "b5203db9e56c00d7",
+    "text": "nag-i-email ng link para sa ebidensya ng workload"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). Ang iginuguhit ng Directory → Mga hardware token: ang mga pisikal na security key at smart card na naitala ng realm na ito, bawat isa mula sa sarili nitong attestation, naka-page at mahahanap ayon sa serial o tao, kasama ang mga passkey at sertipiko sa bawat isa. Sinasalamin ang GET /admin/hardware-tokens."
@@ -2932,8 +3160,8 @@
     "text": "WSDL 1.1 na may WS-SecurityPolicy. Bawat bersyon ng trust (Mayo 2004, Pebrero 2005, 1.3 at 1.4) ay may sariling port type na may mga operation na itinatakda nito, bawat input at output ay pinangangalanan ang wsa:Action nito, at isang SOAP 1.1 at isang SOAP 1.2 port sa /sts. Ang mga credential ay isang UsernameToken, isang SAML 2.0 o SAML 1.1 assertion, isang JWT, isang X.509 signature, isang Kerberos token kapag naka-on ang wstrust.acceptKerberos, at isang TLS client certificate kapag naka-on ang wstrust.acceptClientCertificate. Inihahain nang may Cache-Control: no-store."
   },
   "stsmetadata.endpoints./sts/metadata/capabilities.what": {
-    "en": "58631087b8e5323a",
-    "text": "Isang IYA-STS extension (urn:iya-sts:metadata:token-capabilities:1): bawat credential na tinatanggap ng /sts, bawat token type na inilalabas nito, at bawat pares bilang sinusuportahan, may kondisyon o hindi sinusuportahan kasama ang mga kondisyon nito, na binuo mula sa kasalukuyang tumatakbong mga setting. Inihahain nang may Cache-Control: no-store."
+    "en": "1fa51ec667c5e803",
+    "text": "Isang Iya-STS extension (urn:iya-sts:metadata:token-capabilities:1): bawat credential na tinatanggap ng /sts, bawat token type na inilalabas nito, at bawat pares bilang sinusuportahan, may kondisyon o hindi sinusuportahan kasama ang mga kondisyon nito, na binuo mula sa kasalukuyang tumatakbong mga setting. Inihahain nang may Cache-Control: no-store."
   },
   "stsmetadata.endpoints./sts/metadata/capabilities.xsd.what": {
     "en": "c38652777c26f595",

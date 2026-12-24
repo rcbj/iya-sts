@@ -1,8 +1,4 @@
 {
-  "endpoints.route./authn/leaving.name": {
-    "en": "44faafaf4d24471c",
-    "text": "离开提示的继续"
-  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "XACML 接口是什么"
@@ -466,6 +462,18 @@
   "endpoints.route./scim/v2/Groups/:id.name": {
     "en": "31e2cc7e078de787",
     "text": "单个组：读取、替换、修改、删除"
+  },
+  "endpoints.route./scim/v2/Agents.name": {
+    "en": "af9f23d022ffa2e0",
+    "text": "代理：列出和创建"
+  },
+  "endpoints.route./scim/v2/Agents/.search.name": {
+    "en": "8a39fd19c4c56a4c",
+    "text": "代理：通过 POST 搜索"
+  },
+  "endpoints.route./scim/v2/Agents/:id.name": {
+    "en": "437a3ad48a172284",
+    "text": "单个代理：读取、替换、修改、删除"
   },
   "endpoints.route./scim/v2/.search.name": {
     "en": "ad4bb06fc5614a1c",
@@ -1415,6 +1423,118 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agents/clientTokens.name": {
+    "en": "3949787431e823e4",
+    "text": "客户端将失去的令牌"
+  },
+  "endpoints.route./admin-api/agents/:action.name": {
+    "en": "4428fe2e3dc992ed",
+    "text": "代理操作"
+  },
+  "endpoints.route./admin-api/agent-delegations.name": {
+    "en": "b1522cb8f4096811",
+    "text": "代理委托"
+  },
+  "endpoints.route./admin-api/agent-delegations/:action.name": {
+    "en": "81602e71e8cc8d76",
+    "text": "代理委托操作"
+  },
+  "endpoints.route./admin-api/agent-platforms.name": {
+    "en": "1dd516651d749372",
+    "text": "代理平台"
+  },
+  "endpoints.route./admin-api/agent-platforms/:action.name": {
+    "en": "d4937ff584d6c080",
+    "text": "代理平台操作"
+  },
+  "endpoints.route./admin-api/agent-sessions.name": {
+    "en": "1cd9b23c49955617",
+    "text": "代理会话"
+  },
+  "endpoints.route./admin-api/agent-sessions/open.name": {
+    "en": "ecdb32e6b3f2564c",
+    "text": "打开代理会话"
+  },
+  "endpoints.route./admin-api/agent-sessions/terminate.name": {
+    "en": "a7fecdb60f431ce2",
+    "text": "终止代理会话"
+  },
+  "endpoints.route./admin-api/agent-decisions.name": {
+    "en": "1f2bd48d796c98e2",
+    "text": "代理决定"
+  },
+  "endpoints.route./admin-api/agent-accountability.name": {
+    "en": "ee44c1b732c7b649",
+    "text": "代理问责记录"
+  },
+  "endpoints.route./admin-api/agent-audit-trail.name": {
+    "en": "a6c2bcac772bc297",
+    "text": "代理审计记录"
+  },
+  "endpoints.route./admin-api/agent-standing.name": {
+    "en": "2de7b3d3e6800f9f",
+    "text": "长期批准"
+  },
+  "endpoints.route./admin-api/agent-standing/revoke.name": {
+    "en": "811321ba360fe3f6",
+    "text": "撤销长期批准"
+  },
+  "endpoints.route./admin-api/agent-standing/restore.name": {
+    "en": "9903bb74c05fad31",
+    "text": "恢复长期批准"
+  },
+  "endpoints.route./admin-api/agent-standing/schedule.name": {
+    "en": "b9cc708596940756",
+    "text": "缩短长期批准"
+  },
+  "endpoints.route./admin-api/agent-risk.name": {
+    "en": "971ebfc75e43baf6",
+    "text": "代理风险"
+  },
+  "endpoints.route./admin-api/agent-risk/:action.name": {
+    "en": "47b6e44e59fe81f1",
+    "text": "代理风险操作"
+  },
+  "endpoints.route./admin-api/agent-hosts.name": {
+    "en": "cee7dfa862b82044",
+    "text": "代理主机"
+  },
+  "endpoints.route./admin-api/agent-hosts/create.name": {
+    "en": "46b2a532d9f7965b",
+    "text": "创建代理主机"
+  },
+  "endpoints.route./admin-api/agent-hosts/update.name": {
+    "en": "b547b6fcb889a5f8",
+    "text": "更改代理主机"
+  },
+  "endpoints.route./admin-api/agent-hosts/delete.name": {
+    "en": "f76040a1eed9e72d",
+    "text": "删除代理主机"
+  },
+  "endpoints.route./admin-api/agent-hosts/end-session.name": {
+    "en": "1350a70ed4b10638",
+    "text": "结束代理主机会话"
+  },
+  "endpoints.route./admin-api/agent-holds.name": {
+    "en": "1fbdefcf318de2c8",
+    "text": "代理限制保留"
+  },
+  "endpoints.route./admin-api/agent-holds/place.name": {
+    "en": "6937d1164d06deb9",
+    "text": "在主机上对代理设置限制保留"
+  },
+  "endpoints.route./admin-api/agent-holds/restore.name": {
+    "en": "c311c374dc5a12d5",
+    "text": "解除对代理的限制保留"
+  },
+  "endpoints.route./admin-api/agent-holds/check.name": {
+    "en": "53a7eaa03f36d5b3",
+    "text": "检查限制保留"
+  },
+  "endpoints.route./admin-api/agent-evidence/offer.name": {
+    "en": "e35a99238ecb8de2",
+    "text": "提供工作负载证据链接"
+  },
   "endpoints.route./admin-api/hardware-tokens.name": {
     "en": "386404ef0cf5e649",
     "text": "硬件令牌"
@@ -2098,6 +2218,10 @@
   "endpoints.route./authn/language.name": {
     "en": "33466e5d338f55b0",
     "text": "语言选择器"
+  },
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "离开提示的继续"
   },
   "endpoints.route./authn/password-change.name": {
     "en": "7e99dc1a87faaf46",

@@ -1,0 +1,813 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_question.ts
+//
+// ---------------------------------------------------------------------------
+// WHAT THIS SERVICE KNOWS ABOUT AN AGENT'S REQUEST (#3028), read once.
+//
+// Every door that issues to an agent, renews for one or takes a token from
+// one calls `gather()`, and hands the answer to `xacml/agent_verdicts.ts`.
+// The registers are read here and nowhere else on the way: the agent and
+// every agent above it, each link of the delegation, the parties the links
+// are from and what the first of them holds, the holds at the agent's hosts,
+// its workload evidence, its risk and the execution session.
+//
+// FACTS, AND NO DECISION. A link is passed on with its status and its dates
+// and is never called live, and a value is never called covered: the policy
+// says both. What the request itself says is not a fact. A door passes the
+// agent it authenticated, and the delegation and the session are looked up.
+//
+// WHAT CANNOT BE READ REFUSES, before any policy is asked. A register that
+// throws, a chain with a link missing, a host the store does not return and
+// a risk store with no answer are each `ok: false` with a reason
+// `agent_verdicts.ts` has a code for, or the store's own code. What was read
+// before that is still on `facts`, for the record of the refusal.
+//
+// A LIBRARY (rule 3): it registers no route and changes nothing.
+// ---------------------------------------------------------------------------
+
+import helpers = require('./helpers');
+import errorCodes = require('./error_codes');
+import operations = require('./agent_operations');
+import pauseRules = require('./agent_pause_rules');
+
+type Json = any;
+
+/** One link of a chain, as the register stores it. */
+interface Link {
+  id: string;
+  status: string;
+  expiresAt: string;
+  notBefore: string;
+  depth: number;
+  approval: string;
+  from: string;
+  to: string;
+  delegates: string[];
+  scopes: string[];
+  audiences: string[];
+  resources: string[];
+  operations: string[];
+  // Whether it lists any operation.
+  operationsListed: boolean;
+  // `operation=class`, as stored.
+  operationClasses: string[];
+  // Whether it lets its agent run with nobody present.
+  unattended: boolean;
+}
+
+/** What somebody passes on. A list left out is not a limit of theirs. */
+interface Holder {
+  id: string;
+  scopes?: string[];
+  audiences?: string[];
+  resources?: string[];
+  operations?: string[];
+}
+
+/** Everything the two policies are asked about. */
+interface AgentFacts {
+  agentId: string;
+  actor: string;
+  owner: string;
+  sponsor: string;
+  lifecycle: string;
+  capabilities: string[];
+  workloads: string[];
+  // The SPIFFE ID the agent the work began with presented in this run, while
+  // it has not run out and is still that agent's. Never a recorded one.
+  presented: string[];
+  basis: string;
+  // Whether nobody is present: the agent asked as itself, on a delegation,
+  // now or when its session was opened.
+  unattended: boolean;
+  // Of an agent that asks for itself: whether it was ever let act on such a
+  // delegation instead.
+  hasUnattended: boolean;
+  // Whether the chain begins with the sponsor of its first agent, where a
+  // link lets one run with nobody present.
+  bySponsor: boolean;
+  door: string;
+  grant: string;
+  relationshipId: string;
+  delegator: string;
+  principal: string;
+  principalKind: string;
+  depth: number;
+  // The leaf first.
+  chain: Link[];
+  holders: Holder[];
+  parties: string[];
+  standing: string[];
+  // How each sponsor stands: of every link, and of the agent.
+  sponsors: string[];
+  lifecycles: string[];
+  hostIds: string[];
+  hostCount: number;
+  holds: number;
+  attestation: string;
+  attestationRequired: boolean;
+  risk: string;
+  // The assessment that gives the risk, or '' where nobody made one.
+  assessmentId: string;
+  // What the agent's entry says of an agent nobody assessed, or ''.
+  unassessedRisk: string;
+  // Whether its entry says it is compromised: `risk/agent_facts.ts` reads it
+  // where the shared records have no mark.
+  notedCompromised: boolean;
+  compromised: boolean;
+  clientAgents: string[];
+  sessionId: string;
+  session: Json;
+  audience: string;
+  semantics: string[];
+  allowedSemantics: string[];
+  approval: string;
+  approvalKind: string;
+  // The one operation on the one resource the approval is of, or null.
+  approvedFor: Approved | null;
+  // The never lists of the realm and of every agent of the chain.
+  forbidden: ReturnType<typeof operations.forbiddenOf>;
+  // Every class the realm, those agents and the links give an operation.
+  classes: ReturnType<typeof operations.classesOf>;
+  // What the scheduler job asks about, `agent_watch.ts`'s alone.
+  pause?: PauseFacts;
+  // The schedule or the run of a standing approval, or null.
+  repeat: Repeat | null;
+  // The status of the credential the agent is known by at this door, where
+  // the door named one, and whether a platform may have an agent made.
+  credential?: string;
+  firstUse?: boolean;
+}
+
+/** The conditions of an agent's pause rules, and where each stands. */
+interface PauseFacts {
+  pauseRisk?: string[];
+  risk?: string;
+  refusalLimit?: number;
+  refusals?: number;
+  reviewDue?: string;
+  drillDue?: string;
+}
+
+/** What is asked of a standing approval (`AGENT_ATTRIBUTE.REPEAT_*`). */
+interface Repeat {
+  days: number;
+  runs: number;
+  chosenBy: string;
+  newError: boolean;
+}
+
+/** What somebody approved. */
+interface Approved {
+  operation: string;
+  resource: string;
+}
+
+/** What a door says. Everything but the agent is optional. */
+interface Asking {
+  // The agent, as a urn or a DN.
+  agentId?: string;
+  // The delegation it acts on. Left out, it acts for itself.
+  relationshipId?: string;
+  // The rows of the chain, the leaf first, where the caller has them.
+  rows?: Json[];
+  // `chain` stops at the delegation, `agent` at the agent and its chain.
+  only?: 'chain' | 'agent';
+  sessionId?: string;
+  // Whether the caller chose that session and the request did not name it.
+  sessionGuessed?: boolean;
+  // The session of another agent's token the request came with, and the
+  // workload credential the agent presented, as the door verified it.
+  fromSessionId?: string;
+  workload?: { spiffeId: string, expiresAt: number };
+  audience?: string;
+  // The names of the client that authenticated, and the hosts the door
+  // already found for it.
+  clientIds?: string[];
+  hostIds?: unknown[];
+  // Clients whose hosts are asked for holds and count as nobody's host: a
+  // name a door was told and did not authenticate can only refuse more.
+  holdClientIds?: string[];
+  // Asks whether the client's own credential may still be used.
+  credentials?: boolean;
+  door?: string;
+  grant?: string;
+  // What the request does that a delegation has to allow by name:
+  // `impersonation`.
+  semantics?: string[];
+  // Who else limits what is asked, beside the delegation: a platform's
+  // registration, and the assertion it signed.
+  limits?: Holder[];
+  // The status of the agent's credential the door found it by, and whether
+  // the registration lets a first use make an agent.
+  credential?: string;
+  firstUse?: boolean;
+  // Who answers for an agent that is not made yet, for the question whether
+  // it would be let do this once it was. `rows` has the delegation proposed.
+  proposed?: { owner: string, sponsor: string };
+  // What was approved, once it was. The boundary compares it with what is
+  // asked, so an approval of one action is none of another.
+  approval?: Approved | null;
+  // The schedule or the run, for `let-repeat` and `repeat`.
+  repeat?: Repeat | null;
+}
+
+type Gathered = { ok: true, facts: AgentFacts } |
+  { ok: false, reason: string, code: string, why: string,
+    facts: Partial<AgentFacts> };
+
+interface QuestionDeps {
+  log: typeof helpers.log;
+  errorCodes: { codeOf(target: unknown): string };
+  agents(): Json;
+  delegations(): Json;
+  authority(): Json;
+  sessions(): Json;
+  hosts(): Json;
+  holds(): Json;
+  risk(): Json;
+  // The realm's never list and classes.
+  limits(): ReturnType<typeof operations.ofRealm>;
+}
+
+/** A refusal on its way out of a lookup. */
+class Unanswered extends Error {
+  /**
+   * @param reason - the word `agent_verdicts.ts` has a code for
+   * @param message - the administrator's sentence
+   * @param code - the store's own code, or ''
+   */
+  constructor(readonly reason: string, message: string,
+      readonly code: string = '') {
+    super(message);
+  }
+}
+
+const HELD_CODE = 'STS-AGENT-0223';
+
+/**
+ * Reads what the registers say about one agent's request.
+ */
+class AgentQuestion {
+  /**
+   * @param deps - the logger, the error codes and the registers
+   */
+  constructor(private readonly deps: QuestionDeps) {
+  }
+
+  /**
+   * The real registers, each required when it is first asked.
+   *
+   * @returns the default dependency set
+   */
+  static defaultDeps(): QuestionDeps {
+    return {
+      log: helpers.log,
+      errorCodes: errorCodes,
+      agents: function (): Json {
+        return require('./agents');
+      },
+      delegations: function (): Json {
+        return require('./agent_delegations');
+      },
+      authority: function (): Json {
+        return require('./delegator_authority');
+      },
+      sessions: function (): Json {
+        return require('./agent_sessions');
+      },
+      hosts: function (): Json {
+        return require('./agent_hosts');
+      },
+      holds: function (): Json {
+        return require('./agent_holds');
+      },
+      risk: function (): Json {
+        return require('../risk/agent_facts');
+      },
+      limits: operations.ofRealm
+    };
+  }
+
+  // A store's refusal as this module's, with the code it was marked with.
+  private refusedBy(answer: Json, reason: string): Unanswered {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.refusedBy(). " + reason);
+    const out = new Unanswered(reason, String((answer && answer.errors &&
+      answer.errors[0]) || 'a register refused to answer'),
+    String(this.deps.errorCodes.codeOf(answer) || ''));
+    log.debug("Leaving AgentQuestion.refusedBy().");
+    return out;
+  }
+
+  // Who an agent, a person or a client is, in one spelling.
+  private identity(party: unknown): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.identity().");
+    const named = this.deps.delegations().AgentDelegations.party(party);
+    log.debug("Leaving AgentQuestion.identity(). " + !!named);
+    return named ? String(named.identity) : '';
+  }
+
+  /**
+   * The links, who is on them, and what the first delegator holds now of
+   * what the last link lists.
+   *
+   * @param rows - the stored rows, the leaf first
+   * @param facts - filled in
+   */
+  private chain(rows: Json[], facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.chain(). " + rows.length);
+    const self = this;
+    const delegations = this.deps.delegations();
+    const party = delegations.AgentDelegations.party;
+    const leaf = rows[0];
+    // A row from before there was a limit can be read and ended. Its lists
+    // are not put to a policy.
+    if (rows.some((row) => delegations.AgentDelegations.oversized(row))) {
+      throw new Unanswered('oversized', 'a delegation of the chain has a ' +
+        'list that is too long');
+    }
+    const first = party(rows[rows.length - 1].delegator);
+    const links = rows.map(function (row): Link {
+      return { id: String(row.id), status: String(row.status || ''),
+        expiresAt: String(row.expiresAt || ''),
+        notBefore: String(row.notBefore || ''), depth: Number(row.depth),
+        approval: String(row.approval || ''),
+        from: self.identity(row.delegator), to: self.identity(row.delegate),
+        delegates: [].concat(row.delegates || []).map(function (one) {
+          return self.identity(one);
+        }),
+        scopes: [].concat(row.scopes || []).map(String),
+        audiences: [].concat(row.audiences || []).map(String),
+        resources: [].concat(row.resources || []).map(String),
+        operations: [].concat(row.operations || []).map(String),
+        operationsListed: Array.isArray(row.operations) &&
+          row.operations.some((one: unknown) => !!String(one || '').trim()),
+        operationClasses: row.operationClasses || [],
+        // `yes` as it is stored, true as it is shown.
+        unattended: row.unattended === true || row.unattended === 'yes'
+      };
+    });
+    Object.assign(facts, { basis: 'delegation', chain: links,
+      relationshipId: String(leaf.id), delegator: String(leaf.delegator),
+      principal: first ? String(rows[rows.length - 1].delegator) : '',
+      principalKind: first ? String(first.kind) : '', depth: rows.length,
+      parties: links.map((one) => one.to).concat(
+        links.map((one) => one.from)[links.length - 1]).filter((one) =>
+          one.indexOf('agent:') === 0),
+      approvalKind: links[0].approval,
+      allowedSemantics: [].concat(leaf.semantics || []).map(String) });
+    if (links.some((one) => one.unattended)) {
+      const top = links[links.length - 1].to.replace(/^agent:/, '');
+      const held = this.deps.agents().one(top);
+      facts.bySponsor = !!first && !!held &&
+        this.identity(held.sponsor) === first.identity;
+    }
+    const authority = this.deps.authority();
+    this.sponsored(rows.map((row) => row.sponsor), facts);
+    let held: Json = null;
+    facts.standing = rows.map(function (row, i): string {
+      const from = party(row.delegator);
+      if (!from || from.kind === 'agent') {
+        return '';
+      }
+      const last = i === rows.length - 1;
+      const got = last ? authority.holding(from, links[0].scopes,
+        links[0].operations, { audiences: links[0].audiences,
+                               resources: links[0].resources })
+        : authority.holding(from, [], []);
+      held = last ? got : held;
+      return got && got.stands === true ? 'stands' : 'gone';
+    }).filter(Boolean);
+    facts.holders = (links as Holder[]).concat([{ id: 'held',
+      scopes: (held && held.scopes) || [],
+      audiences: (held && held.audiences) || [],
+      resources: (held && held.resources) || [],
+      operations: (held && held.operations) || [] }]);
+    log.debug("Leaving AgentQuestion.chain().");
+  }
+
+  /**
+   * The never lists and the classes that count: the realm's, those of every
+   * agent of the chain, and the classes of every link. A list that is not
+   * understood refuses.
+   *
+   * @param facts - `actor`, `parties` and `chain` are read
+   */
+  private limits(facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.limits().");
+    const agents = this.deps.agents();
+    const all = this.deps.limits();
+    const forbidden = { operations: all.forbidden.operations.slice(),
+                        resources: all.forbidden.resources.slice() };
+    const classes = all.classes.slice();
+    [facts.actor as string].concat(facts.parties || []).filter(
+      (one, i, some) => some.indexOf(one) === i).forEach(function (party) {
+      const held = agents.one(party.replace(/^agent:/, ''));
+      // One that is not there is refused for its lifecycle.
+      const said = held && held.governance;
+      if (said) {
+        // One nobody can read would never stop the agent.
+        pauseRules.read(said.pauseRules);
+        const more = operations.forbiddenOf(said.forbiddenOperations,
+                                            said.forbiddenResources);
+        forbidden.operations.push(...more.operations);
+        forbidden.resources.push(...more.resources);
+        classes.push(...operations.classesOf(party, said.operationClasses));
+      }
+    });
+    (facts.chain || []).forEach(function (link) {
+      classes.push(...operations.classesOf(link.id, link.operationClasses));
+    });
+    facts.forbidden = forbidden;
+    facts.classes = classes;
+    log.debug("Leaving AgentQuestion.limits(). " + classes.length);
+  }
+
+  // How each of these sponsors stands. One sponsor is read once.
+  private sponsored(names: unknown[], facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.sponsored().");
+    const party = this.deps.delegations().AgentDelegations.party;
+    const authority = this.deps.authority();
+    const known = new Map<string, string>();
+    facts.sponsors = (facts.sponsors || []).concat(names.map((name) => {
+      const who = party(name);
+      const key = who ? String(who.identity) : '';
+      const state = known.get(key) || authority.standing(who);
+      known.set(key, state);
+      return state;
+    }));
+    log.debug("Leaving AgentQuestion.sponsored().");
+  }
+
+  /**
+   * The agent's own record, and the lifecycle of everybody on its chain.
+   *
+   * @param facts - `agentId` and `parties` are read, the rest filled in
+   */
+  private agent(facts: Partial<AgentFacts>): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.agent().");
+    const agents = this.deps.agents();
+    facts.actor = this.identity(facts.agentId);
+    facts.lifecycle = String(agents.lifecycleOf(facts.agentId) || 'missing');
+    facts.lifecycles = [facts.lifecycle].concat((facts.parties || [])
+      .filter((one) => one !== facts.actor).map((one) =>
+        String(agents.lifecycleOf('urn:uuid:' + one.slice(6)) || 'missing')));
+    const held = agents.one(facts.actor.replace(/^agent:/, ''));
+    if (!held) {
+      // Every rule about its lifecycle refuses; there is nothing to read.
+      Object.assign(facts, { owner: '', sponsor: '', capabilities: [],
+        workloads: [], attestation: 'none', attestationRequired: true,
+        unassessedRisk: '', notedCompromised: false });
+      log.debug("Leaving AgentQuestion.agent(). None.");
+      return { credentials: [] };
+    }
+    this.sponsored([held.sponsor], facts);
+    const evidence = agents.evidenceOf(held);
+    if (!evidence) {
+      throw new Unanswered('attestation',
+        'the credentials of the agent could not be read');
+    }
+    Object.assign(facts, { owner: String(held.owner || ''),
+      unassessedRisk: String(held.unassessedRisk || ''),
+      notedCompromised: !!held.compromised,
+      sponsor: String(held.sponsor || ''),
+      capabilities: held.capabilities || [],
+      attestation: evidence.state, attestationRequired: evidence.required,
+      workloads: evidence.credentials.filter((one: Json) =>
+        one.kind === 'spiffe' && one.status === 'active').map((one: Json) =>
+        String(one.ref)) });
+    log.debug("Leaving AgentQuestion.agent().");
+    return evidence;
+  }
+
+  /**
+   * An agent as it will be once it is made: active, with nothing recorded
+   * for it yet. Where the realm requires workload evidence, it has none.
+   *
+   * @param answers - its owner and its sponsor
+   * @param facts - `agentId` is read, the rest filled in
+   * @returns its credentials, which are none
+   */
+  private proposed(answers: { owner: string, sponsor: string },
+      facts: Partial<AgentFacts>): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.proposed().");
+    const required = this.deps.agents().attestationRequired();
+    if (typeof required !== 'boolean') {
+      throw this.refusedBy(required, 'attestation');
+    }
+    this.sponsored([answers.sponsor], facts);
+    Object.assign(facts, { actor: this.identity(facts.agentId),
+      lifecycle: 'active', lifecycles: ['active'], owner: answers.owner,
+      sponsor: answers.sponsor, capabilities: [], workloads: [],
+      unassessedRisk: '', notedCompromised: false,
+      attestation: 'none', attestationRequired: required });
+    log.debug("Leaving AgentQuestion.proposed().");
+    return { credentials: [] };
+  }
+
+  /**
+   * The hosts the agent runs on and the holds there. Every active OAuth
+   * client of the agent counts, and not only the one that asks, so a hold at
+   * any of its hosts is found at every door. Whether there is a host at all
+   * is asked of the client that asks, where there is one. A client on two
+   * hosts has no host by that question, and a hold at either is still found.
+   *
+   * @param credentials - the agent's credentials
+   * @param asking - the door's names for the client and its hosts
+   * @param facts - filled in
+   */
+  private hosts(credentials: Json[], asking: Asking,
+      facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.hosts().");
+    const hosts = this.deps.hosts();
+    const ids = function (names: unknown[]): string[] {
+      return names.map((one) => String(one || '').trim()).filter((one, i,
+        all) => !!one && all.indexOf(one) === i);
+    };
+    const forClient = (one: string): string =>
+      String(hosts.hostForClient(one) || '');
+    const given = asking.hostIds || (asking.clientIds ?
+      asking.clientIds.map(forClient) : null);
+    const refs = AgentQuestion.clientsIn(credentials);
+    const own = ids(refs.map(forClient)
+      .concat(this.platformHosts(credentials)));
+    // A door that names the host has said which of them the client is on. An
+    // empty list names none: the client may be on two.
+    const every = refs.concat(ids(asking.hostIds || []).length ? [] :
+      asking.clientIds || [], asking.holdClientIds || []).map(
+      (one): string[] => hosts.hostsOfClient(one));
+    const from = given ? ids(given) : own;
+    facts.hostIds = ids(from.concat(own, ...every));
+    facts.hostCount = from.length;
+    facts.holds = 0;
+    for (const id of facts.hostIds) {
+      // Without its counters, which are read from every session it has.
+      const got = hosts.get(id, false);
+      if (!got || got.ok !== true) {
+        throw this.refusedBy(got, 'unreadable');
+      }
+      const known = String(got.host.id);
+      const answer = this.deps.holds().check({ agentId: facts.agentId,
+        userId: facts.principal, hostId: known, hosts: [{ id: known }] });
+      if (!answer || answer.ok !== true) {
+        if (this.deps.errorCodes.codeOf(answer) !== HELD_CODE) {
+          throw this.refusedBy(answer, 'unreadable');
+        }
+        facts.holds += 1;
+      }
+    }
+    log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
+  }
+
+  // The OAuth clients an agent authenticates as now.
+  private static clientsIn(credentials: Json[]): string[] {
+    helpers.log.debug("Entering AgentQuestion.clientsIn().");
+    const out = credentials.filter((one) => one.kind === 'oauth-client' &&
+      one.status === 'active').map((one) => String(one.ref));
+    helpers.log.debug("Leaving AgentQuestion.clientsIn(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Every host a hold stops this agent at, whichever door it comes to: the
+   * same hosts `hosts()` asks about for a request that names none.
+   *
+   * @param agentId - the agent, by its id or its urn
+   * @returns the ids of the hosts, or null when they could not be read
+   */
+  hostsOf(agentId: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.hostsOf().");
+    let out: string[] | null = null;
+    try {
+      // A party is an agent by its urn only; a bare id would be nobody, and
+      // so at no host.
+      const urn = /^urn:/i.test(agentId) ? agentId : 'urn:uuid:' + agentId;
+      const facts: Partial<AgentFacts> = { agentId: urn, parties: [] };
+      const credentials = this.agent(facts).credentials;
+      const at = this.platformHosts(credentials).concat(
+        ...AgentQuestion.clientsIn(credentials).map((one): string[] =>
+          this.deps.hosts().hostsOfClient(one)));
+      out = Array.from(new Set(at.filter((one) => !!one)));
+    } catch (e) {
+      log.debug("Caught in AgentQuestion.hostsOf(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentQuestion.hostsOf(). " + (out && out.length));
+    return out;
+  }
+
+  // Where an outside platform runs the agent: the host its registration names.
+  private platformHosts(credentials: Json[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.platformHosts().");
+    const known = credentials.filter((one) =>
+      one.kind === 'workload' && one.status === 'active');
+    const out = known.length ? known.map((one) => String(
+      require('./agent_platforms').hostFor(one.issuer, one.tenant))) : [];
+    log.debug("Leaving AgentQuestion.platformHosts(). " + out.length);
+    return out;
+  }
+
+  // Which agents the client's names belong to, and whether the credential
+  // that names the client may be used.
+  private clients(asking: Asking, facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.clients().");
+    const agents = this.deps.agents();
+    facts.clientAgents = [];
+    for (const name of asking.clientIds || []) {
+      const blocked = asking.credentials ? agents.oauthClientBlock(name)
+        : null;
+      if (blocked) {
+        throw this.refusedBy(blocked, 'other-client');
+      }
+      const owner = agents.agentForOauthClient(name);
+      if (!owner || owner.ok !== true) {
+        throw new Unanswered('other-client',
+          'the client belongs to more than one agent');
+      }
+      if (owner.agentId) {
+        facts.clientAgents.push(this.identity(owner.agentId));
+      }
+    }
+    log.debug("Leaving AgentQuestion.clients().");
+  }
+
+  // The risk, the assessment that gives it, and the compromise mark. What an
+  // agent nobody assessed counts as is `risk/agent_facts.ts`'s to say.
+  private riskOf(facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.riskOf().");
+    const risk = this.deps.risk();
+    const answer = risk.evaluate({ subject: facts.agentId,
+      own: facts.unassessedRisk, noted: facts.notedCompromised,
+      relationshipId: facts.relationshipId || facts.basis,
+      sessionId: facts.sessionId || facts.basis });
+    const known = !!answer && answer.ok === true;
+    facts.risk = known ? String(answer.level || '') : '';
+    facts.assessmentId = known ? String(answer.assessmentId || '') : '';
+    if (!facts.risk || typeof answer.compromised !== 'boolean') {
+      throw new Unanswered('risk-unknown',
+        'the risk of the agent could not be read');
+    }
+    facts.compromised = answer.compromised;
+    log.debug("Leaving AgentQuestion.riskOf(). " + facts.risk);
+  }
+
+  // The execution session as it is stored.
+  private sessionOf(id: string, rows: Json[],
+      facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.sessionOf().");
+    facts.sessionId = id;
+    facts.session = null;
+    if (id) {
+      facts.session = this.deps.sessions().stored(id, rows);
+      if (!facts.session) {
+        throw new Unanswered('session-ended', 'there is no such session');
+      }
+    }
+    log.debug("Leaving AgentQuestion.sessionOf(). " + !!facts.session);
+  }
+
+  /**
+   * The workload credential this run rests on. A token that came from another
+   * agent brings that agent's, and nothing the presenter shows replaces it.
+   *
+   * @param asking - the request
+   * @param facts - `agentId` is read, `presented` filled in
+   */
+  private evidenceOf(asking: Asking, facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.evidenceOf().");
+    const sessions = this.deps.sessions();
+    const named = String(asking.sessionId || '');
+    const onward = asking.fromSessionId || (named &&
+      sessions.wentOn(named) ? named : '');
+    const shown = asking.workload && !onward ? {
+      agentId: facts.agentId, spiffeId: asking.workload.spiffeId }
+      : (asking.sessionGuessed ? null : sessions.evidence(onward || named));
+    facts.presented = shown && this.deps.agents().workload(shown.agentId,
+      shown.spiffeId).ok === true ? [shown.spiffeId] : [];
+    log.debug("Leaving AgentQuestion.evidenceOf(). " +
+      facts.presented.length);
+  }
+
+  // Fills `facts` in, in the order a later fact needs an earlier one.
+  private read(asking: Asking, facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.read().");
+    let rows = asking.rows || [];
+    if (!asking.rows && asking.relationshipId) {
+      const got = this.deps.delegations().chainOf(asking.relationshipId);
+      if (got.ok !== true) {
+        throw this.refusedBy(got, 'direction');
+      }
+      rows = got.rows;
+    }
+    if (rows.length) {
+      this.chain(rows, facts);
+    }
+    facts.agentId = facts.agentId || String((rows[0] && rows[0].delegate) ||
+      '');
+    if (asking.only === 'chain') {
+      log.debug("Leaving AgentQuestion.read(). The chain.");
+      return;
+    }
+    const evidence = asking.proposed ? this.proposed(asking.proposed, facts)
+      : this.agent(facts);
+    if (!rows.length) {
+      // For itself: whose agent it is, is its owner.
+      Object.assign(facts, { principal: facts.owner, delegator: '',
+        relationshipId: '', depth: 0, chain: [], holders: [], standing: [],
+        principalKind: facts.owner ? 'person' : '', approvalKind: 'none',
+        hasUnattended: !asking.proposed &&
+          this.deps.delegations().hadUnattended(facts.agentId) });
+    }
+    if (asking.only === 'agent') {
+      log.debug("Leaving AgentQuestion.read(). The agent.");
+      return;
+    }
+    this.limits(facts);
+    this.sessionOf(String(asking.sessionId || ''), rows, facts);
+    facts.unattended = rows.length > 0 &&
+      (facts.grant === 'client_credentials' ||
+       (!!facts.session && facts.session.unattended === true));
+    if (rows.length) {
+      this.evidenceOf(asking, facts);
+    }
+    this.clients(asking, facts);
+    this.hosts(evidence.credentials, asking, facts);
+    this.riskOf(facts);
+    facts.approvedFor = asking.approval || null;
+    facts.approval = facts.approvalKind === 'none' ? 'not-required'
+      : (facts.approvedFor ? 'approved' : 'required');
+    log.debug("Leaving AgentQuestion.read().");
+  }
+
+  /**
+   * Reads every register about one request.
+   *
+   * @param asking - the agent and what it acts on
+   * @returns the facts, or why they could not be read
+   */
+  gather(asking: Asking): Gathered {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.gather().");
+    const facts: Partial<AgentFacts> = {
+      agentId: String(asking.agentId || ''), basis: 'itself',
+      door: String(asking.door || ''), grant: String(asking.grant || ''),
+      audience: String(asking.audience || ''),
+      semantics: asking.semantics || [],
+      allowedSemantics: [], repeat: asking.repeat || null,
+      credential: asking.credential, firstUse: asking.firstUse,
+      unattended: false, hasUnattended: false, bySponsor: false,
+      presented: [],
+      chain: [], holders: [], parties: [], standing: [],
+      forbidden: { operations: [], resources: [] }, classes: [] };
+    let out: Gathered;
+    try {
+      this.read(asking, facts);
+      facts.holders = (facts.holders || []).concat(asking.limits || []);
+      out = { ok: true, facts: facts as AgentFacts };
+    } catch (e) {
+      log.debug("Caught in AgentQuestion.gather(): " +
+        ((e && (e as Error).message) || e));
+      out = { ok: false, facts: facts,
+        reason: e instanceof Unanswered ? e.reason : 'unreadable',
+        code: e instanceof Unanswered ? e.code : '',
+        why: e instanceof Unanswered ? e.message : 'a register could not ' +
+          'be read: ' + String((e && (e as Error).message) || e) };
+    }
+    log.debug("Leaving AgentQuestion.gather(). " + out.ok);
+    return out;
+  }
+}
+
+const shared = new AgentQuestion(AgentQuestion.defaultDeps());
+
+/**
+ * What this service knows about an agent's request (#3028).
+ *
+ * @namespace
+ */
+const api = {
+  AgentQuestion: AgentQuestion,
+  gather: (asking: Asking): Gathered => shared.gather(asking),
+  hostsOf: (agentId: string): string[] | null => shared.hostsOf(agentId)
+};
+
+export = api;
