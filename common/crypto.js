@@ -2593,7 +2593,12 @@ function encryptElement(xml, certPem, opts) {
   const body = cipher.tagBytes
     ? iv + c.output.getBytes() + c.mode.tag.getBytes()
     : iv + c.output.getBytes();
-  const certB64 = certPem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  // THE CERTIFICATE THAT WAS READ, RE-ENCODED, AND NOTHING ELSE OF WHAT WAS
+  // PASTED (2026-12-22). Taking the PEM armour off the text kept whatever
+  // stood beside the certificate: a private key pasted with it was sent, in
+  // every token, to whoever could see the message.
+  const certB64 = new nodeCrypto.X509Certificate(certPem).raw
+    .toString('base64');
   const contentKey = Buffer.from(key, 'binary');
   const recipientInfo = '<ds:X509Data><ds:X509Certificate>' + certB64 +
     '</ds:X509Certificate></ds:X509Data>';

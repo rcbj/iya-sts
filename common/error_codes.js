@@ -29948,6 +29948,12 @@ const CODES = [
       'groups claim carries the groups that list them and nothing else. ' +
       'Said once per process; remove the setting.',
     spec: 'none — a logged warning' },
+  { code: 'STS-REG-0382',
+    summary: 'A create or an edit of an application put a private key on an ' +
+      'attribute others read, usually pasted together with its ' +
+      'certificate. Nothing was written. Replace the key if it was ever ' +
+      'stored that way.',
+    spec: 'HTTP 400' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',
