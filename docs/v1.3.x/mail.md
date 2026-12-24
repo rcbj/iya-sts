@@ -281,7 +281,9 @@ is yours.
 `mail.ratePerRecipient` and `mail.ratePerCategory` cap how many messages one
 person is sent in `mail.rateWindowS`, counted across the cluster. A storm of
 events or a hostile "forgot password" button therefore cannot turn this service
-into a mail cannon (`STS-MAIL-0010`). A notice about one act is sent once in
+into a mail cannon (`STS-MAIL-0010`). A message that waits for the person's
+answer (an agent's request for approval, or a client's request for access) has
+a category ceiling of its own, so notices do not use it up. A notice about one act is sent once in
 `mail.dedupWindowS`, however many doors reported it.
 
 The outbox holds at most `mail.maxRows` rows per realm (10,000). The oldest

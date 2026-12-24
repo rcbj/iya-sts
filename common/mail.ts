@@ -87,7 +87,9 @@
 // **7. A CEILING PER RECIPIENT AND PER CATEGORY, AND ONE MESSAGE PER ACT.**
 // Counted from the shared outbox, so the ceiling is the cluster's: a storm of
 // risk events or an attacker pressing "forgot password" cannot turn this
-// service into a mail cannon. A message that names what it is about (a
+// service into a mail cannon. A message that asks for an answer is counted by
+// itself: password notices do not use up the ceiling of an approval that
+// waits (#3322). A message that names what it is about (a
 // `dedupKey`) is queued once per `mail.dedupWindowS`, however many doors
 // reported the same act. A use that must say something at most once in a
 // window of its own (#2162's sign-in alerts) names that window
@@ -1453,17 +1455,22 @@ class Mail {
   }
 
   // How many messages this person has been queued in the window, in all and
-  // in one category (header point 7).
-  private recentCounts(realmId: string, username: string, category: string):
-    Json {
+  // in one category (header point 7). A message that asks for an answer is
+  // counted with its own kind, and not with the notices.
+  private recentCounts(realmId: string, username: string, spec: Json): Json {
     const { log, now } = this.deps;
     log.debug("Entering Mail.recentCounts().");
     const since = now() - Number(this.setting('mail.rateWindowS')) * 1000;
     const out = { all: 0, category: 0 };
+    const kindOf = function (row: Json): string {
+      const sent = MailTemplates.builtIn(String(row.template || ''));
+      return sent && sent.asks ? 'asks:' + sent.id : row.category;
+    };
+    const kind = kindOf({ template: spec.id, category: spec.category });
     outbox.realmMap(realmId).forEach(function (row: Json) {
       if (row && row.username === username && Number(row.queuedAt) >= since) {
         out.all++;
-        if (row.category === category) {
+        if (kindOf(row) === kind) {
           out.category++;
         }
       }
@@ -2255,7 +2262,7 @@ class Mail {
         'realm, its cap (mail.maxRows); a message is refused until some ' +
         'are sent or dead-lettered') };
     }
-    const counts = this.recentCounts(realmId, username, spec.category);
+    const counts = this.recentCounts(realmId, username, spec);
     const perAll = Number(this.setting('mail.ratePerRecipient'));
     const perCat = Number(this.setting('mail.ratePerCategory'));
     if (counts.all >= perAll || counts.category >= perCat) {

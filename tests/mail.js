@@ -420,6 +420,25 @@ async function ceilings(t) {
             '4b. the per-recipient ceiling counts every category (four in ' +
             'all)', JSON.stringify([other.ok, over.refused]));
   });
+  await withRealm(t, realms, realmId('mail-asks'),
+                  { 'mail.ratePerCategory': 2, 'mail.ratePerRecipient': 5 },
+                  async function () {
+    const m = makeMail({ transports: stubTransports() });
+    const codes = [];
+    for (const template of ['password-changed', 'password-changed',
+      'password-changed', 'agent-approval-waiting', 'agent-approval-waiting',
+      'agent-approval-waiting', 'test-message', 'access-request']) {
+      const r = m.send({ username: 'dana', template: template,
+        values: { user: 'dana', username: 'dana', agents: 'a', asks: 'pay',
+                  client: 'c', rights: 'r', expiresMinutes: '5' },
+        links: { link: '/portal/' } });
+      codes.push(r.ok ? 'ok' : r.refused[0].code);
+    }
+    t.equal(codes.join(','), 'ok,ok,STS-MAIL-0010,ok,ok,STS-MAIL-0010,ok,' +
+            'STS-MAIL-0010',
+            '4a. an approval that waits is counted by itself, and in the ' +
+            'ceiling over everything');
+  });
   await withRealm(t, realms, realmId('mail-dedup'), {}, async function () {
     const m = makeMail({ transports: stubTransports() });
     const first = m.send({ username: 'dana', template: 'sessions-ended',
