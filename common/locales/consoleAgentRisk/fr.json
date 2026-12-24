@@ -1,0 +1,21 @@
+{
+  "lead": "Le niveau de risque d’un agent, et ce sur quoi il repose. La politique <code>agent-authorization</code> décide de l’effet d’un niveau. Un agent marqué comme compromis est refusé, quoi que dise une politique. Ouvrez un agent depuis <a href=\"/admin/agents\">Agents</a> pour lui attribuer un score ou le marquer.",
+  "marked": "Agents marqués comme compromis",
+  "assessments": "Évaluations",
+  "agent": "Agent",
+  "at": "Date",
+  "level": "Niveau",
+  "unassessed": "Personne ne l’a évalué",
+  "compromised": "Marqué comme compromis",
+  "score": "Score",
+  "source": "Source",
+  "signals": "Ce qui a été observé",
+  "reason": "Motif",
+  "counts": "Compte actuellement",
+  "none": "Aucun.",
+  "assess": "Consigner ce score",
+  "compromise": "Marquer comme compromis et suspendre",
+  "clearCompromise": "Retirer la marque",
+  "yes": "oui",
+  "no": "non"
+}
