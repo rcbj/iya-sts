@@ -293,6 +293,12 @@ const JOBS = [
   // is ours. One realm, which the runner removes when it passed.
   { file: 'sts_agent_supervision.js',    browser: true, local: true,
     timeoutMs: 600000 },
+  // AN ACT THAT A SIGN-IN INTERRUPTS (#3028), in Chrome: the session ends
+  // elsewhere, and the console and the reports application say what was not
+  // sent, with a choice back in its own form and in no other. One realm,
+  // which the runner removes when it passed.
+  { file: 'sts_sign_in_interrupted.js',  browser: true, local: true,
+    timeoutMs: 600000 },
   // AN EXECUTION SESSION (#3028). Terminating one leaves another
   // that names the same delegation live, and the ended row stays
   // readable. A missing id is refused. `local: true`: the routes

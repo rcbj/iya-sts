@@ -947,10 +947,30 @@ class ConsoleRuntime extends SpaClient {
    * @returns the response, or null when a sign-in began
    */
   async send(method: string, target: string, body?: Json): Promise<Json> {
-    if (this.submitting) {
-      // A read after the act was done is not the act (#3028).
-      this.submitting.unsent = method !== 'GET';
+    // THE ACT IS NOT SENT UNTIL ITS WRITE IS ANSWERED (#3028): a read of the
+    // page's own, before the write or beside it, changes nothing here, and a
+    // read after it is not the act.
+    const act = method === 'GET' ? null : this.submitting;
+    if (act) {
+      act.unsent = true;
     }
+    const answer = await this.sendSignedIn(method, target, body);
+    if (act && answer) {
+      act.unsent = false;
+    }
+    return answer;
+  }
+
+  /**
+   * `send()`'s request, waiting for the sign-in it may need.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - as `send()` takes it
+   * @returns the response, or null when a sign-in began
+   */
+  private async sendSignedIn(method: string, target: string,
+                             body?: Json): Promise<Json> {
     // A REQUEST THAT NEEDS A SIGN-IN WAITS FOR ONE (#508) and is then sent,
     // once: the sign-in again (`signInAgain()`) leaves the page as it is,
     // and the act the reader pressed completes when they are back. A false
@@ -2768,6 +2788,11 @@ class ConsoleRuntime extends SpaClient {
     }
     if (page === '/admin/agents' && !await this.tokensAccepted(fields)) {
       return;
+    }
+    if (this.submitting) {
+      // The operation's schema is read first, and that read may be what
+      // meets the ended session.
+      this.submitting.unsent = true;
     }
     const multipart = /multipart\/form-data/i.test(
       String(form.getAttribute('enctype') || ''));
