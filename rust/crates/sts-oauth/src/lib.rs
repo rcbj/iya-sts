@@ -84,6 +84,7 @@ pub mod dpop;
 pub mod dpop_reservation;
 pub mod dpop_stores;
 pub mod fapi;
+pub mod federated_registration;
 pub mod fine_grained;
 pub mod grant_signals;
 pub mod grants;

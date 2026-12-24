@@ -739,6 +739,17 @@ one caller only:
 * **The keystore's `writing`** comes before the store, and a signing key's own
   turn (`KeyQueue`) before a connection of the pool. `KeySets::making` comes
   before the keys it fills.
+* **Who carries another caller's row waits for no turn.** A batch takes the key
+  rows that wait in this process along, and each one's caller waits for its
+  answer with the keystore's turn, the queue's or a flush's in hand. So between
+  taking rows and answering for them nothing asks for one of the three
+  (`sts-store`, `carried.rs`): a batch with entries, whose data keys the driver
+  stores first, takes nobody's row. These locks are held over a wait, by tasks
+  that change their thread, so they have no place in the list; a debug build
+  asks the task whether it carries rows, and panics where it would wait.
+* **A flush or a commit that has not ended after a minute** is said in the log
+  with what it waits for (`STS-STORE-0222`); after five, `/healthcheck` answers
+  503 until it ends (`flush_turn.rs`).
 * **A register's own lock** (the applications' cache, the sections a view is
   made of) is let go of before a store is asked, or stands before every place
   of the list.
@@ -1343,3 +1354,23 @@ On the cutover release's list (D21) as well.
   itself**, and the operations beside it stand. Each operation is a step of its
   own in Rust and is tried again on a conflict; RFC 7644 section 3.12 gives an
   operation no status for "try later".
+
+### 11.7 Deliberate differences on the wire of a listener
+
+On the cutover release's list (D21) as well.
+
+* **A TLS 1.3 handshake without the certificate a listener requires ends with
+  the `certificate_required` alert** (RFC 8446 section 6.2), so a client learns
+  why. Node closes the connection without one. The connection is refused by
+  both; `tests/tools/service_trust.js` takes either for the refusal.
+* **An HTTP/1.0 request is answered with an HTTP/1.0 status line**, as hyper
+  does it. Node writes HTTP/1.1, which RFC 9110 section 2.5 prefers; both are
+  complete answers to such a client, and `sts_listener_tls_policy.js` takes
+  either.
+* **A ticket offered under another server name gets a full handshake.** The
+  session id context names the server name, so OpenSSL does not resume it.
+  For TLS 1.2 that is what RFC 6066 section 3 asks of a server: Node hears of
+  the name only after OpenSSL has resumed, and closes the connection
+  (STS-TLS-0052, #507), so neither answers on the resumed session. For TLS
+  1.3, where RFC 8446 section 4.2.11 leaves the choice to the client, Node
+  resumes. The same job takes either.

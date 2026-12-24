@@ -50,6 +50,8 @@ const DEPARTS: &[&str] = &[
     "bins/sts-runtime/src/family_verifications/retention.rs|later stands",
     "bins/sts-runtime/src/family_kerberos/spnego.rs|independent",
     "bins/sts-runtime/src/family_report/passkeys.rs|independent",
+    // A random value for each change, compared only for being different.
+    "bins/sts-runtime/src/family_oidfed.rs|overwrite",
     "bins/sts-runtime/src/trust.rs|independent",
     "bins/sts-runtime/src/trust.rs|independent",
     "crates/sts-audit/src/store.rs|independent",
@@ -72,8 +74,8 @@ const COMMITS: &[&str] = &[
     "crates/sts-core/src/cells.rs|publish|put_all",
     "crates/sts-core/src/unit.rs|commit|publish",
     "crates/sts-store/src/committer.rs|commit|save_together",
-    "crates/sts-store/src/committer.rs|commit|save_together",
     "crates/sts-store/src/committer.rs|halve|save_together",
+    "crates/sts-store/src/committer.rs|save|save_together",
     "crates/sts-store/src/unit_commit.rs|publish_unit|publish",
 ];
 
@@ -170,10 +172,31 @@ const JOBS: &[(&str, &str)] = &[
         "one row for a realm, written once under a claim",
     ),
     (
+        "bins/sts-runtime/src/family_kerberos/krbtgt.rs|realm_job",
+        "a unit for each key replaced, which takes the entry's version",
+    ),
+    (
         "bins/sts-runtime/src/family_verifications/retention.rs|job",
         "nobody's: each person's evidence goes with one write of their \
          entry, and the cursor moves last, so a run that stops half way is \
          finished by the next",
+    ),
+    (
+        "bins/sts-runtime/src/family_oidfed/jobs.rs|all",
+        "the rotation of a realm's keys, in one unit",
+    ),
+    (
+        "bins/sts-runtime/src/family_oidfed/jobs.rs|all",
+        "the same rotation, asked for by hand",
+    ),
+    (
+        "bins/sts-runtime/src/family_oidfed/jobs.rs|all",
+        "a crawl asks every entity first, and writes what it found in one \
+         unit",
+    ),
+    (
+        "bins/sts-runtime/src/family_oidfed/jobs.rs|all",
+        "a unit for each registration that ended",
     ),
     (
         "bins/sts-runtime/src/family_saml/refresh.rs|job",

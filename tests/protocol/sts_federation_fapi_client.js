@@ -673,12 +673,14 @@ async function nonces() {
   await K.sleep(1600);
   await runJob("federation.partner-refresh");
   const later = op.calls.slice(signInCalls);
+  // The first refresh's two calls: the job's own run, every fifteen seconds,
+  // may refresh this relationship once more beside the one asked for.
   const refresh = later.filter(function (c) {
     return /\/token$/.test(c.path) && /refresh_token=rt-nonce/.test(c.body);
-  });
+  }).slice(0, 2);
   const refreshUser = later.filter(function (c) {
     return /\/userinfo$/.test(c.path) && c.auth === "DPoP at-rt-nonce";
-  });
+  }).slice(0, 2);
   const mine = par.concat(token, refresh).map(function (c) {
     const sent = P.jwtParts(new URLSearchParams(c.body)
       .get("client_assertion"));

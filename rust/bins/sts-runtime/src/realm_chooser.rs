@@ -100,6 +100,7 @@ pub struct RealmChooser {
     pub sessions: Arc<sts_authn::Sessions>,
     pub surfaces: Arc<sts_http::shell::Surfaces>,
     pub callbacks: Arc<crate::surface_callbacks::SurfaceCallbacks>,
+    pub persistence: Arc<sts_store::persistence::Persistence>,
 }
 
 // `{name, select, k {…} … other {…}}` chosen by `value`, every such
@@ -480,6 +481,10 @@ fn with_cookie(
 }
 
 impl sts_http::surfaces::SurfaceGates for RealmChooser {
+    fn stands_still(&self) -> bool {
+        self.persistence.stands_still().is_some()
+    }
+
     fn before_shell(
         &self,
         surface: &str,

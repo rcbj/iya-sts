@@ -7,6 +7,7 @@
 //! keys of the service's other realm, published where that realm publishes
 //! them.
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -14,8 +15,10 @@ use axum::body::Bytes;
 use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use futures_util::FutureExt;
 use tokio::sync::Notify;
 
+use super::change_tests::until;
 use super::*;
 use sts_guards::databases::Database;
 
@@ -590,6 +593,19 @@ fn acted_on(nodes: &[Arc<Service>], partner: &str) -> HashSet<String> {
         .collect()
 }
 
+/// The arrivals one node holds, for a count that is not as it should be:
+/// how many of each relationship, and when the first and the last came.
+fn whose_rows(on: &Service) -> BTreeMap<String, (usize, f64, f64)> {
+    let mut out = BTreeMap::new();
+    for (key, row) in on.rows("ssf.relationshipInbox") {
+        let whose = key.split('|').next().unwrap_or("").to_string();
+        let at = row["receivedAt"].as_f64().unwrap_or(0.0);
+        let one = out.entry(whose).or_insert((0, at, at));
+        *one = (one.0 + 1, at.min(one.1), at.max(one.2));
+    }
+    out
+}
+
 /// Two nodes of one cluster, each sent the same SETs at the same time, on
 /// the PostgreSQL store that `STS_TEST_SSF_DATABASE_URL` names (unset: this
 /// says so and passes). It is a database of this test's own, built from
@@ -672,9 +688,13 @@ async fn one_partner_set_at_two_nodes(atomic: bool) {
     }
     assert_eq!(acted_on(&nodes, &partner).len(), SENT);
     // Room was made. Two nodes making it at once may leave a few rows over,
-    // which the next arrival lets go.
-    let held = nodes[0].rows("ssf.relationshipInbox").len();
-    assert!(held < ROOM + SENT, "{held}");
+    // which the next arrival lets go. Each makes it in its own copy, so a
+    // node that took none of them has to hear of it from the other.
+    let held = |on: &Service| on.rows("ssf.relationshipInbox").len();
+    let room = until("room", || nodes.iter().all(|n| held(n) < ROOM + SENT));
+    let made = std::panic::AssertUnwindSafe(room).catch_unwind().await;
+    let whose = [whose_rows(&nodes[0]), whose_rows(&nodes[1])];
+    assert!(made.is_ok(), "{partner}, old-{run}, by node: {whose:#?}");
     for on in nodes {
         Arc::into_inner(on).unwrap().stop().await;
     }

@@ -134,6 +134,8 @@ fn logout_channels(
 
 /// What the composition root hands [`OAuthStack::declare`].
 pub struct OAuthParts {
+    /// What a delegation is numbered with.
+    pub numbers: Arc<sts_store::seq_allocator::SeqAllocator>,
     /// This process's name on a row it is sending.
     pub node_name: String,
     pub signals: crate::account_events::Signals,
@@ -235,6 +237,8 @@ pub struct OAuthStack {
     /// `/oauth2/register`, and where it writes.
     pub(crate) registration: sts_oauth::registration::ClientRegistration,
     pub(crate) registrations: Arc<crate::client_registration::Writes>,
+    /// Where a relying party of an OpenID Federation registers itself.
+    federation: sts_oauth::federated_registration::Door,
 }
 
 /// The person's entry for UserInfo's claims: the live directory's person
@@ -1133,15 +1137,17 @@ impl OAuthStack {
                 &parts.lifecycle,
                 &parts.handles,
             ),
-            // THIS PROCESS'S OWN `seq`, rising from the instant it
-            // started: unique within the process, and told apart from
-            // Node's blocks (`seq_allocator.ts`) by `origin`.
+            // One that no other node gives; where this process is the only
+            // one, its own, rising from the instant it started.
             seq: {
+                let leased = parts.numbers.clone();
                 let next = Arc::new(std::sync::atomic::AtomicI64::new(
                     chrono::Utc::now().timestamp_millis(),
                 ));
                 Arc::new(move || {
-                    next.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                    leased.next("delegation").unwrap_or_else(|| {
+                        next.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                    })
                 })
             },
             origin: {
@@ -1504,6 +1510,7 @@ impl OAuthStack {
             now_s: Arc::new(|| chrono::Utc::now().timestamp()),
         };
         Arc::new(OAuthStack {
+            custom: parts.custom,
             registration,
             registrations,
             trust: parts.trust,
@@ -1515,9 +1522,9 @@ impl OAuthStack {
             pairwise,
             gnap,
             uma,
-            custom: parts.custom,
             used,
             pushed,
+            federation: Default::default(),
             settings,
             mode,
             registry: parts.registry,
@@ -1553,6 +1560,15 @@ impl OAuthStack {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reload_directory(&self) {
         self.copy.reload();
+    }
+
+    /// Lets clients register through an OpenID Federation.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn register_through_federation(
+        &self,
+        door: Arc<dyn sts_oauth::federated_registration::FederatedRegistration>,
+    ) {
+        self.federation.open(door);
     }
 
     /// The ambient realm's key set, made where it has none yet, before an
@@ -1631,7 +1647,7 @@ impl OAuthStack {
                 let (me, h) = (me.clone(), h.clone());
                 move |r: AxumRequest| {
                     let (me, h) = (me.clone(), h.clone());
-                    async move { me.token(h, r).await }
+                    async move { Box::pin(me.token(h, r)).await }
                 }
             })
             .fallback(unrouted),
@@ -2098,6 +2114,7 @@ impl OAuthStack {
             base,
             prefix: http.registry().current_prefix(),
             request: session_request.clone(),
+            federation: self.federation.clone(),
             ..AuthorizeAsk::default()
         };
         // `/oauth2/authorize` IS AN ARRIVAL PATH (`ARRIVAL_PATHS`): a
@@ -2241,6 +2258,7 @@ impl OAuthStack {
                 address,
                 ..sts_authn::ports::Request::default()
             },
+            federation: self.federation.clone(),
             ..AuthorizeAsk::default()
         };
         let dpop = headers

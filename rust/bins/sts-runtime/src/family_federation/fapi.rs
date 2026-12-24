@@ -378,13 +378,15 @@ impl Turn<'_> {
     }
 
     /// `userinfoFetch()`: a profile, asked for with a token that is bound
-    /// to the sign-in's key.
+    /// to the sign-in's key. `held` is the nonce UserInfo gave last and never
+    /// the authorization server's: the two are apart (RFC 9449 section 8.2).
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn fapi_profile(
         &self,
         record: &Record,
         flow: &Flow,
         token: &str,
+        held: &str,
     ) -> Fetched {
         if Profile::of(record).is_some_and(Profile::uses_mutual_tls) {
             return self.presenting(record, "fedUserinfoUrl", |identity| {
@@ -398,7 +400,9 @@ impl Turn<'_> {
             Ok(proof) => self.dial().bound_profile(record, token, proof),
             Err(why) => Fetched::failed(&address, codes::STS_FED_0247, why),
         };
-        with_nonce(&flow.fapi_nonce, send).0
+        // The nonce that worked, which the last answer need not repeat.
+        let (answer, nonce) = with_nonce(held, send);
+        Fetched { nonce, ..answer }
     }
 
     /// `openJarm()`: the answer inside a signed one. It is the partner's,

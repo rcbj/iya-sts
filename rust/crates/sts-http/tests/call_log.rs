@@ -49,6 +49,17 @@ fn stack() -> (Arc<RealmRegistry>, Arc<AuditLog>, axum::Router) {
             }),
         )
         .route(
+            // A page that takes a while between its number and its answer.
+            "/slow",
+            get(|| async {
+                let n = sts_http::call_log::reserve_incident();
+                for _ in 0..50 {
+                    tokio::task::yield_now().await;
+                }
+                format!("{n}").into_response()
+            }),
+        )
+        .route(
             "/page",
             get(|| async {
                 let n = sts_http::call_log::reserve_incident();
@@ -132,4 +143,24 @@ async fn the_incident_id_is_the_rows_seq() {
     assert_eq!(rows[1].seq.to_string(), first);
     assert_eq!(rows[0].error_code, codes::STS_HTTP_0003.as_str());
     assert_eq!(rows[0].outcome, "error");
+}
+
+#[tokio::test]
+async fn the_rows_stand_in_the_order_of_their_numbers() {
+    let (_, log, app) = stack();
+    let slow = call(&app, "GET", "/slow");
+    let others = async {
+        tokio::task::yield_now().await;
+        for _ in 0..3 {
+            call(&app, "GET", "/page").await;
+        }
+    };
+    let ((_, printed), ()) = tokio::join!(slow, others);
+    let rows = log.local_events();
+    let numbers: Vec<i64> = rows.iter().map(|row| row.seq).collect();
+    assert_eq!(numbers.len(), 4);
+    assert!(numbers.is_sorted(), "{numbers:?}");
+    let own = rows.iter().find(|row| row.target == "/slow");
+    assert_eq!(own.map(|row| row.seq.to_string()), Some(printed.clone()));
+    assert_eq!(printed, "4", "it was answered last");
 }

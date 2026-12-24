@@ -183,6 +183,25 @@ fn group(rows: Vec<Json>) -> Vec<Json> {
         .collect()
 }
 
+/// `issuedList()`'s rows of what is no token, in the order recorded. A kind
+/// no family names is left out: nothing could filter by it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn artifact_rows(artifacts: &IssuedArtifacts) -> Vec<Json> {
+    // `list()` answers the newest first; the order recorded is asked.
+    let recorded = artifacts.list().into_iter().rev();
+    recorded
+        .filter_map(|mut row| {
+            row["family"] = family_of(&row["kind"])?;
+            row["expiresAtMs"] = row["expiresAt"].clone();
+            row["identifier"] = json!(text(&row, "id"));
+            row["setId"] = json!("");
+            row["revocable"] = json!(true);
+            row["revocationReach"] = json!(RECORD_ONLY);
+            Some(row)
+        })
+        .collect()
+}
+
 /// What a receiver is told of a revocation made here (`ADMIN_ACT`).
 const ADMIN_ACT: Act<'static> = Act::by("admin");
 
@@ -201,19 +220,7 @@ impl ConsoleTokens {
             row["identifier"] = json!(text(row, "jti"));
             row["revocationReach"] = json!("protocol");
         }
-        // `list()` answers the newest first; the order recorded is asked.
-        for mut row in self.artifacts.list().into_iter().rev() {
-            let Some(family) = family_of(&row["kind"]) else {
-                continue;
-            };
-            row["family"] = family;
-            row["expiresAtMs"] = row["expiresAt"].clone();
-            row["identifier"] = json!(text(&row, "id"));
-            row["setId"] = json!("");
-            row["revocable"] = json!(true);
-            row["revocationReach"] = json!(RECORD_ONLY);
-            rows.push(row);
-        }
+        rows.extend(artifact_rows(&self.artifacts));
         for (order, row) in rows.iter_mut().enumerate() {
             row["order"] = json!(order);
         }

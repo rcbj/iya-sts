@@ -707,6 +707,9 @@ impl<P: ?Sized> Slot<P> {
 /// SAML 2.0's.
 pub type Saml2Slot = Slot<dyn Saml2Port>;
 
+/// WS-Federation's.
+pub type WsFedSlot = Slot<dyn WsFedPort>;
+
 /// The wallet families'.
 pub type Oid4vcSlot = Slot<dyn Oid4vcPort>;
 
@@ -813,25 +816,9 @@ impl Saml2Port for Saml2Slot {
     }
 }
 
-/// WS-Federation's, filled the same way.
-#[derive(Default)]
-pub struct WsFedSlot(OnceLock<Weak<dyn WsFedPort>>);
-
-impl WsFedSlot {
-    /// The family's port. The first one given stands.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn set(&self, port: &Arc<dyn WsFedPort>) {
-        if self.0.set(Arc::downgrade(port)).is_err() {
-            tracing::debug!("logout: WS-Federation's port was already set.");
-        }
-    }
-}
-
 impl WsFedPort for WsFedSlot {
     fn cleanup_targets_for(&self, session: &Value) -> Vec<Value> {
-        self.0
-            .get()
-            .and_then(Weak::upgrade)
+        self.port()
             .map(|port| port.cleanup_targets_for(session))
             .unwrap_or_default()
     }

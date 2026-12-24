@@ -199,7 +199,6 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetClusterSettings
         | Operation::GetPersistenceSettings
         | Operation::GetLdapSettings
-        | Operation::GetKerberosSettings
         | Operation::GetWebauthnSettings
         | Operation::GetBackupCodesSettings
         | Operation::GetDirectoryApplications
@@ -272,6 +271,18 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SetClaimAttributes
         | Operation::SelectAllClaimAttributes
         | Operation::ClearClaimAttributes
+        | Operation::GetSamlAssertions
+        | Operation::SetSamlAssertions
+        | Operation::ResetSamlAssertions
+        | Operation::GetKerberosPacClaims
+        | Operation::AddKerberosPacClaim
+        | Operation::AddKerberosPacAttributeClaim
+        | Operation::RemoveKerberosPacClaim
+        | Operation::ClearKerberosPacClaims
+        | Operation::ReplaceKerberosPacClaims
+        | Operation::SetKerberosPacClaimAttributes
+        | Operation::SelectAllKerberosPacClaimAttributes
+        | Operation::ClearKerberosPacClaimAttributes
         | Operation::GetSamlAttributes
         | Operation::AddSamlAttribute
         | Operation::AddSamlDirectoryAttributeClaim
@@ -539,6 +550,25 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetVerifications
         | Operation::GetLastCredentialRequest
         | Operation::GetCredentialNotification
+        | Operation::GetOidfed
+        | Operation::AddOidfedSubordinate
+        | Operation::RemoveOidfedSubordinate
+        | Operation::SuspendOidfedSubordinate
+        | Operation::ReinstateOidfedSubordinate
+        | Operation::CrawlOidfedCollection
+        | Operation::AddOidfedTrustAnchor
+        | Operation::RemoveOidfedTrustAnchor
+        | Operation::AddOidfedMarkType
+        | Operation::RemoveOidfedMarkType
+        | Operation::SetOidfedMarkPolicy
+        | Operation::RemoveOidfedMarkPolicy
+        | Operation::IssueOidfedTrustMark
+        | Operation::RevokeOidfedTrustMark
+        | Operation::AddOidfedHeldMark
+        | Operation::RemoveOidfedHeldMark
+        | Operation::ResolveOidfedEntity
+        | Operation::RotateOidfedKey
+        | Operation::RevokeOidfedKey
         | Operation::GetSsf
         | Operation::GetSsfDeadLetters
         | Operation::SetSsfStreamStatus
@@ -640,6 +670,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetDelegationAllowed
         | Operation::GetDelegationSettings
         | Operation::GetDelegationChain
+        | Operation::GetCredentialLineage
         | Operation::GetConsoleDelegationUser
         | Operation::GetConsoleDelegationApplication
         | Operation::GetCredentialStatus
@@ -652,6 +683,25 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddCredentialClaim
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
+        | Operation::GetKerberosSettings
+        | Operation::GetKerberosPrincipals
+        | Operation::CreateKerberosServicePrincipal
+        | Operation::RotateKerberosServicePrincipal
+        | Operation::DeleteKerberosServicePrincipal
+        | Operation::ClearKerberosPersonKeys
+        | Operation::DropKerberosServicePreviousKeys
+        | Operation::DropKerberosPersonPreviousKeys
+        | Operation::ResetKerberosPersonKeytab
+        | Operation::RotateKerberosKrbtgt
+        | Operation::RotateKerberosKrbtgtInvalidate
+        | Operation::GetKerberosTrusts
+        | Operation::AddKerberosTrust
+        | Operation::UpdateKerberosTrust
+        | Operation::EnableKerberosTrust
+        | Operation::DisableKerberosTrust
+        | Operation::RotateKerberosTrustKey
+        | Operation::RemoveKerberosTrust
+        | Operation::PairKerberosTrust
         | Operation::GetConditionalAccess
         | Operation::SaveConditionalAccess
         | Operation::RemoveConditionalAccess
@@ -716,6 +766,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/mail/:action"
         | "/admin-api/consent/:action"
         | "/admin-api/saml-attributes/:action"
+        | "/admin-api/kerberos/claims/:action"
+        | "/admin-api/saml-assertions/:action"
         | "/admin-api/userinfo-claims/:action"
         | "/admin-api/scheduler/:action"
         | "/admin-api/xacml/:action"
@@ -743,6 +795,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"
         | "/admin-api/spiffe/agents/:action"
+        | "/admin-api/kerberos/principals/:action"
+        | "/admin-api/kerberos/trusts/:action"
         | "/admin-api/federation/:action"
         | "/admin-api/saml11/:action"
         | "/admin-api/saml2/:action"

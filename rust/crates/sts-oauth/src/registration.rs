@@ -560,6 +560,46 @@ impl ClientRegistration {
         }
     }
 
+    /// `registerFederatedClient()`: a client an OpenID Federation vouches
+    /// for, held to everything a registration here is held to, and the
+    /// record to store and to tell it. It gets a secret where its explicit
+    /// registration asked for one, which ends with the registration, and
+    /// nothing to manage the registration by: it registers again (OpenID
+    /// Federation section 12.2.2).
+    #[tracing::instrument(level = "debug", skip(self, meta))]
+    pub async fn federated(
+        &self,
+        client_id: &str,
+        meta: &Meta,
+        ends_s: i64,
+        secret: bool,
+    ) -> Result<Meta, MetadataRefusal> {
+        let uris = meta.get("redirect_uris").and_then(Json::as_array);
+        if uris.is_none_or(Vec::is_empty) {
+            return Err(MetadataRefusal {
+                code: codes::STS_OIDFED_0052,
+                error: "invalid_redirect_uri",
+                description: "the relying party's resolved metadata \
+                              registers no redirect_uris."
+                    .to_string(),
+            });
+        }
+        if let Some(problem) = self.problem(meta, None).await {
+            return Err(problem);
+        }
+        let mut record = self.record("", meta, client_id);
+        record.shift_remove("registration_access_token");
+        record.shift_remove("registration_client_uri");
+        if !secret {
+            record.shift_remove("client_secret");
+            record.shift_remove("client_secret_expires_at");
+        } else if record.contains_key("client_secret") {
+            record
+                .insert("client_secret_expires_at".into(), Json::from(ends_s));
+        }
+        Ok(record)
+    }
+
     fn not_stored() -> Answer {
         Answer::refusal(
             codes::STS_OAUTH_1003,

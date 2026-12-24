@@ -97,6 +97,7 @@ mod family_issuance;
 mod family_kerberos;
 mod family_launch;
 mod family_oid4vc;
+mod family_oidfed;
 mod family_page;
 mod family_policy;
 mod family_report;
@@ -121,6 +122,8 @@ mod let_go;
 mod listener;
 mod listeners;
 mod live_copy;
+#[cfg(test)]
+mod log_secret_tests;
 mod mail;
 mod malware;
 mod minted_index;

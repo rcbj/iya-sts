@@ -96,6 +96,14 @@ pub trait Claims: Send + Sync {
     /// The subject's own choice of who may act for them (RFC 8693 section
     /// 4.4).
     fn may_act(&self, sub: &str) -> Option<Json>;
+    /// `recordAssertion()`: a signed one was made, `2.0` or `1.1`.
+    fn issued(
+        &self,
+        version: &str,
+        at: &Instants,
+        subject: &str,
+        audience: &str,
+    );
     fn saml2(
         &self,
         subject: &str,
@@ -231,6 +239,8 @@ impl Mint<'_> {
                         why,
                     )
                 })?;
+            self.claims
+                .issued("1.1", &at, order.subject, order.audience);
             return Ok(Built { xml, id: at.id });
         }
         let xml = self.assertion2(order, &at);
@@ -244,6 +254,8 @@ impl Mint<'_> {
                         why,
                     )
                 })?;
+        self.claims
+            .issued("2.0", &at, order.subject, order.audience);
         Ok(Built { xml, id: at.id })
     }
 

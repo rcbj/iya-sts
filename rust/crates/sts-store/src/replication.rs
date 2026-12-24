@@ -539,7 +539,9 @@ impl Replication {
                 wanted.iter().copied().filter(|r| r.kind == kind).collect();
             let began = Instant::now();
             self.cost(|c| c.preparing = Some((kind.to_string(), began)));
-            if let Err(e) = applier.prefetch(&of_kind).await {
+            let read = in_time("reading ahead", applier.prefetch(&of_kind));
+            let read = read.await.and_then(|r| r.map_err(|e| e.to_string()));
+            if let Err(e) = read {
                 tracing::warn!(
                     "{}replication: preparing {} \"{}\" row(s) failed ({}); they are applied one at a time.",
                     tag(codes::STS_STORE_0041),

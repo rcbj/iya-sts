@@ -10,9 +10,8 @@
 //!
 //! * `res[INCIDENT]` (the number `audit.reserveIncident(res)` put on the
 //!   response) → a per-request [`CallState`] held in a task-local for the
-//!   request and everything it awaits; [`reserve_incident`] asks the ring
-//!   for the number once and hands back the same one after, and the row is
-//!   written with it.
+//!   request and everything it awaits; [`reserve_incident`] hands a page
+//!   something to print, and the row's number takes its place.
 //! * `res.locals.apiCaller` → [`set_api_caller`], called by the management
 //!   API's gate once it verified the token.
 //! * `req.rawBody` for the one field read out of an admin body (`action`)
@@ -30,7 +29,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use axum::http::HeaderMap;
+use axum::body::Body;
+use axum::http::{header, HeaderMap, HeaderValue};
+use axum::response::Response;
 use sts_audit::log::{ApiCaller, AuditLog};
 
 /// Marks the unrouted 404 (`not_found()`): `matched` is false on its row.
@@ -88,7 +89,8 @@ impl CallState {
         })
     }
 
-    /// The reserved number, taken so it is used once (`takeIncident()`).
+    /// What a page printed for the number, taken so it is used once
+    /// (`takeIncident()`).
     pub(crate) fn take_incident(&self) -> i64 {
         let mut n =
             self.incident.lock().unwrap_or_else(PoisonError::into_inner);
@@ -112,30 +114,61 @@ pub fn carried() -> Option<Around> {
     Some(Box::new(move |work| CALL.sync_scope(state, work)))
 }
 
-/// `audit.reserveIncident(res)`: the `seq` this request's row will carry,
-/// the incident ID an error page prints (#1326); the same number when
-/// asked again; 0 outside a request or with no audit log.
+/// `audit.reserveIncident(res)`: the incident ID an error page prints
+/// (#1326), which is the `seq` of this request's row; the same when asked
+/// again; 0 outside a request, or with no audit log.
 ///
-/// THE RESERVATION AND THE ROW ARE ONE RUN in Node, because the export's
-/// cursor relies on `seq` rising within a process. Here the row is written
-/// at the flush of the same request, so a page that reserves and then
-/// sends keeps that order as long as it awaits nothing slow in between.
+/// WHAT A PAGE IS GIVEN STANDS IN FOR THE NUMBER, which is drawn when the
+/// row is written and put in its place then ([`numbered`]). In Node the
+/// reservation and the row are one synchronous run, so nothing is recorded
+/// between them. Here other requests' rows are: a number drawn for the page
+/// would be behind theirs in the ring, and the export's cursor and the chain
+/// of checksums both have `seq` rise from row to row. The stand-in is a
+/// random number, so nothing a caller sends can be taken for it.
 #[tracing::instrument(level = "debug")]
 pub fn reserve_incident() -> i64 {
     CALL.try_with(|state| {
-        let Some(log) = &state.log else {
+        if state.log.is_none() {
             return 0;
-        };
+        }
         let mut n = state
             .incident
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if *n == 0 {
-            *n = log.reserve_incident();
+            let (from, to) = STAND_INS;
+            let drawn = sts_crypto::random::random_int(from, to);
+            *n = drawn.map_or(0, |n| i64::try_from(n).unwrap_or(0));
         }
         *n
     })
     .unwrap_or(0)
+}
+
+/// Eighteen digits: no `seq`, and what an `i64` holds.
+const STAND_INS: (u64, u64) =
+    (100_000_000_000_000_000, 999_999_999_999_999_999);
+
+/// An answer that was drawn with the stand-in, with the row's own number.
+#[tracing::instrument(level = "debug", skip(response))]
+pub(crate) async fn numbered(
+    response: Response,
+    stand_in: i64,
+    seq: i64,
+) -> Response {
+    let (mut parts, body) = response.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
+        return Response::from_parts(parts, Body::empty());
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return Response::from_parts(parts, Body::from(bytes));
+    };
+    let text = text.replace(&stand_in.to_string(), &seq.to_string());
+    if parts.headers.contains_key(header::CONTENT_LENGTH) {
+        let length = HeaderValue::from(text.len());
+        parts.headers.insert(header::CONTENT_LENGTH, length);
+    }
+    Response::from_parts(parts, Body::from(text))
 }
 
 /// `audit.sessionIdOf(audit.currentRequest())`: the session this request's
