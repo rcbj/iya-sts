@@ -14,9 +14,9 @@
 //! for clientAuth, naming one person or application of that realm.
 //!
 //! A PERSON'S IS NOT RESOLVED FURTHER: which account holds a renamed
-//! person's certificate now is asked by the certificate sign-in, which this
-//! runtime does not serve yet, and client authentication refuses a person's
-//! whoever they are.
+//! person's certificate now is asked by the certificate sign-in
+//! (`sign_in.rs`), and client authentication refuses a person's whoever they
+//! are.
 
 use std::sync::Arc;
 
@@ -473,7 +473,8 @@ impl Trust {
 
 /// What was presented, with the path it verified by where that is known: a
 /// client may send its leaf alone.
-fn handshake_of(tls: &TlsFacts) -> Option<Handshake> {
+// Hot path (every request on a connection with a certificate): no span.
+pub(super) fn handshake_of(tls: &TlsFacts) -> Option<Handshake> {
     let (leaf, chain) = tls.leaf_and_path()?;
     Some(Handshake {
         leaf: leaf.clone(),

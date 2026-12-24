@@ -73,6 +73,11 @@ impl Engine {
             realm::run(realm::current(), async move {
                 let mut owed = false;
                 for one in earlier {
+                    // Looked at again by the job, should that one not end.
+                    if engine.being_answered(&one) {
+                        owed = true;
+                        continue;
+                    }
                     let of = (change.realm.as_str(), change.subject.as_str());
                     owed |= engine.answer_owed(of, one).await.owed;
                 }

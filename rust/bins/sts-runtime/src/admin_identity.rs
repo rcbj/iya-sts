@@ -229,12 +229,10 @@ impl IdentityRecords {
         };
         if truthy("federation") {
             let form = identity.form.clone();
-            if let (Some(tilde), Some(at)) = (form.find('~'), form.find('@')) {
-                if tilde > 0 && at > tilde {
-                    identity.key = form.clone();
-                    identity.name = form;
-                    identity.realm = String::new();
-                }
+            if sts_directory::funnel::names_whole(&form) {
+                identity.key = form.clone();
+                identity.name = form;
+                identity.realm = String::new();
             }
         }
         // The name the person's entry is filed under, where the directory

@@ -138,6 +138,7 @@ use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
 use sts_core::unit;
+use sts_directory::entries::Field;
 use sts_directory::shared::SharedDirectory;
 use sts_directory::{Directory, EntryExt, Grant};
 use sts_ldap::service_dn::normalize_dn;
@@ -1589,28 +1590,92 @@ impl rp::PersonWriter for PersonWriter {
         made
     }
 
-    /// `writePseudonyms(entryOrUsername, spec)`, for the administrator's
-    /// door (`source: admin`): `cancel` clears a pending address, `remove`
+    fn write_pseudonyms(
+        &self,
+        who: &str,
+        op: &str,
+        value: &str,
+        _source: &str,
+    ) -> Json {
+        let answer = self.change_pseudonyms(who, op, value, Naming::Given);
+        self.dir.write_back();
+        answer
+    }
+
+    fn is_email(&self, text: &str) -> bool {
+        sts_mail::transports::address_problem(text).is_empty()
+    }
+}
+
+/// What a link that names nothing here is told, whatever is wrong with it.
+pub(crate) const NOT_A_LINK: &str = "This verification link is not valid.";
+
+/// The longest name a person may have, in UTF-16 code units.
+pub(crate) const LONGEST_NAME: usize = 254;
+
+/// On what a name is made one to sign in with.
+#[derive(Clone, Copy)]
+pub(crate) enum Naming<'a> {
+    /// An administrator's word.
+    Given,
+    /// The person's own, which is enough for a name and for the address that
+    /// is verified as theirs. Of any other address the answer is
+    /// `unconfirmed`, and nothing is written.
+    Own,
+    /// This link, followed: it goes with it.
+    Followed(&'a PendingName),
+    /// None yet: this link is what the address waits for, and what waited
+    /// before waits no more.
+    Waits(&'a PendingName),
+}
+
+/// The link of a name that waits to be confirmed, as the entry holds it: its
+/// hash, when it ends and the address it was sent to.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct PendingName {
+    pub hash: String,
+    pub expires: String,
+    pub address: String,
+}
+
+impl PendingName {
+    /// The one an entry holds, if it holds one whole.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn of(entry: &sts_directory::Entry) -> Option<PendingName> {
+        let first = |name| {
+            let value = entry.first(name).unwrap_or("");
+            (!value.is_empty()).then(|| value.to_string())
+        };
+        Some(PendingName {
+            hash: first("stspseudonymverifytoken")?,
+            expires: first("stspseudonymverifyexpires")?,
+            address: first("stspseudonymverifyaddress")?,
+        })
+    }
+}
+
+impl PersonWriter {
+    /// `writePseudonyms(entryOrUsername, spec)` over the copy, which the
+    /// caller writes back: `cancel` clears a pending address, `remove`
     /// takes one live name off, `add` makes one live at once after the
     /// shape rules (`pseudonymProblem()`) and the realm's other people
     /// (`existingUserEntry()`, `peopleByMail()`) allow it. The name index
     /// folds the change in on the write (`usernameKeysOf()` reads
     /// `stsPseudonym`).
     ///
-    /// NOT PORTED: the cluster's name claim (`createClaims.claim()`) and
-    /// the cells' (`cell_routing.claimName()`), which this single-node
-    /// runtime has no peer to ask; the `self` and `link` sources (the
-    /// pending link a person confirms by mail), which only the portal's
-    /// door reaches.
-    fn write_pseudonyms(
+    /// The name is claimed by whoever calls this (`sign_in_names.rs`).
+    ///
+    /// NOT PORTED: the cells' claim (`cell_routing.claimName()`).
+    // A dozen words of who and what: its callers carry the span.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn change_pseudonyms(
         &self,
         who: &str,
         op: &str,
         value: &str,
-        source: &str,
+        naming: Naming<'_>,
     ) -> Json {
         use sts_core::errors::codes;
-        let _ = source;
         let refuse = |code: sts_core::errors::ErrorCode, sentence: &str| {
             tracing::info!(
                 "{}ldap: a pseudonym was refused.",
@@ -1688,60 +1753,98 @@ impl rp::PersonWriter for PersonWriter {
                 let held = |e: &sts_directory::Entry| {
                     list(e).iter().any(|one| one.trim().to_lowercase() == fold)
                 };
-                if held(&stored) {
-                    return answer(&stored);
+                let followed = match naming {
+                    Naming::Followed(link) => Some(link),
+                    _ => None,
+                };
+                if followed.is_some()
+                    && PendingName::of(&stored).as_ref() != followed
+                {
+                    return refuse(codes::STS_PORTAL_0624, NOT_A_LINK);
                 }
                 let email =
                     sts_mail::transports::address_problem(&text).is_empty();
-                let mut own: Vec<String> = Vec::new();
-                for v in stored.values("uid").iter().cloned().chain([
-                    sts_directory::Directory::username_of_dn(&stored.dn),
-                ]) {
-                    let k = v.trim().to_lowercase();
-                    if !k.is_empty() && !own.contains(&k) {
-                        own.push(k);
+                let mut waits = None;
+                if held(&stored) {
+                    if followed.is_none() {
+                        return answer(&stored);
+                    }
+                } else {
+                    let mut own: Vec<String> = Vec::new();
+                    for v in stored.values("uid").iter().cloned().chain([
+                        sts_directory::Directory::username_of_dn(&stored.dn),
+                    ]) {
+                        let k = v.trim().to_lowercase();
+                        if !k.is_empty() && !own.contains(&k) {
+                            own.push(k);
+                        }
+                    }
+                    if let Some((code, sentence)) =
+                        pseudonym_problem(&text, &own, list(&stored).len())
+                    {
+                        return refuse(code, sentence);
+                    }
+                    let verified = stored.first("stsmailverified");
+                    let verified = verified.unwrap_or("").trim();
+                    match naming {
+                        Naming::Own
+                            if email && verified.to_lowercase() != fold =>
+                        {
+                            return json!({ "ok": false, "unconfirmed": true });
+                        }
+                        Naming::Waits(link) => waits = Some(link),
+                        _ => {}
                     }
                 }
-                if let Some((code, sentence)) =
-                    pseudonym_problem(&text, &own, list(&stored).len())
-                {
-                    return refuse(code, sentence);
+                if let Some(link) = waits {
+                    for (name, value) in [
+                        ("stspseudonymverifytoken", &link.hash),
+                        ("stspseudonymverifyexpires", &link.expires),
+                        ("stspseudonymverifyaddress", &link.address),
+                    ] {
+                        let value = vec![value.clone()];
+                        stored.attributes.insert(name.into(), value);
+                    }
+                } else {
+                    if !held(&stored) {
+                        let same = |dn: &str| {
+                            sts_ldap::service_dn::normalize_dn(Some(dn))
+                                == sts_ldap::service_dn::normalize_dn(Some(
+                                    &stored.dn,
+                                ))
+                        };
+                        let entries = &tree.realms()[r].entries;
+                        let mailed =
+                            || entries.holding(Field::Mail, &fold).into_iter();
+                        if email
+                            && mailed().any(|(_, e)| {
+                                tree.is_person_dn(r, &e.dn) && !same(&e.dn)
+                            })
+                        {
+                            return refuse(
+                                codes::STS_LDAP_0202,
+                                "That address is already somebody else's.",
+                            );
+                        }
+                        if tree
+                            .existing_user_entry(r, &text)
+                            .is_some_and(|other| !same(&other.dn))
+                        {
+                            return refuse(
+                            codes::STS_LDAP_0200,
+                            "Somebody else in this realm already answers to that \
+                             name.",
+                        );
+                        }
+                        let mut next: Vec<String> = list(&stored)
+                            .into_iter()
+                            .filter(|one| one.trim().to_lowercase() != fold)
+                            .collect();
+                        next.push(text);
+                        stored.attributes.insert("stspseudonym".into(), next);
+                    }
+                    clear_pending(&mut stored, &fold);
                 }
-                let same = |dn: &str| {
-                    sts_ldap::service_dn::normalize_dn(Some(dn))
-                        == sts_ldap::service_dn::normalize_dn(Some(&stored.dn))
-                };
-                if email
-                    && tree.realms()[r].entries.values().any(|e| {
-                        tree.is_person_dn(r, &e.dn)
-                            && !same(&e.dn)
-                            && e.values("mail")
-                                .iter()
-                                .any(|m| m.trim().to_lowercase() == fold)
-                    })
-                {
-                    return refuse(
-                        codes::STS_LDAP_0202,
-                        "That address is already somebody else's.",
-                    );
-                }
-                if tree
-                    .existing_user_entry(r, &text)
-                    .is_some_and(|other| !same(&other.dn))
-                {
-                    return refuse(
-                        codes::STS_LDAP_0200,
-                        "Somebody else in this realm already answers to that \
-                         name.",
-                    );
-                }
-                let mut next: Vec<String> = list(&stored)
-                    .into_iter()
-                    .filter(|one| one.trim().to_lowercase() != fold)
-                    .collect();
-                next.push(text);
-                stored.attributes.insert("stspseudonym".into(), next);
-                clear_pending(&mut stored, &fold);
             }
             _ => {
                 return refuse(
@@ -1775,13 +1878,7 @@ impl rp::PersonWriter for PersonWriter {
             tree.restamp_created(r, &stored.dn, &c);
         }
         let written = tree.get(r, &stored.dn).cloned().unwrap_or(stored);
-        drop(tree);
-        self.dir.write_back();
         answer(&written)
-    }
-
-    fn is_email(&self, text: &str) -> bool {
-        sts_mail::transports::address_problem(text).is_empty()
     }
 }
 
@@ -1796,7 +1893,7 @@ fn pseudonym_problem(
     use sts_core::errors::codes;
     let fold = text.to_lowercase();
     let units = text.encode_utf16().count();
-    if text.is_empty() || units > 254 {
+    if text.is_empty() || units > LONGEST_NAME {
         return Some((
             codes::STS_LDAP_0199,
             "A pseudonym is one name of at most 254 characters.",
@@ -3202,6 +3299,11 @@ impl AdminStack {
             mode: mode.clone(),
             selected: parts.selected.clone(),
         });
+        let claiming_writer = Arc::new(crate::sign_in_names::ClaimingWriter {
+            writer: person_writer.clone(),
+            claims: parts.claims.clone(),
+            persistence: parts.persistence.clone(),
+        });
         let resolver = crate::claim_sets::Resolver::new(
             parts.claim_sets.clone(),
             &settings,
@@ -3346,7 +3448,7 @@ impl AdminStack {
         });
         let people = Arc::new(sts_registers::people::People::new(
             sts_registers::people::PeopleDeps {
-                people: Some(person_writer.clone()),
+                people: Some(claiming_writer),
                 groups: Some(Arc::new(groups::GroupWriter {
                     dir: dir.clone(),
                     settings: settings.clone(),

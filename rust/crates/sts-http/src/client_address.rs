@@ -278,6 +278,16 @@ impl AddressRules {
         chain.first().cloned().unwrap_or_else(|| or_unknown(&peer))
     }
 
+    /// `peerInEdgeProxies()`: whether the connection is a CDN edge's.
+    // Hot path: no span.
+    pub fn peer_in_edge_proxies(&self, peer: Option<&Peer>) -> bool {
+        if self.edge_proxies.is_empty() {
+            return false;
+        }
+        let ranges = parse_ranges(&self.edge_proxies, "global.edgeProxies");
+        peer.is_some_and(|p| in_ranges(&normalise(&p.0.to_string()), &ranges))
+    }
+
     /// `edgeRefused()`: a request from a CDN edge without this
     /// deployment's secret. The secret header is removed either way.
     #[tracing::instrument(level = "debug", skip_all)]

@@ -450,13 +450,19 @@ pub trait ServiceAccounts: Send + Sync {
     /// Whether any of these DNs, a person's and their groups', owns one:
     /// asked at every administrator's request, so not of the whole list.
     fn owned_by_any(&self, dns: &[String]) -> bool {
-        self.list().iter().any(|one| {
-            let owners = one["owners"].as_array().into_iter().flatten();
-            owners.into_iter().any(|owner| {
-                let dn = crate::js::string(&owner["dn"]);
-                dns.contains(&crate::ownership::dn_key(&dn))
-            })
-        })
+        !self.owned_by(dns).is_empty()
+    }
+    /// The ones any of these DNs owns, each as [`ServiceAccounts::of`] says
+    /// it.
+    fn owned_by(&self, dns: &[String]) -> Vec<Value> {
+        use crate::ownership::dn_key;
+        let keys: Vec<String> = dns.iter().map(|dn| dn_key(dn)).collect();
+        let mut all = self.list();
+        all.retain(|one| {
+            let mut owners = one["owners"].as_array().into_iter().flatten();
+            owners.any(|o| keys.contains(&dn_key(&crate::js::string(&o["dn"]))))
+        });
+        all
     }
 }
 

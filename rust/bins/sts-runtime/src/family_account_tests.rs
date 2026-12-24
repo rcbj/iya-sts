@@ -7,6 +7,7 @@
 
 use axum::body::Body;
 use sts_core::settings::Settings;
+use sts_store::shadow::EntryLookup as _;
 use tower::ServiceExt;
 
 use super::lacking::{key_upgrades, lane_signal_user, without_username};
@@ -232,4 +233,168 @@ async fn an_activation_link_sets_an_account_up_once() {
     let (status, _) = said(&router, "GET", &open, &token, json!({})).await;
     assert_eq!(status, 400);
     stack.stop().await;
+}
+
+/// THE LINK THAT MAKES A MAILED NAME ONE TO SIGN IN WITH. Looking at it
+/// spends nothing; one that is wrong, ended, somebody else's or for a name
+/// another person has is refused; of several that arrive together one adds
+/// the name, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_names_link_is_spent_once() {
+    const LINK: &str = "/account-api/verify-pseudonym";
+    let operator = json!({ "persistence": { "mode": "memory" },
+                           "adminApi": { "authRequired": false },
+                           "security": { "rateLimitPerIdentity": 100 } });
+    let settings = Arc::new(Settings::new(
+        operator,
+        crate::test_environment::dials_nobody(),
+    ));
+    let stack = Stack::build(settings).unwrap();
+    stack.start().await.unwrap();
+    let router = stack.router();
+    for who in ["dora", "emil"] {
+        let body = json!({ "username": who, "credential": "none",
+                           "invent": false });
+        let (status, made) =
+            said(&router, "POST", "/admin-api/users/create", "", body).await;
+        assert_eq!(status, 200, "{made}");
+    }
+    let live = &stack.directory;
+    let base = stack.settings.value_of("global.domain");
+    let base = base.as_str().to_string();
+    let suffix = base.split('.').map(|one| format!("dc={one}"));
+    let suffix = suffix.collect::<Vec<_>>().join(",");
+    let key = |who: &str| format!("uid={who},ou=users,{suffix}");
+    // What the mailing of a link leaves on the entry.
+    let waits = |who: &str, address: &str, token: &str, ends: f64| {
+        let mut entry = live.entry_at("default", &key(who)).unwrap();
+        let hash = sts_crypto::secrets::hash_secret(
+            &format!("{token}\n{}", address.to_lowercase()),
+            sts_crypto::secrets::ScryptCost::default(),
+        );
+        for (name, value) in [
+            ("stspseudonymverifytoken", hash.unwrap()),
+            ("stspseudonymverifyexpires", ends.to_string()),
+            ("stspseudonymverifyaddress", address.to_string()),
+        ] {
+            entry.attributes.insert(name.into(), vec![value]);
+        }
+        live.put("default", entry);
+    };
+    let names = |who: &str| {
+        let held = live.entry_at("default", &key(who)).unwrap();
+        let of =
+            |name: &str| held.attributes.get(name).cloned().unwrap_or_default();
+        (of("stspseudonym"), of("stspseudonymverifytoken").len())
+    };
+    let soon = sts_core::time::now_ms_f64() + 600_000.0;
+    let body = |who: &str, token: &str| json!({ "user": who, "token": token });
+    let post = |sent: Json| {
+        let router = router.clone();
+        async move { said(&router, "POST", LINK, "", sent).await }
+    };
+
+    waits("dora", "Dora@Mail.example", "right", soon);
+    let open = format!("{LINK}?user=dora");
+    let (status, seen) = said(&router, "GET", &open, "right", json!({})).await;
+    assert_eq!(
+        (status, &seen["address"]),
+        (200, &json!("Dora@Mail.example")),
+        "{seen}"
+    );
+    assert_eq!(names("dora"), (vec![], 1));
+    let (status, _) = said(&router, "GET", &open, "wrong", json!({})).await;
+    assert_eq!(status, 400);
+    for (who, token) in [
+        ("dora", "wrong"),
+        ("dora", ""),
+        ("emil", "right"),
+        ("no", "right"),
+    ] {
+        let (status, no) = post(body(who, token)).await;
+        assert_eq!(status, 400, "{who} {token}: {no}");
+        assert!(no["view"]["refused"].is_string(), "{no}");
+    }
+    assert_eq!(names("dora"), (vec![], 1));
+
+    let all: Vec<_> = (0..6)
+        .map(|_| tokio::spawn(post(body("dora", "right"))))
+        .collect();
+    let mut done = 0;
+    for one in all {
+        let (status, answer) = one.await.unwrap();
+        if status == 200 {
+            assert_eq!(answer["view"]["verified"], true, "{answer}");
+            done += 1;
+        } else {
+            assert_eq!(status, 400, "{answer}");
+        }
+    }
+    assert_eq!(done, 1);
+    assert_eq!(names("dora"), (vec!["Dora@Mail.example".to_string()], 0));
+
+    // Somebody else has that name now, however it is written.
+    waits("emil", "dora@mail.EXAMPLE", "theirs", soon);
+    let (status, no) = post(body("emil", "theirs")).await;
+    assert_eq!(status, 400, "{no}");
+    assert!(names("emil").0.is_empty());
+    waits("emil", "emil@mail.example", "late", 1.0);
+    let (status, no) = post(body("emil", "late")).await;
+    assert_eq!(status, 400, "{no}");
+    assert!(names("emil").0.is_empty());
+    stack.stop().await;
+}
+
+/// A NAME IS ONE PERSON'S, WHICHEVER NODE GIVES IT. While another node makes
+/// it somebody's, an administrator here does not give it to anybody; once
+/// that node is done they do, and give the claim back in their turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_name_another_node_is_making_is_not_given() {
+    for units in [false, true] {
+        let operator = json!({
+            "persistence": { "mode": "memory", "atomicUnits": units },
+            "adminApi": { "authRequired": false } });
+        let settings = Arc::new(Settings::new(
+            operator,
+            crate::test_environment::dials_nobody(),
+        ));
+        let stack = Stack::build(settings).unwrap();
+        stack.start().await.unwrap();
+        let router = stack.router();
+        let post = |path: &'static str, body: Json| {
+            let router = router.clone();
+            async move { said(&router, "POST", path, "", body).await }
+        };
+        let body = json!({ "username": "dora", "credential": "none",
+                           "invent": false });
+        let (status, made) = post("/admin-api/users/create", body).await;
+        assert_eq!(status, 200, "{made}");
+        const NAMES: &str = "/admin-api/users/set-pseudonyms";
+        let give = json!({ "user": "dora", "add": "The.Captain" });
+        let asked = || {
+            let claims = stack.claims.clone();
+            async move {
+                let scope = "directory.username";
+                claims
+                    .claim(scope, "the.captain", "default", 60_000.0)
+                    .await
+            }
+        };
+        let theirs = asked().await.ok().unwrap();
+        let (status, no) = post(NAMES, give.clone()).await;
+        assert_eq!(status, 400, "{no}");
+        stack.claims.release(&theirs.handle).await;
+        let (status, done) = post(NAMES, give).await;
+        assert_eq!(status, 200, "{done}");
+        assert_eq!(done["pseudonyms"], json!(["The.Captain"]));
+        // It is given back once the name is stored.
+        let within = std::time::Duration::from_secs(5);
+        let free = tokio::time::timeout(within, async {
+            while asked().await.is_err() {
+                tokio::task::yield_now().await;
+            }
+        });
+        assert!(free.await.is_ok(), "units {units}");
+        stack.stop().await;
+    }
 }

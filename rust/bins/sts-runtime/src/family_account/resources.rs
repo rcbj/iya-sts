@@ -469,8 +469,7 @@ impl Account {
                 })
                 .collect(),
             "groups" => self.owned_groups(&who, &owner),
-            // No service account is one here: its register is not ported.
-            "service-accounts" => Vec::new(),
+            "service-accounts" => self.owned_accounts(&who, &owner),
             _ => registers
                 .apps
                 .list()
@@ -507,18 +506,29 @@ impl Account {
                         "rows": page.rows }))
     }
 
+    fn owned_accounts(&self, who: &Json, owner: &Owner) -> Vec<Json> {
+        use sts_registers::port::ServiceAccounts;
+        let register = &self.shared.registers.service_accounts;
+        register
+            .owned_by(&own_dns(who))
+            .iter()
+            .filter_map(|one| {
+                let owners = one["owners"].as_array()?.iter();
+                let owners: Vec<String> =
+                    owners.map(|o| text(&o["dn"])).collect();
+                let pushed = !text(&one["destination"]).is_empty();
+                let detail = pushed.then(|| text(&one["secretName"]));
+                Some(json!({ "name": one["username"],
+                             "id": one["username"], "dn": one["dn"],
+                             "detail": detail.unwrap_or_default(),
+                             "via": owner.via(&owners)? }))
+            })
+            .collect()
+    }
+
     fn owned_groups(&self, who: &Json, owner: &Owner) -> Vec<Json> {
         use sts_registers::port::GroupDirectory;
-        let dns: Vec<String> = std::iter::once(text(&who["dn"]))
-            .chain(
-                who["groups"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|g| text(&g["dn"])),
-            )
-            .filter(|dn| !dn.is_empty())
-            .collect();
+        let dns = own_dns(who);
         let dir = self.shared.registers.dir.clone();
         crate::admin_api::owners::OwnerDir(dir)
             .groups_owned_by(&dns)
@@ -535,6 +545,15 @@ impl Account {
             })
             .collect()
     }
+}
+
+/// The DNs that own something for a person: theirs, and their groups'.
+fn own_dns(who: &Json) -> Vec<String> {
+    let groups = who["groups"].as_array().into_iter().flatten();
+    std::iter::once(text(&who["dn"]))
+        .chain(groups.map(|g| text(&g["dn"])))
+        .filter(|dn| !dn.is_empty())
+        .collect()
 }
 
 /// What the person may do at one application.

@@ -221,21 +221,27 @@ impl ServiceAccountDirectory for Accounts {
         }
     }
 
-    fn owned_by_any(&self, dns: &[String]) -> bool {
+    // By the owners' index: no entry that none of them owns is read.
+    fn owned_by(&self, dns: &[String]) -> Vec<String> {
         self.at(|t, r| {
             let entries = &t.realms()[r].entries;
-            dns.iter().any(|dn| {
+            let mut found = std::collections::BTreeSet::new();
+            for dn in dns {
                 let key = sts_ldap::service_dn::normalize_dn(Some(dn));
-                !key.is_empty()
-                    && entries.holding(Field::Owner, &key).iter().any(
-                        |(_, e)| {
-                            Directory::is_service_account(&e.attributes)
-                                && t.is_person_dn(r, &e.dn)
-                        },
-                    )
-            })
+                if key.is_empty() {
+                    continue;
+                }
+                for (_, e) in entries.holding(Field::Owner, &key) {
+                    if Directory::is_service_account(&e.attributes)
+                        && t.is_person_dn(r, &e.dn)
+                    {
+                        found.insert(Directory::username_of_dn(&e.dn));
+                    }
+                }
+            }
+            found.into_iter().collect()
         })
-        .unwrap_or(false)
+        .unwrap_or_default()
     }
 }
 

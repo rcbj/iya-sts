@@ -223,6 +223,15 @@ impl World {
         self.act("users/create", body).await
     }
 
+    async fn sees(&self, path: &str) -> (u16, Json) {
+        let bearer = format!("Bearer {}", self.token);
+        let path = format!("/admin-api/{path}");
+        let headers = [("authorization", bearer.as_str())];
+        let said = sent(&self.router, "GET", &path, &headers, String::new());
+        let (status, answer, _) = said.await;
+        (status, answer)
+    }
+
     async fn set(&self, key: &str, value: Json) {
         let body = json!({ "key": key, "value": value });
         let (status, answer) = self.act("config/set", body).await;
@@ -407,9 +416,13 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
     let (status, made) = w.create("dora", DECOY).await;
     assert_eq!(status, 200, "{made}");
     assert!(made["credentialError"].is_null(), "{made}");
+    // A program has no session, and so no identifier to act with.
+    w.set("transactions.enforce", json!("warn")).await;
     let set = |password: &str| json!({ "user": "dora", "password": password });
-    let (status, no) = w.act("users/set-password", set(KNOWN)).await;
+    let path = "users/set-password";
+    let (status, no) = w.act(path, set(KNOWN)).await;
     assert_eq!(status, 400, "{no}");
+    assert!(no.to_string().contains("appeared in a data breach"), "{no}");
     // Both prefixes were asked once and are kept.
     assert_eq!(w.peer.asked().len(), 2);
 
@@ -440,6 +453,26 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
     assert!(no.to_string().contains("appeared in a data breach"), "{no}");
     let (status, yes, _) = takes("Correct-Horse-Battery-7!").await;
     assert_eq!(status, 200, "{yes}");
+    // The one a keytab is made from is typed too. It is made for somebody who
+    // chose their own password.
+    let reset = json!({ "username": "emil", "password": KNOWN });
+    let path = "kerberos/principals/reset-person-keytab";
+    let (status, no) = w.act(path, reset).await;
+    assert_eq!(status, 400, "{no}");
+    assert!(no.to_string().contains("appeared in a data breach"), "{no}");
+
+    // Each screened, and how it was answered, is counted.
+    let (status, seen) = w.sees("risk/metrics").await;
+    assert_eq!(status, 200, "{seen}");
+    let mut counted = seen["process"]["breachedPasswords"].clone();
+    counted.as_object_mut().unwrap().remove("since").unwrap();
+    let asked = w.peer.asked().len();
+    assert_eq!(asked, 3);
+    assert_eq!(
+        counted,
+        json!({ "enabled": true, "screened": 7, "breached": 5,
+                "unanswered": 0, "fromCache": 3 })
+    );
     w.stack.stop().await;
 }
 
