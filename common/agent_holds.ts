@@ -33,6 +33,9 @@
 // `standingApprovalIds` is read from their own register when it is asked,
 // never from a caller, and is null when that register cannot be read.
 //
+// A CHANGE HAS THE REASON ITS CALLER GAVE, where they gave one. It is kept on
+// the event beside the actor and is that person's text, not this service's.
+//
 // `check` is what token exchange, redeem, and continuous evaluation
 // call. A held agent is refused. An unknown hold id is a refusal,
 // not a pass. A caller's `at` is not read: a past instant does not
@@ -181,6 +184,8 @@ interface HoldEvent {
   actor: string;
   at: number;
   status: 'held' | 'cleared';
+  /** Why, in the actor's words. Absent on an event from before it was kept. */
+  reason?: string;
 }
 
 interface HoldRow {
@@ -267,6 +272,7 @@ interface PlaceReady {
   hostId: string;
   hostKey: string;
   actor: string;
+  reason: string;
 }
 
 /** Events kept on one hold. Older ones are dropped. */
@@ -313,7 +319,9 @@ const HOLD_ROWS = {
   persist: 'agents.holds',
   indexBy: function (row: HoldRow): string[] {
     return ['host:' + row.hostKey,
-      row.places.length ? 'held:' + row.hostKey : 'cleared'];
+      'user:' + String(row.userId).toLowerCase(),
+      row.places.length ? 'held:' + row.hostKey : 'cleared',
+      row.places.length ? 'held' : 'released'];
   },
   mergeRow: mergeHold
 };
@@ -579,7 +587,7 @@ class AgentHolds {
       if (copy.places.length < AgentHolds.PLACE_CAP) {
         copy.places.push(self.deps.id());
       }
-      self.touch(copy, 'place', ready.actor);
+      self.touch(copy, 'place', ready.actor, ready.reason);
     }) as HoldRow;
     const out: PlaceOk = { ok: true, hold: this.copy(row) };
     // The row is stored. A signal or a hook that throws is not a
@@ -660,7 +668,8 @@ class AgentHolds {
       written = this.deps.holds.change(holdId, function (copy) {
         copy.lifted = copy.lifted.concat(copy.places).slice(-LIFTED_CAP);
         copy.places = [];
-        self.touch(copy, 'restore', actor);
+        self.touch(copy, 'restore', actor,
+          self.text(record && record.reason));
       }) as HoldRow;
     } catch (e) {
       logger.debug("Caught in AgentHolds.restore(): " +
@@ -834,31 +843,46 @@ class AgentHolds {
   }
 
   /**
-   * The realm's holds, held ones first, for an administrator. The most
-   * one call answers is `LIST_CAP`, and `total` says how many there are.
+   * A page of the realm's holds, held ones first and of each the one filed
+   * last first. Only the rows of the page are read.
    *
-   * @param hostId - one host's holds, or '' for every host's
-   * @returns the holds and the count
+   * @param asked - `hosts`, the ids of the hosts, or null for every host's;
+   *   `userId`, the DN of one person, or ''; and `state`, held, cleared or ''
+   * @param offset - the first row; one past the end answers the last page
+   * @param limit - the most rows
+   * @returns the holds and how many match
    */
-  list(hostId: string): { ok: true, holds: HoldView[], total: number } {
+  list(asked: { hosts: string[] | null, userId: string, state: string },
+      offset = 0, limit: number = AgentHolds.LIST_CAP):
+      { ok: true, holds: HoldView[], total: number } {
     const { log: logger, holds } = this.deps;
     logger.debug("Entering AgentHolds.list().");
-    const key = this.text(hostId).toLowerCase();
-    const rows = key ? holds.keys('host:' + key).map(function (id) {
-      return holds.get(id) as HoldRow;
-    }) : holds.all();
-    const ordered = rows.filter(function (row) {
-      return row.places.length > 0;
-    }).concat(rows.filter(function (row) {
-      return !row.places.length;
-    }));
-    const self = this;
-    const shown = ordered.slice(0, AgentHolds.LIST_CAP)
-      .map(function (row) {
-        return self.copy(row);
-      });
+    const user = this.text(asked.userId).toLowerCase();
+    const held = new Set(holds.keys('held'));
+    let keys = user ? holds.keys('user:' + user) :
+      holds.keys('released').concat(Array.from(held));
+    if (asked.hosts) {
+      const at = new Set(([] as string[]).concat(...asked.hosts.map(
+        (one) => holds.keys('host:' + this.text(one).toLowerCase()))));
+      keys = user ? keys.filter((key) => at.has(key)) : Array.from(at);
+    }
+    const down = keys.slice().reverse();
+    const match = (asked.state === 'cleared' ? [] :
+      down.filter((key) => held.has(key))).concat(asked.state === 'held' ?
+      [] : down.filter((key) => !held.has(key)));
+    const total = !asked.state || asked.state === 'held' ||
+      asked.state === 'cleared' ? match.length : 0;
+    const from = offset < total ? offset :
+      Math.max(0, Math.ceil(total / limit) - 1) * limit;
+    const shown: HoldView[] = [];
+    match.slice(from, total ? from + limit : from).forEach((key) => {
+      const row = holds.get(key);
+      if (row) {
+        shown.push(this.copy(row));
+      }
+    });
     logger.debug("Leaving AgentHolds.list(). " + shown.length);
-    return { ok: true, holds: shown, total: rows.length };
+    return { ok: true, holds: shown, total: total };
   }
 
   /**
@@ -971,7 +995,8 @@ class AgentHolds {
       userId: userId,
       hostId: host.id,
       hostKey: host.key,
-      actor: actor
+      actor: actor,
+      reason: this.text(record && record.reason)
     };
     logger.debug("Leaving AgentHolds.readPlace().");
     return ready;
@@ -1285,13 +1310,16 @@ class AgentHolds {
    * @param actor - the authenticated caller
    */
   private touch(row: HoldRow, action: 'place' | 'restore',
-      actor: string): void {
+      actor: string, reason: string): void {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentHolds.touch().");
+    // In the order of their names: `mergeHold()` tells two copies of one
+    // event by its JSON.
     row.events.push({
       action: action,
       actor: actor,
       at: this.deps.now(),
+      reason: reason,
       status: row.places.length ? 'held' : 'cleared'
     });
     while (row.events.length > AgentHolds.EVENT_CAP) {
@@ -1317,7 +1345,8 @@ class AgentHolds {
         action: event.action,
         actor: event.actor,
         at: event.at,
-        status: event.status
+        status: event.status,
+        reason: event.reason || ''
       });
     }
     const last = events[events.length - 1];

@@ -162,6 +162,15 @@ async function approved(s, grant, asked) {
   s.waits(early, 'and it still waits');
 
   const shown = await s.people.alice.answer('', 'approve');
+  const unsent = s.people.alice.unsent();
+  const left = await s.people.alice.shows('#not-sent');
+  s.check('back from her passkey, Alice was told once that her approval had ' +
+    'not been sent, and it was hers to press again', function () {
+    assert.strictEqual(unsent.length, 1, JSON.stringify(unsent));
+    assert.ok(unsent[0].indexOf('nothing was sent. “Approve” still has to ' +
+      'be done') >= 0, unsent[0]);
+    assert.strictEqual(left, '');
+  });
   await s.step({ number: 3, say: 'Iya-STS showed Alice the payment, her ' +
     'assistant that asks for it and the gateway it came through. She ' +
     'approved it with her passkey.',

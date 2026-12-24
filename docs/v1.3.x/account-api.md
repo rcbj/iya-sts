@@ -152,6 +152,16 @@ of the following:
 | `{ "ok": false, "stepUp": { "prompt": "login", "maxAge": … } }` | Sign in again, then retry. Changing how a person signs in needs a sign-in within `account.recentAuthMinutes` (15 by default in product mode, not asked in development): a second factor, recovery codes, a passkey, an app password, a certificate, a signing key, a self-issued ID or published DID, the email address, or a wallet credential offer. |
 | `{ "ok": true, "location": "https://…" }` | Continue at another site (linking a claim source). |
 
+**An act answered `stepUp` was not done, and the portal says so.** The
+portal's window goes to the sign-in and comes back to the same page. The page
+then says that nothing was sent and names the button that was pressed, for
+example: "You are signed in again, and nothing was sent. “Approve” still has
+to be done: check the page, then press the button again to send it." It is
+said once, to the same person on the same page, and the portal never sends
+the act by itself. The same is said when the session ended while an act was
+sent. An application of your own that calls this API has to do the same:
+after `stepUp`, the person has approved nothing yet.
+
 Request bodies are JSON (`Content-Type: application/json`) and are checked
 against the operation's schema before anything is done. Error text is in
 English, as everywhere in this service (beside it, `messages` names a

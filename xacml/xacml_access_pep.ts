@@ -109,6 +109,8 @@ interface AccessQuestion {
   subject?: any;
   requiredRoles?: unknown[];
   requiredAllRoles?: unknown[];
+  // A dry run, as the issuance PEP's: neither audited nor counted.
+  preview?: boolean;
   // The object an owner would administer (#607): `common/access_gate.ts`.
   ownedObject?: {
     kind: string; id: string; action: string; requiredRole: string;
@@ -562,20 +564,26 @@ class XacmlAccessPep {
   // argument is about — every request to a gated surface in this service
   // comes through here.
   // -------------------------------------------------------------------------
-  private allowed(why: string, answer?: any): AccessAnswer {
+  private allowed(asked: AccessQuestion, why: string,
+      answer?: any): AccessAnswer {
     const { log, monitor } = this.deps;
     log.debug("Entering XacmlAccessPep.allowed().");
     const decision = answer ? answer.decision : 'NotApplicable';
-    monitor.record('access', { decision: decision, allowed: true });
+    if (!asked.preview) {
+      monitor.record('access', { decision: decision, allowed: true });
+    }
     log.debug("Leaving XacmlAccessPep.allowed().");
     return { allowed: true, decision: decision,
              why: why, policy: answer ? answer.policyId : null };
   }
 
-  private refused(why: string, decision: string, answer: any): AccessAnswer {
+  private refused(asked: AccessQuestion, why: string, decision: string,
+      answer: any): AccessAnswer {
     const { log, monitor } = this.deps;
     log.debug("Entering XacmlAccessPep.refused().");
-    monitor.record('access', { decision: decision, allowed: false });
+    if (!asked.preview) {
+      monitor.record('access', { decision: decision, allowed: false });
+    }
     log.debug("Leaving XacmlAccessPep.refused().");
     return { allowed: false, decision: decision, why: why,
              policy: answer ? answer.policyId : null,
@@ -605,8 +613,8 @@ class XacmlAccessPep {
     if (config.value('xacml.enabled') === false) {
       log.debug('Leaving XacmlAccessPep.decide(). The XACML family is ' +
                 'switched off.');
-      return this.allowed('xacml.enabled is off, so no policy is evaluated ' +
-                          'at all.');
+      return this.allowed(asked, 'xacml.enabled is off, so no policy is ' +
+                          'evaluated at all.');
     }
 
     const subject = asked.subject || {};
@@ -674,7 +682,8 @@ class XacmlAccessPep {
                 'existed. The roles the console and SCIM already enforce are ' +
                 'unaffected — this is the POLICY layer above them.');
       log.debug("Leaving XacmlAccessPep.decide().");
-      return this.allowed('No access policy is loaded: ' + loaded.why);
+      return this.allowed(asked, 'No access policy is loaded: ' +
+                          loaded.why);
     }
 
     const request = this.buildRequest(asked, held, required);
@@ -710,7 +719,7 @@ class XacmlAccessPep {
 
     if (answer.decision === model.DECISION.PERMIT) {
       log.debug('Leaving XacmlAccessPep.decide(). Permit.');
-      return this.allowed('The access policy permitted it.', answer);
+      return this.allowed(asked, 'The access policy permitted it.', answer);
     }
 
     // The three refusals mean different things to whoever has to fix one, so
@@ -760,15 +769,17 @@ class XacmlAccessPep {
     // draws, and the ordinary one: an audit log is of things that were
     // refused, changed or issued.
     // -----------------------------------------------------------------------
-    audit.audit({
-      action: 'xacml.access.refused',
-      errorCode: refusalCode,
-      actor: subject.label || subject.name || '',
-      protocol: 'XACML',
-      detail: answer.decision + ' for ' + what + ': ' + why
-    });
+    if (!asked.preview) {
+      audit.audit({
+        action: 'xacml.access.refused',
+        errorCode: refusalCode,
+        actor: subject.label || subject.name || '',
+        protocol: 'XACML',
+        detail: answer.decision + ' for ' + what + ': ' + why
+      });
+    }
     log.debug('Leaving XacmlAccessPep.decide(). Refused: ' + answer.decision);
-    return this.refused(why, answer.decision, answer);
+    return this.refused(asked, why, answer.decision, answer);
   }
 
   // -------------------------------------------------------------------------

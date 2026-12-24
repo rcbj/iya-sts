@@ -15,6 +15,8 @@
   "through": "{door, select, portal {in the user portal} management {in the console or the API} lifecycle {because the agent or its sponsor changed} other {{door}}}",
   "act": "{act, select, suspend {Suspend} resume {Resume} other {Revoke}}",
   "reason": "Reason",
+  "holds": "Holds",
+  "showHolds": "Show or place a hold where its agent runs",
   "revokeNote": "Revoking is final. It also ends every delegation passed on from this one, and their sessions.",
   "list": "Delegations",
   "empty": "None.",

@@ -89,6 +89,7 @@ function directoryStub() {
       return text === 'alice' || text === ALICE
         ? { kind: 'person', dn: ALICE } : { kind: 'none', dn: '' };
     },
+    pageOf: agents.pageOf,
     actorIsAgent: function () {
       return false;
     }

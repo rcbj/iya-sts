@@ -254,6 +254,11 @@ A person sees what is waiting, approves or denies it, and revokes what still
 repeats on `/portal/agent-approvals`. Notices about their agents are on
 `/portal/agent-notifications`. Sign-in requests stay on their own page.
 
+An approval can need a newer sign-in, or a passkey. The portal then sends the
+person to sign in and comes back to this page. **Nothing is approved yet at
+that point.** The page says that the approval was not sent, and the person
+presses **Approve** again.
+
 ## When something goes wrong
 
 A [restriction hold](agents.md#restriction-holds) stops every agent acting for

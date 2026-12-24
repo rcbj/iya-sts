@@ -65,6 +65,7 @@
   "unassessedDefault": "as the realm says",
   "setUnassessedRisk": "Use this level",
   "risk": "Risk",
+  "showHolds": "Show or place a hold on somebody's agents where this one runs",
   "showDelegations": "Show its delegations",
   "sessions": "Newest sessions",
   "noSessions": "It has had no session, or its sessions are no longer kept.",

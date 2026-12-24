@@ -382,6 +382,9 @@ class ProtocolStack {
     // And its standing approvals: a store declared at the first use is
     // not restored at the start, and hears no other node before that.
     require('./agent_standing');
+    // And the signed accountability record, for the same reason: a process
+    // that had not read it yet said that nobody had signed.
+    require('./agent_accountability');
     // What is known of their risk, and which are marked as compromised.
     require('../risk/agent_facts');
     // #1955 P1: the hardware token register, the device register's sibling

@@ -1199,7 +1199,7 @@ Scope: `admin:write`.
 
 **Restriction holds (#3028)**
 
-The restriction holds on this realm's agent hosts, held ones first. `host` is one host's, by its id. At most 200 are returned, and `total` says how many there are.
+One page of the restriction holds on this realm's agent hosts, held ones first. A hold is on one person at one host. `agent`, `delegation` and `platform` answer the holds at the hosts they run on.
 
 **Mirrors** `GET /admin/agent-holds` on the admin console.
 
@@ -1210,6 +1210,13 @@ Scope: `admin:read`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `host` | query | string |  | One agent host's holds. Empty is every host's. |
+| `agent` | query | string |  | The holds at every host this agent runs on, by its id or its urn. One of them stops the agent while it acts for the person held. |
+| `delegation` | query | string |  | The holds at every host of the agent that receives this delegation. person in the answer is who the delegation begins with, when that is a person. |
+| `platform` | query | string |  | The holds at the host this platform registration names. |
+| `person` | query | string |  | The holds on one person, by username or distinguished name. |
+| `state` | query | string |  | held or cleared. An unknown value matches nothing. |
+| `page` | query | integer |  | Which page of the match to return. A page past the end returns the last one. |
+| `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
@@ -1217,22 +1224,54 @@ Scope: `admin:read`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `filter` | object | yes |  |
+| `filter.agent` | string | yes |  |
+| `filter.delegation` | string | yes |  |
+| `filter.host` | string | yes |  |
+| `filter.person` | string | yes |  |
+| `filter.platform` | string | yes |  |
+| `filter.state` | string | yes |  |
 | `holds` | list | yes |  |
 | `holds[].actor` | string | yes |  |
 | `holds[].events` | list | yes |  |
 | `holds[].events[].action` | string | yes |  |
 | `holds[].events[].actor` | string | yes |  |
 | `holds[].events[].at` | number | yes |  |
+| `holds[].events[].reason` | string | yes | Why, in the words of whoever did it. Empty where they gave none. |
 | `holds[].events[].status` | string | yes |  |
 | `holds[].hostId` | string | yes |  |
+| `holds[].hostName` | string | yes | The host's display name. Empty when the register does not have the host. |
 | `holds[].id` | string | yes |  |
+| `holds[].mayRestore` | boolean | yes | Whether this caller may restore it now, by the access-control policy. The restore is decided again when it is asked for. |
 | `holds[].realm` | string | yes |  |
 | `holds[].standingApprovalIds` | list, or null | yes |  |
 | `holds[].standingApprovalIds[]` | string |  |  |
 | `holds[].status` | string | yes |  |
 | `holds[].userId` | string | yes |  |
+| `hosts` | list | yes | The hosts of the agent, the delegation, the platform or the host that was named, at most 50. Empty when none was. |
+| `hosts[].displayName` | string | yes |  |
+| `hosts[].id` | string | yes |  |
+| `hosts[].mayPlace` | boolean | yes | Whether this caller may place a hold there now, by the access-control policy. It is decided again when it is asked for. |
 | `ok` | boolean | yes |  |
+| `paging` | object | yes |  |
+| `paging.firstRow` | integer | yes |  |
+| `paging.lastRow` | integer | yes |  |
+| `paging.noun` | string | yes |  |
+| `paging.page` | integer | yes |  |
+| `paging.pages` | integer | yes |  |
+| `paging.param` | string | yes |  |
+| `paging.perPage` | integer | yes |  |
+| `paging.total` | integer | yes |  |
+| `person` | string | yes | Who the delegation that was named begins with, when that is a person: a hold on them stops its agent. Empty otherwise. |
 | `total` | integer | yes |  |
+
+**503**: The hosts of the agent could not be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
 
 ## POST /admin-api/agent-holds/check
 
@@ -1242,7 +1281,7 @@ Scope: `admin:read`.
 
 Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared` or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.
 
-**Mirrors** `POST /admin/agent-holds/check` on the admin console.
+**Mirrors** `no console page — a gateway or a script asks it` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1301,7 +1340,7 @@ Scope: `admin:write`.
 
 Holds every agent acting for `userId` on one agent host. `hostId` has to be a host in this realm's register, and `userId` a person in its directory. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. The person and every administrator of the realm are told, by mail and on the portal; placing a hold that is already in place tells nobody again. An owner or an operator of the host may do this with `owner:write`. An agent may not. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.
 
-**Mirrors** `POST /admin/agent-holds/place` on the admin console.
+**Mirrors** `POST /admin/agent-holds` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1317,6 +1356,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `hostId` | string |  | The agent-host id to hold. It has to be a host in this realm's register. A missing host is a refusal, not a pass. |
+| `reason` | string |  | Why, in the caller's words: at most 1024 characters, on one line. It is kept on the hold and in the audit log. |
 | `userId` | string |  | The person this hold covers, a username or a distinguished name. They have to be in this realm's directory. The actor is not this field. |
 
 **200**: The hold is stored. `actor` is the caller.
@@ -1329,6 +1369,7 @@ Scope: `admin:write`.
 | `hold.events[].action` | string | yes |  |
 | `hold.events[].actor` | string | yes |  |
 | `hold.events[].at` | number | yes |  |
+| `hold.events[].reason` | string | yes | Why, in the words of whoever did it. Empty where they gave none. |
 | `hold.events[].status` | string | yes |  |
 | `hold.hostId` | string | yes |  |
 | `hold.id` | string | yes |  |
@@ -1368,7 +1409,7 @@ Scope: `admin:write`.
 
 Clears the hold named by `holdId`. A hold that is already restored is refused, and of several restores at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.
 
-**Mirrors** `POST /admin/agent-holds/restore` on the admin console.
+**Mirrors** `POST /admin/agent-holds` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1384,6 +1425,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `holdId` | string |  | The hold id. A status on the body is not this id and is not applied. |
+| `reason` | string |  | Why, in the caller's words: at most 1024 characters, on one line. It is kept on the hold and in the audit log. |
 
 **200**: The hold is cleared. Standing approvals are unchanged.
 
@@ -1395,6 +1437,7 @@ Scope: `admin:write`.
 | `hold.events[].action` | string | yes |  |
 | `hold.events[].actor` | string | yes |  |
 | `hold.events[].at` | number | yes |  |
+| `hold.events[].reason` | string | yes | Why, in the words of whoever did it. Empty where they gave none. |
 | `hold.events[].status` | string | yes |  |
 | `hold.hostId` | string | yes |  |
 | `hold.id` | string | yes |  |
