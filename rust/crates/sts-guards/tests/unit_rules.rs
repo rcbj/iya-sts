@@ -120,6 +120,11 @@ const SPAWNS: &[&str] = &[
 /// `file|function`, once for each job, and how it writes.
 const JOBS: &[(&str, &str)] = &[
     (
+        "bins/sts-runtime/src/family_attribute_sources.rs|jobs",
+        "some people in one act, where the run is still its own and each \
+         source is what it was when it was read; then one row for its place",
+    ),
+    (
         "bins/sts-runtime/src/family_conditional_access.rs|sweep_job",
         "one unit for each realm's signals, caps and decision rows",
     ),

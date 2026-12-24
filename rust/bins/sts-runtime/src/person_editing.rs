@@ -60,6 +60,10 @@ impl PersonEditing for Editing {
         editor_rows(self.policies.reads().editable_rows(&realm::current_id()))
     }
 
+    fn required(&self, person: &EditedPerson) -> Vec<String> {
+        self.policies.required_of(&person.attributes)
+    }
+
     fn holder_refusal(
         &self,
         attribute: &str,

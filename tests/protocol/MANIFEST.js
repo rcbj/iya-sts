@@ -3383,6 +3383,12 @@ const JOBS = [
   // on failure. A dialect whose URL is unset is skipped; both unset, or no
   // shared directory, skips the job.
   { file: 'sts_attribute_sources.js',    browser: false },
+  // D12 (#444): what a source decides, with a real database behind it
+  // (attribute_sources): a definition's refusals by code, each kind of
+  // column, keep, refuse and a time-out, once, the scheduled pages, the
+  // acts and the CA chain. Skips as the job above does.
+  { file: 'sts_attribute_sources_wire.js', browser: false, local: true,
+    optIn: '444' },
   // Secret push destinations (#221 P3): the register over /admin-api in a
   // realm of its own — the write credential in no answer and refused by
   // reveal-secret, and in development a file destination on the shared

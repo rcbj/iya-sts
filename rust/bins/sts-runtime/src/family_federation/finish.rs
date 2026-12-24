@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Value as Json};
 use sts_authn_api::flow::Call;
+use sts_authn_api::flow::StartedHere;
 use sts_core::errors::{self, codes};
 use sts_core::log::tag;
 use sts_core::time::now_ms_f64;
@@ -659,6 +660,7 @@ impl Turn<'_> {
             mapped.unmapped.len()
         );
         self.groups(record, username, mapped, decision);
+        self.read_sources()?;
         self.fed.used(record.id(), username, &result.application);
         self.partner_seen(record);
         if result.return_to.is_empty() {
@@ -682,6 +684,31 @@ impl Turn<'_> {
             &json!({ "sid": sid }),
         );
         Ok(self.sent_to(&to))
+    }
+
+    // `afterSignIn()`: the realm's own databases (#94), after what the
+    // partner said, so a source's value is the one that stands. A source
+    // that refuses the sign-in ends the session.
+    fn read_sources(&self) -> Step<()> {
+        let started = StartedHere::of(&self.out, &Json::Null);
+        let Some(started) = started else {
+            return Ok(());
+        };
+        let request = self.arrived.session_request();
+        let signin = &self.deps().signin;
+        signin
+            .read_sources_here(self.rt, &started, &request)
+            .map_err(|refused| {
+                Refused::new(
+                    403,
+                    refused.code,
+                    said("refusals.federation.what.attributeSourceRefused"),
+                    told(
+                        "refusals.federation.attributeSourceRefused",
+                        &[("why", &refused.why)],
+                    ),
+                )
+            })
     }
 
     // `applications.seen()`: the partner, in the register of applications.

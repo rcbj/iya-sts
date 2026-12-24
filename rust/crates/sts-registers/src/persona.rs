@@ -99,6 +99,23 @@ pub struct EditableRow {
     /// its label.
     #[serde(default)]
     pub label: String,
+    /// Where the attribute is defined, in a reader's words.
+    #[serde(default)]
+    pub schema: String,
+    /// What its format asks for.
+    #[serde(default)]
+    pub note: String,
+    /// The group a form draws it in.
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub example: String,
+    /// Offered by the simple view of a form.
+    #[serde(default)]
+    pub simple: bool,
+    /// A realm's own.
+    #[serde(default)]
+    pub custom: bool,
 }
 
 /// An attribute the editor leaves to another door, and which.
@@ -107,6 +124,9 @@ pub struct WithheldRow {
     pub name: String,
     #[serde(default)]
     pub label: String,
+    /// `secret`, `binary` or `managed`.
+    #[serde(default)]
+    pub kind: String,
     pub why: String,
 }
 
@@ -116,20 +136,32 @@ impl EditableRow {
     /// (`SYNTAX_FORMATS`).
     #[tracing::instrument(level = "debug")]
     pub fn custom(name: &str, syntax: &str, multi: bool) -> EditableRow {
-        const FORMATS: &[&str] =
-            &["integer", "boolean", "date", "email", "uri", "dn"];
+        // `SYNTAX_FORMATS` and `SYNTAX_EXAMPLES`.
+        let (format, example) = match syntax {
+            "integer" => (syntax, "42"),
+            "boolean" => (syntax, "TRUE"),
+            "date" => (syntax, "20260131"),
+            "email" => (syntax, "alice@example.com"),
+            "uri" => (syntax, "https://example.com/"),
+            "dn" => (syntax, "uid=bob,ou=users,dc=example,dc=com"),
+            "string" => ("", "Some text"),
+            _ => ("", ""),
+        };
+        let hints = TABLES.as_ref().map(|t| &t.format_hints);
+        let note = hints.and_then(|h| h.get(format)?.as_str());
         EditableRow {
             name: name.to_string(),
             multi,
-            format: if FORMATS.contains(&syntax) {
-                syntax
-            } else {
-                ""
-            }
-            .to_string(),
+            format: format.to_string(),
             choices: None,
             must: false,
             label: String::new(),
+            schema: format!("custom attribute ({syntax})"),
+            note: note.unwrap_or_default().to_string(),
+            group: "custom".to_string(),
+            example: example.to_string(),
+            simple: false,
+            custom: true,
         }
     }
 
@@ -140,9 +172,15 @@ impl EditableRow {
             name: name.to_string(),
             multi: false,
             format: String::new(),
+            example: choices.first().cloned().unwrap_or_default(),
             choices: Some(choices),
             must: false,
             label: String::new(),
+            schema: "policy reference (#1235)".to_string(),
+            note: String::new(),
+            group: POLICIES.to_string(),
+            simple: true,
+            custom: false,
         }
     }
 
@@ -151,22 +189,37 @@ impl EditableRow {
     /// (`AttributePolicy.definitions()`).
     #[tracing::instrument(level = "debug", skip(tree))]
     pub fn of_realm(tree: &Directory, r: usize) -> Vec<EditableRow> {
-        tree.in_container(r, "attributeDefinitions")
+        let held = tree.in_container(r, "attributeDefinitions");
+        let mut rows: Vec<EditableRow> = held
             .into_iter()
             .map(|e| {
                 let text = |name: &str| {
                     e.first(name).unwrap_or_default().trim().to_lowercase()
                 };
                 let name = e.first("cn").filter(|n| !n.is_empty());
-                EditableRow::custom(
+                let syntax = Some(text("stsattributesyntax"));
+                let syntax = syntax.filter(|s| !s.is_empty());
+                let mut row = EditableRow::custom(
                     name.unwrap_or(&Directory::username_of_dn(&e.dn)),
-                    &text("stsattributesyntax"),
+                    syntax.as_deref().unwrap_or("string"),
                     text("stsattributesinglevalued") == "false",
-                )
+                );
+                let label = e.first("stsattributelabel").unwrap_or_default();
+                row.label = if label.is_empty() {
+                    row.name.clone()
+                } else {
+                    label.to_string()
+                };
+                row
             })
-            .collect()
+            .collect();
+        rows.sort_by_cached_key(|row| row.name.to_lowercase());
+        rows
     }
 }
+
+/// The group of the policies a person names.
+const POLICIES: &str = "policies";
 
 /// The editor's shapes, as regex sources.
 #[derive(Debug, Clone, Deserialize)]
@@ -496,10 +549,58 @@ pub fn editor_rows(realm: Vec<EditableRow>) -> Vec<EditableRow> {
         {
             Some(row) if one.choices.is_some() => row.choices = one.choices,
             Some(_) => {}
-            None => rows.push(one),
+            // A realm's own stand before the policies a person names.
+            None => {
+                let policies = rows.iter().position(|r| r.group == POLICIES);
+                rows.insert(policies.unwrap_or(rows.len()), one);
+            }
         }
     }
     rows
+}
+
+/// `editorFor()`'s rows: what is edited here, with what `held` says of each
+/// attribute, by its lower-cased name.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn editor_view(
+    rows: &[EditableRow],
+    held: impl Fn(&str) -> Vec<String>,
+    required: &[String],
+    named_by: impl Fn(&str) -> Option<String>,
+) -> Vec<Value> {
+    let drawn = rows.iter().map(|row| {
+        let key = row.name.to_lowercase();
+        let naming = named_by(&key);
+        let mut one = json!({
+            "name": row.name, "label": row.label, "schema": row.schema,
+            "multi": row.multi, "must": row.must, "format": row.format,
+            "note": row.note, "group": row.group, "example": row.example,
+            "simple": row.simple, "custom": row.custom,
+        });
+        if let Some(choices) = &row.choices {
+            one["choices"] = json!(choices);
+        }
+        one["values"] = json!(held(&key));
+        one["required"] =
+            json!(required.iter().any(|n| n.to_lowercase() == key));
+        one["editable"] = json!(naming.is_none());
+        one["why"] = json!(naming.unwrap_or_default());
+        one
+    });
+    drawn.collect()
+}
+
+/// `withheldAttributes()`: each attribute another door writes, and which.
+#[tracing::instrument(level = "debug")]
+pub fn withheld_view() -> Vec<Value> {
+    let rows = TABLES.as_ref().map(|t| t.withheld.iter());
+    rows.into_iter()
+        .flatten()
+        .map(|one| {
+            json!({ "name": one.name, "label": one.label,
+                    "kind": one.kind, "why": one.why })
+        })
+        .collect()
 }
 
 /// The row of an attribute, by its name in any case.

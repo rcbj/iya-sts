@@ -34,6 +34,12 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 /// `file|Trait for Type`, the methods that answer without looking, and why.
 const UNASKED: &[(&str, &str, &str)] = &[
     (
+        "crates/sts-attribute-sources/src/postgres.rs|ToSql for AsText",
+        "accepts encode_format",
+        "How the key travels: as text, whatever the column is; the server \
+         converts it or refuses. It says nothing about what is allowed.",
+    ),
+    (
         "bins/sts-runtime/src/admin_person_mail.rs|MailFactorPorts for Factor",
         "allows active",
         "UNTIL FILLED: no sign-in offers a code or a link by mail, so none \
