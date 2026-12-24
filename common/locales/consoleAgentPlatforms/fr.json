@@ -13,7 +13,7 @@
   "scopes": "Portées, séparées par des espaces",
   "audiences": "Destinataires, séparés par des espaces",
   "operations": "Opérations énumérées par une délégation de première utilisation, séparées par des espaces",
-  "host": "Hôte d’agents (WAG uniquement)",
+  "host": "Hôte d’agent (WAG uniquement)",
   "firstUse": "Enregistrer un agent inconnu à sa première utilisation",
   "agentLimit": "Nombre maximal d’agents enregistrés à la première utilisation",
   "delegationDays": "Durée en jours d’une délégation de première utilisation",
