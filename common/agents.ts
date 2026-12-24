@@ -248,6 +248,9 @@ const CREDENTIAL_ACTS = ['issueCredential', 'rotateCredential',
   'activateCredential', 'suspendCredential', 'revokeCredential',
   'attestWorkload', 'resolveCredential'];
 
+// The claim on a reference while one act binds it to an agent.
+const BINDING_SCOPE = 'agent-credential';
+
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
   'restrict', 'unrestrict', 'expire', 'revoke', 'terminate', 'quarantine',
   'releaseQuarantine', 'askSponsor', 'review', 'runDrill',
@@ -2385,7 +2388,8 @@ class Agents {
    * @param action - the act
    * @param body - the body
    * @param actorIn - the token's subject
-   * @returns the result
+   * @returns the result, or a promise of it for an attestation and, where
+   *   processes share a store, for a credential bound to the agent
    */
   act(action: string, body: Json, actorIn: unknown): Json {
     const { log, errorCodes: codes } = this.deps;
@@ -3911,15 +3915,76 @@ class Agents {
   }
 
   /**
+   * Whether another process may be writing this register's store, so that
+   * looking for a reference here and recording it are not one step.
+   *
+   * @returns whether one may
+   */
+  private shared(): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.shared().");
+    const store = require('../persistence/persistence').clusterStore();
+    log.debug("Leaving Agents.shared(). " + !!store);
+    return !!store;
+  }
+
+  /**
+   * Binds a reference while no other process can bind it. ONE REFERENCE
+   * NAMES ONE AGENT, and two processes that both looked and found it free
+   * would each record it. So the reference is claimed, this process hears
+   * what the others stored, the whole act is judged again on that, and the
+   * claim is given back once the act is stored: a reference that is revoked
+   * may be bound again at once.
+   *
+   * @param action - `issueCredential` or `rotateCredential`
+   * @param kind - the credential kind
+   * @param ref - the canonical reference
+   * @param form - the body
+   * @param who - the token's subject
+   * @returns a promise of the result
+   */
+  private async bindAlone(action: string, kind: string, ref: string,
+      form: Json, who: Caller): Promise<Json> {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering Agents.bindAlone(). " + action);
+    let out: Json;
+    try {
+      out = await require('./registration_lock').withLock(
+        Agents.slotOf(kind, ref), (lock: Json): Json => lock.caughtUp
+          ? this.credentialAct(action, form, who, true)
+          : { locked: 'store' }, BINDING_SCOPE);
+    } catch (e) {
+      // act()'s own rule: who holds a credential is not known.
+      log.debug("Caught in Agents.bindAlone(): " +
+        ((e && (e as Error).message) || e));
+      if (codes.codeOf(e) !== UNREADABLE_CODE) {
+        log.debug("Leaving Agents.bindAlone(). Fault.");
+        throw e;
+      }
+      out = this.refuse(UNREADABLE_CODE, REGISTER_UNREADABLE);
+    }
+    if (out && out.locked) {
+      out = out.locked === 'busy'
+        ? this.refuse('STS-AGENT-0850', 'That credential is being bound to ' +
+          'an agent by another request. Try again.')
+        : this.refuse('STS-AGENT-0851', 'Whether that credential is bound ' +
+          'to an agent could not be decided. Try again.');
+    }
+    log.debug("Leaving Agents.bindAlone().");
+    return out;
+  }
+
+  /**
    * Records a credential reference. The body's id is the agent. The
    * credential id is assigned here.
    *
    * @param held - the agent
    * @param form - the body
    * @param who - the token's subject
-   * @returns the result
+   * @param alone - whether nobody else can be binding the reference
+   * @returns the result, or `bindAlone()`'s promise of it
    */
-  issue(held: Held, form: Json, who: Caller): Json {
+  issue(held: Held, form: Json, who: Caller, alone: boolean): Json {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.issue().");
     const actor = who.name;
@@ -3942,6 +4007,11 @@ class Agents {
     if (kept) {
       log.debug("Leaving Agents.issue(). Not this actor's to bind.");
       return kept;
+    }
+    // Before looking: one released at another node may not be known here.
+    if (!alone) {
+      log.debug("Leaving Agents.issue(). Under the reference's claim.");
+      return this.bindAlone('issueCredential', kind, named.ref, form, who);
     }
     if (this.bound(kind, named.ref, '')) {
       const refused = this.refuse('STS-AGENT-0010',
@@ -3991,9 +4061,10 @@ class Agents {
    * @param held - the agent
    * @param form - the body
    * @param who - the token's subject
-   * @returns the result
+   * @param alone - whether nobody else can be binding the reference
+   * @returns the result, or `bindAlone()`'s promise of it
    */
-  rotate(held: Held, form: Json, who: Caller): Json {
+  rotate(held: Held, form: Json, who: Caller, alone: boolean): Json {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.rotate().");
     const actor = who.name;
@@ -4027,6 +4098,11 @@ class Agents {
     if (kept) {
       log.debug("Leaving Agents.rotate(). Not this actor's to bind.");
       return kept;
+    }
+    if (!alone) {
+      log.debug("Leaving Agents.rotate(). Under the reference's claim.");
+      return this.bindAlone('rotateCredential', current.kind, named.ref,
+                            form, who);
     }
     if (this.bound(current.kind, named.ref, current.id)) {
       const refused = this.refuse('STS-AGENT-0010',
@@ -4621,9 +4697,11 @@ class Agents {
    * @param action - the act
    * @param form - the body
    * @param actor - the token's subject
-   * @returns the result
+   * @param alone - whether nobody else can be binding the reference
+   * @returns the result, or a promise of it
    */
-  credentialAct(action: string, form: Json, actor: Caller): Json {
+  credentialAct(action: string, form: Json, actor: Caller,
+      alone: boolean = !this.shared()): Json {
     const { log } = this.deps;
     log.debug("Entering Agents.credentialAct(). " + action);
     if (action === 'resolveCredential') {
@@ -4639,9 +4717,9 @@ class Agents {
     const held = found.held;
     let done: Json;
     if (action === 'issueCredential') {
-      done = this.issue(held, form, actor);
+      done = this.issue(held, form, actor, alone);
     } else if (action === 'rotateCredential') {
-      done = this.rotate(held, form, actor);
+      done = this.rotate(held, form, actor, alone);
     } else if (action === 'attestWorkload') {
       done = this.attest(held, form, actor.name);
     } else {

@@ -412,6 +412,13 @@ releases the reference, so it can be recorded again. Rotating revokes
 the old reference and records another of the same kind. The agent's id
 does not change.
 
+**Of several requests that bind one reference at the same moment, on any
+nodes, one does.** Another is told that the reference is bound, or is answered
+503 while the first is still being stored, and can be sent again. Where the
+nodes cannot settle it, nothing is recorded and the answer is 503. A node that
+stops in the middle holds the reference for at most 30 seconds. A reference is
+one realm's: the same one in another realm is another.
+
 **Recording an OAuth client ends what the client already holds.** Its access
 tokens and refresh tokens are revoked, the ones people signed in to it for
 included, because none of them names the agent. A code, a device

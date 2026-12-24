@@ -313,12 +313,14 @@ async function permitted() {
     assert.ok(d.why && d.policy.digest && d.at, JSON.stringify(d));
     assert.ok(r.text.indexOf(d.why) < 0, 'the reason was sent');
   });
-  const row = await kit.call('GET', BASE + '/admin-api/audit?per=200&q=' +
-    encodeURIComponent(says.decision_id));
+  const itsRow = function (all, text) {
+    return text.indexOf(says.decision_id) >= 0 &&
+      text.indexOf('authzen.decision') >= 0;
+  };
+  const row = await kit.auditRows(BASE, 'per=200&q=' +
+    encodeURIComponent(says.decision_id), itsRow);
   job.check('8. the audit row carries the decision\'s id', function () {
-    assert.strictEqual(row.status, HttpStatus.OK, row.text.slice(0, 300));
-    assert.ok(row.text.indexOf(says.decision_id) >= 0 &&
-      row.text.indexOf('authzen.decision') >= 0, row.text.slice(0, 600));
+    assert.ok(itsRow(row.rows, row.text), row.text.slice(0, 600));
   });
   log.debug('Leaving permitted().');
 }

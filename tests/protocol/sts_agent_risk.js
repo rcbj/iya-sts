@@ -153,8 +153,10 @@ async function decides(w, agent) {
     });
   await denied(w, agent, DENIED, '2. HIGH denies the next exchange');
   const used = await active(w, token);
-  const row = await kit.call('GET', BASE + '/admin-api/audit?per=50&q=' +
-    encodeURIComponent('agent.risk.assessed'));
+  const row = await kit.auditRows(BASE, 'per=50&q=' +
+    encodeURIComponent('agent.risk.assessed'), function (all, text) {
+    return text.indexOf(high.assessmentId) >= 0;
+  });
   job.check('2. and the use of the token it holds', function () {
     assert.strictEqual(used, false);
   });
@@ -256,12 +258,15 @@ async function nobody(w) {
   await denied(w, one, UNASSESSED, '6. and can be the stricter of the two');
   await assess(one.id, 1);
   await gets(w, one, '6. which ends once somebody assessed the agent');
-  const rows = await kit.call('GET', BASE + '/admin-api/audit?per=200&q=' +
-    encodeURIComponent('unassessedRisk'));
-  const said = (rows.json.rows || rows.json.events || []).map((row) =>
+  const wanted = ['agent.update ' + one.id,
+    'admin.security.setting ' + SETTING];
+  const saying = (all) => all.map((row) =>
     [row.action, row.target].join(' '));
+  const said = saying((await kit.auditRows(BASE, 'per=200&q=' +
+    encodeURIComponent('unassessedRisk'), (all) => wanted.every((want) =>
+    saying(all).some((row) => row.indexOf(want) >= 0)))).rows);
   job.check('6. both changes are on the audit log', function () {
-    ['agent.update ' + one.id, 'admin.security.setting ' + SETTING].forEach(
+    wanted.forEach(
       (want) => assert.ok(said.some((row) => row.indexOf(want) >= 0),
                           want + ' is not in ' + said.join('; ')));
   });

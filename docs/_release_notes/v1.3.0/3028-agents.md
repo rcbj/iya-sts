@@ -16,7 +16,8 @@ an application, and the agent can still be revoked or terminated.
 Directory → Agents lists them. [Agents](agents.md) says what the entry holds
 and which act is allowed from which lifecycle. A credential on that entry
 is a reference: an OAuth client id, a certificate fingerprint, or a SPIFFE
-ID. The client id is not the agent id. An agent does not administer the
+ID, and one reference names one agent, also when several nodes record it at
+the same moment. The client id is not the agent id. An agent does not administer the
 register with its own OAuth client, with `urn:uuid:` of its id, or with
 a SPIFFE ID stored on it. An application whose client id is stored on no
 agent is not that refusal. A presented token without `admin:write` is

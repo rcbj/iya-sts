@@ -23,6 +23,8 @@
 //    parent does and it is asked for.
 // 6. An operation that needs a person's approval still needs it.
 // 7. The realm's own policy can read that nobody is present.
+// 8. A refusal on that delegation is told to its standing approvals, by its
+//    code, whichever part of the token endpoint or of GNAP refused.
 // ===========================================================================
 
 const http = require('http');
@@ -463,6 +465,45 @@ async function policy(t, w) {
   log.debug('Leaving policy().');
 }
 
+async function told(t, w) {
+  log.debug('Entering told().');
+  const standing = require('../common/agent_standing');
+  const said = [];
+  standing.noteError = function (id, code) {
+    said.push(id + ' ' + code);
+    return Promise.resolve(0);
+  };
+  try {
+    const agent = kit.agent(w.k, w.owner);
+    const row = w.let(agent);
+    await w.alone(agent);
+    t.equal(said.length, 0, '8. a run that is issued tells nothing');
+    await w.alone(agent, { resource: OTHER });
+    t.equal(said.join(), row.id + ' STS-AGENT-0106',
+      '8. one outside the delegation is told, by its code');
+    said.length = 0;
+    await w.alone(agent, { authorization_details: JSON.stringify([
+      { type: 'agent_transaction', actions: ['read'], identifier: API,
+        transaction_id: 'run-' + nodeCrypto.randomUUID() }]) });
+    t.equal(said.length, 1, '8. and one refused after that was decided');
+    t.check(said.every((one) => one.indexOf(row.id + ' STS-') === 0),
+      '8. on the same delegation', said.join());
+    const gnap = require('../gnap/gnap_grants');
+    const got = new gnap.GnapGrants(gnap.GnapGrants.defaultDeps())
+      .agentItself({ client: { identifier: agent.client,
+        instanceId: agent.client }, grantEndpoint: 'https://sts.example/gnap',
+      request: {}, decision: { tokens: [{ access: [{ type: 'api',
+        actions: ['openid'], locations: [OTHER] }] }] } },
+      w.k.applications.get(agent.client), { ok: true, agentId: agent.urn });
+    t.check(!!got.refused && got.relationshipId === row.id,
+      '8. GNAP\'s refusal says on which delegation', JSON.stringify(got));
+  } finally {
+    // It is the class's own method.
+    delete standing.noteError;
+  }
+  log.debug('Leaving told().');
+}
+
 async function doors(t, w) {
   log.debug('Entering doors().');
   const k = w.k;
@@ -529,7 +570,7 @@ async function inside(t) {
           protocols: ['oauth2'], fields: { oauthAudience: [at] } }), at);
       }
       for (const part of [itself, known, decided, over, several, granting,
-                          approved, policy, doors]) {
+                          approved, policy, told, doors]) {
         try {
           await part(t, w);
         } catch (e) {
@@ -546,7 +587,7 @@ async function inside(t) {
 
 function run(t) {
   log.debug('Entering run().');
-  ownProcess(t, __filename, 52);
+  ownProcess(t, __filename, 57);
   log.debug('Leaving run().');
 }
 

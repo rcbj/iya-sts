@@ -216,9 +216,9 @@ class AgentsApi {
   }
 
   /**
-   * The failure answer for a code. 0005 and 0830 are 404, 0006, 0373, 0727
-   * and 0831 are 503 and every other refusal is 400. The code stays on the
-   * response; the JSON does not carry it.
+   * The failure answer for a code. 0005 and 0830 are 404. 0006, 0373, 0727,
+   * 0831, 0850 and 0851 are 503. Every other refusal is 400. The code stays
+   * on the response; the JSON does not carry it.
    *
    * @param res - the response
    * @param code - the error code
@@ -234,7 +234,8 @@ class AgentsApi {
     if (code === 'STS-AGENT-0005' || code === 'STS-AGENT-0830') {
       this.sendJson(res, HttpStatus.NOT_FOUND, body);
     } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373' ||
-        code === 'STS-AGENT-0727' || code === 'STS-AGENT-0831') {
+        code === 'STS-AGENT-0727' || code === 'STS-AGENT-0831' ||
+        code === 'STS-AGENT-0850' || code === 'STS-AGENT-0851') {
       this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, body);
     } else if (forbidden || FORBIDDEN.indexOf(code) >= 0) {
       this.sendJson(res, HttpStatus.FORBIDDEN, body);

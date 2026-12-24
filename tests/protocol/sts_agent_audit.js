@@ -197,11 +197,13 @@ async function signals() {
       return hop.session;
     }));
   });
-  const rows = await kit.call('GET', lab.base +
-    '/admin-api/audit?per=200&session=' + trail[1].session);
+  const rows = await kit.auditRows(lab.base,
+    'per=200&session=' + trail[1].session, function (all, text) {
+      return text.indexOf(trail[1].session) >= 0;
+    });
   job.check('5. no token is in the trail or in the audit rows', function () {
-    assert.ok(rows.status === HttpStatus.OK &&
-      rows.text.indexOf(trail[1].session) >= 0, rows.text.slice(0, 300));
+    assert.ok(rows.text.indexOf(trail[1].session) >= 0,
+              rows.text.slice(0, 300));
     [JSON.stringify(trail), rows.text].forEach(function (text) {
       assert.ok(!/eyJ[A-Za-z0-9_-]{8,}\./.test(text) &&
         !/access_token=(?!\[)/.test(text), text.slice(0, 400));

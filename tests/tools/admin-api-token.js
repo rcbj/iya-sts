@@ -77,19 +77,18 @@ async function request(url, options, body) {
   });
 }
 
-// The seeded client's secret, by whichever of its two names the caller was
-// given: a launcher and a job have `STS_ADMIN_API_CLIENT_SECRET`, the runner's
-// own container `ADMIN_API_CLIENT_SECRET`, which this did not read until #3028
-// so that no realm of a passed job was removed there. Otherwise it is read from the running
+// The seeded client's secret: `STS_ADMIN_API_CLIENT_SECRET` when the caller
+// was given it, `ADMIN_API_CLIENT_SECRET` where a launcher's runner has the
+// service's own name for it, and otherwise read from the running
 // service's `/admin-api/applications` with no credential — which answers only
 // when `adminApi.authRequired` is off, and is an empty string otherwise.
 async function secretFor(base) {
   log.debug("Entering secretFor().");
-  const given = process.env.STS_ADMIN_API_CLIENT_SECRET ||
+  const handed = process.env.STS_ADMIN_API_CLIENT_SECRET ||
     process.env.ADMIN_API_CLIENT_SECRET;
-  if (given) {
+  if (handed) {
     log.debug("Leaving secretFor().");
-    return given;
+    return handed;
   }
   // The list and a filter below: the operation takes no `identifier` (#1476).
   const reply = await request(base + '/admin-api/applications');
