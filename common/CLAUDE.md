@@ -16351,3 +16351,17 @@ that is not sealed or withheld (`privateKeyPasteProblem()`, `STS-REG-0382`),
 at a create and an edit. A write over the LDAP socket is not checked there,
 and a value stored earlier stays on its entry until somebody replaces it: the
 key in it was exposed and needs replacing. `tests/recipient_private_key.js`.
+
+## One device per key, on every node (2026-12-23)
+
+`devices.create()` and `addKey()` look for a key and then write the entry, and
+another node may do the same in between. A door calls `createAsync()` or
+`addKeyAsync()`, which take a lock of the owner, the device and each key, in one
+order (`underLock()`, `STS-DEVICE-0055` to `0057`). The lock is
+`holder_lock.js`'s, whose `create()` takes the scope, times, codes and sentences
+of another kind of lock. `tests/shared_register_locks.js`.
+
+The `device-vendors` truststore holds only the roots of the platform whose
+statement is checked (`context.variant`). `registrationText()` in
+`applications.js` leaves a registered client's secret and registration access
+token out of the stored document, which is withheld as well.
