@@ -174,6 +174,10 @@ function childMain() {
             'C1. a country under the minimum has no number and is marked ' +
             'suppressed; so is the unknown line', JSON.stringify(worldView)
               .slice(0, 600));
+    t.check(ke.lastAt === 0 && worldView.unknown.lastAt === 0 &&
+            worldView.countries[0].lastAt > 0,
+            'C1a. nor does it say when the last of them signed in',
+            JSON.stringify([ke, worldView.unknown, worldView.countries[0]]));
     const frView = await inRealm(function () {
       return page.geoView({ window: '24h', country: 'fr' });
     });

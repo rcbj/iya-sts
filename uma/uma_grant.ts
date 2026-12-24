@@ -92,6 +92,7 @@ interface GrantDeps {
   pep: Json;
   pat: Json;
   nowSec(): number;
+  loadStats(): Json;
   loadDirectory(): Json;
   loadOpaque(): Json;
   // Phase 5's hooks, filled by `uma_claims.ts`: the requesting party a
@@ -128,6 +129,11 @@ class UmaGrant {
       audit: audit, applications: applications, realms: realms,
       gate: umaGate, store: umaStore, pep: umaPep, pat: umaPat,
       nowSec: helpers.nowSec,
+      loadStats: function (): Json {
+        log.debug("Entering loadStats().");
+        log.debug("Leaving loadStats().");
+        return require('../common/admin_stats');
+      },
       loadDirectory: function (): Json {
         log.debug("Entering loadDirectory().");
         log.debug("Leaving loadDirectory().");
@@ -463,12 +469,13 @@ class UmaGrant {
       if (!old || old.client !== clientId ||
           old.resourceServer !== presented.resourceServer ||
           (party && old.requestingParty !== party.id) ||
-          (Number(old.exp) > 0 && Number(old.exp) <= nowSec())) {
+          (Number(old.exp) > 0 && Number(old.exp) <= nowSec()) ||
+          self.deps.loadStats().isRevoked(String(old.jti))) {
         store.saveTicket(Object.assign(presented, { state: 'denied' }));
         self.recordGrant('refused', ctx, presented, 'STS-UMA-0204',
                          'An RPT presented for upgrade is not this ' +
                          'client\'s, this requesting party\'s, or this ' +
-                         'resource server\'s.');
+                         'resource server\'s, or no longer stands.');
         log.debug("Leaving UmaGrant.grant(). Not an RPT to upgrade.");
         return UmaGrant.refusal(HttpStatus.BAD_REQUEST, 'STS-UMA-0204',
                                 'invalid_grant',
@@ -562,10 +569,21 @@ class UmaGrant {
       return x.v.outcome === 'permit' && x.v.approval;
     });
     if (awaiting.length && self.deps.claims) {
-      const submitted = self.deps.claims.submit(ctx, presented, party,
-        awaiting.map(function (x: Json) {
-          return x.q;
-        }));
+      const submitted = await store.aloneFor(String(presented.owner || ''),
+        function (): Json {
+          return self.deps.claims.submit(ctx, presented, party,
+            awaiting.map(function (x: Json) {
+              return x.q;
+            }));
+        });
+      if (submitted && submitted.ok === false && submitted.why) {
+        store.saveTicket(Object.assign(presented, { state: 'denied' }));
+        log.debug("Leaving UmaGrant.grant(). The owner's lock.");
+        // error-code: none — aloneFor()'s, STS-UMA-0005 or STS-UMA-0006.
+        return UmaGrant.refusal(HttpStatus.SERVICE_UNAVAILABLE,
+                                submitted.code, 'temporarily_unavailable',
+          'The request could not be put to its owner. Try again shortly.');
+      }
       if (submitted) {
         log.debug("Leaving UmaGrant.grant(). request_submitted.");
         return submitted;
@@ -582,7 +600,8 @@ class UmaGrant {
     });
     const all = granted.length === verdicts.length;
     const partial = config.value('uma.partialRpt') !== false;
-    if (!granted.length || (!all && !partial)) {
+    // A policy that permits anybody still names nobody an RPT would be about.
+    if (!party || !granted.length || (!all && !partial)) {
       store.saveTicket(Object.assign(presented, { state: 'denied' }));
       self.recordGrant('denied', ctx, presented, 'STS-UMA-0210',
                        'A UMA request was denied: ' + verdicts.length +

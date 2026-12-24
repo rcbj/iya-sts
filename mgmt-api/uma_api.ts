@@ -175,14 +175,14 @@ class UmaApi {
       ApiRows.actions({ method: 'POST',
         route: BASE + '/uma/:action', tag: 'UMA',
         mirrors: 'POST /admin/uma',
-        handler: function (req, res): void {
+        handler: async function (req, res): Promise<void> {
           log.debug("Entering the management API UMA action.");
           const body = Object.assign({}, parseBody(req),
             { action: String(req.params.action || '') });
           const verified = req.adminApiCaller || {};
           let result: Json;
           try {
-            result = loadConsole().act(body, { via: 'api',
+            result = await loadConsole().act(body, { via: 'api',
               actor: String(verified.name || '') });
           } catch (e) {
             log.error(errorCodes.tag('STS-UMA-0500') + 'uma: an ' +

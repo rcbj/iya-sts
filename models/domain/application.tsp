@@ -737,7 +737,7 @@ model Application {
   @fromAttr(#{attr: "appCertificateHostName"})
   `certificateHostName`?: string[];
 
-  @fromAttr(#{attr: "appRegistrationJson"})
+  @fromAttr(#{attr: "appRegistrationJson", secret: true})
   `registrationJson`?: string;
 
   @fromAttr(#{attr: "appRegistrationAccessToken", secret: true})

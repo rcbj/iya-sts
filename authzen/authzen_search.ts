@@ -389,9 +389,7 @@ class AuthzenSearch {
     let out: string[] = [];
     try {
       const directory = this.deps.loadDirectory();
-      out = (typeof directory.personNamesUpTo === 'function'
-        ? directory.personNamesUpTo(most)
-        : directory.personNames().slice(0, most)).map(String);
+      out = directory.personNamesUpTo(most).names.map(String);
     } catch (e) {
       // No directory: no people to name.
       log.debug("Caught in AuthzenSearch.people(): " +

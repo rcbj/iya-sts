@@ -728,6 +728,15 @@ class AttributeSources {
     return out;
   }
 
+  // A failure's sentence as an answer or a status carries it: the codes its
+  // log line leads with are recorded beside it, never sent (#1355).
+  private static withoutCodes(e: any): string {
+    helpers.log.debug("Entering AttributeSources.withoutCodes().");
+    helpers.log.debug("Leaving AttributeSources.withoutCodes().");
+    return String((e && e.message) || e)
+      .replace(/^(?:\[STS-[A-Z0-9]+-\d{4}\]\s*)+/, '');
+  }
+
   private noteStatus(source: Json, change: Json): void {
     const { log, now } = this.deps;
     log.debug("Entering AttributeSources.noteStatus(). " + source.id);
@@ -738,7 +747,7 @@ class AttributeSources {
     }
     const next: Json = Object.assign({}, was, change.fields || {});
     if (change.error) {
-      next.lastError = String(change.error.message || change.error);
+      next.lastError = AttributeSources.withoutCodes(change.error);
       next.lastCode = errorCodes.codeOf(change.error) || 'STS-ATTR-0002';
       next.lastErrorAt = new Date(now()).toISOString();
       next.failures = (Number(was.failures) || 0) + 1;
@@ -818,7 +827,7 @@ class AttributeSources {
                  ((e && e.message) || e));
         this.noteStatus(source, { error: e });
         out.failures.push({ source: source.id, code: code,
-                            why: String((e && e.message) || e) });
+                            why: AttributeSources.withoutCodes(e) });
         if (source.onFailure === 'refuse') {
           out.refused = true;
         }
@@ -1137,7 +1146,7 @@ class AttributeSources {
                   ((e && e.message) || e));
         this.noteStatus(record, { error: e });
         return this.refusal(errorCodes.codeOf(e) || 'STS-ATTR-0002',
-                            String((e && e.message) || e));
+                            AttributeSources.withoutCodes(e));
       }
     }
 

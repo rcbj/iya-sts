@@ -143,6 +143,9 @@ import applications = require('../common/applications');
 import pki = require('../common/pki');
 import monitor = require('./xacml_monitor');
 import writeScope = require('../persistence/write_scope');
+import holderLock = require('../common/holder_lock');
+import HttpStatus = require('../common/http_status');
+import XacmlProperties = require('./properties');
 
 type Req = import('express').Request;
 type Res = import('express').Response;
@@ -220,6 +223,9 @@ interface XacmlAdminDeps {
   // or a policy deleted — a require at load would run its slot's build
   // here, ahead of where `protocol_stack.ts` installs it.
   loadFga(): FgaPolicyReader;
+  // One change of the realm's policies at a time where the store is shared
+  // (`oneChange()`), or null where this process is the only one.
+  changeLock(): { withLock(spec: any, fn: () => Promise<any>): any } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -345,6 +351,31 @@ const MEMBER_REFUSED = ['set-pep-proxy', 'clear-pep-proxy',
 // sentence is READ by two tests, and a handler that phrases it its own way
 // turns those checks off with nothing failing.
 // ---------------------------------------------------------------------------
+// The lock of one realm's policy repository (`XacmlAdmin.oneChange()`).
+const CHANGE_LOCK = holderLock.create(undefined, {
+  scope: 'xacml.policy-change',
+  ttlMs: XacmlProperties.CHANGE_LOCK_MS,
+  safetyMs: XacmlProperties.CHANGE_LOCK_SAFETY_MS,
+  waitMs: XacmlProperties.CHANGE_WAIT_MS,
+  status: HttpStatus.CONFLICT,
+  codes: { busy: 'STS-XACML-0356', store: 'STS-XACML-0357',
+           commit: 'STS-XACML-0358' },
+  says: {
+    busy: function (): string {
+      helpers.log.debug("Entering CHANGE_LOCK.says.busy().");
+      helpers.log.debug("Leaving CHANGE_LOCK.says.busy().");
+      return 'Another change to this realm\'s policies is still being made. ' +
+             'Nothing was changed; try again.';
+    },
+    store: function (): string {
+      helpers.log.debug("Entering CHANGE_LOCK.says.store().");
+      helpers.log.debug("Leaving CHANGE_LOCK.says.store().");
+      return 'The shared store could not be asked, so nothing was changed. ' +
+             'Try again shortly.';
+    }
+  }
+});
+
 const POLICY_ACTIONS = ['enable', 'disable', 'set-root', 'delete',
                         'create-from-template', 'import-alfa'];
 
@@ -486,6 +517,12 @@ class XacmlAdmin {
       },
       loadFga: function (): FgaPolicyReader {
         return require('./fga_policies');
+      },
+      changeLock: function () {
+        helpers.log.debug("Entering changeLock().");
+        const shared = require('../persistence/persistence').clusterStore();
+        helpers.log.debug("Leaving changeLock(). " + !!shared);
+        return shared ? CHANGE_LOCK : null;
       }
     };
   }
@@ -3387,17 +3424,22 @@ class XacmlAdmin {
     }
     const enabled = action === 'disable' ? false
       : (action === 'enable' ? true : existing.enabled);
-    // SET-ROOT CLEARS THE OTHER ONE FIRST. `store.write()` refuses a second
-    // root, so promoting a policy has to demote the incumbent — and doing it in
-    // this order means a failure leaves the repository with no root rather than
-    // with two, which is the recoverable one of the two bad states.
+    // SET-ROOT CLEARS EVERY OTHER FLAG FIRST. `store.write()` refuses a second
+    // root, so promoting a policy has to demote the incumbent, and that is
+    // whoever carries the FLAG: a disabled policy, or one of two, is not what
+    // `store.root()` answers and is still what the write is refused for. In
+    // this order a failure leaves the repository with no root rather than with
+    // two — and a refusal gives the flag back, so the root is unchanged.
+    const demoted: any[] = [];
     if (action === 'set-root') {
-      const current = store.root();
-      if (current && current.name !== name) {
-        store.write(current.name, current.document,
-                    { isRoot: false, enabled: current.enabled,
-                      description: current.description });
-      }
+      store.all().forEach(function (row: any): void {
+        if (row.isRoot && row.name !== name &&
+            store.write(row.name, row.document,
+                        { isRoot: false, enabled: row.enabled,
+                          description: row.description }).ok) {
+          demoted.push(row);
+        }
+      });
     }
     const written = store.write(name, existing.document, {
       isRoot: action === 'set-root' ? true : existing.isRoot,
@@ -3406,6 +3448,11 @@ class XacmlAdmin {
       security: security === true
     });
     if (!written.ok) {
+      if (demoted.length === 1) {
+        store.write(demoted[0].name, demoted[0].document,
+                    { isRoot: true, enabled: demoted[0].enabled,
+                      description: demoted[0].description });
+      }
       log.debug('Leaving XacmlAdmin.policyAction(). The store refused.');
       return written;
     }
@@ -3866,6 +3913,36 @@ class XacmlAdmin {
       .concat(CLUSTER_ACTIONS);
   }
 
+  // -------------------------------------------------------------------------
+  // A CHANGE READS THE REPOSITORY AND WRITES IT BACK, SO ONE IS MADE AT A
+  // TIME IN A REALM, ON EVERY NODE. An edit loads the document, changes one
+  // element and stores the whole: two at once each stored theirs over the
+  // other's, and both were answered as done. A root is one flag moved from
+  // one entry to another, and two moves at once left two flags and a
+  // repository that decides nothing. Where this process is the only one,
+  // each act runs from its read to its write without giving way, and there is
+  // nothing to hold.
+  // -------------------------------------------------------------------------
+  private oneChange(act: () => ActionResult): any {
+    const { log } = this.deps;
+    log.debug("Entering XacmlAdmin.oneChange().");
+    const lock = this.deps.changeLock();
+    if (!lock) {
+      log.debug("Leaving XacmlAdmin.oneChange(). Alone.");
+      return act();
+    }
+    log.debug("Leaving XacmlAdmin.oneChange(). Under the lock.");
+    return Promise.resolve(lock.withLock(
+      { kind: 'policies', purpose: 'change', holderKind: 'realm',
+        holder: 'repository', noun: 'policy change' },
+      function (): Promise<any> {
+        return Promise.resolve(act());
+      })).then(function (result: any): any {
+      return result && !result.ok && !result.why && result.errors
+        ? Object.assign(result, { why: result.errors[0] }) : result;
+    });
+  }
+
   // A plain result, or a promise of one (see `PEP_ACTIONS`).
   /**
    * Routes an action to the repository, the editor or the PEP register by
@@ -3884,11 +3961,15 @@ class XacmlAdmin {
     const action = String((body || {}).action || '');
     if (POLICY_ACTIONS.indexOf(action) >= 0) {
       log.debug('Leaving XacmlAdmin.combinedAction(). A repository action.');
-      return self.policyAction(body, null, security === true);
+      return self.oneChange(function () {
+        return self.policyAction(body, null, security === true);
+      });
     }
     if (EDITOR_ACTIONS.indexOf(action) >= 0) {
       log.debug('Leaving XacmlAdmin.combinedAction(). An editor action.');
-      return self.editorAction(body, security === true);
+      return self.oneChange(function () {
+        return self.editorAction(body, security === true);
+      });
     }
     if (PEP_ACTIONS.indexOf(action) >= 0) {
       log.debug('Leaving XacmlAdmin.combinedAction(). A remote PEP action.');

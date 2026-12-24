@@ -396,8 +396,9 @@ async function setup() {
                     mail: who + "@" + REALM + ".example.net" } },
       "created " + who);
   }
+  // Product holds a peer's key to 3072 bits (keys.peerRsaMinBits, #2479).
   const jwtKey = nodeCrypto.generateKeyPairSync("rsa",
-                                                { modulusLength: 2048 });
+                                                { modulusLength: 3072 });
   const jwk = Object.assign(jwtKey.publicKey.export({ format: "jwk" }),
                             { kid: "agr-1", alg: "RS256", use: "sig" });
   await ok(API + "/applications/create", { identifier: CLIENT,

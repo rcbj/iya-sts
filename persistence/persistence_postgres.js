@@ -154,6 +154,7 @@ const foldBackfill = require('./fold_index_backfill');
 // The risk engine's statements on MariaDB (#677). A LIBRARY, built in
 // create() only on an engine that is not PostgreSQL.
 const riskPortable = require('./risk_portable');
+const riskOwed = require('./risk_owed');
 // THE AUDIT LOG'S STATEMENTS ON MARIADB (#1616): `audit_portable.js`.
 const auditPortable = require('./audit_portable');
 // The transaction registry (#2447), both engines. A library, built in
@@ -11532,31 +11533,91 @@ function create(options) {
         return riskLib.riskUpsertSubject(s);
       }
       log.debug("Leaving riskUpsertSubject().");
-      return tallyPool.query(
-        'INSERT INTO sts_risk_subjects (realm, subject, score, level, ' +
-        'previous_level, reason, last_assessment, crossed_at, actions, ' +
-        'feedback, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, ' +
-        '$9::jsonb, $10, $11) ON CONFLICT (realm, subject) DO UPDATE SET ' +
-        'score = EXCLUDED.score, level = EXCLUDED.level, previous_level = ' +
-        'sts_risk_subjects.level, reason = EXCLUDED.reason, last_assessment ' +
-        '= EXCLUDED.last_assessment, crossed_at = CASE WHEN ' +
-        'sts_risk_subjects.level <> EXCLUDED.level THEN EXCLUDED.updated_at ' +
-        'ELSE sts_risk_subjects.crossed_at END, updated_at = ' +
-        'EXCLUDED.updated_at RETURNING level, previous_level',
-        [s.realm || '', s.subject, Number(s.score), s.level, '', s.reason || '',
-         s.lastAssessment || '', Number(s.updatedAt), JSON.stringify({}), '',
-         Number(s.updatedAt)]
-      ).then(function (r) {
-        const row = r.rows && r.rows[0];
-        if (!row || !row.previous_level ||
-            String(row.previous_level) === String(row.level)) {
-          return r.rowCount > 0;
+      const realm = String(s.realm || '');
+      const first = {};
+      const owed = riskOwed.owes('', s);
+      if (owed) {
+        riskOwed.owe(first, owed);
+      }
+      const values = [realm, s.subject, Number(s.score), s.level,
+                      s.reason || '', s.lastAssessment || '',
+                      Number(s.updatedAt)];
+      // A LEVEL THAT MOVES is read under the row's lock, because what the
+      // change owes is made of what the row already says it owes.
+      const moved = function (client) {
+        return client.query(
+          'SELECT level, actions FROM sts_risk_subjects WHERE realm = $1 ' +
+          'AND subject = $2 FOR UPDATE', [realm, s.subject]
+        ).then(function (r) {
+          const row = r.rows[0];
+          if (!row) {
+            // Purged between the two statements: the caller's first one
+            // inserts it now.
+            return null;
+          }
+          const actions = row.actions || {};
+          const before = String(row.level || '');
+          const earlier = riskOwed.all(actions);
+          const change = riskOwed.owes(before, s);
+          if (change) {
+            riskOwed.owe(actions, change);
+          }
+          return client.query(
+            'UPDATE sts_risk_subjects SET score = $3, level = $4, ' +
+            'previous_level = level, reason = $5, last_assessment = $6, ' +
+            'crossed_at = CASE WHEN level <> $4 THEN $7::bigint ELSE ' +
+            'crossed_at END, updated_at = $7, actions = $8::jsonb WHERE ' +
+            'realm = $1 AND subject = $2',
+            values.concat([JSON.stringify(actions)])
+          ).then(function () {
+            return { before: before, earlier: earlier, owed: change };
+          });
+        });
+      };
+      // ONE STATEMENT for a first standing and for one whose level stays,
+      // which is nearly every sign-in; it changes no row where the level
+      // moves, and answers none.
+      const write = function (left) {
+        return tallyPool.query(
+          'INSERT INTO sts_risk_subjects (realm, subject, score, level, ' +
+          'previous_level, reason, last_assessment, crossed_at, actions, ' +
+          'feedback, updated_at) VALUES ($1, $2, $3, $4, \'\', $5, $6, $7, ' +
+          '$8::jsonb, \'\', $7) ON CONFLICT (realm, subject) DO UPDATE SET ' +
+          'score = EXCLUDED.score, previous_level = ' +
+          'sts_risk_subjects.level, reason = EXCLUDED.reason, ' +
+          'last_assessment = EXCLUDED.last_assessment, updated_at = ' +
+          'EXCLUDED.updated_at WHERE sts_risk_subjects.level = ' +
+          'EXCLUDED.level RETURNING previous_level, actions',
+          values.concat([JSON.stringify(first)])
+        ).then(function (r) {
+          const row = r.rows && r.rows[0];
+          if (row) {
+            const before = String(row.previous_level || '');
+            return { before: before,
+                     earlier: before ? riskOwed.all(row.actions) : [],
+                     owed: before ? null : owed };
+          }
+          return tallyTransaction(moved).then(function (stood) {
+            if (!stood && left > 0) {
+              return write(left - 1);
+            }
+            if (!stood) {
+              throw new Error('a standing was removed as often as it was ' +
+                              'written');
+            }
+            return stood;
+          });
+        });
+      };
+      return write(2).then(function (stood) {
+        if (!stood.before || stood.before === String(s.level)) {
+          return stood;
         }
         return recordChanges(tallyPool, [{ kind: 'risk-standing',
-                                           realm: s.realm || '',
+                                           realm: realm,
                                            key: String(s.subject) }])
           .then(function () {
-            return true;
+            return stood;
           }, function (e) {
             log.debug("Caught in riskUpsertSubject(): " +
                       ((e && e.message) || e));
@@ -11566,8 +11627,63 @@ function create(options) {
             log.warn(errorCodes.tag('STS-RISK-0054') + 'risk: a change of ' +
                      'standing could not be announced to the other ' +
                      'processes: ' + ((e && e.message) || e));
+            return stood;
+          });
+      });
+    },
+
+    // One step of a change of level that is owed (`risk_owed.js`), on the
+    // locked row and durable at commit: true for the one caller of every
+    // node that made it.
+    riskOwedStep: function (who, step, reaction) {
+      log.debug("Entering riskOwedStep(). " + step);
+      if (riskLib) {
+        log.debug("Leaving riskOwedStep(). Portable.");
+        return riskLib.riskOwedStep(who, step, reaction);
+      }
+      const key = [who.realm || '', who.subject || ''];
+      log.debug("Leaving riskOwedStep().");
+      return withTransaction(function (client) {
+        return client.query(
+          'SELECT actions FROM sts_risk_subjects WHERE realm = $1 AND ' +
+          'subject = $2 FOR UPDATE', key
+        ).then(function (r) {
+          const actions = r.rows[0] && r.rows[0].actions;
+          if (!actions || !riskOwed.take(actions, who.level, who.claim, step,
+                                         reaction)) {
+            return false;
+          }
+          return client.query(
+            'UPDATE sts_risk_subjects SET actions = $3::jsonb WHERE realm = ' +
+            '$1 AND subject = $2', key.concat([JSON.stringify(actions)])
+          ).then(function () {
             return true;
           });
+        });
+      });
+    },
+
+    // The people something is owed to, of every realm, a page at a time in
+    // the order of the primary key. A read of the table: the scheduler
+    // job's, never a request's.
+    riskOwedAfter: function (after, limit) {
+      log.debug("Entering riskOwedAfter().");
+      if (riskLib) {
+        log.debug("Leaving riskOwedAfter(). Portable.");
+        return riskLib.riskOwedAfter(after, limit);
+      }
+      log.debug("Leaving riskOwedAfter().");
+      return pool.query(
+        'SELECT realm, subject, actions FROM sts_risk_subjects WHERE ' +
+        '($1::boolean OR (realm, subject) > ($2, $3)) AND ' +
+        'actions->\'owed\' IS NOT NULL ORDER BY realm, subject LIMIT $4',
+        [!after, after ? after.realm : '', after ? after.subject : '',
+         Number(limit)]
+      ).then(function (r) {
+        return r.rows.map(function (row) {
+          return { realm: row.realm, subject: row.subject,
+                   changes: riskOwed.all(row.actions) };
+        });
       });
     },
 

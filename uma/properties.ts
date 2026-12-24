@@ -43,5 +43,9 @@ class UmaProperties {
   static readonly CLAIM_SKEW_S = 120;
   // uma/uma_store.ts
   static readonly PRUNE_BUDGET = 64;
+  // uma/uma_store.ts: the lock of one owner's document and requests
+  static readonly OWNER_LOCK_MS = 30000;
+  static readonly OWNER_LOCK_SAFETY_MS = 5000;
+  static readonly OWNER_LOCK_WAIT_MS = 5000;
 }
 export = UmaProperties;

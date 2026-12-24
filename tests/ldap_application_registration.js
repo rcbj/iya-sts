@@ -225,6 +225,27 @@ function unbound(t) {
   log.debug("Leaving unbound().");
 }
 
+// A private key pasted into an attribute others read is refused as the
+// console and /admin-api refuse it; one already there can be taken off.
+function noPrivateKeys(t, adminDn) {
+  log.debug("Entering noPrivateKeys().");
+  const armoured = '-----BEGIN PRIVATE KEY-----\nMIIB\n' +
+                   '-----END PRIVATE KEY-----';
+  const id = 'https://lar-key-' + STAMP + '.example';
+  const dn = 'cn=lar-key-' + STAMP + ',' + ldap.applicationsDn();
+  const [added, plain, changed] = inMode('product', function () {
+    return [
+      add(adminDn, dn, appEntry(id, { samlSigningCertificate: armoured })),
+      add(adminDn, dn, appEntry(id)),
+      replace(adminDn, dn, 'samlSigningCertificate', armoured)];
+  });
+  t.check(added.ok !== true && plain.ok === true && changed.ok !== true,
+          'R6. product: an add or a modify that writes a private key into ' +
+          'an application\'s published attribute is refused',
+          JSON.stringify([added, plain, changed]));
+  log.debug("Leaving noPrivateKeys().");
+}
+
 function run(t) {
   log.debug("Entering run().");
   const id = 'lar' + Date.now().toString(36);
@@ -248,6 +269,7 @@ function run(t) {
       const productApp = stamps(t, 'product', adminDn);
       stamps(t, 'development', adminDn);
       unbound(t);
+      noPrivateKeys(t, adminDn);
       const seenProduct = modifyDoesNotStamp(t, 'product', adminDn);
       modifyDoesNotStamp(t, 'development', adminDn);
       served(t, productApp, seenProduct);
