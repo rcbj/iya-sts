@@ -180,6 +180,9 @@ risk, groups, roles and stored signals and nothing about a network,
 device or sign-in, so a network policy in force must not end every
 session the first time the risk changes, which the PR did. It calls
 `assess()`, not `enforce()`: it writes no history and stores no cap.
+Its answer's `undecided` is for its caller: the standing or the signals could
+not be read, it threw, or the sessions could not be ended, and it has to be
+asked again (`risk/CLAUDE.md`, *A CHANGE IS OWED ITS REACTIONS*).
 
 **A shared signal records a type; it does not end sessions.**
 `noteSignal()` stores the type under the person's entryUUID, in the

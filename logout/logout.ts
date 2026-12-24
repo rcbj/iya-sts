@@ -3180,13 +3180,19 @@ class Logout {
    * Returns the ids of everything an identity holds now that a sign-out can
    * end, so a later terminate() can end those and nothing issued after.
    *
+   * With `before`, only what began earlier: a row that does not say when it
+   * began is counted as earlier. A session's beginning is kept to the
+   * second, so one begun within the second of `before` is earlier too.
+   *
    * @param key - the identity key
+   * @param before - the instant, in milliseconds, or absent for everything
    * @returns the row ids of the terminable rows
    */
-  heldIds(key?) {
+  heldIds(key?, before?: number) {
     const { log } = this.deps;
     log.debug("Entering Logout.heldIds(). key=" + key);
-    const ids = this.heldIdsFor([String(key || '')]).get(String(key || ''));
+    const ids = this.heldIdsFor([String(key || '')], before)
+      .get(String(key || ''));
     log.debug("Leaving Logout.heldIds(). " + ids.length + ".");
     return ids;
   }
@@ -3196,9 +3202,10 @@ class Logout {
    * for the whole set (#351).
    *
    * @param keys - the identity keys
+   * @param before - heldIds()' instant, or absent for everything
    * @returns a Map from each key to the ids of the terminable rows it holds
    */
-  heldIdsFor(keys?: string[]): Map<string, string[]> {
+  heldIdsFor(keys?: string[], before?: number): Map<string, string[]> {
     const { log } = this.deps;
     const wanted = (keys || []).map((key) => { return String(key || ''); });
     log.debug("Entering Logout.heldIdsFor(). " + wanted.length + " key(s).");
@@ -3207,7 +3214,9 @@ class Logout {
       wanted.forEach((key) => {
         out.set(key, this.allRows(this.contextFor(key)).filter((r) => {
           return r.terminable &&
-                 typeof this.familyById[r.family].terminate === 'function';
+                 typeof this.familyById[r.family].terminate === 'function' &&
+                 (before === undefined ||
+                  (Number(r.startedAt) || 0) < before);
         }).map((r) => {
           return String(r.id);
         }));

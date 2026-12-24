@@ -727,6 +727,14 @@
     "en": "86a8a6e4f0464f5a",
     "text": "Lädt das FIDO MDS3 BLOB von risk.mdsUrl herunter und importiert es, wenn seine Seriennummer neuer ist als die des aktiven — gegen die FIDO-Root verifiziert, der Widerruf seiner Kette geprüft, unter einer aufgezeichneten Annahme der fido-mds3-Bedingungen. Täglich (risk.mdsRefreshS), stündlich, sobald das aktive BLOB sein eigenes nextUpdate überschritten hat."
   },
+  "sched.jobs.risk.owed-reactions.title": {
+    "en": "202e6d63e4ab91aa",
+    "text": "Noch ausstehende Reaktionen auf ein Risiko"
+  },
+  "sched.jobs.risk.owed-reactions.describe": {
+    "en": "2ecc7ab4ef15c795",
+    "text": "Entscheidet erneut über jede Änderung des Risikos einer Person, die die Risikoreaktionsrichtlinie oder der bedingte Zugriff nicht beantworten konnte, als sie eintrat, und führt jede Reaktion einmal aus. Die nächste Anmeldung der Person selbst tut dies früher."
+  },
   "sched.jobs.risk.rescore.title": {
     "en": "73f6fff62d4516f9",
     "text": "Risiko-Neuprüfung aktiver Sitzungen"

@@ -174,7 +174,8 @@ facts the reevaluation actually holds — the person's risk, groups, roles
 and recorded signals. A policy on a fact it does not hold (the network,
 the device, how the person signed in) is not a reason to end anything,
 and nothing is recorded in the decision history (`STS-CA-0010` is the
-audit row when sessions end).
+audit row when sessions end). When it cannot be decided, it is asked again,
+as the reactions to a risk are ([Risk scoring](risk-scoring.md)).
 
 ## The Management API
 

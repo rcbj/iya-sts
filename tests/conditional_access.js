@@ -1009,6 +1009,7 @@ function reevaluate(t) {
       ended = ca.reevaluate('ada', 'session-revoked');
       t.equal(ended.endedSessions, false,
               'an unreadable signal store (STS-CA-0014) ends nothing');
+      t.equal(ended.undecided, true, 'and leaves it undecided');
     } finally {
       CaStore.signals = signals;
     }
@@ -1031,6 +1032,26 @@ function reevaluate(t) {
             'a person outside the group is not ended');
     t.equal(ca.reevaluate('', '').endedSessions, false,
             'an empty name ends nothing');
+    // A CALLER THAT HAS TO ASK AGAIN is told from one that need not.
+    t.check(!ca.reevaluate('bea', '').undecided &&
+            !ca.reevaluate('ada', '').undecided,
+            'a person decided about, ended or not, is not undecided');
+    account.endEverything = function () {
+      return { ended: false };
+    };
+    t.equal(ca.reevaluate('ada', '').undecided, true,
+            'sessions that could not be ended leave it undecided');
+    const engine = require('../risk/risk_engine');
+    const facts = engine.factsForIssuance;
+    engine.factsForIssuance = function () {
+      throw new Error('unread');
+    };
+    try {
+      t.equal(ca.reevaluate('bea', '').undecided, true,
+              'and so does a standing that cannot be read');
+    } finally {
+      engine.factsForIssuance = facts;
+    }
   } finally {
     account.endEverything = real;
   }

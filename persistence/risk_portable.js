@@ -100,6 +100,7 @@
 
 const net = require('net');
 const errorCodes = require('../common/error_codes');
+const riskOwed = require('./risk_owed');
 
 const log = require('bunyan').createLogger({
   name: 'sts-risk-portable',
@@ -1596,9 +1597,10 @@ function create(deps) {
    * A person's standing replaced whole, the level it replaced read under
    * the row's lock in the same transaction (on the tally pool, as the
    * native upsert); a change of level is a `risk-standing` change row,
-   * recorded after COMMIT as there.
+   * recorded after COMMIT as there. A level that moved is written with what
+   * the change owes (`risk_owed.js`).
    *
-   * @returns true
+   * @returns `{ before, earlier, owed }`, as there
    */
   function riskUpsertSubject(s) {
     log.debug("Entering riskUpsertSubject().");
@@ -1620,32 +1622,44 @@ function create(deps) {
     const at = Number(s.updatedAt);
     const write = function (client, left) {
       return run(client, 'upsertSubject.lock',
-        kx('sts_risk_subjects').select('level', 'crossed_at').where(key)
+        kx('sts_risk_subjects').select('level', 'crossed_at', 'actions').where(key)
           .forUpdate()
       ).then(function (result) {
         const stored = rows(result)[0];
         if (stored) {
           const before = String(stored.level);
+          const actions = parsed(stored.actions, {}) || {};
+          const earlier = riskOwed.all(actions);
+          const owed = riskOwed.owes(before, s);
+          if (owed) {
+            riskOwed.owe(actions, owed);
+          }
           return run(client, 'upsertSubject.update',
-            kx('sts_risk_subjects').update({
+            kx('sts_risk_subjects').update(Object.assign({
               score: Number(s.score), level: level, previous_level: before,
               reason: s.reason || '', last_assessment: s.lastAssessment || '',
               crossed_at: before !== level ? at
                 : Number(stored.crossed_at) || 0,
               updated_at: at
-            }).where(key)
+            }, owed ? { actions: JSON.stringify(actions) } : {})).where(key)
           ).then(function () {
-            return before;
+            return { before: before, earlier: earlier, owed: owed };
           });
+        }
+        const first = {};
+        const change = riskOwed.owes('', s);
+        if (change) {
+          riskOwed.owe(first, change);
         }
         return run(client, 'upsertSubject.insert',
           kx('sts_risk_subjects').insert(Object.assign({}, key, {
             score: Number(s.score), level: level, previous_level: '',
             reason: s.reason || '', last_assessment: s.lastAssessment || '',
-            crossed_at: at, actions: '{}', feedback: '', updated_at: at
+            crossed_at: at, actions: JSON.stringify(first), feedback: '',
+            updated_at: at
           }))
         ).then(function () {
-          return '';
+          return { before: '', earlier: [], owed: change };
         }, function (err) {
           // A first standing written by somebody else meanwhile: it is
           // committed now (InnoDB waited for it), so it is read again.
@@ -1660,15 +1674,15 @@ function create(deps) {
     log.debug("Leaving riskUpsertSubject().");
     return unfenced(tallyPool, 'upsertSubject', function (client) {
       return write(client, 2);
-    }).then(function (before) {
-      if (!before || before === level) {
-        return true;
+    }).then(function (stood) {
+      if (!stood.before || stood.before === level) {
+        return stood;
       }
       return deps.recordChanges(tallyPool, [{ kind: 'risk-standing',
                                               realm: key.realm,
                                               key: key.subject }])
         .then(function () {
-          return true;
+          return stood;
         }, function (e) {
           log.debug("Caught in riskUpsertSubject(): " +
                     ((e && e.message) || e));
@@ -1677,8 +1691,68 @@ function create(deps) {
           log.warn(errorCodes.tag('STS-RISK-0054') + 'risk: a change of ' +
                    'standing could not be announced to the other ' +
                    'processes: ' + ((e && e.message) || e));
+          return stood;
+        });
+    });
+  }
+
+  /**
+   * One step of a change of level that is owed (`risk_owed.js`), on the
+   * locked row, on the write pool and durable at commit.
+   *
+   * @returns true for the one caller that made it
+   */
+  function riskOwedStep(who, step, reaction) {
+    log.debug("Entering riskOwedStep(). " + step);
+    const key = { realm: String(who.realm || ''),
+                  subject: String(who.subject || '') };
+    log.debug("Leaving riskOwedStep().");
+    return unfenced(pool, 'owedStep', function (client) {
+      return run(client, 'owedStep.lock',
+        kx('sts_risk_subjects').select('actions').where(key).forUpdate()
+      ).then(function (result) {
+        const row = rows(result)[0];
+        const actions = row ? parsed(row.actions, {}) || {} : {};
+        if (!riskOwed.take(actions, who.level, who.claim, step, reaction)) {
+          return false;
+        }
+        return run(client, 'owedStep.update',
+          kx('sts_risk_subjects').update({ actions: JSON.stringify(actions) })
+            .where(key)
+        ).then(function () {
           return true;
         });
+      });
+    });
+  }
+
+  /**
+   * The people something is owed to, of every realm, a page at a time in
+   * the order of the primary key. The scheduler job's, never a request's.
+   *
+   * @returns rows of `{ realm, subject, changes }`
+   */
+  function riskOwedAfter(after, limit) {
+    log.debug("Entering riskOwedAfter().");
+    const query = kx('sts_risk_subjects')
+      .select('realm', 'subject', 'actions')
+      .whereRaw('JSON_EXISTS(??, ?)', ['actions', '$.owed'])
+      .orderBy([{ column: 'realm' }, { column: 'subject' }])
+      .limit(Number(limit));
+    if (after) {
+      query.andWhere(function () {
+        this.where('realm', '>', after.realm).orWhere(function () {
+          this.where({ realm: after.realm })
+            .andWhere('subject', '>', after.subject);
+        });
+      });
+    }
+    log.debug("Leaving riskOwedAfter().");
+    return run(pool, 'owedAfter', query).then(function (result) {
+      return rows(result).map(function (row) {
+        return { realm: row.realm, subject: row.subject,
+                 changes: riskOwed.all(parsed(row.actions, {})) };
+      });
     });
   }
 
@@ -2108,6 +2182,8 @@ function create(deps) {
     riskClaimAction: riskClaimAction,
     riskSubjectOf: riskSubjectOf,
     riskUpsertSubject: riskUpsertSubject,
+    riskOwedStep: riskOwedStep,
+    riskOwedAfter: riskOwedAfter,
     riskListSubjects: riskListSubjects,
     riskAssessmentMetrics: riskAssessmentMetrics,
     riskSubjectLevels: riskSubjectLevels,
