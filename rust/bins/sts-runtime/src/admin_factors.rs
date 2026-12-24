@@ -359,6 +359,25 @@ impl ConsoleFactors {
         out
     }
 
+    /// The `status` a second factor's settings page carries: the mechanism
+    /// as it stands, told by the module that performs it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn mechanism(&self, operation: &str) -> Option<Json> {
+        match operation {
+            "getTotpSettings" => Some(self.credentials.totp().report()),
+            "getBackupCodesSettings" => {
+                Some(self.credentials.backup_codes().report())
+            }
+            "getWebauthnSettings" => {
+                let mut report = self.webauthn.report();
+                // The FIDO metadata in force, null where nothing can say.
+                report["mds"] = Json::Null;
+                Some(report)
+            }
+            _ => None,
+        }
+    }
+
     /// `mfaRosterJson(req)`, from the users list of the same query.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn roster(&self, list: &Json) -> Json {

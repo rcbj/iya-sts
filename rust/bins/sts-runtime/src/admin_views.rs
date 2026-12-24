@@ -545,7 +545,11 @@ impl Views {
                     .get(id)
                     .is_some() =>
             {
-                settings_page_json(id, setup)
+                let mut page = settings_page_json(id, setup);
+                if let Some(status) = self.factors.mechanism(id) {
+                    page["status"] = status;
+                }
+                page
             }
             "createRole"
             | "deleteRole"
@@ -2068,8 +2072,8 @@ struct Tally {
 /// A protocol settings page's operation (`admin.protocolSettingsJsonFor()`,
 /// the `apis5` slice): Node's own prose for the page, and its settings
 /// block drawn here. NOT YET: the `status` member some pages carry beside
-/// it (the mechanism's live state — the store's, the cluster's, the
-/// second factors') is absent rather than empty.
+/// it (the store's live state and the cluster's) is absent rather than
+/// empty; a second factor's is its caller's to add.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn settings_page_json(
     id: &str,
