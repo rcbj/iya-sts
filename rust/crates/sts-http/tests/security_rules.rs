@@ -521,3 +521,61 @@ async fn the_address_recorded_is_worked_out_in_the_requests_realm() {
         assert_eq!(rows[0]["address"], address, "{rows:?}");
     }
 }
+
+/// What a process says that stores nothing any more.
+struct Standing(std::sync::atomic::AtomicBool);
+
+impl sts_http::surfaces::SurfaceGates for Standing {
+    fn before_shell(&self, _: &str, _: &sts_http::Ask<'_>) -> Option<Response> {
+        None
+    }
+    fn callback_refused(
+        &self,
+        _: &str,
+        _: &sts_http::Ask<'_>,
+    ) -> Option<String> {
+        None
+    }
+    fn elsewhere(
+        &self,
+        _: &str,
+        _: &sts_http::Ask<'_>,
+    ) -> (String, String, String) {
+        Default::default()
+    }
+    fn stands_still(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// A service that goes on answering while nothing it writes is stored is
+/// not a healthy one, and says so as long as it lasts.
+#[tokio::test]
+async fn a_service_that_stores_nothing_says_it() {
+    let settings = Arc::new(Settings::new(Json::Null, HashMap::new()));
+    let mode = Arc::new(Mode::new(settings.clone()));
+    let registry = Arc::new(RealmRegistry::new(Arc::new(
+        SettingsEnvironment::new(settings.clone(), Vec::new()),
+    )));
+    let layer =
+        HttpLayer::new(registry.clone(), settings.clone(), mode.clone());
+    let host = SurfaceHost::build(
+        settings,
+        mode,
+        registry,
+        WebRoot("/nonexistent".into()),
+    );
+    let gates = Arc::new(Standing(Default::default()));
+    host.set_gates(gates.clone());
+    layer.add_routes(host);
+    let app = layer.wrap(axum::Router::new());
+    for (still, status, body) in [
+        (false, 200, r#"{"message":"Success"}"#),
+        (true, 503, r#"{"message":"Storing nothing"}"#),
+        (false, 200, r#"{"message":"Success"}"#),
+    ] {
+        gates.0.store(still, std::sync::atomic::Ordering::SeqCst);
+        let got = fetch(&app, "/healthcheck").await;
+        assert_eq!((got.status.as_u16(), got.body.as_str()), (status, body));
+    }
+}

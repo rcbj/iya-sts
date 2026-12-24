@@ -71,8 +71,8 @@ const COMMITS: &[&str] = &[
     "crates/sts-core/src/cells.rs|publish|put_all",
     "crates/sts-core/src/unit.rs|commit|publish",
     "crates/sts-store/src/committer.rs|commit|save_together",
-    "crates/sts-store/src/committer.rs|commit|save_together",
     "crates/sts-store/src/committer.rs|halve|save_together",
+    "crates/sts-store/src/committer.rs|save|save_together",
     "crates/sts-store/src/unit_commit.rs|publish_unit|publish",
 ];
 

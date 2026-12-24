@@ -1194,6 +1194,7 @@ impl DataKeys {
     /// what is sealed under a key that is in no row opens nowhere after a
     /// restart. The row stays owed, and is written by whoever asks next.
     pub async fn settle(&self) -> Result<(), String> {
+        crate::carried::may_wait("the keystore's turn");
         let _one = self.writing.lock().await;
         let Some(driver) = self.driver.clone() else {
             return Ok(());
