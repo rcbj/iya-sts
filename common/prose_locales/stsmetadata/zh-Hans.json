@@ -1892,8 +1892,8 @@
     "text": "非规范。/admin/secrets 绘制的所有内容，以 JSON 形式提供：`secrets`——每个秘密一个成员，包括提供方、位置、字段、是否与另一个秘密共享位置、`lastRead` 及其自己的探测——以及 `stores`，每个存储一个成员而不是每个秘密一个，因为保存在同一位置的两个秘密共享其状态。**失败的探测是一个成员，而不是缺失**，带有 ok:false，并在 `status` 中给出存储的 HTTP 状态，而这里有一半探测本来就应该失败：本服务持有的身份绑定到两条读取路径，因此对其他任何内容返回 403 正说明只读策略在起作用。**回复中没有任何内容是秘密，也没有任何内容来自读取秘密**——每次探测都是元数据读取，而 common/secrets.js 会在提供方应答的任何内容离开该模块之前，删除拒绝列表中的成员名称。需要 admin:read，并且旁边刻意没有写入操作。对应 GET /admin/secrets。"
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "e5df230df1115042",
-    "text": "非规范。/admin/debugger 绘制的所有内容，以 JSON 形式提供：`embedded` 以及决定它的设置和模式、监听器的 `port` 及其是否在 `listening`、客户端、资源服务器、权限及其受众，以及 `api` 下的子进程——状态、pid、套接字、启动次数、失败次数、最后一次退出和最后一个错误，以及产品模式下允许的地址范围。需要 admin:read，且为只读：设置通过 config/set 修改，谁可以使用调试器由两个控制台角色决定。由前端进程应答，它是唯一持有该监听器的进程。对应 GET /admin/debugger。"
+    "en": "788b6fd9eacdbe0c",
+    "text": "非规范。/admin/debugger 绘制的所有内容，以 JSON 形式提供：`embedded` 以及决定它的设置和模式、监听器的 `port` 及其是否在 `listening`、客户端、资源服务器、权限及其受众，以及 `api` 下的子进程——状态、pid、套接字、启动次数、失败次数、最后一次退出和最后一个错误，以及产品模式下允许的地址范围。需要 admin:read，且为只读：设置通过 config/set 修改，持有 Admin Read 或 Admin Write 者可以使用调试器。由前端进程应答，它是唯一持有该监听器的进程。对应 GET /admin/debugger。"
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",

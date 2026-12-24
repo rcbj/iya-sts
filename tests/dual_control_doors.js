@@ -374,7 +374,20 @@ async function run(t) {
   GROUP_SETTINGS.forEach(function (key) {
     names[key] = String(config.value(key));
   });
-  const wasOn = config.value('admin.dualControl');
+  // What a caller of this process had set, which is put back.
+  const before = GROUP_SETTINGS.concat('admin.dualControl')
+    .map(function (key) {
+      return { key: key, set: config.sourceOf(key) === 'override',
+               value: config.value(key) };
+    });
+  // The groups of the default realm this file may make, those not there yet.
+  const made = ['dcd-staff-', 'dcd-nobody-', 'dcd-ops-'].map(function (one) {
+    return one + stamp;
+  }).concat(GROUP_SETTINGS.map(function (key) {
+    return names[key];
+  })).filter(function (cn) {
+    return !ldap.readGroupEntry(ldap.groupDnFor(cn));
+  });
   const defaults = GROUP_SETTINGS.map(function (key) {
     return names[key];
   }).join(' ');
@@ -585,18 +598,26 @@ async function run(t) {
       return { held: one.held, ok: answer.ok, joined: now,
                why: String((answer.errors || [])[0] || '') };
     };
+    const codes = function () {
+      return [recorded('STS-ADMIN-1140'), recorded('STS-ADMIN-0980')];
+    };
+    const was = codes();
     const other = await early(function () {
       name('admin.securityGroup', read);
     });
+    const since = codes().map(function (count, i) {
+      return count - was[i];
+    }).join(' ');
     name('admin.securityGroup', names['admin.securityGroup']);
     const plain = await early(function () {});
     rbac.revoke(kim, 'read', { via: 'test' });
     t.check(other.held && /Security Administrator/.test(other.why) &&
-            other.joined === 0 &&
+            other.joined === 0 && since === '1 0' &&
             plain.held && plain.ok === true && plain.joined === 1,
             'C5. one an earlier release held is run as before, and not on ' +
-            'Admin Write where it needs a Security Administrator by now',
-            JSON.stringify([other, plain]));
+            'Admin Write where it needs a Security Administrator by now, ' +
+            'which its one audit row records as STS-ADMIN-1140',
+            JSON.stringify([other, plain, since]));
     dualControl.resetForTests();
 
     // C6. THE AUTHORITY IT NEEDS is the approver's too.
@@ -689,15 +710,42 @@ async function run(t) {
               'console role\'s group', JSON.stringify(granted));
     });
   } finally {
-    GROUP_SETTINGS.forEach(function (key) {
-      config.clearOverride(key);
+    before.forEach(function (one) {
+      if (one.set) {
+        config.setOverride(one.key, one.value);
+      } else {
+        config.clearOverride(one.key);
+      }
     });
-    config.setOverride('admin.dualControl', !!wasOn);
     dualControl.resetForTests();
+    // Whatever failed, nobody made here goes on administering the service
+    // for the files that run after this one. `undo`: the last Security
+    // Administrator is not kept, since nobody was one before.
+    [ann, ben, kim, wes].forEach(function (one) {
+      ldap.deletePerson('uid=' + one + ',' + ldap.usersDn(), { undo: true });
+    });
+    made.forEach(function (cn) {
+      if (ldap.readGroupEntry(ldap.groupDnFor(cn))) {
+        ldap.deleteGroupEntry(ldap.groupDnFor(cn));
+      }
+    });
     if (!t.failures || t.failures().length === 0) {
       realms.remove(id);
     }
   }
+
+  const left = [ann, ben, kim, wes].filter(function (one) {
+    return ldap.existingUserEntry(one) || rolesHeld(one) !== '';
+  }).concat(made.filter(function (cn) {
+    return ldap.readGroupEntry(ldap.groupDnFor(cn));
+  }), before.filter(function (one) {
+    return (config.sourceOf(one.key) === 'override') !== one.set ||
+      config.value(one.key) !== one.value;
+  }).map(function (one) {
+    return one.key;
+  }));
+  t.check(left.length === 0, 'D6. the people, groups and settings of the ' +
+          'default realm are as they were', left.join(' '));
 
   // E. NOTHING NEW GOES UNJUDGED
   const files = sources(ROOT, []);

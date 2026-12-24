@@ -814,8 +814,9 @@ file's header argues each point. What a maintainer needs quickly:
   and `DualControlDecision` (`models/api/management.tsp`; how, in
   `models/CLAUDE.md`), and K4 fails when that list is not `HELD`'s.
 * **Every way the management API can make somebody hold a console role is a
-  row (#3279)**: a member of a role's group, and a change of a setting that names one, whoever is in the group named. The
-  settings are `common/roles.js`'s. **A row's `basis` is what the act would do that its body
+  row (#3279)**: a member of a role's group, and a change of a setting that
+  names one, whoever is in the group named. The settings are
+  `common/roles.js`'s. **A row's `basis` is what the act would do that its body
   does not say**, kept with the request and read again at the approval; one
   that differs is not run (`STS-ADMIN-1140`), so what is approved is what was
   asked for. `replayHeld()` asks again which authority the act needs. **A door
