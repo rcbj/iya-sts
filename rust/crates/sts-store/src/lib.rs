@@ -43,6 +43,7 @@ pub mod replication;
 pub mod schema;
 pub mod sealed_rows;
 pub mod sealed_settings;
+pub mod seq_allocator;
 pub mod shadow;
 pub mod side;
 pub mod transactions;

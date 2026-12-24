@@ -573,7 +573,8 @@ impl AuditLog {
 
     /// `reserveIncident(res)`: the `seq` the response's row will carry,
     /// the incident ID an error page prints (#1326). The caller carries it
-    /// on [`HttpExchange::incident`] in the same synchronous run.
+    /// on [`HttpExchange::incident`] in the same synchronous run: a row
+    /// recorded between the two would stand before it with a later number.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn reserve_incident(&self) -> i64 {
         let realm = sts_core::realm::current_id();
