@@ -29,7 +29,10 @@
 // drops the oldest) answers no session and is honoured until it expires:
 // refusing what it forgot would turn a cache's eviction into a sign-out.
 //
-// WHAT CANNOT BE READ IS NOT ASSUMED: `unreadable`, and the door refuses.
+// WHAT CANNOT BE READ IS NOT ASSUMED: the door refuses. `unreadable` is the
+// token register's own answer, or a realm that is gone. A session that
+// cannot be read reads as ended, and whether a token is revoked is asked of
+// keys every process holds, which no read can fail.
 // The account's and the registration's own readers answer "blocked" for that
 // already (`account_state.ts`, `registration_gate.ts`).
 //

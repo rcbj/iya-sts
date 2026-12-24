@@ -67,6 +67,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -283,12 +284,20 @@ function basic() {
   return "Basic " + Buffer.from(APP + ":" + SECRET).toString("base64");
 }
 
+// Temporary, then the person's own (#2160, `own_password.js`): product asks
+// for a new password at the first sign-in after an administrator typed one.
 async function person(rb, name) {
   log.debug("Entering person(). " + name);
+  const temporary = ownPassword.temporaryFor(PW);
   await ok(rb + "/admin-api/users/create", { username: name, invent: false,
     attributes: { cn: "Adis " + name, sn: name, givenName: ["Adis"],
                   mail: [name + "@example.test"] },
-    credential: "password", password: PW }, "created " + name);
+    credential: "password", password: temporary }, "created " + name);
+  await ownPassword.chooseOwn(rb, name, temporary, PW,
+    function (who, value) {
+      return ok(rb + "/admin-api/users/set-password",
+                { username: who, password: value }, "set the password");
+    });
   log.debug("Leaving person().");
 }
 

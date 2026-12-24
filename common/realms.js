@@ -4452,8 +4452,10 @@ function map(options) {
       const touched = new Set();
       warming.add(touched);
       let found = null;
+      const unread = [];
       try {
-        found = await onDemandReader.readMany(handleName, realmId, wanted);
+        found = await onDemandReader.readMany(handleName, realmId, wanted,
+                                              unread);
       } catch (e) {
         log.debug("Caught in warm(): " + ((e && e.message) || e));
         found = null;
@@ -4471,6 +4473,9 @@ function map(options) {
         }
         if (found.has(k)) {
           target.set(k, found.get(k));
+        } else if (unread.indexOf(k) >= 0) {
+          // There, and it will not open: not remembered as absent.
+          return;
         } else if (keysResident) {
           const digest = digestOf(realmId, k);
           if (digest) {

@@ -15,7 +15,9 @@
 //      disabled, signed out, its role taken away, its account deleted;
 //   B. the same for a token issued on no sign-on session, from the password
 //      grant (development only: product has no such grant);
-//   C. a realm's own administrator, at their own realm;
+//   C. a realm's own administrator, at their own realm: revoked, and
+//      disabled; and the default realm refuses to revoke their token,
+//      because a token is revoked in the realm that issued it;
 //   D. a service administrator's report token, revoked (development only:
 //      product's policy refuses the sign-in this job makes there).
 //
@@ -267,12 +269,38 @@ async function test() {
   const localHeld = await consoleToken(R, local);
   const own = await ask(localHeld, "GET", R + "/admin-api/users?per=1");
   const away = await ask(localHeld, "GET", "/admin-api/users?per=1");
+  const elsewhere = await admin("POST", "/admin-api/tokens/revoke",
+                                { target: localHeld.token }, true);
+  const ownStill = await ask(localHeld, "GET", R + "/admin-api/users?per=1");
+  check("C. the default realm refuses to revoke it, names the realm that " +
+        "can, and the token still stands", function () {
+    assert.strictEqual(elsewhere.status, HttpStatus.BAD_REQUEST,
+                       elsewhere.text);
+    assert.ok(elsewhere.text.indexOf(REALM) >= 0, elsewhere.text);
+    assert.ok(elsewhere.text.indexOf(localHeld.token) < 0,
+              "the answer repeats the token");
+    assert.strictEqual(ownStill, HttpStatus.OK);
+  });
   await admin("POST", R + "/admin-api/tokens/revoke",
               { target: localHeld.token });
   const ownAfter = await ask(localHeld, "GET", R + "/admin-api/users?per=1");
   check("C. their token is their realm's alone, and stops there", function () {
     assert.deepStrictEqual([own, away, ownAfter],
       [HttpStatus.OK, HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED]);
+  });
+
+  const locked = await administrator(R);
+  const lockedHeld = await consoleToken(R, locked);
+  const lockedBefore = await ask(lockedHeld, "GET",
+                                 R + "/admin-api/users?per=1");
+  await admin("POST", R + "/admin-api/users/disable",
+              { user: locked, reason: "sts_token_standing" });
+  const lockedAfter = await ask(lockedHeld, "GET",
+                                R + "/admin-api/users?per=1");
+  check("C. an administrator whose account is disabled is refused at their " +
+        "own realm", function () {
+    assert.deepStrictEqual([lockedBefore, lockedAfter],
+                           [HttpStatus.OK, HttpStatus.UNAUTHORIZED]);
   });
 
   log.info("=== D. a service administrator's report token ===");

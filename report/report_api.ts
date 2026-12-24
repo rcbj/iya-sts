@@ -642,10 +642,11 @@ function reportAuthenticate(req: any, res: any): any {
     return null;
   }
   const realms = require('../common/realms');
+  const asked = String(realms.currentId());
   let who: any = null;
   if (reportServiceToken(presentation.token)) {
     who = realms.run(realms.get(realms.DEFAULT_ID), function (): any {
-      return reportAuthenticateToken(req, res, presentation);
+      return reportAuthenticateToken(req, res, presentation, asked);
     });
     if (!who) {
       log.debug("Leaving reportAuthenticate(). The default realm refused.");
@@ -663,7 +664,7 @@ function reportAuthenticate(req: any, res: any): any {
     }
     who.realm = realms.DEFAULT_ID;
   } else {
-    who = reportAuthenticateToken(req, res, presentation);
+    who = reportAuthenticateToken(req, res, presentation, asked);
     if (!who) {
       log.debug("Leaving reportAuthenticate(). Refused.");
       return null;
@@ -697,8 +698,10 @@ function reportAuthenticate(req: any, res: any): any {
 
 // The token's own checks, in the realm they are asked in: the ambient one,
 // or the default realm's for a service administrator's token (above).
-function reportAuthenticateToken(req: any, res: any, presentation: any):
-    any {
+// `asked` is the realm the request is about, whose audit log records a
+// refusal, as `/admin-api`'s does.
+function reportAuthenticateToken(req: any, res: any, presentation: any,
+    asked: string): any {
   log.debug("Entering reportAuthenticateToken().");
   const deps = reportDepsOf();
   let claims: any = null;
@@ -803,6 +806,27 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
       'That access token was issued on a sign-on session that has ' +
       'ended.');
     log.debug("Leaving reportAuthenticateToken(). Session ended.");
+    return null;
+  }
+  if (standing === 'registration') {
+    // Its own code and row, as `/admin-api` has it (#1395); the caller is
+    // told what a revoked token's is.
+    const realms = require('../common/realms');
+    realms.run(realms.get(asked), function (): void {
+      require('../common/audit').audit({
+        action: 'authentication.refused', actor: String(claims.sub || ''),
+        errorCode: 'STS-SREG-0014', protocol: 'Report API',
+        channel: 'http', target: String(claims.sub || ''),
+        summary: 'a report API token was refused: the account it was ' +
+                 'issued to has a registration status that blocks ' +
+                 'authentication',
+        detail: { door: 'report-api' }
+      });
+    });
+    reportUnauthenticated(res, 'STS-SREG-0014', 'invalid_token',
+      'That access token has been revoked, or the account it was ' +
+      'issued to is disabled.');
+    log.debug("Leaving reportAuthenticateToken(). Registration.");
     return null;
   }
   if (standing) {

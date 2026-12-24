@@ -1497,7 +1497,7 @@ closed the console at once. A console that is a client of this API holds a
 token instead, and a token is good until it expires unless somebody asks. The
 gate asks, straight after the revoked-or-disabled check, all of it in
 `common/token_standing.ts` (401 `invalid_token`, `STS-API-0126`; 503
-`STS-API-0154` where the records could not be read).
+`STS-API-0154` where the token register could not be read).
 
 * **NO TOKEN CARRIES A SESSION IDENTIFIER**, and none was added. The token
   registry was told which session an issuance ran on (`signJwt()`'s third

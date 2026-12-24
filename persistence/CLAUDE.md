@@ -4648,8 +4648,11 @@ memory mode, development, and every in-process test.
   walking every token. A bound kept by walking (`forgetStaleRefreshTokens()`'s
   cap) is the cache's business on demand, and `onDemandLive()` says so.
 * **A read that fails answers absent** (STS-STORE-0084), and so does a body
-  that will not open (STS-STORE-0085): every reader of these stores refuses
-  what it cannot find, which is the safe side.
+  that will not open (STS-STORE-0085): the readers of these stores refuse
+  what they cannot find, which is the safe side. **It is not REMEMBERED as
+  absent** (#3219): only the store's own answer is, so the next read asks
+  again, and a key-resident store keeps the key. A reader to whom absent
+  lets something in asks `getOrThrow()`.
 * **An indexed store is not on demand until its index is COMPLETE.** A row
   stored before schema version 24 has no index row, so a lookup would miss
   it — a revoked family's older tokens among them. Until the store's

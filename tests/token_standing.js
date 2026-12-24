@@ -19,8 +19,10 @@
 //   3. a realm's own token is judged in that realm;
 //   4. where the records cannot be read the request is refused 503, and
 //      nothing is assumed (STS-API-0154, STS-REPORT-0064);
-//   5. `getOrThrow()` of an on-demand store throws what `get()` answers
-//      absent for.
+//   5. a token is revoked, or restored, only in the realm that issued it
+//      (STS-ADMIN-1137), and anywhere else nothing is recorded;
+//   6. `getOrThrow()` of an on-demand store throws what `get()` answers
+//      absent for, and a read that failed is never remembered as absent.
 // ===========================================================================
 
 const fs = require('fs');
@@ -125,6 +127,9 @@ function childMain() {
     // A store of its own, declared before any reader is installed.
     const demand = realms.map({ persist: 'test.token_standing',
                                 onDemand: { maxEntries: 10 } });
+    // The shape of the revoked set: its keys held, its rows not.
+    const keyed = realms.map({ persist: 'test.token_standing.keyed',
+      onDemand: { maxEntries: 10, keysResident: true } });
 
     const stamp = String(process.pid);
     const OTHER = 'ts-' + stamp;
@@ -336,25 +341,190 @@ function childMain() {
          '4. a revoked report token is refused at both realms',
          said(reportBefore) + ' -> ' + said(reportAfter));
 
-    // --- 5. the store's own question --------------------------------------
-    realms.setOnDemandReader({
-      active: function (handle) { return handle === 'test.token_standing'; },
-      journalled: function () { return false; },
-      read: function (handle, realmId, key, strict) {
-        if (strict) {
-          throw new Error('a test: unreadable');
-        }
-        return null;
-      }
+    // Its registration status alone (#1395).
+    const waiting = person('waiting');
+    const waitingToken = await inDefault(function () {
+      return oauth2.accessTokenAsync(base, {
+        audience: base + '/report-api', scope: 'report:use',
+        client_id: 'sts-report', username: waiting,
+        sub: helpers.subjectForName(waiting), jkt: DPOP.jkt });
     });
-    let threw = false;
-    try {
-      demand.getOrThrow('k');
-    } catch {
-      threw = true;
+    BOUND[waitingToken] = true;
+    const waitingAsk = function () {
+      return Promise.all(['', '/realm/' + OTHER].map(function (prefix) {
+        return call(port, 'GET', prefix + '/report-api/catalog',
+                    waitingToken);
+      }));
+    };
+    const doorRows = function (where) {
+      return where(function () {
+        return audit.list().filter(function (event) {
+          return event.action === 'authentication.refused' &&
+            event.errorCode === 'STS-SREG-0014' &&
+            JSON.stringify(event).indexOf('report-api') >= 0;
+        }).length;
+      });
+    };
+    const waitingBefore = await waitingAsk();
+    inDefault(function () {
+      ldap.setRegistrationFacts(waiting, { status: 'pending-verification' });
+    });
+    const rowsBefore = [doorRows(inDefault), doorRows(inOther)];
+    const waitingAfter = await waitingAsk();
+    await settle();
+    const rowsAfter = [doorRows(inDefault), doorRows(inOther)];
+    note(waitingBefore.every(function (one) {
+      return one.status !== HttpStatus.UNAUTHORIZED;
+    }) && all(waitingAfter, HttpStatus.UNAUTHORIZED) &&
+         rowsAfter[0] === rowsBefore[0] + 1 &&
+         rowsAfter[1] === rowsBefore[1] + 1,
+         '4. a report token whose account\'s registration status blocks it ' +
+         'is refused, and recorded under STS-SREG-0014 in the realm that ' +
+         'was asked', said(waitingBefore) + ' -> ' + said(waitingAfter) +
+         ' ' + rowsBefore + ' -> ' + rowsAfter);
+
+    // The account API asks its own realm the same.
+    const mine = person('mine');
+    const mineToken = await inDefault(function () {
+      return oauth2.accessTokenAsync(base, {
+        audience: base + '/account-api', scope: 'account:manage',
+        client_id: 'sts-user-portal', username: mine,
+        sub: helpers.subjectForName(mine), jkt: DPOP.jkt });
+    });
+    BOUND[mineToken] = true;
+    const mineBefore = await call(port, 'GET', '/account-api/me', mineToken);
+    stats.sessionIdOfJtiOrThrow = function () {
+      throw new Error('a test: the register cannot be read');
+    };
+    const mineUnread = await call(port, 'GET', '/account-api/me', mineToken);
+    stats.sessionIdOfJtiOrThrow = real;
+    note(mineBefore.status === HttpStatus.OK &&
+         mineUnread.status === HttpStatus.SERVICE_UNAVAILABLE &&
+         mineUnread.json.error === 'temporarily_unavailable',
+         '4. the account API refuses 503 what it cannot judge',
+         said([mineBefore, mineUnread]));
+
+    // --- 5. a token is revoked in the realm that issued it ----------------
+    const actions = require(ROOT_DIR + '/admin-core/admin_actions');
+    const errorCodes = require(ROOT_DIR + '/common/error_codes');
+    const foreign = person('foreign');
+    const ofDefault = await mint('', foreign);
+    const ofOther = await mint(OTHER, foreign);
+    const wrongPlace = [
+      ['the default realm\'s, at the other', inOther, ofDefault, inDefault],
+      ['the other realm\'s, at the default', inDefault, ofOther, inOther]];
+    for (const [what, at, token, home] of wrongPlace) {
+      const listed = at(function () { return stats.revokedCount(); });
+      const answers = at(function () {
+        return [
+          actions.tokenAction({ action: 'revoke', target: token }),
+          actions.tokenAction({ action: 'restore', target: token }),
+          actions.logoutAction({ action: 'restore-token', user: foreign,
+                                 jti: token })];
+      });
+      const text = JSON.stringify(answers);
+      note(answers.every(function (a) {
+        return a.ok === false && errorCodes.codeOf(a) === 'STS-ADMIN-1137';
+      }) && text.indexOf(token) < 0 &&
+        (home === inOther ? text.indexOf(OTHER) >= 0
+          : /default realm/.test(text)) &&
+        at(function () { return stats.revokedCount(); }) === listed &&
+        !at(function () { return stats.isRevoked(jtiOf(token)); }),
+           '5. revoking or restoring ' + what + ' is refused, names the ' +
+           'realm that can, and records nothing', text.slice(0, 400));
+      const rightPlace = home(function () {
+        return actions.tokenAction({ action: 'revoke', target: token });
+      });
+      note(rightPlace.ok === true && home(function () {
+        return stats.isRevoked(jtiOf(token));
+      }), '5. and the realm that issued it revokes it',
+           JSON.stringify(rightPlace));
     }
-    note(demand.get('k') === undefined && threw, '5. getOrThrow() throws ' +
-         'where get() answers absent');
+    // The register is capped: a token it no longer holds is still known by
+    // its signature.
+    const dropped = await mint('', foreign);
+    const recordOf = stats.tokenRecordOf;
+    stats.tokenRecordOf = function () { return null; };
+    const byKey = inDefault(function () {
+      return actions.tokenAction({ action: 'revoke', target: dropped });
+    });
+    const byNoKey = inOther(function () {
+      return actions.tokenAction({ action: 'revoke', target: dropped });
+    });
+    stats.tokenRecordOf = recordOf;
+    note(byKey.ok === true && byNoKey.ok === false, '5. a token the ' +
+         'register no longer holds is known by this realm\'s signature',
+         JSON.stringify([byKey, byNoKey]).slice(0, 300));
+
+    // --- 6. the store's own question, over the bridge -----------------------
+    // The real reader over a store that fails when told to.
+    const minted = require(ROOT_DIR + '/persistence/persistence_minted');
+    const PLAIN = 'test.token_standing';
+    const KEYED = 'test.token_standing.keyed';
+    let failing = true;
+    const bridgeSaid = 'a test: the store did not answer';
+    minted.setDemandBridge({ query: function () {
+      if (failing) {
+        throw new Error(bridgeSaid);
+      }
+      return { rows: [] };
+    } });
+    realms.setOnDemandReader({
+      active: function (handle) {
+        return handle === PLAIN || handle === KEYED;
+      },
+      journalled: function () { return false; },
+      digestOf: minted.keyColumnOf,
+      read: minted.onDemandRead
+    });
+    const asked = function (store, key) {
+      try {
+        return { answer: store.getOrThrow(key) };
+      } catch (e) {
+        return { error: String((e && e.message) || e) };
+      }
+    };
+    const strictFirst = asked(demand, 'a');
+    note(String(strictFirst.error).indexOf(bridgeSaid) >= 0,
+         '6. getOrThrow() throws the store\'s own failure',
+         JSON.stringify(strictFirst));
+    const plain = demand.get('b');
+    const strictAfter = asked(demand, 'b');
+    note(plain === undefined &&
+         String(strictAfter.error).indexOf(bridgeSaid) >= 0,
+         '6. and still does after get() answered absent for the same row',
+         JSON.stringify(strictAfter));
+    const keyedHandle = realms.handleFor(KEYED);
+    keyedHandle.residentAdd(realms.DEFAULT_ID,
+      minted.keyColumnOf(KEYED, realms.DEFAULT_ID, 'c'));
+    const knownBefore = keyed.has('c');
+    keyed.get('c');
+    note(knownBefore && keyed.has('c'), '6. a read that failed does not ' +
+         'make a key this process holds unknown',
+         knownBefore + ' ' + keyed.has('c'));
+    failing = false;
+    const strictAbsent = asked(demand, 'b');
+    keyed.get('c');
+    note(!strictAbsent.error && strictAbsent.answer === undefined &&
+         !keyed.has('c'), '6. control: the store\'s own "absent" is ' +
+         'answered, and remembered', JSON.stringify(strictAbsent));
+
+    // Several at once, one of them there and not to be opened.
+    realms.setOnDemandReader({
+      active: function (handle) { return handle === PLAIN; },
+      journalled: function () { return false; },
+      digestOf: minted.keyColumnOf,
+      readMany: async function (handle, realmId, keys, unread) {
+        unread.push('d');
+        return new Map();
+      },
+      read: function () { throw new Error('unopened'); }
+    });
+    await demand.warm(['d', 'e']);
+    note(asked(demand, 'd').error === 'unopened' && !asked(demand, 'e').error,
+         '6. a row that will not open is not remembered as absent when ' +
+         'several are read, and one that is absent is',
+         JSON.stringify([asked(demand, 'd'), asked(demand, 'e')]));
     realms.setOnDemandReader(null);
 
     server.close();

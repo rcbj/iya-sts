@@ -4659,17 +4659,20 @@ function unreadable(handle, why) {
 /**
  * One row of an on-demand store, read from `sts_minted` by its name.
  *
- * A read that fails answers absent — every reader of these stores refuses
- * what it cannot find, which is the safe side — and is logged under
- * STS-STORE-0084. For a STRICT store (`realms.map()`, #3147), whose row is a
- * refusal, absent is the unsafe side: there a failed read throws, and so does
+ * A row that could not be read, or that will not open, answers null, which
+ * the caller reads as absent this once and does not remember: only the
+ * store's own "absent" (`present: false`) is kept (`demandGet()` in
+ * `common/realms.js`). A failed read is logged under STS-STORE-0084. For a
+ * STRICT store (`realms.map()`, #3147), whose row is a refusal, absent is the
+ * unsafe side: there a failed read throws, and so does
  * a row that will not open.
  *
  * @param handle - the store's handle
  * @param realmId - the realm
  * @param name - the row's name, as the store keys it
  * @param strict - throw what could not be read, rather than answer absent
- * @returns `{ present: true, value }` or `{ present: false }`
+ * @returns `{ present: true, value }`, `{ present: false }`, or null for a
+ *   row that could not be read
  */
 function onDemandRead(handle, realmId, name, strict) {
   log.debug("Entering onDemandRead(). " + handle);
@@ -4680,7 +4683,7 @@ function onDemandRead(handle, realmId, name, strict) {
       throw unreadable(handle, 'there is no bridge to the store');
     }
     log.debug("Leaving onDemandRead(). No bridge.");
-    return { present: false };
+    return null;
   }
   // The row's stored name: for a `merge: 'own'` store THIS process's row,
   // `<name>.<origin>` (#1001).
@@ -4698,7 +4701,7 @@ function onDemandRead(handle, realmId, name, strict) {
       throw unreadable(handle, (e && e.message) || e);
     }
     log.debug("Leaving onDemandRead(). Failed.");
-    return { present: false };
+    return null;
   }
   if (!answer || !answer.body) {
     log.debug("Leaving onDemandRead(). Absent.");
@@ -4710,8 +4713,7 @@ function onDemandRead(handle, realmId, name, strict) {
     throw unreadable(handle, 'a row will not open');
   }
   log.debug("Leaving onDemandRead().");
-  return value === undefined ? { present: false }
-    : { present: true, value: value };
+  return value === undefined ? null : { present: true, value: value };
 }
 
 /**
@@ -4767,9 +4769,11 @@ function onDemandByIndex(handle, realmId, value) {
  * @param handle - the store
  * @param realmId - the realm partition
  * @param keys - the keys, as the store holds them
+ * @param unread - an array given each key whose row is there and will not
+ *   open, which is not absent
  * @returns a promise of a Map from each key present to its value
  */
-function onDemandReadMany(handle, realmId, keys) {
+function onDemandReadMany(handle, realmId, keys, unread) {
   log.debug("Entering onDemandReadMany(). " + handle);
   const declared = realms.handleFor(handle);
   if (!declared || !driver || typeof driver.readMintedMany !== 'function') {
@@ -4791,6 +4795,8 @@ function onDemandReadMany(handle, realmId, keys) {
         : openedBody(handle, row.body);
       if (opened !== undefined) {
         out.set(k, opened);
+      } else if (k !== undefined && unread) {
+        unread.push(k);
       }
     });
     return out;
