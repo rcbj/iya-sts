@@ -356,7 +356,11 @@ async fn attest(
     let svid = match method.as_unit(admit).await {
         Ok(svid) => svid,
         Err(fault) => {
-            if let Some(evidence) = &verified.evidence {
+            // In no unit the agent is held, and stored a little later: it
+            // was attested by this evidence.
+            let is_undone = me.shared.deps.units.on()
+                || fault.code != Some(codes::STS_SPIFFE_0159);
+            if let Some(evidence) = verified.evidence.filter(|_| is_undone) {
                 evidence.release().await;
             }
             return Err(fault);

@@ -7,7 +7,6 @@
 //!
 //! Each test has a realm of its own, so a store may be used again.
 
-use mysql_async::prelude::Queryable as _;
 use sts_core::realm;
 use sts_guards::databases::Database;
 use sts_kerberos::fast::{
@@ -17,6 +16,7 @@ use sts_kerberos::fast::{
 
 use super::super::KerberosFamily;
 use super::*;
+use crate::table_lock_tests::{Keeps, Lock};
 
 const DATABASES: [(&str, Database); 2] = [
     ("postgres", Database::Services),
@@ -362,54 +362,6 @@ async fn on_each(test: impl AsyncFn((&str, &str), bool)) {
     }
 }
 
-/// The change log's table, locked by somebody else until it is let go.
-enum Lock {
-    Postgres(tokio_postgres::Client),
-    Mariadb(Box<mysql_async::Conn>),
-}
-
-impl Lock {
-    async fn taken((mode, url): (&str, &str)) -> Lock {
-        if mode == "mariadb" {
-            let ssl = mysql_async::SslOpts::default()
-                .with_danger_accept_invalid_certs(true)
-                .with_danger_skip_domain_validation(true);
-            // The application role may not lock a table there.
-            let url = Database::ServicesMariadb.address_of_the_owner();
-            let opts = mysql_async::Opts::from_url(&url.unwrap()).unwrap();
-            let opts = mysql_async::OptsBuilder::from_opts(opts)
-                .prefer_socket(false)
-                .ssl_opts(ssl);
-            let mut conn = mysql_async::Conn::new(opts).await.unwrap();
-            conn.query_drop("LOCK TABLES sts_changes WRITE")
-                .await
-                .unwrap();
-            return Lock::Mariadb(Box::new(conn));
-        }
-        use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
-        let mut tls = SslConnector::builder(SslMethod::tls()).unwrap();
-        tls.set_verify(SslVerifyMode::NONE);
-        let tls = postgres_openssl::MakeTlsConnector::new(tls.build());
-        let (client, link) = tokio_postgres::connect(url, tls).await.unwrap();
-        tokio::spawn(link);
-        let lock = "BEGIN; LOCK TABLE sts_changes IN ACCESS EXCLUSIVE MODE";
-        client.batch_execute(lock).await.unwrap();
-        Lock::Postgres(client)
-    }
-
-    async fn let_go(self) {
-        match self {
-            Lock::Postgres(client) => {
-                client.batch_execute("COMMIT").await.unwrap();
-            }
-            Lock::Mariadb(mut conn) => {
-                conn.query_drop("UNLOCK TABLES").await.unwrap();
-                conn.disconnect().await.unwrap();
-            }
-        }
-    }
-}
-
 /// The krbtgt key a node holds for the realm: its version and a mark of it.
 fn krbtgt_of(on: &Node, id: &str) -> Option<(i64, String)> {
     let family = on.family();
@@ -437,7 +389,7 @@ async fn a_key_nobody_may_make_yet(which: (&str, &str), units: bool) {
     assert!(!ctx.krbtgt_from_password, "{what}: it is keyed at random");
     assert_eq!(krbtgt_of(&on.one, &on.id), None, "{what}");
     // What the other nodes stored cannot be read.
-    let lock = Lock::taken(which).await;
+    let lock = Lock::taken(which, "sts_changes", Keeps::Everybody).await;
     let ensured = realm::run(here.clone(), family.keys.ensure(&ctx)).await;
     assert!(!ensured, "{what}: it is not known to be done");
     assert_eq!(krbtgt_of(&on.one, &on.id), None, "{what}: none was made");

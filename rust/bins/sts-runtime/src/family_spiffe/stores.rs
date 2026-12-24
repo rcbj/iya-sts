@@ -25,6 +25,7 @@ use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{
     expiry_field, RealmMap, Retain, StoreHandles, StoreSpec,
 };
+use sts_core::unit::{Ended, Units};
 use sts_pki::authority::Authority;
 use sts_spiffe::attest::join_token::{HeldToken, TokenStore};
 use sts_spiffe::authority::bundle::{Federated, FederatedStore, MakeRow};
@@ -32,6 +33,9 @@ use sts_spiffe::authority::{
     Authorities, AuthorityStore, Branch, Change, JwtAuthority, X509Authority,
 };
 use sts_store::persistence::Persistence;
+
+/// How often a change is made again over what another node stored first.
+const MOST_TRIES: usize = 3;
 
 /// The four stores.
 #[derive(Clone)]
@@ -42,6 +46,7 @@ pub struct Stores {
     join_tokens: RealmMap<Json>,
     changing: Arc<Changing>,
     persistence: Arc<Persistence>,
+    units: Arc<Units>,
 }
 
 #[derive(Default)]
@@ -63,6 +68,7 @@ impl Stores {
         lifecycle: &Arc<RealmLifecycle>,
         handles: &Arc<StoreHandles>,
         persistence: Arc<Persistence>,
+        units: Arc<Units>,
     ) -> Stores {
         let store = |spec| RealmMap::new(lifecycle, handles, spec);
         Stores {
@@ -79,6 +85,7 @@ impl Stores {
             }),
             changing: Arc::default(),
             persistence,
+            units,
         }
     }
 
@@ -164,9 +171,27 @@ impl AuthorityStore for Stores {
         realm: &str,
         change: Change<'_>,
     ) -> Result<Authorities, String> {
-        let now = self.change(realm, change)?;
-        self.persistence.settle_writes().await?;
-        Ok(now)
+        // NOTHING OF IT IS HERE BEFORE IT IS STORED. An authority held and not
+        // stored would sign for this node alone, and the next request would
+        // find it and take it for the realm's.
+        const NAME: &str = "a realm's SPIFFE authorities";
+        let mut tries = 0;
+        loop {
+            let work = async { self.change(realm, &mut *change) };
+            let keep = Result::is_ok;
+            match self.units.run_stored(NAME, work, keep).await {
+                Ended::Committed(now) | Ended::RolledBack(now) => return now,
+                // Another one established it first: theirs is the realm's.
+                Ended::Refused(_, why)
+                    if why.conflict_in().is_some() && tries < MOST_TRIES =>
+                {
+                    tracing::debug!("spiffe: {why}; it is read again.");
+                    tries += 1;
+                    self.latest(realm).await?;
+                }
+                Ended::Refused(_, why) => return Err(why.to_string()),
+            }
+        }
     }
 
     fn arbitrates(&self) -> bool {
