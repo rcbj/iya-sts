@@ -374,7 +374,9 @@ impl Lock {
             let ssl = mysql_async::SslOpts::default()
                 .with_danger_accept_invalid_certs(true)
                 .with_danger_skip_domain_validation(true);
-            let opts = mysql_async::Opts::from_url(url).unwrap();
+            // The application role may not lock a table there.
+            let url = Database::ServicesMariadb.address_of_the_owner();
+            let opts = mysql_async::Opts::from_url(&url.unwrap()).unwrap();
             let opts = mysql_async::OptsBuilder::from_opts(opts)
                 .prefer_socket(false)
                 .ssl_opts(ssl);
