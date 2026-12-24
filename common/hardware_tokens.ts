@@ -1614,23 +1614,55 @@ class HardwareTokens {
       }
     }
     if (ev.token && s.username !== undefined) {
-      const holder = this.holderOf(String(s.username || ''));
-      const record = register.get(ev.token);
-      const c = ((record && record.credentials) || []).filter(
-        function (one: Json) {
-          return one.kind === 'x509' && String(one.ref) === ref;
-        })[0];
-      const theirs = String((c && c.holder) ||
-                            (record && record.holder) || '');
-      if (!holder || theirs !== holder) {
-        log.info('hardware_tokens: a certificate on token ' + ev.token +
-                 ' was presented by somebody other than its holder; it ' +
-                 'earns nothing.');
-        ev = this.evidenceFor('x509', '');
-      }
+      ev = this.holdersOwn(ev, 'x509', ref, String(s.username || ''));
     }
     log.debug("Leaving HardwareTokens.certificateEvidence(). " +
               (ev.hardware ? 'Hardware.' : 'None.'));
+    return ev;
+  }
+
+  /**
+   * What recorded evidence says of an imported token's one-time-code
+   * credential, for the person presenting a code of it. The reference is
+   * read off that person's entry, so the register is asked whose it is.
+   *
+   * @param kind - `hotp` or `totp`
+   * @param ref - the credential's reference, the token it names
+   * @param username - the person presenting the code
+   * @returns evidenceFor()'s answer, empty for anybody but the holder
+   */
+  oathEvidence(kind: string, ref: string, username: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.oathEvidence(). " + kind);
+    const ev = this.evidenceFor(kind, ref);
+    const out = ev.token ? this.holdersOwn(ev, kind,
+      HardwareTokens.refOf(kind, ref), username) : ev;
+    log.debug("Leaving HardwareTokens.oathEvidence(). " +
+              (out.hardware ? 'Hardware.' : 'None.'));
+    return out;
+  }
+
+  // Evidence of a credential for its holder, and none for anybody else.
+  private holdersOwn(ev: Json, kind: string, ref: string,
+                     username: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.holdersOwn(). " + kind);
+    const holder = this.holderOf(username);
+    const record = register.get(ev.token);
+    const c = ((record && record.credentials) || []).filter(
+      function (one: Json) {
+        return one.kind === kind && String(one.ref) === ref;
+      })[0];
+    const theirs = String((c && c.holder) ||
+                          (record && record.holder) || '');
+    if (!holder || theirs !== holder) {
+      log.info('hardware_tokens: a credential (' + kind + ') on token ' +
+               ev.token + ' was presented by somebody other than its ' +
+               'holder; it earns nothing.');
+      log.debug("Leaving HardwareTokens.holdersOwn(). Not the holder.");
+      return this.evidenceFor(kind, '');
+    }
+    log.debug("Leaving HardwareTokens.holdersOwn(). The holder's.");
     return ev;
   }
 
@@ -2733,6 +2765,7 @@ export = {
   tokensOf: slot.forward('tokensOf'),
   list: slot.forward('list'),
   evidenceFor: slot.forward('evidenceFor'),
+  oathEvidence: slot.forward('oathEvidence'),
   inferenceAllowed: slot.forward('inferenceAllowed'),
   certificateAmr: slot.forward('certificateAmr'),
   certificateEvidence: slot.forward('certificateEvidence'),

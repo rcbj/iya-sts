@@ -40,7 +40,7 @@
 // service opened with a key given with the upload and kept nowhere. That is
 // as good as the evidence a FIDO attestation gives, and only while the
 // register holds the token ACTIVE: a token reported lost proves nothing.
-// `credentials.oathHardware()` asks `hardware_tokens.evidenceFor()` at each
+// `credentials.oathHardware()` asks `hardware_tokens.oathEvidence()` at each
 // sign-in, and `authn.ts`'s `finishTotp()` puts `hwk` beside `otp`. Never
 // `phr`: a typed code is phishable.
 //
