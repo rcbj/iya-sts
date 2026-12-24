@@ -10,7 +10,7 @@
   "reason": "原因",
   "create": "註冊",
   "tabs": "{name, select, agents {代理程式} delegations {委派} holds {限制保留} platforms {平台} standing {長期核准} risk {風險} accountability {問責} other {{name}}}",
-  "tab": "{name, select, overview {概觀} people {人員} credentials {憑證} limits {允許的操作} state {停止與審查} record {工作階段與稽核} other {{name}}}",
+  "tab": "{name, select, overview {概觀} people {人員} credentials {憑證} limits {允許的操作} schemas {結構描述} state {停止與審查} record {工作階段與稽核} other {{name}}}",
   "back": "所有代理程式",
   "newAgent": "新增代理程式",
   "newNote": "代理程式一開始為待處理狀態。在有人啟用它之前，不會向它簽發任何內容。",

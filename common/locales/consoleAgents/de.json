@@ -10,7 +10,7 @@
   "reason": "Grund",
   "create": "Registrieren",
   "tabs": "{name, select, agents {Agenten} delegations {Delegierungen} holds {Sperren} platforms {Plattformen} standing {Dauerhafte Genehmigungen} risk {Risiko} accountability {Verantwortung} other {{name}}}",
-  "tab": "{name, select, overview {Überblick} people {Personen} credentials {Berechtigungsnachweise} limits {Was er darf} state {Anhalten und prüfen} record {Sitzungen und Audit} other {{name}}}",
+  "tab": "{name, select, overview {Überblick} people {Personen} credentials {Berechtigungsnachweise} limits {Was er darf} schemas {Schemas} state {Anhalten und prüfen} record {Sitzungen und Audit} other {{name}}}",
   "back": "Alle Agenten",
   "newAgent": "Neuer Agent",
   "newNote": "Der Agent beginnt als ausstehend. Ihm wird nichts ausgestellt, bis ihn jemand aktiviert.",
