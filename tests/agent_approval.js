@@ -121,6 +121,9 @@ function world(over) {
     covers: function () {
       return !w.outside;
     },
+    schemas: function () {
+      return require('./tools/agent_schemas_open');
+    },
     sessions: function () {
       return {
         get: function (id) {

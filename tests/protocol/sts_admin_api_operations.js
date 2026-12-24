@@ -5527,6 +5527,7 @@ function agentRows() {
     "sts_agent_standing.js": ["agents/setApprovalPolicy",
       "agent-standing/restore", "agent-standing/schedule"],
     "sts_agent_txn_token.js": ["agent-standing/revoke"],
+    "sts_agent_schemas.js": ["agents/registerSchema"],
     "sts_agent_risk.js": ["agents/setUnassessedRisk", "agent-risk/assess",
       "agent-risk/compromise", "agent-risk/clearCompromise"],
     "sts_agent_host.js": ["agent-hosts/create", "agent-hosts/update",

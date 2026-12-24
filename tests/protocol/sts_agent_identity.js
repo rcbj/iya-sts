@@ -82,6 +82,7 @@ const BAD_EXPIRY = 'The expiry must be an ISO-8601 instant in UTC, such ' +
 const ACTIONS = 'create, update, activate, suspend, resume, restrict, ' +
   'unrestrict, expire, revoke, terminate, quarantine, releaseQuarantine, ' +
   'askSponsor, review, runDrill, setApprovalPolicy, setUnassessedRisk, ' +
+  'registerSchema, ' +
   'issueCredential, ' +
   'rotateCredential, activateCredential, suspendCredential, ' +
   'revokeCredential, attestWorkload, resolveCredential';
@@ -915,7 +916,7 @@ async function everyAct(id) {
         // Naming what an agent may do without asking is a Security
         // Administrator's act.
         needsWrite(answer, ['setApprovalPolicy',
-          'setUnassessedRisk'].indexOf(name) >= 0 ? 'admin:security' :
+          'setUnassessedRisk', 'registerSchema'].indexOf(name) >= 0 ? 'admin:security' :
           'admin:write');
         assert.ok(refusals(said.rows).length > 0, said.text.slice(0, 400));
       });
