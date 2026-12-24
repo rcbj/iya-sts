@@ -18,7 +18,8 @@
 //      `anchorsPage`, `issuedPage`, `heldPage`, `policiesPage`) with `per`
 //      shared: a parameter moves its list and no other, a page past the end
 //      is the last one, one that is no number is refused, `counts` keeps
-//      each whole length, and the pages together are the list;
+//      each whole length, and the pages together are the list; and the
+//      realm's endpoints, as its Entity Configuration has them;
 //   K. the Federation Entity Keys are none of the realm's protocol keys, and
 //      each is named by its RFC 7638 thumbprint (oidfed_entity 1b; section
 //      3.1.1);
@@ -157,6 +158,25 @@ async function paging(realm) {
       assert.strictEqual(whole.counts[list[0]], rows.length);
       assert.strictEqual(whole.paging[list[0]].param, list[1]);
       assert.strictEqual(whole.paging[list[0]].total, rows.length);
+    });
+  });
+  const said = await configurationOf(K.rb(realm));
+  K.check("P0b. the view names the realm's twelve endpoints, each the one " +
+          "its Entity Configuration publishes where it publishes one",
+          function () {
+    const rows = whole.protocolEndpoints || [];
+    assert.strictEqual(rows.length, 12, JSON.stringify(rows));
+    rows.forEach(function (row) {
+      assert.strictEqual(row.url, K.rb(realm) + row.route);
+      assert.ok(row.name && row.methods.length > 0, JSON.stringify(row));
+    });
+    const at = said.metadata.federation_entity;
+    Object.keys(at).filter(function (name) {
+      return /^federation_.*_endpoint$/.test(name);
+    }).forEach(function (name) {
+      assert.ok(rows.some(function (row) {
+        return row.url === at[name];
+      }), name + " " + at[name]);
     });
   });
   const firsts = await view(realm, "per=1");
@@ -621,4 +641,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 29);
+K.main(test, 30);
