@@ -3680,7 +3680,7 @@ class AdminApi {
           log.debug("Entering the management API index.");
           const base = baseUrlOf(req);
           self.sendJson(res, 200, {
-            name: 'IYA STS management API',
+            name: 'Iya-STS management API',
             version: VERSION,
             // WHICH BUILD THIS IS, BROKEN OUT (#1298, #1317). `version` is
             // M.N.O.<build>; `build` is the build number on its own (the UTC

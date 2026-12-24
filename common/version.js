@@ -121,7 +121,7 @@
 // so after a parent sync its `package.json` says the parent's version and this
 // one's says this service's. The two numbers answer different questions —
 // "which release of the debugger is this submodule pinned into" against "which
-// release of IYA STS is this" — and this file has no business editing the
+// release of Iya-STS is this" — and this file has no business editing the
 // parent to settle it. `--check-manifests` here checks THIS tree only, and the sibling
 // checkout at `../id-proto-debugger/sts` is read-only forever.
 //

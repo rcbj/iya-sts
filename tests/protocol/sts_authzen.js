@@ -1065,7 +1065,7 @@ async function theTokenExchangeBinding() {
 
 async function test() {
   log.debug("Entering test().");
-  log.info("Driving IYA STS's AuthZEN API at " + base + PREFIX +
+  log.info("Driving Iya-STS's AuthZEN API at " + base + PREFIX +
            "/access/v1");
   const status = await fetchJson(base + "/admin-api/status");
   assert.strictEqual(status.status, HttpStatus.OK,
@@ -1091,7 +1091,7 @@ async function test() {
 const program = new Command();
 program
   .name("sts_authzen")
-  .description("Drive IYA STS's AuthZEN Authorization API over HTTP in a " +
+  .description("Drive Iya-STS's AuthZEN Authorization API over HTTP in a " +
       "throwaway trust realm: the interop Todo scenario in ALFA, the " +
       "result mapping, the value rules, the trust boundaries, the batch, " +
       "the metadata and the access requests.")

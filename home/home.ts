@@ -58,7 +58,7 @@
 //
 // ---------------------------------------------------------------------------
 // THE LOGO IS THIS PROJECT'S OWN (2026-10-01, rcbj): the one README.md
-// shows, `docs/logo.png`, copied byte for byte (906 x 269, opaque, 22 kB;
+// shows, `docs/logo.png`, copied byte for byte (906 x 269, opaque, 28 kB;
 // drawn at half that, so it is sharp on a 2x display). It replaced the
 // parent project's debugger artwork, which was white lettering drawn for a
 // black band. This one is dark lettering on an off-white ground, so the
@@ -709,7 +709,7 @@ class Home {
     // anybody's.
     const shown = mode.publishesBuildDetail();
     const out = {
-      name: 'IYA STS',
+      name: 'Iya-STS',
       // The number is what a bug report quotes; `build` is its provenance
       // (the instant, the commit, stamped or computed), the tooltip.
       version: shown ? String(VERSION) : '',
@@ -778,7 +778,7 @@ class Home {
     const { log } = this.deps.helpers;
     log.debug("Entering Home.apiIndex().");
     const out = {
-      api: 'IYA STS front door',
+      api: 'Iya-STS front door',
       operations: [
         { method: 'GET', path: API_BASE, operationId: 'getIndex',
           access: 'public', mirrors: null,
@@ -830,7 +830,7 @@ class Home {
       // The set the route sends the policy from (#2402); a
       // caller that only reads the bytes passes none.
       scripts: scripts || ShellDocument.scripts(),
-      title: 'IYA STS',
+      title: 'Iya-STS',
       leavingNotice: true,
       attributes: [['data-sts-prefix', realms.currentPrefix()],
                    ['data-sts-authn', authnAt] as [string, string]]
@@ -838,7 +838,7 @@ class Home {
         Array<[string, string]>,
       stylesheets: ['/web/card.css', STYLE_ROUTE],
       script: SCRIPT_ROUTE,
-      open: '<div class="card"><div class="body"><h1>IYA STS</h1>',
+      open: '<div class="card"><div class="body"><h1>Iya-STS</h1>',
       close: '</div></div>',
       // SCRIPT IS REQUIRED (#569), so a browser without it is told what
       // this is and where the documentation is — which is the one link
