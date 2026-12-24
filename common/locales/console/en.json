@@ -133,6 +133,7 @@
   "nav.devices": "Devices",
   "nav.agents": "Agents",
   "nav.agent-delegations": "Agent delegations",
+  "nav.agent-holds": "Agent holds",
   "nav.agent-platforms": "Agent platforms",
   "nav.agent-standing": "Standing approvals",
   "nav.agent-risk": "Agent risk",

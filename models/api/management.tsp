@@ -55218,7 +55218,9 @@ op `clearAgentCompromise`(
   `action`: string;
   `actor`: string;
   `at`: numeric;
-  `status`: string
+  `status`: string;
+  @js(#{`description`:"Why, in the words of whoever did it. Empty where they gave none."})
+  `reason`: string
 }
 
 @hoisted model AgentHoldView {
@@ -55233,6 +55235,30 @@ op `clearAgentCompromise`(
   `events`: AgentHoldEvent[]
 }
 
+@hoisted model AgentHoldRow {
+  ...AgentHoldView;
+  @js(#{`description`:"The host's display name. Empty when the register does not have the host."})
+  `hostName`: string;
+  @js(#{`description`:"Whether this caller may restore it now, by the access-control policy. The restore is decided again when it is asked for."})
+  `mayRestore`: boolean
+}
+
+@hoisted model AgentHoldHost {
+  `id`: string;
+  `displayName`: string;
+  @js(#{`description`:"Whether this caller may place a hold there now, by the access-control policy. It is decided again when it is asked for."})
+  `mayPlace`: boolean
+}
+
+@hoisted model AgentHoldFilter {
+  `host`: string;
+  `agent`: string;
+  `delegation`: string;
+  `platform`: string;
+  `person`: string;
+  `state`: string
+}
+
 @hoisted model AgentHoldOk {
   `ok`: boolean;
   `hold`: AgentHoldView
@@ -55240,8 +55266,14 @@ op `clearAgentCompromise`(
 
 @hoisted model AgentHoldList {
   `ok`: boolean;
-  `holds`: AgentHoldView[];
-  `total`: integer
+  `holds`: AgentHoldRow[];
+  `total`: integer;
+  `filter`: AgentHoldFilter;
+  @js(#{`description`:"The hosts of the agent, the delegation, the platform or the host that was named, at most 50. Empty when none was."})
+  `hosts`: AgentHoldHost[];
+  @js(#{`description`:"Who the delegation that was named begins with, when that is a person: a hold on them stops its agent. Empty otherwise."})
+  `person`: string;
+  `paging`: AgentPaging
 }
 
 @hoisted model AgentHoldCheckOk {
@@ -55256,12 +55288,16 @@ op `clearAgentCompromise`(
   @js(#{`description`:"The person this hold covers, a username or a distinguished name. They have to be in this realm's directory. The actor is not this field."})
   `userId`?: string;
   @js(#{`description`:"The agent-host id to hold. It has to be a host in this realm's register. A missing host is a refusal, not a pass."})
-  `hostId`?: string
+  `hostId`?: string;
+  @js(#{`description`:"Why, in the caller's words: at most 1024 characters, on one line. It is kept on the hold and in the audit log."})
+  `reason`?: string
 }
 
 @hoisted model AgentHoldRestoreBody {
   @js(#{`description`:"The hold id. A status on the body is not this id and is not applied."})
-  `holdId`?: string
+  `holdId`?: string;
+  @js(#{`description`:"Why, in the caller's words: at most 1024 characters, on one line. It is kept on the hold and in the audit log."})
+  `reason`?: string
 }
 
 @hoisted model AgentHoldCheckBody {
@@ -55280,21 +55316,37 @@ op `clearAgentCompromise`(
   #{
     `operationId`:"getAgentHolds",
     `summary`:"Restriction holds (#3028)",
-    `description`:"The restriction holds on this realm's agent hosts, held ones first. `host` is one host's, by its id. At most 200 are returned, and `total` says how many there are.\n\n**Mirrors** `GET /admin/agent-holds` on the admin console.",
+    `description`:"One page of the restriction holds on this realm's agent hosts, held ones first. A hold is on one person at one host. `agent`, `delegation` and `platform` answer the holds at the hosts they run on.\n\n**Mirrors** `GET /admin/agent-holds` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The holds.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The hosts of the agent could not be read.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `parameters`:#[
-      #{`name`:"host",`in`:"query",`required`:false,`schema`:null,`description`:"One agent host's holds. Empty is every host's."}
+      #{`name`:"host",`in`:"query",`required`:false,`schema`:null,`description`:"One agent host's holds. Empty is every host's."},
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"The holds at every host this agent runs on, by its id or its urn. One of them stops the agent while it acts for the person held."},
+      #{`name`:"delegation",`in`:"query",`required`:false,`schema`:null,`description`:"The holds at every host of the agent that receives this delegation. person in the answer is who the delegation begins with, when that is a person."},
+      #{`name`:"platform",`in`:"query",`required`:false,`schema`:null,`description`:"The holds at the host this platform registration names."},
+      #{`name`:"person",`in`:"query",`required`:false,`schema`:null,`description`:"The holds on one person, by username or distinguished name."},
+      #{`name`:"state",`in`:"query",`required`:false,`schema`:null,`description`:"held or cleared. An unknown value matches nothing."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page of the match to return. A page past the end returns the last one."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"GET /admin/agent-holds"
   })
 op `getAgentHolds`(
   @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:1024}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/2/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/3/schema`: string,
+  @js(#{`maxLength`:1024}) `parameters/4/schema`: string,
+  @js(#{`maxLength`:32}) `parameters/5/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/6/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/7/schema`: integer,
   `responses/200/content/application~1json/schema`: AgentHoldList,
+  `responses/503/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
 @endpoint("/admin-api/agent-holds/place",

@@ -70,9 +70,6 @@ const UNREADABLE_CODE = 'STS-AGENT-0330';
 const REASON_CODE = 'STS-AGENT-0741';
 const STORE = 'The delegation could not be stored.';
 const NAME = 'Name the relationship.';
-const REASON = 'The reason is text of at most ' +
-  CommonProperties.AGENT_TEXT_MAX + ' characters, on one line.';
-const CONTROL = /[\u0000-\u001f\u007f]/;
 const REASONED = ['suspend', 'resume', 'revoke'];
 // The most relationships, and standing approvals, on the page of one.
 const PART_MAX = 50;
@@ -193,24 +190,6 @@ class AgentDelegationsApi {
       .trim();
     log.debug("Leaving AgentDelegationsApi.relationshipId().");
     return id;
-  }
-
-  /**
-   * Why the caller does this, as they typed it.
-   *
-   * @param body - the parsed body
-   * @returns the text, '' where none was given, or null for what is not one
-   *   line of text of the allowed length
-   */
-  reasonOf(body: Json): string | null {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegationsApi.reasonOf().");
-    const raw = body && body.reason;
-    const none = raw === undefined || raw === null;
-    const good = none || (typeof raw === 'string' &&
-      raw.length <= CommonProperties.AGENT_TEXT_MAX && !CONTROL.test(raw));
-    log.debug("Leaving AgentDelegationsApi.reasonOf(). " + good);
-    return good ? (none ? '' : raw.trim()) : null;
   }
 
   // The display names of the agents some rows name, by urn.
@@ -508,9 +487,9 @@ class AgentDelegationsApi {
             return Promise.resolve();
           }
           const reason = REASONED.indexOf(action) >= 0 ?
-            self.reasonOf(body) : '';
+            AgentDoor.reasonOf(body) : '';
           if (reason === null) {
-            self.sendRefusal(res, REASON_CODE, [REASON],
+            self.sendRefusal(res, REASON_CODE, [AgentDoor.REASON],
               HttpStatus.BAD_REQUEST);
             log.debug("Leaving the management API delegation action. " +
               "Reason.");

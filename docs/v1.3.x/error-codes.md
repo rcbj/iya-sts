@@ -5740,6 +5740,8 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0739` | A SCIM write carried the governance extension of an Agent in a realm where scim.agentGovernance is off (#3028). | — |
 | `STS-AGENT-0740` | A person tried to delegate a scope that no application declares, which product mode grants to nobody. Declare it as a permission of the API it is for (oauthPermissionBaseUri and oauthPermission on that application) and delegate its full identifier. The log line under this code names the scope (#3028). | — |
 | `STS-AGENT-0741` | The reason given with a suspension, a resumption or a revocation of a delegation was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
+| `STS-AGENT-0742` | The reason given with the placing or the restoring of a restriction hold was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
+| `STS-AGENT-0743` | The restriction holds of an agent or a delegation were not listed: the credentials, the hosts or the chain that say where the agent runs could not be read (#3028). | — |
 
 ## STS-HWTOKEN
 

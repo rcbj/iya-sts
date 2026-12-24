@@ -205,6 +205,9 @@ class AgentPlatformsPage {
       row('scopes', esc((p.scopes || []).join(' '))) +
       row('audiences', esc((p.audiences || []).join(' '))) +
       (wag ? row('sponsor', esc(p.sponsor)) + row('host', code(p.host)) +
+        row('holds', '<a href="/admin/agent-holds?platform=' +
+          esc(encodeURIComponent(id)) + '">' + t.html(NS + 'showHolds') +
+          '</a>') +
         row('firstUse', t.html(NS + (p.firstUse === true ? 'yes' : 'no'))) +
         row('operations', esc((p.operations || []).join(' '))) +
         row('agentLimit', esc(String(p.agentLimit || ''))) +

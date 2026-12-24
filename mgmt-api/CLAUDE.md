@@ -3030,7 +3030,9 @@ answers a refusal. No module here reads a scope or a role. `/agents` asks from
 update changes, and `/agent-hosts` asks both: the door for the act, the
 register for the owners it would leave. **A new operation passes its kind, id
 and act**; `tests/agent_admin_policy.js` 4 walks each module's `ROUTES` with no
-policy deciding, and fails on one that answers.
+policy deciding, and fails on one that answers. **`may()` is for a page that
+offers an act**: the same question with `preview`, which the policy point
+neither audits, counts nor signals, asked of the rows drawn and no others.
 
 **An unknown action of a resource whose actions are a row each**
 (`/agent-hosts/create` and its siblings, where `/users/:action` is one row)

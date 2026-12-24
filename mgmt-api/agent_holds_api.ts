@@ -9,8 +9,13 @@
 // `/admin-api/agent-holds` (#3028, section 14). The part that does not
 // sit on the token endpoint.
 //
-//   * `GET /admin-api/agent-holds` — the realm's holds, held ones
-//     first. `?host=<id>` is one host's.
+//   * `GET /admin-api/agent-holds` — a page of the realm's holds, held ones
+//     first, by host, person and state. A hold is on one person at one host
+//     and on nothing else: `agent`, `delegation` and `platform` find the
+//     holds at the hosts they run on. The answer says for each hold whether
+//     this caller may restore it, and for each of those hosts whether they
+//     may place one. That is a preview, which does nothing, and the act is
+//     decided again when it is asked for.
 //   * `POST /admin-api/agent-holds/place` — hold every agent acting
 //     for one user on one agent host.
 //   * `POST /admin-api/agent-holds/restore` — clear that hold after
@@ -51,6 +56,7 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import HttpStatus = require('../common/http_status');
+import CommonProperties = require('../common/properties');
 import ownership = require('../common/ownership');
 import AgentDoor = require('./agent_door');
 
@@ -65,17 +71,34 @@ interface AgentHoldsApiDeps {
   audit: { audit(event: Json): unknown };
   // Who may ask, which the access-control policy decides.
   door: { admit(req: Json, res: Json, asked: Json,
-    facts?: (caller: Json) => Json): Json | null };
+    facts?: (caller: Json) => Json): Json | null;
+    may(caller: Json, asked: Json, facts?: (caller: Json) => Json): boolean;
+    callerOf(req: Json, res: Json): Json };
   // The two registers and the directory, when a handler runs.
   loadHolds(): Json;
   loadHosts(): Json;
   loadAgents(): Json;
+  loadDelegations(): Json;
+  loadPlatforms(): Json;
+  // The hosts a hold stops an agent at, or null when they are not readable.
+  hostsOf(agent: string): string[] | null;
 }
 
 // The claims store did not answer, so nothing was wrong with the request.
 const UNCONFIRMED_CODE = 'STS-AGENT-0468';
 
 const NAME_HOST = 'Name the agent host.';
+
+const UNREADABLE = 'The hosts of the agent could not be read.';
+
+// `read()`'s code for an id that is no delegation.
+const NO_DELEGATION = 'STS-AGENT-0072';
+
+const FILTERS = ['host', 'agent', 'delegation', 'platform', 'person',
+                 'state'];
+
+// The most hosts a page offers a hold at.
+const HOSTS_MAX = 50;
 
 const NO_USER = 'No such user.';
 
@@ -134,6 +157,15 @@ class AgentHoldsApi {
       },
       loadAgents: function (): Json {
         return require('../common/agents');
+      },
+      loadDelegations: function (): Json {
+        return require('../common/agent_delegations');
+      },
+      loadPlatforms: function (): Json {
+        return require('../common/agent_platforms');
+      },
+      hostsOf: function (agent: string): string[] | null {
+        return require('../common/agent_question').hostsOf(agent);
       }
     };
   }
@@ -197,7 +229,7 @@ class AgentHoldsApi {
   recorded(actor: string, action: string, hold: Json): void {
     const { log } = this.deps;
     log.debug("Entering AgentHoldsApi.recorded().");
-    const row = hold || {};
+    const row = Object.assign({ events: [] }, hold);
     let name = 'agent.hold.placed';
     let summary = 'A restriction hold was placed.';
     if (action === 'restore') {
@@ -217,7 +249,9 @@ class AgentHoldsApi {
           holdId: String(row.id || ''),
           userId: String(row.userId || ''),
           hostId: String(row.hostId || ''),
-          status: String(row.status || '')
+          status: String(row.status || ''),
+          reason: String((row.events[row.events.length - 1] || {}).reason ||
+            '')
         }
       });
     } catch (e) {
@@ -294,7 +328,8 @@ class AgentHoldsApi {
     const result = this.deps.loadHolds().place({
       userId: userId,
       hostId: body.hostId,
-      hosts: this.hostList(body.hostId)
+      hosts: this.hostList(body.hostId),
+      reason: AgentDoor.reasonOf(body)
     }, actor);
     log.debug("Leaving AgentHoldsApi.askPlace().");
     return result;
@@ -320,7 +355,8 @@ class AgentHoldsApi {
       const held = holds.get(body.holdId);
       result = held && held.ok !== true ? held : holds.restore({
         holdId: body.holdId,
-        hosts: this.hostList(held && held.hold.hostId)
+        hosts: this.hostList(held && held.hold.hostId),
+        reason: AgentDoor.reasonOf(body)
       }, actor);
     } else {
       result = holds.check({
@@ -336,19 +372,136 @@ class AgentHoldsApi {
   }
 
   /**
-   * Lists the realm's holds, or one host's with `?host=`.
+   * The hosts a list is of, and whom a hold placed from it would be on.
+   *
+   * @param query - `host`, `agent`, `delegation` and `platform`
+   * @returns the ids of the hosts, null when none was asked for; and the
+   *   person the delegation begins with, or ''. Null when a register could
+   *   not be read
+   */
+  private whereOf(query: Json): { hosts: string[] | null, person: string } |
+      null {
+    const { log } = this.deps;
+    log.debug("Entering AgentHoldsApi.whereOf().");
+    const text = function (name: string): string {
+      return typeof query[name] === 'string' ? query[name].trim() : '';
+    };
+    const sets: (string[] | null)[] = [];
+    let person = '';
+    let agent = text('agent');
+    if (agent) {
+      sets.push(this.deps.hostsOf(agent));
+    }
+    if (text('delegation')) {
+      const chain = this.deps.loadDelegations().chainOf(text('delegation'));
+      const rows = chain && chain.ok === true ? chain.rows : [];
+      agent = rows.length ? String(rows[0].delegate) : '';
+      const first = rows.length ? String(rows[rows.length - 1].delegator) : '';
+      const found = first ? this.deps.loadAgents().person(first) : null;
+      person = found && found.kind === 'person' ? String(found.dn) : '';
+      // A delegation nobody has is at no host. A chain with a link that is
+      // missing is one nobody can answer for.
+      const unknown = !rows.length && this.deps.errorCodes.codeOf(
+        this.deps.loadDelegations().read(text('delegation'))) ===
+        NO_DELEGATION;
+      sets.push(agent ? this.deps.hostsOf(agent) : (unknown ? [] : null));
+    }
+    if (text('platform')) {
+      const one = this.deps.loadPlatforms().list().find(
+        (row: Json) => row.id === text('platform'));
+      sets.push(one && one.host ? [String(one.host)] : []);
+    }
+    if (text('host')) {
+      sets.push([text('host').toLowerCase()]);
+    }
+    log.debug("Leaving AgentHoldsApi.whereOf(). " + sets.length);
+    if (sets.some((one) => one === null)) {
+      return null;
+    }
+    // Each name that was given narrows the list.
+    return { person: person, hosts: sets.length ?
+      (sets as string[][]).reduce((all, one) => all.filter(
+        (id) => one.indexOf(id) >= 0)) : null };
+  }
+
+  /**
+   * One page of the holds, what each stops and what this caller may do.
+   * Only the rows of the page and the hosts asked for are put to the policy.
+   *
+   * @param query - the filters, `page` and `per`
+   * @param caller - who asks
+   * @returns the answer, or null when a register could not be read
+   */
+  pageOf(query: Json, caller: Json): Json {
+    const { log, door } = this.deps;
+    log.debug("Entering AgentHoldsApi.pageOf().");
+    const agents = this.deps.loadAgents();
+    const where = this.whereOf(query);
+    if (!where) {
+      log.debug("Leaving AgentHoldsApi.pageOf(). Unreadable.");
+      return null;
+    }
+    const filter: Record<string, string> = {};
+    FILTERS.forEach(function (name) {
+      filter[name] = typeof query[name] === 'string' ? query[name].trim()
+        : '';
+    });
+    const who = filter.person ? agents.person(filter.person) : null;
+    const nobody = !!filter.person && !(who && who.dn);
+    const cut = agents.pageOf(query, Infinity);
+    const found = this.deps.loadHolds().list({
+      hosts: nobody ? [] : where.hosts, userId: who ? who.dn : '',
+      state: filter.state }, cut.offset, cut.perPage);
+    const names: Record<string, string> = {};
+    const nameOf = (id: string): string => {
+      if (names[id] === undefined) {
+        // Without its counters, which are read from every session it has.
+        const got = this.deps.loadHosts().get(id, false);
+        names[id] = got && got.ok === true ? String(
+          got.host.displayName || '') : '';
+      }
+      return names[id];
+    };
+    const asked = function (host: string, act: string): Json {
+      return { kind: 'agent-hold', id: host, act: act, stewards: true,
+               refusedAs: '' };
+    };
+    const holds = found.holds.map((one: Json): Json =>
+      Object.assign({}, one, { hostName: nameOf(one.hostId),
+        mayRestore: one.status === 'held' && door.may(caller,
+          asked(one.hostId, 'restore'), (by: Json): Json => ({ relations:
+            this.isOn(by, one) ? ['held-person'] : [] })) }));
+    const hosts = (where.hosts || []).slice(0, HOSTS_MAX)
+      .filter((id) => !!nameOf(id)).map((id) => ({ id: id,
+        displayName: nameOf(id),
+        mayPlace: door.may(caller, asked(id, 'place')) }));
+    log.debug("Leaving AgentHoldsApi.pageOf(). " + found.total);
+    return { ok: true, holds: holds, total: found.total, filter: filter,
+      hosts: hosts, person: where.person,
+      // The offset is this module's, and JSON leaves out what is undefined.
+      paging: Object.assign(agents.pageOf(query, found.total),
+                            { noun: '', offset: undefined }) };
+  }
+
+  /**
+   * Answers a page of the realm's holds.
    *
    * @param req - the request
    * @param res - the response
    * @param next - the fault boundary
    */
   list(req: Json, res: Json, next: Json): void {
-    const { log } = this.deps;
+    const { log, door } = this.deps;
     log.debug("Entering AgentHoldsApi.list().");
     try {
-      const host = (req.query || {}).host;
-      this.sendJson(res, HttpStatus.OK, this.deps.loadHolds()
-        .list(typeof host === 'string' ? host : ''));
+      const page = this.pageOf(req.query || {}, door.callerOf(req, res));
+      if (page) {
+        this.sendJson(res, HttpStatus.OK, page);
+      } else {
+        this.deps.errorCodes.mark(res, 'STS-AGENT-0743');
+        this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE,
+          { ok: false, errors: [UNREADABLE] });
+      }
       log.debug("Leaving AgentHoldsApi.list().");
     } catch (e) {
       // A throw is the fault boundary's failure, not a hold refusal.
@@ -372,20 +525,25 @@ class AgentHoldsApi {
     const { log } = this.deps;
     log.debug("Entering AgentHoldsApi.heldBy().");
     const held = this.deps.loadHolds().get(body.holdId);
-    if (!caller.dn || !held || held.ok !== true) {
-      log.debug("Leaving AgentHoldsApi.heldBy(). Nobody's.");
-      return false;
-    }
-    let own = true;
+    const own = !!held && held.ok === true && this.isOn(caller, held.hold);
+    log.debug("Leaving AgentHoldsApi.heldBy(). " + own);
+    return own;
+  }
+
+  // Whether a hold is on this caller, as heldBy() says.
+  private isOn(caller: Json, hold: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentHoldsApi.isOn().");
+    let own = !!caller.dn;
     try {
-      const on = this.deps.loadAgents().person(held.hold.userId);
-      own = Ownership.dnKey((on && on.dn) || held.hold.userId) ===
+      const on = own ? this.deps.loadAgents().person(hold.userId) : null;
+      own = own && Ownership.dnKey((on && on.dn) || hold.userId) ===
         Ownership.dnKey(caller.dn);
     } catch (e) {
-      log.debug("Caught in AgentHoldsApi.heldBy(): " +
+      log.debug("Caught in AgentHoldsApi.isOn(): " +
         ((e && (e as Error).message) || e));
     }
-    log.debug("Leaving AgentHoldsApi.heldBy(). " + own);
+    log.debug("Leaving AgentHoldsApi.isOn(). " + own);
     return own;
   }
 
@@ -416,6 +574,13 @@ class AgentHoldsApi {
       });
       if (!caller) {
         log.debug("Leaving AgentHoldsApi.perform(). Not admitted.");
+        return;
+      }
+      if (action !== 'check' && AgentDoor.reasonOf(body) === null) {
+        this.deps.errorCodes.mark(res, 'STS-AGENT-0742');
+        this.sendJson(res, HttpStatus.BAD_REQUEST,
+          { ok: false, errors: [AgentDoor.REASON] });
+        log.debug("Leaving AgentHoldsApi.perform(). Reason.");
         return;
       }
       const result = await this.ask(action, body, caller.name);
@@ -497,7 +662,39 @@ class AgentHoldsApi {
           { name: 'host', in: 'query', required: false,
             schema: { type: 'string', maxLength: 128 },
             description: 'One agent host\'s holds. Empty is every ' +
-              'host\'s.' }
+              'host\'s.' },
+          { name: 'agent', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 1024 },
+            description: 'The holds at every host this agent runs on, by ' +
+              'its id or its urn. One of them stops the agent while it ' +
+              'acts for the person held.' },
+          { name: 'delegation', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 128 },
+            description: 'The holds at every host of the agent that ' +
+              'receives this delegation. person in the answer is who the ' +
+              'delegation begins with, when that is a person.' },
+          { name: 'platform', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 128 },
+            description: 'The holds at the host this platform ' +
+              'registration names.' },
+          { name: 'person', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 1024 },
+            description: 'The holds on one person, by username or ' +
+              'distinguished name.' },
+          { name: 'state', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 32 },
+            description: 'held or cleared. An unknown value matches ' +
+              'nothing.' },
+          { name: 'page', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1, examples: [1] },
+            description: 'Which page of the match to return. A page past ' +
+              'the end returns the last one.' },
+          { name: 'per', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1,
+              maximum: CommonProperties.AGENT_PAGE_MAX, examples: [50] },
+            description: 'Rows per page. Defaults to ' +
+              CommonProperties.AGENT_PAGE_DEFAULT + ' and is capped at ' +
+              CommonProperties.AGENT_PAGE_MAX + '.' }
         ],
         handler: function (req, res, next): void {
           self.list(req, res, next);

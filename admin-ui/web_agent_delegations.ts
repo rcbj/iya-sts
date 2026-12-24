@@ -303,7 +303,10 @@ class AgentDelegationsPage {
       cells.map(function (one): string {
         return '<tr><th>' + word(t, 'head', { name: one[0] }) + '</th><td>' +
           one[1] + '</td></tr>';
-      }).join('') + '</tbody></table>';
+      }).join('') + '<tr><th>' + word(t, 'holds') + '</th><td>' +
+      '<a href="/admin/agent-holds?delegation=' +
+      esc(encodeURIComponent(String(row.id))) + '">' +
+      word(t, 'showHolds') + '</a></td></tr></tbody></table>';
   }
 
   /**
