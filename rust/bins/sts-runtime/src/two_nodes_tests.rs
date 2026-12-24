@@ -11,6 +11,7 @@
 
 use axum::http::{Method, Request};
 use serde_json::{json, Value as Json};
+use sts_core::errors::ErrorCode;
 use sts_core::unit::Ended;
 use sts_directory::EntryExt as _;
 use sts_guards::databases::Database;
@@ -80,9 +81,16 @@ impl Nodes {
         let router = self.both[node].router();
         let answer = router.oneshot(request).await.unwrap();
         let status = answer.status().as_u16();
+        let again = answer.headers().get("retry-after").cloned();
+        let code = answer.extensions().get::<ErrorCode>().copied();
         let text = axum::body::to_bytes(answer.into_body(), usize::MAX);
-        let said = serde_json::from_slice(&text.await.unwrap());
-        (status, said.unwrap_or(Json::Null))
+        let text = text.await.unwrap();
+        // What is no JSON is shown as it came.
+        let said = serde_json::from_slice(&text).unwrap_or_else(|_| {
+            let text = String::from_utf8_lossy(&text);
+            Json::String(format!("{text} (retry-after: {again:?}, {code:?})"))
+        });
+        (status, said)
     }
 
     async fn ok(&self, path: &str, body: Json) {

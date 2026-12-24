@@ -54,6 +54,7 @@ mod certificate;
 mod narrowing;
 mod partners;
 mod passkeys;
+mod recovery_enrolment;
 pub mod roles;
 pub mod wallet;
 pub use after_partner::AfterPartner;
@@ -1995,6 +1996,14 @@ impl SignIn {
                 self.return_to_caller(call, record, None, Some(&response));
             answer.started = StartedHere::of(&response, record).map(Box::new);
             answer.cookies = response.cookies;
+            return answer;
+        }
+        // AFTER AN ACCOUNT RECOVERY (#724): the registration of a passkey, in
+        // place of the refusal, where one can be registered here.
+        if let Some(mut answer) =
+            self.recovery_enrolment(call, record, username, said)
+        {
+            answer.cookies.extend(response.cookies);
             return answer;
         }
         // A SESSION HELD FOR THE ROLE STEP (#1072): its step, or at once the

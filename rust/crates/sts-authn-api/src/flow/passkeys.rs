@@ -2171,6 +2171,10 @@ impl SignIn {
                     "profile": text(step["postLogin"].get("profile")) } }));
             return Outcome::Answered(self.finish_post_login(call, step));
         }
+        if truthy(step.get("recovery")) {
+            let back = self.recovery_passkey_registered(call, &step);
+            return Outcome::Answered(back);
+        }
         let registered = mode == "create";
         let answered = if v["answeredBy"].is_object() {
             v["answeredBy"].clone()
@@ -2293,7 +2297,7 @@ impl SignIn {
             .and_then(Json::as_array)
             .map(|l| l.iter().map(|v| text(Some(v))).collect())
             .unwrap_or_default();
-        let (totp, webauthn) = self.enrolment_offered_for(&allowed);
+        let (totp, webauthn) = self.enrolment_offered_at(step, &allowed);
         let mut out = json!({ "state": "choose",
             "offered": { "totp": totp, "webauthn": webauthn },
             "optional": truthy(step.get("optional")),
@@ -2348,7 +2352,8 @@ impl SignIn {
             .and_then(Json::as_array)
             .map(|l| l.iter().map(|v| text(Some(v))).collect())
             .unwrap_or_default();
-        let (totp_offered, key_offered) = self.enrolment_offered_for(&allowed);
+        let (totp_offered, key_offered) =
+            self.enrolment_offered_at(&step, &allowed);
         if !truthy(step.get("proved"))
             && truthy(self.mechanisms_for(&username).get("mfaRequired"))
         {
