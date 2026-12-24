@@ -1342,6 +1342,28 @@ class AgentApprovals {
   }
 
   /**
+   * The requests of one delegation that nobody has answered, for an
+   * administrator's page. There are at most `PENDING_CAP`.
+   *
+   * @param relationshipId - the delegation
+   * @returns the requests, oldest first
+   */
+  waitingOn(relationshipId: unknown): Json[] {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentApprovals.waitingOn().");
+    const at = now();
+    const rows = store.keys('pending:' + String(relationshipId || ''))
+      .map((key) => store.get(key))
+      .filter((row): row is ApprovalRow => !!row && row.expiresAt > at &&
+        !this.deps.ended(row))
+      .sort(function (a, b) {
+        return a.askedAt - b.askedAt || (a.id < b.id ? -1 : 1);
+      });
+    log.debug("Leaving AgentApprovals.waitingOn(). " + rows.length);
+    return rows.map((row) => this.view(row));
+  }
+
+  /**
    * The requests this person can still answer or withdraw, oldest first.
    * One whose delegation, agent or session has ended is not among them.
    *

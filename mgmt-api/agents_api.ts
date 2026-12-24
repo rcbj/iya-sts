@@ -75,6 +75,9 @@ const NOT_THIS_ACTOR = Object.freeze(FORBIDDEN.concat(['STS-AGENT-0004',
 
 const QUARANTINE_CODE = 'STS-AGENT-0700';
 
+// The most sessions on the page of one agent.
+const SESSIONS_MAX = 50;
+
 const BASE = '/admin-api';
 
 const OPERATION: Record<string, string> = {
@@ -341,7 +344,9 @@ class AgentsApi {
               self.sendJson(res, HttpStatus.OK, {
                 found: true,
                 agent: view.agent,
-                liveDelegations: self.live(String(view.agent.id))
+                liveDelegations: self.live(String(view.agent.id)),
+                sessions: require('../common/agent_sessions')
+                  .recentOf(String(view.agent.id), SESSIONS_MAX)
               });
               log.debug("Leaving the management API agents endpoint. One.");
               return;

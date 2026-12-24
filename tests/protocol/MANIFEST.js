@@ -262,6 +262,13 @@ const JOBS = [
   // the parent stores the child revoked. `local: true`: the routes
   // are ours. The realm is removed.
   { file: 'sts_agent_delegation.js',     browser: false, local: true },
+  // THE CONSOLE'S PAGE OF THOSE (#3028), in Chrome: the list and its filter,
+  // one delegation, and suspend, resume and revoke with a reason, as an
+  // administrator of the realm, as one who only reads, and as another realm's
+  // administrator, who finds none of them. `local: true`: the page is ours.
+  // Two realms, which the runner removes when it passed.
+  { file: 'sts_agent_delegations_console.js', browser: true, local: true,
+    timeoutMs: 600000 },
   // AN EXECUTION SESSION (#3028). Terminating one leaves another
   // that names the same delegation live, and the ended row stays
   // readable. A missing id is refused. `local: true`: the routes

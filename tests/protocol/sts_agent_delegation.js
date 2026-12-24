@@ -996,8 +996,13 @@ async function main() {
     });
 
   const unnamedRead = await read('');
-  check('a read with no relationship id is refused', function () {
-    refused(unnamedRead, HttpStatus.BAD_REQUEST, NAME);
+  check('a read that names nothing is a page of the newest', function () {
+    assert.strictEqual(unnamedRead.status, HttpStatus.OK,
+      unnamedRead.text.slice(0, 400));
+    const ids = unnamedRead.body.relationships.map((one) => one.id);
+    assert.ok(ids.indexOf(childId) >= 0, JSON.stringify(ids));
+    assert.strictEqual(unnamedRead.body.paging.total, ids.length);
+    assert.strictEqual(unnamedRead.body.relationship, undefined);
   });
   const missing = await read('00000000-0000-4000-8000-00000000ffff');
   check('a read of an unknown relationship is not found', function () {

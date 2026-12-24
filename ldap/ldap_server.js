@@ -4013,7 +4013,10 @@ function fileDelegation(index, key, stored) {
     delegator: first('stsdelegationdelegator'),
     delegate: first('stsdelegationdelegate'),
     sponsor: first('stsdelegationsponsor'),
-    parent: first('stsdelegationparent')
+    parent: first('stsdelegationparent'),
+    status: first('stsdelegationstatus'),
+    expiresAt: first('stsdelegationexpiresat'),
+    created: first('createtimestamp')
   });
   log.debug('Leaving fileDelegation().');
 }
@@ -4025,8 +4028,14 @@ function delegationIndex() {
   const container = normalizeDn(delegationsDn());
   if (!cache.index || cache.container !== container) {
     const index = new AgentDelegationIndex();
-    entriesUnder(delegationsDn()).forEach(function (stored) {
-      fileDelegation(index, normalizeDn(stored.dn), stored);
+    // The oldest first, which is the order they are filed in from now on.
+    entriesUnder(delegationsDn()).map(function (stored) {
+      return { stored: stored, at: String((stored.attributes
+        .createtimestamp || [])[0] || '') };
+    }).sort(function (a, b) {
+      return a.at < b.at ? -1 : (a.at > b.at ? 1 : 0);
+    }).forEach(function (one) {
+      fileDelegation(index, normalizeDn(one.stored.dn), one.stored);
     });
     cache.index = index;
     cache.container = container;
@@ -17072,8 +17081,16 @@ function delegationApplicationAt(dn) {
 // `AgentDelegationIndex.find()`'s. Each is the entry as it is now.
 function findDelegationEntries(by, value) {
   log.debug('Entering findDelegationEntries(). by=' + by);
+  const out = delegationEntriesAt(delegationIndex().find(by, value));
+  log.debug('Leaving findDelegationEntries(). ' + out.length + '.');
+  return out;
+}
+
+// A copy of each relationship the index answered a key for.
+function delegationEntriesAt(keys) {
+  log.debug('Entering delegationEntriesAt().');
   const out = [];
-  delegationIndex().find(by, value).forEach(function (key) {
+  keys.forEach(function (key) {
     const stored = entries.get(key);
     if (stored) {
       const attributes = {};
@@ -17083,8 +17100,18 @@ function findDelegationEntries(by, value) {
       out.push({ dn: stored.dn, attributes: attributes });
     }
   });
-  log.debug('Leaving findDelegationEntries(). ' + out.length + '.');
+  log.debug('Leaving delegationEntriesAt().');
   return out;
+}
+
+// One page of the relationships: the arguments are
+// `AgentDelegationIndex.page()`'s, and only the page's entries are read.
+function pageDelegationEntries(asked, offset, limit, now) {
+  log.debug('Entering pageDelegationEntries().');
+  const page = delegationIndex().page(asked, offset, limit, now);
+  log.debug('Leaving pageDelegationEntries(). ' + page.total + '.');
+  return { entries: delegationEntriesAt(page.keys), total: page.total,
+           more: page.more };
 }
 
 function writeDelegationEntry(cn, attributes) {
@@ -17575,6 +17602,7 @@ if (typeof credentials.setDirectory === 'function') {
     listDelegationEntries: listDelegationEntries,
     readDelegationEntry: readDelegationEntry,
     findDelegationEntries: findDelegationEntries,
+    pageDelegationEntries: pageDelegationEntries,
     delegationApplicationAt: delegationApplicationAt,
     writeDelegationEntry: writeDelegationEntry,
     deleteDelegationEntry: deleteDelegationEntry,

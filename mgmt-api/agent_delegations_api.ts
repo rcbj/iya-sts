@@ -9,11 +9,18 @@
 // `/admin-api/agent-delegations` (#3028, sections 6 and 7).
 //
 //   * `GET /admin-api/agent-delegations?relationship=<id>` — one
-//     relationship, whatever its status. A missing id is refused.
-//     There is no list: no act returns the whole register.
+//     relationship, whatever its status, with what an administrator's page
+//     draws of it: the chain above it, what was passed on from it, its open
+//     sessions, the requests waiting on it and its standing approvals.
+//   * `GET /admin-api/agent-delegations` — one page of the relationships of
+//     the `agent` and the `person` named, in a `state`. With neither named,
+//     the newest. No act returns the whole register, and none reads it: the
+//     page is the delegation index's (`common/agent_delegation_index.ts`).
 //   * `POST /admin-api/agent-delegations/<action>` — `grant`,
 //     `suspend`, `resume`, `revoke`. Resume and revoke take the
-//     relationship id. An agent id is not that id.
+//     relationship id. An agent id is not that id. The last three take a
+//     `reason`, which is text somebody typed: it is bounded here, kept in
+//     the history and on the audit row, and decides nothing.
 //
 // WHO MAY is the access-control policy's (`agent_door.ts`). The caller
 // is the subject of the presented token. The delegator, the delegate and the sponsor stay in
@@ -33,6 +40,7 @@ import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
 import AgentDoor = require('./agent_door');
 import ApiRows = require('../common/api_rows');
+import CommonProperties = require('../common/properties');
 
 type Json = any;
 
@@ -47,14 +55,28 @@ interface AgentDelegationsApiDeps {
   loadDelegations(): Json;
   // The register, lazily for the same reason.
   loadAgents(): Json;
+  // What else the page of one relationship is drawn from, lazily too.
+  loadSessions(): Json;
+  loadApprovals(): Json;
+  loadStanding(): Json;
+  // The entry a name is, or ''.
+  dnOf(name: string): string;
 }
 
 const UNKNOWN_CODE = 'STS-AGENT-0180';
 const STORE_CODE = 'STS-AGENT-0181';
 const NAME_CODE = 'STS-AGENT-0182';
 const UNREADABLE_CODE = 'STS-AGENT-0330';
+const REASON_CODE = 'STS-AGENT-0741';
 const STORE = 'The delegation could not be stored.';
 const NAME = 'Name the relationship.';
+const REASON = 'The reason is text of at most ' +
+  CommonProperties.AGENT_TEXT_MAX + ' characters, on one line.';
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const REASONED = ['suspend', 'resume', 'revoke'];
+// The most relationships, and standing approvals, on the page of one.
+const PART_MAX = 50;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const ACTIONS = ['grant', 'suspend', 'resume', 'complete', 'revoke'];
 
 const BASE = '/admin-api/agent-delegations';
@@ -93,6 +115,20 @@ class AgentDelegationsApi {
       },
       loadAgents: function (): Json {
         return require('../common/agents');
+      },
+      loadSessions: function (): Json {
+        return require('../common/agent_sessions');
+      },
+      loadApprovals: function (): Json {
+        return require('../common/agent_approvals');
+      },
+      loadStanding: function (): Json {
+        return require('../common/agent_standing');
+      },
+      dnOf: function (name: string): string {
+        const facts = require('../common/credentials')
+          .delegationFactsFor(name);
+        return facts && facts.found ? String(facts.dn) : '';
       }
     };
   }
@@ -160,6 +196,151 @@ class AgentDelegationsApi {
   }
 
   /**
+   * Why the caller does this, as they typed it.
+   *
+   * @param body - the parsed body
+   * @returns the text, '' where none was given, or null for what is not one
+   *   line of text of the allowed length
+   */
+  reasonOf(body: Json): string | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegationsApi.reasonOf().");
+    const raw = body && body.reason;
+    const none = raw === undefined || raw === null;
+    const good = none || (typeof raw === 'string' &&
+      raw.length <= CommonProperties.AGENT_TEXT_MAX && !CONTROL.test(raw));
+    log.debug("Leaving AgentDelegationsApi.reasonOf(). " + good);
+    return good ? (none ? '' : raw.trim()) : null;
+  }
+
+  // The display names of the agents some rows name, by urn.
+  private namesIn(rows: Json[]): Record<string, string> {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegationsApi.namesIn().");
+    const agents = this.deps.loadAgents();
+    const out: Record<string, string> = {};
+    rows.forEach(function (row) {
+      [row.delegator, row.delegate].forEach(function (name: string): void {
+        if (out[name] !== undefined || !/^urn:uuid:/i.test(name)) {
+          return;
+        }
+        const found = agents.list({ agent: name.slice(9) });
+        out[name] = found && found.agent ?
+          String(found.agent.displayName || '') : '';
+      });
+    });
+    log.debug("Leaving AgentDelegationsApi.namesIn().");
+    return out;
+  }
+
+  // Relationships as a list draws them.
+  private summaries(rows: Json[]): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegationsApi.summaries().");
+    const engine = this.deps.loadDelegations();
+    const names = this.namesIn(rows);
+    log.debug("Leaving AgentDelegationsApi.summaries(). " + rows.length);
+    return rows.map(function (row) {
+      return { id: row.id, delegator: row.delegator,
+        delegatorName: names[row.delegator] || '', delegate: row.delegate,
+        delegateName: names[row.delegate] || '', sponsor: row.sponsor,
+        state: engine.stateOf(row), operations: row.operations.slice(),
+        expiresAt: row.expiresAt };
+    });
+  }
+
+  /**
+   * One page of the relationships.
+   *
+   * @param query - `agent`, `person`, `state`, `page` and `per`
+   * @returns `{ ok: true, filter, relationships, more, paging }`, or a
+   *   refusal when the register cannot be read
+   */
+  pageOf(query: Json): Json {
+    const { log, dnOf } = this.deps;
+    log.debug("Entering AgentDelegationsApi.pageOf().");
+    const engine = this.deps.loadDelegations();
+    const agents = this.deps.loadAgents();
+    const text = function (name: string): string {
+      return String(query[name] || '').trim();
+    };
+    const agent = text('agent');
+    const person = text('person');
+    const filter = { agent: agent, person: person, state: text('state') };
+    const cut = agents.pageOf(query, Infinity);
+    // A name that is nobody's matches nothing, never everything.
+    const who = person && person.indexOf(',') < 0 ? dnOf(person) : person;
+    const found = person && !who ?
+      { ok: true, relationships: [], total: 0, more: false } :
+      engine.page({ agent: UUID.test(agent) ? 'urn:uuid:' + agent : agent,
+                    person: who, state: filter.state },
+                  cut.offset, cut.perPage);
+    if (found.ok !== true) {
+      log.debug("Leaving AgentDelegationsApi.pageOf(). Refused.");
+      return found;
+    }
+    log.debug("Leaving AgentDelegationsApi.pageOf(). " + found.total);
+    return { ok: true, authority: false, filter: filter,
+      relationships: this.summaries(found.relationships), more: found.more,
+      paging: Object.assign(agents.pageOf(query, found.total),
+                            { noun: '' }) };
+  }
+
+  /**
+   * One relationship, with what is above it, under it and open on it.
+   *
+   * @param id - the relationship id
+   * @returns the answer, or a refusal
+   */
+  oneOf(id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegationsApi.oneOf().");
+    const engine = this.deps.loadDelegations();
+    const result = engine.read(id);
+    if (!result || result.ok !== true) {
+      log.debug("Leaving AgentDelegationsApi.oneOf(). Refused.");
+      return result;
+    }
+    const onward = engine.page({ parent: id }, 0, PART_MAX);
+    if (onward.ok !== true) {
+      log.debug("Leaving AgentDelegationsApi.oneOf(). Unreadable.");
+      return onward;
+    }
+    // The row is what was granted; this is what a use would be given now,
+    // and null when a use would be refused.
+    const now = engine.liveById(id);
+    const chain = engine.chainOf(id);
+    log.debug("Leaving AgentDelegationsApi.oneOf().");
+    return {
+      ok: true,
+      authority: result.authority,
+      relationship: result.relationship,
+      passesOn: now && now.ok === true ? {
+        scopes: now.relationship.scopes,
+        operations: now.relationship.operations,
+        audiences: now.relationship.audiences,
+        resources: now.relationship.resources } : null,
+      state: engine.stateOf(result.relationship),
+      chain: chain && chain.ok === true ?
+        this.summaries(chain.rows.slice().reverse()) : null,
+      onward: this.summaries(onward.relationships),
+      onwardTotal: onward.total,
+      sessions: this.deps.loadSessions().openOn(id),
+      waiting: this.deps.loadApprovals().waitingOn(id).map(
+        function (one: Json): Json {
+          return { id: one.id, operation: one.operation,
+            resource: one.resource, at: one.at, expiresAt: one.expiresAt };
+        }),
+      standing: this.deps.loadStanding().listOf(id).slice(0, PART_MAX)
+        .map(function (one: Json): Json {
+          return { id: one.id, state: one.state, operation: one.operation,
+            resource: one.resource, chosenBy: one.chosenBy, runs: one.runs,
+            maxRuns: one.maxRuns, endsAt: one.endsAt };
+        })
+    };
+  }
+
+  /**
    * Runs one act. Grant is given the body unchanged, complete the id and the
    * operations, and the others the relationship id only.
    *
@@ -167,13 +348,15 @@ class AgentDelegationsApi {
    * @param body - the parsed body
    * @param actor - the caller, for the history and the audit row; never a
    *   field of the body
+   * @param reason - why, as the caller typed it
    * @returns the engine's answer, or a promise of it
    */
-  perform(action: string, body: Json, actor: string): Json {
+  perform(action: string, body: Json, actor: string,
+          reason = ''): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegationsApi.perform(). " + action);
     const engine = this.deps.loadDelegations();
-    const by = { actor: actor, through: 'management' };
+    const by = { actor: actor, through: 'management', reason: reason };
     let result: Json = null;
     if (action === 'grant') {
       // The register's door, not the engine's: it refuses a restricted
@@ -232,29 +415,46 @@ class AgentDelegationsApi {
         tag: 'Directory', operationId: 'getAgentDelegation',
         mirrors: 'GET /admin/agent-delegations',
         parameters: [
-          { name: 'relationship', in: 'query', required: true,
+          { name: 'relationship', in: 'query', required: false,
             schema: { type: 'string', maxLength: 128 },
-            description: 'The relationship id this service assigned. ' +
-              'Empty is refused. There is no list of every relationship.' }
+            description: 'One relationship, by the id this service ' +
+              'assigned. Empty is the list.' },
+          { name: 'agent', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 1024 },
+            description: 'Only relationships that this agent delegates or ' +
+              'receives: its id, its urn or its distinguished name.' },
+          { name: 'person', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 1024 },
+            description: 'Only relationships that this person delegated ' +
+              'or sponsors, by username or distinguished name. The ' +
+              'distinguished name of a group or an application does too.' },
+          { name: 'state', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 32 },
+            description: 'What a relationship is now: active, suspended, ' +
+              'expired or revoked. expired is one whose time is over and ' +
+              'that nobody revoked. An unknown value matches nothing.' },
+          { name: 'page', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1, examples: [1] },
+            description: 'Which page of the match to return. A page past ' +
+              'the end returns the last one.' },
+          { name: 'per', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1,
+              maximum: CommonProperties.AGENT_PAGE_MAX, examples: [50] },
+            description: 'Rows per page. Defaults to ' +
+              CommonProperties.AGENT_PAGE_DEFAULT + ' and is capped at ' +
+              CommonProperties.AGENT_PAGE_MAX + '.' }
         ],
         handler: function (req, res): Promise<void> {
           log.debug("Entering the management API delegation read.");
           return Promise.resolve().then(function (): void {
             const query = (req && req.query) || {};
             const id = String(query.relationship || '').trim();
-            if (!id) {
-              self.sendRefusal(res, NAME_CODE, [NAME],
-                HttpStatus.BAD_REQUEST);
-              log.debug("Leaving the management API delegation read. " +
-                "No id.");
-              return;
-            }
-            const result = self.deps.loadDelegations().read(id);
+            const result = id ? self.oneOf(id) : self.pageOf(query);
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || STORE_CODE;
               const status = code === 'STS-AGENT-0072' ?
                 HttpStatus.NOT_FOUND :
-                (code === STORE_CODE ?
+                ([STORE_CODE, UNREADABLE_CODE].indexOf(code) >= 0 ?
                   HttpStatus.SERVICE_UNAVAILABLE :
                   HttpStatus.BAD_REQUEST);
               self.sendRefusal(res, code,
@@ -263,19 +463,7 @@ class AgentDelegationsApi {
                 "Missing.");
               return;
             }
-            // The row is what was granted; this is what a use would be
-            // given now, and null when a use would be refused.
-            const now = self.deps.loadDelegations().liveById(id);
-            self.sendJson(res, HttpStatus.OK, {
-              ok: true,
-              authority: result.authority,
-              relationship: result.relationship,
-              passesOn: now && now.ok === true ? {
-                scopes: now.relationship.scopes,
-                operations: now.relationship.operations,
-                audiences: now.relationship.audiences,
-                resources: now.relationship.resources } : null
-            });
+            self.sendJson(res, HttpStatus.OK, result);
             log.debug("Leaving the management API delegation read.");
           }).catch(function (e: Json): void {
             log.error(codes.tag('STS-AGENT-0181') +
@@ -319,8 +507,17 @@ class AgentDelegationsApi {
               "No id.");
             return Promise.resolve();
           }
+          const reason = REASONED.indexOf(action) >= 0 ?
+            self.reasonOf(body) : '';
+          if (reason === null) {
+            self.sendRefusal(res, REASON_CODE, [REASON],
+              HttpStatus.BAD_REQUEST);
+            log.debug("Leaving the management API delegation action. " +
+              "Reason.");
+            return Promise.resolve();
+          }
           return Promise.resolve().then(function (): Json {
-            return self.perform(action, body, caller.name);
+            return self.perform(action, body, caller.name, reason);
           }).then(function (result: Json): void {
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || STORE_CODE;

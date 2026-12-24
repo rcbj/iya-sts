@@ -928,6 +928,37 @@ class AgentSessions {
   }
 
   /**
+   * This agent's newest sessions, for an administrator's page.
+   *
+   * @param agentId - the agent, in any of its spellings
+   * @param limit - the most to answer
+   * @returns the sessions, newest first, ended ones included
+   */
+  recentOf(agentId: unknown, limit: number): SessionView[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.recentOf().");
+    const rows = this.agentQuery(agentId) ? this.ordered(
+      store.keys('agent:' + this.agentKey(agentId))) : [];
+    log.debug("Leaving AgentSessions.recentOf(). " + rows.length);
+    return rows.reverse().slice(0, limit).map((row) => this.view(row));
+  }
+
+  /**
+   * The sessions of one delegation that have not ended, for an
+   * administrator's page. There are at most `LIVE_CAP`.
+   *
+   * @param delegationId - the delegation
+   * @returns the sessions, newest first
+   */
+  openOn(delegationId: unknown): SessionView[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.openOn().");
+    const rows = this.ordered(store.keys('open:' + this.text(delegationId)));
+    log.debug("Leaving AgentSessions.openOn(). " + rows.length);
+    return rows.reverse().map((row) => this.view(row));
+  }
+
+  /**
    * The newest live session of one delegation. Ended ones are not read.
    *
    * @param agentId - the agent, in any of its spellings

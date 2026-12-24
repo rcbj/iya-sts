@@ -106,6 +106,7 @@ const CONSOLE: Record<string, string> = {
   '/admin/agents': 'agents.html',
   '/admin/agent-accountability':
     'agent-governance.html#the-accountability-record',
+  '/admin/agent-delegations': 'agent-delegation.html#in-the-console',
   '/admin/agent-platforms': 'agents.html#agent-platforms',
   '/admin/agent-standing': 'agent-approvals.html#a-recurring-activity',
   '/admin/agent-risk': 'agents.html#agent-risk',

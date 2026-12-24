@@ -944,10 +944,11 @@ either of them added is kept. Resuming the agent afterwards works as usual.
 **Directory → Agents** draws the list and, with `?agent=<id>`, one agent.
 The filter is a GET. Register, update, each lifecycle act, and the
 credential acts are posted on the page. One agent shows its governance, its
-credentials and its attestation digests, with the forms for what binds it, a
-request for a new sponsor, the quarantine, a review and a shutdown drill. **The
-drill stops a live agent**, and the page says so before the button. **Agent
-accountability**, linked from the list, is the
+credentials, its attestation digests and its newest sessions, with a link to
+its [delegations](agent-delegation.md#in-the-console) and the forms for what
+binds it, a request for a new sponsor, the quarantine, a review and a shutdown
+drill. **The drill stops a live agent**, and the page says so before the button.
+**Agent accountability**, linked from the list, is the
 [accountability record](agent-governance.md#the-accountability-record). A reader who may not write sees the list
 and the agent, and no form.
 
