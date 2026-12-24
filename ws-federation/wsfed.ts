@@ -610,8 +610,8 @@ class WsFederation {
     // WS-Federation carries no language hint of its own, so the order is
     // #539's: the person, the chooser's cookie, the browser, the relying
     // party's locale policy.
-    const t = PageLocale.translatorFor(req, { application: realm,
-                                              username: username });
+    const t = PageLocale.translatorFor(req,
+      { application: this.applicationNamed(realm), username: username });
     // A LINK THAT NAMED A wreply IS NOT ECHOED (STS-WSFED-0026): the refusal
     // exists so the address is not used, and the language chooser's return
     // path would otherwise carry it back onto the page; that chooser returns
@@ -873,6 +873,20 @@ class WsFederation {
     return wresult;
   }
 
+  // THE APPLICATION A `wtrealm` IS, by the name it is registered under, or the
+  // realm itself where there is none. The realm is what goes on the wire —
+  // the audience, the page, what a sign-out names — and this is what decides:
+  // whether it is registered, the role it requires, the consent it asks for
+  // and its own settings. Read by the realm, an application registered under
+  // another name had none of them.
+  private applicationNamed(realm: string): string {
+    const { applications, log } = this.deps;
+    log.debug("Entering WsFederation.applicationNamed().");
+    const found = realm ? applications.forWsfedRealm(realm) : null;
+    log.debug("Leaving WsFederation.applicationNamed().");
+    return found ? String(found.identifier) : String(realm || '');
+  }
+
   // ---------------------------------------------------------------------------
   // THE TOKEN, ENCRYPTED TO THE RELYING PARTY (#2981; rcbj: "support it where
   // the spec allows").
@@ -948,7 +962,7 @@ class WsFederation {
   private tokenRecipientFor(realm: string): any {
     const { applications, errorCodes, log, stsCrypto } = this.deps;
     log.debug("Entering WsFederation.tokenRecipientFor(). realm=" + realm);
-    const record = realm ? applications.get(realm) : null;
+    const record = realm ? applications.forWsfedRealm(realm) : null;
     const value = ((record && record.fields) || {}).samlEncryptionCertificate;
     const text = String((Array.isArray(value) ? value[0] : value) ||
                         '').trim();
@@ -1294,7 +1308,7 @@ class WsFederation {
     // sighting filed is refused like no entry. Development issues under the
     // shared entityID and files the realm, as it always did.
     if (!mode.issuesToUnregisteredApplications() &&
-        !IssuerNames.registeredApplication(realm)) {
+        !IssuerNames.registeredApplication(this.applicationNamed(realm))) {
       log.info('wsfed: refused a wsignin1.0 in product mode — the wtrealm "' +
                realm + '" is not a registered relying party.');
       errorCodes.mark(res, 'STS-WSFED-0021');
@@ -1351,7 +1365,7 @@ class WsFederation {
     // Either way it must be an absolute http(s) URL, because a form action that
     // is not one posts back to this origin and the failure reads as the relying
     // party having ignored the response.
-    const realmEntry = applications.get(realm);
+    const realmEntry = applications.forWsfedRealm(realm);
     // WHICH OF THE ENTRY'S wreply VALUES COUNT is
     // `applications.returnAddressesOf()`'s to say (2026-09-12): in product one
     // a development-mode request recorded is still marked OBSERVED and is
@@ -1367,7 +1381,7 @@ class WsFederation {
       unconfirmed: replyKnown.unconfirmed,
       attribute: 'wsfedReplyUrl',
       parameter: 'wreply',
-      application: realm
+      application: this.applicationNamed(realm)
     });
     if (!replyTo.ok) {
       log.info('wsfed: refused a wsignin1.0 for "' + realm + '": ' +
@@ -1597,7 +1611,7 @@ class WsFederation {
     // where the role step is drawn; the session that comes back holds it.
     const roleOwed = !!session && fresh.ok && !stepUpNow &&
       typeof authn.roleChoiceOwed === 'function' &&
-      authn.roleChoiceOwed(session, realm);
+      authn.roleChoiceOwed(session, this.applicationNamed(realm));
     if (session && fresh.ok && !stepUpNow && !roleOwed) {
       // SINGLE SIGN-ON JUST HAPPENED, IF THE SESSION WAS NOT MADE FOR THIS
       // REQUEST. CAEP is a vocabulary about SESSIONS and not about the protocol
@@ -1625,7 +1639,8 @@ class WsFederation {
       // passive requestor profile has no passive request, and a Deny is
       // this service's page, as every refusal before a token is.
       const consentStep = SsoConsent.check({
-        setting: 'wsfed.ssoConsent', application: realm,
+        setting: 'wsfed.ssoConsent',
+        application: this.applicationNamed(realm),
         username: String((session.user || {}).username || ''),
         passive: false,
         denied: !!String((req.query || {}).consent_error || '') });
@@ -1636,7 +1651,8 @@ class WsFederation {
         const toScreen = SsoConsent.begin({
           returnTo: PASSIVE_PATH + (consentBack ? '?' + consentBack : ''),
           username: String((session.user || {}).username || ''),
-          application: realm, decision: consentStep.decision,
+          application: this.applicationNamed(realm),
+          decision: consentStep.decision,
           protocol: 'WS-Federation',
           details: [{ label: 'wtrealm', value: realm },
                     { label: 'wreply', value: String(wreply || '') }]
@@ -1653,7 +1669,8 @@ class WsFederation {
                                consentStep.why);
       }
       log.debug("The session stands, so the sign-in response goes out now.");
-      notePresented(session, 'WS-Federation', req, realm);
+      notePresented(session, 'WS-Federation', req,
+                  this.applicationNamed(realm));
       log.debug("Leaving WsFederation.signIn().");
       return this.issueSignInResponse(req, res, params, session, realm, wreply,
                                       asked.tokenType);
@@ -1748,7 +1765,7 @@ class WsFederation {
       // is the raw wtrealm: the registry is keyed by the identifier a protocol
       // presented, and one this service has never heard of simply has no entry,
       // which is not an error.
-      application: realm,
+      application: this.applicationNamed(realm),
       details: [
         { label: 'wtrealm', value: realm,
           note: 'the relying party this token is for, and the assertion\'s ' +
@@ -1791,7 +1808,8 @@ class WsFederation {
     const { applications, config, log } = this.deps;
     log.debug("Entering WsFederation.switchOn(). " + settingKey + " for " +
               (realm || '(none)'));
-    const value = applications.settingFor(realm || '', settingKey, config);
+    const value = applications.settingFor(this.applicationNamed(realm),
+                                          settingKey, config);
     const on = String(value).toLowerCase() === 'true';
     log.debug("Leaving WsFederation.switchOn(). " + on);
     return on;
@@ -1808,7 +1826,7 @@ class WsFederation {
   private registeredReplyOf(realm: string): string {
     const { applications, log } = this.deps;
     log.debug("Entering WsFederation.registeredReplyOf(). " + realm);
-    const entry = applications.get(realm) || {};
+    const entry = applications.forWsfedRealm(realm) || {};
     const known = applications.returnAddressesOf(entry, 'wsfedReplyUrl');
     const observed = applications.observedReturnAddresses(entry)
       .filter(function (row) {
@@ -1985,7 +2003,7 @@ class WsFederation {
     // And a required dynamic role the session chose nothing for (#1072).
     const roleOwed = !!session && !fresh &&
       typeof authn.roleChoiceOwed === 'function' &&
-      authn.roleChoiceOwed(session, realm);
+      authn.roleChoiceOwed(session, this.applicationNamed(realm));
     if (!session || fresh || roleOwed) {
       // TO THE SIGN-IN SCREEN AND BACK TO THIS LINK, which runs again from
       // the top with a session — the switch and the reply address are asked
@@ -2000,7 +2018,7 @@ class WsFederation {
         accountChoice: fresh ? 'never' : '',
         // The relying party, so an entry naming a federation relationship
         // sends the person to that partner, as at `/wsfed`.
-        application: realm,
+        application: this.applicationNamed(realm),
         details: [
           { label: 'wtrealm', value: realm,
             note: 'the relying party this identity provider is signing you ' +
@@ -2023,7 +2041,8 @@ class WsFederation {
     // page can send a browser to, so it asks too. It comes back as itself,
     // without `consent_error`; a Deny is this service's page.
     const consentStep = SsoConsent.check({
-      setting: 'wsfed.ssoConsent', application: realm,
+      setting: 'wsfed.ssoConsent',
+      application: this.applicationNamed(realm),
       username: String((session.user || {}).username || ''),
       passive: false,
       denied: !!String(query.consent_error || '') });
@@ -2033,7 +2052,8 @@ class WsFederation {
       const toScreen = SsoConsent.begin({
         returnTo: linkPath + (consentBack ? '?' + consentBack : ''),
         username: String((session.user || {}).username || ''),
-        application: realm, decision: consentStep.decision,
+        application: this.applicationNamed(realm),
+        decision: consentStep.decision,
         protocol: 'WS-Federation',
         details: [{ label: 'wtrealm', value: realm },
                   { label: 'wreply', value: String(wreply || '') }]
@@ -2051,7 +2071,8 @@ class WsFederation {
     }
     // SINGLE SIGN-ON, for `signIn()`'s reason: CAEP's `session-presented`
     // is about the session, whichever door presented it.
-    notePresented(session, 'WS-Federation', req, realm);
+    notePresented(session, 'WS-Federation', req,
+                  this.applicationNamed(realm));
     log.debug("Leaving WsFederation.initiate(). Issuing.");
     return this.issueSignInResponse(req, res, params, session, realm, wreply,
                                     asked.tokenType,
@@ -2093,7 +2114,7 @@ class WsFederation {
     // nothing to redirect an error to. 403 rather than 400 — the request was
     // well formed and the answer is about who is asking.
     const roleAnswer = gate.check({
-      application: realm,
+      application: this.applicationNamed(realm),
       kind: gate.ISSUANCE.WSFED_TOKEN,
       // WHETHER ANYBODY AUTHENTICATED, READ OFF THE SESSION (2026-09-05).
       //
@@ -2146,7 +2167,7 @@ class WsFederation {
         forceKey: eapSignIn.forceKey,
         phishingClass: eapSignIn.phishingClass,
         protocol: 'WS-Federation',
-        application: realm,
+        application: this.applicationNamed(realm),
         details: [
           { label: 'wtrealm', value: realm,
             note: 'it allows signing in with ' +
@@ -2193,7 +2214,7 @@ class WsFederation {
                   eapSignIn.forceKey,
         phishingClass: eapSignIn.phishingClass,
         protocol: 'WS-Federation',
-        application: realm,
+        application: this.applicationNamed(realm),
         details: [
           { label: 'wtrealm', value: realm,
             note: 'signing in to it asks for a ' + roleAnswer.risk.factor +
@@ -2231,7 +2252,7 @@ class WsFederation {
                   eapSignIn.forceKey,
         phishingClass: eapSignIn.phishingClass,
         protocol: 'WS-Federation',
-        application: realm,
+        application: this.applicationNamed(realm),
         details: [
           { label: 'wtrealm', value: realm,
             note: 'signing in to it asks for a ' + (ca.factor || 'mfa') +
@@ -2313,7 +2334,7 @@ class WsFederation {
     // empty. A list rather than two calls, because two calls would count two
     // authentications for one sign-in response.
     applications.seen({
-      identifier: realm,
+      identifier: this.applicationNamed(realm),
       kind: ['wsfed-relying-party',
              tokenType === SAML2_TOKEN_TYPE ? 'saml2-service-provider' :
              'saml11-relying-party'],
@@ -2357,7 +2378,8 @@ class WsFederation {
     // when the token dies. That was already true of the literal and is the
     // property worth keeping.
     const lifetimeMin =
-      Number(applications.settingFor(realm || '', 'wsfed.assertionLifetimeMin',
+      Number(applications.settingFor(this.applicationNamed(realm),
+                                     'wsfed.assertionLifetimeMin',
                                      config)) || 60;
     // SIGNED OFF THE EVENT LOOP where the realm's XML key is in the HSM
     // (#1955 P8 follow-up): the builders' async twins, which sign a software
@@ -2501,7 +2523,7 @@ class WsFederation {
 
     // THE PAGE'S LANGUAGE (#539): the relying party's — its wtrealm is the
     // application a locale policy names — and the person's.
-    const t = PageLocale.forPage({ application: realm,
+    const t = PageLocale.forPage({ application: this.applicationNamed(realm),
                                    username: user.username });
     const hold = RedirectNotice.holds(res.req, String(wreply || ''));
     this.sendSignInResponse(res,
@@ -2561,7 +2583,7 @@ class WsFederation {
       // application's `wsfedSignOutUri`, every value of it, where it has one.
       // A wreply is where the sign-in response went, which need not be where
       // the application wants its cleanup, and it is what a request supplied.
-      const entry: any = applications.get(realm);
+      const entry: any = applications.forWsfedRealm(realm);
       const declared = [].concat((entry && entry.fields &&
                                   entry.fields.wsfedSignOutUri) || [])
         .map(String).filter(Boolean);
@@ -2691,7 +2713,7 @@ class WsFederation {
     if (allowed && !mode.acceptsUnregisteredAddresses()) {
       allowed = [String(params.wtrealm || '')].concat(realms)
         .filter(Boolean).some(function (realm) {
-          const entry: any = applications.get(realm);
+          const entry: any = applications.forWsfedRealm(realm);
           return !!entry && [].concat(
             applications.returnAddressesOf(entry, 'wsfedReplyUrl').registered,
             (entry.fields && entry.fields.wsfedSignOutUri) || [])
