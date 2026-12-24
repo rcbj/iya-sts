@@ -727,7 +727,7 @@ function kit(name) {
            resetProcess: resetProcess, app: app, appSet: appSet,
            person: person, browser: browser, toSignIn: toSignIn,
            signIn: signIn, consent: consent, answerAt: answerAt,
-           basic: basic, b64u: b64u,
+           basic: basic, b64u: b64u, keep: keep,
            keyPair: keyPair, jws: jws, jwe: jwe, decode: decode,
            thumbprint: thumbprint, dpop: dpop, pkce: pkce, rand: rand,
            codeCount: codeCount, codeAfter: codeAfter, listener: listener,

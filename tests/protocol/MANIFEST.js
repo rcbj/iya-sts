@@ -3368,6 +3368,49 @@ const JOBS = [
   // (conditional_access, conditional_access_doors).
   { file: 'sts_conditional_access_rules.js', browser: false, local: true,
     optIn: '444' },
+  // ---------------------------------------------------------------------
+  // #444's D12, PHASE 10 (2026-12-24): OPENID4VC. Same rules as phase 5's
+  // to 8's blocks: throwaway realms, codes off /admin-api/audit, realms
+  // removed only when STS_TEST_REMOVE_REALMS=1; none is exclusive. The jobs
+  // share vc_wire_kit.js (LOCAL_HELPERS) over oauth_wire_kit.js. tests/
+  // CLAUDE.md lists the in-process files that cannot be asked from outside.
+  // ---------------------------------------------------------------------
+  // D12 (#444): whom a presented credential signs in and each reason it
+  // signs nobody in, by code, in both modes; suspended, revoked, signed
+  // out (oid4vp_sign_in, oid4vp_sign_in_formats).
+  { file: 'sts_oid4vp_signin_refusals.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): the Digital Credentials API's request, answer and refusals
+  // (oid4vp_dc_api).
+  { file: 'sts_oid4vp_dc_api.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): a wallet beside a second factor and a realm's requirement
+  // (oid4vp_wallet_mfa).
+  { file: 'sts_oid4vp_wallet_factors.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): the portal's wallet page: an offer, the history, a batch
+  // and its copies, Remove, the signing algorithm (portal_wallet,
+  // portal_wallet_batch, portal_wallet_history, portal_wallet_signing_alg).
+  { file: 'sts_portal_wallet.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): the status lists, the reference in each format, a status
+  // set and honoured, a foreign issuer's list, and the trusted list
+  // (vc_status_list, vc_trusted_list). Its development half listens for
+  // the service.
+  { file: 'sts_vc_status_lists.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): post-quantum Request Objects, holders and credentials, and
+  // the wallet compatibility mode (oid4vc_pq_algorithms).
+  { file: 'sts_oid4vc_pq_algorithms.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): another authority's mdoc, each refusal by its own check,
+  // and this realm's own once revoked (vc_mdoc, vc_mdoc_own_status).
+  { file: 'sts_oid4vp_mdoc_foreign.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): who reaches the W3C VC API and what it refuses, by code
+  // (vc_api).
+  { file: 'sts_vc_api_gates.js', browser: false, local: true,
+    optIn: '444' },
   // The uma.* settings (#444): twelve of the fifteen, each one acting on
   // what a client, a resource owner or an administrator is answered (the
   // other three are sts_uma_codes.js's).
@@ -3683,6 +3726,11 @@ const LOCAL_HELPERS = [
   // resource-owner harness, entries with gnap_client.js's keys, a
   // resource server introspecting, a scheduler job run and waited for.
   'gnap_wire_kit.js',
+  // D12 (#444, phase 10): a realm whose people hold credentials, a wallet's
+  // keys, proofs and presentations in three formats, a presentation request
+  // by reference and through the Digital Credentials API, a verification an
+  // administrator starts.
+  'vc_wire_kit.js',
   // LOCALISED (#571, rcbj's decision): it signs in at /authn/login, a
   // static surface over /authn-api since #571, through `authn_signin.js`;
   // it was a copy of the parent's (listed in HELPERS until then).
