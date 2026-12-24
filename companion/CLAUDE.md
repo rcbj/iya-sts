@@ -318,6 +318,8 @@ own (`gateway.scope`) and then the tool's. In product mode a token that asked
 for the permissions of several APIs would be addressed to all of them, and
 both the gateway and the tool refuse one addressed to anybody else. A tool's
 `scope` may be the permission's full identifier; its token carries the name.
+A Transaction Token has no scope that its access token has not, so the gateway
+declares a permission of the tool's name where one is to go through to it.
 
 What must stay true:
 

@@ -206,4 +206,4 @@ class AgentTool {
   }
 }
 
-module.exports = { AgentTool: AgentTool };
+module.exports = { AgentTool: AgentTool, carried: carried };

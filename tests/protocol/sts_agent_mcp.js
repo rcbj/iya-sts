@@ -413,8 +413,9 @@ async function transactionTokens() {
   const lab = world.lab;
   const read = lab.tool(READ);
   const own = lab.agents.own;
-  const mine = await lab.own(lab.gateway, lab.enter);
-  const txn = await lab.transactionToken('own', mine, lab.enter);
+  const scope = lab.through(read);
+  const mine = await lab.own(lab.gateway, scope);
+  const txn = await lab.transactionToken('own', mine, scope);
   const call = function (more) {
     log.debug('Entering call().');
     log.debug('Leaving call().');
@@ -444,7 +445,7 @@ async function transactionTokens() {
 
   // Below the caller's as the gateway's is, and beside it.
   // A new token of the caller's, for that agent: the gateway has the other.
-  const next = await lab.held('beside', lab.gateway, lab.enter,
+  const next = await lab.held('beside', lab.gateway, scope,
     await lab.own(lab.addressOf('beside'), 'openid'));
   job.check('11. the realm says which delegations are above one, and only ' +
     'then', function () {
@@ -454,11 +455,11 @@ async function transactionTokens() {
                        lab.agents.beside.delegation);
     assert.ok(!('relationshipAncestors' in claimsOf(mine)));
   });
-  const sibling = await lab.transactionToken('beside', next, lab.enter);
+  const sibling = await lab.transactionToken('beside', next, scope);
   refused(await call({ 'Txn-Token': sibling }), other,
     '11. one of a delegation beside the gateway\'s is refused');
-  const away = await lab.held('apart', lab.gateway, lab.enter);
-  const unrelated = await lab.transactionToken('apart', away, lab.enter);
+  const away = await lab.held('apart', lab.gateway, scope);
+  const unrelated = await lab.transactionToken('apart', away, scope);
   refused(await call({ 'Txn-Token': unrelated }), other,
     '11. and one of the same person\'s other delegation');
   const direct = await lab.own(read.audience, read.scope);

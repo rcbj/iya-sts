@@ -107,9 +107,17 @@ async function lab(root, realm) {
   const within = tools.filter(function (one) {
     return one.name !== OUTSIDE;
   });
+  // The gateway's own permission for a tool. An agent whose Transaction Token
+  // goes through to the tool asks the gateway for it: a Transaction Token has
+  // no scope its access token has not.
+  const through = function (tool) {
+    log.debug('Entering through().');
+    log.debug('Leaving through().');
+    return gateway + tool.permission;
+  };
   const permissions = tools.map(function (one) {
     return one.scope;
-  }).concat(enter);
+  }).concat(enter, tools.map(through));
   const clientOf = function (name) {
     log.debug('Entering clientOf().');
     log.debug('Leaving clientOf().');
@@ -294,9 +302,12 @@ async function lab(root, realm) {
   const receivers = tools.map(apiOf);
   // The gateway takes a token from each agent, and exchanges it for a tool's.
   await application(door, keys[door], { oauthAudience: [gateway],
-    oauthPermissionBaseUri: gateway, oauthPermission: [ENTER],
+    oauthPermissionBaseUri: gateway, oauthPermission: [ENTER].concat(
+      tools.map(function (one) {
+        return one.permission;
+      })),
     oauthDelegatedPermission: permissions.filter(function (one) {
-      return one !== enter;
+      return one.indexOf(gateway) !== 0;
     }),
     oauthGrantType: [EXCHANGE],
     appDelegationSemantics: ['delegation', 'impersonation'],
@@ -345,7 +356,7 @@ async function lab(root, realm) {
     }));
   const covered = within.map(function (one) {
     return one.scope;
-  }).concat(enter, 'openid');
+  }).concat(enter, within.map(through), 'openid');
 
   // One delegation, `to` below `from`'s own when it has one.
   async function delegate(from, to, terms) {
@@ -380,7 +391,8 @@ async function lab(root, realm) {
 
   log.debug('Leaving lab().');
   return { base: base, realm: realm, username: username, password: password,
-    dn: dn, gateway: gateway, enter: enter, addressOf: addressOf,
+    dn: dn, gateway: gateway, enter: enter, through: through,
+    addressOf: addressOf,
     agents: agents, setup: setup, signIn: signIn,
     own: own, held: held, transactionToken: transactionToken, tools: tools,
     signed: signed, at: at, bearer: bearer, run: run,
