@@ -291,7 +291,7 @@ impl Requests {
     }
 
     fn is_room(&self, more: usize) -> Result<(), Problem> {
-        let most = self.number("accessRequestMaxPending");
+        let most = self.number("authzen.accessRequestMaxPending");
         let most = usize::try_from(most).unwrap_or(0);
         // As Node: one more only under the bound, several up to it.
         if !self.stores().is_room(more, most) {
@@ -510,7 +510,7 @@ impl Requests {
             asked,
         } = of.checked;
         let id = format!("arq_{}", crate::oauth::random_id(24));
-        let expires = now + self.number("accessRequestLifetimeS");
+        let expires = now + self.number("authzen.accessRequestLifetimeS");
         let or = |value: &Json, otherwise: Json| match value {
             Json::Null => otherwise,
             value => value.clone(),
@@ -680,7 +680,7 @@ impl Requests {
 
     // The shape of a bulk request, and its items.
     fn items<'a>(&self, given: &'a Json) -> Result<&'a [Json], Problem> {
-        let most = self.number("accessRequestMaxBulkItems");
+        let most = self.number("authzen.accessRequestMaxBulkItems");
         let items = given["items"].as_array().map(Vec::as_slice);
         let items = items.filter(|all| {
             !all.is_empty()
@@ -896,8 +896,8 @@ impl Requests {
         } = of;
         let now = self.now();
         let until = now
-            + self.number("accessRequestLifetimeS")
-            + self.number("accessRequestMaxApprovalS")
+            + self.number("authzen.accessRequestLifetimeS")
+            + self.number("authzen.accessRequestMaxApprovalS")
             + RETENTION_S;
         let ids: Vec<String> =
             tasks.iter().map(|one| text(&one["id"])).collect();

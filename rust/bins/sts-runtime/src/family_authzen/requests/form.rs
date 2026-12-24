@@ -131,7 +131,7 @@ impl Requests {
         let terms = &row["terms"];
         let on = self.on();
         let echoed = second_of(&text(&row["denialExpiresAt"])).unwrap_or(0);
-        let most = self.number("accessRequestMaxApprovalS");
+        let most = self.number("authzen.accessRequestMaxApprovalS");
         let allowed = whole(&terms["maxSeconds"]);
         let listed = terms["entitlements"].as_array().filter(|_| on.catalogs);
         let listed: Vec<Json> = listed

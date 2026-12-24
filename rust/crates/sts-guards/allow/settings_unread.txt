@@ -290,19 +290,6 @@ profilePhoto.cacheFederated
 [feature] directory agent | risk scoring and its datasets
 risk.geoMinimumCount
 
-[feature] directory agent | reports
-report.artifactBytesPerPerson
-report.artifactRetentionS
-report.artifactsPerPerson
-report.asyncMaxBytes
-report.asyncMaxMs
-report.jobRetentionS
-report.maxConcurrentPerRealm
-report.maxConcurrentPerSubject
-report.pdfMaxPages
-report.pdfMaxRows
-report.syncMaxBytes
-report.syncMaxMs
 
 [feature] directory agent | the forwarded copy of CSP reports
 cspReports.forwardUrl
@@ -327,28 +314,6 @@ scimClient.timeoutMs
 
 [feature] Villanelle | OpenID Federation
 
-[feature] Villanelle | the AuthZEN API and its access requests
-authzen.accessRequestActor
-authzen.accessRequestActorAssertions
-authzen.accessRequestActorRouting
-authzen.accessRequestBulk
-authzen.accessRequestBulkCallbacks
-authzen.accessRequestCatalogItemFields
-authzen.accessRequestCatalogScopes
-authzen.accessRequestCatalogs
-authzen.accessRequestDenialLifetimeS
-authzen.accessRequestDisplay
-authzen.accessRequestEmergencyS
-authzen.accessRequestLifetimeS
-authzen.accessRequestMaxApprovalS
-authzen.accessRequestMaxBulkItems
-authzen.accessRequestMaxDenials
-authzen.accessRequestMaxPending
-authzen.accessRequestRetryAfterS
-authzen.accessRequestSignals
-authzen.accessRequestStandingCallbacks
-authzen.callbackAttempts
-authzen.callbackBackoffS
 
 [feature] Villanelle | announcements
 ssf.announcementMaxChars
