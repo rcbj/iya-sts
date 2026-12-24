@@ -4655,8 +4655,17 @@ memory mode, development, and every in-process test.
   walking every token. A bound kept by walking (`forgetStaleRefreshTokens()`'s
   cap) is the cache's business on demand, and `onDemandLive()` says so.
 * **A read that fails answers absent** (STS-STORE-0084), and so does a body
-  that will not open (STS-STORE-0085): every reader of these stores refuses
-  what it cannot find, which is the safe side.
+  that will not open (STS-STORE-0085): the readers of these stores refuse
+  what they cannot find, which is the safe side. **It is not REMEMBERED as
+  absent** (#3219): only the store's own answer is, and a key-resident store
+  keeps the key. It is remembered as UNREAD, per key and realm for
+  `UNREAD_MS` (five seconds, `common/realms.js`), because each ask holds the
+  event loop for a round trip and a row that will not open stays so: until
+  then nothing is asked again, `getOrThrow()` and a strict store throw, and
+  `get()` answers absent. A write or delete of the key, another process's
+  change and the realm's removal forget it. Both codes are logged once per
+  row in the same time (`sayUnread()`). A reader to whom absent lets
+  something in asks `getOrThrow()`.
 * **An indexed store is not on demand until its index is COMPLETE.** A row
   stored before schema version 24 has no index row, so a lookup would miss
   it — a revoked family's older tokens among them. Until the store's
@@ -6203,6 +6212,9 @@ per cell. In multi-cell mode the scheduler claims those runs under
 `scheduler.run.global` (`tiers.GLOBAL_RUN_SCOPE`), and the tiered driver keeps
 that scope in the global database (`claimTierOf()`); `purgeClaims()` runs on
 both. A new job that writes global state belongs on that list.
+
+**SO IS THE CLAIM OF THE START THAT WRITES THE ROOT'S REVOCATION LIST (#3228)**
+(`tiers.ROOT_REVOCATIONS_SCOPE`): it writes the service's own row.
 
 **AND `pki.js`'s BUILD CLAIM IS THE GLOBAL TIER'S TOO (2026-11-14)**
 (`tiers.PKI_BUILD_SCOPE`, `pki.build`). Every certificate authority row is

@@ -251,10 +251,21 @@ function child() {
     store.get('flaky');
     store.get('flaky');
     failing = false;
-    note(asked.filter(function (a) {
-      return a === 'read:flaky';
-    }).length === 2,
-         'D6. a read that failed is not remembered as absent',
+    const flaky = function () {
+      return asked.filter(function (a) {
+        return a === 'read:flaky';
+      }).length;
+    };
+    const flakyOnce = flaky();
+    const clock = Date.now;
+    Date.now = function () {
+      return clock() + 6000;
+    };
+    store.get('flaky');
+    Date.now = clock;
+    note(flakyOnce === 1 && flaky() === 2,
+         'D6. a read that failed is not asked again for a few seconds, and ' +
+         'is after them, long before an absent key would be',
          JSON.stringify(asked));
 
     stored.set('never', { family: 'f', n: 9 });

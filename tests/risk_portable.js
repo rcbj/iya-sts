@@ -144,7 +144,10 @@ function recorder() {
       return one({ realm: '', dataset: 'd', version: 'v' });
     }
     if (name === 'upsertSubject.lock') {
-      return one({ level: 'LOW', crossed_at: '0' });
+      return one({ level: 'LOW', crossed_at: '0', actions: '{}' });
+    }
+    if (name === 'owedStep.lock') {
+      return one({ actions: '{"owed":{"HIGH":{"claim":"a1","level":"HIGH"}}}' });
     }
     if (name === 'beginVersion.reload') {
       return { rows: [], rowCount: 0, affectedRows: 0 };
@@ -257,6 +260,10 @@ async function exercise(ops) {
   await ops.riskSubjectOf('r', 'alice');
   await ops.riskUpsertSubject({ realm: 'r', subject: 'alice', score: 1,
                                 level: 'HIGH', updatedAt: 5 });
+  await ops.riskOwedStep({ realm: 'r', subject: 'alice', level: 'HIGH',
+                           claim: 'a1' }, 'claim', 'end-sessions');
+  await ops.riskOwedAfter(null, 5);
+  await ops.riskOwedAfter({ realm: 'r', subject: 'alice' }, 5);
   await ops.riskListSubjects('r', {});
   await ops.riskAssessmentMetrics('r', { quantiles: [0.5, 0.9] });
   await ops.riskSubjectLevels('r');
@@ -310,8 +317,8 @@ async function staticChecks(t) {
     }
   });
   const exported = Object.keys(ops);
-  t.check(exported.length === 36 && Object.keys(names).length >= 50,
-          'A1. all 36 operations sent their statements, each named',
+  t.check(exported.length === 38 && Object.keys(names).length >= 50,
+          'A1. all 38 operations sent their statements, each named',
           exported.length + ' operation(s), ' + Object.keys(names).length +
           ' distinct statement(s): ' + Object.keys(names).join(' '));
   const pgOnly = [

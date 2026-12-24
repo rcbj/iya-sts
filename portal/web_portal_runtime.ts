@@ -426,7 +426,7 @@ class PortalRuntime extends SpaClient {
       this.prefix + String(saved.returnTo || kit.BASE));
     await this.route();
     // What the page held when a step had to leave it (#2220).
-    this.restorePageState();
+    await this.restorePageState();
     // AN ACCOUNT THIS TAB ADDED TO THE BROWSER is announced, so the other
     // tabs' menus are read again (#561); a reload as the same account is
     // not a change.
@@ -909,7 +909,7 @@ class PortalRuntime extends SpaClient {
    */
   async leaveForStepUp(scope: string, prompt: string): Promise<void> {
     // THE PAGE'S CHOICES GO FIRST (#2220), as the console's do (#508).
-    this.savePageState();
+    await this.savePageState();
     await this.beginSignIn(this.here() + String(this.env.location.hash || ''),
       prompt ? { scope: scope, prompt: prompt, max_age: '0' }
              : { scope: scope });
@@ -921,8 +921,8 @@ class PortalRuntime extends SpaClient {
    *
    * @returns nothing
    */
-  savePageState(): void {
-    WebPageState.save(this.env, RESTORE_KEY, {
+  async savePageState(): Promise<void> {
+    await WebPageState.save(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
   }
 
@@ -932,8 +932,8 @@ class PortalRuntime extends SpaClient {
    *
    * @returns nothing
    */
-  restorePageState(): void {
-    const done = WebPageState.take(this.env, RESTORE_KEY, {
+  async restorePageState(): Promise<void> {
+    const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
     if (done.state === 'none') {
       return;
@@ -945,8 +945,11 @@ class PortalRuntime extends SpaClient {
     const main = doc && doc.querySelector ? doc.querySelector('.main') : null;
     if (main && t && t.has(key)) {
       WebSafeDom.insert(main, 'afterbegin', '<div class="' +
-        (done.state === 'other' ? 'err' : 'ok') + '" role="status">' +
-        t.html(key) + '</div>');
+        (done.state === 'other' || done.unplaced ? 'err' : 'ok') +
+        '" role="status">' +
+        (done.unplaced && !done.restored ? '' : t.html(key)) + (done.unplaced
+          ? t.html('browser.stateUnplaced', { n: done.unplaced }) : '') +
+        '</div>');
     }
   }
 
@@ -1180,7 +1183,7 @@ class PortalRuntime extends SpaClient {
     // replaced on each. Nothing where the shell carries no brand, which is
     // every shell of a realm that set nothing.
     const brand = WebSurface.brandOf(doc.documentElement);
-    doc.title = title + ' — ' + (brand.name || 'IYA STS');
+    doc.title = title + ' — ' + (brand.name || 'Iya-STS');
     // THE PAGE FOOTER the shell drew, below every page, framed or bare, in
     // the person's language (`common/web_footer.ts`).
     const footer = WebFooter.drawnIn(doc, this.t);
@@ -1235,7 +1238,7 @@ class PortalRuntime extends SpaClient {
     this.flash = null;
     const body = v.page.render(v.json, ctx);
     if ((v.page.access || 'person') !== 'person') {
-      const title = v.page.title ? v.page.title(v.json, ctx) : 'IYA STS';
+      const title = v.page.title ? v.page.title(v.json, ctx) : 'Iya-STS';
       // `bare()` stays path-agnostic: a problem page and "not a page" use
       // it too, and neither is a portal page with documentation (#895).
       this.put(title, PortalShell.bare(

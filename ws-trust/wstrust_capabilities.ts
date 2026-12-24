@@ -16,7 +16,7 @@
 // conditions that decide it. It is built from the same flags the endpoint
 // reads (`WsTrustMetadata.liveFlags()`), so it changes when they do.
 //
-// It is published as an IYA-STS extension, NOT as a WS-* standard: the
+// It is published as an Iya-STS extension, NOT as a WS-* standard: the
 // document at `GET /sts/metadata/capabilities`, in the namespace
 // `urn:iya-sts:metadata:token-capabilities:1`, validated by the schema at
 // `GET /sts/metadata/capabilities.xsd`. The WSDL names that document, and

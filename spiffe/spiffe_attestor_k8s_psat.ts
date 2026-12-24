@@ -224,7 +224,14 @@ class K8sPsatAttestor {
     // `outbound-k8s-api`'s truststores where it is assigned (#2118).
     const assigned = cluster.caFile ? null :
       OutboundTls.assignedCa('outbound-k8s-api');
-    const ca = assigned && !assigned.problem ? String(assigned.ca || '') :
+    if (assigned && assigned.problem) {
+      // The token under review is itself a credential: it goes to no server
+      // the assignment does not vouch for.
+      log.debug("Leaving K8sPsatAttestor.reach(). An unusable assignment.");
+      // error-code: none — turned into STS-SPIFFE-0099 by the caller
+      throw new Error(assigned.problem.why);
+    }
+    const ca = assigned ? String(assigned.ca) :
       caFile ? readNamed(caFile, { fs: fs }) : '';
     const token = tokenFile ? readNamed(tokenFile, { fs: fs }).trim() : '';
     log.debug("Leaving K8sPsatAttestor.reach().");

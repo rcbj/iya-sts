@@ -1188,6 +1188,14 @@ created), and anything else about the issue (`STS-ADMIN-0901`) or the revoke
 | **Rotation revokes automatically** | Reissuing a use case's Issuing CA puts every leaf it had signed on its own list and the replaced CA on the Intermediate's, as `superseded`; importing one puts the replaced CA on the Intermediate's list the same way. A leaf already revoked keeps its first entry and is never re-issued (see [Editing it](#editing-it)). |
 | **The holders are told** | Revoking an Issuing CA or an Intermediate, and building, rebuilding, reissuing, renewing, importing or removing an authority, sends a CAEP `credential-change` to every person who holds a live certificate beneath it. That is `update` when this service re-issued the certificate, and `revoke` when it now chains to nothing (#244). A compromise reason adds RISC `credential-compromise`, and a certificate enrolled over ACME, EST or SCEP is never re-issued. See [CAEP events](caep-events.md#credential-change). |
 
+**The Root has one list.** A revocation or a release with `ca` = `root` is a
+service administrator's act and is made on the Root's own list, whichever
+realm it is asked for in or names. Earlier releases could keep one elsewhere.
+The first start after the upgrade puts those kept for the default realm or the
+process branch on the Root's list, with their own date and reason, writes an
+audit row for each and logs `STS-PKI-0339`. Those kept for another realm it only
+names, as `STS-PKI-0338`: revoke each certificate again if it should be revoked.
+
 **AND IT CONSULTS THEM.** A certificate PRESENTED to this service is checked
 under `pki.revocationCheck`:
 
@@ -1529,7 +1537,7 @@ token has a setting of its own choosing between them:
 
 | Value | The header carries |
 |---|---|
-| `x5u` *(default)* | `https://<host>/pki/chain/<realm or default>/<sha256>.pem` — the chain in PEM, leaf first, the service Root last. About a hundred bytes. |
+| `x5u` *(default, except for credentials)* | `https://<host>/pki/chain/<realm or default>/<sha256>.pem` — the chain in PEM, leaf first, the service Root last. About a hundred bytes. |
 | `x5c` | The same chain inline, base64 DER. Four certificates, several kilobytes on every token. |
 | `both` | Both. |
 | `none` | Neither — the header is exactly what it was before this existed. |
@@ -1542,7 +1550,7 @@ token has a setting of its own choosing between them:
 | `oauth2.userinfoCertificateHeader` | OAuth 2.0 / OIDC | signed UserInfo responses |
 | `oauth2.introspectionCertificateHeader` | OAuth 2.0 / OIDC | RFC 9701 JWT introspection responses |
 | `oauth2.signedMetadataCertificateHeader` | OAuth 2.0 / OIDC | `signed_metadata` of both discovery documents |
-| `oid4vci.credentialCertificateHeader` | OID4VCI | dc+sd-jwt and jwt_vc_json credentials |
+| `oid4vci.credentialCertificateHeader` | OID4VCI | dc+sd-jwt and jwt_vc_json credentials, and their status lists. **`x5c` by default**, unlike the others: HAIP 1.0 requires it |
 | `oid4vci.signedMetadataCertificateHeader` | OID4VCI | the credential issuer's `signed_metadata` |
 | `oid4vp.requestObjectCertificateHeader` | OID4VP | the Verifier's Request Object |
 | `ssf.setCertificateHeader` | SSF | Security Event Tokens, CAEP and RISC included |
@@ -2197,6 +2205,54 @@ curl -sk -X POST https://localhost:8081/admin-api/pki/revoke -H "$H" \
 curl -sk -X POST https://localhost:8081/admin-api/pki/clear -H "$H" \
   -H 'Content-Type: application/json' -d '{}'
 ```
+
+### Not waiting for a slow build
+
+A build makes about fifty signatures. With most key algorithms that is a second
+or two. With the slow SLH-DSA parameter sets it is a minute or more, which is
+longer than many clients, proxies and load balancers wait. `build`,
+`build-scope` and `recertify` therefore take `"async": true`:
+
+```bash
+curl -sk -X POST https://localhost:8081/admin-api/pki/build -H "$H" \
+  -H 'Content-Type: application/json' \
+  -d '{"keyAlg":"slh-dsa-shake-256s","async":true}'
+# 201 {"ok":true,"accepted":true,"runId":"m-…","run":"/admin-api/pki/run?run=m-…", …}
+
+curl -sk "https://localhost:8081/admin-api/pki/run?run=m-…" -H "$H"
+# {"ok":true,"action":"build","state":"running", …}
+# {"ok":true,"action":"build","state":"done","answer":{"ok":true,"chain":{…}}, …}
+```
+
+* `state` is `queued`, `running`, `done` or `failed`. Once the act is over,
+  `answer` is what the same request without `async` would have answered: a
+  refusal is `failed`, with its `errors`.
+* The act is a run of the scheduler's job `pki.hierarchy-now`, so it starts at
+  the scheduler's next tick (`scheduler.tickS`), and a trust realm runs one at a
+  time, in the order they were asked. A second build asked while one runs waits
+  for it. With five already waiting, another is refused with 503 and
+  `Retry-After`; the same act asked twice while it waits is one run, recorded
+  under whoever asked first, and the second answer says `alreadyQueued`.
+* A build asked **without** `async` while others wait does not wait for them:
+  it runs at once, and the waiting builds then replace what it made.
+* **Accept a 200 as well.** Where that job is switched off
+  (`scheduler.enabled`, `scheduler.disabledJobs`), the act runs in the request
+  and answers as it does without `async`.
+* A request that could not succeed, such as a signature algorithm the key cannot
+  produce, is refused with 400 and nothing is queued.
+* If the node running it stops, another takes the run over after the job's time
+  limit, fifteen minutes. A build that had already been kept is not made twice.
+* With two-person approval on, `build-scope` is held first. Approving it answers
+  200 when the run is **queued**, not when it has run: the approval's
+  `outcome.run`, and `result.runId` in the answer, name the run to follow, and
+  the run's `requestedVia` names the approval.
+* A finished run is kept as long as any other (`scheduler.runHistoryCount`,
+  `scheduler.runHistoryHours`), and `GET /admin-api/pki` always has the
+  hierarchy as it is. The whole `answer` is kept for an hour, on the ten latest
+  runs of a trust realm; after that `answer` says only that the act was done.
+
+The console's Build, Rebuild and Renew buttons do this, and show how the run
+stands under the form. Leaving the page does not stop it.
 
 **The workbench has eight of its own, and every one of them takes and returns the
 whole form.** That is not an API shaped by a page: `apply-profile` rewrites

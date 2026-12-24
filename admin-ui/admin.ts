@@ -3738,7 +3738,7 @@ class AdminConsole {
               (up ? up.href : "none"));
     const html = '<!DOCTYPE html>\n<html lang="en"><head><meta ' +
       'charset="utf-8"><meta name="viewport" content="width=device-width, ' +
-      'initial-scale=1"><title>' + this.esc(title) + ' — IYA STS ' +
+      'initial-scale=1"><title>' + this.esc(title) + ' — Iya-STS ' +
       'admin</title><style>' + this.stylesheet() +
       '</style></head><body>' +
       // Drawn by `web_shell.ts` (#446), from the shell answer the static
@@ -4947,7 +4947,7 @@ class AdminConsole {
       // The set the route sends the policy from (#2402); a
       // caller that only reads the bytes passes none.
       scripts: scripts || ShellDocument.scripts(),
-      title: 'IYA STS admin',
+      title: 'Iya-STS admin',
       leavingNotice: true,
       attributes: [['data-sts-oauth', there.oauth || ''],
                    ['data-sts-api', there.api || ''],
@@ -4955,7 +4955,7 @@ class AdminConsole {
       stylesheets: ['/admin/console.css'],
       script: '/admin/console.js',
       open: '<div class="shell"><div class="main"><div class="card">' +
-            '<h1>IYA STS admin</h1>',
+            '<h1>Iya-STS admin</h1>',
       close: '</div></div></div>',
       refusal: refused
         ? this.warn(this.esc(registered.why || 'This console cannot sign ' +

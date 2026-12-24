@@ -1,0 +1,443 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: owed_signals.ts
+//
+// ===========================================================================
+// WHAT IS STILL OWED TO A SIGNAL THIS SERVICE RECEIVED (#62, #373): the
+// reactions the `signal-response` policy could not be asked about, or could
+// not decide on, when the event arrived.
+//
+// Two receivers take Security Event Tokens in: this service's own surfaces
+// (`ssf_receivers.ts`) and a federation relationship's (`ssf_transmitters.ts`).
+// Each accepts an event it verified, by push or by poll, and a transmitter
+// that was told so does not send it again. So an event nobody decided on is
+// kept HERE, in the unit that accepts it, and is asked about again by the
+// scheduler job `ssf.owed-signals` until it has been answered. Refusing it
+// instead would leave it to the transmitter to send it again, which RFC 8935
+// does not oblige one to do; that is done only where it cannot be kept
+// (`keep()` answering false).
+//
+// ---------------------------------------------------------------------------
+// THE RULES.
+//
+// * **ONE ROW PER EVENT TOKEN AND RECEIVER**, `<receiver>|<jti>`, holding its
+//   claims and, per event type, the reactions still undecided. What was
+//   decided on arrival was taken then and is not on it. The token is not kept.
+// * **ONE CALLER ANSWERS A RECEIVER'S ROWS AT A TIME**, of every node: a
+//   cluster claim, given back when it is done.
+// * **IN THE ORDER THEY ARRIVED, FOR ONE SUBJECT.** An account-enabled must
+//   not be answered before the account-disabled it lifts. A row that stays
+//   owed therefore holds back every later one about the same subject, and an
+//   event that arrives while one about its subject waits joins the queue
+//   (`waitingFor()`). Subjects do not hold each other back.
+// * **EACH REACTION ONCE**: a second claim, per event and reaction, taken
+//   before the act and kept. The lock alone is not enough, because the next
+//   holder may not have applied the last one's deletes yet. A reaction whose
+//   act then fails is not tried again: trying twice could take it twice.
+//   `giveBack()` is for one that found it could not begin.
+// * **WHAT BEGAN AFTER THE EVENT IS NOT ITS TO END.** Each receiver narrows a
+//   late reaction to what was there when the event was received (`at`).
+//
+// A LIBRARY (rule 3): it registers no route, and requires neither receiver.
+// ===========================================================================
+
+import helpers = require('../common/helpers');
+import InstanceSlot = require('../common/instance_slot');
+import realms = require('../common/realms');
+import errorCodes = require('../common/error_codes');
+import clusterClaims = require('../cluster/cluster_claims');
+import SsfProperties = require('./properties');
+
+type Json = any;
+
+const ANSWERING = 'ssf.owed-answering';
+const REACTION = 'ssf.owed-reaction';
+
+// Per realm, and rare: a row is here only while nobody could decide on it.
+const owed = realms.map({ persist: 'ssf.owedSignals' });
+
+// Why each `<realm>|<receiver>` last still owed something, so that a run
+// every minute says it once and not every minute. This process's own.
+const said = new Map<string, string>();
+
+interface OwedSignalsDeps {
+  log: typeof helpers.log;
+  errorCodes: typeof errorCodes;
+  clusterClaims: typeof clusterClaims;
+  now: () => number;
+  // Brings this process up to what the others have written.
+  catchUp: () => Promise<unknown>;
+}
+
+/**
+ * The received signals whose reactions could not be decided yet, and the one
+ * way they are answered later.
+ */
+class OwedSignals {
+  /**
+   * Builds the register over its dependencies.
+   *
+   * @param deps - the logger, the error codes, the claims, a clock and the
+   * change log's catch-up
+   */
+  constructor(private readonly deps: OwedSignalsDeps) {
+    deps.log.debug("Entering OwedSignals.constructor().");
+    deps.log.debug("Leaving OwedSignals.constructor().");
+  }
+
+  /**
+   * Returns the dependencies built from the real modules.
+   *
+   * @returns the dependencies
+   */
+  static defaultDeps(): OwedSignalsDeps {
+    helpers.log.debug("Entering OwedSignals.defaultDeps().");
+    helpers.log.debug("Leaving OwedSignals.defaultDeps().");
+    return { log: helpers.log, errorCodes: errorCodes,
+      clusterClaims: clusterClaims,
+      now: function (): number {
+        return Date.now();
+      },
+      catchUp: function (): Promise<unknown> {
+        return require('../persistence/persistence').syncNow();
+      } };
+  }
+
+  /**
+   * Keeps an event until it can be decided on.
+   *
+   * @param row - `receiver`, `jti`, `claims`, `about` (what the event is
+   * about, for the order), `pending` (event type URI → the reactions still
+   * undecided, or null for every one), `blocked` (the types whose block was
+   * made on arrival) and `why`
+   * @returns false when as many wait as may, and it was not kept
+   */
+  keep(row: Json): boolean {
+    const { log, errorCodes, now } = this.deps;
+    log.debug("Entering OwedSignals.keep(). " + row.receiver);
+    const key = row.receiver + '|' + row.jti;
+    if (!owed.has(key) && this.full(row.receiver)) {
+      log.error(errorCodes.tag('STS-SSF-0174') + 'ssf: ' +
+                SsfProperties.OWED_SIGNALS_MAX + ' signals received by ' +
+                row.receiver + ' are waiting to be decided on, which is as ' +
+                'many as are kept; ' + row.jti + ' was not accepted.');
+      log.debug("Leaving OwedSignals.keep(). Full.");
+      return false;
+    }
+    owed.set(key, { receiver: String(row.receiver), jti: String(row.jti),
+      at: now(), claims: row.claims, about: row.about || [],
+      pending: row.pending, blocked: row.blocked || [],
+      why: String(row.why || '') });
+    log.debug("Leaving OwedSignals.keep().");
+    return true;
+  }
+
+  /**
+   * Says whether as many events wait for a receiver as are kept.
+   *
+   * @param receiver - the receiver
+   * @returns true when one more would not be kept
+   */
+  full(receiver: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering OwedSignals.full(). " + receiver);
+    const most = SsfProperties.OWED_SIGNALS_MAX;
+    // Counted only where it could be so.
+    const yes = owed.size >= most && this.rowsOf(receiver).length >= most;
+    log.debug("Leaving OwedSignals.full(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Says whether an event is waiting to be decided on.
+   *
+   * @param receiver - who received it
+   * @param jti - the event token's id
+   * @returns true while it waits
+   */
+  has(receiver: string, jti: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering OwedSignals.has(). " + receiver);
+    log.debug("Leaving OwedSignals.has().");
+    return owed.has(receiver + '|' + jti);
+  }
+
+  /**
+   * Says whether an event about the same subject is waiting, so that a later
+   * one has to wait behind it.
+   *
+   * @param receiver - who received it
+   * @param about - what the later event is about
+   * @returns true when one waits
+   */
+  waitingFor(receiver: string, about: string[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering OwedSignals.waitingFor(). " + receiver);
+    const found = this.rowsOf(receiver).some(function (row: Json): boolean {
+      return row.about.some(function (one: string): boolean {
+        return about.indexOf(one) >= 0;
+      });
+    });
+    log.debug("Leaving OwedSignals.waitingFor(). " + found);
+    return found;
+  }
+
+  /**
+   * The receivers something is waiting for in the ambient realm.
+   *
+   * @returns their names
+   */
+  receivers(): string[] {
+    const { log } = this.deps;
+    log.debug("Entering OwedSignals.receivers().");
+    const out: string[] = [];
+    owed.forEach(function (row: Json): void {
+      if (out.indexOf(row.receiver) < 0) {
+        out.push(row.receiver);
+      }
+    });
+    log.debug("Leaving OwedSignals.receivers(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Forgets what waits for one receiver: everything, when it is gone, or one
+   * event that was not accepted after all.
+   *
+   * @param receiver - the receiver
+   * @param jti - the one event token's id, or absent for every one
+   * @returns how many rows went
+   */
+  forget(receiver: string, jti?: string): number {
+    const { log } = this.deps;
+    log.debug("Entering OwedSignals.forget(). " + receiver);
+    const rows = this.rowsOf(receiver).filter(function (row: Json): boolean {
+      return jti === undefined || row.jti === jti;
+    });
+    rows.forEach(function (row: Json): void {
+      owed.delete(row.receiver + '|' + row.jti);
+    });
+    log.debug("Leaving OwedSignals.forget(). " + rows.length);
+    return rows.length;
+  }
+
+  // One receiver's rows, in the order they arrived.
+  private rowsOf(receiver: string): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering OwedSignals.rowsOf(). " + receiver);
+    const rows: Json[] = [];
+    owed.forEach(function (row: Json): void {
+      if (row.receiver === receiver) {
+        rows.push(row);
+      }
+    });
+    rows.sort(function (a: Json, b: Json): number {
+      return a.at - b.at || (a.jti < b.jti ? -1 : 1);
+    });
+    log.debug("Leaving OwedSignals.rowsOf(). " + rows.length);
+    return rows;
+  }
+
+  /**
+   * Sets out to take one reaction to an event that waited: true for one
+   * caller of every node.
+   *
+   * @param row - the row
+   * @param uri - the event type
+   * @param reaction - the reaction
+   * @returns a promise of `{ mine }`, with `key`, which names the reaction,
+   * and `handle` when it is this caller's, and `why` when the claims could
+   * not be asked
+   */
+  async claim(row: Json, uri: string, reaction: string): Promise<Json> {
+    const { log, clusterClaims } = this.deps;
+    log.debug("Entering OwedSignals.claim(). " + reaction);
+    const key = uri + '|' + reaction;
+    if ((row.begun || []).indexOf(key) >= 0) {
+      // Claimed by an earlier run that could not finish it nor give it back.
+      log.debug("Leaving OwedSignals.claim(). Begun before.");
+      return { mine: true, key: key, handle: null };
+    }
+    const got: Json = await clusterClaims.claim({ scope: REACTION,
+      value: [row.receiver, row.jti, uri, reaction].join('|'),
+      ttlMs: SsfProperties.PARTNER_SET_KEEP_MS });
+    log.debug("Leaving OwedSignals.claim(). " + got.ok);
+    return got.ok ? { mine: true, key: key, handle: got.handle }
+      : { mine: false, why: got.reason === 'used' ? '' :
+          'the claim store could not be asked (' +
+          (got.why || 'no reason given') + ')' };
+  }
+
+  /**
+   * Gives a claimed reaction back, because nothing of it was done.
+   *
+   * @param claimed - what `claim()` answered
+   * @returns a promise of false when the store did not take it back
+   */
+  async giveBack(claimed: Json): Promise<boolean> {
+    const { log, clusterClaims } = this.deps;
+    log.debug("Entering OwedSignals.giveBack().");
+    const released = await clusterClaims.release(claimed.handle);
+    log.debug("Leaving OwedSignals.giveBack(). " + released);
+    return released === true;
+  }
+
+  /**
+   * Answers what waits for one receiver in the ambient realm, in order.
+   *
+   * @param receiver - the receiver
+   * @param act - decides on one row and takes what is permitted; answers
+   * `{ pending, why, begun }`, `pending` what is still undecided, null for
+   * nothing, and `begun` the keys of the claims that could not be given back.
+   * Its second argument is the run's own map, for what the policy said to a
+   * question another row asks as well
+   * @returns a promise of `{ answered, owed }`
+   */
+  async answer(receiver: string,
+               act: (row: Json, asked: Map<string, Json>) => Promise<Json>):
+    Promise<Json> {
+    const { log, clusterClaims, now } = this.deps;
+    log.debug("Entering OwedSignals.answer(). " + receiver);
+    const out = { answered: 0, owed: this.rowsOf(receiver).length };
+    if (!out.owed) {
+      log.debug("Leaving OwedSignals.answer(). Nothing waits.");
+      return out;
+    }
+    const lock: Json = await clusterClaims.claim({ scope: ANSWERING,
+      value: receiver, ttlMs: SsfProperties.PARTNER_SET_HANDLING_MS });
+    if (!lock.ok) {
+      if (lock.reason !== 'used') {
+        this.stillOwed(receiver, out.owed, 'the claim store could not be ' +
+                       'asked (' + (lock.why || 'no reason given') + ')');
+      }
+      log.debug("Leaving OwedSignals.answer(). Not ours now.");
+      return out;
+    }
+    let why = '';
+    try {
+      const until = now() + SsfProperties.PARTNER_SET_HANDLING_MS / 2;
+      await this.deps.catchUp();
+      const rows = this.rowsOf(receiver);
+      out.owed = rows.length;
+      const behind: string[] = [];
+      const asked = new Map<string, Json>();
+      for (const row of rows) {
+        // Thousands may wait, and a row need not wait for anything itself.
+        await new Promise(function (resolve) {
+          setImmediate(resolve);
+        });
+        // The lock runs out, so what is left goes to the next run.
+        if (now() > until) {
+          break;
+        }
+        const held = row.about.some(function (one: string): boolean {
+          return behind.indexOf(one) >= 0;
+        });
+        const left = held ? row : await this.answerOne(row, function (one) {
+          return act(one, asked);
+        });
+        if (left) {
+          behind.push(...row.about);
+          why = why || left.why;
+        } else {
+          out.owed--;
+          out.answered++;
+        }
+      }
+    } finally {
+      await clusterClaims.release(lock.handle);
+    }
+    if (out.owed) {
+      this.stillOwed(receiver, out.owed, why || 'the run ended first');
+    } else {
+      said.delete(realms.currentId() + '|' + receiver);
+    }
+    log.debug("Leaving OwedSignals.answer(). " + JSON.stringify(out));
+    return out;
+  }
+
+  // One row: null when it is done with, else what it is now.
+  private async answerOne(row: Json, act: (row: Json) => Promise<Json>):
+    Promise<Json> {
+    const { log, errorCodes, now } = this.deps;
+    log.debug("Entering OwedSignals.answerOne(). " + row.jti);
+    const key = row.receiver + '|' + row.jti;
+    if (now() - row.at > SsfProperties.PARTNER_SET_MAX_AGE_S * 1000) {
+      // Past this the claims that keep a reaction to once are gone.
+      log.error(errorCodes.tag('STS-SSF-0175') + 'ssf: ' + row.jti +
+                ' from ' + row.receiver + ' waited ' +
+                SsfProperties.PARTNER_SET_MAX_AGE_S + ' seconds to be ' +
+                'decided on and is given up: ' + row.why);
+      owed.delete(key);
+      log.debug("Leaving OwedSignals.answerOne(). Given up.");
+      return null;
+    }
+    let left: Json = null;
+    try {
+      left = await act(row);
+    } catch (e) {
+      log.debug("Caught in OwedSignals.answerOne(): " +
+                ((e && e.message) || e));
+      left = { pending: row.pending, why: String((e && e.message) || e) };
+    }
+    if (!left.pending) {
+      owed.delete(key);
+      log.debug("Leaving OwedSignals.answerOne(). Answered.");
+      return null;
+    }
+    const now_ = Object.assign({}, row, { pending: left.pending,
+                                          why: String(left.why || '') },
+      left.begun && left.begun.length ? { begun: left.begun } : {});
+    if (JSON.stringify(now_) !== JSON.stringify(row)) {
+      owed.set(key, now_);
+    }
+    log.debug("Leaving OwedSignals.answerOne(). Still owed.");
+    return now_;
+  }
+
+  private stillOwed(receiver: string, count: number, why: string): void {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OwedSignals.stillOwed().");
+    const key = realms.currentId() + '|' + receiver;
+    if (said.get(key) === why) {
+      log.debug("Leaving OwedSignals.stillOwed(). Said before.");
+      return;
+    }
+    said.set(key, why);
+    log.warn(errorCodes.tag('STS-SSF-0173') + 'ssf: ' + count + ' signal(s) ' +
+             'received by ' + receiver + ' are still to be decided on: ' +
+             why + '.');
+    log.debug("Leaving OwedSignals.stillOwed().");
+  }
+}
+
+const slot = new InstanceSlot<OwedSignals>(
+  'ssf/owed_signals',
+  () => new OwedSignals(OwedSignals.defaultDeps()),
+  null,
+  helpers.log);
+
+slot.buildNowUnlessDeferred();
+
+/**
+ * The received signals whose reactions could not be decided yet. A library;
+ * the functions forward to the instance the composition root installs.
+ * @namespace
+ */
+export = {
+  OwedSignals: OwedSignals,
+  installInstance: (instance: OwedSignals): void => slot.install(instance),
+  instanceOrigin: (): string => slot.origin(),
+  keep: slot.forward('keep'),
+  full: slot.forward('full'),
+  has: slot.forward('has'),
+  waitingFor: slot.forward('waitingFor'),
+  receivers: slot.forward('receivers'),
+  forget: slot.forward('forget'),
+  claim: slot.forward('claim'),
+  giveBack: slot.forward('giveBack'),
+  answer: slot.forward('answer')
+};

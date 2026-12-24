@@ -161,12 +161,20 @@ What is checked on the way in, in every mode:
   from signing in here;
 * the validity window, and that the response answers a request this service
   sent (`InResponseTo`, or the handle in `RelayState` / `wctx` / `state`),
-  unless `fedAllowUnsolicited` is on;
-* that an OAuth 2.0 or OpenID Connect answer belongs to the partner the
-  sign-in was started for: its `state` must have been minted for the
-  relationship whose endpoint received it, and an `iss` parameter (RFC 9207),
-  wherever the partner sends one, must be the partner's issuer
-  (`STS-FED-0238`);
+  unless `fedAllowUnsolicited` is on. An assertion that states no
+  `NotOnOrAfter` is accepted for `federation.requestTtlMin` from its
+  `IssueInstant`;
+* where a SAML 2.0 answer was sent: the signed assertion's bearer
+  `SubjectConfirmationData` must name this assertion consumer service as its
+  `Recipient` and carry a `NotOnOrAfter` that has not passed, and a
+  `Destination` on the `Response` must be this address (`STS-FED-0020`,
+  `STS-FED-0018`);
+* that the answer belongs to the partner the sign-in was started for, in every
+  protocol, and in product mode to the browser that started it
+  (`STS-FED-0237`). The `state`, `RelayState` or `wctx` must have been minted
+  for the relationship whose endpoint received it, and an `iss` parameter
+  (RFC 9207), wherever an OAuth 2.0 or OpenID Connect partner sends one, must
+  be the partner's issuer (`STS-FED-0238`);
 * that a SAML or WS-Federation assertion is used once. Its ID is claimed for as
   long as it is valid, whether or not it answered a request, so a captured
   assertion cannot be replayed (`STS-FED-0239`);
@@ -568,7 +576,7 @@ in, and these fields are not on it):
 |---|---|
 | `fedAutocreateUsers` | the first sign-in creates the person's entry. **Written TRUE when the relationship is created in development, and FALSE in product.** A relationship that stores neither reads the same way. A stored TRUE or FALSE always wins, including a TRUE that keeps creating in product. Off, the entry must already exist (SCIM, `/admin/users/new`, `/admin-api`); a sign-in for somebody with none is refused 403 *has not been provisioned* (`STS-FED-0090`). This switch is the only create switch on this door: on, a newcomer is created even when `ldap.autocreateUsers` is off; off, this relationship creates nobody even when that realm setting is on. Every other protocol still reads the realm setting |
 | `fedUpdateUserAttributes` | on by default. A returning person's attributes are overwritten from the latest assertion. Off, the partner's values are written only when the sign-in creates the entry |
-| `fedProvisionGroups` | **off** by default, and a missing value is off. On, each group name the assertion carries (`groups`, this realm's `groups.claimName`, and the two WS-Federation group claim URIs; not the role claim) becomes a membership of the person, on every successful sign-in. A group created this way is marked with the relationship (`federationRelationship`). A name that already exists and is not that relationship's is ignored, audited (`STS-FED-0161`, `federation.group-ignored`) and the sign-in continues. **A group that grants something by being held is never created and never joined, whether or not it exists** — the console's `admin-read` and `admin-write` (or whatever `admin.readGroup` and `admin.writeGroup` name), the `roles.remotePepGroup` and `roles.xacmlUserGroup` groups, a group a role names as its member group, a group named as an owner, an application's delegation subject group, another relationship's `fedSubjectGroup`, and a group an XACML policy names (`STS-FED-0164`, the same audit action). It does not satisfy `fedSubjectGroup`: that rule runs before anybody is added. One value is one group name. A name that cannot be a directory name is ignored the same way |
+| `fedProvisionGroups` | **off** by default, and a missing value is off. On, each group name the assertion carries (`groups`, this realm's `groups.claimName`, and the two WS-Federation group claim URIs; not the role claim) becomes a membership of the person, on every successful sign-in. A group created this way is marked with the relationship (`federationRelationship`). A name that already exists and is not that relationship's is ignored, audited (`STS-FED-0161`, `federation.group-ignored`) and the sign-in continues. **A group that grants something by being held is never created and never joined, whether or not it exists** — the console's `admin-read`, `admin-write` and `security-admin` (or whatever `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup` name), the `roles.remotePepGroup`, `roles.xacmlUserGroup`, `roles.authzenPepGroup` and `roles.pivKeyRecoveryGroup` groups, a group a role names as its member group, a group named as an owner, an application's delegation subject group, another relationship's `fedSubjectGroup`, and a group an XACML policy names (`STS-FED-0164`, the same audit action). It does not satisfy `fedSubjectGroup`: that rule runs before anybody is added. One value is one group name. A name that cannot be a directory name is ignored the same way |
 | `fedProvisionCap` | how many people this relationship may create. 0 is unlimited. Empty is unlimited for an enterprise partner; a consumer or social provider's relationship is created with `federation.consumerProvisionCap` (10000 by default) written here, and empty means that setting. At the cap a new subject is refused `STS-FED-0090`; a person already linked still signs in. `ldap.maxEntries` remains the realm ceiling. `fedUsers` counts a change of user, and is not this cap |
 | `fedProvisionIdleMinutes` | disable a person whose only sign-in path is this relationship, once `federationLastSeen` is older than this many minutes. Empty or 0 is off. The scheduler job `federation.provision-idle` does it; the entry and the link are kept. A local `userPassword`, or a link through another relationship, is left alone. A passkey this sweep does not see is a local path it does not count. A partner's account-disabled signal stays `STS-FED-0156` and blocks only that partner's sign-ins |
 

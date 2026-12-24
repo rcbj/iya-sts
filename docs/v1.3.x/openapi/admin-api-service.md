@@ -1669,10 +1669,11 @@ An empty object.
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
 | `(shape 2).approval.outcome.ok` | boolean |  |  |
+| `(shape 2).approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `(shape 2).approval.outcome.status` | integer |  |  |
 | `(shape 2).approval.reason` | string |  |  |
 | `(shape 2).approval.requester` | string | yes | Who asked for it. |
-| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `(shape 2).approval.what` | string |  | What it does, in a sentence. |
 | `(shape 2).message` | string |  |  |
 | `(shape 2).ok` | boolean | yes |  |
@@ -1930,10 +1931,11 @@ Scope: `admin:write`.
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
 | `(shape 2).approval.outcome.ok` | boolean |  |  |
+| `(shape 2).approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `(shape 2).approval.outcome.status` | integer |  |  |
 | `(shape 2).approval.reason` | string |  |  |
 | `(shape 2).approval.requester` | string | yes | Who asked for it. |
-| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `(shape 2).approval.what` | string |  | What it does, in a sentence. |
 | `(shape 2).message` | string |  |  |
 | `(shape 2).ok` | boolean | yes |  |
@@ -2211,10 +2213,11 @@ Scope: `admin:write`.
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
 | `(shape 2).approval.outcome.ok` | boolean |  |  |
+| `(shape 2).approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `(shape 2).approval.outcome.status` | integer |  |  |
 | `(shape 2).approval.reason` | string |  |  |
 | `(shape 2).approval.requester` | string | yes | Who asked for it. |
-| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `(shape 2).approval.what` | string |  | What it does, in a sentence. |
 | `(shape 2).message` | string |  |  |
 | `(shape 2).ok` | boolean | yes |  |
@@ -2285,6 +2288,7 @@ Scope: `admin:read`.
 | `custom[].http.http2MaxConcurrentStreams` | number |  |  |
 | `custom[].http.keepAliveTimeoutS` | number |  |  |
 | `custom[].http.maxConnections` | number |  |  |
+| `custom[].http.maxHeaderBytes` | number |  |  |
 | `custom[].http.maxRequestsPerSocket` | number |  |  |
 | `custom[].id` | string |  |  |
 | `custom[].label` | string, or null |  |  |
@@ -2324,6 +2328,7 @@ Scope: `admin:read`.
 | `listeners[].http.http2MaxConcurrentStreams` | number |  |  |
 | `listeners[].http.keepAliveTimeoutS` | number |  |  |
 | `listeners[].http.maxConnections` | number |  |  |
+| `listeners[].http.maxHeaderBytes` | number |  |  |
 | `listeners[].http.maxRequestsPerSocket` | number |  |  |
 | `listeners[].id` | string |  |  |
 | `listeners[].name` | string |  |  |
@@ -4762,10 +4767,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `command` | string |  |  |
 | `error` | string |  |  |

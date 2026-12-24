@@ -392,14 +392,14 @@ async function start(opts) {
   child.on('exit', function (code, signal) {
     exited = { code: code, signal: signal };
   });
-  log.info('starting a throwaway IYA STS on ' + url + ' (ports ' + base +
+  log.info('starting a throwaway Iya-STS on ' + url + ' (ports ' + base +
            '-' + (base + PORT_VARS.length - 1) + ', pid ' + child.pid + ')');
   const deadline = Date.now() + (opts.readyTimeoutMs || 60000);
   let rootPem = '';
   while (Date.now() < deadline) {
     if (exited) {
       log.debug('Leaving start(). The child exited.');
-      throw new Error('IYA STS exited before it answered (code ' +
+      throw new Error('Iya-STS exited before it answered (code ' +
                       exited.code + ', signal ' + exited.signal + '); see ' +
                       opts.logFile);
     }
@@ -419,7 +419,7 @@ async function start(opts) {
     const answered = (await probe(url + '/', rootPem)) > 0;
     /* eslint-enable no-await-in-loop */
     if (answered) {
-      log.info('the throwaway IYA STS is answering on ' + url);
+      log.info('the throwaway Iya-STS is answering on ' + url);
       log.debug('Leaving start(). Up.');
       // THE PORTS, BY THE NAME THE SERVICE READS THEM UNDER, and not just the
       // base (2026-09-06). A caller that needed the directory's socket was
@@ -445,7 +445,7 @@ async function start(opts) {
     log.debug("Caught in start(): " + ((e && e.message) || e));
   }
   log.debug('Leaving start(). Timed out.');
-  throw new Error('IYA STS did not answer on ' + url + ' in time; see ' +
+  throw new Error('Iya-STS did not answer on ' + url + ' in time; see ' +
                   opts.logFile);
 }
 
@@ -480,7 +480,7 @@ async function stop(instance, log) {
     new Promise(function (r) { setTimeout(function () { r(false); }, 10000); })
   ]);
   if (graceful) {
-    log.info('the throwaway IYA STS (pid ' + instance.pid + ') has stopped');
+    log.info('the throwaway Iya-STS (pid ' + instance.pid + ') has stopped');
     log.debug('Leaving stop(). Graceful.');
     return true;
   }

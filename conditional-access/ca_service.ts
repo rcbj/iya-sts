@@ -506,7 +506,9 @@ class CaService {
    *
    * @param username - the person
    * @param reason - why it was asked, for the log
-   * @returns `{ endedSessions }`
+   * @returns `{ endedSessions, undecided }`: `undecided` when the question
+   *   could not be answered, or what it ended could not be, and it has to be
+   *   asked again
    */
   reevaluate(username: string, reason: string): Json {
     log.debug('Entering CaService.reevaluate().');
@@ -533,8 +535,10 @@ class CaService {
       context.delegation = undefined;
       const decision = this.assess(context, null);
       if (!CaService.endsOnFacts(decision)) {
+        // A person's stored signals that could not be read are no answer.
+        const unread = decision.code === 'STS-CA-0014';
         log.debug('Leaving CaService.reevaluate(). No ending.');
-        return { endedSessions: false };
+        return { endedSessions: false, undecided: unread };
       }
       const ended = this.endSessions(name);
       if (ended) {
@@ -545,7 +549,7 @@ class CaService {
                String(reason || 'no reason given') + '); sessions ' +
                (ended ? 'ended.' : 'not ended.'));
       log.debug('Leaving CaService.reevaluate(). ' + ended);
-      return { endedSessions: ended };
+      return { endedSessions: ended, undecided: !ended };
     } catch (e) {
       log.debug('Caught in CaService.reevaluate(): ' +
                 ((e && (e as Error).message) || e));
@@ -553,7 +557,7 @@ class CaService {
         'conditional access could not reevaluate ' + name + ': ' +
         ((e && (e as Error).message) || e));
       log.debug('Leaving CaService.reevaluate(). Failed.');
-      return { endedSessions: false };
+      return { endedSessions: false, undecided: true };
     }
   }
 
@@ -881,19 +885,15 @@ class CaService {
     log.debug('Leaving CaService.sendHome().');
   }
 
+  // The person's standing, null for none. It throws where that cannot be
+  // read, which reevaluate() tells from having none.
   private standingOf(name: string): Json {
     log.debug('Entering CaService.standingOf().');
-    let facts: Json = null;
-    try {
-      facts = require('../risk/risk_engine').factsForIssuance({
-        subject: { kind: 'user', name: name, authenticated: true }
-      });
-    } catch (e) {
-      // No risk engine in this process: no risk facts.
-      log.debug('Caught in CaService.standingOf(): ' +
-                ((e && (e as Error).message) || e));
-      facts = null;
-    }
+    // A standing is held under its realm: without one none is ever found.
+    const facts = require('../risk/risk_engine').factsForIssuance({
+      realm: this.deps.realms.currentId(),
+      subject: { kind: 'user', name: name, authenticated: true }
+    });
     log.debug('Leaving CaService.standingOf().');
     return facts;
   }

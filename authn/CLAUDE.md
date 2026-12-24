@@ -2400,6 +2400,15 @@ fixed at start: turning it off while running is refused, because a start
 that skipped the session bodies would then answer committed sessions as
 absent. `tests/session_window.js` holds it.
 
+**A SESSION ENDED HERE IS NOT READ BACK FROM ITS OLD ROW.** Its row is in the
+store until the operation that ended it commits, and the lists of sessions
+(`sessionsForRelationship()`, `sessionsHeldUnder()`) are read from the store's
+index: one read later in the same operation found the session and
+`loadByDigest()` held it again, so the process that had ended it alone went on
+answering for it. Both doors that admit a stored row ask
+`persistence_minted.js`'s `endedHere()` first, as `applyLocally()` does for
+another process's row. `tests/session_window.js`, `endedHereCase()`.
+
 **ANOTHER NODE'S ROW IS MERGED INTO A COPY HELD WITH A WRITE PENDING
 (2026-11-14).** `considerApply()` keeps this process's copy of a session
 whose own write has not committed, and until then it ignored the other
@@ -4524,3 +4533,9 @@ up again and does not await; `backdateAuthentication()` runs on the line
 after it; and a touch held by the session window goes with its slot when the
 session ends. A caller that does hold one across an await writes through
 `noteSessionChanged()`, which asks whether the session is still there.
+
+## An application's name is a reserved username (2026-12-23)
+
+`namesAnApplication()` in `registration.ts` treats one as taken: a person of
+that name is read as the application's service account (#221) at the doors that
+take a name and a password. An administrator may still create one.

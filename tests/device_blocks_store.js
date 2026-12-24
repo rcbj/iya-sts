@@ -181,9 +181,20 @@ function child() {
          'S2b. at a passkey\'s and a certificate\'s sign-in too',
          askCertificate());
 
+    // Past the few seconds a failed read is not asked again for.
+    const realNow = Date.now;
+    let ahead = 0;
+    Date.now = function () {
+      return realNow() + ahead;
+    };
+    const later = function () {
+      ahead += 6000;
+    };
+    later();
     failing = false;
     spoiled = true;
     const unopened = [askKey('one'), askDevice()];
+    later();
     minted.setDemandBridge(null);
     const unconnected = [askKey('one'), askDevice()];
     minted.setDemandBridge(bridge);
@@ -193,7 +204,9 @@ function child() {
          unopened.concat(unconnected).join(' '));
 
     spoiled = false;
+    later();
     const recovered = [askKey('one'), askDevice(), askCertificate()];
+    Date.now = realNow;
     reads = 0;
     note(recovered.every(function (one) {
       return one === BLOCKED;

@@ -287,7 +287,7 @@ class Portal {
       // The set the route sends the policy from (#2402); a
       // caller that only reads the bytes passes none.
       scripts: scripts || ShellDocument.scripts(),
-      title: 'Your account — IYA STS',
+      title: 'Your account — Iya-STS',
       leavingNotice: true,
       attributes: [['data-sts-oauth', there.oauth || ''],
                    ['data-sts-api', there.api || ''],
