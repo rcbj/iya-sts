@@ -93,6 +93,7 @@ import clusterClaims = require('../cluster/cluster_claims');
 // The shapes of what this realm sends to and receives from a partner
 // (#1579): a leaf.
 import SsfModel = require('./ssf_model');
+import owedSignals = require('./owed_signals');
 
 type Json = any;
 type Req = import('express').Request;
@@ -202,6 +203,10 @@ const POLL_MARK_RECHECK_MS = 250;
 // The claims one SET takes (`receive()`): while it is acted on, and after.
 const SET_HANDLING = 'ssf.partner-set-handling';
 const SET_DONE = 'ssf.partner-set-done';
+// A relationship's name among the receivers of `owed_signals.ts`.
+const FEDERATION = 'federation:';
+// What a row says of an event nobody could decide on yet.
+const NOT_YET = 'not decided yet';
 
 interface TransmittersDeps {
   log: typeof helpers.log;
@@ -1773,10 +1778,35 @@ class SsfTransmitters {
             'be confirmed. Send it again shortly.' };
     }
     try {
+      if (claimed.state === 'mine') {
+        // What another process keeps waiting about this subject is known
+        // here before this one is acted on.
+        await require('../persistence/persistence').syncNow();
+      }
       const result = await this.actOnSet(record, claims, verified, via,
                                          claimed.state === 'stale');
+      if (result.owed) {
+        // WHAT IS OWED IS WRITTEN DOWN BEFORE THE SET COUNTS AS SEEN, for
+        // the partner forgets it once it is accepted.
+        const kept = result.kept && await this.writtenDown();
+        if (!kept) {
+          // Not seen, then: the partner's next copy is looked at whole.
+          inbox.delete(record.fedId + '|' + String(claims.jti));
+          owedSignals.forget(FEDERATION + record.fedId, String(claims.jti));
+          log.debug("Leaving SsfTransmitters.receive(). Not kept.");
+          return { ok: false, retry: true, err: 'invalid_request',
+            code: result.kept ? 'STS-SSF-0173' : 'STS-SSF-0174',
+            description: 'This Security Event Token cannot be decided on ' +
+              'now. Send it again shortly.' };
+        }
+      }
       if (claimed.state === 'mine') {
         await this.setDone(record, claims);
+      }
+      if (result.behind) {
+        // It joined others about the same subject, which may be decidable
+        // by now.
+        await this.answerOwed(record.fedId);
       }
       log.debug("Leaving SsfTransmitters.receive(). Handled.");
       return result;
@@ -1859,6 +1889,89 @@ class SsfTransmitters {
     log.debug("Leaving SsfTransmitters.setDone().");
   }
 
+  // Commits what is written so far: false when it could not be.
+  private async writtenDown(): Promise<boolean> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering SsfTransmitters.writtenDown().");
+    try {
+      await owedSignals.writtenDown();
+    } catch (e) {
+      log.error(errorCodes.tag('STS-SSF-0173') + 'ssf: a signal nobody ' +
+                'could decide on could not be written down, and is not ' +
+                'accepted: ' + ((e && e.message) || e));
+      log.debug("Leaving SsfTransmitters.writtenDown(). Not written.");
+      return false;
+    }
+    log.debug("Leaving SsfTransmitters.writtenDown().");
+    return true;
+  }
+
+  // What an event is about, for the order events are answered in: the person
+  // here, or the subject as the partner wrote it.
+  private aboutOf(uri: string, mapped: Json, subject: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.aboutOf().");
+    log.debug("Leaving SsfTransmitters.aboutOf().");
+    if (!/\/device-compliance-change$/.test(uri) && mapped.username) {
+      return 'user:' + String(mapped.username).toLowerCase();
+    }
+    return 'subject:' + JSON.stringify((subject && subject.device) ||
+                                       subject);
+  }
+
+  /**
+   * Decides again on the signals one relationship's partner sent that nobody
+   * could decide on, in the ambient realm: in the order they arrived for one
+   * subject, each reaction once, and only on what was there when the event
+   * was received.
+   *
+   * @param fedId - the relationship
+   * @returns a promise of `{ answered, owed }`
+   */
+  answerOwed(fedId: string): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.answerOwed(). " + fedId);
+    log.debug("Leaving SsfTransmitters.answerOwed().");
+    return owedSignals.answer(FEDERATION + fedId, async (row: Json,
+                                                         asked: Json) => {
+      const record = this.deps.federation().get(fedId);
+      if (!record) {
+        return { pending: null };
+      }
+      if (!this.receives(record)) {
+        return { pending: row.pending, why: 'the relationship, or its ' +
+                                            'signals, are turned off' };
+      }
+      const subject = row.claims.sub_id || null;
+      const mapped = this.personFor(record, subject);
+      const late: Json = { row: row, pending: {}, why: '', asked: asked };
+      const done: Json[] = [];
+      for (const uri of Object.keys(row.pending)) {
+        done.push(...await this.actOn(record, uri,
+          row.claims.events[uri] || {}, mapped, subject, row.jti, late));
+      }
+      const left = Object.keys(late.pending).length > 0;
+      const key = fedId + '|' + row.jti;
+      const held = inbox.get(key);
+      if (held && (done.length || !left)) {
+        inbox.set(key, Object.assign({}, held, { reactions:
+          (held.reactions || []).filter(function (r: Json): boolean {
+            return left || r.why !== NOT_YET;
+          }).concat(done) }));
+      }
+      const acted = done.filter(function (r: Json): boolean {
+        return !!r.done;
+      }).length;
+      if (acted) {
+        const current = this.stateOf(fedId);
+        current.counts = current.counts || {};
+        current.counts.acted = (current.counts.acted || 0) + acted;
+        this.save(current);
+      }
+      return { pending: left ? late.pending : null, why: late.why };
+    });
+  }
+
   // Acts on one SET that passed `receive()`'s checks, where it verified and
   // is not `stale`, and records it.
   private async actOnSet(record: Json, claims: Json, verified: Json,
@@ -1871,6 +1984,13 @@ class SsfTransmitters {
                                : { username: '', why: 'unverified' };
     const reactions: Json[] = [];
     let acted = 0;
+    const owing: Json = { row: null, pending: {}, why: '', blocked: [] };
+    const about = events.map((uri) => {
+      return this.aboutOf(uri, mapped, subject);
+    });
+    // One about the same subject waits, so this one waits behind it.
+    const behind = verified.ok && !stale &&
+      owedSignals.waitingFor(FEDERATION + record.fedId, about);
     if (stale) {
       log.warn(errorCodes.tag('STS-SSF-0171') + 'ssf: a SET from ' +
                record.fedId + ' was issued more than ' +
@@ -1879,8 +1999,16 @@ class SsfTransmitters {
     }
     if (verified.ok && !stale) {
       for (const uri of events) {
+        if (behind && uri.indexOf(SSF_PREFIX) !== 0) {
+          owing.pending[uri] = null;
+          owing.why = 'an earlier signal about the same subject is waiting';
+          reactions.push({ event: uri.replace(/^.*\//, ''), reaction: '',
+                           done: false, why: NOT_YET });
+          continue;
+        }
         const done = await this.actOn(record, uri, claims.events[uri] || {},
-                                      mapped, subject, String(claims.jti));
+                                      mapped, subject, String(claims.jti),
+                                      owing);
         done.forEach(function (one: Json) {
           reactions.push(one);
           if (one.done) {
@@ -1904,8 +2032,14 @@ class SsfTransmitters {
       (verified.ok ? 1 : 0);
     current.counts.acted = (current.counts.acted || 0) + acted;
     this.save(current);
+    const owed = Object.keys(owing.pending).length > 0;
+    const kept = owed && owedSignals.keep({
+      receiver: FEDERATION + record.fedId, jti: String(claims.jti),
+      claims: claims, about: about, pending: owing.pending,
+      blocked: owing.blocked, why: owing.why });
     log.debug("Leaving SsfTransmitters.actOnSet(). " + acted + " acted.");
-    return { ok: true, acted: acted };
+    return owed ? { ok: true, acted: acted, owed: true, kept: kept,
+                    behind: behind } : { ok: true, acted: acted };
   }
 
   private audienceMatches(state: Json, aud: Json): boolean {
@@ -2080,9 +2214,16 @@ class SsfTransmitters {
 
   // -------------------------------------------------------------------------
   // ONE EVENT, ACTED ON AS THE POLICY SAYS (header point 3).
+  //
+  // What could not be decided, or not be done for something that could not
+  // be read, is put in `owing.pending` under the event's URI. `owing.row` is
+  // the row being answered where the event has waited (`owed_signals.ts`):
+  // only the reactions it still owes are looked at then, each is claimed
+  // before it is taken, and it reaches what was there when it arrived.
   // -------------------------------------------------------------------------
   private async actOn(record: Json, uri: string, body: Json, mapped: Json,
-                      subject: Json, jti: string): Promise<Json[]> {
+                      subject: Json, jti: string,
+                      owing: Json): Promise<Json[]> {
     const { log, mode } = this.deps;
     log.debug("Entering SsfTransmitters.actOn(). " + uri);
     const family = uri.indexOf(CAEP_PREFIX) === 0 ? 'caep'
@@ -2090,6 +2231,7 @@ class SsfTransmitters {
       : uri.indexOf(SSF_PREFIX) === 0 ? 'ssf' : '';
     const short = uri.replace(/^.*\//, '');
     const out: Json[] = [];
+    const row = owing.row;
     if (family === 'ssf') {
       const state = this.stateOf(record.fedId);
       if (short === 'verification' && body.state &&
@@ -2135,16 +2277,44 @@ class SsfTransmitters {
     const federation = this.deps.federation();
     const pep = this.deps.signalPep();
     const RESPONSE = pep.RESPONSE || {};
-    const decided: Json = pep.decide({
+    const question = uri + '|' + String(body.current_level || '');
+    const decided: Json = (row && owing.asked.get(question)) || pep.decide({
       event: short, family: family, surface: 'federation:' + record.fedId,
       level: String(body.current_level || ''),
-      kind: federation.signsIn(record) ? 'sign-in' : 'signals-only' });
-    const permitted: string[] = decided.reactions || [];
+      kind: federation.signsIn(record) ? 'sign-in' : 'signals-only' },
+    !!row);
+    if (row) {
+      owing.asked.set(question, decided);
+    }
+    const wanted: string[] | null = row ? row.pending[uri] : null;
+    const isWanted = function (one: string): boolean {
+      log.debug("Entering isWanted().");
+      log.debug("Leaving isWanted().");
+      return !wanted || wanted.indexOf(one) >= 0;
+    };
+    const permitted: string[] = (decided.reactions || []).filter(isWanted);
+    const undecided: string[] = (decided.undecided || []).filter(isWanted);
+    const owe = function (reactions: string[], why: string): void {
+      log.debug("Entering owe().");
+      owing.pending[uri] = (owing.pending[uri] || []).concat(reactions);
+      owing.why = owing.why || why;
+      if (!row && !out.some(function (one: Json): boolean {
+        return one.why === NOT_YET;
+      })) {
+        out.push({ event: short, reaction: '', done: false, why: NOT_YET });
+      }
+      log.debug("Leaving owe().");
+    };
     const observe = mode.observesSignalsOnly();
     // A DEVICE'S COMPLIANCE (#164, #374) names a device, not a person, so it
     // is decided before the person is needed — and through the policy and
     // the observe gate like every other reaction.
     if (family === 'caep' && short === 'device-compliance-change') {
+      if (undecided.indexOf(RESPONSE.SET_DEVICE_COMPLIANCE) >= 0) {
+        owe([RESPONSE.SET_DEVICE_COMPLIANCE], decided.why);
+        log.debug("Leaving SsfTransmitters.actOn(). Device: undecided.");
+        return out;
+      }
       if (permitted.indexOf(RESPONSE.SET_DEVICE_COMPLIANCE) < 0) {
         log.debug("Leaving SsfTransmitters.actOn(). Device: not permitted.");
         return [{ event: short, reaction: '', done: false,
@@ -2154,6 +2324,15 @@ class SsfTransmitters {
         log.debug("Leaving SsfTransmitters.actOn(). Device: observed.");
         return [{ event: short, reaction: RESPONSE.SET_DEVICE_COMPLIANCE,
                   observed: true, done: false }];
+      }
+      const claimed = await this.claimLate(row, uri,
+        RESPONSE.SET_DEVICE_COMPLIANCE);
+      if (!claimed.mine) {
+        if (claimed.why) {
+          owe([RESPONSE.SET_DEVICE_COMPLIANCE], claimed.why);
+        }
+        log.debug("Leaving SsfTransmitters.actOn(). Device: not claimed.");
+        return out;
       }
       log.debug("Leaving SsfTransmitters.actOn(). A device.");
       return [this.deviceCompliance(record, body, subject)];
@@ -2177,9 +2356,10 @@ class SsfTransmitters {
     // those two apart: an unread walk must not revoke nothing, and must
     // not revoke everything.
     const sessionRevoked = family === 'caep' && short === 'session-revoked';
+    const before: number | undefined = row ? row.at : undefined;
     const partnerSessions = sessionRevoked
       ? this.partnerSessionIds(record, mapped.username,
-                               this.sessionIdOf(subject)) : null;
+                               this.sessionIdOf(subject), before) : null;
     const sessionsUnread = sessionRevoked && partnerSessions == null;
     for (const reaction of permitted) {
       if (PERSON.indexOf(reaction) < 0) {
@@ -2199,13 +2379,60 @@ class SsfTransmitters {
                    done: false });
         continue;
       }
-      out.push(await this.react(record, reaction, short, mapped.username,
-                                RESPONSE, { jti: jti,
-                                  sid: this.sessionIdOf(subject),
-                                  partnerSessions: partnerSessions,
-                                  sessionsUnread: sessionsUnread }));
+      if (row && this.needsSessions(RESPONSE, reaction, sessionRevoked) &&
+          (sessionsUnread ||
+           this.deps.authn().sessionsForRelationship(record.fedId) == null)) {
+        owe([reaction], 'the sessions could not be read');
+        continue;
+      }
+      const claimed = await this.claimLate(row, uri, reaction);
+      if (!claimed.mine) {
+        if (claimed.why) {
+          owe([reaction], claimed.why);
+        }
+        continue;
+      }
+      const done = await this.react(record, reaction, short, mapped.username,
+                                    RESPONSE, { jti: jti,
+                                      sid: this.sessionIdOf(subject),
+                                      partnerSessions: partnerSessions,
+                                      sessionsUnread: sessionsUnread,
+                                      before: before,
+                                      blocked: !!row &&
+                                        row.blocked.indexOf(uri) >= 0 });
+      if (done.unread) {
+        // Nothing of it, or not all of it, could be done without knowing
+        // what they hold. What was done is not undone by doing it again.
+        delete done.unread;
+        if (claimed.handle) {
+          await owedSignals.giveBack(claimed);
+        }
+        owe([reaction], done.why);
+        if (row) {
+          continue;
+        }
+        if (reaction === RESPONSE.BLOCK_RELATIONSHIP) {
+          owing.blocked.push(uri);
+        }
+        log.warn(this.deps.errorCodes.tag('STS-SSF-0173') + 'ssf: ' +
+                 reaction + ' to a ' + short + ' from the partner of ' +
+                 record.fedId + ' is still owed: ' + done.why + '.');
+      }
+      out.push(done);
     }
-    if (!out.length) {
+    const owedHere = undecided.filter(function (one: string): boolean {
+      return PERSON.indexOf(one) >= 0;
+    });
+    if (owedHere.length) {
+      owe(owedHere, decided.why);
+    }
+    if (wanted) {
+      // The type conditional access reads was recorded on arrival. One that
+      // only waited its turn has not been looked at yet.
+      log.debug("Leaving SsfTransmitters.actOn(). Answered late.");
+      return out;
+    }
+    if (!out.length && !owing.pending[uri]) {
       out.push({ event: short, reaction: '', done: false,
                  why: 'the signal-response policy permits no reaction' });
     }
@@ -2215,8 +2442,9 @@ class SsfTransmitters {
 
   // The ids of the sessions this relationship started for the person — the
   // one `sid` names where the event gave one — live or not yet swept (#432).
-  private partnerSessionIds(record: Json, username: string,
-                            sid: string): string[] | null {
+  // `before` leaves out what began since.
+  private partnerSessionIds(record: Json, username: string, sid: string,
+                            before?: number): string[] | null {
     const { log } = this.deps;
     log.debug("Entering SsfTransmitters.partnerSessionIds(). " +
               record.fedId);
@@ -2245,7 +2473,7 @@ class SsfTransmitters {
         return null;
       }
       held.forEach(
-        function (session: Json): void {
+        (session: Json): void => {
           const held = session && session.fedPartnerSession;
           if (!held || held.relationship !== record.fedId) {
             return;
@@ -2255,6 +2483,9 @@ class SsfTransmitters {
             return;
           }
           if (sid && String(held.sid || held.sessionIndex || '') !== sid) {
+            return;
+          }
+          if (this.beganSince(session, before)) {
             return;
           }
           out.push(String(session.id));
@@ -2268,7 +2499,7 @@ class SsfTransmitters {
   // names where the event gave one — ended through the one model, as the
   // partner's own sign-out ends them (#167).
   private endPartnerSessions(record: Json, username: string, sid: string,
-                             by: string): number | null {
+                             by: string, before?: number): number | null {
     const { log } = this.deps;
     log.debug("Entering SsfTransmitters.endPartnerSessions(). " +
               record.fedId);
@@ -2285,7 +2516,7 @@ class SsfTransmitters {
       return null;
     }
     held.forEach(
-      function (session: Json): void {
+      (session: Json): void => {
         const held = session && session.fedPartnerSession;
         if (!held || held.relationship !== record.fedId) {
           return;
@@ -2298,6 +2529,9 @@ class SsfTransmitters {
           return;
         }
         if (sid && String(held.sid || held.sessionIndex || '') !== sid) {
+          return;
+        }
+        if (this.beganSince(session, before)) {
           return;
         }
         matching.push(session);
@@ -2330,7 +2564,7 @@ class SsfTransmitters {
   private revokeGrants(record: Json, username: string, event: string,
                        by: string, actor: string,
                        partnerSessions: string[] | null,
-                       sessionsUnread?: boolean): Json {
+                       sessionsUnread?: boolean, before?: number): Json {
     const { log } = this.deps;
     log.debug("Entering SsfTransmitters.revokeGrants(). " + event);
     const logout = this.deps.logout();
@@ -2344,7 +2578,7 @@ class SsfTransmitters {
     if (sessionsUnread) {
       log.debug("Leaving SsfTransmitters.revokeGrants(). Unread.");
       return { event: event, reaction: 'signal-revoke-grants', done: false,
-               why: 'the sessions could not be read' };
+               unread: true, why: 'the sessions could not be read' };
     }
     if (partnerSessions && !partnerSessions.length) {
       log.debug("Leaving SsfTransmitters.revokeGrants(). No session named.");
@@ -2353,7 +2587,7 @@ class SsfTransmitters {
     }
     const result: Json = logout.revokeGrantsOf(username, {
       actor: actor, channel: 'internal', by: by, initiatingEntity: 'policy',
-      sessionIds: partnerSessions || undefined });
+      before: before, sessionIds: partnerSessions || undefined });
     const ended = ((result && result.terminated) || []);
     const count = function (family: string): number {
       return ended.filter(function (one: Json): boolean {
@@ -2365,6 +2599,39 @@ class SsfTransmitters {
              revoked: ended.length, gnapGrants: count('gnap'),
              oauthGrants: count('oauth-grant'), tokens: count('token'),
              codes: count('code') };
+  }
+
+  // Whether a session began at `before` or later.
+  private beganSince(session: Json, before?: number): boolean {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.beganSince().");
+    const since = before !== undefined &&
+                  (Number(session.startedAt) || 0) >= before;
+    log.debug("Leaving SsfTransmitters.beganSince(). " + since);
+    return since;
+  }
+
+  // Whether a reaction is made of the sessions the relationship started.
+  private needsSessions(RESPONSE: Json, reaction: string,
+                        sessionRevoked: boolean): boolean {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.needsSessions().");
+    log.debug("Leaving SsfTransmitters.needsSessions().");
+    return reaction === RESPONSE.END_PARTNER_SESSIONS ||
+           reaction === RESPONSE.BLOCK_RELATIONSHIP ||
+           (reaction === RESPONSE.REVOKE_GRANTS && sessionRevoked);
+  }
+
+  // Sets out to take a reaction: the arrival's own, or one that waited,
+  // which is claimed.
+  private async claimLate(row: Json, uri: string,
+                          reaction: string): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.claimLate(). " + reaction);
+    const claimed = row ? await owedSignals.claim(row, uri, reaction)
+                        : { mine: true };
+    log.debug("Leaving SsfTransmitters.claimLate(). " + claimed.mine);
+    return claimed;
   }
 
   private async react(record: Json, reaction: string, event: string,
@@ -2379,28 +2646,32 @@ class SsfTransmitters {
       if (reaction === RESPONSE.REVOKE_GRANTS) {
         const done = this.revokeGrants(record, username, event, by, actor,
                                        ctx.partnerSessions,
-                                       !!ctx.sessionsUnread);
+                                       !!ctx.sessionsUnread, ctx.before);
         log.debug("Leaving SsfTransmitters.react(). Grants.");
         return done;
       }
       if (reaction === RESPONSE.END_PARTNER_SESSIONS) {
-        const ended = this.endPartnerSessions(record, username, ctx.sid, by);
+        const ended = this.endPartnerSessions(record, username, ctx.sid, by,
+                                              ctx.before);
         if (ended == null) {
           log.debug("Leaving SsfTransmitters.react(). Partner sessions " +
                     "unread.");
           return { event: event, reaction: reaction, done: false,
-                   why: 'the sessions could not be read' };
+                   unread: true, why: 'the sessions could not be read' };
         }
         log.debug("Leaving SsfTransmitters.react(). Partner sessions.");
         return { event: event, reaction: reaction, done: true,
                  ended: ended };
       }
       if (reaction === RESPONSE.BLOCK_RELATIONSHIP) {
-        const fresh = blocks.block(record.fedId, username,
+        // One that was made when the event arrived may have been lifted by an
+        // administrator since. Only its sessions were left to end.
+        const fresh = !ctx.blocked && blocks.block(record.fedId, username,
           { event: event, jti: ctx.jti, by: by });
         // The partner stopped vouching for them, so what it vouched for
         // ends too (#373).
-        const ended = this.endPartnerSessions(record, username, '', by);
+        const ended = this.endPartnerSessions(record, username, '', by,
+                                              ctx.before);
         // The block stands. An unread walk is not "0 sessions ended".
         const unread = ended == null;
         const summary = unread
@@ -2416,10 +2687,11 @@ class SsfTransmitters {
           detail: { relationship: record.fedId, username: username,
                     event: event, ended: unread ? '' : String(ended) } });
         log.debug("Leaving SsfTransmitters.react(). Blocked.");
-        return { event: event, reaction: reaction, done: true,
+        return Object.assign({ event: event, reaction: reaction, done: true,
                  ended: unread ? 0 : ended,
                  why: unread ? 'the sessions could not be read'
-                             : (fresh ? '' : 'already blocked') };
+                             : (fresh ? '' : 'already blocked') },
+        unread ? { unread: true } : {});
       }
       if (reaction === RESPONSE.UNBLOCK_RELATIONSHIP) {
         const lifted = blocks.unblock(record.fedId, username);
@@ -2437,7 +2709,12 @@ class SsfTransmitters {
       }
       if (reaction === RESPONSE.END_PERSON_SESSIONS) {
         const logout = this.deps.logout();
-        const ended = logout ? logout.terminate(username, [], {
+        const held: string[] = logout && ctx.before !== undefined
+          ? logout.heldIds(username, ctx.before) : [];
+        // An empty selection is a global sign-out, so nothing held then is
+        // nothing to end.
+        const ended = logout && (ctx.before === undefined || held.length)
+          ? logout.terminate(username, held, {
           actor: actor, channel: 'internal', by: by,
           // The signal-response policy decided it (#242).
           initiatingEntity: 'policy' }) : null;
@@ -2582,6 +2859,7 @@ class SsfTransmitters {
     lockKeys.forEach(function (key: string): void {
       locks.delete(key);
     });
+    owedSignals.forget(FEDERATION + record.fedId);
     const lifted = blocks.clearRelationship(record.fedId);
     tokens.delete(this.tokenKey(record));
     log.debug("Leaving SsfTransmitters.forget().");
@@ -2874,6 +3152,7 @@ export = {
   pollOnce: slot.forward('pollOnce'),
   pollAll: slot.forward('pollAll'),
   receive: slot.forward('receive'),
+  answerOwed: slot.forward('answerOwed'),
   personFor: slot.forward('personFor'),
   forget: slot.forward('forget'),
   act: slot.forward('act'),

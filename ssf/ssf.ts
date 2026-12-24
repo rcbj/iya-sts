@@ -290,6 +290,9 @@ const OPT_OUT_JOB = 'risc.opt-out-effective';
 // This service's own console and portal collecting their streams by RFC 8936
 // poll (#771). See scheduleInternalPoll().
 const INTERNAL_POLL_JOB = 'ssf.internal-poll';
+// Received signals nobody could decide on, decided again.
+const OWED_SIGNALS_JOB = 'ssf.owed-signals';
+const FEDERATION = 'federation:';
 
 /**
  * The Shared Signals Framework transmitter (OpenID SSF 1.0) and its CAEP and
@@ -2094,6 +2097,67 @@ class SharedSignals {
     });
     log.debug('Leaving SharedSignals.scheduleInternalPoll(). On the ' +
               'scheduler.');
+  }
+
+  /**
+   * Registers the `ssf.owed-signals` cluster scheduler job, once.
+   */
+  scheduleOwedSignals(): void {
+    const { log } = this.deps;
+    log.debug('Entering SharedSignals.scheduleOwedSignals().');
+    const scheduler = require('../cluster/scheduler');
+    if (!scheduler.job(OWED_SIGNALS_JOB)) {
+      scheduler.register({
+        id: OWED_SIGNALS_JOB,
+        title: 'Received signals that are still to be decided on',
+        describe: 'Decides again on every Security Event Token this ' +
+                  'service received, from itself or from a federation ' +
+                  'partner, that the signal-response policy could not ' +
+                  'answer when it arrived, and takes each reaction once.',
+        owner: 'ssf/ssf.ts',
+        kind: 'cluster',
+        everyMs: function () {
+          return 60 * 1000;
+        },
+        run: () => {
+          return this.answerOwedSignals();
+        }
+      });
+    }
+    log.debug('Leaving SharedSignals.scheduleOwedSignals().');
+  }
+
+  /**
+   * The `ssf.owed-signals` job's body: every receiver something waits for,
+   * in every realm.
+   *
+   * @returns a promise of the totals
+   */
+  async answerOwedSignals(): Promise<Json> {
+    const { log, realms, errorCodes, receivers } = this.deps;
+    log.debug('Entering SharedSignals.answerOwedSignals().');
+    const total = { answered: 0, owed: 0 };
+    for (const realm of realms.list()) {
+      await realms.run(realm, async function () {
+        for (const receiver of require('./owed_signals').receivers()) {
+          try {
+            const one = receiver.indexOf(FEDERATION) === 0
+              ? await require('./ssf_transmitters')
+                .answerOwed(receiver.slice(FEDERATION.length))
+              : await receivers.answerOwed(receiver);
+            total.answered += one.answered;
+            total.owed += one.owed;
+          } catch (e) {
+            log.error(errorCodes.tag('STS-SSF-0173') + 'ssf: what waits ' +
+                      'for ' + receiver + ' could not be decided on: ' +
+                      ((e && e.message) || e));
+          }
+        }
+      });
+    }
+    log.debug('Leaving SharedSignals.answerOwedSignals(). ' +
+              JSON.stringify(total));
+    return total;
   }
 
   // The job's body: one opt-out-effective per account that is due.
@@ -6430,6 +6494,7 @@ class SharedSignals {
     instance.scheduleMaintenance();
     instance.scheduleOptOuts();
     instance.scheduleInternalPoll();
+    instance.scheduleOwedSignals();
     instance.provideCapability();
     instance.installHooks();
     instance.seedOwnReceivers();
@@ -6491,6 +6556,8 @@ export = {
   maintainStreams: slot.forward('maintainStreams'),
   transmitterVerification: slot.forward('transmitterVerification'),
   sweepSignals: slot.forward('sweepSignals'),
+  // The `ssf.owed-signals` job's body.
+  answerOwedSignals: slot.forward('answerOwedSignals'),
   consoleReport: slot.forward('consoleReport'),
   consoleAction: slot.forward('consoleAction'),
   CONSOLE_ACTIONS: SharedSignals.CONSOLE_ACTIONS,

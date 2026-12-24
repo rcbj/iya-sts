@@ -3110,8 +3110,8 @@ class Logout {
    * nothing else they hold — as a selective sign-out of those families.
    *
    * @param key - the identity key
-   * @param opts - terminate()'s options, and `sessionIds` to narrow it to
-   *   what was issued on those sessions
+   * @param opts - terminate()'s options, `sessionIds` to narrow it to what
+   *   was issued on those sessions, and `before`, heldIds()' instant
    * @returns terminate()'s result, or an empty one when nothing was held
    */
   revokeGrantsOf(key?: string, opts?: Loose): Loose {
@@ -3128,6 +3128,8 @@ class Logout {
                               : ['oauth-grant', 'token', 'code', 'gnap'];
     const ids = wanted ? this.allRows(this.contextFor(wanted)).filter((r) => {
       return families.indexOf(r.family) >= 0 && r.terminable &&
+        (options.before === undefined ||
+         (Number(r.startedAt) || 0) < options.before) &&
         (!narrowed || (!!r.sessionId && !!sessions[r.sessionId]));
     }).map((r) => {
       return String(r.id);

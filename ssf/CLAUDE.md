@@ -3053,6 +3053,9 @@ of this directory needs:
   is recorded and not acted on (STS-SSF-0171), and `iat`, which RFC 8417
   section 2.2 requires, is required.
 
+* **What could not be decided stays owed**: *A received signal is owed its
+  reactions until it is answered*, below.
+
 `tests/ssf_transmitters.js` holds all of it in process, with
 `tests/ssf_partner_set_once.js` for the last point;
 `tests/protocol/sts_ssf_foreign_receiver.js` (`local: true`) over HTTP, with
@@ -3512,3 +3515,37 @@ source scan quotes verbatim stays in that file.
   `HASH_METHODS`; `joseTable()`): a plain object answers `constructor`.
 
 `tests/ssf_partner_set_once.js` holds these too.
+
+## A received signal is owed its reactions until it is answered
+
+`owed_signals.ts`, whose header argues the rules, is shared by both receivers
+(`ssf_receivers.ts`, `ssf_transmitters.ts`). What this directory's reader
+needs beyond it:
+
+* **"Could not be decided" is the PEP's word** (`xacml_signal_pep.ts`'s
+  `undecided`): the policy could not be read, does not load, or is
+  Indeterminate in a way that a Permit could have been. A DISABLED policy has
+  decided, and so has Indeterminate{D}. Each case is STS-SSF-0110 once, at
+  arrival. A partner's reaction is also undecided while the sessions it would
+  end cannot be read; a block stands at once and only the ending is owed.
+* **The event is accepted, and the row is committed before it is**:
+  `writeScope.outside('ssf.owed-signals', …)` before a poll acknowledges and
+  before `ssf.partner-set-done` is claimed. One that cannot be kept
+  (STS-SSF-0174, the bound) or written is a 503 by push, and in a poll neither
+  acknowledged nor refused. A surface whose register is full stops
+  collecting, so the rest stay on its stream.
+* **What the owed reaction reaches is fixed at arrival** (`row.at`): sessions
+  and grants begun since are not its to end (`heldIds(username, before)`,
+  `revokeGrantsOf()`'s `before`). A surface's tokens were already narrowed by
+  the event's own time.
+* **A partner's events about one person are answered in the order they
+  came**, so an `account-enabled` waits behind the `account-disabled` before
+  it. The surfaces' reactions only end things, so their rows name no subject
+  and wait for nobody.
+* **The page's row** says `not decided yet` until the answer replaces it.
+* The job is `ssf.owed-signals`, every minute; STS-SSF-0173 says once per
+  receiver and reason that something is still owed, and STS-SSF-0175 that one
+  was given up after 29 days, one day less than a claim is kept.
+
+`tests/ssf_owed_signals.js` in process, and
+`tests/protocol/sts_ssf_owed_signals.js` over the wire.
