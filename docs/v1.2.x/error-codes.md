@@ -5919,6 +5919,8 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0353` | A change nudge to a remote PEP was not sent because the realm could not sign it (#2397): the nudge is a JWS signed with the realm's signing key in the first JOSE algorithm of the realm's signature policy that the PEP verifies (RS, PS or ES), and the signer refused. Recorded on the audit log and on the PEP's row; the PEP converges on its next poll. | none — an audit row; nothing is dialled |
 | `STS-XACML-0354` | A remote PEP credential request was refused because its PKCS #10 request is longer than 32768 characters (#2403). | action result with the reason (HTTP 400) |
 | `STS-XACML-0355` | A remote PEP reverse-proxy configuration was refused because its JSON text is longer than 1 MiB, before it was parsed (#2403). | action result with the reason (HTTP 400) |
+| `STS-XACML-0361` | Whether a person or an application holds a console role, or may be acted for, could not be read; they are treated as holding one until it can be. Logged once, not for each question. | — |
+| `STS-XACML-0362` | The entry of a console role names a client that confers it (roleConferredBy). It confers nothing; take the value off the entry. Logged once for each entry. | — |
 
 ## STS-XPEP
 
