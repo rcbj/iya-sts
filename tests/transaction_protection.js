@@ -42,7 +42,7 @@ function run(t) {
       'postSelfServiceSessionsEnd', 'postTransactionsProbe',
       'postTransactionsProbeNavigation', 'removeIssuedCredential', 'removeKey',
       'renameKey', 'revokeGnapGrant', 'revokeSshCertificate', 'setDelegate',
-      'submitOwnAgentEvidence', 'withdrawConsent'
+      'submitOwnAgentEvidence', 'superviseAgent', 'withdrawConsent'
     ],
     management: [
       'addApplicationClientSecret', 'addRoleMember', 'clearAuthenticatorApp',
