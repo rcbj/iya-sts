@@ -5854,8 +5854,8 @@ const httpListeners = [];
  * @param kind - `main`, `debugger`, `revocation` or `custom`
  * @param realmId - for `custom`, the listener's id
  * @returns `{ keepAliveTimeoutS, headersTimeoutS, maxRequestsPerSocket,
- *   maxConnections, http2, http2MaxConcurrentStreams }`, the header timeout
- *   resolved
+ *   maxConnections, maxHeaderBytes, http2, http2MaxConcurrentStreams }`, the
+ *   header timeout resolved
  */
 function httpPolicyFor(kind, realmId) {
   log.debug('Entering httpPolicyFor(). ' + kind);
@@ -5881,6 +5881,25 @@ function httpPolicyFor(kind, realmId) {
   // that is not a number.
   const streams = Math.max(1, pick('http2MaxConcurrentStreams',
                                    'http.http2MaxConcurrentStreams') || 100);
+  // THE HEADERS ONE REQUEST MAY CARRY (#3235). Never 0: node reads that as
+  // its own 16 KiB. The row's `min` is 8192, and a custom listener's
+  // definition is held to the same range here.
+  const most = TlsProperties.MOST_HEADER_BYTES;
+  const headerBytes = Math.min(most, Math.max(TlsProperties.LEAST_HEADER_BYTES,
+    pick('maxHeaderBytes', 'http.maxHeaderBytes') || most));
+  // AN OPERATOR WHO SET NODE'S OWN FLAG KEEPS WHAT THEY SET, higher or lower.
+  // NODE_OPTIONS=--max-http-header-size was the only way to change this until
+  // the setting existed, and the documentation said to use it, so an upgrade
+  // may not overrule it. The setting decides once somebody has SET it, here or
+  // for the listener: asked by where the value came from and not by what it
+  // is, so that setting it to 65536 is a decision too.
+  const flagged = require('http').maxHeaderSize;
+  const ownBytes = kind ? ownValue(kind, realmId, 'maxHeaderBytes')
+                        : undefined;
+  const source = config.sourceOf('http.maxHeaderBytes');
+  const byFlag = flagged !== TlsProperties.NODE_HEADER_BYTES &&
+                 ownBytes === undefined &&
+                 (source === 'default' || source === 'defaults');
   log.debug('Leaving httpPolicyFor().');
   return {
     keepAliveTimeoutS: keepAlive,
@@ -5891,6 +5910,7 @@ function httpPolicyFor(kind, realmId) {
                                            'http.maxRequestsPerSocket') || 0),
     maxConnections: Math.max(0, pick('maxConnections',
                                      'http.maxConnections') || 0),
+    maxHeaderBytes: byFlag ? flagged : headerBytes,
     http2: http2,
     http2MaxConcurrentStreams: streams
   };
@@ -5923,6 +5943,9 @@ function applyHttpPolicy(entry) {
   // at a maxConnections of 0.
   entry.server.maxConnections = p.maxConnections > 0 ? p.maxConnections
                                                      : Infinity;
+  // Read by node at each new HTTP/1.1 connection, on the http2 secure server
+  // as well (#3235). HTTP/2's half is in the SETTINGS below.
+  entry.server.maxHeaderSize = p.maxHeaderBytes;
   // HTTP/2 OFFERED OR NOT (#407). Only node's http2 secure server — built
   // with `allowHTTP1` for every TLS HTTP listener — speaks both, and it reads
   // `ALPNProtocols` at each new connection, so the offer changes here, in
@@ -5938,8 +5961,15 @@ function applyHttpPolicy(entry) {
     // `maxConnections` bounded connections and nothing bounded the work on
     // each. `updateSettings()` is what a new session announces; an open one
     // is sent the new SETTINGS too, and given the new idle timeout.
+    // The header list is bounded the same way (#3235), where node announces
+    // no bound of its own: nghttp2 holds a request to what was announced once
+    // the client has acknowledged it, and counts 32 octets more for each
+    // field (RFC 9113 section 6.5.2). Past it the STREAM is reset and the
+    // connection lives; at 100,000 bytes, measured, the session itself ends
+    // whatever was announced.
     entry.server.updateSettings({
-      maxConcurrentStreams: p.http2MaxConcurrentStreams });
+      maxConcurrentStreams: p.http2MaxConcurrentStreams,
+      maxHeaderListSize: p.maxHeaderBytes });
     entry.policy = p;
     entry.sessions.forEach(function (session) {
       holdHttp2Session(entry, session);
@@ -5958,7 +5988,8 @@ function applyHttpPolicy(entry) {
  *   is closed GRACEFULLY — a GOAWAY, then whatever stream is still open
  *   finishes — which is what the keep-alive timeout does to an idle HTTP/1.1
  *   connection.
- * - **Streams**: the SETTINGS the session announces.
+ * - **Streams, and the headers of each**: the SETTINGS the session
+ *   announces.
  *
  * @param entry - the listener's registration
  * @param session - the server's `Http2Session`
@@ -5971,7 +6002,8 @@ function holdHttp2Session(entry, session) {
     return;
   }
   try {
-    session.settings({ maxConcurrentStreams: p.http2MaxConcurrentStreams });
+    session.settings({ maxConcurrentStreams: p.http2MaxConcurrentStreams,
+                       maxHeaderListSize: p.maxHeaderBytes });
   } catch (e) {
     // A session part-way through closing refuses new SETTINGS; it is
     // about to go, and the next one announces the new value.
@@ -9012,8 +9044,7 @@ function answerCertificateSignIn(req, res) {
 // THE LISTENER'S CHAIN AS ONE PEM BUNDLE: every leaf the main port presents,
 // their issuers, and the anchors a client installs (the argument is inside
 // `GET /tls/server-certificate`, which answers it). A remote PEP's reverse
-// proxy pulls the same bundle (#1760, `realm.tlsCaChain`), so the two cannot
-// disagree.
+// proxy pulled the same bundle until #1904; see `listenerTrustPem()` below.
 /**
  * The PEM bundle `GET /tls/server-certificate` publishes: leaves, chain,
  * anchors.
@@ -9040,6 +9071,51 @@ function listenerChainPem() {
   })).join('');
   log.debug("Leaving listenerChainPem().");
   return pem;
+}
+
+// WHAT A CLIENT TRUSTS TO REACH THIS SERVICE, WHICHEVER NODE ANSWERS (#1904).
+//
+// A remote PEP's reverse proxy pulls this as `realm.tlsCaChain` (#1760) and
+// its sync token is a digest of the body it is in. It was
+// `listenerChainPem()`, whose first certificates are THIS NODE'S leaves, and
+// every node of a cluster keeps a listener key and certificate of its own:
+// two nodes answered one stored configuration with two bodies and two
+// tokens, and a PEP behind a balancer rebuilt its relying party on each poll
+// that changed node. A renewed leaf moved the token too.
+//
+// So a leaf an anchor here covers is left out: the authorities above it are
+// one per cluster, kept in the store, and the listener presents the leaf
+// itself in the handshake. A leaf NOTHING here anchors stays, with its chain
+// (a self-signed one is its own anchor; an operator's certificate may come
+// with no Root in its file), because it is all there is to give.
+/**
+ * The PEM bundle a client verifies this service's listener with: the
+ * issuing chain and the anchors, and a leaf only where no anchor covers it.
+ *
+ * @returns the PEM text, the same on every node of a cluster
+ */
+function listenerTrustPem() {
+  log.debug("Entering listenerTrustPem().");
+  const anchors = trustAnchorPems();
+  const out = [];
+  const add = function (pemText) {
+    if (pemText && out.indexOf(pemText) < 0) {
+      out.push(pemText);
+    }
+  };
+  SERVER_CERTIFICATES.forEach(function (one) {
+    const covered = anchors.some(function (anchorPem) {
+      return anchorPem !== one.certPem && anchorSigns(anchorPem, one);
+    });
+    if (!covered) {
+      add(one.certPem);
+    }
+    (one.chainPem || []).forEach(add);
+  });
+  anchors.forEach(add);
+  log.debug("Leaving listenerTrustPem(). " + out.length +
+            " certificate(s).");
+  return out.join('');
 }
 
 app.get('/tls/server-certificate', function (req, res) {
@@ -9684,6 +9760,8 @@ module.exports = {
   presentedCertificatePems: presentedCertificatePems,
   // The listener's chain as one PEM bundle (#1760).
   listenerChainPem: listenerChainPem,
+  // What a client trusts to reach it, the same on every node (#1904).
+  listenerTrustPem: listenerTrustPem,
   /**
    * Returns every certificate the TLS sockets present, with its chain and
    * nothing private.

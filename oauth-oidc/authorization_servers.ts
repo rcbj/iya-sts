@@ -1263,6 +1263,39 @@ class AuthorizationServers {
   // shape every other console action uses, so `admin.js` renders them the
   // same way without knowing what a profile is.
   // -------------------------------------------------------------------------
+  // ROOM FOR A PROFILE AN ADMINISTRATOR MAKES (2026-12-22). A name in a URL
+  // makes a row here (`ensure()`), so a stranger naming enough of them filled
+  // the registry, and `create()` was then refused until somebody deleted
+  // theirs one by one. A row nobody has configured says nothing its absence
+  // would not — the name is served with the defaults either way — so the one
+  // asked for longest ago gives way. No marker: nothing was deleted that
+  // anybody made, and the name may be recorded again. `ensure()` never makes
+  // room, or a stranger could push out the names clients really use.
+  private makeRoom(): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.makeRoom().");
+    let oldest: string | null = null;
+    let at = Infinity;
+    this.deps.profiles.forEach(function (row, id) {
+      const seen = Number(row.seenAt) || Number(row.createdAt) || 0;
+      if (row.autoCreated && !row.deleted && !(Number(row.rev) > 0) &&
+          seen < at) {
+        oldest = id;
+        at = seen;
+      }
+    });
+    if (oldest === null) {
+      log.debug("Leaving AuthorizationServers.makeRoom(). None to spare.");
+      return false;
+    }
+    this.deps.profiles.delete(oldest);
+    log.info('authorization_servers: "' + oldest + '", which a request had ' +
+             'named and nobody configured, was dropped to make room for a ' +
+             'new profile. It is still served, with the defaults.');
+    log.debug("Leaving AuthorizationServers.makeRoom().");
+    return true;
+  }
+
   /**
    * Creates a profile, for the console and the API.
    *
@@ -1289,7 +1322,7 @@ class AuthorizationServers {
                                    id + '". Change it rather than creating ' +
                                    'it again.'] };
     }
-    if (this.count() >= this.maxProfiles()) {
+    if (this.count() >= this.maxProfiles() && !this.makeRoom()) {
       log.debug("Leaving AuthorizationServers.create().");
       return { ok: false,
                errors: ['This service is holding its maximum of ' +

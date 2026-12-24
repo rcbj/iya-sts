@@ -476,8 +476,8 @@ const SESSION_TTL_MS = AuthnProperties.SESSION_TTL_MS;
 // directory entry per session, put a new row on /admin/users every time
 // somebody pressed the button, and leave `anonymous` a name that could never
 // be granted a configured role, because the name would be different by the
-// time anybody typed it. One entry, many sessions, is the same choice
-// `identityKeyOf()` makes for everybody else: the entry is the PERSON and the
+// time anybody typed it. One entry, many sessions, is the same choice made
+// for everybody else: the entry is the PERSON and the
 // session is one visit.
 //
 // It is exported because two other modules have to mean the same string by it
@@ -7008,6 +7008,22 @@ class Authn {
     };
   }
 
+  // The username somebody typed at the screen, as everything after it names
+  // them (`helpers.signInNameOf()`, #3215). Where a person of the whole name
+  // is homed in another cell the name stays as typed: this cell's directory
+  // does not hold them, and their own is about to be asked.
+  private async signInNameTyped(typed: string): Promise<string> {
+    const { log } = this.deps;
+    log.debug("Entering Authn.signInNameTyped().");
+    if (typed.indexOf('@') > 0 && cells.isMulti() &&
+        await cellRouting.homeOf(realms.currentId(), 'name', typed)) {
+      log.debug("Leaving Authn.signInNameTyped(). Homed as typed.");
+      return typed;
+    }
+    log.debug("Leaving Authn.signInNameTyped().");
+    return helpers.signInNameOf(typed);
+  }
+
   // Whether a session's person and the one signing in are the same. The SUBJECT
   // where both have one — `urn:uuid:<entryUUID>`, which a rename does not
   // change and a re-created person does not inherit — and the username
@@ -9085,10 +9101,9 @@ class Authn {
     // it.
     //
     // **"THE SAME PERSON" IS THE SAME `sub`**, which today is the same username
-    // exactly. `identityKeyOf()` is deliberately not used: it folds `alice` and
-    // `alice@SOME.REALM` together for the console's lists, and a federated or
-    // foreign-realm `alice` being treated as a re-authentication of the local
-    // one would hand one person's session to another.
+    // exactly. A federated or foreign-realm `alice@SOME.REALM` being treated
+    // as a re-authentication of the local `alice` would hand one person's
+    // session to another.
     //
     // It needs a SIGNED-IN session on both sides. An arrival session is
     // upgraded below rather than appended to; the anonymous principal has no
@@ -10628,10 +10643,9 @@ class Authn {
 
   // Every session this service holds for one person, newest first. The
   // comparison is on the USERNAME as typed, because that is what the session
-  // records and what /logout was asked about; admin_stats.js's identityKeyOf()
-  // normalisation is applied by the CALLER where it wants `alice` and
-  // `alice@REALM` to be one person, so that this function cannot quietly fold
-  // two names together for a caller that meant one.
+  // records and what /logout was asked about; `helpers.personKeyOf()` is
+  // applied by the CALLER where what it holds may be another spelling of the
+  // person, so that this function cannot quietly fold two names together.
   /**
    * Lists every session held for one username, newest first.
    *
@@ -14817,7 +14831,8 @@ class Authn {
     // the person holds HERE — an authenticator app or a security key — and
     // never with a password, which a consumer provider's newcomer does not
     // have and which would prove nothing about the partner's sign-in.
-    // Holding neither is a refusal, never an enrolment.
+    // Holding neither is a refusal, never an enrolment (below, where it was
+    // conditional access or an administrator that asked, and not the risk).
     if (firstIsFederation && riskFactor &&
         !(enrolled.oneTimeCode ||
           enrolled.mfaKeys + enrolled.primaryKeys > 0)) {
@@ -14830,14 +14845,19 @@ class Authn {
                                      { username: username }),
                onRisk: true, errorCode: 'STS-RISK-0018' };
     }
-    const needed = !!riskFactor ||
+    // A federation step is only ever begun because one is needed.
+    const needed = !!riskFactor || firstIsFederation ||
       (!already && (!!record.forceMfa || requirement.required ||
                     !!enrolled.mfaRequired));
     if (!needed) {
       log.debug("Leaving Authn.beginSecondFactorAfterWallet(). Not needed.");
       return { handled: false };
     }
-    const roleAnswer = gate.check({
+    // NOT AFTER A FEDERATION PARTNER: the federated session's start has just
+    // asked, with every fact of the sign-in, and its answer is this step.
+    // Asked again here with none of them, a policy that names the factor
+    // refused the step it had asked for. Both sessions that follow ask.
+    const roleAnswer = firstIsFederation ? null : gate.check({
       application: String(record.application || ''),
       kind: gate.ISSUANCE.SESSION,
       subject: { kind: 'user', name: username, authenticated: true },
@@ -14847,7 +14867,7 @@ class Authn {
       risk: null,
       deviceDeferred: true
     });
-    if (!roleAnswer.allowed) {
+    if (roleAnswer && !roleAnswer.allowed) {
       log.debug("Leaving Authn.beginSecondFactorAfterWallet(). Refused.");
       return { handled: false,
                refused: roleAnswer.said || roleAnswer.why };
@@ -14905,7 +14925,10 @@ class Authn {
         thenEnrol = narrowed.thenEnrol;
       }
     }
-    if (requirement.required && !configured && !riskFactor && !narrowedAway) {
+    // Never after a partner: whoever has the partner's account would enrol a
+    // factor of their own, and it would answer the step that suspects them.
+    if (requirement.required && !configured && !riskFactor && !narrowedAway &&
+        !firstIsFederation) {
       const offered = this.enrolmentOfferedFor(mfaAllowed);
       if (offered.totp || offered.webauthn) {
         const setupId = randomId(24);
@@ -15122,7 +15145,12 @@ class Authn {
       return { step: step };
     }
     if (page === 'password') {
-      if (!step || this.firstAmrOf(step).indexOf('pwd') >= 0) {
+      // ONLY WHERE THE STEP OFFERED IT: a link that is not drawn is still a
+      // URL. A step after a federation partner never does, nor one whose
+      // risk demands a security key, nor one where the authentication
+      // policy takes no password as a second factor.
+      if (!step || this.firstAmrOf(step).indexOf('pwd') >= 0 ||
+          !(step.factor === 'password' || step.passwordAlternate)) {
         log.debug("Leaving Authn.stepProblem(). No password step.");
         return { problem: { code: 'STS-AUTHN-0019',
           why: Sentence.say('refusals.authn.noPasswordStep') } };
@@ -17166,7 +17194,7 @@ class Authn {
     const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
       scripts: shellScripts,
-      title: 'Sign in — IYA STS',
+      title: 'Sign in — Iya-STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-step-fragment',
                      this.deps.mode.hidesStepIds() ? '1' : '']] as
@@ -20991,8 +21019,11 @@ class Authn {
     }
     // A LOCKED RECORD'S NAME IS THE RECORD'S (#109): see
     // beginAuthentication(). Whatever was typed is not read.
-    const username = record.lockedUsername ||
-                     String(body.username || '').trim();
+    // What was typed is resolved to the name everything below uses HERE and
+    // once (#3215), before a credential, a lock or a disabled account is
+    // looked at: see signInNameTyped().
+    const username = record.lockedUsername || await this.signInNameTyped(
+      String(body.username || '').trim());
     // The only two ways to fail: no username to put in the tokens, and the
     // reserved password the rest of this mock also refuses.
     if (!username) {

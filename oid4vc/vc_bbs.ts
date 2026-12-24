@@ -59,6 +59,7 @@
 
 import helpers = require('../common/helpers');
 import stsCrypto = require('../common/crypto');
+import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
 import vcJsonLd = require('./vc_jsonld');
 import vcEcdsaSd = require('./vc_ecdsa_sd');
@@ -71,6 +72,7 @@ interface BbsPrimitives {
   verifySignature: (input: any) => Promise<boolean>;
   deriveProof: (input: any) => Promise<Uint8Array>;
   verifyProof: (input: any) => Promise<boolean>;
+  proofProblem: (proof: Uint8Array, disclosed: number) => string;
 }
 
 interface VcBbsDeps {
@@ -161,6 +163,12 @@ class VcBbs {
           helpers.log.debug("Entering verifyProof().");
           helpers.log.debug("Leaving verifyProof().");
           return stsCrypto.bbs.verifyProof(input);
+        },
+        proofProblem: function proofProblem(proof: Uint8Array,
+                                            disclosed: number): string {
+          helpers.log.debug("Entering proofProblem().");
+          helpers.log.debug("Leaving proofProblem().");
+          return stsCrypto.bbs.proofProblem(proof, disclosed);
         }
       },
       cborEncode: function cborEncode(value: unknown): Buffer {
@@ -614,13 +622,23 @@ class VcBbs {
       const document = Object.assign({}, secured);
       delete document.proof;
       const parsed = this.parseDerivedProofValue(proof.proofValue);
+      const tooMany = bbs.proofProblem(parsed.bbsProof,
+                                       parsed.selectiveIndexes.length);
+      if (tooMany) {
+        log.warn(errorCodes.tag('STS-VC-0206') + tooMany);
+        log.debug("Leaving VcBbs.verifyDerivedProof(). Too many messages.");
+        return { ok: false, statements: [], presentationHeader: null,
+                 detail: tooMany };
+      }
       const proofHash = await this.proofHash(document, proof);
       const canonical = await sd.labelReplacementCanonicalizeJsonLd(
         document, sd.labelMapFactory(parsed.labelMap));
       const mandatory: string[] = [];
       const nonMandatory: string[] = [];
+      // A Set: the array is the presenter's, and as long as they like.
+      const mandatoryAt = new Set(parsed.mandatoryIndexes);
       (canonical.nquads as string[]).forEach(function (nq, i) {
-        if (parsed.mandatoryIndexes.indexOf(i) >= 0) {
+        if (mandatoryAt.has(i)) {
           mandatory.push(nq);
         } else {
           nonMandatory.push(nq);

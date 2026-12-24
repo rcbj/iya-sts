@@ -1019,6 +1019,10 @@
     "en": "a97604c8265b331c",
     "text": "签发给此客户端的访问令牌的有效期，以秒计，仅对它覆盖 oauth2.accessTokenTtlS。它会成为令牌的 `exp`，因此在签名时写入，这里的任何东西都无法缩短已签发的令牌。在某个客户端上将其设为 30，即可观察该客户端刷新，而其他所有客户端照常运行。"
   },
+  "applications.schema.attributes.oauthAccessTokenFormat.what": {
+    "en": "edc4782dd53a201a",
+    "text": "此应用程序的访问令牌是 RFC 9068 JWT（`jwt`）还是不透明句柄（`opaque`），覆盖 oauth2.accessTokenFormat。先读取令牌所面向的资源服务器（按其受众查找）上的值，再读取客户端上的值；两者均未设置时，由领域的设置决定。如果令牌面向多个意见不一致的资源服务器，则为不透明令牌。资源服务器在自省端点读取不透明令牌。该决定在签发时作出，因此已签发的令牌保持其格式。"
+  },
   "applications.schema.attributes.oauthIdTokenTtlS.what": {
     "en": "8cc6c14509612cb8",
     "text": "OIDC ID Token 的同类设置，覆盖 oauth2.idTokenTtlS。它与访问令牌的设置分开，因为两者的读者不同：ID Token 在登录时被使用一次，而访问令牌在其有效期内会被一直出示。"

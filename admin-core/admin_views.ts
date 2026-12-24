@@ -5500,10 +5500,10 @@ class AdminViews {
       // is a whole logical copy of this service — two realms' pictures are two
       // different services' pictures — and it says `default` rather than
       // nothing in the realm that has no prefix, since a hexagon labelled only
-      // `IYA STS` would be silent about the one thing this box is here to say.
+      // `Iya-STS` would be silent about the one thing this box is here to say.
       return {
         shape: 'sts',
-        label: 'IYA STS',
+        label: 'Iya-STS',
         sublabel: 'realm: ' + (node.realm ? node.realm.name : 'Default') +
                   (node.realm && !node.realm.isDefault ?
                    ' (' + node.realm.id + ')' : ''),
@@ -9812,7 +9812,8 @@ class AdminViews {
       const hit = folded.get(typed.toLowerCase());
       return hit === undefined ? null : hit;
     }
-    const tries = [typed, typed.toLowerCase(), stats.identityKeyOf(typed)];
+    const tries = [typed, typed.toLowerCase(),
+                   stats.holderKeyOf(typed, '')];
     for (const key of tries) {
       if (key && knownKeys[key]) {
         return String(key);
@@ -14281,8 +14282,9 @@ class AdminViews {
             const out: Record<string, any> = {};
             federation.SCHEMA.attributes.forEach(function (field) {
               if (field.sensitive) {
-                out[field.name] = record[field.name] ? '(set — not returned)' :
-                                  '';
+                // A list with nothing in it is not set.
+                out[field.name] = [].concat(record[field.name] || []).length
+                  ? '(set — not returned)' : '';
                 return;
               }
               out[field.name] = record[field.name];
@@ -14859,7 +14861,7 @@ class AdminViews {
       if (session.expired) {
         return;
       }
-      const key = stats.identityKeyOf(session.username || session.sub);
+      const key = stats.holderKeyOf(session.username, session.sub);
       liveByUser[key] = (liveByUser[key] || 0) + 1;
     });
     log.debug("Leaving AdminViews.liveSessionsByUser().");
@@ -15055,8 +15057,8 @@ class AdminViews {
   // KEYED BY THE IDENTITY KEY AND NOT BY THE NAME.
   //
   // `credentials.secondFactorHolders()` dedupes case-insensitively on the raw
-  // name; this page's whole premise is that ONE ROW IS ONE LOCAL NAME ACROSS
-  // EVERY PROTOCOL, which is `stats.identityKeyOf()`. Two spellings that reach
+  // name; this page's whole premise is that ONE ROW IS ONE PERSON ACROSS
+  // EVERY PROTOCOL, which is `stats.holderKeyOf()`. Two spellings that reach
   // the same identity key have to fold into one row here or the warning at the
   // top of the table stops being true. Where they do fold, the factor facts are
   // UNIONED rather than one of them winning: holding a key under one spelling
@@ -15134,7 +15136,7 @@ class AdminViews {
     const spellings = new Map();
 
     holders.rows.forEach(function (holder) {
-      const key = stats.identityKeyOf(holder.username);
+      const key = stats.holderKeyOf(holder.username, '');
       if (!key) return;
       let row = byKey.get(key);
       if (!row) {
@@ -15417,7 +15419,7 @@ class AdminViews {
     // directory budget and answered 503.
     //
     // **AND THE POPULATION BUILT INSIDE THE SAME ANSWER (2026-10-21).** It
-    // was built after it, so `peopleRows()`'s `identityKeyOf()` of every
+    // was built after it, so `peopleRows()`'s `holderKeyOf()` of every
     // population row — a `urn:uuid:` name the register never resolved among
     // them — asked the directory synchronously, one subject at a time: 900
     // questions for 900 subjects in tests/users_population_async.js P4, and
@@ -17173,7 +17175,7 @@ class AdminViews {
                                                    families: families },
                                                  backchannelBlock) });
     }
-    const key = stats.identityKeyOf(wantedUser);
+    const key = stats.personKeyOf(wantedUser, { principal: true });
     const inventory = this.logoutInventoryFor(key);
     // NO LOGOUT READER IN THIS PROCESS. The page draws a note and the trail;
     // this is only the answer half of that branch.

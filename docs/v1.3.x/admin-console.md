@@ -561,12 +561,13 @@ valid" does not say what the other eleven are.
 **What one row is.** One person reaches this service as `alice` at the
 sign-in screen, `urn:uuid:<entryUUID>` in every token, `alice` as a SAML
 `NameID` and `alice@EXAMPLE.COM` as a Kerberos principal. The row is keyed on
-the **local name**: a `urn:uuid:` subject is resolved through the directory to
-the entry's current name (so a rename does not split one person into two rows),
-the older `urn:sts:user:` prefix is still read and stripped, and the realm is
-split off at the last `@`. The cost is shown rather than hidden: two different
-people called `alice` in two Kerberos realms are one row, which the Realms
-column makes visible. Case is never collapsed. A live sign-in name reaches
+the person's **whole name**: a `urn:uuid:` subject is resolved through the
+directory to the entry's current name (so a rename does not split one person
+into two rows), the older `urn:sts:user:` prefix is still read and stripped, and
+a principal of this realm's own Kerberos realm is its person, with the realm in
+the Realms column. Any other name with an `@`, such as `alice@two.example` or a
+principal of another Kerberos realm, is a person of its own and a row of its
+own. Case is never collapsed. A live sign-in name reaches
 that same row. [People](people.md#sign-in-names).
 
 **The list is built from three sources**: the authentications recorded, every
@@ -2582,8 +2583,8 @@ mode does not check. A realm in product mode does not show it.
   mark is all it changes. Nothing consults the mark when the artifact is
   presented, so it goes on working until it expires. Signing the principal
   out is a different act: this KDC then refuses a TGS-REQ whose ticket
-  authenticated before the sign-out, and that refusal does not reach a
-  service ticket already in a cache. A verifiable credential is not on this
+  authenticated before the sign-out, and this service's own sign-in refuses an older
+  service ticket; no other service does. A verifiable credential is not on this
   list: its status list is how one is revoked. See
   [OpenID4VCI](oid4vci.md#status-lists).
 * **This console does not draw front-channel logout.** It does end sign-on

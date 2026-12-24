@@ -599,6 +599,14 @@
     "en": "21f9222f943ec85a",
     "text": "ألغى مسؤول حظر رمز جهاز مفقود أو مسروق"
   },
+  "audit.actions.hardware-token.merge.label": {
+    "en": "1818ef5b269a52cd",
+    "text": "دمج أحد المسؤولين سجلَّي رمز مادي لجهاز واحد"
+  },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "حدد أحد المسؤولين صانع رمز مادي"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "أُزيل رمز مادي من إدخال شخص، وغادرت بيانات اعتماده عليه السجل"
@@ -614,6 +622,10 @@
   "audit.actions.oath-token.assign.label": {
     "en": "19b678e9bbc10747",
     "text": "أُسند رمز OATH مستورد إلى شخص، أو طالب به شخص"
+  },
+  "audit.actions.oath-token.name-maker.label": {
+    "en": "53a1336931dff83c",
+    "text": "حدد أحد المسؤولين صانع رمز OATH مستورد"
   },
   "audit.actions.oath-token.claim.label": {
     "en": "5c54ac8752e21682",

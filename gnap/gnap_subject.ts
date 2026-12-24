@@ -60,6 +60,7 @@ import stsCrypto = require('../common/crypto');
 import xmldom = require('../common/xml_parser');
 import errorCodes = require('../common/error_codes');
 import config = require('../common/config');
+import realms = require('../common/realms');
 import store = require('./gnap_store');
 
 interface GnapSubjectDeps {
@@ -402,7 +403,7 @@ class GnapSubject {
         out.push({ format: 'aliases', identifiers: identifiers });
         return;
       }
-      if (made[format]) {
+      if (Object.prototype.hasOwnProperty.call(made, format)) {
         const one = made[format]();
         if (one) {
           out.push(one);
@@ -446,7 +447,9 @@ class GnapSubject {
           username: this.normaliseName(username),
           client_id: context.instanceId,
           auth_time: context.authTime, amr: context.amr, acr: context.acr,
-          session_id: context.sessionId, grant: 'gnap', set_id: context.setId
+          session_id: context.sessionId, grant: 'gnap', set_id: context.setId,
+          // Conditional access's cap on the `exp` (`releaseSubject()`).
+          caRestrictions: context.idTokenRestrictions || null
         });
         out.push({ format: 'id_token', value: value });
       } else if (format === 'saml2') {
@@ -640,15 +643,17 @@ class GnapSubject {
       }
     }
     if (subId.format === 'account') {
-      const match = String(subId.uri).match(/^acct:([^@]+)@/);
+      const named = GnapSubject.nameInAddress(
+        String(subId.uri).replace(/^acct:/, ''), ctx.issuer);
       log.debug("Leaving GnapSubject.usernameFromSubId().");
-      return match ? this.normaliseName(match[1]) : null;
+      return named ? this.normaliseName(named) : null;
     }
     if (subId.format === 'email') {
       log.debug("Leaving GnapSubject.usernameFromSubId().");
-      // An email address is a hint for the sign-in screen's username field in
-      // the local part, and nothing stronger.
-      return this.normaliseName(String(subId.email).split('@')[0]);
+      // An email address is a hint for the sign-in screen's username field,
+      // and nothing stronger.
+      return this.normaliseName(GnapSubject.nameInAddress(subId.email,
+                                                          ctx.issuer));
     }
     if (subId.format === 'aliases') {
       for (let i = 0; i < subId.identifiers.length; i++) {
@@ -661,6 +666,58 @@ class GnapSubject {
     }
     log.debug("Leaving GnapSubject.usernameFromSubId().");
     return null;
+  }
+
+  /**
+   * Returns the username an address names (#3215): the whole address where a
+   * person here is called that; the one person whose entry holds it as their
+   * mail address; the part before the last `@` where what
+   * follows is this service's own — the realm's domain, which it writes
+   * after a name it invents an address for, or the issuer's host, which it
+   * writes in an `acct:` URI; and otherwise the address, which names nobody.
+   *
+   * @param address - the address, without `acct:`
+   * @param issuer - this service's issuer, when known
+   * @returns the name, or '' for no address
+   */
+  static nameInAddress(address: unknown, issuer?: unknown): string {
+    helpers.log.debug("Entering GnapSubject.nameInAddress().");
+    const text = String(address == null ? '' : address).trim();
+    const at = text.lastIndexOf('@');
+    if (at <= 0 || helpers.subjectForName(text)) {
+      helpers.log.debug("Leaving GnapSubject.nameInAddress(). Whole.");
+      return text;
+    }
+    // Found in the require cache: the directory is a JavaScript route module
+    // this file may not require (rule 1).
+    try {
+      const loaded = require.cache[require.resolve('../ldap/ldap_server')];
+      const holders = loaded && loaded.exports &&
+        typeof loaded.exports.peopleByMail === 'function'
+        ? loaded.exports.peopleByMail(text) || [] : [];
+      if (holders.length === 1 && holders[0].username) {
+        helpers.log.debug("Leaving GnapSubject.nameInAddress(). By mail.");
+        return String(holders[0].username);
+      }
+    } catch (e) {
+      helpers.log.debug("Caught in GnapSubject.nameInAddress(): " +
+                        ((e && (e as Error).message) || e));
+      // A directory that cannot be asked names nobody by mail.
+    }
+    const domain = text.slice(at + 1).toLowerCase();
+    const own = [String(realms.domainOf(realms.current()) || '')];
+    try {
+      own.push(new URL(String(issuer || '')).host);
+    } catch (e) {
+      helpers.log.debug("Caught in GnapSubject.nameInAddress(): " +
+                        ((e && (e as Error).message) || e));
+      // No issuer to compare: the realm's domain decides.
+    }
+    const ours = own.some(function (one: string): boolean {
+      return !!one && one.toLowerCase() === domain;
+    });
+    helpers.log.debug("Leaving GnapSubject.nameInAddress(). " + ours);
+    return ours ? text.slice(0, at) : text;
   }
 
   // WHETHER THE PRESENTING CLIENT IS AN ASSERTION'S AUDIENCE (#497). RFC

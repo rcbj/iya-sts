@@ -149,7 +149,7 @@ import config = require('../common/config');
 // Whether the TEST CONTROLS are open — `?username=` naming somebody else is one
 // of them. A LEAF (rule 3): it requires only `config`.
 import mode = require('../common/mode');
-// The token registry, its ONE revocation set, and identityKeyOf() — which is
+// The token registry, its ONE revocation set, and personKeyOf() — which is
 // what makes `alice`, `alice@STS.MOCK` and `urn:uuid:<entryUUID>` one person
 // here rather than three, exactly as it does on /admin/users.
 import stats = require('../common/admin_stats');
@@ -769,7 +769,7 @@ class Logout {
                 authn.multipleAccounts();
     const ahead = all ? await this.signedAhead(
       authn.signedInAccounts(req).map(function (one) {
-        return stats.identityKeyOf(one.username);
+        return stats.personKeyOf(one.username);
       }), req ? baseUrlOf(req) : '') : null;
     log.debug("Leaving Logout.signOutAccountsActAsync().");
     return this.withSignedAhead(ahead, () => {
@@ -877,7 +877,7 @@ class Logout {
       log.debug("Leaving Logout.sessionsOfOne(). No such read.");
       return null;
     }
-    // A key that is an unresolved `urn:uuid:` (`identityKeyOf()`'s answer for
+    // A key that is an unresolved `urn:uuid:` (`personKeyOf()`'s answer for
     // a session with no username) is its own subject (#820).
     const subject = /^urn:uuid:/i.test(key) ? key
       : String(helpers.subjectForName(key) || '');
@@ -908,7 +908,7 @@ class Logout {
   //
   // So `heldIdsFor()` and `terminateEach()` build this index ONCE for every key
   // they are given, and the three readers below consult it: the same rule
-  // (`holderKeyOf()`, `identityKeyOf()`), grouped by key instead of compared
+  // (`holderKeyOf()`, `personKeyOf()`), grouped by key instead of compared
   // with one. It lives only for the synchronous call that built it — nothing
   // can be issued or signed in while it stands — and a key it was not built
   // for falls through to the unindexed read, so it can never answer "nothing"
@@ -2103,14 +2103,15 @@ class Logout {
               'the whole revocation model Kerberos has. What a KDC does see ' +
               'is the next TGS-REQ, so a sign-out records an INSTANT on the ' +
               'principal and a request presenting a ticket authenticated ' +
-              'before it is refused KDC_ERR_TGT_REVOKED. IT DOES NOT REACH ' +
-              'A SERVICE TICKET ALREADY IN A CACHE: accepting one never ' +
-              'contacts this KDC, which is a fact about Kerberos rather ' +
-              'than a gap here. A fresh AS-REQ succeeds, because signing ' +
-              'out is not being locked out — and its ticket is accepted ' +
-              'while every ticket from before the sign-out, renewed or ' +
-              'not, stays refused until the latest one could still be ' +
-              'valid.',
+              'before it is refused KDC_ERR_TGT_REVOKED. This service\'s own ' +
+              'sign-in refuses such a service ticket too. AT ANY OTHER ' +
+              'SERVICE IT DOES NOT REACH A SERVICE TICKET ALREADY IN A ' +
+              'CACHE: accepting one never contacts this KDC, which is a ' +
+              'fact about Kerberos rather than a gap here. A fresh AS-REQ ' +
+              'succeeds, because signing out is not being locked out — and ' +
+              'its ticket is accepted while every ticket from before the ' +
+              'sign-out, renewed or not, stays refused until the latest ' +
+              'one could still be valid.',
         collect: (ctx) => {
           log.debug("Entering krb5.collect().");
           if (!ctx.key) {
@@ -2210,9 +2211,10 @@ class Logout {
                        ' ' + 'signed out at ' +
                             principal.signedOutAt.toISOString() + '; a ' +
                             'TGS-REQ presenting an older ticket is now ' +
-                            'refused KDC_ERR_TGT_REVOKED. A service ticket ' +
-                            'already in a cache still works against the ' +
-                            'service that accepts it.' };
+                            'refused KDC_ERR_TGT_REVOKED, and so is an ' +
+                            'older service ticket at this service\'s own ' +
+                            'sign-in. One already in a cache still works ' +
+                            'against any other service that accepts it.' };
         } },
 
       // -----------------------------------------------------------------------
@@ -2509,7 +2511,8 @@ class Logout {
   // rows can therefore share one. That is Kerberos rather than an
   // approximation: this KDC can stamp a sign-out instant on a principal and
   // nothing finer exists, so ending "this TGT" refuses every TGT that principal
-  // authenticated before now and reaches no service ticket already in a cache.
+  // authenticated before now and reaches no service ticket already in a cache
+  // but at this service's own door.
   // `why` says so on every one of those rows, because a button that quietly did
   // more than it said would be worse than no button.
   // ---------------------------------------------------------------------------
@@ -2878,7 +2881,7 @@ class Logout {
         return;
       }
       const client = String(record.subject || '');
-      const key = stats.identityKeyOf(client);
+      const key = helpers.principalNameOf(client);
       const already = krb5Principals.signedOutAt([key], realm);
       out.push({
         id: 'krb5:' + key + '@' + realm,
@@ -2922,9 +2925,10 @@ class Logout {
           ? 'Ending this stamps a sign-out instant on ' + key + '@' + realm +
             ' — every ticket-granting ticket authenticated before now is ' +
             'then refused KDC_ERR_TGT_REVOKED, not just this one, because ' +
-            'Kerberos has no per-ticket revocation. A service ticket ' +
-            'already in a cache goes on working: accepting one never ' +
-            'contacts this KDC.'
+            'Kerberos has no per-ticket revocation. This service\'s own ' +
+            'sign-in refuses an older service ticket too. At any other ' +
+            'service one already in a cache goes on working: accepting it ' +
+            'never contacts this KDC.'
           : 'logout.kerberosSignOut is off, so this service leaves the KDC ' +
             'alone and a ticket already issued goes on working. Turn it on ' +
             'to have older tickets refused.'
@@ -3067,7 +3071,7 @@ class Logout {
   // ---------------------------------------------------------------------------
   // THE INVENTORY: everything live for one identity, across every family.
   //
-  // `key` is the console's identity key — `stats.identityKeyOf()` applied to
+  // `key` is the console's identity key — `stats.personKeyOf()` applied to
   // whatever was presented — so that a person who signed in as `alice`, holds a
   // Kerberos principal `alice@STS.MOCK` and has a token with `sub`
   // `urn:uuid:<entryUUID>` is ONE row set rather than three.
@@ -3082,7 +3086,7 @@ class Logout {
    * Lists everything live for one identity, across every family. A family that
    * cannot be read is reported in its own entry rather than thrown.
    *
-   * @param key - the identity key, `stats.identityKeyOf()` of what was
+   * @param key - the identity key, `stats.personKeyOf()` of what was
    *   presented
    * @param issuer - the issuer a front-channel notification names
    * @returns the key, the families with their rows, and the counts listed and
@@ -3176,13 +3180,19 @@ class Logout {
    * Returns the ids of everything an identity holds now that a sign-out can
    * end, so a later terminate() can end those and nothing issued after.
    *
+   * With `before`, only what began earlier: a row that does not say when it
+   * began is counted as earlier. A session's beginning is kept to the
+   * second, so one begun within the second of `before` is earlier too.
+   *
    * @param key - the identity key
+   * @param before - the instant, in milliseconds, or absent for everything
    * @returns the row ids of the terminable rows
    */
-  heldIds(key?) {
+  heldIds(key?, before?: number) {
     const { log } = this.deps;
     log.debug("Entering Logout.heldIds(). key=" + key);
-    const ids = this.heldIdsFor([String(key || '')]).get(String(key || ''));
+    const ids = this.heldIdsFor([String(key || '')], before)
+      .get(String(key || ''));
     log.debug("Leaving Logout.heldIds(). " + ids.length + ".");
     return ids;
   }
@@ -3192,9 +3202,10 @@ class Logout {
    * for the whole set (#351).
    *
    * @param keys - the identity keys
+   * @param before - heldIds()' instant, or absent for everything
    * @returns a Map from each key to the ids of the terminable rows it holds
    */
-  heldIdsFor(keys?: string[]): Map<string, string[]> {
+  heldIdsFor(keys?: string[], before?: number): Map<string, string[]> {
     const { log } = this.deps;
     const wanted = (keys || []).map((key) => { return String(key || ''); });
     log.debug("Entering Logout.heldIdsFor(). " + wanted.length + " key(s).");
@@ -3203,7 +3214,9 @@ class Logout {
       wanted.forEach((key) => {
         out.set(key, this.allRows(this.contextFor(key)).filter((r) => {
           return r.terminable &&
-                 typeof this.familyById[r.family].terminate === 'function';
+                 typeof this.familyById[r.family].terminate === 'function' &&
+                 (before === undefined ||
+                  (Number(r.startedAt) || 0) < before);
         }).map((r) => {
           return String(r.id);
         }));
@@ -3268,8 +3281,8 @@ class Logout {
    * nothing else they hold — as a selective sign-out of those families.
    *
    * @param key - the identity key
-   * @param opts - terminate()'s options, and `sessionIds` to narrow it to
-   *   what was issued on those sessions
+   * @param opts - terminate()'s options, `sessionIds` to narrow it to what
+   *   was issued on those sessions, and `before`, heldIds()' instant
    * @returns terminate()'s result, or an empty one when nothing was held
    */
   revokeGrantsOf(key?: string, opts?: Loose): Loose {
@@ -3286,6 +3299,8 @@ class Logout {
                               : ['oauth-grant', 'token', 'code', 'gnap'];
     const ids = wanted ? this.allRows(this.contextFor(wanted)).filter((r) => {
       return families.indexOf(r.family) >= 0 && r.terminable &&
+        (options.before === undefined ||
+         (Number(r.startedAt) || 0) < options.before) &&
         (!narrowed || (!!r.sessionId && !!sessions[r.sessionId]));
     }).map((r) => {
       return String(r.id);
@@ -3358,7 +3373,7 @@ class Logout {
     const who = String(username || '');
     const kind = String((factor && factor.kind) || '');
     log.debug("Entering Logout.endFactorSessions(). " + who + ", " + kind);
-    const key = who ? stats.identityKeyOf(who) : '';
+    const key = who ? stats.personKeyOf(who) : '';
     const none = { ok: true, sessionsEnded: 0, itemsEnded: 0, failed: 0,
                    sessionIds: [], message: '' };
     if (!key || !kind) {
@@ -3927,7 +3942,8 @@ class Logout {
                                      { total: inventory.total }) +
           ' <a href="' +
           xmlEscape(LOGOUT_PATH + '?username=' +
-          encodeURIComponent(result.key)) +
+          encodeURIComponent(this.carriedName(result.key,
+                                              result.key))) +
           '">' + t.html('logout.result.lookAgain') + '</a>' +
           t.html('logout.result.lookAgainEnd') + '</p>'
         : '<div class="ok">' + t.html('logout.result.nothingLeft',
@@ -4168,8 +4184,8 @@ class Logout {
   //      caller is sent to the authentication service and returned here.
   //
   // The identity KEY is what everything downstream uses
-  // (`stats.identityKeyOf`), and the username as typed is what the page prints.
-  // Keeping both is what makes `alice@STS.MOCK` and `alice` one inventory while
+  // (`stats.personKeyOf`), and the username as typed is what the page prints.
+  // Keeping both is what makes `ALICE` and `alice` one inventory while
   // the page still says which spelling was asked about.
   // ---------------------------------------------------------------------------
   /**
@@ -4208,18 +4224,20 @@ class Logout {
         // would break the page's own forms: every one of them posts the name it
         // was drawn for as a hidden field. So where naming another person is
         // closed, the name is compared with the session's identity — by the
-        // same `identityKeyOf()` normalisation everything downstream uses — and
+        // same `personKeyOf()` normalisation everything downstream uses — and
         // honoured when it is the same person.
         // A sign-out (#2865): found even while the directory cannot say
         // whether the account is disabled, so that it can be ended.
         const own = authn.sessionOf(req, false, true);
         const ownName = own && own.user ? own.user.username : '';
-        if (ownName &&
-            stats.identityKeyOf(ownName) === stats.identityKeyOf(asked)) {
+        const ownKey = ownName ? stats.personKeyOf(ownName) : '';
+        // By either reading (#3215): the page posts the name whole, and it
+        // may be spelt like a principal of this Kerberos realm.
+        if (ownKey && (ownKey === stats.personKeyOf(asked) ||
+            ownKey === stats.personKeyOf(asked, { principal: true }))) {
           log.debug("Leaving Logout.subjectOf(). A name was given and it is " +
                     "the caller's own.");
-          return { username: ownName, key: stats.identityKeyOf(ownName),
-                   session: own };
+          return { username: ownName, key: ownKey, session: own };
         }
         log.debug("Leaving Logout.subjectOf(). A name was given and naming " +
                   "somebody else is closed (" + (mode.opensTestControls()
@@ -4227,18 +4245,36 @@ class Logout {
         return { refused: true, asked: asked };
       }
       log.debug("Leaving Logout.subjectOf(). Named: " + asked);
-      return { username: asked, key: stats.identityKeyOf(asked), named: true };
+      return { username: asked, named: true,
+               key: stats.personKeyOf(asked, { principal: true }) };
     }
     const session = authn.sessionOf(req, false, true);
     if (session) {
       const username = (session.user && session.user.username) || '';
       log.debug("Leaving Logout.subjectOf(). From the session cookie: " +
                 username);
-      return { username: username, key: stats.identityKeyOf(username),
+      return { username: username, key: stats.personKeyOf(username),
                session: session };
     }
     log.debug("Leaving Logout.subjectOf(). Nobody.");
     return {};
+  }
+
+  // THE NAME THE PAGE CARRIES BACK for the person it is about (#3215). Where
+  // naming somebody is open, a posted name spelt like a principal of this
+  // Kerberos realm is that principal's person, so an account whose own name
+  // is spelt that way is carried as its subject. Every other name comes back
+  // as the person it was drawn for, and is left as it is.
+  private carriedName(username: string, key: string): string {
+    const { log, stats } = this.deps;
+    log.debug("Entering Logout.carriedName().");
+    if (!this.anyUserAllowed() || String(username).indexOf('@') <= 0 ||
+        stats.personKeyOf(username, { principal: true }) === key) {
+      log.debug("Leaving Logout.carriedName(). As it is.");
+      return username;
+    }
+    log.debug("Leaving Logout.carriedName(). The subject.");
+    return helpers.subjectForName(key) || username;
   }
 
   // Does this caller want JSON? The same three tests `admin.js`'s `wantsJson()`
@@ -4534,7 +4570,7 @@ class Logout {
     // tokens and codes wherever they are, their credentials spared — one
     // after another, and one result drawn from all of them.
     const results = accounts.map((one) => {
-      return this.terminate(stats.identityKeyOf(one.username), [], {
+      return this.terminate(stats.personKeyOf(one.username), [], {
         issuer: this.issuerFor(req), base: this.deps.baseUrlOf(req),
         browser: true, actor: one.username, initiatingEntity: 'user',
         by: 'the person\'s own sign-out at /logout, of every account in ' +
@@ -4665,7 +4701,8 @@ class Logout {
               " live item(s).");
     const account = this.accountKeyOf(req, subject);
     return { status: HttpStatus.OK, json: { ok: true, view: Object.assign({
-      state: 'inventory', username: subject.username,
+      state: 'inventory',
+      username: this.carriedName(subject.username, subject.key),
       named: !!subject.named, naming: this.namingOf() },
       // The account the forms carry back (#561), only with the setting on.
       account ? { account: account } : {}, inventory) } };
@@ -4739,7 +4776,11 @@ class Logout {
       });
     };
     log.debug("Leaving Logout.resultView().");
-    return { state: 'result', scope: result.scope, key: result.key,
+    // While something is left, the key is what the page's link names; when
+    // nothing is, it is only printed.
+    return { state: 'result', scope: result.scope,
+      key: remaining.total ? this.carriedName(result.key, result.key)
+                           : result.key,
       message: result.message, terminated: rows(result.terminated),
       skipped: rows(result.skipped), remaining: remaining.total };
   }
@@ -5014,7 +5055,8 @@ class Logout {
         const inventory = this.inventoryFor(subject.key, this.issuerFor(req));
         res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
                                                      'no-store')
-           .send(JSON.stringify(Object.assign({ username: subject.username },
+           .send(JSON.stringify(Object.assign({ username:
+             this.carriedName(subject.username, subject.key) },
                                               inventory), null, 2));
         log.debug("Leaving the logout endpoint. Answered JSON.");
         return;

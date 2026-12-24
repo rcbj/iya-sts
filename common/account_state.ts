@@ -76,7 +76,7 @@ type Json = any;
 // What this file needs of the logout family.
 interface LogoutFamily {
   terminate(key?: string, selection?: string[], opts?: Json): Json;
-  heldIds?(key?: string): string[];
+  heldIds?(key?: string, before?: number): string[];
   heldIdsFor?(keys?: string[]): Map<string, string[]>;
   terminateEach?(list?: Json[], opts?: Json): Json[];
 }
@@ -172,10 +172,25 @@ class AccountState {
       ? cached.exports as unknown as LogoutFamily : null;
   }
 
-  // THE NAME A DOOR HAS IN HAND, as the directory's key. A token's `sub`, a
-  // Kerberos `alice@REALM` and a plain `alice` are one person; the key is
-  // `admin_stats.identityKeyOf()`'s, which is the one every sign-out uses.
-  private keyOf(who: unknown): string {
+  // A DOOR AND AN ACT READ A NAME DIFFERENTLY (#3215). An account may be
+  // named `alice@EXAMPLE.COM` where `krb5.realm` is EXAMPLE.COM, and Kerberos
+  // writes the account `alice` the same way.
+  //
+  //   * A DOOR holds text from outside, a username or a principal, and cannot
+  //     say which. It may read it both ways, and either one refuses. Here
+  //     that is `isDisabled()` and nothing else.
+  //   * CODE THAT ACTS holds one entry, and names it by its subject or by the
+  //     entry's own name. It reads that one entry: `disabledState()`,
+  //     `setDisabled()`, `heldBy()` and `endEverything()`. Where nobody has
+  //     the name, or its holder was deleted, it is nobody's.
+  //
+  // An administrator may still type a principal; the operation that takes the
+  // text resolves it before it calls anything here.
+  //
+  // The key of the one person a subject or a whole name names; with
+  // `principal`, of the person a principal of this Kerberos realm names. It
+  // is `helpers.personKeyOf()`'s, which is the one every sign-out uses.
+  private keyOf(who: unknown, principal?: boolean): string {
     const { log, stats } = this.deps;
     log.debug("Entering AccountState.keyOf().");
     const text = String(who == null ? '' : who).trim();
@@ -185,7 +200,9 @@ class AccountState {
     }
     let key = text;
     try {
-      key = String(stats.identityKeyOf(text) || text);
+      key = String((principal
+        ? stats.personKeyOf(text, { principal: true })
+        : stats.personKeyOf(text)) || text);
     } catch (e) {
       log.debug("Caught in AccountState.keyOf(): " + ((e && e.message) || e));
       key = text;
@@ -209,7 +226,9 @@ class AccountState {
    * Says whether an account is disabled; the question every door asks.
    *
    * Never throws. The anonymous principal and an empty name are never
-   * disabled. A directory that cannot be read answers DISABLED (#2865,
+   * disabled. A name that can be read as a username and as a principal of
+   * this Kerberos realm is asked about both, and either one refuses (#3215).
+   * A directory that cannot be read answers DISABLED (#2865,
    * and #1395's review): a door that cannot tell is not left open. A
    * caller for whom "disabled" is permission to act, not a refusal, must
    * ask disabledState() instead (the retention job deletes a disabled
@@ -223,16 +242,22 @@ class AccountState {
   isDisabled(who: unknown): boolean {
     const { log } = this.deps;
     log.debug("Entering AccountState.isDisabled().");
-    const state = this.disabledState(who);
+    let state = this.disabledState(who);
+    if (state === 'enabled') {
+      const principal = this.keyOf(who, true);
+      if (principal !== this.keyOf(who)) {
+        state = this.disabledState(principal);
+      }
+    }
     log.debug("Leaving AccountState.isDisabled(). " + state);
     return state !== 'enabled';
   }
 
   /**
-   * Whether an account is disabled, with "could not tell" kept apart
-   * (#2865).
+   * Whether ONE account is disabled, with "could not tell" kept apart
+   * (#2865): the entry's own lock, for code that acts on that entry.
    *
-   * @param who - as isDisabled()
+   * @param who - the person's subject or whole username, never a principal
    * @returns `disabled`, `enabled`, or `unknown` when the directory could
    *   not be read
    */
@@ -246,13 +271,7 @@ class AccountState {
     }
     let state: 'disabled' | 'enabled' | 'unknown' = 'enabled';
     try {
-      state = credentials.accountDisabledState(raw);
-      const key = this.keyOf(raw);
-      if (state !== 'disabled' && key !== raw) {
-        const keyed = credentials.accountDisabledState(key);
-        state = keyed === 'disabled' ? 'disabled'
-          : (keyed === 'unknown' ? 'unknown' : state);
-      }
+      state = credentials.accountDisabledState(this.keyOf(raw));
     } catch (e) {
       // `accountDisabledState()` does not throw; a throw here is the
       // identity key's, and a door that cannot tell does not open.
@@ -278,9 +297,11 @@ class AccountState {
    * that must end only those.
    *
    * @param who - the person's name
+   * @param before - only what began before this instant, in milliseconds;
+   *   absent for everything
    * @returns the ids, or null when no sign-out module is loaded in this process
    */
-  heldBy(who: string): string[] | null {
+  heldBy(who: string, before?: number): string[] | null {
     const { log, findLogout } = this.deps;
     log.debug("Entering AccountState.heldBy(). who=" + who);
     const logout = findLogout();
@@ -288,7 +309,7 @@ class AccountState {
       log.debug("Leaving AccountState.heldBy(). No logout family.");
       return null;
     }
-    const ids = logout.heldIds(this.keyOf(who));
+    const ids = logout.heldIds(this.keyOf(who), before);
     log.debug("Leaving AccountState.heldBy(). " + ids.length + ".");
     return ids;
   }
@@ -392,7 +413,8 @@ class AccountState {
     const { log, credentials, audit, errorCodes } = this.deps;
     log.debug("Entering AccountState.setDisabled(). disabled=" + !!disabled);
     const o = opts || {};
-    const name = String(who || '').trim();
+    // One entry from here on: its lock is read, written and answered about.
+    const name = this.keyOf(who);
     if (!name) {
       log.debug("Leaving AccountState.setDisabled(). No name.");
       return errorCodes.mark({ ok: false,

@@ -79,6 +79,7 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import realms = require('../common/realms');
 import config = require('../common/config');
+import mode = require('../common/mode');
 
 // The parts of a `realms.map()` store this module uses.
 interface ApproverStore {
@@ -95,6 +96,8 @@ interface GnapSignalsDeps {
   };
   userFor(username: string): { sub: string };
   nameForSubject(sub: string): string | null | undefined;
+  // The address development invents for a person, whose entry has none.
+  inventedMailOf(username: string): string;
   errorCodes: { tag(code: string): string };
   config: { value(key: string): unknown };
   approvers: ApproverStore;
@@ -108,6 +111,10 @@ interface GnapSignalsDeps {
   loadStore(): any;
   // The subject library, for the application a subject names (#2028).
   loadSsfSubjects(): any;
+  // Whose an address is: the realm's directory, and the RISC register for an
+  // address that was theirs.
+  loadDirectory(): any;
+  loadRisc(): any;
 }
 
 // WHO APPROVED WHICH APPLICATION, for the scope. The durable record is the
@@ -405,15 +412,65 @@ class GnapSignals {
     }
     if (one.email) {
       log.debug("Leaving GnapSignals.usernameOf().");
-      return String(one.email).split('@')[0];
+      return this.holderOf(String(one.email));
     }
     if (one.format === 'account' && one.uri) {
-      const match = String(one.uri).match(/^acct:([^@]+)@/);
+      const match = String(one.uri).match(/^acct:([^@]+@.+)$/i);
       log.debug("Leaving GnapSignals.usernameOf().");
-      return match ? match[1] : null;
+      return match ? this.holderOf(match[1]) : null;
     }
     log.debug("Leaving GnapSignals.usernameOf().");
     return null;
+  }
+
+  // WHOSE AN ADDRESS IS, the whole of it (2026-12-22). Until then the part
+  // before the `@` was taken for a username, so an event about
+  // bob@elsewhere.example went to the streams of every application this
+  // realm's own `bob` had approved. The directory answers first, for the
+  // person whose address it is now; then development's invented address, which
+  // no entry holds; then the RISC register, which remembers an address that
+  // was theirs. An address none of them knows names nobody here.
+  private holderOf(address: string): string | null {
+    const { log, inventedMailOf, loadDirectory, loadRisc } = this.deps;
+    log.debug("Entering GnapSignals.holderOf().");
+    const named = helpers.subjectForName(address);
+    if (named) {
+      // Somebody here is called that (#3215).
+      log.debug("Leaving GnapSignals.holderOf(). By the whole name.");
+      return helpers.nameForSubject(named) || address;
+    }
+    try {
+      const directory = loadDirectory();
+      const held = typeof directory.personByMail === 'function'
+        ? String(directory.personByMail(address) || '') : '';
+      if (held) {
+        log.debug("Leaving GnapSignals.holderOf(). By the directory.");
+        return held;
+      }
+    } catch (e) {
+      log.debug("Caught in GnapSignals.holderOf(): " +
+                ((e && e.message) || e));
+      // No directory here: the two below still answer.
+    }
+    const local = address.slice(0, address.lastIndexOf('@'));
+    if (local && mode.inventsClaimValues() &&
+        String(inventedMailOf(local) || '').toLowerCase() ===
+          address.trim().toLowerCase()) {
+      log.debug("Leaving GnapSignals.holderOf(). The invented address.");
+      return local;
+    }
+    try {
+      const id = String(loadRisc().accountIdOf({ format: 'email',
+                                                 email: address }) || '');
+      log.debug("Leaving GnapSignals.holderOf(). " +
+                (id ? 'By the RISC register.' : 'Nobody.'));
+      return id || null;
+    } catch (e) {
+      log.debug("Caught in GnapSignals.holderOf(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving GnapSignals.holderOf(). No register.");
+      return null;
+    }
   }
 
   /**
@@ -633,6 +690,7 @@ class GnapSignals {
       log: helpers.log,
       userFor: helpers.userFor,
       nameForSubject: helpers.nameForSubject,
+      inventedMailOf: realms.inventedMailOf,
       errorCodes: errorCodes,
       config: config,
       approvers: approvers,
@@ -656,6 +714,12 @@ class GnapSignals {
       },
       loadSsfSubjects: function () {
         return require('../ssf/ssf_subjects');
+      },
+      loadDirectory: function () {
+        return require('../ldap/ldap_server');
+      },
+      loadRisc: function () {
+        return require('../ssf/risc');
       }
     };
   }

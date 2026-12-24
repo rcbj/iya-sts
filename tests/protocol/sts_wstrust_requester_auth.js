@@ -71,6 +71,7 @@ const https = require("https");
 const nodeCrypto = require("crypto");
 const ldapjs = require("ldapjs");
 const est = require("./est_client.js");
+const ownPassword = require("./own_password.js");
 const anchors = require("../tools/pep-credential.js");
 const K = require("./oauth_wire_kit.js").kit("sts_wstrust_requester_auth");
 const W = require("./wstrust_wire_kit.js").wsKit(K);
@@ -281,12 +282,20 @@ async function refused(id, label, code, fault, act) {
   log.debug("Leaving refused().");
 }
 
+// A person whose password is PW and their OWN: one an administrator typed is
+// temporary in product, where no door but the sign-in screen takes it
+// (#2160, `own_password.js`).
 async function person(id, who) {
   log.debug("Entering person(). " + who);
   const made = await K.ok(K.rb(id) + "/admin-api/users/create", {
-    username: who, invent: false, credential: "password", password: PW,
+    username: who, invent: false, credential: "password",
+    password: ownPassword.temporaryFor(PW),
     attributes: { cn: "WSA " + who, givenName: "WSA", sn: who,
                   mail: who + "@wsa.example.test" } }, "created " + who);
+  await ownPassword.ownPassword(K.rb(id), who, PW, function (one, value) {
+    return K.send(K.rb(id) + "/admin-api/users/set-password",
+                  { json: { user: one, password: value } });
+  });
   log.debug("Leaving person().");
   return String(made.dn);
 }

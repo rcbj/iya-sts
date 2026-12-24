@@ -167,7 +167,7 @@ function child() {
                      reason: 'lost', status: 'blocked', at: at };
     arrives('k:fido:one', blockedRow);
     arrives(certKey, blockedRow);
-    arrives('d:S1', { serial: 'S1', devices: [device] });
+    arrives('d:s1', { serial: 'S1', devices: [device] });
     const askCertificate = function () {
       return code(piv.signInRefusal('01', 'ab', made));
     };
@@ -181,9 +181,20 @@ function child() {
          'S2b. at a passkey\'s and a certificate\'s sign-in too',
          askCertificate());
 
+    // Past the few seconds a failed read is not asked again for.
+    const realNow = Date.now;
+    let ahead = 0;
+    Date.now = function () {
+      return realNow() + ahead;
+    };
+    const later = function () {
+      ahead += 6000;
+    };
+    later();
     failing = false;
     spoiled = true;
     const unopened = [askKey('one'), askDevice()];
+    later();
     minted.setDemandBridge(null);
     const unconnected = [askKey('one'), askDevice()];
     minted.setDemandBridge(bridge);
@@ -193,7 +204,9 @@ function child() {
          unopened.concat(unconnected).join(' '));
 
     spoiled = false;
+    later();
     const recovered = [askKey('one'), askDevice(), askCertificate()];
+    Date.now = realNow;
     reads = 0;
     note(recovered.every(function (one) {
       return one === BLOCKED;
@@ -211,8 +224,8 @@ function child() {
     const change = function (status, when) {
       const row = { serial: 'S1', devices: [Object.assign({}, device,
         { status: status, at: when })] };
-      stored.set('d:S1', row);
-      handle.restore('default', 'd:S1', row);
+      stored.set('d:s1', row);
+      handle.restore('default', 'd:s1', row);
     };
     change('released', at);
     const released = askDevice();

@@ -18126,7 +18126,7 @@ async function buildSshUserKrlAsync(scopeId) {
     }
     const bytes = buildSshKrl({
       version: BigInt(version), generatedAt: BigInt(now),
-      comment: 'Iya STS SSH user CA',
+      comment: 'Iya-STS SSH user CA',
       authorities: authorities,
       keySha256: []
     });

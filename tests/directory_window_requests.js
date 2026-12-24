@@ -594,6 +594,17 @@ async function throughTheDirectory(t) {
           'statement of 101 keys and no page of entries',
           JSON.stringify(bridge.counts));
   bridge.reset();
+  const { AuthzenSearch } = require('../authzen/authzen_search');
+  const searched = new AuthzenSearch(AuthzenSearch.defaultDeps())
+    .candidates('subject', { subject: { type: 'user' } }, true, 100);
+  t.check(searched.values.length === 100 && searched.truncated &&
+          asked(bridge.counts.sync, 'keysUnder') === 1 &&
+          asked(bridge.counts.sync, 'page') === 0,
+          'D2-ii. AuthZEN\'s subject search over 100 people is one ' +
+          'keysUnder statement, and not the whole directory',
+          JSON.stringify([searched.values.length, searched.truncated,
+                          bridge.counts]));
+  bridge.reset();
   const handed = credentials.secondFactorPopulation([], { limit: 5000,
     directoryFirst: first });
   t.check(handed.scanned === 5000 && handed.capped &&

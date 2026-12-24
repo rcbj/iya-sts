@@ -440,8 +440,11 @@ class MailUses {
           typeof dir.personByMail === 'function') {
         username = String(dir.personByMail(asked) || '');
       }
-      if (!username && dir.personEntry(asked)) {
-        username = asked;
+      if (!username) {
+        // The name as the sign-in screen reads one (#3215); the message goes
+        // to that account's own address whatever was typed.
+        const named = helpers.signInNameOf(asked);
+        username = dir.personEntry(named) ? named : '';
       }
     }
     if (!username) {
@@ -2064,6 +2067,7 @@ export = {
   SIGN_IN_ALERT_KINDS: SIGN_IN_ALERT_KINDS,
   addressChanged: slot.forward('addressChanged'),
   accessRequested: slot.forward('accessRequested'),
+  umaApprovalRequested: slot.forward('umaApprovalRequested'),
   authzenAccessRequested: slot.forward('authzenAccessRequested'),
   authzenAccessRevoked: slot.forward('authzenAccessRevoked'),
   postLoginReminder: slot.forward('postLoginReminder'),

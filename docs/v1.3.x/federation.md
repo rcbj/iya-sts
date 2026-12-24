@@ -161,12 +161,20 @@ What is checked on the way in, in every mode:
   from signing in here;
 * the validity window, and that the response answers a request this service
   sent (`InResponseTo`, or the handle in `RelayState` / `wctx` / `state`),
-  unless `fedAllowUnsolicited` is on;
-* that an OAuth 2.0 or OpenID Connect answer belongs to the partner the
-  sign-in was started for: its `state` must have been minted for the
-  relationship whose endpoint received it, and an `iss` parameter (RFC 9207),
-  wherever the partner sends one, must be the partner's issuer
-  (`STS-FED-0238`);
+  unless `fedAllowUnsolicited` is on. An assertion that states no
+  `NotOnOrAfter` is accepted for `federation.requestTtlMin` from its
+  `IssueInstant`;
+* where a SAML 2.0 answer was sent: the signed assertion's bearer
+  `SubjectConfirmationData` must name this assertion consumer service as its
+  `Recipient` and carry a `NotOnOrAfter` that has not passed, and a
+  `Destination` on the `Response` must be this address (`STS-FED-0020`,
+  `STS-FED-0018`);
+* that the answer belongs to the partner the sign-in was started for, in every
+  protocol, and in product mode to the browser that started it
+  (`STS-FED-0237`). The `state`, `RelayState` or `wctx` must have been minted
+  for the relationship whose endpoint received it, and an `iss` parameter
+  (RFC 9207), wherever an OAuth 2.0 or OpenID Connect partner sends one, must
+  be the partner's issuer (`STS-FED-0238`);
 * that a SAML or WS-Federation assertion is used once. Its ID is claimed for as
   long as it is valid, whether or not it answered a request, so a captured
   assertion cannot be replayed (`STS-FED-0239`);
@@ -578,7 +586,7 @@ There are three strings, and they are not interchangeable.
 |---|---|
 | The link, `<relationship> <issuer> <subject>` | who signs in, once it exists. Found before any name |
 | The created name, `<relationship>~<subject>` | the `uid` of an entry `link-at-first-sign-in` or `jit-namespaced` creates. `<subject>` is the partner's stable identifier, kept whole. A `urn:uuid:` value is filed as `sub-<uuid>`, lower case. `alice@a.example` and `alice@b.example` are two entries (`partner-a~alice@a.example` and `partner-a~alice@b.example`). `@`, `~` and `:` are legal. `fedUsernameSource` does not choose this name, and `federation.usernamePrefix` is not applied to it |
-| The confirm-lookup name | what `link-at-first-sign-in` looks up before it will create, and what `any-existing` matches and, when it creates, uses as the `uid`. `fedUsernameSource` names the incoming value, or the subject when that is empty. A `urn:uuid:` value becomes `sub-<uuid>` and is not resolved as a local subject. Every other value is reduced the way a username typed at the sign-in screen is: a `urn:sts:user:` prefix is removed, then the part before the last `@` is kept, so `alice@a.example` and `alice@b.example` both look up `alice`. `federation.usernamePrefix`, empty by default, is then put in front. Empty means this lookup shares the local namespace, and a partner's `alice@partner.example` confirms the local `alice`. Set the prefix when that confirm, or `any-existing`, must not meet a local person |
+| The confirm-lookup name | what `link-at-first-sign-in` looks up before it will create, and what `any-existing` matches and, when it creates, uses as the `uid`. `fedUsernameSource` names the incoming value, or the subject when that is empty. A `urn:uuid:` value becomes `sub-<uuid>` and is not resolved as a local subject. Of every other value a `urn:sts:user:` prefix is removed. Where a person here is called the whole value, that is the name. Otherwise the part before the last `@` is kept, so `alice@a.example` and `alice@b.example` both look up `alice` unless somebody here has that whole name. `federation.usernamePrefix`, empty by default, is then put in front. Empty means this lookup shares the local namespace, and a partner's `alice@partner.example` confirms the local `alice`. Set the prefix when that confirm, or `any-existing`, must not meet a local person |
 
 A name that cannot be a directory entry — empty, or carrying a character RFC
 4514 reserves (`, = + < > # ; " \`) — is refused `STS-FED-0090` rather than
@@ -961,7 +969,7 @@ this*.
 |---|---|---|---|---|
 | `federation.enabled` | `STS_FEDERATION_ENABLED` | `true` | yes | Whether `/federation` answers at all; off, every route 404s and no partner button appears, with no relationship changed. |
 | `federation.max` | `STS_FEDERATION_MAX` | `50` | yes | How many relationships may exist under `ou=federations`; past it a new one is refused, never an old one evicted. |
-| `federation.usernamePrefix` | `STS_FEDERATION_USERNAME_PREFIX` | *(empty)* | yes | Put in front of the confirm-lookup name and the `any-existing` name, after that value is reduced to the part before the last `@`. Empty, the default, means `alice@partner.example` confirms the local `alice`. An entry created under `link-at-first-sign-in` or `jit-namespaced` is `<relationship>~<subject>` either way. |
+| `federation.usernamePrefix` | `STS_FEDERATION_USERNAME_PREFIX` | *(empty)* | yes | Put in front of the confirm-lookup name and the `any-existing` name. A value nobody here is called is reduced to the part before the last `@`. Empty, the default, means `alice@partner.example` confirms the local `alice`. An entry created under `link-at-first-sign-in` or `jit-namespaced` is `<relationship>~<subject>` either way. |
 | `federation.loginButtons` | `STS_FEDERATION_LOGIN_BUTTONS` | `true` | yes | Show a button per usable service-provider-side relationship on `/authn/login`. |
 | `federation.consumerProviders` | `STS_FEDERATION_CONSUMER_PROVIDERS` | `false` | yes | Allow consumer and social providers in this realm. See *Consumer and social providers*. |
 | `federation.connectRecentAuthMinutes` | `STS_FEDERATION_CONNECT_RECENT_AUTH_MINUTES` | `10` | yes | How recently a person must have authenticated to connect a consumer or social provider on the portal's Connected accounts page; older, and they sign in again first. |
@@ -1122,8 +1130,9 @@ is named on the page and the relationship refuses until it is filled.
   An entry `link-at-first-sign-in` or `jit-namespaced` creates is
   `<relationship>~<subject>` even when `federation.usernamePrefix` is empty.
   That prefix, empty by default, is applied only to the confirm-lookup name
-  and to `any-existing`, after the part before the last `@` is taken, which
-  is what lets those two meet a local person. Set it when they should not.
+  and to `any-existing`. A value nobody here is called is looked up by the
+  part before its last `@`, which is what lets those two meet a local person.
+  Set it when they should not.
   `any-existing` is the one policy whose created `uid` is that lookup name.
 
 ## In the running service

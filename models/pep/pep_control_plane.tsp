@@ -47,7 +47,7 @@ using IyaSts.ApiLib;
 @apiDocument(#{
   `openapi`:"3.1.0",
   `info`:#{
-    `title`:"IYA STS remote PEP control plane",
+    `title`:"Iya-STS remote PEP control plane",
     `version`:"1",
     `description`:"What the identity service serves for a remote XACML PEP: registration and heartbeat, the pulls (policies, AuthZEN attribute catalogue and callers, reverse-proxy configuration, managed settings and listeners), a defined listener's certificate, the reverse proxy's five validation doors and the PIP. Paths are under PEP_PDP_URL, which carries the realm's prefix (/realm/<id>). Every operation needs a client certificate the service verifies whose entry holds REMOTE_PEPS (the access-control policy on xacml-pep-api: READ for the pulls, the doors and the PIP; WRITE for register, heartbeat and listener-certificate); a refusal is 403 access_denied (STS-XACML-0007, 0008, 0009, 0010, 0179, 0180, or the revocation's code). xacml.enabled off is 501 (STS-XACML-0001), xacml.remotePeps off 501 (0002), both before the gate. A pull's sync token is base64url SHA-256, sent as ETag in quotes; ?since=<token> equal to it answers 304, and so does an If-None-Match that matches the ETag (RFC 9110 section 13.1.2: *, or a list of entity tags compared weakly). Errors are the Error object, with Cache-Control: no-store, except at POST /xacml/pip, where every refusal (the gate's and the off switches' included) is a PIPError in XML; a request refused before any endpoint sees it (a body over 5 MB, 413; in a character set or content encoding the service does not read, 415; cut short of its Content-Length, or a control character or a parameter named __proto__, constructor or prototype in the query, 400; over the ceiling on one address's requests, 429 with Retry-After) is answered in the same shapes; no error code is ever in a body, except a route's resolved.code inside the proxy pull. The PEP sends Accept: application/xml on POST /xacml/pip and Accept: application/json everywhere else, and User-Agent: sts/<version> (xacml-pep), and follows no redirect."
   },
@@ -605,7 +605,7 @@ op `getAuthzenCallers`(`responses/200/content/application~1json/schema`: `Authze
   @js(#{`description`:"Not read: the PEP discovers it from issuer."}) `endSessionEndpoint`: string;
   `samlIssuer`: string;
   @js(#{`description`:"PEM certificates."}) `signingCertificates`: string[];
-  @js(#{`description`:"PEM, leaf to Root."}) `tlsCaChain`: string;
+  @js(#{`description`:"PEM: the certificates that verify the service's TLS listener (its issuing chain and Root), the same from every node of a cluster. The listener's own certificate is included only when no anchor covers it."}) `tlsCaChain`: string;
   @js(#{`description`:"By client id: each session route's client."}) `clients`: Record<`SessionClient`>;
   @js(#{`description`:"Cookies of the service's the proxy strips upstream; absent or null is the built-in list."})
   `serviceCookiePrefixes`?: string[] | null;

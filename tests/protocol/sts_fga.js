@@ -961,7 +961,7 @@ async function theOrphan() {
 
 async function test() {
   log.debug("Entering test().");
-  log.info("Driving IYA STS's fine-grained authorization at " + base +
+  log.info("Driving Iya-STS's fine-grained authorization at " + base +
            PREFIX);
   const status = await fetchJson(base + "/admin-api/status");
   assert.strictEqual(status.status, HttpStatus.OK,
@@ -987,7 +987,7 @@ async function test() {
 const program = new Command();
 program
   .name("sts_fga")
-  .description("Drive IYA STS's application-scoped fine-grained " +
+  .description("Drive Iya-STS's application-scoped fine-grained " +
       "authorization over HTTP in a throwaway trust realm: the default " +
       "policy, the switch, issuance at the token and authorization " +
       "endpoints, the exchange bound, refresh, AuthZEN, and the orphan.")

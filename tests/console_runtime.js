@@ -282,7 +282,7 @@ function childMain() {
     await runtime.route();
     const html = four.env.document.body.innerHTML;
     note(/^<div class="shell">/.test(html) && /<h1>Users<\/h1>/.test(html) &&
-         html.indexOf('IYA STS admin') >= 0 &&
+         html.indexOf('Iya-STS admin') >= 0 &&
          html.indexOf(WRITER) >= 0,
          '4. /admin/users is drawn in the console\'s frame from ' +
          'GET /admin-api/users', html.slice(0, 200));

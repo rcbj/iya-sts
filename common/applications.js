@@ -2001,6 +2001,9 @@ const ATTRIBUTE_CHOICES = {
   gnapAccessTokenFormat: function () {
     return settingValues('gnap.accessTokenFormat');
   },
+  oauthAccessTokenFormat: function () {
+    return settingValues('oauth2.accessTokenFormat');
+  },
   // `default` and this realm's named authentication policies (#1148), read
   // when asked: a policy saved a moment ago is a choice at once.
   appAuthnPolicy: function () {
@@ -2125,6 +2128,7 @@ const CHOICES_CHECKED_HERE = ['oauthTokenEndpointAuthMethod',
   'oauthBackchannelTokenDeliveryMode',
   'oauthBackchannelAuthenticationRequestSigningAlg', 'gnapKeyProof',
   'gnapSymmetricAlg', 'gnapInteractionStartModes', 'gnapAccessTokenFormat',
+  'oauthAccessTokenFormat',
   'acmeAllowedProfiles', 'acmeDefaultProfile', 'estAllowedProfiles',
   'estDefaultProfile', 'scepAllowedProfiles', 'scepDefaultProfile',
   'secretDestProvider', 'secretDestPayload', 'appAuthnPolicy',
@@ -2780,6 +2784,7 @@ const FIELD_EXAMPLES = {
                       'emailAddress',
   saml11ArtifactTtlS: '60',
   oauthAccessTokenTtlS: '3600',
+  oauthAccessTokenFormat: 'opaque',
   oauthIdTokenTtlS: '3600',
   oauthRefreshTokenTtlS: '86400',
   oauthRefreshIdleSeconds: '1800',
@@ -8314,6 +8319,28 @@ function audienceNamesEntry(entry, aud) {
   return named;
 }
 
+// A PRIVATE KEY PASTED WITH ITS CERTIFICATE (2026-12-22). Every attribute but
+// the sealed and the withheld ones is published, drawn or sent to a partner,
+// so a value holding a private key is refused whole rather than trimmed: the
+// administrator should learn that the key was about to be stored.
+const PRIVATE_KEY_ARMOUR = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+
+function privateKeyPasteProblem(attribute, values) {
+  log.debug("Entering privateKeyPasteProblem().");
+  if (SEALED_FIELDS.indexOf(attribute) >= 0 ||
+      WITHHELD_FIELDS.indexOf(attribute) >= 0 ||
+      !values.some(function (one) {
+        return PRIVATE_KEY_ARMOUR.test(String(one));
+      })) {
+    log.debug("Leaving privateKeyPasteProblem(). None.");
+    return '';
+  }
+  log.debug("Leaving privateKeyPasteProblem(). A private key.");
+  return '`' + attribute + '` was given a PRIVATE KEY. This attribute is ' +
+    'read by others, so nothing was written. Give the certificate or public ' +
+    'key alone.';
+}
+
 /**
  * Validates the fields a create was given against the published schema.
  *
@@ -8368,6 +8395,12 @@ function normaliseFields(value) {
                   'so the alternative to refusing this is keeping one of ' +
                   'them and discarding the rest silently.');
       code = code || 'STS-REG-0008';
+      return;
+    }
+    const pasted = privateKeyPasteProblem(name, values);
+    if (pasted) {
+      errors.push(pasted);
+      code = code || 'STS-REG-0382';
       return;
     }
     if (name === 'oauthConfidential') {
@@ -10432,6 +10465,28 @@ function seen(detail) {
 // have attributes are written to them as well, because those attributes are
 // what the checks read and what an operator edits.
 // ---------------------------------------------------------------------------
+/**
+ * The registration document as it is kept: without the two credentials it was
+ * answered with. Each has an attribute of its own, sealed and withheld, and
+ * `registrationOf()` puts both back from there; a copy in the document was in
+ * neither state. A null keeps the member's place, so RFC 7592's read answers
+ * the members in the order the registration was answered in.
+ *
+ * @param meta - the registration
+ * @returns the document's JSON text
+ */
+function registrationText(meta) {
+  log.debug("Entering registrationText().");
+  const kept = Object.assign({}, meta);
+  ['client_secret', 'registration_access_token'].forEach(function (member) {
+    if (kept[member] !== undefined) {
+      kept[member] = null;
+    }
+  });
+  log.debug("Leaving registrationText().");
+  return JSON.stringify(kept);
+}
+
 // `options.created` says the entry is new with this registration, which is
 // when its response modes are derived (below).
 function applyRegistrationFields(record, registration, statement, options) {
@@ -10451,7 +10506,7 @@ function applyRegistrationFields(record, registration, statement, options) {
              statement.trusted ? 'TRUE' : 'FALSE');
     setField(record, 'appSoftwareStatementPublisher', statement.publisher);
   }
-  setField(record, 'appRegistrationJson', JSON.stringify(meta));
+  setField(record, 'appRegistrationJson', registrationText(meta));
   setField(record, 'appRegistrationAccessToken',
            meta.registration_access_token);
   setField(record, 'oauthClientId', record.identifier);
@@ -11113,6 +11168,12 @@ function registrationOf(clientId) {
   if (fields.appRegistrationAccessToken !== undefined) {
     document.registration_access_token = registrationAccessTokenOf(fields);
   }
+  // A place kept for a credential the entry no longer has.
+  ['client_secret', 'registration_access_token'].forEach(function (member) {
+    if (document[member] === null) {
+      delete document[member];
+    }
+  });
   if (fields.oauthRedirectUri) document.redirect_uris =
       fields.oauthRedirectUri.slice(0);
   if (fields.oauthPostLogoutRedirectUri) {
@@ -12268,6 +12329,13 @@ function updateApplication(identifier, change) {
                                  'forgotten.'] }, 'STS-REG-0008');
   }
   let value = String(asked.value == null ? '' : asked.value);
+  // A REMOVE is not checked: it may be taking off a value stored before.
+  const pasted = mode === 'remove' ? ''
+    : privateKeyPasteProblem(attribute, [value]);
+  if (pasted) {
+    log.debug("Leaving updateApplication(). A private key.");
+    return errorCodes.mark({ ok: false, errors: [pasted] }, 'STS-REG-0382');
+  }
   if (attribute === 'oauthConfidential') {
     if (mode !== 'set') {
       log.debug("Leaving updateApplication(). Not set as a whole.");
@@ -14286,7 +14354,7 @@ function finishClientSecretWrite(identifier, record, opts, detail, summary) {
       if (methodSet) {
         document.token_endpoint_auth_method = 'client_secret_basic';
       }
-      setField(record, 'appRegistrationJson', JSON.stringify(document));
+      setField(record, 'appRegistrationJson', registrationText(document));
     } catch (e) {
       log.debug("Caught in finishClientSecretWrite(): " +
                 ((e && e.message) || e));
@@ -16773,9 +16841,13 @@ function buildListing(backing) {
   });
   const listing = {
     items: items,
+    // #3236: whether any application asks for opaque access tokens, so a
+    // door offered an unknown handle knows without a walk of the listing.
+    anyOpaqueFormat: false,
     byClientId: new Map(),
     byAudience: new Map(),
     byAppliesTo: { wstrustAppliesTo: new Map(), samlEntityId: new Map() },
+    byWsfedRealm: new Map(),
     // #493: the KDC finds the application a service ticket is for by SPN.
     byServicePrincipal: new Map(),
     // #1668: a WS-Trust request's EncryptedKey names the application whose
@@ -16814,6 +16886,9 @@ function buildListing(backing) {
     valuesOf(fields.krb5ServicePrincipalName).forEach(function (value) {
       indexInto(listing.byServicePrincipal, String(value), item);
     });
+    valuesOf(fields.wsfedRealm).forEach(function (value) {
+      indexInto(listing.byWsfedRealm, String(value), item);
+    });
     const decryptionCertificate =
       String(valuesOf(fields.wstrustDecryptionCertificate)[0] || '');
     if (decryptionCertificate) {
@@ -16827,6 +16902,10 @@ function buildListing(backing) {
         listing.byPermission.set(one.id, { item: item, permission: one });
       }
     });
+    if (String(valuesOf(fields.oauthAccessTokenFormat)[0] || '').trim() ===
+        'opaque') {
+      listing.anyOpaqueFormat = true;
+    }
     const base = permissionBaseOf(fields.oauthPermissionBaseUri);
     if (base) {
       indexInto(listing.byPermissionBase, base, item);
@@ -17132,6 +17211,63 @@ function settingFor(identifier, settingKey, config) {
   log.debug("Leaving settingFor(). " + identifier + " overrides " + settingKey +
             ".");
   return mode.inForce(settingKey, parsed.value, attribute);
+}
+
+// THE FORMAT OF AN OAUTH ACCESS TOKEN, PER APPLICATION (#3236): the resource
+// server's own choice, then the client's, then the realm's — GNAP's order
+// (`chooseFormat()`), and for its reason: the resource server is the one that
+// has to receive the token and read it. Where a token is for several and they
+// disagree it is OPAQUE, because a header a proxy will not carry loses the
+// request, while a handle can be introspected by anybody it is for.
+/**
+ * Returns the format an access token is issued in.
+ *
+ * @param clientId - the client it is issued to
+ * @param audiences - the token's `aud`, one value or a list
+ * @param config - the settings module
+ * @returns `jwt` or `opaque`
+ */
+function accessTokenFormatFor(clientId, audiences, config) {
+  log.debug("Entering accessTokenFormatFor().");
+  const key = 'oauth2.accessTokenFormat';
+  const attribute = OVERRIDE_ATTRIBUTES[key];
+  const asked = [].concat(audiences || []).map(function (audience) {
+    const rs = forAudience(audience);
+    const raw = rs ? String(valuesOf(rs.fields[attribute])[0] || '').trim()
+                   : '';
+    if (!raw) {
+      return '';
+    }
+    // Read through settingFor(), which reports an unusable value. One is no
+    // choice at all: settingFor() answers the realm's for it, and counting
+    // that as the resource server's would put the realm before the client.
+    const format = String(settingFor(rs.identifier, key, config));
+    return config.parseAs(key, raw).ok ? format : '';
+  }).filter(Boolean);
+  if (asked.length) {
+    const chosen = asked.indexOf('opaque') >= 0 ? 'opaque' : asked[0];
+    log.debug("Leaving accessTokenFormatFor(). The resource server: " +
+              chosen);
+    return chosen;
+  }
+  const client = forClientId(clientId);
+  const format = String(settingFor((client && client.identifier) ||
+                                   clientId || '', key, config));
+  log.debug("Leaving accessTokenFormatFor(). " + format);
+  return format;
+}
+
+/**
+ * Says whether any application in the ambient realm asks for opaque access
+ * tokens, read off the kept listing.
+ *
+ * @returns true when one does
+ */
+function anyOpaqueFormat() {
+  log.debug("Entering anyOpaqueFormat().");
+  const kept = listing();
+  log.debug("Leaving anyOpaqueFormat().");
+  return !!(kept && kept.anyOpaqueFormat);
 }
 
 // Which attribute overrides which setting, built ONCE from the schema rows'
@@ -18737,6 +18873,39 @@ function everyForClientId(clientId) {
 // character is a different service), and not a fallback to the IDENTIFIER,
 // which `get()` already answers.
 // ---------------------------------------------------------------------------
+/**
+ * Returns the application a WS-Federation `wtrealm` names: the one registered
+ * under it, else the one declaring it in `wsfedRealm`, else the entry of that
+ * identifier. An entry that only turned up never stands in for the registered
+ * application that declares the realm: its certificate and its registered
+ * addresses are the ones that count.
+ *
+ * @param wtrealm - the realm a request names
+ * @returns the application's view, or null
+ */
+function forWsfedRealm(wtrealm) {
+  log.debug("Entering forWsfedRealm().");
+  const wanted = String(wtrealm == null ? '' : wtrealm).trim();
+  const direct = wanted ? get(wanted) : null;
+  if (!wanted || (direct && String(direct.registeredBy || ''))) {
+    log.debug("Leaving forWsfedRealm(). " + (direct ? 'Itself.' : 'None.'));
+    return direct;
+  }
+  const declared = lookedUp('byWsfedRealm', wanted).filter(function (row) {
+    return row.identifier !== wanted && !!String(row.registeredBy || '');
+  });
+  if (declared.length > 1) {
+    log.warn(errorCodes.tag('STS-REG-0383') + 'applications: ' +
+             declared.length + ' applications declare the wtrealm "' + wanted +
+             '" (' + declared.map(function (row) {
+      return row.identifier;
+    }).join(', ') + '); none of them is taken for it. Remove it from the ' +
+             'others.');
+  }
+  log.debug("Leaving forWsfedRealm(). " + declared.length + " declare it.");
+  return declared.length === 1 ? declared[0] : direct;
+}
+
 /**
  * Returns the application a WS-Trust or SAML AppliesTo names, by
  * `wstrustAppliesTo` and then `samlEntityId`, matched exactly.
@@ -21263,6 +21432,8 @@ module.exports = {
   federationRegistrationTypeOf: federationRegistrationTypeOf,
   get: get,
   settingFor: settingFor,
+  accessTokenFormatFor: accessTokenFormatFor,
+  anyOpaqueFormat: anyOpaqueFormat,
   largestSetting: largestSetting,
   overridableSettings: overridableSettings,
   // #825: the console, the portal and the reports application.
@@ -21289,6 +21460,8 @@ module.exports = {
   // wstrust.js's delegation act. Its header says why it reads two attributes
   // where the other two read one.
   forAppliesTo: forAppliesTo,
+  forWsfedRealm: forWsfedRealm,
+  privateKeyPasteProblem: privateKeyPasteProblem,
   forServicePrincipal: forServicePrincipal,
   kerberosServiceOf: kerberosServiceOf,
   // ---------------------------------------------------------------------------

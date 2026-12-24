@@ -728,6 +728,11 @@ leaves stay FIRST — `tests/tools/trust.js` reads the first certificate to
 compute the SPKI pin the browser job uses, and a reader looking for "the server
 certificate" should find it at the top. It still publishes no private key.
 
+**`listenerTrustPem()` is the same bundle without the leaves (#1904)**, for a
+document that must read alike from every node: each node of a cluster has its
+own leaf. A leaf no anchor covers (self-signed, or supplied with no Root in
+its file) stays in it. A remote PEP's proxy pull carries it.
+
 **AND ONE SOCKET WAS SERVING THE CERTIFICATE THIS PROCESS THREW AWAY.** The
 bullet above says no client ever sees the self-signed one, and that was true of
 this module's own two listeners and of the main port and false of LDAPS 636:
@@ -1850,7 +1855,20 @@ Pooling settings on each HTTP/HTTPS listener tab."
   `Infinity` on the server: node refuses every connection at 0). They are
   properties of node's server object, read at each connection or request,
   so `registerHttpListener()` sets them and `reapplyPolicy()` sets them
-  again when what `httpPolicyFor()` answers has changed.
+  again when what `httpPolicyFor()` answers has changed. **And
+  `http.maxHeaderBytes`** (#3235; 65536, node's own is 16384): a DPoP
+  request signed with ML-DSA-87 is 18 KB of headers, and this service
+  answered it 431. It is node's `maxHeaderSize`, which bounds HTTP/1.1, and
+  `maxHeaderListSize` in the HTTP/2 SETTINGS, which bounds a stream once the
+  client has acknowledged them (node announces no bound by itself). **A
+  `--max-http-header-size` in NODE_OPTIONS decides until somebody sets the
+  row** (`config.sourceOf()`, so setting it to its own default counts): it was the
+  documented way until the row existed, and an upgrade may not overrule it. **The two hops
+  behind a listener take 1 MiB** (`WORKER_REQUEST_MAX_HEADER_BYTES`: a
+  request worker's server and the inter-cell one), because the listener has
+  already decided and each adds headers of its own. The plain-HTTP main port
+  (`global.https` off) is registered since then as well; until #3235 none of
+  these settings reached it.
 * **The per-listener integer rows inherit with `-1`**, beside phase 1's
   `inherit` and `''`. The rows are `listener<Id>.<name>` and a realm's
   `listener.<name>`, generated from `PER_LISTENER_SETTINGS` like the rest,
