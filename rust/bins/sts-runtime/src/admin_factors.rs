@@ -369,10 +369,9 @@ impl ConsoleFactors {
                 Some(self.credentials.backup_codes().report())
             }
             "getWebauthnSettings" => {
-                let mut report = self.webauthn.report();
-                // The FIDO metadata in force, null where nothing can say.
-                report["mds"] = Json::Null;
-                Some(report)
+                // `mds`, the FIDO metadata in force, is left out until
+                // something here keeps it: the page then says it is unknown.
+                Some(self.webauthn.report())
             }
             _ => None,
         }

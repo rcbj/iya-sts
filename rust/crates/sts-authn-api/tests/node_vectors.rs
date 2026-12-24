@@ -134,7 +134,8 @@ fn build(version: &str) -> Built {
         signals: said.clone(),
         version: version.to_string(),
     });
-    let _ = stack.signin.sources.set(Arc::new(NoSources));
+    let set = stack.signin.sources.set(Arc::new(NoSources));
+    assert!(set.is_ok(), "set once");
     let surfaces = sts_http::surfaces::SurfaceHost::build(
         settings,
         mode,
