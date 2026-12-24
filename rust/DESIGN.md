@@ -610,7 +610,16 @@ store for the run. A row by itself waits for a flush and a question each,
 which on a node that writes all the while came to 12 seconds for 347 rows.
 A run whose question has no answer changes nothing, and its rows are then
 applied one by one, each in a time of its own; a row that cannot be opened is
-said and passed over by itself, as ever.
+said (`STS-STORE-0042`) and passed over by itself, as ever. What this node
+wrote after a run was read is not undone by it: an entry is merged with the
+live one, and a minted row that is still to be stored here stays.
+
+**For the time after the cutover: a flush holds its turn for as long as its
+transaction takes**, and a run of the pull waits for that turn. Where the
+database is slow, a transaction that waits for a row of `sts_keys` another
+node has locked therefore holds up this node's reading as well, and a request
+can wait out its time (`STS-WORKER-0053`). To let go of the turn meanwhile,
+what a flush took and has not stored yet would have to be known to the pull.
 
 **"A store is shared by coordination; a socket, a timer or a listener belongs
 to one process"** becomes `coordination::Topology` (several processes on one
