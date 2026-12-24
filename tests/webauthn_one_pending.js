@@ -23,7 +23,10 @@
 //   7. one already sent when the password goes is refused by the service, and
 //      that refusal is not drawn over the password's own next step;
 //   8. and with no form submitted, the autofill's passkey is sent and its
-//      answer followed, a refusal included.
+//      answer followed, a refusal included;
+//   9. the password form pressed again while its first press is on its way,
+//      or while the step it led to is not drawn yet, sends nothing;
+//  10. and once a refusal is drawn, the form sends again (#3028).
 // ===========================================================================
 'use strict';
 const WebSurface = require('../common/web_surface');
@@ -327,6 +330,33 @@ async function run(t) {
             '8. with no form submitted the autofill\'s passkey is sent, and ' +
             'its answer followed',
             JSON.stringify({ sent: s8.sent, followed: s8.followed }));
+
+    t.log.info('=== 9-10. the password form pressed again ===');
+    const s9 = signInScreen();
+    let drawn = null;
+    s9.next = function (answer) {
+      s9.followed.push(answer.json.from);
+      return new Promise(function (resolve) {
+        drawn = resolve;
+      });
+    };
+    const first = s9.login();
+    await wait(5);
+    await Promise.race([s9.login(), wait(20)]);
+    const onItsWay = s9.sent.length;
+    s9.held.login(ACCEPTED);
+    await wait(5);
+    await Promise.race([s9.login(), wait(20)]);
+    t.check(onItsWay === 1 && s9.sent.length === 1 && !!drawn,
+            '9. pressed again before the next step is drawn, the password ' +
+            'form sends nothing', JSON.stringify(s9.sent));
+    drawn();
+    await first;
+    s9.login();
+    await wait(5);
+    t.check(s9.sent.length === 2,
+            '10. once the answer is drawn, the form sends again',
+            JSON.stringify(s9.sent));
   } finally {
     WebSurface.prototype.put = drawPage;
   }

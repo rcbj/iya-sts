@@ -83,6 +83,7 @@ function person(who) {
   // The passkey, and the authenticator that holds it in each window.
   let passkey = null;
   const holders = {};
+  let declined = '';
 
   function script(text) {
     log.debug('Entering script().');
@@ -143,7 +144,7 @@ function person(who) {
           return { username: who.username, password: who.password };
         },
         passkey: function () {
-          return passkey ? hold() : null;
+          return passkey ? ready() : null;
         } });
     }
     log.debug('Leaving begin().');
@@ -535,6 +536,36 @@ function person(who) {
     log.debug('Leaving hold().');
   }
 
+  // Before the button is pressed: the passkey is in this window. Where the
+  // test asked for it, one use fails first, as it does for a person who
+  // dismisses the browser's question; `declined` is what the page says then.
+  async function ready() {
+    log.debug('Entering ready().');
+    await hold();
+    if (declined === null) {
+      declined = '';
+      await script('const c = navigator.credentials;' +
+        'c.get = function () { delete c.get; return Promise.reject(' +
+        'new DOMException("dismissed", "NotAllowedError")); };');
+      await driver.findElement(By.id('wa-go')).click();
+      await until('the page says that the passkey was not used',
+        async function () {
+          declined = await script('const e = document.getElementById(' +
+            '"authn-error"); return e && ' +
+            'document.getElementById("wa-go") ? e.textContent : "";');
+          return declined;
+        });
+    }
+    log.debug('Leaving ready().');
+  }
+
+  /** Has this person's next use of the passkey fail once. */
+  function declineOnce() {
+    log.debug('Entering declineOnce().');
+    declined = null;
+    log.debug('Leaving declineOnce().');
+  }
+
   /** Gives this person a passkey, held by a virtual authenticator. */
   async function enrol() {
     log.debug('Entering enrol().');
@@ -658,6 +689,10 @@ function person(who) {
     noWindows: noWindows,
     // Each press: the page's word before it, and the boxes ticked in the
     // form before this person ticked any.
+    declineOnce: declineOnce,
+    declined: function () {
+      return declined;
+    },
     presses: function () {
       return presses.slice();
     } };
