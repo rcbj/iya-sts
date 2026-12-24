@@ -305,6 +305,7 @@ and, for an agent of the default realm, in every realm:
 
 - the settings its rules are read from, set or reset, alone or among others, for
   the service or on a realm: every setting that begins with `agents.`,
+  `attributeSources.`,
   `xacml.`, `conditionalAccess.`, `authzen.`, `risk.`, `roles.`, `admin.`,
   `adminApi.`, `delegation.`, `transactions.`, `scim.agent`, `scim.auth`,
   `scim.scope`, or `portalPages.agent`, and `global.mode`,
@@ -321,7 +322,36 @@ and, for an agent of the default realm, in every realm:
   administrator rights, and this service's own applications
 - a revocation it would undo (a token, a session, a credential, or a
   certificate on hold), a reset of every setting at once, and the removal of a
-  realm.
+  realm
+- who is in a group named by `delegation.protectedGroups`, or in one inside it
+- what this service trusts, and its keys: certificate authorities, signing and
+  encryption keys (made, imported, exported, rebuilt, or rotated by request),
+  federation relationships, claim providers, OpenID Federation, truststores,
+  TLS and SPIFFE trust, Kerberos principals and trusts, secret store
+  destinations, and running a scheduled job
+- what is recorded, and where it goes: the settings for audit, audit export, the
+  log level, and security signals, and every audit export destination
+- which credentials, clients, and connections are accepted, and how much of
+  each: the settings of every protocol and sign-in method (`oauth2.rfc9700`,
+  `oauth2.oauth21`, and the FAPI settings among them), of listeners, proxies,
+  the edge, and mail, and the operations on listeners, authorization servers,
+  token lifetimes, and the sign-in, password, and passkey policies.
+
+**The settings an agent does write** are about how this service looks and what
+it is called: every setting that begins with `branding.`, `portal.`,
+`portalPages.` (except `portalPages.agent`), or `profilePhoto.`, and the
+display names, languages, reminders, and contact addresses of the protocols. An
+agent may still issue a certificate for an entry it may write, and revoke one. A
+setting that is on no list is refused.
+
+**An agent's certificate or SPIFFE ID opens no other door.** A certificate that
+is an agent's credential does not bind to the directory with SASL EXTERNAL,
+whoever it was issued to, and a SPIFFE ID that is an agent's is no administrator of the
+SPIRE Server API, even when `spiffe.adminIds` or a registration entry says so.
+A token of an agent of the default realm is not accepted by another realm's
+management API. An agent approves, denies, and revokes no
+[AuthZEN access request](authzen.md), and is issued no token for a person's
+account in the portal: a person cannot delegate `account:manage`.
 
 The people, groups, and roles in this list are refused over SCIM and the account
 API as well. This rule is built in. It is not part of the access-control

@@ -4596,7 +4596,12 @@ An agent with Admin Write could edit the realm's policies, so the rule that it
 may not is in none of them. `agent-governance` is built like the boundary and
 asked by `common/agent_limits.ts` about an administrative WRITE of an agent,
 never about a token. The lists of settings, operations and areas are in the
-policy and nowhere else. Its two required facts are who asks and that what is
+policy and nowhere else. **Every setting there is belongs on one of them**
+(`SETTING_PREFIXES`, `TRUST_SETTINGS`, `RECORD_SETTINGS`, `ACCEPTED_SETTINGS`,
+or, for one an agent does write, `ORDINARY_*`): one on none is refused, and
+`tests/agent_limits.js` F3 fails. A setting whose looser value lets anything
+more in is never ordinary (F5). `HARMLESS` is by whole operation, so a new act
+under a governed area is governed. Its two required facts are who asks and that what is
 written was read. **Never route it through `access_gate.ts`**: `xacml.enabled`,
 `xacml.enforceAccess` and the `access-control` entry are among what it protects
 (`tests/agent_limits.js`, section D).
