@@ -143,9 +143,15 @@ async function onward(t, k) {
     '3. fixture: the gateway\'s session', JSON.stringify(lent));
   refused(t, w, w.gateway, lent.sessionId, '3. what the gateway shows of ' +
     'itself is not what the agent showed');
+  t.check(lent.operations.indexOf('read') >= 0 &&
+    lent.operations.indexOf('pay') < 0, '3. nor does its token carry what ' +
+    'needs evidence', JSON.stringify(lent.operations));
+  const plain = await w.next(bare.sessionId);
   const got = await w.first({ workload: w.shown(w.workload.ref) });
   const passed = await w.next(got.sessionId);
-  t.check(passed.refused !== true && passed.sessionId !== lent.sessionId,
+  t.check(passed.refused !== true && passed.sessionId !== lent.sessionId &&
+    passed.sessionId !== plain.sessionId &&
+    passed.operations.indexOf('pay') >= 0,
     '3. another run of the agent\'s is another session of the gateway\'s',
     JSON.stringify(passed));
   allowed(t, w, w.gateway, passed.sessionId,
