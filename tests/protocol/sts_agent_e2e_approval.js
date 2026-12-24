@@ -170,6 +170,7 @@ async function approved(s, grant, asked) {
     assert.ok(terms.indexOf('approve each use of: pay.') >= 0, terms);
   });
   const before = alice.presses().length;
+  alice.declineOnce();
   const shown = await alice.answer('', 'approve');
   const presses = alice.presses().length - before;
   s.check('Alice was told before that her passkey is needed, used it in a ' +
@@ -178,6 +179,11 @@ async function approved(s, grant, asked) {
       'Approve') >= 0, shown);
     assert.strictEqual(presses, 1);
     assert.deepStrictEqual(alice.unsent(), []);
+  });
+  s.check('the first use of the passkey failed, the window said so, and its ' +
+    'button worked the second time', function () {
+    assert.ok(alice.declined().indexOf('NotAllowedError') >= 0,
+      alice.declined());
   });
   await s.step({ number: 3, say: 'Iya-STS showed Alice the payment, her ' +
     'assistant that asks for it and the gateway it came through. She ' +

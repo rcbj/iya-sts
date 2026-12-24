@@ -261,7 +261,7 @@ class AgentLabService extends PepAppIdentity {
    */
   async evaluate(question, requestId) {
     log.debug("Entering AgentLabService.evaluate().");
-    let out = { permit: false, context: {}, obligations: [] };
+    let out = { permit: false, answered: false, context: {}, obligations: [] };
     try {
       if (this.held.until <= Date.now()) {
         const got = await this.token(this.pep, { scope: EVALUATE,
@@ -281,7 +281,7 @@ class AgentLabService extends PepAppIdentity {
         this.held = { token: "", until: 0 };
       } else {
         const json = JSON.parse(r.text);
-        out = { permit: json.decision === true,
+        out = { permit: json.decision === true, answered: true,
                 context: (json.context || {}).sts_agent || {},
                 obligations: (json.context || {}).obligations || [] };
       }

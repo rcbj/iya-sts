@@ -132,8 +132,13 @@ const LOOK = `
   const path = location.pathname.replace(/^\\/realm\\/[^/]+/, '');
   const onSignIn = /^\\/authn\\//.test(path);
   const ignore = document.getElementById('mfa-setup-ignore');
-  const user = document.querySelector("input[name='username']");
-  const secret = document.querySelector("input[name='password']");
+  // THE NEXT STEP'S ADDRESS COMES BEFORE ITS PAGE: until that is drawn, the
+  // password form just submitted is still there, and it is not the step's.
+  const step = /[?&#]mfa=/.test(location.search + location.hash);
+  const user = step ? null
+    : document.querySelector("input[name='username']");
+  const secret = step ? null
+    : document.querySelector("input[name='password']");
   const passkey = document.getElementById('wa-go');
   const visible = function (e) {
     return !!e && e.checkVisibility() && !e.disabled;

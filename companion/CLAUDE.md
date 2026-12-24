@@ -332,6 +332,9 @@ What must stay true:
 * **The gateway enforces and never decides.** `tools/list` asks about each
   tool, `tools/call` asks again, and an answer is used once. A rule about who
   may use a tool belongs in the realm's `agent-authorization` policy.
+* **No answer is said as no answer.** Where the realm did not answer, the
+  gateway lists nothing, calls nothing and says `not-asked`, and the assistant
+  tells the person that. A list with the tool left out reads as "no such tool".
 * **A tool trusts nobody**, the gateway included. Its `CHECKS` hold the token
   it got against the call it got. Another check is added with `check()`, in a
   file of its own.
