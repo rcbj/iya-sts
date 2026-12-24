@@ -46,6 +46,8 @@ const realms = require('../common/realms');
 const supervisors = require('../common/agent_supervisors');
 const messages = require('../common/web_messages');
 const Pages = require('../portal/web_agent_supervision');
+const AccountApiSpec = require('../account-api/account_api_spec');
+const { ResponseModels } = require('../common/response_models');
 
 const log = require('bunyan').createLogger({ name: 'agent_supervision',
   level: process.env.LOG_LEVEL || 'info' });
@@ -76,7 +78,29 @@ function operations() {
                                     PORTAL: '/portal' });
 }
 
-// One operation as the account API calls it: { status, code, body }.
+const models = new ResponseModels({
+  log: { debug: function () {}, error: function () {} },
+  mark: function () {}
+});
+const published = models.installed(function () {
+  return AccountApiSpec.document({});
+});
+
+// Why the service would not send this answer, or ''.
+function unsent(row, status, body) {
+  log.debug('Entering unsent(). ' + row.operationId);
+  const problem = models.problemOf(published,
+    { method: row.method, baseUrl: '', path: row.path },
+    { statusCode: status, get: function () {
+      return 'application/json';
+    } }, JSON.stringify(body));
+  log.debug('Leaving unsent().');
+  return problem ? row.operationId + ' ' + status + ' ' +
+    JSON.stringify(problem) : '';
+}
+
+// One operation as the account API calls it: { status, code, body }. Its
+// answer is held to the published model, as the service holds it.
 async function call(operationId, who, input) {
   log.debug('Entering call(). ' + operationId + ' as ' + who);
   const out = { status: 0, code: '', body: null };
@@ -97,6 +121,7 @@ async function call(operationId, who, input) {
     return one.operationId === operationId;
   });
   await row.handler({}, {}, { username: who }, input);
+  assert.strictEqual(unsent(row, out.status, out.body), '');
   log.debug('Leaving call(). ' + out.status + ' ' + out.code);
   return out;
 }

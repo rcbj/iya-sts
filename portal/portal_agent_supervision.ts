@@ -206,6 +206,15 @@ class PortalAgentSupervision {
       seen: PortalAgentSupervision.markOf(held.lifecycle, change.at) };
   }
 
+  // An instant as text. A hold's events count milliseconds, where an agent's
+  // and a delegation's are written out already.
+  private static when(at: string | number | undefined): string {
+    helpers.log.debug("Entering PortalAgentSupervision.when().");
+    helpers.log.debug("Leaving PortalAgentSupervision.when().");
+    return typeof at === 'number' ? new Date(at).toISOString()
+      : String(at || '');
+  }
+
   // A hold as a row.
   private holdRow(person: Json, hold: Json): Json {
     const { log } = this.deps;
@@ -216,7 +225,8 @@ class PortalAgentSupervision {
     return { kind: 'hold', id: hold.id,
       name: PortalAgentSupervision.nameIn(hold.userId), state: hold.status,
       by: PortalAgentSupervision.nameIn(last.actor || ''),
-      at: last.at || '', reason: last.reason || '', host: hold.hostId,
+      at: PortalAgentSupervision.when(last.at),
+      reason: last.reason || '', host: hold.hostId,
       hostName: got && got.ok === true
         ? String(got.host.displayName || '') : '',
       mayRestore: hold.status === 'held' && this.may(person, 'agent-hold',
@@ -437,12 +447,13 @@ class PortalAgentSupervision {
   }
 
   // Nothing was done, and what somebody else did.
-  private moved(state: string, by: string, at: string): Json {
+  private moved(state: string, by: string, at: string | number): Json {
     const { log } = this.deps;
     log.debug("Entering PortalAgentSupervision.moved().");
     log.debug("Leaving PortalAgentSupervision.moved().");
     return this.refused('STS-AGENT-0882', MOVED, { changed: { state: state,
-      by: PortalAgentSupervision.nameIn(by), at: at } });
+      by: PortalAgentSupervision.nameIn(by),
+      at: PortalAgentSupervision.when(at) } });
   }
 
   // A review's answers, each sent as `<answer>:<delegation>`.
