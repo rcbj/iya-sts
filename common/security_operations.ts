@@ -96,6 +96,8 @@ const ACCOUNTABLE_SETTING = 'agents.accountablePerson';
 
 // The console pages a security change can be a write of — every `case` of
 // `classify()`. A caller may skip reading a body for any other page.
+// The gate knows an act only by an `:action` route, so an operation that is one
+// of these is declared with `ApiRows.actions()` and never by a path of its own.
 const PATHS = Object.freeze(['/admin/policies', '/admin/config',
   '/admin/realms',
   '/admin/rbac', '/admin/roles', '/admin/groups', '/admin/applications',

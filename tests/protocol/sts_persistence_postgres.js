@@ -1696,6 +1696,8 @@ async function whatIsKnownOfAnAgentsRisk(root) {
   const env = { STS_MODE: "product", STS_HTTPS: "true",
     STS_KEYS_SOURCE: "persisted", STS_KEYS_KEK_PROVIDER: "file", STS_KEYS_KEK_FILE: path.join(dir, "kek"),
     STS_SECRETS_ALLOW_LOCAL_SECRETS: "true",
+    // The stack's own database account.
+    STS_PERSISTENCE_ALLOW_DEFAULT_DATABASE_PASSWORD: "true",
     ADMIN_API_CLIENT_SECRET: secret };
   try {
     let instance = await startMock(root, database.url,
@@ -1703,7 +1705,8 @@ async function whatIsKnownOfAnAgentsRisk(root) {
     const agent = await api(instance, secret);
     const owner = "risk-owner-" + names.runStamp();
     await agent("/users/create", { username: owner, invent: false,
-      attributes: { cn: owner, sn: owner, mail: owner + "@example.net" } });
+      attributes: { cn: owner, sn: owner, givenName: owner,
+                    mail: owner + "@example.net" } });
     const made = await agent("/agents/create", { owner: owner,
       sponsor: owner, purpose: "assessed before a restart" });
     const id = made.agent.id;
