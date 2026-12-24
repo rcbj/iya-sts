@@ -840,6 +840,10 @@ class CommonProperties {
   static readonly FAILURE_DELAY_CAP_MS = 4000;
   // common/registration_lock.ts: one registration act on one person
   static readonly REGISTRATION_LOCK_TTL_MS = 30 * 1000;
+  // common/pki_revocation.js: one start's look at misplaced revocations
+  static readonly ROOT_ADOPTION_TTL_MS = 2 * 60 * 1000;
+  // common/pki_revocation.js: the claim must have this long left at the write
+  static readonly ROOT_ADOPTION_SAFETY_MS = 30 * 1000;
   // common/registration_jobs.ts: the expiry job's fixed interval
   static readonly REGISTRATION_EXPIRE_EVERY_MS = 5 * 60 * 1000;
   // authn/registration_signups.ts: how long one step-2 submit holds a
