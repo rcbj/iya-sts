@@ -1176,7 +1176,11 @@ no more rights in the other cells from their next request on.
   transfer that is not permitted. An agent can still be stopped by an
   administrator who is homed in the cell that is asked.
 
-An approval that is waiting is kept in the cell that asked for it.
+An approval that is waiting is kept in the cell that asked for it. Within one
+cell a transaction of a delegation is approved once and used for one token, also
+when it is asked for with two tokens. Two cells do not share that record: the
+same transaction that is asked for in two cells is two requests, and each one
+can be approved and used once.
 
 When two people act on one agent at the same moment in different processes,
 the more severe act stands: a revocation or a suspension is never undone by
