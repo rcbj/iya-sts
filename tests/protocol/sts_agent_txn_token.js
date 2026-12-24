@@ -30,7 +30,8 @@
 //   9. an approved action, a payment and one that is not: the tool does what
 //      was approved and nothing else;
 //  10. a scheduled run signs its own subject token, and gets one only for a
-//      person and an action a standing approval covers.
+//      person and an action a standing approval covers; one refused at a
+//      HIGH risk ends that approval.
 //
 // `local: true`: the token and its rules are ours. The realm is removed.
 // ===========================================================================
@@ -1185,6 +1186,21 @@ async function scheduled(w, alice, keys) {
     return go({ sts_origin: { iss: 'https://elsewhere.example',
       sub: 'somebody' } }, detailOf(action));
   });
+  const assess = (score) => kit.admin(BASE, '/agent-risk/assess',
+    { agent: agent.id, score: score });
+  await assess(10);
+  const risky = await go({}, detailOf(action));
+  await assess(1);
+  job.check('10. at a HIGH risk it is refused', function () {
+    assert.ok(risky.status >= HttpStatus.BAD_REQUEST &&
+      !risky.json.access_token, risky.text.slice(0, 300));
+  });
+  await refused('10. and the standing approval has ended, so at a LOW risk ' +
+    'it covers nothing', 'STS-AGENT-0659', 'invalid_request', function () {
+    return go({}, detailOf(action));
+  });
+  await kit.admin(BASE, '/agent-standing/restore',
+                  { id: run.tctx.standing_approval });
   await kit.admin(BASE, '/agent-standing/revoke',
                   { id: run.tctx.standing_approval });
   await refused('10. a revoked standing approval covers no run',

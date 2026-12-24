@@ -31,7 +31,9 @@
 //  10. an administrator shortens it and cannot lengthen it;
 //  11. nobody else revokes it; the person does, and the next run asks;
 //  12. withdrawing the approval that started one ends it;
-//  13. a HIGH risk ends one, and it does not come back with a LOW risk;
+//  13. a HIGH risk ends one, and it does not come back with a LOW risk: not
+//      where the realm's policy refuses the run first, not once a review
+//      restored it, and not at the other node of `STS_TEST_NODE_URLS`;
 //  14. the policy made off asks the person at the next run.
 //
 // `local: true`: the operations are ours. The realm is removed.
@@ -67,6 +69,12 @@ const ROOT = chain.serviceBase();
 const STAMP = kit.stamp();
 const REALM = ('std' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
 const BASE = ROOT + '/realm/' + REALM;
+// Where the next run after a refused one is asked for: the other node, where
+// there are two.
+const NEXT = (String(process.env.STS_TEST_NODE_URLS || '').split(',')
+  .map(function (one) {
+    return one.trim().replace(/\/+$/, '');
+  }).filter(Boolean)[1] || ROOT) + '/realm/' + REALM;
 const STANDING = '/admin-api/agent-standing';
 const POLICY = 'repeat';
 const DAY_MS = 86400000;
@@ -163,13 +171,20 @@ async function agentFor(w, name, named) {
       { id: agent.id, policy: POLICY });
   }
   const subject = await w.signIn();
-  agent.act = function (changed, extra) {
+  agent.act = function (changed, extra, at) {
     const detail = Object.assign({ type: 'agent_transaction',
       transaction_id: fresh(), actions: ['delete'],
       identifier: w.audience + 'exports',
       details: { reason: 'expired', megabytes: '500' } }, changed || {});
-    return w.exchange(agent.client, subject, Object.assign({
-      authorization_details: JSON.stringify([detail]) }, extra || {}));
+    const form = Object.assign({
+      authorization_details: JSON.stringify([detail]) }, extra || {});
+    return at ? kit.call('POST', at + '/oauth2/token', new URLSearchParams(
+      Object.assign({ grant_type: exchangeKit.EXCHANGE,
+        client_id: agent.client, client_secret: w.secretOf(agent.client),
+        subject_token: subject,
+        subject_token_type: exchangeKit.TYPE + 'access_token',
+        resource: w.audience, scope: w.scope }, form)))
+      : w.exchange(agent.client, subject, form);
   };
   log.debug('Leaving agentFor().');
   return agent;
@@ -563,6 +578,33 @@ async function risen(w, alice) {
   log.debug('Leaving risen().');
 }
 
+// The realm's own policy refuses a run at a HIGH risk, as it ships, and so
+// before the standing approval is asked for.
+async function risenAsShipped(w, alice) {
+  log.debug('Entering risenAsShipped().');
+  const agent = await agentFor(w, 'shipped', true);
+  await started(alice, agent);
+  const assess = (score) => kit.admin(BASE, '/agent-risk/assess',
+    { agent: agent.id, score: score });
+  for (const when of ['', ' after a review']) {
+    runs(await agent.act({}, {}, NEXT), '13.' + when + ' it runs');
+    await assess(10);
+    const denied = await agent.act();
+    await assess(1);
+    const next = await agent.act({}, {}, NEXT);
+    const row = (await rowsOf(agent))[0];
+    job.check('13.' + when + ' a run the policy refuses at a HIGH risk ends ' +
+      'it', function () {
+      assert.ok(!exchangeKit.issued(denied) && !pending(denied),
+                denied.text.slice(0, 300));
+      assert.deepStrictEqual([row.state, row.reason], ['ended', 'risk']);
+    });
+    asks(next, '13.' + when + ' and at a LOW risk the next asks her');
+    await kit.admin(BASE, '/agent-standing/restore', { id: row.id });
+  }
+  log.debug('Leaving risenAsShipped().');
+}
+
 async function ended(w, alice, bob, agent) {
   log.debug('Entering ended().');
   const inside = { details: { reason: 'expired', megabytes: '3' } };
@@ -622,6 +664,7 @@ async function ended(w, alice, bob, agent) {
   await started(alice, third);
   runs(await third.act(), '14. one more runs');
   await risen(w, alice);
+  await risenAsShipped(w, alice);
   await kit.admin(BASE, '/xacml/delete', { name: POLICY });
   asks(await third.act(), '14. until there is no such policy');
   log.debug('Leaving ended().');
