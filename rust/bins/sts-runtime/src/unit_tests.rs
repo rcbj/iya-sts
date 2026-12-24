@@ -10,7 +10,7 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
 use axum::body::Body;
@@ -311,7 +311,7 @@ async fn a_code_whose_request_was_shed_is_not_spent() {
     let (status, body) = redeem(&stack, "first").await;
     assert_eq!(status, 200, "{body}");
     a_code(&stack, "one");
-    let release = full(&stack);
+    let release = full(&stack).await;
     let (status, body) = redeem(&stack, "one").await;
     assert_eq!(status, 503, "{body}");
     drop(release);
@@ -326,20 +326,43 @@ async fn a_code_whose_request_was_shed_is_not_spent() {
 // ---------------------------------------------------------------------------
 
 /// Every crypto thread and every place to wait for one, taken until the
-/// sender is dropped.
-fn full(stack: &Stack) -> std::sync::mpsc::Sender<()> {
+/// sender is dropped. A job that is on a thread just now takes a place for a
+/// moment and is waited out: whoever asked after it would be queued, and
+/// wait for a release that comes after them.
+async fn full(stack: &Arc<Stack>) -> std::sync::mpsc::Sender<()> {
     let (release, held) = std::sync::mpsc::channel::<()>();
     let held = Arc::new(std::sync::Mutex::new(held));
+    let on_a_thread = Arc::new(AtomicUsize::new(0));
     let sizes = &stack.threads.sizes;
     for _ in 0..sizes.crypto + sizes.crypto_queue {
-        let held = held.clone();
-        tokio::spawn(stack.threads.crypto.run(move || {
-            let held = held.lock().unwrap_or_else(|e| e.into_inner());
-            // An error is the sender gone, which is the release.
-            assert!(held.recv().is_err());
-        }));
+        let (at, held) = (stack.clone(), held.clone());
+        let here = on_a_thread.clone();
+        tokio::spawn(async move {
+            loop {
+                let (held, here) = (held.clone(), here.clone());
+                let hold = move || {
+                    here.fetch_add(1, Ordering::SeqCst);
+                    let held = held.lock().unwrap_or_else(|e| e.into_inner());
+                    // An error is the sender gone, which is the release.
+                    assert!(held.recv().is_err());
+                };
+                if at.threads.crypto.run(hold).await.is_ok() {
+                    return;
+                }
+                a_moment().await;
+            }
+        });
     }
-    release
+    for _ in 0..5000 {
+        let waiting = stack.threads.crypto.stats().waiting;
+        if on_a_thread.load(Ordering::SeqCst) == sizes.crypto
+            && waiting == sizes.crypto_queue
+        {
+            return release;
+        }
+        a_moment().await;
+    }
+    panic!("the crypto threads were never all taken");
 }
 
 /// Until the crypto threads have nothing left to do.
@@ -366,7 +389,7 @@ async fn written_there(atomic: bool, how: &'static str) -> (u16, bool) {
         let write = move || writer.listener_keys.set("k", json!({ "n": 1 }));
         one.threads.crypto.run(write).await.unwrap();
         if how == "shed" {
-            let _release = full(&one);
+            let _release = full(&one).await;
             // What a handler makes of it is not what the client is told.
             assert!(one.threads.crypto.run(|| ()).await.is_err());
         }
