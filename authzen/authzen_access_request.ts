@@ -4009,7 +4009,7 @@ class AccessRequests {
       expiresAt: Number(task.expiresAt) || 0
     };
     if (task.status === 'approved' && task.approval &&
-        !task.approval.revoked) {
+        !task.approval.revokedAt) {
       out.approvedUntil = Number(task.approval.approvedUntil) || 0;
     }
     if (task.entitlement) {
