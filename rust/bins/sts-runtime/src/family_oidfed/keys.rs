@@ -87,8 +87,8 @@ impl Keys {
             return Ok(false);
         }
         let after = register.keys_entry(id);
-        let stored = family.shared.deps.persistence.settle_writes().await;
-        if let Err(why) = stored {
+        let persistence = &family.shared.deps.persistence;
+        if let Err(why) = Box::pin(persistence.settle_writes()).await {
             if !register.put_back_keys(id, after.as_deref(), before.as_deref())
             {
                 tracing::debug!("oidfed: the keys of {id} moved on meanwhile");
