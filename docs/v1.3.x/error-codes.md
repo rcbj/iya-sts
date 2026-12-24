@@ -695,7 +695,7 @@ Raised from: cluster/scheduler.ts, admin-ui/scheduler_admin.ts.
 | `STS-SCHED-0002` | A job's run took longer than its time limit; it is recorded as failed, its claim is given back, and anything it still does is fenced out. | — |
 | `STS-SCHED-0003` | A run's outcome was fenced out: another attempt took the run over after this one's claim lapsed, so this one's result is not written. | — |
 | `STS-SCHED-0004` | A manual run was refused: no job by that id is registered. | — |
-| `STS-SCHED-0005` | A manual run was refused: the job runs on its schedule only. | — |
+| `STS-SCHED-0005` | A manual run was refused: the job runs on its schedule only, or is asked for through its owner's own act, which the refusal names. | — |
 | `STS-SCHED-0006` | A manual run was refused: the job is off (its setting, scheduler.enabled, or a development-mode predicate), and says why. | — |
 | `STS-SCHED-0007` | A manual run was refused to a realm administrator: the job is service-scoped, or names another realm. | — |
 | `STS-SCHED-0008` | The claim store could not be asked whether a run was already taken; the run is not started until it can be, so it never runs twice. | — |
@@ -715,6 +715,7 @@ Raised from: cluster/scheduler.ts, admin-ui/scheduler_admin.ts.
 | `STS-SCHED-0022` | The clock of this node differs from the database clock. | — |
 | `STS-SCHED-0023` | The store could not say whether some runs of the current slot had already run (#883's review): those runs were held back for this tick, neither run nor taken as finished, and are asked about again at the next; every other run in the tick went on. | — |
 | `STS-SCHED-0024` | A run of a cluster job waited because another run of the same job in the same realm was still running, on this node or another (#1757): a manual run waits until that run ends, and a scheduled run until it ends or its slot does, after which the next slot is due. | — |
+| `STS-SCHED-0025` | A run asked for by hand was refused: as many runs of the job as it allows are already waiting in the realm (#1651). | /admin-api HTTP 503 with Retry-After and {ok:false, errors} |
 
 ## STS-KEYS
 
@@ -1314,9 +1315,11 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0334` | The Certificate Workbench was asked to issue with a key algorithm its cryptographic approach does not offer — a classical key under Pure post-quantum or Composite, or a post-quantum one under Classical (#3091). Nothing was generated. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0335` | The Certificate Workbench was asked to sign a certificate with a signature algorithm its cryptographic approach does not allow — an RSA or ECDSA issuer under Pure post-quantum, for one (#3091). The sentence names the signatures the signing key can make under the approach, or says it can make none. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0336` | The truststores assigned to an outbound use case whose own CA replaces every other (the kubelet, the Kubernetes API server, the external AuthZEN PDP) hold no certificate, so the connection was refused rather than made over other anchors. | an internal reason; the attestation or the decision asked for is refused under its own code |
+| `STS-PKI-0337` | A scheduled run of a certificate authority build was stopped before the new branch was kept, because it had timed out or another node had taken it over (#1651); nothing was changed. | — |
 | `STS-PKI-0338` | Revocations of certificates the Root issued were found on the row of a realm, where an earlier release kept one asked for without the service scope. No published list carries them. Each is named; a service administrator revokes it again on the Root's list if it should be revoked (#3228). | none (logged at start) |
 | `STS-PKI-0339` | Revocations of certificates the Root issued, which an earlier release kept on the default realm's row or the process branch's, were put on the Root's list at start, each with its own date and reason and an audit row (#3228). Not a failure. | none (logged at start) |
 | `STS-PKI-0340` | Putting the revocations an earlier release kept off the Root's list on it did not finish: the claims table or the store did not answer, or the write was not committed. The message says whether the list was changed; a write that failed is retried, and the next start looks again (#3228). | none (logged at start) |
+| `STS-PKI-0343` | GET /admin-api/pki/run named a run this realm does not have: an unknown id, another realm's run or another job's, or one the run history has since removed (#1651). | /admin-api HTTP 404 with {ok:false, errors} |
 
 ## STS-ENROLL
 
@@ -3067,6 +3070,7 @@ Raised from: ws-trust/.
 | `STS-WSTRUST-0085` | A WS-Trust request did not match its application's wstrustSignRequestElements: an expression selected nothing, or selected an element the accepted signature does not reference. Nothing is issued (#1917). | SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 section 12 |
 | `STS-WSTRUST-0086` | A WS-Trust response could not be signed while response signing is on (wstrustSignResponse, or wstrust.signResponse): an expression of wstrustSignResponseElements matched nothing or selected the wsse:Security header itself, the realm's XML signing key has no certificate to reference, or the signature failed. The token is not sent (#1917, #1918). | SOAP Fault wst:RequestFailed (HTTP 500), WS-Trust 1.4 section 11 |
 | `STS-WSTRUST-0087` | A WS-Trust request's signing map (wstrustSignRequestElements) selected more than 256 elements of it. Nothing is issued: the map is held to a bound, because each selected element is a walk of the request (#1917). | SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 section 12 |
+| `STS-WSTRUST-0088` | A JWT presented as a WS-Trust requester's credential names a key (cnf) the request did not prove: the connection was not made with the client certificate it is bound to, or it is bound to a key a SOAP request cannot prove. | SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 section 11 |
 
 ## STS-WSFED
 
@@ -6420,6 +6424,9 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0358` | The writes of a change to a realm's XACML policies did not commit. The lock was given back, and the next change reads what the store holds. | none — a log line; the request is answered by the write barrier |
 | `STS-XACML-0359` | The access policy refused a XACML request or a remote PEP request: the client certificate verified, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
 | `STS-XACML-0360` | The access policy refused a XACML request or a remote PEP request: this service issued the client certificate, and its holder has no entry in the realm or no longer lists the certificate. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
+| `STS-XACML-0363` | The issuance gate refused in product because a fact its decision rests on could not be read: the risk, the registered device, the application's protocols or the registration status. | the token is not issued |
+| `STS-XACML-0364` | The passkey profile that says whether an application requires a device-bound session could not be read. Product takes it as required, development as not required. | — |
+| `STS-XACML-0365` | Whether dynamic roles are on for an application could not be read. Product still asks for a required role and development does not; neither carries a stored choice into a token. | — |
 
 ## STS-XPEP
 

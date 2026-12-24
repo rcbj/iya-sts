@@ -426,5 +426,7 @@
   "thObjectLabel": "Objektetikett",
   "thSupersededAt": "Ersatt",
   "thCertifiedUntil": "Certifierad till",
-  "thDestroyAfter": "Förstörs från"
+  "thDestroyAfter": "Förstörs från",
+  "runQueued": "Väntar på sin tur. Det startar inom några sekunder och fortsätter om du lämnar sidan.",
+  "runRunning": "Pågår. En långsam signaturalgoritm kan ta en minut eller mer; det fortsätter om du lämnar sidan."
 }

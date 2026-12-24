@@ -231,6 +231,7 @@ module.exports = {
   run: async function (t) {
     log.debug('Entering run().');
     const portal = require('../portal/portal_registration');
+    const DirectorySecrets = require('../ldap/directory_secrets');
     const Page = require('../portal/web_self_service');
     const PortalPages = require('../portal/web_portal_pages');
     const PortalRuntime = require('../portal/web_portal_runtime');
@@ -373,6 +374,24 @@ module.exports = {
       return row.action === 'registration.export' &&
         row.outcome === 'success';
     }), '4. the export\'s audit row');
+    // Every attribute the directory withholds, asked by the directory's own
+    // list, so a credential added there is never carried here.
+    const withheld = DirectorySecrets.SECRET_ATTRIBUTES;
+    const carried = withheld.filter(function (name) {
+      return !portal.PortalRegistration.secretName(name);
+    });
+    t.check(withheld.length > 0 && carried.length === 0,
+            '4. no attribute the directory withholds is in the export',
+            JSON.stringify(carried));
+    const credentialRows = ['userPassword', 'stsTotpCredential',
+      'stsHotpCredential', 'stsYubiOtpCredential', 'stsBackupCodes',
+      'stsAppPassword', 'stsCibaUserCode', 'stsActivationToken'];
+    const unlisted = credentialRows.filter(function (name) {
+      return !DirectorySecrets.isSecret(name);
+    });
+    t.check(unlisted.length === 0,
+            '4. the directory withholds each of a person\'s shared secrets ' +
+            'and verifiers', JSON.stringify(unlisted));
     const dOff = stubs({ switches: Object.assign({}, ALL_ON,
                                                  { enabled: false }) });
     const dOffSaid = [];
