@@ -490,6 +490,24 @@ async function test() {
       assert.strictEqual(one.ui_infos.openid_relying_party.display_name,
                          "Leaf " + K.STAMP);
     });
+    const walked = [];
+    let next = "";
+    for (let page = 0; page < 10 && (page === 0 || next); page += 1) {
+      const r = await K.send(K.rb(realm) + "/oidfed/collection?limit=1" +
+        (next ? "&from=" + encodeURIComponent(next) : ""));
+      assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
+      assert.strictEqual(r.json.entities.length, 1, K.shown(r));
+      walked.push(r.json.entities[0].entity_id);
+      next = r.json.next;
+    }
+    K.check("C4. paged one at a time, in identifier order, the pages are " +
+            "the whole", function () {
+      assert.ok(walked.length >= 2, String(walked));
+      assert.deepStrictEqual(walked, all.entities.map(function (e) {
+        return e.entity_id;
+      }));
+      assert.deepStrictEqual(walked, walked.slice().sort());
+    });
     await K.ok(at + "suspend-subordinate", { entityId: under.id,
                                              reason: "under review" },
                "suspended the Intermediate");
@@ -507,4 +525,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 18);
+K.main(test, 19);

@@ -29,6 +29,15 @@
 //   G. a realm that was REMOVED is still answered for under the identifier
 //      it had: registered, revoked, and among the former subordinates
 //      (oidfed_extensions 3c);
+//   H. A SUBORDINATE'S HISTORY, one event per part of its statement that
+//      changed, a realm's own key rotation among its superior's
+//      (oidfed_extensions 2a-2c, 3a); registrations that are refused
+//      (oidfed_entity 6b);
+//   L. what the Extended Subordinate Listing filters by, carries and refuses
+//      (oidfed_extensions 4b-4d), and the statement that carries nothing of
+//      its issuer's own (oidfed_entity 3b);
+//   N. a realm made after a crawl is in the Entity Collection at once,
+//      shaped and filtered as asked (oidfed_extensions 5b, 5f);
 //   R. a realm that offers only explicit registration registers nobody by
 //      an authorization request (oidfed_registration 2j), and a client_id
 //      that is no Entity Identifier is no federation's (1b).
@@ -340,6 +349,195 @@ async function removed() {
   log.debug("Leaving removed().");
 }
 
+// The names of the events `at` answers about `sub`.
+async function eventsOf(at, sub) {
+  log.debug("Entering eventsOf().");
+  const r = await K.send(at + "/oidfed/subordinate-events?sub=" +
+                         encodeURIComponent(sub));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
+  log.debug("Leaving eventsOf().");
+  return claimsOf(r.text).federation_registration_events.map(function (one) {
+    return one.event;
+  });
+}
+
+// ------------------------------------------------------------------- H
+async function history(rotated) {
+  log.debug("Entering history().");
+  log.info("=== H. a subordinate's history ===");
+  const realm = await K.realm("ofq", "development");
+  const at = K.rb(realm);
+  const one = id("changing");
+  const raw = function (action, body) {
+    log.debug("Entering raw(). " + action);
+    log.debug("Leaving raw().");
+    return K.send(at + "/admin-api/oidfed/" + action, { json: body });
+  };
+  const kinds = { entityTypes: "openid_relying_party" };
+  const first = Object.assign({ entityId: one, jwks: keySet("one") }, kinds);
+  await act(realm, "add-subordinate", first);
+  await act(realm, "add-subordinate", Object.assign({}, first, {
+    jwks: keySet("two"),
+    metadata: { openid_relying_party: { client_name: "Changed" } } }));
+  const both = await eventsOf(at, one);
+  K.check("H1. a registration is recorded alone, and a change once for each " +
+          "part it changed", function () {
+    assert.deepStrictEqual(both, ["registration", "metadata_update",
+                                  "jwks_update"]);
+  });
+  await act(realm, "suspend-subordinate", { entityId: one, reason: "review" });
+  const twice = await raw("suspend-subordinate", { entityId: one });
+  await act(realm, "reinstate-subordinate", { entityId: one });
+  const odd = await raw("remove-subordinate", { entityId: one,
+    informationUri: "javascript:alert(1)" });
+  const after = await eventsOf(at, one);
+  K.check("H2. it is not suspended twice, and an information URI that is " +
+          "not http(s) refuses the act whole", function () {
+    assert.strictEqual(twice.status, HttpStatus.BAD_REQUEST, K.shown(twice));
+    assert.strictEqual(odd.status, HttpStatus.BAD_REQUEST, K.shown(odd));
+    assert.deepStrictEqual(after, both.concat(["suspension",
+                                               "reinstatement"]));
+  });
+  const bad = [
+    await raw("add-subordinate", { entityId: "http://rp.example.test",
+                                   jwks: keySet("bad") }),
+    await raw("add-subordinate", { entityId: id("bad"),
+                                   jwks: { keys: [] } }),
+    await raw("add-subordinate", { entityId: id("bad"), jwks: keySet("bad"),
+      metadataPolicy: { openid_relying_party: { contacts: {
+        one_of: ["a"], add: ["a"] } } } })];
+  const list = await K.send(at + "/oidfed/list");
+  K.check("H3. an http identifier, an empty JWK Set and a policy that " +
+          "combines one_of with add are refused, and nobody is registered",
+          function () {
+    bad.forEach(function (r) {
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
+    });
+    assert.deepStrictEqual(list.json, [one]);
+  });
+  const told = await eventsOf(K.base,
+                              (await configurationOf(K.rb(rotated))).iss);
+  K.check("H4. a realm's rotation of its own Federation Entity Key is a " +
+          "jwks_update in its superior's history of it", function () {
+    assert.strictEqual(told[0], "registration");
+    assert.ok(told.indexOf("jwks_update") > 0, String(told));
+  });
+  log.debug("Leaving history().");
+  return realm;
+}
+
+// ------------------------------------------------------------------- L
+async function listings(realm) {
+  log.debug("Entering listings().");
+  log.info("=== L. the Extended Subordinate Listing ===");
+  const at = K.rb(realm);
+  const type = id("listed") + "/mark";
+  await act(realm, "add-subordinate", { entityId: id("an-op"),
+    jwks: keySet("op"), entityTypes: "openid_provider",
+    metadata: { openid_provider: { organization_name: "An OP" } } });
+  await act(realm, "add-mark-type", { type: type, lifetimeS: 3600 });
+  const mark = await act(realm, "issue-trust-mark",
+                         { type: type, sub: id("an-op") });
+  const ask = function (query) {
+    log.debug("Entering ask(). " + query);
+    log.debug("Leaving ask().");
+    return K.send(at + "/oidfed/extended-list?" + query);
+  };
+  const ids = function (r) {
+    log.debug("Entering ids().");
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
+    log.debug("Leaving ids().");
+    return r.json.immediate_subordinate_entities.map(function (one) {
+      return one.id;
+    });
+  };
+  const byType = await ask("entity_type=openid_provider");
+  const byMark = await ask("trust_mark_type=" +
+    encodeURIComponent(id("no-such")) + "&trust_mark_type=" +
+    encodeURIComponent(type));
+  const future = await ask("updated_after=" +
+                           (Math.floor(Date.now() / 1000) + 86400));
+  K.check("L1. filtered by entity type, by any of several Trust Mark types " +
+          "and by updated_after", function () {
+    assert.deepStrictEqual(ids(byType), [id("an-op")]);
+    assert.deepStrictEqual(ids(byMark), [id("an-op")]);
+    assert.deepStrictEqual(ids(future), []);
+  });
+  const rich = await ask("claims=trust_marks&audit_timestamps=true");
+  K.check("L2. an entry carries the marks the realm issued it, and when it " +
+          "was registered and updated", function () {
+    const row = rich.json.immediate_subordinate_entities.filter(
+      function (one) {
+        return one.id === id("an-op");
+      })[0];
+    assert.strictEqual(row.trust_marks.length, 1, K.shown(rich));
+    assert.strictEqual(row.trust_marks[0].trust_mark, mark.trustMark);
+    assert.ok(row.updated >= row.registered && row.registered > 0);
+  });
+  const bad = [];
+  for (const query of ["limit=x", "updated_before=yesterday",
+                       "audit_timestamps=maybe"]) {
+    bad.push(await ask(query));
+  }
+  K.check("L3. a limit, a time or a boolean that is none is " +
+          "invalid_request", function () {
+    bad.forEach(function (r) {
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
+      assert.strictEqual(r.json.error, "invalid_request");
+    });
+  });
+  const statement = await K.send(at + "/oidfed/fetch?sub=" +
+                                 encodeURIComponent(id("an-op")));
+  K.check("L4. a Subordinate Statement carries no authority_hints, no Trust " +
+          "Mark claims and no federation_entity metadata (3.1.2)",
+          function () {
+    assert.strictEqual(statement.status, HttpStatus.OK, K.shown(statement));
+    const claims = claimsOf(statement.text);
+    ["authority_hints", "trust_marks", "trust_mark_issuers",
+     "trust_mark_owners"].forEach(function (name) {
+      assert.ok(!(name in claims), name);
+    });
+    assert.deepStrictEqual(Object.keys(claims.metadata),
+                           ["openid_provider"]);
+  });
+  log.debug("Leaving listings().");
+}
+
+// ------------------------------------------------------------------- N
+async function collected() {
+  log.debug("Entering collected().");
+  log.info("=== N. a realm made after a crawl ===");
+  await act(null, "crawl-collection", {});
+  const late = await K.realm("ofl", "development");
+  const lateId = (await configurationOf(K.rb(late))).iss;
+  const r = await K.send(K.base + "/oidfed/collection?query=" + late +
+    "&entity_type=openid_provider&entity_claims=entity_types" +
+    "&entity_claims=ui_infos&ui_claims=display_name");
+  K.check("N1. it is collected at once, and shown with what was asked for " +
+          "and nothing else", function () {
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
+    const row = r.json.entities.filter(function (one) {
+      return one.entity_id === lateId;
+    })[0];
+    assert.ok(row, K.shown(r));
+    assert.ok(row.entity_types.indexOf("openid_provider") >= 0);
+    assert.ok(!("trust_marks" in row), JSON.stringify(row));
+    const infos = row.ui_infos || {};
+    Object.keys(infos).forEach(function (type) {
+      Object.keys(infos[type]).forEach(function (name) {
+        assert.strictEqual(name.split("#")[0], "display_name");
+      });
+    });
+  });
+  const bad = await K.send(K.base + "/oidfed/collection?ui_claims=color");
+  K.check("N2. a UI claim there is none of is unsupported_claim",
+          function () {
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, K.shown(bad));
+    assert.strictEqual(bad.json.error, "unsupported_claim");
+  });
+  log.debug("Leaving collected().");
+}
+
 // ------------------------------------------------------------------- R
 async function registration(realm) {
   log.debug("Entering registration().");
@@ -416,8 +614,11 @@ async function test() {
   await keys(realm);
   await truststore(realm);
   await removed();
+  const changed = await history(realm);
+  await listings(changed);
+  await collected();
   await registration(realm);
   log.debug("Leaving test().");
 }
 
-K.main(test, 19);
+K.main(test, 29);

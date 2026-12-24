@@ -3093,8 +3093,9 @@ const JOBS = [
   // D12 (#444): OpenID Federation as its operator has it — the seven paged
   // lists of GET /admin-api/oidfed, the Federation Entity Keys apart from the
   // protocol keys, a Trust Anchor from a key-set truststore, a removed
-  // realm's history, who may register by asking (oidfed_entity 1b, 8a-8g;
-  // oidfed_extensions 3c; oidfed_registration 1b, 2j).
+  // realm's history, a subordinate's, the listing's filters, who may register
+  // by asking (oidfed_entity 1b, 3b, 6b, 8a-8g; oidfed_extensions 2a-2c, 3a,
+  // 3c, 4b-4d, 5b, 5f; oidfed_registration 1b, 2j).
   { file: 'sts_oidfed_operator.js', browser: false, local: true,
     optIn: '444' },
   // D12 (#444): OpenID Federation with entities of the job's own, each
