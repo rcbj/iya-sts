@@ -57,6 +57,8 @@
 //   R4. a JWT inside OnBehalfOf is not the requester's credential: with
 //       nothing in the security header product still refuses
 //       (STS-WSTRUST-0009).
+//   R5. a JWT that names a key (`cnf`) is accepted in product only on the
+//       connection made with the certificate it is bound to;
 //
 // AND AN APPLICATION AUTHENTICATES AS ITSELF, WITH NO PERSON ENTRY (#519,
 // section S; rcbj: no service account beside the application):
@@ -109,6 +111,8 @@ delete process.env.CONFIG_FILE;
 // An address compared by parsing it, not searched for as text
 // (`protocol/url_match.js`).
 const urls = require('./protocol/url_match.js');
+const nodeCrypto = require('crypto');
+
 const config = require('../common/config');
 const realms = require('../common/realms');
 const HttpStatus = require('../common/http_status');
@@ -116,6 +120,7 @@ require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
 const helpers = require('../common/helpers');
+const stats = require('../common/admin_stats');
 // Arms `issuance_gate.js`'s decider, the PEP the role gate and the
 // delegation questions go to.
 require('../xacml/xacml_role_pep');
@@ -712,6 +717,57 @@ function jwtCredential(t) {
               'R4 (product). a JWT inside OnBehalfOf is not the requester\'s ' +
               'credential', r.status + ' ' + r.errorCode + ' ' +
               String(r.body).slice(0, 300));
+      // R5. A JWT that names a key is a credential with proof of that key.
+      const der = Buffer.from('wj-r5-certificate');
+      const socket = function (raw) {
+        log.debug("Entering socket().");
+        log.debug("Leaving socket().");
+        return { authorized: false, getPeerCertificate: function () {
+          return { raw: raw };
+        } };
+      };
+      const thumbprint = nodeCrypto.createHash('sha256').update(der)
+        .digest('base64url');
+      const bound = function (jti, cnf, raw) {
+        log.debug("Entering bound(). " + jti);
+        log.debug("Leaving bound().");
+        return inMode(m, function () {
+          return wstrust.handleRst(
+            rst(bst(sign(Object.assign({}, base, { jti: jti, cnf: cnf }))),
+                BACK, about, JWT),
+            'application/soap+xml',
+            { base: AS_BASE,
+              connection: { socket: raw ? socket(raw) : null } });
+        });
+      };
+      const x5t = { 'x5t#S256': thumbprint };
+      [['no certificate on the connection', x5t, null],
+       ['another certificate on the connection', x5t,
+        Buffer.from('wj-r5-another')],
+       ['a DPoP key', { jkt: thumbprint }, der],
+       ['a certificate and a DPoP key', Object.assign({ jkt: 'k' }, x5t),
+        der],
+       ['a cnf that is no object', 'x', der]].forEach(function (one, i) {
+        r = bound('wj-r5-' + i, one[1], one[2]);
+        t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+                r.errorCode === 'STS-WSTRUST-0088' &&
+                /wst:FailedAuthentication</.test(String(r.body)),
+                'R5a (product). a bound JWT is refused with ' + one[0],
+                r.status + ' ' + r.errorCode + ' ' +
+                String(r.body).slice(0, 300));
+      });
+      r = bound('wj-r5-ok', x5t, der);
+      t.check(r.status === HttpStatus.OK && jwtOf(r).verified,
+              'R5b (product). a certificate-bound JWT is accepted on the ' +
+              'connection made with its certificate', r.status + ' ' +
+              r.errorCode + ' ' + String(r.body).slice(0, 300));
+    } else {
+      r = ask(bst(sign(Object.assign({}, base, {
+        jti: 'wj-r6', cnf: { jkt: 'wj-r6-key' } }))), BACK, about, JWT);
+      t.check(r.status === HttpStatus.OK,
+              'R6 (development). a JWT bound to a key is believed, as any ' +
+              'credential is', r.status + ' ' + r.errorCode + ' ' +
+              String(r.body).slice(0, 300));
     }
   });
   log.debug("Leaving jwtCredential().");
@@ -802,6 +858,54 @@ function applicationCredential(t) {
                 ' ' + JSON.stringify(out.claims) + ' ' +
                 String(r.body).slice(0, 300));
       });
+    // S5. A client credential is not a sign-in, whatever it was: the route
+    // starts a browser session on the `signIn` an answer carries.
+    [['secret', ut('wj-mid', SECRET)], ['JWT', bst(own.token)],
+     ['assertion', ownSaml2]].forEach(function (one) {
+      r = ask(one[1], MID, '', JWT);
+      t.check(r.status === HttpStatus.OK && !r.signIn,
+              'S5 (' + m + '). the application\'s ' + one[0] + ' signs ' +
+              'nobody in', r.status + ' ' + r.errorCode + ' ' +
+              JSON.stringify(r.signIn));
+    });
+    // S6. A refusal is recorded against whoever ASKED, not against the
+    // person named inside the OnBehalfOf. Development verifies no JWT, so
+    // only product refuses this one.
+    if (product) {
+      const refusedNames = [];
+      const recorded = stats.recordRefusedAuthentication;
+      stats.recordRefusedAuthentication = function (row) {
+        refusedNames.push(String(row.presented));
+        return recorded.apply(this, arguments);
+      };
+      try {
+        r = ask(bst('bm90.YQ.and0'), MID, onBehalfOf(ut('wj-alice', 'x')),
+                JWT);
+      } finally {
+        stats.recordRefusedAuthentication = recorded;
+      }
+      t.check(r.status !== HttpStatus.OK &&
+              refusedNames.indexOf('wj-alice') < 0,
+              'S6 (product). a refused request leaves no attempt under the ' +
+              'name inside its OnBehalfOf', r.status + ' ' + r.errorCode +
+              ' ' + refusedNames.join(','));
+    } else {
+      // S7. A person CALLED anonymous asks for themselves: "nobody asked"
+      // is the absence of a credential, never that name.
+      dir.createUser('anonymous', { invent: false });
+      r = inMode(m, function () {
+        return wstrust.handleRst(rst(ut('anonymous', 'x'), MID,
+          '<wst:RenewTarget>' + saml2.buildSamlAssertion('wj-alice', MID, 5) +
+          '</wst:RenewTarget>', JWT).replace('/Issue<', '/Renew<'),
+          'application/soap+xml', { base: AS_BASE });
+      });
+      const renewed = jwtOf(r);
+      t.check(r.status === HttpStatus.OK && !!renewed.claims.sub &&
+              renewed.claims.sub === helpers.subjectForName('anonymous'),
+              'S7 (development). a Renew by the person named anonymous is ' +
+              'about them, not the RenewTarget\'s subject', r.status + ' ' +
+              r.errorCode + ' ' + JSON.stringify(renewed.claims));
+    }
     t.check(!helpers.subjectForName('wj-mid'),
             'S4 (' + m + '). the directory still holds no person named ' +
             'wj-mid', String(helpers.subjectForName('wj-mid')));

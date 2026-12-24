@@ -4,10 +4,7 @@ title: "Agent gateways"
 
 # Agent gateways
 
-> **Draft for 1.3.0.** The parts of this page that a gateway relies on are
-> partly in place. [Agent identity](agent-identity.md#status) lists the state
-> of each one, and the example shows the complete flow the release is meant
-> to support.
+> **Draft for 1.3.0**, which is not released yet, so details can still change.
 
 An MCP gateway sits between agents and tools. It is the place where a policy
 can be enforced once for many tools. This service is what the gateway asks: it
@@ -45,15 +42,15 @@ Alice's assistant may read payroll. Paying somebody needs her approval.
 The audit log ties the steps together: Alice, the agent, the delegation, the
 session, the approval and the payment.
 
-## Agents that come and go *(planned)*
+## Agents that come and go
 
 A host may create and end many agents within one session, so counting the
-agents in the directory does not show what ran. The realm will keep, for
-itself and for each host session, how many different agents took part, how many
-were present at once, and how many tokens, refusals, approvals and decisions
-they caused. The figures will be on
-[the metrics page](admin-console.md#metrics--adminmetrics) and `GET /admin-api/metrics`. An agent that
-returns is counted once.
+agents in the directory does not show what ran. The realm keeps, for itself
+and for each host session, how many different agents took part, how many were
+present at once, and how many tokens, refusals, approvals and decisions they
+caused. **Metrics → Agents** in the console and `GET /admin-api/metrics` have
+[the figures](agents.md#agent-metrics). An agent that returns is counted
+once.
 
 ## Tested gateways
 

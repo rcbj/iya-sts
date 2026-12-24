@@ -134,7 +134,7 @@ function cbc(key, plain) {
 }
 
 // One HOTP key in an RFC 6030 section 6.1 container, made in the run.
-function container(serial, key) {
+function container(serial, key, nameless) {
   log.debug("Entering container().");
   const macKey = nodeCrypto.randomBytes(20);
   const secret = nodeCrypto.randomBytes(20);
@@ -154,7 +154,8 @@ function container(serial, key) {
       "<MACKey><xenc:EncryptionMethod Algorithm=\"" + enc + "\"/>" +
       "<xenc:CipherData><xenc:CipherValue>" + sealedMac.toString("base64") +
       "</xenc:CipherValue></xenc:CipherData></MACKey></MACMethod>",
-    "<KeyPackage><DeviceInfo><Manufacturer>Run Vendor</Manufacturer>" +
+    "<KeyPackage><DeviceInfo>" +
+      (nameless ? "" : "<Manufacturer>Run Vendor</Manufacturer>") +
       "<SerialNo>" + serial + "</SerialNo></DeviceInfo>",
     "<Key Id=\"1\" Algorithm=\"urn:ietf:params:xml:ns:keyprov:pskc:hotp\">",
     "<AlgorithmParameters><ResponseFormat Length=\"6\" " +
@@ -230,10 +231,11 @@ async function test() {
   log.info("=== a. the document and the gate ===");
   const doc = await send("GET", "/admin-api/openapi.json");
   const anonymous = await send("GET", OPERATION + "/oath", { bare: true });
-  check("the four OATH operations are published and the inventory refuses " +
-        "a caller with no token", function () {
+  check("the OATH operations and the merge are published and the " +
+        "inventory refuses a caller with no token", function () {
     const paths = Object.keys((doc.json && doc.json.paths) || {});
-    ["/oath", "/import-pskc", "/assign-oath", "/remove-oath"]
+    ["/oath", "/import-pskc", "/assign-oath", "/name-oath-maker",
+     "/remove-oath", "/merge", "/name-maker"]
       .forEach(function (p) {
         assert.ok(paths.indexOf(OPERATION + p) >= 0,
                   OPERATION + p + " is not in the document");
@@ -393,6 +395,126 @@ async function test() {
       assert.strictEqual(removed.status, HttpStatus.OK, removed.raw.slice(0,
         300));
     });
+
+    log.info("=== d-iii. a file that names no maker, and a merge (#3195) ===");
+    const post = function (action, json, more) {
+      log.debug("Entering post().");
+      log.debug("Leaving post().");
+      return send("POST", OPERATION + "/" + action,
+                  Object.assign({ json: json }, more || {}));
+    };
+    const load = function (number, nameless, manufacturer) {
+      log.debug("Entering load().");
+      const body = { pskc: container(number, key, nameless).xml,
+                     preSharedKey: key.toString("hex") };
+      if (manufacturer) {
+        body.manufacturer = manufacturer;
+      }
+      log.debug("Leaving load().");
+      return post("import-pskc", body);
+    };
+    const nameless = await load("N1-" + RUN, true);
+    const nameKey = "unknown/N1-" + RUN + "/1";
+    const noName = await post("name-oath-maker",
+                              { key: nameKey, manufacturer: "--" });
+    const nobody = await post("name-oath-maker",
+      { key: "unknown/none-" + RUN + "/1", manufacturer: "Run Vendor" });
+    const named = await post("name-oath-maker",
+      { key: nameKey, manufacturer: "Run Vendor" });
+    const twiceNamed = await post("name-oath-maker",
+      { key: nameKey, manufacturer: "Other Vendor" });
+    const supplied = await load("N2-" + RUN, true, "Run Vendor");
+    check("a file that names no maker is imported with a warning, and the " +
+          "maker is named once, or with the import", function () {
+      assert.strictEqual(nameless.status, HttpStatus.OK,
+                         nameless.raw.slice(0, 400));
+      assert.deepStrictEqual(nameless.json.noMaker, [nameKey]);
+      assert.ok(/WARNING/.test(nameless.json.message), nameless.json.message);
+      assert.strictEqual(noName.status, HttpStatus.BAD_REQUEST, noName.raw);
+      assert.strictEqual(nobody.status, HttpStatus.NOT_FOUND, nobody.raw);
+      assert.strictEqual(named.status, HttpStatus.OK, named.raw);
+      assert.strictEqual(named.json.token.vendor, "Run Vendor");
+      assert.strictEqual(twiceNamed.status, HttpStatus.CONFLICT,
+                         twiceNamed.raw);
+      assert.deepStrictEqual(supplied.json.noMaker, [], supplied.raw);
+    });
+
+    const both = "M-" + RUN;
+    const kept = "run-vendor/" + both;
+    const gone = "unknown/" + both;
+    await load(both, false);
+    const one = await post("assign-oath",
+                           { key: kept + "/1", username: person });
+    await load(both, true);
+    const two = await post("assign-oath",
+                           { key: gone + "/1", username: person });
+    const bareMerge = await post("merge", { key: kept, duplicate: gone },
+                                 { bare: true });
+    // The job that marks them runs every few minutes; here, now.
+    const queued = await send("POST", "/admin-api/scheduler/run",
+      { json: { job: "hardware-tokens.entries" } });
+    let seen = null;
+    let maybe = null;
+    for (let i = 0; i < 120 && !seen; i += 1) {
+      maybe = await send("GET", OPERATION + "?status=duplicate&per=300");
+      seen = ((maybe.json || {}).tokens || []).filter(function (r) {
+        return r.key === gone && r.duplicateOf.indexOf(kept) >= 0;
+      })[0] || null;
+      if (!seen) {
+        await new Promise(function (resolve) {
+          setTimeout(resolve, 500);
+        });
+      }
+    }
+    const wrongWay = await post("merge", { key: gone, duplicate: kept });
+    const noSuch = await post("merge",
+      { key: kept, duplicate: "unknown/none-" + RUN });
+    const merged = await post("merge", { key: kept, duplicate: gone });
+    const left = await send("GET", OPERATION + "?q=" +
+                            encodeURIComponent(both.toUpperCase()));
+    const repeated = await post("merge", { key: kept, duplicate: gone });
+    const relabelled = await post("name-maker",
+      { key: kept, manufacturer: "Other Vendor" });
+    const unnamed = "L-" + RUN;
+    await load(unnamed, true);
+    await post("assign-oath",
+               { key: "unknown/" + unnamed + "/1", username: person });
+    const makerNamed = await post("name-maker",
+      { key: "unknown/" + unnamed, manufacturer: "Run Vendor" });
+    const noMaker = await post("name-maker",
+      { key: "unknown/" + unnamed, manufacturer: "--" });
+    check("the maker of a device's record is named once", function () {
+      assert.strictEqual(makerNamed.status, HttpStatus.OK, makerNamed.raw);
+      assert.strictEqual(makerNamed.json.token.namesMaker, true);
+      assert.strictEqual(makerNamed.json.token.vendor, "run-vendor");
+      assert.strictEqual(relabelled.status, HttpStatus.CONFLICT,
+                         relabelled.raw);
+      assert.strictEqual(noMaker.status, HttpStatus.BAD_REQUEST, noMaker.raw);
+    });
+    check("two records of one device are merged by an administrator, and " +
+          "one is left", function () {
+      assert.strictEqual(one.status, HttpStatus.OK, one.raw.slice(0, 400));
+      assert.strictEqual(two.status, HttpStatus.OK, two.raw.slice(0, 400));
+      assert.strictEqual(bareMerge.status, HttpStatus.UNAUTHORIZED,
+                         bareMerge.raw.slice(0, 300));
+      assert.strictEqual(wrongWay.status, HttpStatus.BAD_REQUEST,
+                         wrongWay.raw);
+      assert.strictEqual(noSuch.status, HttpStatus.NOT_FOUND, noSuch.raw);
+      assert.strictEqual(merged.status, HttpStatus.OK, merged.raw);
+      assert.strictEqual(merged.json.token.key, kept);
+      assert.deepStrictEqual(left.json.tokens.map(function (r) {
+        return r.key;
+      }), [kept], left.raw.slice(0, 600));
+      assert.ok(seen, "the pair was never listed: the job answered " +
+                queued.status + " " + queued.raw.slice(0, 300) +
+                ", the list " + maybe.raw.slice(0, 600));
+      assert.strictEqual(repeated.status, HttpStatus.OK, repeated.raw);
+      assert.ok(!/STS-[A-Z]+-\d{4}/.test([noName, nobody, twiceNamed,
+        wrongWay, noSuch, merged, relabelled, noMaker].map(function (r) {
+        return r.raw;
+      }).join(" ")));
+    });
+
     if (hotpPolicy && hotpPolicy.ok) {
       await restoreHotp(hotpPolicy);
       hotpRestored = true;

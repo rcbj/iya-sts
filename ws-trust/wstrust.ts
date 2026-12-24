@@ -238,6 +238,12 @@ interface WsTrustDeps {
   // when a request carries a certificate: that module requires `pki.js`
   // and the revocation walk, which a process that never presents one has
   // no reason to load, and `scim_auth.ts` reaches it the same way.
+  // RFC 8705's comparison of a token's certificate with the connection's
+  // (`oauth-oidc/mtls.js`), lazily: a leaf this module needs for one check.
+  loadMtls: () => {
+    checkBinding(claims: any, req: any, verified: boolean,
+                 noun: string): { description: string } | null;
+  };
   loadTlsClientCertificates: () => {
     checkSocket(socket: any, options?: any): any;
     stillHeld(identity: any): boolean;
@@ -414,6 +420,9 @@ class WsTrust {
       hasSubjectResolver: helpers.hasSubjectResolver,
       userFor: helpers.userFor,
       scopePolicy: scopePolicy,
+      loadMtls: function () {
+        return require('../oauth-oidc/mtls');
+      },
       loadTlsClientCertificates: function () {
         return require('../common/tls_client_certificates');
       }
@@ -1811,6 +1820,21 @@ class WsTrust {
     return /text\/xml/i.test(contentType || '') ? '1.1' : '1.2';
   }
 
+  // The trust namespace an answer is written in: the request element's own
+  // where it is a version this service speaks, else 1.3's. The value goes
+  // into the answer's markup, so it is one of the model's own and never the
+  // request's text (2026-12-22).
+  private trustNsFor(element): string {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.trustNsFor().");
+    const named = String((element && element.namespaceURI) || '');
+    const known = WsModel.termsOf('wst.namespace').some(function (one) {
+      return one.value === named;
+    });
+    log.debug("Leaving WsTrust.trustNsFor(). " + known);
+    return known ? named : WST_NS;
+  }
+
   // The request's own trust namespace, for a fault raised before
   // handleRst() has read it (#183); 1.3's when there is none.
   private trustNsOf(doc): string {
@@ -1818,7 +1842,7 @@ class WsTrust {
     log.debug("Entering WsTrust.trustNsOf().");
     const rst = doc ? firstByLocal(doc, 'RequestSecurityToken') : null;
     log.debug("Leaving WsTrust.trustNsOf().");
-    return (rst && rst.namespaceURI) || WST_NS;
+    return this.trustNsFor(rst);
   }
 
   // Is `node` inside one of them?
@@ -2220,6 +2244,17 @@ class WsTrust {
                     "addressed to its holder.");
           return { ok: false, reason: misaddressed,
                    errorCode: 'STS-WSTRUST-0032',
+                   trustFault: 'FailedAuthentication' };
+        }
+        const unproved = this.unprovedConfirmation(read.claims, connection);
+        if (unproved) {
+          log.info(this.deps.errorCodes.tag('STS-WSTRUST-0088') +
+                   'wstrust: a JWT presented as a credential was refused: ' +
+                   unproved);
+          log.debug("Leaving WsTrust.messageCredential(). The JWT's key " +
+                    "was not proved.");
+          return { ok: false, reason: unproved,
+                   errorCode: 'STS-WSTRUST-0088',
                    trustFault: 'FailedAuthentication' };
         }
       }
@@ -3182,6 +3217,14 @@ class WsTrust {
                 "reserved password.");
       return refused;
     }
+    // THE SAME LIMIT ON GUESSES AS A PERSON'S PASSWORD HAS, by the same door:
+    // a client secret an administrator typed can be as weak as one.
+    const websecurity = require('../common/websecurity');
+    if (websecurity.doorBlocked('wstrust', null, user)) {
+      log.debug("Leaving WsTrust.applicationSecretCredential(). Too many " +
+                "failures.");
+      return Object.assign({}, refused, { errorCode: 'STS-WSTRUST-0070' });
+    }
     if (mode.verifiesCredentials()) {
       const config: any = applications.clientConfigOf(
         this.clientIdOf(app.identifier)) || {};
@@ -3199,10 +3242,12 @@ class WsTrust {
         log.info('wstrust: the UsernameToken for the application "' +
                  app.identifier + '" matched none of its ' + live.length +
                  ' unexpired client secret(s).');
+        websecurity.doorFailed('wstrust', null, user);
         log.debug("Leaving WsTrust.applicationSecretCredential(). " +
                   "Refused.");
         return refused;
       }
+      websecurity.doorSucceeded('wstrust', null, user);
     }
     log.debug("Leaving WsTrust.applicationSecretCredential(). The " +
               "application " + app.identifier + ".");
@@ -3892,11 +3937,17 @@ class WsTrust {
       }
       log.debug("Leaving WsTrust.delegatedSubject(). Product: " +
                 checked.subject + " via " + element + ".");
+      // READ FROM THE ASSERTION THAT VERIFIED (2026-12-22), never from the
+      // element around it: an Audience or a Delegate beside the assertion is
+      // the requester's own word, and it reached the delegation policy as
+      // the application the assertion was issued for.
       return { subject: checked.subject, element: element,
                both: !!(oboEl && actAsEl),
-               tokenId: this.delegatedTokenId(obo), tokenKind: 'assertion',
-               audiences: this.delegatedAudiences(obo),
-               delegates: this.delegatedDelegates(obo) };
+               tokenId: String(inner.getAttribute('ID') ||
+                               inner.getAttribute('AssertionID') || '').trim(),
+               tokenKind: 'assertion',
+               audiences: this.delegatedAudiences(inner),
+               delegates: this.delegatedDelegates(inner) };
     }
     const nameId = firstByLocal(obo, 'NameID') ||
       firstByLocal(obo, 'NameIdentifier');
@@ -4175,6 +4226,44 @@ class WsTrust {
     return code ? { errorCode: code,
                     reason: 'The delegation or the execution session the ' +
                             'token was issued on has ended.' } : null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE KEY A REQUESTER'S JWT NAMES (RFC 7800 `cnf`).
+  //
+  // A JWT that names a key is a credential only together with proof of that
+  // key, here as at every other door of this realm. One bound to a client
+  // certificate (`x5t#S256`, RFC 8705 section 3) is proved by the connection
+  // being made with it; the thumbprint is compared, and whether the chain
+  // verifies is not asked, as `mtls.checkBinding()` does not. Every other
+  // member (`jkt`, `jwk`, `kid`) needs a proof a SOAP request has no place
+  // for, so it is refused rather than passed over. Product only, on claims
+  // readOwnJwt() verified: development believes the token whole.
+  //
+  // Answers '' where nothing is owed or it was proved, else the sentence.
+  // ---------------------------------------------------------------------------
+  private unprovedConfirmation(claims, connection?): string {
+    const { loadMtls, log } = this.deps;
+    log.debug("Entering WsTrust.unprovedConfirmation().");
+    const cnf = claims ? claims.cnf : undefined;
+    if (cnf === undefined || cnf === null) {
+      log.debug("Leaving WsTrust.unprovedConfirmation(). Not bound.");
+      return '';
+    }
+    const members = typeof cnf === 'object' ? Object.keys(cnf) : [];
+    if (members.length !== 1 || members[0] !== 'x5t#S256') {
+      log.debug("Leaving WsTrust.unprovedConfirmation(). Another key.");
+      return 'The JWT presented as the requester\'s credential is bound to ' +
+             'a key (cnf) that a WS-Trust request cannot prove. Present a ' +
+             'token that is not bound, or one bound to the client ' +
+             'certificate of this connection.';
+    }
+    const socket = connection ? connection.socket : null;
+    const problem = loadMtls().checkBinding(claims, { socket: socket }, true,
+                                            'JWT');
+    log.debug("Leaving WsTrust.unprovedConfirmation(). " +
+              (problem ? 'Not proved.' : 'Proved.'));
+    return problem ? String(problem.description) : '';
   }
 
   // A person's username from the `urn:uuid:` subject this service gave them.
@@ -4570,10 +4659,14 @@ class WsTrust {
   // A REFUSED REQUESTER'S ATTEMPT (rcbj, 2026-11-16), for authenticate().
   // Never throws: the fault is the answer whatever this does.
   private recordRefusedRequester(doc, credential, audience?): void {
-    const { stats, log, firstByLocal, textByLocal } = this.deps;
+    const { stats, log, textByLocal } = this.deps;
     log.debug("Entering WsTrust.recordRefusedRequester().");
     try {
-      const ut = firstByLocal(doc, 'UsernameToken');
+      // The requester's own, never one inside an OnBehalfOf or a target:
+      // the refusal would be recorded against somebody who sent nothing.
+      const ut = doc
+        ? this.firstOwnedByRequester(this.credentialScope(doc),
+                                     'UsernameToken') : null;
       const presented = String(credential.presented || credential.subject ||
                                (ut ? textByLocal(ut, 'Username') : '') || '');
       if (presented) {
@@ -5284,7 +5377,7 @@ class WsTrust {
     const signed = this.signedReading(doc, options.connection, false);
     const earlyVersion = this.detectSoapVersion(doc, contentType);
     const earlyRst = firstByLocal(doc, 'RequestSecurityToken');
-    const earlyNs = (earlyRst && earlyRst.namespaceURI) || WST_NS;
+    const earlyNs = this.trustNsFor(earlyRst);
     if (signed && signed.ok === false) {
       this.noteSignatureRefusal(signed);
       log.debug("Leaving WsTrust.handleRst(). The signature was refused.");
@@ -5338,7 +5431,7 @@ class WsTrust {
     }
     if (!opened.ok) {
       const openedRst = firstByLocal(doc, 'RequestSecurityToken');
-      const openedNs = (openedRst && openedRst.namespaceURI) || earlyNs;
+      const openedNs = openedRst ? this.trustNsFor(openedRst) : earlyNs;
       log.debug("Leaving WsTrust.handleRst(). The request would not open.");
       return this.encryptionFault(earlyVersion, opened, openedNs);
     }
@@ -5357,10 +5450,10 @@ class WsTrust {
     // Operation from the LAST path segment of RequestType, so any WS-Trust
     // version's namespace works (2004/04, 2005/02, or ws-sx 200512).
     const op = requestType.split('/').pop().toLowerCase();
-    // Echo the request's trust namespace in the response (whatever version the
-    // client used); fall back to 200512.
+    // Echo the request's trust namespace in the response, where it is a
+    // version this service speaks; fall back to 200512.
     const rstEl = firstByLocal(doc, 'RequestSecurityToken');
-    const trustNs = (rstEl && rstEl.namespaceURI) || WST_NS;
+    const trustNs = this.trustNsFor(rstEl);
     const statusTokenType = WsModel.relative('wst.status', 'tokenType',
                                              trustNs);
     const statusValid = WsModel.relative('wst.status', 'valid', trustNs);
@@ -5730,7 +5823,11 @@ class WsTrust {
     // its own subject, which is what a service renewing a token in its own name
     // should get.
     let subject = auth.subject;
-    if (op === 'renew' && subject === 'anonymous') {
+    // NOBODY ASKED is the KIND of credential, never the name (2026-12-22): a
+    // person whose name really is `anonymous` is a person, and a Renew with
+    // no credential is asked by nobody whoever its RenewTarget names.
+    const nobody = auth.kind === 'none';
+    if (op === 'renew' && nobody) {
       const renewTarget = firstByLocal(doc, 'RenewTarget');
       const renewNameId = renewTarget && (firstByLocal(renewTarget, 'NameID') ||
         firstByLocal(renewTarget, 'NameIdentifier'));
@@ -5792,7 +5889,7 @@ class WsTrust {
       application: audience,
       kind: gate.ISSUANCE.WSTRUST_TOKEN,
       subject: { kind: 'user', name: String(subject || ''),
-                 authenticated: subject !== 'anonymous' },
+                 authenticated: !nobody },
       claims: null,
       // THE REQUESTER OF A VERIFIED OnBehalfOf OR ActAs (#1396):
       // conditional access's delegation signal. None on a token a party
@@ -5819,7 +5916,7 @@ class WsTrust {
     // A REQUIRED DYNAMIC ROLE (#1072, rcbj's decision 5): an RST has no
     // sign-in screen to choose one on, so the token is refused rather than
     // issued without it. `wst:RequestFailed`, as the policy's own refusal.
-    const roleRefusal = subject && subject !== 'anonymous'
+    const roleRefusal = subject && !(nobody && subject === 'anonymous')
       ? require('../authn/role_selection').noBrowserRefusal({
         username: String(subject), application: String(audience || ''),
         protocol: 'WS-Trust' })
@@ -5842,7 +5939,8 @@ class WsTrust {
     // A JWT'S `sub` IS A SUBJECT, AND THERE IS NONE WITHOUT AN ENTRY — the rule
     // the OAuth 2.0 grants follow (`STS-OAUTH-0510`). An `anonymous` Renew
     // names nobody by design and is left to the paragraph above.
-    if (tokenType === JWT_TOKEN_TYPE && subject !== 'anonymous' &&
+    if (tokenType === JWT_TOKEN_TYPE &&
+        !(nobody && subject === 'anonymous') &&
         hasSubjectResolver() && !subjectForName(subject) &&
         !this.applicationNamedBy(subject)) {
       log.info('wstrust: refused a JWT for "' + String(subject) + '": the ' +
@@ -6006,13 +6104,11 @@ class WsTrust {
     // sign-in elsewhere rather than of a password presented now.
     //
     // #1046: `swk` for a TLS client certificate (amrOf()), and no session for
-    // an APPLICATION's certificate — it is a client credential and not a
-    // sign-in, `/tls/sign-in`'s rule for the same certificate.
-    const signIn = auth.subject && auth.subject !== 'anonymous' &&
-                   auth.kind !== 'delegated' &&
-                   !((auth.kind === 'certificate' ||
-                      auth.kind === 'signature' ||
-                      auth.kind === 'kerberos') && auth.isClient)
+    // an APPLICATION, whatever it presented — a client credential is not a
+    // sign-in, `/tls/sign-in`'s rule for a certificate. Its client secret,
+    // assertion and JWT started one until 2026-12-22.
+    const signIn = auth.subject && auth.kind !== 'none' &&
+                   auth.kind !== 'delegated' && !auth.isClient
       ? { username: auth.subject, method: auth.method || 'WS-Trust',
           via: 'WS-Trust ' + op,
           amr: this.amrOf(auth) }
@@ -6669,7 +6765,7 @@ class WsTrust {
     const auth: any = this.authenticate(doc,
       this.oauthIssuer(helpers.baseUrlOf(req)), helpers.baseUrlOf(req),
       audience, this.connectionOf(req));
-    if (!auth.ok || !auth.subject || auth.subject === 'anonymous' ||
+    if (!auth.ok || !auth.subject || auth.kind === 'none' ||
         auth.kind === 'delegated') {
       log.debug("Leaving WsTrust.doorAssessment(). Nobody signed in.");
       return { auth: auth };

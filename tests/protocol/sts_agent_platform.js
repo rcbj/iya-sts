@@ -119,6 +119,11 @@ async function setUp() {
         'urn:ietf:params:oauth:grant-type:token-exchange'],
       oauthAssertionIssuer: [state.outside.issuer],
       oauthJwks: JSON.stringify(state.outside.jwks) } });
+  // The tool accepts this client, so that in product mode too an exchange it
+  // is refused is refused for what check 6 is about.
+  await kit.admin(BASE, '/applications/add', {
+    application: state.world.tool, attribute: 'appAllowedToActOnBehalfOf',
+    value: PORTAL });
   state.agent = await state.world.agent('local');
   const about = await kit.call('GET', BASE +
     '/.well-known/openid-configuration');
@@ -498,9 +503,13 @@ async function registered() {
     grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
     subject_token: got.json.access_token,
     subject_token_type: exchanges.TYPE + 'access_token' });
+  // Product mode's delegation policy refuses it before the agent is looked
+  // at: the agent's own client delegates to nobody.
+  const why = await facts.isProduct(BASE + '/admin-api') ? 'invalid_target'
+    : 'invalid_request';
   job.check('6. an ordinary client exchanges that token for nothing',
     function () {
-      assert.ok(refused('invalid_request')(passed),
+      assert.ok(refused(why)(passed),
         passed.status + ' ' + passed.text.slice(0, 300));
     });
   await kit.refusedAs(BASE, 'STS-AGENT-0618', function () {

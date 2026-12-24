@@ -2048,7 +2048,10 @@ function recorded(name) {
  */
 function joseTable(constants) {
   log.debug("Entering joseTable().");
-  const table = {};
+  // NO PROTOTYPE: the table is read by an `alg` a caller wrote, and a plain
+  // object answers `toString` and `constructor` with a function, which is a
+  // row to everything that asks only whether there is one.
+  const table = Object.create(null);
   RECORDED.jose.forEach(function (alg) {
     const entry = copyOf(bySpelling('jose', alg).engine.jose);
     if (entry.padding) {

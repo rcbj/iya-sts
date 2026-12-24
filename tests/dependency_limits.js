@@ -291,7 +291,8 @@ async function hsmCases(t) {
   const token = new pk.Pkcs11Token(null, { tokenLabel: 'limits',
     maxSessions: 1, timeoutMs: 150, queueLimit: 1 });
   // Every session is lent: the next operation must wait for one.
-  /** @type {any} */ (token).entry = { recovering: null };
+  /** @type {any} */ (token).entry = pk.newEntry({}, null,
+    '/fake/libdependency-limits.so');
   token.takeIdle = function () {
     return null;
   };
@@ -488,12 +489,12 @@ async function sizes(t) {
           'G2. a request-target over 8 KiB is destroyed before it is sent, ' +
           'STS-HTTP-0035',
           longTarget.destroyed && longTarget.destroyed.message);
-  const bigHeaders = fake('/', { cookie: 'c'.repeat(9000),
+  const bigHeaders = fake('/', { cookie: 'c'.repeat(58000),
                                  authorization: 'Bearer ' + 'x'.repeat(8000) });
   OutboundLimits.guard(bigHeaders, { deadlineMs: 0, where: 'the test' });
   t.check(bigHeaders.destroyed instanceof Error &&
           OutboundLimits.sizeProblem(bigHeaders).code === 'STS-HTTP-0036',
-          'G3. header fields over 16 KiB are destroyed before they are ' +
+          'G3. header fields over 64 KiB are destroyed before they are ' +
           'sent, STS-HTTP-0036',
           bigHeaders.destroyed && bigHeaders.destroyed.message);
   const exact = fake('/' + 'a'.repeat(8191));

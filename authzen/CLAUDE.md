@@ -261,9 +261,6 @@ endpoint anybody can drive is an oracle that maps the policy.
 * **The certificate is read by `xacml/xacml.ts`'s `callerIdentity()`** —
   public for this since #563 — so one certificate names one entry on every
   surface (the four links' first two, `xacml/CLAUDE.md`).
-* **A gateway is an application, and is found as one** (`entryOf()`, #3257):
-  a certificate this realm issued to an application is that application's
-  entry here.
 * **The token is read as `report/report_api.ts` reads its own**, less the
   person: a token whose `sub` is not its client (`client_id`, or
   `urn:sts:client:<id>` in RFC 9700 mode) is refused 403 — a person is not an

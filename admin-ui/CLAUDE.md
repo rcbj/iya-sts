@@ -2402,6 +2402,46 @@ is this file's:
 
 `tests/signing_history.js` pins the store and the model.
 
+### AN ACT ON THE HIERARCHY MAY RUN AFTER ITS ANSWER (#1651)
+
+A branch is about fifty signatures, and with a slow SLH-DSA parameter set that
+is a minute. `build`, `build-scope` and `recertify` sent with `async` are runs
+of the on-demand job `pki.hierarchy-now`; `hierarchyRun()` answers the run, and
+the console's three forms send it and follow it (`ConsoleRuntime.followRun()`).
+
+* **`async` is a preference, and its absence is the old answer.** The API has
+  been compatible since 1.0.0, and scripts read the chain off the 200. With the
+  job off the act runs in the request.
+* **The run row keeps the whole answer** (`keepsAnswer`), written with the
+  run's end. The first form read the chain from the asked process's own copy
+  of the hierarchy, which a worker's build reaches late, so the first `done`
+  had none. The answer crosses from a worker in `schedulerRunDone`, whose
+  members `common/request_pool.js` copies BY NAME: only a service with request
+  workers shows one that was left out (`sts_pki_async_build`). **It is kept for
+  less than the row** (`cluster/CLAUDE.md`, *A whole answer goes before its
+  row*); after that `hierarchyRun()` says the act was done and where the
+  hierarchy is.
+* **A run builds once.** Its id is saved in the branch's row by the write that
+  replaces the branch (`builds`), so a second attempt after a node stopped
+  finds it made. `mayCommit()` is asked just before that write, so a run past
+  its time limit, or taken over, changes nothing (STS-PKI-0337). A person whose
+  certificate the first attempt orphaned is not sent the signal by the second,
+  whose snapshot is taken after it.
+* **An approval of a held `build-scope` records a queued run, not a done
+  act**: `outcome.run` names it, and the run's `requestedVia` the approval.
+* **Only this page queues the job** (`askedAt`, `cluster/CLAUDE.md`). Run now
+  takes any parameters, so it would pass by the two-person approval that holds
+  `build-scope` and the rule that a realm's administrator does not edit the
+  service's branches.
+* **The same act asked twice while it waits is one run**, recorded under
+  whoever asked first; the second answer says `alreadyQueued`. **An act
+  without `async` does not join the queue**: it runs at once, and a build
+  already waiting replaces what it made when its turn comes.
+* **`build-root`, `reissue-use-case` and `rekey-ca-into-hsm` stay in the
+  request.** A replaced Root is tied to the listener certificate the front
+  process holds back until the answer has gone; the ticket did not ask for the
+  others.
+
 ### THE TWO KEY-PAIR TABLES ARE PAGED (2026-09-13)
 
 *Applications* and *People* drew every row they had. They page now, separately,
@@ -4728,7 +4768,7 @@ would cost an afternoon:
   issuer.** `wstrust.issuer` (retired by #523) was never the name of this
   service — it was what ONE of sixteen families put in an `<Issuer>` element — and in the corner of a
   console the other fifteen never mention it read as this service's identity.
-  It is `IYA STS · <realm name>` now, which is true of the whole page and is
+  It is `Iya-STS · <realm name>` now, which is true of the whole page and is
   the fact a reader most needs before they act, since `/admin/config` writes the
   realm it is read in. It is deliberately NOT the switcher said twice: the
   switcher appears only when a realm has been DEFINED, which is exactly the
@@ -4736,7 +4776,7 @@ would cost an afternoon:
 
   **AND ON 2026-08-25 THE ISSUER CAME OFF THE SHELL ENTIRELY**, which is the
   same argument read once more rather than a reversal of it. It had moved from
-  the corner into the line under the heading — `IYA STS admin console — issuer
+  the corner into the line under the heading — `Iya-STS admin console — issuer
   <code>…</code>`, drawn on every page of the console — where it was still a
   name that ONE of sixteen protocol families uses, sitting at the top of the
   seventy-odd pages the other fifteen never mention it on. **Nothing is lost**,

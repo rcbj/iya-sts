@@ -1023,6 +1023,10 @@
     "en": "a97604c8265b331c",
     "text": "WIE LANGE EIN DIESEM CLIENT AUSGESTELLTES ACCESS TOKEN GILT, in Sekunden; überschreibt oauth2.accessTokenTtlS nur für ihn. Es wird zum `exp` des Tokens, wird also beim Signieren festgeschrieben, und nichts hier kann ein bereits ausgestelltes Token verkürzen. Setzen Sie den Wert bei einem Client auf 30, um zu beobachten, wie dieser Client erneuert, während alle anderen Clients unverändert weitermachen."
   },
+  "applications.schema.attributes.oauthAccessTokenFormat.what": {
+    "en": "edc4782dd53a201a",
+    "text": "Ob ein Access Token für diese Anwendung ein JWT nach RFC 9068 (`jwt`) oder ein undurchsichtiges Handle (`opaque`) ist; überschreibt oauth2.accessTokenFormat. Gelesen wird der Wert am Ressourcenserver, für den das Token bestimmt ist und der über seine Audience gefunden wird, danach am Client; ist keiner gesetzt, entscheidet die Einstellung des Realms. Gilt ein Token für mehrere Ressourcenserver, die sich widersprechen, ist es undurchsichtig. Der Ressourcenserver liest ein undurchsichtiges Token am Introspection-Endpunkt. Entschieden wird bei der Ausstellung, bereits ausgestellte Token behalten also ihr Format."
+  },
   "applications.schema.attributes.oauthIdTokenTtlS.what": {
     "en": "8cc6c14509612cb8",
     "text": "Dasselbe für das OIDC ID Token; überschreibt oauth2.idTokenTtlS. Getrennt von dem des Access Tokens, weil die beiden an unterschiedliche Leser gehen: ein ID Token wird bei der Anmeldung einmal verbraucht, ein Access Token wird so lange vorgelegt, wie es gilt."

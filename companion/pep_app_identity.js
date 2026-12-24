@@ -416,8 +416,24 @@ class PepAppIdentity {
       log.debug("Leaving PepAppIdentity.bearerJwt(). " + out.why);
       return out;
     }
+    let keys = null;
     try {
-      const keys = await this.keysAt(url);
+      keys = await this.keysAt(url);
+    } catch (e) {
+      log.debug("Caught in PepAppIdentity.bearerJwt(): " +
+                ((e && e.message) || e));
+      // A fixed sentence: the echo is a response, and what the error says
+      // (and its stack) goes to the log, as everywhere in the companion.
+      log.warn("pep-app: the JWKS at " + url + " could not be read: " +
+               ((e && e.stack) || e));
+      // Not a word against the token: nobody could look at it.
+      out.unread = true;
+      out.why = "could not check it: the JWKS at " + url + " could not be " +
+                "read (the companion's log says why)";
+      log.debug("Leaving PepAppIdentity.bearerJwt(). No keys.");
+      return out;
+    }
+    try {
       const key = keys.filter(function (one) {
         return one.kid === parts.header.kid;
       })[0] || (keys.length === 1 ? keys[0] : null);
@@ -441,12 +457,10 @@ class PepAppIdentity {
     } catch (e) {
       log.debug("Caught in PepAppIdentity.bearerJwt(): " +
                 ((e && e.message) || e));
-      // A fixed sentence: the echo is a response, and what the error says
-      // (and its stack) goes to the log, as everywhere in the companion.
-      log.warn("pep-app: the JWKS at " + url + " could not be read: " +
-               ((e && e.stack) || e));
-      out.why = "could not check it: the JWKS at " + url + " could not be " +
-                "read (the companion's log says why)";
+      log.warn("pep-app: a token could not be checked by the key " +
+               parts.header.kid + ": " + ((e && e.stack) || e));
+      out.why = "the key it names does not check it (the companion's log " +
+                "says why)";
     }
     log.debug("Leaving PepAppIdentity.bearerJwt(). " + out.verified);
     return out;

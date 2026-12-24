@@ -518,34 +518,17 @@ class AuthzenCaller {
         'The client certificate did not verify against this service\'s ' +
         'client truststore: ' + String(identity.why || '').slice(0, 300));
     }
-    const dn = self.entryOf(req, identity);
-    if (identity.unmapped || !dn) {
+    if (identity.unmapped || !identity.dn) {
       log.debug("Leaving AuthzenCaller.byCertificate(). Names nobody.");
-      return self.unauthenticated(req, res, 'STS-AUTHZEN-0017', '',
+      const code = identity.unmapped === 'ACCOUNT_BLOCKED'
+        ? 'STS-AUTHZEN-0173' : 'STS-AUTHZEN-0017';
+      return self.unauthenticated(req, res, code, '',
         'The client certificate verified and names no entry in this ' +
         'realm: ' + String(identity.why || 'it resolves to nobody') + '.');
     }
-    log.debug("Leaving AuthzenCaller.byCertificate(). " + dn);
-    return { kind: 'entry', name: dn, door: 'mtls',
+    log.debug("Leaving AuthzenCaller.byCertificate(). " + identity.dn);
+    return { kind: 'entry', name: String(identity.dn), door: 'mtls',
              identifier: '', clientId: '', roles: [] };
-  }
-
-  // The entry a verified certificate is an identity of. A gateway is an
-  // application, and one with a certificate this realm issued to it is that
-  // application's entry (#3257). Any other is what the certificate door named.
-  private entryOf(req: Req, identity: any): string {
-    const { log, applications } = this.deps;
-    log.debug("Entering AuthzenCaller.entryOf().");
-    const gate = this.deps.loadCertificates()
-      .checkSocket((req as any).socket, {});
-    const found = gate.ok ? gate.identity : null;
-    const isApplication = !!found && found.issuedHere && found.accepted &&
-      found.kind === 'application';
-    const entry = isApplication ? applications.get(found.username) : null;
-    const dn = isApplication ? String((entry && entry.dn) || '')
-                             : String(identity.dn || '');
-    log.debug("Leaving AuthzenCaller.entryOf(). " + dn);
-    return dn;
   }
 
   // THE TOKEN DOOR: an access token this realm issued, to a client, for

@@ -39,20 +39,31 @@ const consoleSteps = require('./console_steps.js');
 const log = require('bunyan').createLogger({ name: 'agent_e2e_people',
   level: process.env.LOG_LEVEL || 'info' });
 
+// These are people at a desktop. Headless Chrome's own name says that it is a
+// program, which is a high risk, and product mode signs none in.
+const AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 ' +
+  '(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+// Said, and not left to the browser: the suite's launcher gives every browser
+// that names none a person's (`tests/tools/browser-user-agent.js`).
+const PROGRAM = AGENT.replace(' Chrome/', ' HeadlessChrome/');
 const DRAWN_MS = 30000;
 const MARK = '__agentE2e';
 const PORTAL = '/portal/agent-delegations';
 const CONSOLE = '/admin/agents';
 
-// The frame of either surface, once it is drawn and is not the one marked
+// What a page draws anew each time, in any surface.
+const FRAME = '.shell, #report nav';
+
+// The frame of any surface, once it is drawn and is not the one marked
 // `arguments[1]`. Runs in the browser.
 const DRAWN = `
-  const frame = document.querySelector('.shell');
+  const frame = document.querySelector('${FRAME}');
   if (document.readyState !== 'complete' || !frame) { return ''; }
   if (arguments[1] && frame[arguments[0]] === arguments[1]) { return ''; }
   const lede = document.querySelector('p.lede');
   if (lede && /^Signing in/.test(lede.textContent)) { return ''; }
-  return document.querySelector('.pagehead, .side nav') ? 'drawn' : '';
+  return document.querySelector(
+    '.pagehead, .side nav, #report nav') ? 'drawn' : '';
 `;
 
 const TEXT = `
@@ -68,8 +79,11 @@ const TEXT = `
 /**
  * One person's browser.
  *
- * @param {object} who - `{ base, username, password, name }`; `base` is the
- *   realm's
+ * @param {object} who - `{ base, username, password, name, factor }`; `base`
+ *   is the realm's, and `factor` is that the realm wants a second factor of
+ *   everybody: this person has a device, and adds its passkey when the
+ *   sign-in asks for one. `automated` gives the browser the name that a
+ *   headless Chrome has by itself, which says that a program drives it
  * @returns {object} the person
  */
 function person(who) {
@@ -136,9 +150,14 @@ function person(who) {
       const options = new chrome.Options();
       options.addArguments('--headless=new', '--no-sandbox',
         '--disable-dev-shm-usage', '--window-size=1400,1300');
+      options.addArguments('--user-agent=' +
+        (who.automated ? PROGRAM : AGENT));
       browserFlags.addBrowserAccessFlags(options, new URL(who.base).origin);
       driver = await new Builder().forBrowser('chrome')
         .setChromeOptions(options).build();
+      if (who.factor) {
+        await authenticator();
+      }
       steps = consoleSteps.forDriver(driver, { log: log,
         credentials: function () {
           return { username: who.username, password: who.password };
@@ -164,7 +183,11 @@ function person(who) {
       return await present('#username') || await seen();
     });
     if (await present('#username')) {
-      await driver.findElement(By.css('#username')).sendKeys(who.username);
+      // The screen holds the name already where the page asked for this person
+      // again, and another name typed after it is another person.
+      const name = await driver.findElement(By.css('#username'));
+      await name.clear();
+      await name.sendKeys(who.username);
       await driver.findElement(By.css('input[name=password]'))
         .sendKeys(who.password);
       await driver.findElement(By.id('kc-login')).click();
@@ -173,8 +196,12 @@ function person(who) {
     await until('signing in as ' + who.name + ' gets through',
       async function () {
         if (Date.now() - pressed > 4000) {
-          for (const css of ['#mfa-setup-ignore', '#wa-go']) {
+          for (const css of [who.factor ? '#mfa-setup-webauthn'
+            : '#mfa-setup-ignore', '#wa-go']) {
             if (await present(css)) {
+              if (passkey && css === '#wa-go') {
+                await ready();
+              }
               pressed = Date.now();
               await driver.findElement(By.css(css)).click();
             }
@@ -182,6 +209,9 @@ function person(who) {
         }
         return seen();
       }, 60000);
+    if (who.factor && !passkey) {
+      passkey = (await driver.getCredentials())[0].toDict();
+    }
     signedIn = true;
     log.debug('Leaving signInHere().');
   }
@@ -235,9 +265,18 @@ function person(who) {
       const at = await driver.getCurrentUrl();
       return at.indexOf(ends) >= 0 && at.indexOf(who.base) < 0;
     };
+    // Consent, and product mode's page that says where they are sent next.
+    const goOn = function (press) {
+      log.debug('Entering goOn(). ' + press);
+      log.debug('Leaving goOn().');
+      return script('const b = Array.from(document.querySelectorAll(' +
+        '"button")).filter(function (one) { return /^(allow|approve|' +
+        'accept|consent|yes|continue)/i.test(one.textContent.trim()); })' +
+        '[0]; if (b && arguments[0]) { b.click(); } return !!b;', press);
+    };
     await until('the visit gets somewhere', async function () {
-      return await present('#username') || await present('.consent, ' +
-        '#consent, form[action*=consent]') || await there();
+      return await present('#username') || await goOn(false) ||
+        await there();
     });
     if (await present('#username')) {
       await signInHere(async function () {
@@ -248,12 +287,7 @@ function person(who) {
     let pressed = 0;
     await until('the visit ends at ' + ends, async function () {
       if (!await there() && Date.now() - pressed > 4000) {
-        const button = await script('const b = Array.from(' +
-          'document.querySelectorAll("button")).filter(function (one) {' +
-          ' return /^(allow|approve|accept|consent|yes)/i.test(' +
-          'one.textContent.trim()); })[0]; if (b) { b.click(); }' +
-          ' return !!b;');
-        pressed = button ? Date.now() : pressed;
+        pressed = await goOn(true) ? Date.now() : pressed;
       }
       return there();
     }, 60000);
@@ -337,7 +371,7 @@ function person(who) {
         if (!button) { return 'the form has no button'; }
         if (button.disabled) { return 'the button is off'; }
         if (!form.checkValidity()) { return 'the form is not complete'; }
-        const frame = document.querySelector('.shell');
+        const frame = document.querySelector('${FRAME}');
         frame[arguments[1]] = arguments[2];
         button.click();
         return '';
@@ -486,18 +520,30 @@ function person(who) {
   }
 
   /**
+   * Runs a script in each page this person opens, before the page's own.
+   *
+   * @param {string} source - the script
+   * @returns {Promise<string>} its id, to take it away by
+   */
+  async function everyPage(source) {
+    log.debug('Entering everyPage().');
+    await begin();
+    await driver.sendDevToolsCommand('Page.enable', {});
+    const added = await driver.sendAndGetDevToolsCommand(
+      'Page.addScriptToEvaluateOnNewDocument', { source: source });
+    log.debug('Leaving everyPage().');
+    return added.identifier;
+  }
+
+  /**
    * Takes `window.open` away from this person's browser, or gives it back.
    *
    * @param {boolean} gone - whether it is gone from the next page on
    */
   async function noWindows(gone) {
     log.debug('Entering noWindows(). ' + gone);
-    await begin();
     if (gone) {
-      await driver.sendDevToolsCommand('Page.enable', {});
-      windowless = (await driver.sendAndGetDevToolsCommand(
-        'Page.addScriptToEvaluateOnNewDocument',
-        { source: 'window.open = undefined;' })).identifier;
+      windowless = await everyPage('window.open = undefined;');
     } else {
       await driver.sendDevToolsCommand(
         'Page.removeScriptToEvaluateOnNewDocument',
@@ -566,15 +612,25 @@ function person(who) {
     log.debug('Leaving declineOnce().');
   }
 
-  /** Gives this person a passkey, held by a virtual authenticator. */
+  /**
+   * Gives this person a passkey, held by a virtual authenticator. One with a
+   * `factor` has theirs from their first sign-in, and the page lists it.
+   */
   async function enrol() {
     log.debug('Entering enrol().');
     await begin();
-    await authenticator();
+    if (!who.factor) {
+      await authenticator();
+    }
     await open('/portal/keys');
     const listed = function () {
       return script('return document.querySelectorAll("li > .ico").length;');
     };
+    if (who.factor) {
+      await until('the page lists the passkey', listed);
+      log.debug('Leaving enrol(). Held already.');
+      return;
+    }
     const before = await listed();
     await driver.findElement(By.css('button[name="kind"][value="passkey"]'))
       .click();
@@ -686,7 +742,7 @@ function person(who) {
     unsent: function () {
       return unsent.slice();
     },
-    noWindows: noWindows,
+    noWindows: noWindows, everyPage: everyPage, signsIn: signInHere,
     // Each press: the page's word before it, and the boxes ticked in the
     // form before this person ticked any.
     declineOnce: declineOnce,

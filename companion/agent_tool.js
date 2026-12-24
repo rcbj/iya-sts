@@ -31,9 +31,10 @@
 // ===========================================================================
 
 const util = require("./companion_util.js");
+const { NOT_ASKED, refusalStatus } = require("./agent_lab_service.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
-const HttpStatus = { OK: 200, UNAUTHORIZED: 401, FORBIDDEN: 403 };
+const HttpStatus = { OK: 200, FORBIDDEN: 403 };
 
 const log = util.logger("iya-sts-companion-agent-tool");
 
@@ -194,7 +195,8 @@ class AgentTool {
       bearer: headers.authorization }, read.caller, tool && !why
       ? { audience: tool.audience } : {}));
     log.debug("Leaving AgentTool.call(). " + (why || "Called."));
-    const no = read.why ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN;
+    const no = read.why || why === NOT_ASKED ? refusalStatus(why)
+      : HttpStatus.FORBIDDEN;
     return why ? { status: no,
                    body: { ok: false, reason: why } }
       : { status: HttpStatus.OK, body: Object.assign({ ok: true, tool: name,

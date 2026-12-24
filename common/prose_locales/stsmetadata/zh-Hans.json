@@ -276,8 +276,8 @@
     "text": "partial：响应程序应尽的部分。明文 HTTP（第 5 节）——响应程序在 `pki.httpPort` 以及 TLS 主端口上应答，证书指明明文端口；附加 base64 请求的 GET；任何 GeneralizedTime 中都没有小数秒（第 2.2.4 节）；响应程序 ID 按密钥哈希给出（第 2.2.2 节）；对其无权威的请求返回 `unauthorized`（第 2.2.3 节）；以及第 6.2 节的缓存标头——max-age 不晚于 nextUpdate、Last-Modified、Expires 和强 ETag，权威应答上从不使用 no-cache 或 no-store。未完成：响应按请求签名，而不是预先生成（第 2.2.1 节建议在高流量时预先生成），并且对携带 nonce 的请求的应答被标记为 private，而不是从缓存提供。"
   },
   "stsmetadata.specs.ws-trust.coverage": {
-    "en": "34e462a3c1215584",
-    "text": "partial：基于 SOAP 1.1 和 1.2 的 Issue、Renew、Validate 和 Cancel。GET /sts/metadata 是 WSDL 1.1，每个 trust 版本一个 port type，凭据以 WS-SecurityPolicy 表示；凭据/令牌类型组合是位于 /sts/metadata/capabilities 的 IYA-STS 扩展；WS-MetadataExchange 在 /sts/mex 应答。对 Body 和 Timestamp 的 WS-Security 签名是一种凭据（#521），在产品模式下加以验证。OnBehalfOf 和 ActAs 由签发策略决定（#186，令牌交换和 Kerberos S4U 共用的规则）——OnBehalfOf 请求的是模拟身份，ActAs 请求的是委托，条目的委托语义必须允许它，AppliesTo 必须是委托关系所允许的已注册应用，个人请求方需要 delegation.actorRole——在产品模式下以 wst:RequestFailed 故障（第 11 节）拒绝；同时出现两个元素则为 wst:InvalidRequest；开发模式记录本应被拒绝的内容。在产品模式下（2026-09-12），每个操作都需要凭据——针对目录验证的 UsernameToken、本 STS 签发的 SAML 2.0 或 SAML 1.1 断言或 JWT、WS-Security 签名，或针对本服务自身 SPN 的 Kerberos 令牌——而 OnBehalfOf/ActAs 需要请求方自己的凭据，以及其中由本 STS 签发的令牌；开发模式一概不要求，一如既往。在两种模式下，请求的 wst:Lifetime 都会被限制（wstrust.maxTokenLifetimeMin），所签发断言的 AuthnContext 指明的是所用凭据，而不是密码。若请求方的 wsse:Security 不携带任何凭据，则在两种模式下均以连接上的 TLS 客户端证书认证请求方，前提是该证书由本领域颁发给某个人或某个应用程序（#1046），或者来自外部证书颁发机构并存储在其恰好一个条目的 userCertificate 中（#1061）。"
+    "en": "5be45ce02923df77",
+    "text": "partial：基于 SOAP 1.1 和 1.2 的 Issue、Renew、Validate 和 Cancel。GET /sts/metadata 是 WSDL 1.1，每个 trust 版本一个 port type，凭据以 WS-SecurityPolicy 表示；凭据/令牌类型组合是位于 /sts/metadata/capabilities 的 Iya-STS 扩展；WS-MetadataExchange 在 /sts/mex 应答。对 Body 和 Timestamp 的 WS-Security 签名是一种凭据（#521），在产品模式下加以验证。OnBehalfOf 和 ActAs 由签发策略决定（#186，令牌交换和 Kerberos S4U 共用的规则）——OnBehalfOf 请求的是模拟身份，ActAs 请求的是委托，条目的委托语义必须允许它，AppliesTo 必须是委托关系所允许的已注册应用，个人请求方需要 delegation.actorRole——在产品模式下以 wst:RequestFailed 故障（第 11 节）拒绝；同时出现两个元素则为 wst:InvalidRequest；开发模式记录本应被拒绝的内容。在产品模式下（2026-09-12），每个操作都需要凭据——针对目录验证的 UsernameToken、本 STS 签发的 SAML 2.0 或 SAML 1.1 断言或 JWT、WS-Security 签名，或针对本服务自身 SPN 的 Kerberos 令牌——而 OnBehalfOf/ActAs 需要请求方自己的凭据，以及其中由本 STS 签发的令牌；开发模式一概不要求，一如既往。在两种模式下，请求的 wst:Lifetime 都会被限制（wstrust.maxTokenLifetimeMin），所签发断言的 AuthnContext 指明的是所用凭据，而不是密码。若请求方的 wsse:Security 不携带任何凭据，则在两种模式下均以连接上的 TLS 客户端证书认证请求方，前提是该证书由本领域颁发给某个人或某个应用程序（#1046），或者来自外部证书颁发机构并存储在其恰好一个条目的 userCertificate 中（#1061）。"
   },
   "stsmetadata.specs.ws-mex.coverage": {
     "en": "252983aa08edd8d9",
@@ -1911,6 +1911,10 @@
     "en": "dc9effe7fa9246a8",
     "text": "show | create | delete | add | remove | assign | unassign——/admin/pki/trust 的“信任库”和“用例”选项卡上的控件（#2118）。show 接受一个 `name`（及 `withPem`），不写入任何内容；create 接受一个 `name` 和一个 `description`；只要有用例信任该信任库，delete 就会被拒绝；add 接受 `certificates`，每个都经过准入规则，每次拒绝都会指明；remove 接受一个 `fingerprint`；assign 接受一个 `useCase` 及其有序的 `truststores`，unassign 将用例恢复为默认值。作用于整个服务的用例只能从默认领域分配。需要 admin:write。写入 ou=truststores，因此更改在重启后依然存在。"
   },
+  "stsmetadata.endpoints./admin-api/pki/run.what": {
+    "en": "db71b3b8693993a7",
+    "text": "非规范内容。带 `async` 发送的 `build`、`build-scope` 或 `recertify` 返回 201 和一个 `runId`；此处返回该次运行的状态：queued、running、done 或 failed，结束后还返回该操作的应答。仅限本领域的运行。"
+  },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",
     "text": "非规范。两个控制台页面背后的十二个操作——/admin/pki 上的 build、clear、issue、revoke，以及 证书工作台上的 apply-profile、generate-keys、generate-alt-keys、issue-certificate、use-key、remove-object、clear-store、export——通过这些页面调用的同一个 pkiAction() 执行。**它以解析结果而非直接返回的方式应答**：签发全程使用 Web Crypto，因此这是此 API 中两个需要 await 的操作处理程序之一（另一个是 /admin-api/ssf）。`issue` 只交出私钥一次，本服务不保留第二份副本；`export` 以 base64 返回密钥材料，与 /admin-api/keys/export 相同，理由也相同。**对应用而言，`revoke` 不吊销任何东西**：它将密钥对从应用上移除，从而使本服务不再接受该密钥签名的内容，而证书仍然可以正常构成证书链——回复中会明确这样说明。`issue` 和 `revoke` 接收的 `target` 可以是 application（默认）或 person——个人在其 ou=users 条目上以 stsAssertion* 形式持有多个密钥对，每个都只能对其本人作出断言；带 `handle` 的 `revoke` 会把其中一个列入其签发机构的 CRL（#1290）。对应 POST /admin/pki、POST /admin/pki/certificate 和 POST /admin/pki/person。"
@@ -3168,8 +3172,8 @@
     "text": "带有 WS-SecurityPolicy 的 WSDL 1.1。每个 trust 版本（2004 年 5 月、2005 年 2 月、1.3 和 1.4）都有自己的 port type，包含该版本定义的操作，每个输入和输出都指明其 wsa:Action，并在 /sts 上有一个 SOAP 1.1 端口和一个 SOAP 1.2 端口。凭据为 UsernameToken、SAML 2.0 或 SAML 1.1 断言、JWT、X.509 签名、在 wstrust.acceptKerberos 开启时的 Kerberos 令牌，以及在 wstrust.acceptClientCertificate 开启时的 TLS 客户端证书。以 Cache-Control: no-store 提供。"
   },
   "stsmetadata.endpoints./sts/metadata/capabilities.what": {
-    "en": "58631087b8e5323a",
-    "text": "IYA-STS 扩展（urn:iya-sts:metadata:token-capabilities:1）：/sts 接受的每种凭据、它签发的每种令牌类型，以及每一对组合是受支持、有条件支持还是不受支持及其条件，依据当前运行的设置生成。以 Cache-Control: no-store 提供。"
+    "en": "1fa51ec667c5e803",
+    "text": "Iya-STS 扩展（urn:iya-sts:metadata:token-capabilities:1）：/sts 接受的每种凭据、它签发的每种令牌类型，以及每一对组合是受支持、有条件支持还是不受支持及其条件，依据当前运行的设置生成。以 Cache-Control: no-store 提供。"
   },
   "stsmetadata.endpoints./sts/metadata/capabilities.xsd.what": {
     "en": "c38652777c26f595",

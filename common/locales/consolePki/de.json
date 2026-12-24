@@ -426,5 +426,7 @@
   "thObjectLabel": "Objektbezeichnung",
   "thSupersededAt": "Abgelöst",
   "thCertifiedUntil": "Zertifiziert bis",
-  "thDestroyAfter": "Vernichtet ab"
+  "thDestroyAfter": "Vernichtet ab",
+  "runQueued": "Wartet, bis es an der Reihe ist. Der Vorgang beginnt in wenigen Sekunden und läuft weiter, wenn Sie diese Seite verlassen.",
+  "runRunning": "Läuft. Ein langsamer Signaturalgorithmus kann eine Minute oder länger brauchen; der Vorgang läuft weiter, wenn Sie diese Seite verlassen."
 }

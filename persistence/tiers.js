@@ -658,7 +658,8 @@ const CELL_MINTED = [
   'scimClient.keptOut',
   'security.rateLimitBuckets', 'spiffe.joinTokens',
   'spiffe.recordedConnections', 'spnego.pending',
-  'ssf_dead_letter_report.sweeps', 'ssf.relationshipInbox', 'ssf.relationshipLocks',
+  'ssf_dead_letter_report.sweeps', 'ssf.owedSignals',
+  'ssf.relationshipInbox', 'ssf.relationshipLocks',
   // An announcement a surface's receiver took in (#1086), for its own tabs:
   // minted here, beside the inbox it came out of.
   'ssf_receivers.announcements',
@@ -761,6 +762,9 @@ const GLOBAL_RUN_SCOPE = 'scheduler.run.global';
 // (`sts_pki_distribution_points`: "jose.crl is named by certificates of two
 // different authorities"), where the `cluster` mode, one database, did not.
 const PKI_BUILD_SCOPE = 'pki.build';
+// THE START'S LOOK AT THE REVOCATIONS KEPT OFF THE ROOT'S LIST (#3228,
+// `common/pki_revocation.js`): it writes the service's row, for that reason.
+const ROOT_REVOCATIONS_SCOPE = 'pki.root-revocations';
 // A YK-VAL NONCE (the #1955 review, `common/yubiotp_store.ts`): chosen by
 // the client and valid at every cell that answers the endpoint, so the
 // claim that spends it is the whole service's, `yubiotp.nonces`' reason.
@@ -790,6 +794,7 @@ const DUAL_CONTROL_SCOPE = 'admin.dual-control';
 const PROFILE_CHANGE_SCOPE = 'oauth2.authorization-server-change';
 
 const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE,
+                             ROOT_REVOCATIONS_SCOPE,
                              YKVAL_NONCE_SCOPE, POLICY_REVISION_SCOPE,
                              STATUS_INDEX_SCOPE, STATUS_CHANGE_SCOPE,
                              DUAL_CONTROL_SCOPE, PROFILE_CHANGE_SCOPE];
@@ -904,6 +909,7 @@ module.exports = {
   GLOBAL_JOBS: GLOBAL_JOBS,
   GLOBAL_RUN_SCOPE: GLOBAL_RUN_SCOPE,
   PKI_BUILD_SCOPE: PKI_BUILD_SCOPE,
+  ROOT_REVOCATIONS_SCOPE: ROOT_REVOCATIONS_SCOPE,
   isGlobalJob: isGlobalJob,
   claimTierOf: claimTierOf,
   counterTierOf: counterTierOf,

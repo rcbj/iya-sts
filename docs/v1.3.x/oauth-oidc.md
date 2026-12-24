@@ -1630,6 +1630,33 @@ audience still have to match. `oauth2.maxOpaqueAccessTokens`
 (100000 per realm) is how many handles are remembered; a further mint is
 refused when that store is full, rather than forgetting a live token.
 
+#### Opaque access tokens for one application
+
+`oauthAccessTokenFormat` on an application (`jwt` or `opaque`) overrides the
+realm's `oauth2.accessTokenFormat`. For each new access token this is asked in
+order, and the first that has an answer decides:
+
+1. **the resource server**, found by the token's audience in `oauthAudience`.
+   If the token is for several and they disagree, it is opaque. One that sets
+   nothing has no say: if one of two sets `jwt`, the token is a JWT, and the
+   client is not asked;
+2. **the client** the token is issued to;
+3. **the realm's setting**.
+
+```bash
+api applications/set '{"application":"orders-api","attribute":"oauthAccessTokenFormat","value":"opaque"}'
+```
+
+Set it on the resource server where that server, or a proxy in front of it,
+cannot carry a large [post-quantum token](post-quantum.md#token-size-and-what-carries-the-token).
+That server then reads each token at `/oauth2/introspect`, so make sure it calls
+that endpoint before you change the format. A token already issued keeps its
+format, and an empty value goes back to the next choice in the list.
+
+Set it once every node runs a version that has it: an older node ignores the
+attribute and issues in the realm's format. Clear it before you go back to an
+older version.
+
 ### Token exchange (RFC 8693)
 
 With no `actor_token`, an exchange is **impersonation**: the token that comes
@@ -2533,7 +2560,7 @@ on [OAuth security](oauth-security.md#configuration).
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
 | `oauth2.issuer` | `STS_OAUTH2_ISSUER` | *(empty)* | yes | Pins the `issuer` in both discovery documents and the `iss` of every token; empty names the base URL each request arrived on. |
-| `oauth2.maxAuthorizationServerProfiles` | `STS_OAUTH2_MAX_AUTHORIZATION_SERVER_PROFILES` | `200` | yes | How many path-selected authorization server profiles are recorded; a name past it is still served, with the defaults. |
+| `oauth2.maxAuthorizationServerProfiles` | `STS_OAUTH2_MAX_AUTHORIZATION_SERVER_PROFILES` | `200` | yes | How many path-selected authorization server profiles are recorded; a name past it is still served, with the defaults. Creating a profile when the limit is reached drops the oldest one that only a request made and nobody configured. |
 | `oauth2.signedMetadataAlgorithm` | `STS_OAUTH2_SIGNED_METADATA_ALGORITHM` | `ES384` | yes | The JWS algorithm of `signed_metadata` in the RFC 8414, OpenID Provider and OID4VCI issuer metadata. ML-DSA-44, -65 and -87 are offered. Under `keys.pqcOnly` an RS256 value signs with the realm's default post-quantum algorithm. |
 | `oauth2.signedMetadataCacheS` | `STS_OAUTH2_SIGNED_METADATA_CACHE_S` | `60` | yes | How long one signature over an unchanged metadata document is reused; 0 signs per request. |
 | `oauth2.maxSignedMetadataEntries` | `STS_OAUTH2_MAX_SIGNED_METADATA_ENTRIES` | `64` | yes | How many distinct signed metadata documents are cached (the key includes the Host the request arrived on). |

@@ -206,7 +206,7 @@ AES-256-CBC and RSA-OAEP with MGF1-SHA-1, is read only where broken
 algorithms and legacy hashes are allowed: never in product mode.
 
 Eight more ports, the same names with the suffix `IyaSuite`, carry the
-IYA-STS algorithm suite in `RequesterAuthenticationIyaSuite`. It is this
+Iya-STS algorithm suite in `RequesterAuthenticationIyaSuite`. It is this
 service's own assertion under `sp:AlgorithmSuite`, the extension WS-SecurityPolicy
 leaves open, because no WS-SecurityPolicy 1.2 or 1.3 suite names AES-GCM:
 
@@ -256,7 +256,7 @@ the suite's ports:
 Every `wsdl:output` names `ResponseProtection` (or
 `ResponseProtectionIyaSuite`) only when the service-wide response cipher is
 that port's suite's: `aes256-cbc` with `rsa-oaep-mgf1p` for
-`sp:Basic256Sha256`, `aes256-gcm` with `rsa-oaep` for the IYA-STS suite,
+`sp:Basic256Sha256`, `aes256-gcm` with `rsa-oaep` for the Iya-STS suite,
 which is product's default. It offers encryption of the Body's content and
 the WS-Addressing header, and never signing. The answer is encrypted to the
 `InitiatorToken`, the signer's certificate, unless the application names
@@ -275,7 +275,7 @@ more only when it is configured to.
 
 WS-SecurityPolicy can list what is accepted and what is issued, but it cannot
 say which credential can be exchanged for which token type. So
-`GET /sts/metadata/capabilities` answers that as an IYA-STS extension, not a
+`GET /sts/metadata/capabilities` answers that as an Iya-STS extension, not a
 WS-* standard: `application/xml`, `Cache-Control: no-store`, namespace
 `urn:iya-sts:metadata:token-capabilities:1`, validated by the schema at
 `GET /sts/metadata/capabilities.xsd`. The WSDL names both in an optional
@@ -480,7 +480,10 @@ element that holds somebody else's token:
   application's client secrets as the password;
 * a **SAML assertion** (SAML 2.0 or SAML 1.1) in the security header;
 * a **JWT** this service issued, in the `wsse:BinarySecurityToken` an RSTR
-  hands one back in (ValueType `urn:ietf:params:oauth:token-type:jwt`);
+  hands one back in (ValueType `urn:ietf:params:oauth:token-type:jwt`). In
+  product mode, one bound to a client certificate (`cnf` `x5t#S256`) is
+  accepted only on a connection made with that certificate, and one bound to
+  any other key is refused;
 * a **WS-Security signature over the request** (#521), made with a
   message-signing certificate — see below. It is asked first;
 * a **Kerberos token** for this service's own SPN, alone or with a signature
@@ -1126,7 +1129,7 @@ requester that signs with ML-DSA and wants its answer encrypted gives the
 application an ML-KEM certificate as `wstrustEncryptionCertificate`.
 
 **The WSDL does not advertise these.** WS-SecurityPolicy names no
-post-quantum algorithm suite, and the IYA-STS suite names RSA-OAEP and
+post-quantum algorithm suite, and the Iya-STS suite names RSA-OAEP and
 RSA-SHA256. A client configures the post-quantum algorithms out of band.
 All the identifiers come from draft-eastlake-rfc9231bis-xmlsec-uris, an
 individual Internet-Draft.

@@ -4,8 +4,7 @@ title: "Agent sessions and tokens"
 
 # Agent sessions and tokens
 
-> **Draft for 1.3.0.** A heading marked *(planned)* is not in the service
-> yet. [Agent identity](agent-identity.md#status) lists what is in place.
+> **Draft for 1.3.0**, which is not released yet, so details can still change.
 
 An agent gets a token through the protocols the realm already speaks. What
 changes is what the realm reads first: the agent, its host, its delegation and

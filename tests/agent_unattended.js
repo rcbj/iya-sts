@@ -32,6 +32,8 @@ const nodeCrypto = require('crypto');
 const kit = require('./tools/agent_authz_world');
 const { ownProcess } = require('./tools/own_process');
 
+const HttpStatus = { OK: 200, BAD_REQUEST: 400 };
+
 const log = require('bunyan').createLogger({
   name: 'agent_unattended', level: process.env.LOG_LEVEL || 'info' });
 
@@ -88,7 +90,7 @@ function worldOf(k, realm, port) {
       const got = await asked();
       const after = audit.list().filter((one) =>
         one.errorCode === code).length;
-      t.check(got.status === 400 &&
+      t.check(got.status === HttpStatus.BAD_REQUEST &&
         got.json.error === (error || 'invalid_grant') &&
         !got.json.access_token && got.text.indexOf('STS-') < 0 &&
         after > before, what, got.status + ' ' + got.text.slice(0, 300) +
@@ -108,7 +110,8 @@ async function itself(t, w) {
   log.debug('Entering itself().');
   const agent = kit.agent(w.k, w.owner);
   const before = await w.alone(agent);
-  t.check(before.status === 200 && before.claims.sts_agent === agent.urn &&
+  t.check(before.status === HttpStatus.OK &&
+    before.claims.sts_agent === agent.urn &&
     before.claims.relationshipId === undefined,
   '1. an agent nobody let has a token of its own', before.text);
   const plain = kit.grant(w.k, w.owner.dn, agent.urn);
@@ -116,11 +119,124 @@ async function itself(t, w) {
     '1. a delegation does not have the term unless it is asked for',
     JSON.stringify(plain));
   const after = await w.alone(agent);
-  t.check(after.status === 200 && after.claims.relationshipId === undefined,
+  t.check(after.status === HttpStatus.OK &&
+    after.claims.relationshipId === undefined,
     '1. and an ordinary delegation changes nothing', after.text);
+  // Who the token is about, as the delegation policy reads it when a gateway
+  // exchanges it: product mode refuses a subject without the roles that the
+  // applications require.
+  const party = require('../common/delegation_policy').partyFacts;
+  const own = party(agent.client);
+  const asAgent = party(agent.urn, agent.client);
+  t.check(asAgent.id === agent.urn && asAgent.registered === true &&
+    asAgent.roles.indexOf('EVERYBODY') >= 0 &&
+    JSON.stringify(asAgent.roles) === JSON.stringify(own.roles),
+  '1. the delegation policy knows an agent by the roles of its client',
+  JSON.stringify([asAgent, own]));
+  const stranger = party('urn:uuid:' + nodeCrypto.randomUUID());
+  t.check(stranger.registered === false && !stranger.roles.length,
+    '1. and nobody by none', JSON.stringify(stranger));
   await w.refused(t, '1. one that does not have it cannot be named for it',
     'STS-AGENT-0790', () => w.alone(agent, { agent_delegation: plain.id }));
   log.debug('Leaving itself().');
+}
+
+// What a gateway's exchange of an agent's own token is decided on in product
+// mode, and that nobody is let through by it who was stopped.
+async function known(t, w) {
+  log.debug('Entering known().');
+  const policy = require('../common/delegation_policy');
+  const config = require('../common/config');
+  const { agents, applications } = w.k;
+  const tag = nodeCrypto.randomBytes(3).toString('hex');
+  const ROLE = 'needed-' + tag;
+  const app = function (name, fields) {
+    return kit.must(applications.createApplication({ identifier: name,
+      protocols: ['oauth2'], fields: Object.assign({ oauthClientId: name },
+        fields || {}) }), name);
+  };
+  const back = 'back-' + tag;
+  const front = 'front-' + tag;
+  app(back, { oauthAudience: ['https://' + back + '.example/'] });
+  app(front, { appAllowedToDelegateTo: [back] });
+  const ask = function (urn, client, from) {
+    return policy.decide({ protocol: 'OAuth 2.0', targetKind: 'audience',
+      requested: 'delegation', actor: from || front,
+      source: [from || front], subject: urn, subjectClient: client,
+      targets: ['https://' + back + '.example/'] });
+  };
+  const allowed = function (got, what) {
+    t.check(got.allowed === true, what, JSON.stringify(got));
+  };
+  const refused = function (got, what) {
+    t.check(got.allowed === false && got.enforced === true &&
+      got.refusal === 'authority', what, JSON.stringify(got));
+  };
+  config.setOverride('global.mode', 'product');
+  try {
+    for (const act of ['suspend', 'quarantine', 'revoke', 'terminate',
+                       'expire', 'compromised', 'suspendCredential',
+                       'revokeCredential', 'client deleted']) {
+      const agent = kit.agent(w.k, w.owner);
+      allowed(ask(agent.urn, agent.client), '9. ' + act + ': before it, ' +
+        'the exchange is allowed');
+      if (act === 'compromised') {
+        kit.must(agents.compromised(agent.id, { actor: 'a report' }), act);
+      } else if (act === 'client deleted') {
+        kit.must(applications.deleteApplication(agent.client), act);
+      } else {
+        kit.must(agents.act(act, { id: agent.id, reason: 'policy-violation',
+          credential: /Credential$/.test(act)
+            ? agents.views().filter((one) => one.id === agent.id)[0]
+              .credentials[0].id : undefined }, 'the-admin'), act);
+      }
+      refused(ask(agent.urn, agent.client), '9. ' + act + ': and refused ' +
+        'after it');
+      refused(ask(agent.urn, ''), '9. ' + act + ': also where the token ' +
+        'names no client');
+    }
+    // Two clients, of which one holds the role a gateway requires.
+    const strict = 'strict-' + tag;
+    app(strict, { appAllowedToDelegateTo: [back],
+                  appRequiredRole: [ROLE] });
+    const two = kit.agent(w.k, w.owner);
+    const second = 'second-' + tag;
+    app(second);
+    allowed(ask(two.urn, ''), '9. one client: it is the only one, so a ' +
+      'token that names none is known');
+    allowed(ask(two.urn, front), '9. and so is one that somebody exchanged');
+    kit.must(agents.act('issueCredential', { id: two.id,
+      kind: 'oauth-client', ref: second }, 'the-admin'), second);
+    const roles = require('../common/roles');
+    const real = roles.rolesOf;
+    const seen = [];
+    const spy = new policy.DelegationPolicy(Object.assign(
+      policy.DelegationPolicy.defaultDeps(), { roles: Object.assign(
+        Object.create(roles), { rolesOf: function (who) {
+          seen.push(who.name);
+          return real(who).concat(who.name === second ? [ROLE] : []);
+        } }) }));
+    const rolesBy = function (client) {
+      return spy.partyFacts(two.urn, client).roles.indexOf(ROLE) >= 0;
+    };
+    t.check(rolesBy(second) === true && rolesBy(two.client) === false &&
+      seen.indexOf(two.client) >= 0,
+    '9. two clients: the roles are those of the one the token was issued to',
+    JSON.stringify(seen));
+    refused(ask(two.urn, ''), '9. and with nothing to say which, nobody\'s');
+    refused(ask(two.urn, front), '9. nor where it names somebody else\'s');
+    refused(ask(two.urn, two.client, strict),
+      '9. a gateway that requires a role the client has not may not');
+    kit.must(agents.act('suspendCredential', { id: two.id, credential:
+      agents.views().filter((one) => one.id === two.id)[0].credentials
+        .filter((one) => one.ref === second)[0].id }, 'the-admin'), second);
+    refused(ask(two.urn, second), '9. the one that was stopped is not ' +
+      'replaced by the other');
+    allowed(ask(two.urn, two.client), '9. which still works');
+  } finally {
+    config.clearOverride('global.mode');
+  }
+  log.debug('Leaving known().');
 }
 
 async function decided(t, w) {
@@ -135,7 +251,7 @@ async function decided(t, w) {
     'agent had before is not active any more');
   const got = await w.alone(agent, { scope: 'openid profile' });
   const c = got.claims;
-  t.check(got.status === 200 && c.sub === agent.urn &&
+  t.check(got.status === HttpStatus.OK && c.sub === agent.urn &&
     c.sts_agent === agent.urn && c.relationshipId === row.id &&
     !!c.sessionId && c.situation === 'agent-for-sponsor' &&
     !c.act && !/profile/.test(got.json.scope + c.scope) &&
@@ -145,7 +261,7 @@ async function decided(t, w) {
     'delegation, with what it lists', JSON.stringify(c) + got.text);
   t.check(await w.active(got) === true, '2. and it is active');
   const unnamed = await w.alone(agent, { resource: '' });
-  t.check(unnamed.status === 200 &&
+  t.check(unnamed.status === HttpStatus.OK &&
     [].concat(unnamed.claims.aud).join() === API,
   '2. naming no resource, it is for the one the delegation has',
   JSON.stringify(unnamed.claims));
@@ -174,29 +290,32 @@ async function over(t, w) {
     const row = w.let(agent);
     const got = await w.alone(agent);
     const done = ways[name](row.id);
-    t.check(got.status === 200 && done.ok === true,
+    t.check(got.status === HttpStatus.OK && done.ok === true,
       '3. fixture: a delegation that is ' + name, JSON.stringify(done));
     t.check(await w.active(got) === false, '3. a token on a delegation ' +
       'that is ' + name + ' is not active');
     const again = await w.alone(agent);
-    t.check(again.status === 400 && again.json.error === 'invalid_grant' &&
+    t.check(again.status === HttpStatus.BAD_REQUEST &&
+      again.json.error === 'invalid_grant' &&
       again.text.indexOf('STS-') < 0, '3. and the next run is refused, ' +
       'with no token of the agent\'s own', again.text);
     if (name !== 'suspended') {
       k.delegations.revoke(row.id);
       const plain = kit.grant(k, w.owner.dn, agent.urn);
       const still = await w.alone(agent);
-      t.check(plain.unattended === false && still.status === 400,
+      t.check(plain.unattended === false &&
+        still.status === HttpStatus.BAD_REQUEST,
         '3. nor after the pair is granted again without the term',
         still.text);
       k.delegations.revoke(plain.id);
       w.let(agent);
       const back = await w.alone(agent);
-      t.check(back.status === 200, '3. granted again with it, it runs',
+      t.check(back.status === HttpStatus.OK,
+        '3. granted again with it, it runs',
         back.text);
     } else {
       k.delegations.resume(row.id);
-      t.check((await w.alone(agent)).status === 200,
+      t.check((await w.alone(agent)).status === HttpStatus.OK,
         '3. resumed, it runs');
     }
   }
@@ -205,7 +324,8 @@ async function over(t, w) {
   const early = await w.alone(brief);
   await new Promise((resolve) => setTimeout(resolve, 3100));
   const late = await w.alone(brief);
-  t.check(early.status === 200 && late.status === 400,
+  t.check(early.status === HttpStatus.OK &&
+    late.status === HttpStatus.BAD_REQUEST,
     '3. an expired one refuses', early.text + late.text);
   log.debug('Leaving over().');
 }
@@ -227,17 +347,19 @@ async function several(t, w) {
   await w.refused(t, '4. with two, the request has to name one',
     'STS-AGENT-0792', () => w.alone(agent));
   const named = await w.alone(agent, { agent_delegation: next.id });
-  t.check(named.status === 200 && named.claims.relationshipId === next.id,
+  t.check(named.status === HttpStatus.OK &&
+    named.claims.relationshipId === next.id,
     '4. the one it names is the one it is on', named.text);
   const again = await w.alone(agent,
     { agent_session: named.claims.sessionId });
-  t.check(again.status === 200 &&
+  t.check(again.status === HttpStatus.OK &&
     again.claims.sessionId === named.claims.sessionId,
   '4. and its session names it too', again.text);
   const rival = kit.agent(k, w.owner);
   const theirs = w.let(rival);
   const stolen = await w.alone(agent, { agent_delegation: theirs.id });
-  t.check(stolen.status === 400, '4. another agent\'s cannot be named',
+  t.check(stolen.status === HttpStatus.BAD_REQUEST,
+    '4. another agent\'s cannot be named',
     stolen.text);
   k.delegations.revoke(first.id);
   t.check((await w.alone(agent)).claims.relationshipId === next.id,
@@ -283,10 +405,10 @@ async function granting(t, w) {
   '5. where the parent has it, a child has it when it is asked for',
   JSON.stringify([quiet, said]));
   const alone = await w.alone(third);
-  t.check(alone.status === 200 && !alone.claims.relationshipId,
+  t.check(alone.status === HttpStatus.OK && !alone.claims.relationshipId,
     '5. what another agent passed on takes no token from it', alone.text);
   const onIt = await w.alone(third, { agent_delegation: said.relationship.id });
-  t.check(onIt.status === 200 &&
+  t.check(onIt.status === HttpStatus.OK &&
     onIt.claims.relationshipId === said.relationship.id,
   '5. and it runs on that one when it names it', onIt.text);
   const more = k.delegations.narrow(quiet.relationship.id,
@@ -305,7 +427,7 @@ async function approved(t, w) {
     identifier: API, transaction_id: 'run-' + nodeCrypto.randomUUID() }]);
   const asked = () => w.alone(agent, { authorization_details: pay });
   const first = await asked();
-  t.check(first.status === 400 && !first.json.access_token &&
+  t.check(first.status === HttpStatus.BAD_REQUEST && !first.json.access_token &&
     first.json.error === 'authorization_pending', '6. a payment waits for ' +
     'a person, with nobody present', first.text);
   const plain = 'client-' + nodeCrypto.randomBytes(4).toString('hex');
@@ -313,12 +435,12 @@ async function approved(t, w) {
   const others = [await w.alone({ client: plain },
     { authorization_details: pay }), await w.alone(kit.agent(w.k, w.owner),
     { authorization_details: pay })];
-  t.check(others.every((one) => one.status === 400 &&
+  t.check(others.every((one) => one.status === HttpStatus.BAD_REQUEST &&
     one.json.error === 'invalid_authorization_details'), '6. an ordinary ' +
     'client, and an agent nobody let, cannot carry one',
   others.map((one) => one.text).join());
   const read = await w.alone(agent);
-  t.check(read.status === 200 &&
+  t.check(read.status === HttpStatus.OK &&
     JSON.stringify(read.claims).indexOf('"pay"') < 0, '6. and a token ' +
     'without one does not carry it', read.text + JSON.stringify(read.claims));
   log.debug('Leaving approved().');
@@ -457,8 +579,8 @@ async function inside(t) {
           identifier: 'api-' + nodeCrypto.randomBytes(4).toString('hex'),
           protocols: ['oauth2'], fields: { oauthAudience: [at] } }), at);
       }
-      for (const part of [itself, decided, over, several, granting, approved,
-                          policy, told, doors]) {
+      for (const part of [itself, known, decided, over, several, granting,
+                          approved, policy, told, doors]) {
         try {
           await part(t, w);
         } catch (e) {

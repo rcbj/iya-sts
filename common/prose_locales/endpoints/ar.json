@@ -975,6 +975,10 @@
     "en": "22e0c653af6cd6b9",
     "text": "تغيير مخزن ثقة مسمّى أو ما تثق به حالة استخدام"
   },
+  "endpoints.route./admin-api/pki/run.name": {
+    "en": "2e2676fa28075766",
+    "text": "إجراء على التسلسل الهرمي يُنفَّذ بعد الرد عليه"
+  },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
     "text": "بناء تسلسل هرمي، وإصدار زوج مفاتيح، وتأليف شهادة"

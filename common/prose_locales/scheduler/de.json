@@ -639,6 +639,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Erneuert die Root, dann jede Intermediate, dann jede Issuing CA innerhalb ihrer Vorlaufzeit (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) mit demselben Schlüssel und Subject, sodass alles, was sie signiert hat, weiterhin verifiziert wird. Eine erneuerte Root wird neben der ersetzten veröffentlicht, bis diese abläuft. Eine importierte CA erneuert ihr Betreiber."
   },
+  "sched.jobs.pki.hierarchy-now.title": {
+    "en": "36462b9b489f6bd8",
+    "text": "Neubau der Zertifizierungsstelle, von Hand"
+  },
+  "sched.jobs.pki.hierarchy-now.describe": {
+    "en": "d19ae5a61740246e",
+    "text": "Baut die Zertifizierungsstelle des Bereichs oder einen Zweig oder erneuert die Zertifikate unter einer ausstellenden CA, für eine Anfrage, die nicht warten wollte."
+  },
   "sched.jobs.pki.hsm-key-destroy.title": {
     "en": "aa2a4e974e6865f9",
     "text": "Vernichtung abgelöster CA-Schlüssel im HSM"
@@ -791,6 +799,14 @@
     "en": "86a8a6e4f0464f5a",
     "text": "Lädt das FIDO MDS3 BLOB von risk.mdsUrl herunter und importiert es, wenn seine Seriennummer neuer ist als die des aktiven — gegen die FIDO-Root verifiziert, der Widerruf seiner Kette geprüft, unter einer aufgezeichneten Annahme der fido-mds3-Bedingungen. Täglich (risk.mdsRefreshS), stündlich, sobald das aktive BLOB sein eigenes nextUpdate überschritten hat."
   },
+  "sched.jobs.risk.owed-reactions.title": {
+    "en": "202e6d63e4ab91aa",
+    "text": "Noch ausstehende Reaktionen auf ein Risiko"
+  },
+  "sched.jobs.risk.owed-reactions.describe": {
+    "en": "2ecc7ab4ef15c795",
+    "text": "Entscheidet erneut über jede Änderung des Risikos einer Person, die die Risikoreaktionsrichtlinie oder der bedingte Zugriff nicht beantworten konnte, als sie eintrat, und führt jede Reaktion einmal aus. Die nächste Anmeldung der Person selbst tut dies früher."
+  },
   "sched.jobs.risk.rescore.title": {
     "en": "73f6fff62d4516f9",
     "text": "Risiko-Neuprüfung aktiver Sitzungen"
@@ -919,6 +935,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "Rotiert die SPIFFE X.509-Autorität des Vertrauensbereichs, sobald sie die Hälfte ihrer Lebensdauer überschritten hat, und seine JWT-Autorität, sobald sie älter als die Hälfte von spiffe.caTtl ist; die alten bleiben veröffentlicht (spiffe.retainedAuthorities)."
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "Zertifikate der SPIFFE-Listener"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "Gibt dem Listener der SPIRE Server API und der Broker API jedes Vertrauensbereichs in diesem Prozess ein neues Zertifikat, sobald das vorgelegte mehr als die Hälfte seiner Lebensdauer hinter sich hat, ohne den Listener zu schließen."
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "sigstore-TUF-Aktualisierung"
@@ -958,6 +982,14 @@
   "sched.jobs.ssf.internal-poll.describe": {
     "en": "e68a7ab4fba5e9f4",
     "text": "Die eigene Administratorkonsole dieses Dienstes und sein Benutzerportal sammeln die Security Event Tokens, die auf ihren Streams warten, in jedem Vertrauensbereich, über den Poll nach RFC 8936 von /ssf/poll — verifiziert, aufgezeichnet, behandelt und bestätigt (#771)."
+  },
+  "sched.jobs.ssf.owed-signals.title": {
+    "en": "1f3701b1b22afa26",
+    "text": "Empfangene Signale, über die noch zu entscheiden ist"
+  },
+  "sched.jobs.ssf.owed-signals.describe": {
+    "en": "e0e22f0eadedc18e",
+    "text": "Entscheidet erneut über jedes Security Event Token, das dieser Dienst von sich selbst oder von einem Föderationspartner empfangen hat und das die Signalreaktionsrichtlinie bei seinem Eintreffen nicht beantworten konnte, und führt jede Reaktion einmal aus."
   },
   "sched.jobs.ssf.stream-maintenance.title": {
     "en": "7b2875452b588faa",

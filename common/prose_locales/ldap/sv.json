@@ -1023,6 +1023,10 @@
     "en": "a97604c8265b331c",
     "text": "HUR LÄNGE EN ÅTKOMSTTOKEN SOM UTFÄRDAS TILL DEN HÄR KLIENTEN LEVER, i sekunder, vilket åsidosätter oauth2.accessTokenTtlS för enbart den. Det blir tokens `exp`, så det stämplas in vid signeringen och ingenting här kan förkorta en token som redan utfärdats. Sätt det till 30 på en klient för att se den klienten uppdatera medan alla andra klienter fortsätter som vanligt."
   },
+  "applications.schema.attributes.oauthAccessTokenFormat.what": {
+    "en": "edc4782dd53a201a",
+    "text": "Om en åtkomsttoken för den här applikationen är en JWT enligt RFC 9068 (`jwt`) eller ett ogenomskinligt handtag (`opaque`); åsidosätter oauth2.accessTokenFormat. Värdet läses på resursservern som token är avsedd för, som hittas via dess audience, och därefter på klienten; är inget av dem satt avgör realmens inställning. Gäller en token flera resursservrar som är oense är den ogenomskinlig. Resursservern läser en ogenomskinlig token vid introspektionsslutpunkten. Det avgörs vid utfärdandet, så redan utfärdade token behåller sitt format."
+  },
   "applications.schema.attributes.oauthIdTokenTtlS.what": {
     "en": "8cc6c14509612cb8",
     "text": "Detsamma för OIDC ID Token, vilket åsidosätter oauth2.idTokenTtlS. Separat från åtkomsttokens eftersom de två går till olika läsare: en ID Token konsumeras en gång vid inloggningen och en åtkomsttoken presenteras så länge den varar."

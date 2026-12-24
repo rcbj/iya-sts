@@ -2677,8 +2677,11 @@ class AdminApi {
              status: result.ok ? HttpStatus.OK : HttpStatus.CONFLICT,
              errorCode: result.ok ? '' : (result.recorded || 'STS-ADMIN-0980'),
              message: result.ok
-               ? 'Approved: ' + result.approval.what + ' ran as ' +
-                 result.approval.requester + '\'s act.'
+               ? 'Approved: ' + result.approval.what +
+                 (result.queued
+                   ? ' is queued as ' + result.approval.requester +
+                     '\'s act, run ' + result.queued + '. It has not run yet.'
+                   : ' ran as ' + result.approval.requester + '\'s act.')
                : (failed ? 'Approved, and the act failed when it ran; what ' +
                            'it changed was undone.'
                          : 'Approved, and the act was refused when it ran.'),
@@ -2720,7 +2723,8 @@ class AdminApi {
       originalUrl: url, url: url, path: url,
       __adminApiRoute: row.route,
       __adminApiHandlerOwnsBody: !!entry.handlerOwnsBody,
-      __dualControlReplay: true
+      __dualControlReplay: true,
+      __dualControlId: row.id
     };
     const checked = self.checkRequestBody(req);
     if (!checked.ok) {
@@ -3675,7 +3679,7 @@ class AdminApi {
           log.debug("Entering the management API index.");
           const base = baseUrlOf(req);
           self.sendJson(res, 200, {
-            name: 'IYA STS management API',
+            name: 'Iya-STS management API',
             version: VERSION,
             // WHICH BUILD THIS IS, BROKEN OUT (#1298, #1317). `version` is
             // M.N.O.<build>; `build` is the build number on its own (the UTC
@@ -4884,15 +4888,24 @@ class AdminApi {
         mirrors: 'POST /admin/devices and POST /admin/devices/new',
         handler: function (req, res) {
           log.debug("Entering the management API devices action.");
-          const result = devicesAdmin.action(
+          devicesAdmin.actionAsync(
             self.withAction(req, parseBody(req)), '',
-            'the management API at /admin-api/devices');
-          if (!result.ok) {
-            errorCodes.mark(res, errorCodes.codeOf(result) ||
-                                 'STS-DEVICE-0013');
-          }
-          self.sendJson(res, result.ok ? 200 : 400, result);
-          log.debug("Leaving the management API devices action.");
+            'the management API at /admin-api/devices').then((result) => {
+            if (!result.ok) {
+              errorCodes.mark(res, errorCodes.codeOf(result) ||
+                                   'STS-DEVICE-0013');
+            }
+            self.sendJson(res, result.ok ? 200 : result.status || 400,
+              result.ok ? result : { ok: false, error: result.error,
+                                     errors: result.errors });
+            log.debug("Leaving the management API devices action.");
+          }).catch((e) => {
+            log.error(errorCodes.tag('STS-DEVICE-0009') + 'a device action ' +
+                      'failed: ' + ((e && e.stack) || e));
+            errorCodes.mark(res, 'STS-DEVICE-0009');
+            self.sendJson(res, HttpStatus.INTERNAL_SERVER_ERROR,
+              { ok: false, errors: ['The device action failed.'] });
+          });
         },
         actions: [
           { action: 'create', operationId: 'createDevice' },
@@ -10116,6 +10129,44 @@ class AdminApi {
           { action: 'set-keys', operationId: 'setTruststoreKeys' }
         ] }),
 
+      // ONE ASYNCHRONOUS HIERARCHY ACT (#1651), as the 201 of `build`,
+      // `build-scope` or `recertify` named it. Never dispatched
+      // (`common/request_pool.js`): the run store is the front process's.
+      { method: 'GET', path: BASE + '/pki/run', tag: 'PKI',
+        operationId: 'getPkiRun',
+        // Not `GET /admin/pki` alone, which would make this that page's
+        // operation: its endpoints would be added to every poll, and the
+        // answer's model has no such member.
+        mirrors: 'GET /admin/pki while an act it queued runs',
+        parameters: [
+          { name: 'run', in: 'query', required: true,
+            schema: { type: 'string', minLength: 1, maxLength: 128 },
+            description: 'The run, as `runId` of the 201 named it.' }
+        ],
+        handler: function (req, res) {
+          log.debug("Entering the management API PKI run endpoint.");
+          pkiAdmin.hierarchyRun(String((req.query && req.query.run) || ''))
+            .then(function (result) {
+              if (!result.ok) {
+                errorCodes.mark(res, errorCodes.codeOf(result) ||
+                                     'STS-PKI-0343');
+                self.sendJson(res, HttpStatus.NOT_FOUND,
+                              { ok: false, errors: result.errors });
+              } else {
+                self.sendJson(res, HttpStatus.OK, result);
+              }
+              log.debug("Leaving the management API PKI run endpoint.");
+            }).catch(function (e) {
+              errorCodes.mark(res, 'STS-API-0021');
+              log.error('the management API PKI run endpoint threw: ' +
+                        (e && e.stack ? e.stack : e));
+              self.sendJson(res, HttpStatus.INTERNAL_SERVER_ERROR,
+                { ok: false, errors: ['The run could not be read: ' +
+                                      ((e && e.message) || e)] });
+            });
+          log.debug("Leaving handler().");
+        } },
+
       ApiRows.actions({ method: 'POST',
         route: BASE + '/pki/:action', tag: 'PKI',
         // TWO CONSOLE PATHS, because the pane answers with a PAGE rather than a
@@ -10129,6 +10180,9 @@ class AdminApi {
         handler: function (req, res) {
           log.debug("Entering the management API PKI action endpoint.");
           const body = parseBody(req);
+          // Where a queued act's run is read, in the realm that was asked:
+          // another realm's address answers 404 for it.
+          const runAt = realms.href(BASE + '/pki/run');
           // **AWAITED, AND THE REJECTION IS TURNED INTO A REFUSAL.** Issuing a
           // certificate is Web Crypto all the way down, so this is the second
           // action handler in this API that resolves rather than returning
@@ -10136,8 +10190,26 @@ class AdminApi {
           // and then POSTs). Express 4 does not look at what a handler returns,
           // so an unhandled rejection here would be a request that never gets
           // an answer.
-          pkiAdmin.pkiAction(self.withAction(req, body))
+          pkiAdmin.pkiAction(self.withAction(req, body), {
+            requestedBy: self.callerNameOf(res), channel: 'http',
+            via: 'the management API at /admin-api/pki' +
+              (req.__dualControlId ? ', approval ' + req.__dualControlId
+                                   : '') })
             .then(function (result) {
+            // QUEUED (#1651): the act was asked for with `async` and is a
+            // run of the scheduler's now, followed at the address named. 201,
+            // for the run it made: the 202 of `build-scope` has said "held
+            // for a second administrator" since 1.2.0, and a caller that
+            // reads that must not take a queued act for a held one.
+            if (result.accepted && result.runId) {
+              const run = runAt + '?run=' + encodeURIComponent(result.runId);
+              res.set('Location', run);
+              self.sendJson(res, HttpStatus.CREATED,
+                            Object.assign({}, result, { run: run }));
+              log.debug("Leaving the management API PKI action endpoint. " +
+                        "Queued " + result.runId + ".");
+              return;
+            }
             if (!result.ok) {
               errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0055');
             }
@@ -10153,7 +10225,10 @@ class AdminApi {
             // not the request: 503 with Retry-After, which a client retries,
             // rather than a 400 it would take as its own fault (CI run #250,
             // `pki.isBusyRefusal()`).
-            const busy = pki.isBusyRefusal(result);
+            // So is a realm with as many of these acts waiting as it may
+            // have (#1651).
+            const busy = pki.isBusyRefusal(result) ||
+              (!result.ok && errorCodes.codeOf(result) === 'STS-SCHED-0025');
             if (busy) {
               res.setHeader('Retry-After', '5');
             }
@@ -14101,6 +14176,15 @@ class AdminApi {
             'That access token has been revoked, or the account it was ' +
             'issued to is disabled.'] });
         }
+        // AN AGENT WORKS IN ONE REALM (#3028): its token is none here.
+        if (standing === 'elsewhere') {
+          errorCodes.mark(res, 'STS-API-0155');
+          res.set('WWW-Authenticate',
+                  'Bearer error="invalid_token", scope="' + scopesWanted + '"');
+          return self.sendJson(res, 401, { error: 'invalid_token', errors: [
+            'That access token was issued to an agent of another realm. An ' +
+            'agent works in its own realm only.'] });
+        }
         // AND A TOKEN WHOSE SIGN-ON SESSION HAS ENDED (#446, 2026-10-05).
         // `invalid_token`, as for a revoked one: to the caller it is the
         // same fact, a credential that stopped being one, and the code says
@@ -14969,10 +15053,10 @@ class AdminApi {
   /**
    * The same for a GROUP the owner owns (rcbj, 2026-12-19): the write
    * changes only `member`, `uniqueMember` and `memberUid` of one entry in
-   * this realm's `ou=groups`; the group is not a console roster group (the
-   * Security Administrator's included, which `ownership.protectionOf()`
-   * does not name), the person owns it now and it is open to its owners
-   * now. A fact that cannot be read answers no.
+   * this realm's `ou=groups`; the group is not a console roster group
+   * (asked by DN, beside `ownership.protectionOf()`, which names the
+   * three of them too), the person owns it now and it is open to its
+   * owners now. A fact that cannot be read answers no.
    *
    * @param username - the token's subject
    * @param dn - the entry's DN

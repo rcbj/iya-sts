@@ -157,6 +157,38 @@ function seed(name, serial, vendor, through) {
   return out;
 }
 
+// A one-time-code credential's evidence is its holder's: the reference is
+// read off the entry of whoever presents the code.
+function checkCodeHolder(t) {
+  log.debug("Entering checkCodeHolder().");
+  const serial = 'OE' + RUN;
+  const ref = 'Example Keys/' + serial + '/1';
+  const made = seed(ALICE, serial, 'Example Keys');
+  const own = tokens.oathEvidence('hotp', ref, ALICE);
+  t.check(made.ok && own.hardware === true && !!own.token,
+          '1b-ii. an imported token\'s code is evidence of hardware for the ' +
+          'person it is assigned to', JSON.stringify([made, own]));
+  const others = [BOB, 'hwt-nobody-' + RUN, ''].map(function (name) {
+    return tokens.oathEvidence('hotp', ref, name);
+  });
+  t.check(others.every(function (one) {
+    return one.hardware === false && one.token === '';
+  }) && tokens.oathEvidence('totp', ref, ALICE).hardware === false,
+          '1b-iii. and of nothing for anybody else naming that token, or as ' +
+          'another kind of credential', JSON.stringify(others));
+  // The credentials module asks for the person whose entry holds the record.
+  const credentials = require('../common/credentials');
+  const real = new credentials.Credentials(
+    credentials.Credentials.defaultDeps());
+  const record = { source: 'pskc-import', token: ref };
+  t.check(real.oathHardware('hotp', record, ALICE) === true &&
+          real.oathHardware('hotp', record, BOB) === false &&
+          real.oathHardware('totp', record, ALICE) === false,
+          '1b-iv. a code is evidence of hardware when its record is its ' +
+          'holder\'s, and not when it is on another entry');
+  log.debug("Leaving checkCodeHolder().");
+}
+
 async function checkMakers(t) {
   log.debug("Entering checkMakers().");
   t.log.info('=== 1b. one device is one record, whoever made it ===');
@@ -392,10 +424,12 @@ async function checkSameSerialReads(t, report) {
     .filter(function (r) {
       return r.blocked && r.serial;
     }).length;
-  t.check(drawn >= 9 && asked.length === drawn && most === 4 &&
+  // Twice for a number with letters in it, small and capital, until the pass
+  // over an earlier release's records is made (#3195).
+  t.check(drawn >= 9 && asked.length === drawn * 2 && most === 4 &&
           asked.every(function (limit) {
             return limit === 21;
-          }), '1d-17. a page asks one small question a blocked row, four at ' +
+          }), '1d-17. a page asks two small questions a blocked row, four at ' +
           'a time', [drawn, asked.length, most, asked[0]].join(' '));
   log.debug("Leaving checkSameSerialReads().");
 }
@@ -1075,6 +1109,7 @@ async function run(t) {
       ldap.createUser(name, { invent: false, attributes: {} });
     });
     const writerKey = checkWriter(t);
+    checkCodeHolder(t);
     await checkMakers(t);
     await checkTogether(t);
     const key = await checkWiring(t);

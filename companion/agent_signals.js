@@ -32,9 +32,11 @@
 // ===========================================================================
 
 const util = require("./companion_util.js");
+const { NOT_ASKED } = require("./agent_lab_service.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
-const HttpStatus = { ACCEPTED: 202, BAD_REQUEST: 400, UNAUTHORIZED: 401 };
+const HttpStatus = { ACCEPTED: 202, BAD_REQUEST: 400, UNAUTHORIZED: 401,
+                     SERVICE_UNAVAILABLE: 503 };
 
 const log = util.logger("iya-sts-companion-agent-signals");
 
@@ -165,6 +167,10 @@ class AgentSignals {
                        "not-the-stream");
     } else if (!read || read.header.typ !== TYPE) {
       refused = refuse(HttpStatus.BAD_REQUEST, "invalid_request", "no-event");
+    } else if (read.unread) {
+      // No word against the event: a transmitter may send it again.
+      refused = refuse(HttpStatus.SERVICE_UNAVAILABLE,
+                       "temporarily_unavailable", NOT_ASKED);
     } else if (!read.verified) {
       refused = refuse(HttpStatus.BAD_REQUEST, "invalid_key",
                        "not-signed-by-the-realm");

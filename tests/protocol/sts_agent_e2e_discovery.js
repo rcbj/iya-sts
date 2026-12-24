@@ -150,7 +150,7 @@ async function never(s, names) {
   log.debug('Entering never(). ' + names.length);
   const who = s.agents[s.gateway.can.exchanges ? 'assistant' : 'gateway'];
   const all = ['payroll', 'directory'].map(function (name) {
-    return s.services[name].audience + '/closed';
+    return s.services[name].audience + 'closed';
   }).concat(names.map(s.resource));
   // The form has a box for each that is there and two more.
   let page = '';
@@ -173,8 +173,8 @@ async function scenario(s) {
     'works with: all but three of the forty tools.',
   facts: { agents: [agent], outcome: 'done' },
   page: { who: 'admin', text: page, shows: [
-    s.services.directory.audience + '/' + HIDDEN,
-    s.services.payroll.audience + '/closed'] },
+    s.resource(HIDDEN),
+    s.services.payroll.audience + 'closed'] },
   token: { none: 'Nothing was issued yet.' },
   received: { none: 'Nothing was called yet.' },
   audit: { action: 'agent.update', q: s.agents[agent].id } });
@@ -344,7 +344,7 @@ async function changes(s) {
     'directory-lookup after the agent had seen it. The call was refused.',
   facts: { tool: 'directory-lookup', outcome: 'refused' },
   page: { who: 'admin', text: page, picture: picture,
-          shows: [s.services.directory.audience + '/directory-lookup'] },
+          shows: [s.resource('directory-lookup')] },
   token: { none: NOT_READ },
   received: { at: 'service:directory' },
   audit: Object.assign({ action: DECISION },

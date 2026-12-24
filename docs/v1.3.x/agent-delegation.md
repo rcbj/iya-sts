@@ -4,8 +4,7 @@ title: "Agent delegation"
 
 # Agent delegation
 
-> **Draft for 1.3.0.** A heading marked *(planned)* is not in the service
-> yet. [Agent identity](agent-identity.md#status) lists what is in place.
+> **Draft for 1.3.0**, which is not released yet, so details can still change.
 
 A delegation records that one party passes part of what it holds to one
 agent, until a stated time. It is an entry in the realm's directory, under
@@ -216,6 +215,11 @@ on a known [agent host](agents.md#agent-hosts).
   away, the request is refused. It does not fall back to a token that no
   delegation limits. Tokens it holds of its own stop when the delegation is
   made.
+* **The agent's client needs a role for each permission.** A client that asks
+  for itself is issued a permission of an API only where one of its
+  [roles](oauth-oidc.md#permissions-on-another-application-delegated-or-the-applications-own)
+  authorizes it. The delegation does not replace that. The request names the
+  permission by its full identifier.
 * **An operation that needs a person's approval still needs it.** The agent
   names the action in `authorization_details`, and waits, as in
   [Agent approvals](agent-approvals.md).

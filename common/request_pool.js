@@ -3226,6 +3226,9 @@ const NEVER_DISPATCHED = ['/tls', '/admin/tls/trust', '/admin-api/tls/trust',
                           '/admin/node-health', '/admin-api/node-health',
                           '/admin/listeners', '/admin-api/listeners',
                           '/admin/scheduler', '/admin-api/scheduler',
+                          // #1651: one run of that store, for the caller
+                          // that asked for it.
+                          '/admin-api/pki/run',
                           // #2164: the counts and the per-address limit are
                           // the front's, so a report and the read of them
                           // land in this process (`common/csp_reports.ts`).
@@ -9782,7 +9785,7 @@ function removeSocketDir() {
 //   front -> worker   { schedulerRun, runId, jobId, realm, trigger, params,
 //                       clockOffsetMs, deadlineMs, grantUntilMs }
 //   worker -> front   { schedulerRunDone, runId, ok, result | error, code,
-//                       why }
+//                       why, answer }
 //                     or { schedulerRunDone, runId, unknownJob }
 //   front -> worker   { schedulerFence, runId }   (time limit, lost lease,
 //                                                   removed realm, a row
@@ -9951,7 +9954,9 @@ function receiveSchedulerRunDone(entry, message) {
                    : message.result,
                  error: message.error || '', code: message.code || '',
                  // A success's own why (#1313), beside its summary.
-                 why: typeof message.why === 'string' ? message.why : '' });
+                 why: typeof message.why === 'string' ? message.why : '',
+                 // The whole answer of a job that keeps it (#1651).
+                 answer: message.answer || null });
   log.debug("Leaving receiveSchedulerRunDone().");
 }
 

@@ -264,6 +264,7 @@ const BUILT_IN = [
   { name: 'REMOTE_PEPS', permissions: ['xacml:pep-audit', 'xacml:pep'],
     // The group it is held through (#2733: kept out of SCIM).
     groupOf: remotePepGroupName,
+    groupSetting: 'roles.remotePepGroup',
     what: 'A remote XACML Policy Enforcement Point: whoever is a member of ' +
           'the group named by `roles.remotePepGroup` (default ' +
           '"remote-peps"). It is what `/xacml/pep/register`, ' +
@@ -326,6 +327,7 @@ const BUILT_IN = [
   { name: 'XACML_USER',
     // The group it is held through (#2733: kept out of SCIM).
     groupOf: xacmlUserGroupName,
+    groupSetting: 'roles.xacmlUserGroup',
     what: 'A caller of the XACML surface proper: whoever is a member of the ' +
           'group named by `roles.xacmlUserGroup` (default "xacml-users"). ' +
           'It is what `GET /xacml`, `POST /xacml/pdp` and ' +
@@ -369,6 +371,7 @@ const BUILT_IN = [
   { name: 'AUTHZEN_PEPS',
     // The group it is held through (#2733: kept out of SCIM).
     groupOf: authzenPepGroupName,
+    groupSetting: 'roles.authzenPepGroup',
     what: 'An AuthZEN Policy Enforcement Point: whoever is a member of the ' +
           'group named by `roles.authzenPepGroup` (default ' +
           '"authzen-peps") — a person, a service account, or an ' +
@@ -406,6 +409,7 @@ const BUILT_IN = [
   { name: 'PIV_KEY_RECOVERY',
     // The group it is held through (#2733: kept out of SCIM).
     groupOf: pivKeyRecoveryGroupName,
+    groupSetting: 'roles.pivKeyRecoveryGroup',
     what: 'A recoverer of escrowed PIV key-management keys: whoever is a ' +
           'member of the group named by `roles.pivKeyRecoveryGroup` ' +
           '(default "piv-key-recovery"). It is what recovering another ' +
@@ -842,6 +846,36 @@ function isConsoleRole(name) {
   log.debug("Leaving isConsoleRole().");
   return !!consoleRoleFor(name);
 }
+
+/**
+ * The configuration keys naming a group that grants a console role to its
+ * members: the console roster's groups.
+ */
+const CONSOLE_GROUP_SETTINGS = Object.freeze(CONSOLE_ROLES.reduce(
+  function (out, row) {
+    return out.concat(row.groupSettings);
+  }, []).filter(function (key, at, all) {
+  return all.indexOf(key) === at;
+}));
+
+// THE SETTINGS THAT NAME A ROLE'S GROUP, ALL OF THEM (#3274): each built-in
+// role's that is held through a group, and the console roles'. Whatever keeps
+// such a group closed reads this (`common/ownership.ts`, and the federated
+// groups through it), so a role added to the tables above is in it.
+// `common/registration_policy.ts` cannot require this file and has a copy;
+// `tests/role_group_settings.js` holds the two to each other.
+/**
+ * The configuration keys naming a group that grants a built-in or a console
+ * role to its members.
+ */
+const GROUP_SETTINGS = Object.freeze(CONSOLE_GROUP_SETTINGS.concat(
+  BUILT_IN.filter(function (row) {
+    return !!row.groupSetting;
+  }).map(function (row) {
+    return String(row.groupSetting);
+  })).filter(function (key, at, all) {
+  return all.indexOf(key) === at;
+}));
 
 // The group names a console role is held through, from the settings.
 function consoleRoleGroups(row) {
@@ -2827,6 +2861,8 @@ module.exports = {
   isBuiltIn: isBuiltIn,
   builtInCatalogue: builtInCatalogue,
   CONSOLE_ROLES: CONSOLE_ROLES,
+  GROUP_SETTINGS: GROUP_SETTINGS,
+  CONSOLE_GROUP_SETTINGS: CONSOLE_GROUP_SETTINGS,
   CONSOLE_ROLE_APPLICATION: CONSOLE_ROLE_APPLICATION,
   APPLICATION_SEPARATOR: APPLICATION_SEPARATOR,
   MEMBER_TYPES: MEMBER_TYPES,

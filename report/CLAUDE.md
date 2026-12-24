@@ -48,7 +48,10 @@ BroadcastChannel** leaves for that authorization (`leaveForStepUp()`), and
 since #2220 the page's choices go first and come back after the callback
 (`common/web_page_state.ts`), with "nothing was sent" said in a bubble, also
 where there was no choice to put back and where the session ended under a
-write (#3028); the write that asked is still not sent. And at `start()`, beside WebCrypto, a
+write (#3028); the write that asked is still not sent. **Saving a definition
+is two writes**, the definition and then its groups: where the second one is
+interrupted or refused, the page says that the definition was saved and its
+sharing was not (`report.savedNotShared`; `part` in `WebPageState.save()`). And at `start()`, beside WebCrypto, a
 browser that refuses session storage is told so (`browser.noStorage.*`).
 In product that `resource` is a registered target because `/report-api`
 is one of this service's own resource servers

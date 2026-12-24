@@ -5205,3 +5205,11 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## Two things a write or a policy says in its own words (2026-12-23)
+
+`pastedKeyRefusal()` refuses an add or a modify that puts a private key into an
+application attribute others read (`STS-REG-0382`), as the console does; a value
+already there can be taken off. `policyNames()` asks which groups a policy names
+of the parsed document, so an escaped or CDATA name is the name the PDP
+compares.

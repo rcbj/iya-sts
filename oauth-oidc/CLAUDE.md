@@ -67,6 +67,14 @@ so must `admin-ui/admin.ts`.
    the access token alone: `accessToken()` / `accessTokenAsync()` call
    `mint()` instead of `signJwt`. Refresh tokens stay nested JWTs. ID tokens
    stay JWTs. GNAP's `gnap.accessTokenFormat` is not this switch.
+   **An application decides before the realm does (#3236)**:
+   `oauthAccessTokenFormat` on the resource server the token's `aud` names,
+   then on the client (`applications.accessTokenFormatFor()`), GNAP's order.
+   Resource servers that disagree get an opaque token. So there are two
+   questions: `issuesOpaqueTo()` is the mint's, and `issuesOpaque()` is what a
+   door offered an unknown handle asks, true when the realm or ANY application
+   issues them (`applications.anyOpaqueFormat()`, a flag on the kept listing,
+   so it costs no walk).
 
    **The handle is 32 bytes from `crypto.randomBytes`, base64url, with no
    `.`.** The store key is `crypto.credentialDigest` (SHA-256). The handle
@@ -1207,7 +1215,11 @@ so must `admin-ui/admin.ts`.
    2026-09-12), past which a name is still SERVED with the defaults and
    simply not recorded: the id comes off a URL path, so any caller can invent
    one, and a load generator must not take the feature away from the names that
-   matter.
+   matter. **Nor from an administrator (2026-12-22):** `create()` on a full
+   registry drops the `autoCreated` profile nobody configured that was asked
+   for longest ago (`makeRoom()`), and refuses only when every one held is
+   somebody's. A request never drops one.
+   `tests/authorization_server_room.js`.
 
    **`capabilitiesOf()` IS READ BY BOTH THE DOCUMENT AND THE ENDPOINTS.** That
    is the whole of how they are kept in step — there is no second table of what

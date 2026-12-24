@@ -1023,6 +1023,10 @@
     "en": "a97604c8265b331c",
     "text": "LA DURÉE DE VIE D’UN JETON D’ACCÈS ÉMIS POUR CE CLIENT, en secondes, en remplaçant oauth2.accessTokenTtlS pour lui seul. Elle devient le `exp` du jeton ; elle est donc apposée au moment de la signature et rien ici ne peut raccourcir un jeton déjà émis. Réglez-la à 30 sur un client pour voir ce client s’actualiser pendant que tous les autres clients continuent."
   },
+  "applications.schema.attributes.oauthAccessTokenFormat.what": {
+    "en": "edc4782dd53a201a",
+    "text": "Indique si un jeton d’accès pour cette application est un JWT RFC 9068 (`jwt`) ou un identifiant opaque (`opaque`) ; remplace oauth2.accessTokenFormat. La valeur est lue sur le serveur de ressources auquel le jeton est destiné, trouvé par son audience, puis sur le client ; si aucun ne la définit, le réglage du royaume décide. Si un jeton est destiné à plusieurs serveurs de ressources en désaccord, il est opaque. Le serveur de ressources lit un jeton opaque au point de terminaison d’introspection. La décision est prise à l’émission : les jetons déjà émis gardent leur format."
+  },
   "applications.schema.attributes.oauthIdTokenTtlS.what": {
     "en": "8cc6c14509612cb8",
     "text": "La même chose pour l’ID Token OIDC, en remplaçant oauth2.idTokenTtlS. Distinct de celui du jeton d’accès, car les deux vont à des lecteurs différents : un ID Token est consommé une fois à la connexion, tandis qu’un jeton d’accès est présenté aussi longtemps qu’il dure."

@@ -536,6 +536,9 @@ class CellChannel {
           const server = https.createServer(Object.assign(
             self.serverContextOptions(leaf),
             { requestCert: true, rejectUnauthorized: true,
+              // The peer cell's own listener already bounded what the
+              // client sent (#3235), and the relay adds its headers to it.
+              maxHeaderSize: CommonProperties.WORKER_REQUEST_MAX_HEADER_BYTES,
               // A leaf from a replaced branch is minted again here, in the
               // handshake — handshakeContext() argues it.
               SNICallback: function (name: string, done: any) {

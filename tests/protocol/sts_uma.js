@@ -950,6 +950,19 @@ async function test() {
     assert.strictEqual(r.body.active, false, r.text);
   });
 
+  // The management API's page of each person, which its model validates.
+  r = await mustRead("/users?user=" + encodeURIComponent(PARTY),
+                     "the party's page");
+  check("5e. the management API's page of the party names the permission " +
+        "they hold", function () {
+    const held = ((r.uma && r.uma.held) || []).filter(function (one) {
+      return one.client === CLIENT;
+    });
+    assert.ok(held.length && held[0].permissions.some(function (p) {
+      return p.resource === photos && p.scopes.indexOf("view") >= 0;
+    }), JSON.stringify(r.uma));
+  });
+
   // =========================================================================
   // 6. request_submitted, THE PORTAL'S APPROVAL, UPGRADE.
   // =========================================================================
@@ -973,6 +986,15 @@ async function test() {
   })[0];
   check("6b. the request waits on the owner's Sharing page", function () {
     assert.ok(waiting && waiting.id, JSON.stringify(view.pending));
+  });
+  r = await mustRead("/users?user=" + encodeURIComponent(OWNER),
+                     "the owner's page");
+  check("6b-ii. and on the management API's page of the owner", function () {
+    assert.ok(((r.uma && r.uma.pending) || []).some(function (one) {
+      return one.id === waiting.id && one.permissions.some(function (p) {
+        return p.resource === photos && p.scopes.indexOf("print") >= 0;
+      });
+    }), JSON.stringify(r.uma));
   });
   await onPortal(OWNER, { action: "approve", pending: waiting.id },
                  "approved the request");

@@ -1810,6 +1810,14 @@ model Application {
   @attr(#{
     editable: "set",
     kind: "single",
+    from: "the console, the management API, or by hand",
+    overrides: "oauth2.accessTokenFormat",
+    what: "Whether an access token for this application is an RFC 9068 JWT (`jwt`) or an opaque handle (`opaque`), overriding oauth2.accessTokenFormat. It is read on the resource server the token is for, found by its audience, and then on the client; with neither set, the realm's setting decides. Where a token is for several resource servers that disagree, it is opaque. The resource server reads an opaque token at the introspection endpoint. It decides at issuance, so tokens already issued keep their format."
+  })
+  oauthAccessTokenFormat?: string;
+  @attr(#{
+    editable: "set",
+    kind: "single",
     from: "by hand",
     overrides: "oauth2.idTokenTtlS",
     what: "The same for the OIDC ID Token, overriding oauth2.idTokenTtlS. Separate from the access token's because the two go to different readers: an ID Token is consumed once at sign-in and an access token is presented for as long as it lasts."

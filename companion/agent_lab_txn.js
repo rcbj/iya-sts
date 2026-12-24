@@ -47,6 +47,7 @@
 const crypto = require("crypto");
 const util = require("./companion_util.js");
 const { carried } = require("./agent_tool.js");
+const { NOT_ASKED } = require("./agent_lab_service.js");
 
 const log = util.logger("agent-lab-txn");
 
@@ -353,10 +354,18 @@ function toolCheck(service) {
       log.debug("Leaving transactionToken(). None, and none is needed.");
       return "";
     }
+    let keys = null;
+    try {
+      keys = await service.realmKeys();
+    } catch (e) {
+      log.debug("Caught in transactionToken(): " + ((e && e.stack) || e));
+      log.debug("Leaving transactionToken(). No keys.");
+      return NOT_ASKED;
+    }
     const tool = new TransactionTool({ issuer: service.issuer,
       trustDomain: service.issuer, audience: call.tool.audience,
       scope: carried(call.tool), keys: async function () {
-        return { keys: await service.realmKeys() };
+        return { keys: keys };
       } });
     let why = "";
     try {
