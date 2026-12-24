@@ -130,12 +130,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "No trust is held, so a cross-realm ticket is refused.",
     ),
     (
-        "bins/sts-runtime/src/family_kerberos/policy.rs|IssuanceFacts for World",
-        "mechanisms_of second_factors_of",
-        "UNTIL FILLED: no factor is reported; a policy that needs one \
-         refuses.",
-    ),
-    (
         "bins/sts-runtime/src/family_kerberos/policy.rs|KdcDelegation for RealmDelegation",
         "certificate",
         "UNTIL FILLED: a certificate names nobody, which refuses.",

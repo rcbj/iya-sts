@@ -79,6 +79,59 @@ fn satisfied(
     out
 }
 
+/// `authn_mechanisms.{ofEvent,satisfiedBy}()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn mechanisms_used(
+    sign_in: SignIn<'_>,
+    credentials: &sts_credentials::credentials::Credentials,
+) -> Vec<String> {
+    satisfied(sign_in, |event| {
+        mechanisms::of_event(event, |key| {
+            token_of(credentials, key).is_some_and(|t| t["status"] == "active")
+        })
+    })
+}
+
+/// `hardware_tokens.byKey()`.
+fn token_of(
+    credentials: &sts_credentials::credentials::Credentials,
+    key: &str,
+) -> Option<Json> {
+    credentials.register()?.by_key(key)
+}
+
+/// `hardware_tokens.byKey()`, as the gate asks it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn held_token(
+    credentials: &sts_credentials::credentials::Credentials,
+    key: &str,
+) -> Option<HeldToken> {
+    token_of(credentials, key).map(|token| HeldToken {
+        status: text(&token["status"]).to_string(),
+        holder: text(&token["holder"]).to_string(),
+    })
+}
+
+/// `mfa_mechanisms.{ofEvent,satisfiedBy}()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn second_factors_used(sign_in: SignIn<'_>) -> Vec<String> {
+    satisfied(sign_in, |event| {
+        mechanisms::second_factor_of_event(event)
+            .into_iter()
+            .collect()
+    })
+}
+
+/// `phishing_resistance.factOf()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn phishing_fact(sign_in: SignIn<'_>) -> Json {
+    let earned = match sign_in {
+        SignIn::Event(event) => PhishingResistance::of_event(event),
+        SignIn::Session(session) => PhishingResistance::of_session(session),
+    };
+    json!(PhishingResistance::fact_of(&earned))
+}
+
 /// What the gate asks beside the policies, in the ambient realm.
 struct Facts {
     devices: Arc<crate::devices::Register>,
@@ -120,13 +173,6 @@ impl Facts {
             }
         }
         out
-    }
-}
-
-impl Facts {
-    // `hardware_tokens.byKey()`.
-    fn token(&self, key: &str) -> Option<Json> {
-        self.credentials.register()?.by_key(key)
     }
 }
 
@@ -199,11 +245,7 @@ impl IssuanceFacts for Facts {
         Ok(self.allowed(application, person, "mechanisms"))
     }
     fn mechanisms_of(&self, sign_in: SignIn<'_>) -> Vec<String> {
-        satisfied(sign_in, |event| {
-            mechanisms::of_event(event, |key| {
-                self.token(key).is_some_and(|t| t["status"] == "active")
-            })
-        })
+        mechanisms_used(sign_in, &self.credentials)
     }
     fn allowed_second_factors(
         &self,
@@ -214,27 +256,16 @@ impl IssuanceFacts for Facts {
         Ok(self.allowed(application, person, "secondFactors"))
     }
     fn second_factors_of(&self, sign_in: SignIn<'_>) -> Vec<String> {
-        satisfied(sign_in, |event| {
-            mechanisms::second_factor_of_event(event)
-                .into_iter()
-                .collect()
-        })
+        second_factors_used(sign_in)
     }
     fn phishing_resistance(&self, sign_in: SignIn<'_>) -> Asked<Json> {
-        let earned = match sign_in {
-            SignIn::Event(event) => PhishingResistance::of_event(event),
-            SignIn::Session(session) => PhishingResistance::of_session(session),
-        };
-        Ok(json!(PhishingResistance::fact_of(&earned)))
+        Ok(phishing_fact(sign_in))
     }
     fn latest_event_of(&self, session: &Json) -> Asked<Option<Json>> {
         Ok(PhishingResistance::latest_event_of(session).cloned())
     }
     fn hardware_token(&self, _: &str, key: &str) -> Asked<Option<HeldToken>> {
-        Ok(self.token(key).map(|token| HeldToken {
-            status: text(&token["status"]).to_string(),
-            holder: text(&token["holder"]).to_string(),
-        }))
+        Ok(held_token(&self.credentials, key))
     }
     fn audit(&self, _: &str, row: Object) {
         self.audit.audit(&Json::Object(row));
