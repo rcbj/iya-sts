@@ -324,6 +324,23 @@ function main() {
     page = Object.assign({}, page.body, { rows: [] });
     note(draw(page).indexOf('approvals.empty') < 0,
       'B. a page that does not know never says that nothing waits');
+    // The process that is asked has not read what another one stored.
+    const synced = held.deps.synced;
+    held.deps.synced = async () => false;
+    page = await list(olga);
+    const early = await send(olga, { action: 'approve', id: first.id,
+                                     region: region });
+    held.deps.synced = async () => {
+      throw new Error('the store does not answer');
+    };
+    const broken = await list(olga);
+    held.deps.synced = synced;
+    note(page.body.elsewhere[0].reason === 'silent' &&
+      broken.body.elsewhere[0].reason === 'silent' &&
+      early.status === HttpStatus.SERVICE_UNAVAILABLE &&
+      early.code === 'STS-CELL-0225' && stateOf(first) === 'pending',
+    'B. a process that is behind says so, and records no answer',
+    JSON.stringify([page, broken, early]));
 
     // --- D.
     for (const [what, who, tag] of [

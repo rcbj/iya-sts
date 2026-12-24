@@ -127,6 +127,9 @@ interface CellApprovalsDeps {
   now(): number;
   // The people of another cell, and who a subject is in this realm.
   people(): Json;
+  // Applies what this cell's other processes and nodes have committed, and
+  // says whether that was done.
+  synced(): Promise<boolean>;
   person(value: string): Json;
   // The portal's own reading and answering of what is held here.
   portal(): Json;
@@ -187,6 +190,13 @@ class CellApprovals {
         .keyedDigest('agent-approval-cell', text) || ''),
       now: () => Date.now(),
       people: (): Json => require('./cell_people'),
+      synced: async () => {
+        const store = require('../persistence/persistence');
+        const state = store.clusterStore() ? await store.syncNow() : null;
+        // A process that coordinates with nobody has nothing to hear.
+        return !state || state.caughtUp !== false ||
+          state.coordinating === false;
+      },
       person: (value) => require('./agents').person(value),
       portal: (): Json => require('../portal/portal_agent_approvals'),
       any: (subject, username) =>
@@ -513,6 +523,22 @@ class CellApprovals {
     return { realm: realm, subject: 'urn:uuid:' + uuid };
   }
 
+  // Whether what this process holds has everything that was committed in this
+  // cell before now. A request is written by the process the agent asked, and
+  // the listener of the cells may be another's.
+  private async upToDate(): Promise<boolean> {
+    log.debug("Entering CellApprovals.upToDate().");
+    let out = false;
+    try {
+      out = await this.deps.synced();
+    } catch (e) {
+      log.debug("Caught in CellApprovals.upToDate(): " +
+                ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving CellApprovals.upToDate(). " + out);
+    return out;
+  }
+
   // Who asks, as this cell's own policy is told: the login name is the one
   // their UUID has, and never the one that was sent.
   private callerOf(subject: string, body: Json): Json {
@@ -564,6 +590,10 @@ class CellApprovals {
   async opWaiting(body: Json, peer: string): Promise<Json> {
     log.debug("Entering CellApprovals.opWaiting(). from " + peer);
     const { realm, subject } = await this.checked(body, peer);
+    if (!(await this.upToDate())) {
+      log.debug("Leaving CellApprovals.opWaiting(). Behind.");
+      return { unanswered: UNHEARD };
+    }
     const people = this.deps.people();
     const none = { rows: [], total: 0, standing: [], standingTotal: 0,
                    paging: { page: 1, pages: 1, total: 0 } };
@@ -662,6 +692,10 @@ class CellApprovals {
     if (['approve', 'deny', 'revoke'].indexOf(asked.action) < 0) {
       log.debug("Leaving CellApprovals.opAnswer(). Not an answer.");
       throw new Error('not an answer to an approval');
+    }
+    if (!(await this.upToDate())) {
+      log.debug("Leaving CellApprovals.opAnswer(). Behind.");
+      return this.refusal(UNSENT, HttpStatus.SERVICE_UNAVAILABLE);
     }
     const people = this.deps.people();
     const portal = this.deps.portal();
