@@ -27,10 +27,12 @@
 //! `''` on every row, and `matched` is whether the request reached a route
 //! rather than the unrouted 404 ([`Unrouted`]).
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use axum::body::Body;
-use axum::http::{header, HeaderMap, HeaderValue};
+use axum::body::{Body, Bytes};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use sts_audit::log::{ApiCaller, AuditLog};
 
@@ -73,6 +75,8 @@ pub struct CallState {
     pub(crate) incident: Mutex<i64>,
     pub(crate) body: Mutex<Option<(String, String)>>,
     pub(crate) caller: Mutex<Option<ApiCaller>>,
+    pub(crate) received: Mutex<Option<Arc<Received>>>,
+    pub(crate) reply: Mutex<Option<Arc<dyn ReplySigner>>>,
 }
 
 impl CallState {
@@ -86,6 +90,8 @@ impl CallState {
             incident: Mutex::new(0),
             body: Mutex::new(None),
             caller: Mutex::new(None),
+            received: Mutex::new(None),
+            reply: Mutex::new(None),
         })
     }
 
@@ -198,6 +204,138 @@ pub fn set_api_caller(name: &str, owner: bool) {
         // to name the caller on.
         tracing::trace!("call log: no request to name {} on.", name);
     }
+}
+
+/// A request as it arrived, for a check of the whole message (RFC 9421).
+/// Kept for a request that carries an `Authorization` header alone.
+pub struct Received {
+    pub method: String,
+    /// The path and the query as they were sent, the realm's prefix in it.
+    pub target: String,
+    /// The realm's prefix, which a base URL ends in.
+    pub prefix: String,
+    pub headers: HeaderMap,
+    /// The content as received (`req.rawBody`).
+    pub body: Bytes,
+}
+
+/// Signs an answer as it leaves (RFC 9421), a request of which armed it.
+pub trait ReplySigner: Send + Sync {
+    /// The headers to add to an answer of this status, headers and body.
+    /// Answers none, and logs why, where it cannot be signed: an answer is
+    /// always sent.
+    fn sign(
+        self: Arc<Self>,
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: Bytes,
+    ) -> Pin<Box<dyn Future<Output = Vec<(&'static str, String)>> + Send>>;
+}
+
+/// Keeps the request [`received`] answers.
+// A hot path: every request; no span.
+pub(crate) fn keep_received(
+    request: &axum::extract::Request,
+    path: &str,
+    prefix: String,
+) {
+    if !request.headers().contains_key(header::AUTHORIZATION) {
+        return;
+    }
+    let query = request.uri().query();
+    let one = Received {
+        method: request.method().to_string(),
+        target: match query {
+            Some(query) => format!("{path}?{query}"),
+            None => path.to_string(),
+        },
+        prefix,
+        headers: request.headers().clone(),
+        body: request
+            .extensions()
+            .get::<crate::body::ParsedBody>()
+            .map(|p| p.bytes.clone())
+            .unwrap_or_default(),
+    };
+    let kept = CALL.try_with(|state| {
+        *state
+            .received
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(one));
+    });
+    if kept.is_err() {
+        tracing::trace!("call log: no request to keep the message of.");
+    }
+}
+
+/// The request being answered; `None` outside one.
+#[tracing::instrument(level = "debug")]
+pub fn received() -> Option<Arc<Received>> {
+    let held = CALL.try_with(|state| {
+        let held = state.received.lock();
+        held.unwrap_or_else(PoisonError::into_inner).clone()
+    });
+    held.ok().flatten()
+}
+
+/// Has this request's answer signed as it leaves. `false` outside one.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn sign_reply(signer: Arc<dyn ReplySigner>) -> bool {
+    CALL.try_with(|state| {
+        *state.reply.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(signer);
+    })
+    .is_ok()
+}
+
+/// The answer, signed where its request asked for that. The whole of it is
+/// read first: a signature is over the digest of the content.
+// A hot path: every answer; no span.
+pub(crate) async fn signed(response: Response) -> Response {
+    let armed = CALL.try_with(|state| {
+        let mut held =
+            state.reply.lock().unwrap_or_else(PoisonError::into_inner);
+        held.take()
+    });
+    let Some(signer) = armed.ok().flatten() else {
+        return response;
+    };
+    let (mut parts, body) = response.into_parts();
+    let body = match axum::body::to_bytes(body, usize::MAX).await {
+        Ok(body) => body,
+        Err(e) => {
+            tracing::error!(
+                "{}an answer to be signed ended before its end: {e}",
+                sts_core::log::tag(sts_core::errors::codes::STS_HTTP_0001)
+            );
+            let mut broken = Response::new(axum::body::Body::empty());
+            *broken.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
+            return broken;
+        }
+    };
+    let headers = field_lines(&parts.headers);
+    let status = parts.status.as_u16();
+    for (name, value) in signer.sign(status, headers, body.clone()).await {
+        match HeaderValue::from_str(&value) {
+            Ok(value) => {
+                parts.headers.insert(name, value);
+            }
+            Err(e) => tracing::error!("a signature's {name}: {e}"),
+        }
+    }
+    Response::from_parts(parts, axum::body::Body::from(body))
+}
+
+/// The field lines of a message, each character the octet received.
+// A hot path: every signed message; no span.
+pub fn field_lines(headers: &HeaderMap) -> Vec<(String, String)> {
+    let line = |value: &HeaderValue| {
+        value.as_bytes().iter().map(|b| char::from(*b)).collect()
+    };
+    headers
+        .iter()
+        .map(|(name, value)| (name.to_string(), line(value)))
+        .collect()
 }
 
 /// Keeps the body's text and type for the row's posted `action`.

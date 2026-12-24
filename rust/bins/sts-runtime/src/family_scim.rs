@@ -1489,6 +1489,7 @@ impl Tokens for Credentials {
         });
         let ask = sts_oauth::userinfo::UserinfoAsk {
             any_audience: false,
+            query: String::new(),
             base: sent.base.to_string(),
             method: sent.method.to_string(),
             htu: format!("{}{target}", sent.base),

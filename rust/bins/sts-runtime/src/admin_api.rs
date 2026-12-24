@@ -2954,6 +2954,9 @@ impl Registers {
             Some(Arc::new(RoleDir(dir.clone(), settings.clone()))),
             Arc::new(RegSettings(settings.clone())),
         ));
+        sts_registers::registration_rules::RegistrationRules::install(
+            &settings, &roles,
+        );
         roles.set_selection_reader(Arc::new(parts.forgetters.clone()));
         // THE OWNERSHIP REGISTER (rule 3cn), which the owner roles are
         // computed from and the access policy's owner PIP reads.
@@ -3120,6 +3123,8 @@ pub struct AdminStack {
     pub(crate) points: Arc<crate::pep_ports::PepShared>,
     /// What a start finds missing.
     first: first_start::FirstStart,
+    /// The policies' page.
+    pub(crate) policies: Arc<policies::ConsolePolicies>,
     /// The roles and applications that name who is deleted or renamed.
     pub(crate) registers: sts_registers::cascade::Registers,
     /// The mail channel.
@@ -3450,6 +3455,17 @@ impl AdminStack {
             &apps,
             &dir,
         );
+        let policies = Arc::new(policies::ConsolePolicies {
+            mail: mail.mail.clone(),
+            dir: dir.clone(),
+            apps: apps.clone(),
+            settings: settings.clone(),
+            mode: mode.clone(),
+            registry: parts.registry.clone(),
+            audit: parts.audit.clone(),
+            webauthn: parts.webauthn.clone(),
+            catalogs: parts.catalogs.clone(),
+        });
         let services = Arc::new(Services {
             passwords: Arc::new(crate::breach_ranges::Screen(
                 parts.breached.clone(),
@@ -3574,17 +3590,7 @@ impl AdminStack {
                         identities: identity_register.clone(),
                         settings: settings.clone(),
                     },
-                    policies: policies::ConsolePolicies {
-                        mail: mail.mail.clone(),
-                        dir: dir.clone(),
-                        apps: apps.clone(),
-                        settings: settings.clone(),
-                        mode: mode.clone(),
-                        registry: parts.registry.clone(),
-                        audit: parts.audit.clone(),
-                        webauthn: parts.webauthn.clone(),
-                        catalogs: parts.catalogs.clone(),
-                    },
+                    policies: policies.clone(),
                     registry: parts.registry.clone(),
                     pushed: parts.oauth.pushed.clone(),
                     appearance: appearance.clone(),
@@ -3658,6 +3664,7 @@ impl AdminStack {
             families,
             points,
             first,
+            policies,
             registers,
             serial,
             announcements,

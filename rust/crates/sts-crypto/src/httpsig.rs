@@ -651,6 +651,69 @@ pub fn component_value(request: &Request, item: &Item) -> Checked<String> {
     Ok(value)
 }
 
+/// A response as it is sent, and the request it answers.
+#[derive(Debug, Clone, Copy)]
+pub struct Response<'a> {
+    pub status: u16,
+    pub headers: &'a [(String, String)],
+    pub request: &'a Request<'a>,
+}
+
+impl Response<'_> {
+    fn value(&self, item: &Item) -> Checked<String> {
+        let name = check_component(item)?;
+        // RFC 9421 section 2.4: a value of the request, by the same rules.
+        if sf::param(&item.params, "req").is_some() {
+            let mut of_request = item.clone();
+            of_request.params.retain(|(key, _)| key != "req");
+            return component_value(self.request, &of_request);
+        }
+        if name == "@status" {
+            check_params(name, &item.params, &["req"])?;
+            return Ok(self.status.to_string());
+        }
+        // `component_value()` of a message with nothing but fields refuses
+        // the derived components a response does not have.
+        let fields = Request {
+            method: "",
+            target_uri: "",
+            headers: self.headers,
+        };
+        component_value(&fields, item)
+    }
+}
+
+/// `httpSignatureBase(message, covered)` of a response: the bytes its
+/// signature is over.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn response_base(
+    response: &Response,
+    covered: &InnerList,
+) -> Checked<String> {
+    base_of(covered, |item| response.value(item))
+}
+
+/// `contentDigest(body, 'sha-256')`: a Content-Digest field (RFC 9530).
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn content_digest(body: &[u8]) -> String {
+    let digest = Hash::Sha256.digest(body);
+    format!("sha-256={}", sf::bare_text(&Bare::Bytes(digest)))
+}
+
+/// A signature's two fields, `Signature-Input` and `Signature`, under one
+/// label.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn signature_fields(
+    label: &str,
+    covered: &InnerList,
+    signature: Vec<u8>,
+) -> (String, String) {
+    (
+        format!("{label}={}", sf::inner_list_text(covered)),
+        format!("{label}={}", sf::bare_text(&Bare::Bytes(signature))),
+    )
+}
+
 fn check_signature_params(params: &Params) -> Checked<()> {
     for (name, value) in params {
         let (want, holds) = match name.as_str() {
@@ -692,6 +755,13 @@ pub fn signature_base(
     request: &Request,
     covered: &InnerList,
 ) -> Checked<String> {
+    base_of(covered, |item| component_value(request, item))
+}
+
+fn base_of(
+    covered: &InnerList,
+    value_of: impl Fn(&Item) -> Checked<String>,
+) -> Checked<String> {
     check_signature_params(&covered.params)?;
     let mut seen = Vec::new();
     let mut lines = Vec::new();
@@ -710,7 +780,7 @@ pub fn signature_base(
             );
         }
         seen.push(identity);
-        let value = component_value(request, item)?;
+        let value = value_of(item)?;
         lines.push(format!("{}: {value}", sf::item_text(item)));
     }
     lines.push(format!(
@@ -723,6 +793,22 @@ pub fn signature_base(
 // ---------------------------------------------------------------------------
 // The algorithms and the keys they take.
 // ---------------------------------------------------------------------------
+
+/// Whether this realm signs a message with an algorithm, asked before the
+/// key is used (`signHttpMessage()`).
+#[tracing::instrument(level = "debug", skip(policy))]
+pub fn signable(name: &str, policy: &dyn SignaturePolicy) -> Checked<()> {
+    if algorithm(name).is_none() {
+        return refuse(
+            codes::STS_KEYS_0134,
+            format!("The signature algorithm {name} is not supported."),
+        );
+    }
+    match policy.sign_cause(Surface::Httpsig, name) {
+        Some(cause) => refuse(cause.code, cause.message),
+        None => Ok(()),
+    }
+}
 
 /// One algorithm: an HTTP Signature Algorithms name, or a JWS one (RFC 9421
 /// section 3.3.7).
@@ -872,6 +958,18 @@ pub struct Signature {
 }
 
 impl Signature {
+    /// Its `tag` parameter.
+    // A hot path; no span.
+    pub fn tag(&self) -> Option<&str> {
+        self.text("tag")
+    }
+
+    /// Its `keyid` parameter.
+    // A hot path; no span.
+    pub fn key_id(&self) -> Option<&str> {
+        self.text("keyid")
+    }
+
     fn text(&self, name: &str) -> Option<&str> {
         match sf::param(&self.covered.params, name) {
             Some(Bare::String(text) | Bare::Token(text)) => Some(text),

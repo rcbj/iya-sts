@@ -42,6 +42,7 @@ use super::catalog::{
 use super::config::PkiConfig;
 use super::rows::RowStore;
 use crate::der;
+use crate::error::PkiResult;
 use crate::x509::algorithms;
 use crate::x509::extensions as ext;
 use crate::x509::issue::issue_certificate;
@@ -261,7 +262,14 @@ pub struct Authority {
     /// authority.
     // realm: forgotten with it.
     pub(super) crl_numbers: Mutex<BTreeMap<String, i64>>,
+    /// Who hears that a serial was revoked or released (`onStatusChange()`).
+    pub(super) status_heard: std::sync::OnceLock<StatusHeard>,
 }
+
+/// Told a serial, normalized, whose status this process changed. It is
+/// called while the scope's row is held, so it may not ask the authority
+/// anything.
+pub type StatusHeard = Box<dyn Fn(&str) + Send + Sync>;
 
 impl std::fmt::Debug for Authority {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -278,7 +286,8 @@ pub fn certificate_instant(at_ms: Option<i64>) -> DateTime<Utc> {
 }
 
 /// `Date.prototype.setUTCFullYear(year + n)`.
-fn add_years(t: DateTime<Utc>, years: i64) -> Option<DateTime<Utc>> {
+#[tracing::instrument(level = "debug")]
+pub(super) fn add_years(t: DateTime<Utc>, years: i64) -> Option<DateTime<Utc>> {
     let year = i32::try_from(i64::from(t.year()) + years).ok()?;
     t.with_year(year).or_else(|| {
         t.with_day(1)
@@ -329,7 +338,16 @@ impl Authority {
             builds: Mutex::new(()),
             row: Mutex::new(()),
             crl_numbers: Mutex::new(BTreeMap::new()),
+            status_heard: std::sync::OnceLock::new(),
         })
+    }
+
+    /// `onStatusChange()`: one listener, which may not call back in here.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn on_status_change(&self, heard: StatusHeard) {
+        if self.status_heard.set(heard).is_err() {
+            tracing::debug!("pki: a status listener is already there.");
+        }
     }
 
     /// The settings as they are now.
@@ -401,6 +419,12 @@ impl Authority {
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn has_root(&self) -> bool {
         self.service_root().is_some()
+    }
+
+    /// The service's own row, which holds the Root.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn attach_service_row(&self, row: &Json) {
+        self.rows.attach(SERVICE_SCOPE, Some(row));
     }
 
     /// `knownScopes()`: every scope holding a row but the service's.
@@ -641,7 +665,8 @@ impl Authority {
     /// `signatureForIssuer()`: the preferred algorithm when the issuer's key
     /// can produce it (and it is not SHA-1 where that is refused), the
     /// issuer key's default otherwise.
-    fn signature_for_issuer(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn signature_for_issuer(
         &self,
         issuer_key_alg: &str,
         preferred: &str,
@@ -761,6 +786,39 @@ impl Authority {
         })
     }
 
+    /// What every authority's certificate says of itself, and of whoever
+    /// signed it: where its lists are.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn ca_extensions(
+        &self,
+        profile: &ext::Profile,
+        path_len: Option<i64>,
+        scope: &str,
+        parent: Option<&Json>,
+    ) -> Json {
+        let mut extensions = json!({
+            "basicConstraints": { "present": true, "critical": true,
+                "ca": true, "pathLen": path_len },
+            "keyUsage": { "present": true, "critical": true,
+                "usages": profile.key_usage },
+            "subjectKeyIdentifier": { "present": true },
+            "authorityKeyIdentifier": { "present": true },
+        });
+        let Some(parent) = parent else {
+            return extensions;
+        };
+        let scope = match str_of(parent, "scope") {
+            "" => scope,
+            one => one,
+        };
+        let ca = match str_of(parent, "useCase") {
+            "" => str_of(parent, "tier"),
+            one => one,
+        };
+        merge_into(&mut extensions, self.revocation_extensions_for(scope, ca));
+        extensions
+    }
+
     /// `issueCaTier()`: one certificate authority — a fresh key, a
     /// certificate from its parent (or itself, for the Root) under the
     /// profile's constraints, no longer-lived than the parent, the
@@ -837,30 +895,13 @@ impl Authority {
         if !spec.country.is_empty() {
             subject.push(json!({ "name": "C", "value": spec.country }));
         }
-        let mut extensions = json!({
-            "basicConstraints": { "present": true, "critical": true, "ca": true,
-                "pathLen": spec.path_len.map_or(
-                    profile.path_len.map_or(Json::Null, Json::from),
-                    Json::from) },
-            "keyUsage": { "present": true, "critical": true,
-                "usages": profile.key_usage },
-            "subjectKeyIdentifier": { "present": true },
-            "authorityKeyIdentifier": { "present": true },
-        });
-        if let Some(parent) = &spec.parent {
-            let scope = match str_of(parent, "scope") {
-                "" => spec.scope.as_str(),
-                one => one,
-            };
-            let ca = match str_of(parent, "useCase") {
-                "" => str_of(parent, "tier"),
-                one => one,
-            };
-            merge_into(
-                &mut extensions,
-                self.revocation_extensions_for(scope, ca),
-            );
-        }
+        let path_len = spec.path_len.or_else(|| profile.path_len);
+        let extensions = self.ca_extensions(
+            profile,
+            path_len,
+            &spec.scope,
+            spec.parent.as_ref(),
+        );
         let mut issue = json!({
             "subject": subject,
             "subjectPublicKey": public_pem,
@@ -1990,12 +2031,26 @@ impl Authority {
         if let Some(kid) = &spec.kid {
             record["kid"] = Json::from(kid.clone());
         }
-        let _row = self.lock_row();
-        let mut fresh = self.raw_row_for(&id).unwrap_or_else(|| json!({}));
+        let slot = format!("{}:{}", uc.id, spec.slot);
         let slot_key = match (&spec.kid, spec.generation_slot) {
-            (Some(kid), true) => format!("{}:{}@{}", uc.id, spec.slot, kid),
-            _ => format!("{}:{}", uc.id, spec.slot),
+            (Some(kid), true) => format!("{slot}@{kid}"),
+            _ => slot.clone(),
         };
+        self.attach_certificate(&id, &slot, slot_key, &record);
+        Ok(record)
+    }
+
+    /// A certificate into its slot. The one displaced stays in the issued
+    /// register, so the responder still knows its serial.
+    fn attach_certificate(
+        &self,
+        id: &str,
+        slot: &str,
+        slot_key: String,
+        record: &Json,
+    ) {
+        let _row = self.lock_row();
+        let mut fresh = self.raw_row_for(id).unwrap_or_else(|| json!({}));
         if !fresh.get("certs").is_some_and(Json::is_object) {
             fresh["certs"] = json!({});
         }
@@ -2004,7 +2059,7 @@ impl Authority {
             let old = str_of(&displaced, "serialHex");
             if !old.is_empty()
                 && super::merge::normal_serial(old)
-                    != super::merge::normal_serial(&issued.serial_hex)
+                    != super::merge::normal_serial(str_of(record, "serialHex"))
             {
                 let mut register: Vec<Json> = fresh
                     .get("issuedKeyPairs")
@@ -2017,7 +2072,7 @@ impl Authority {
                         == wanted
                 }) {
                     register.push(super::merge::displaced_record(
-                        &format!("{}:{}", uc.id, spec.slot),
+                        slot,
                         &displaced,
                         now_ms(),
                     ));
@@ -2027,8 +2082,53 @@ impl Authority {
             }
         }
         fresh["certs"][slot_key] = record.clone();
-        self.save_row(&id, &fresh);
-        Ok(record)
+        self.save_row(id, &fresh);
+    }
+
+    /// A listener certificate the process branch signed, on the register in
+    /// the slot `registerCertifiable()` gives it. Without a row the
+    /// responder answers `unknown` about the certificate this service
+    /// itself presents, and nobody can revoke it.
+    #[tracing::instrument(level = "debug", skip(self, one))]
+    pub fn record_listener_certificate(
+        &self,
+        slot: &str,
+        label: &str,
+        one: &crate::listener::ListenerCertificate,
+    ) -> PkiResult<()> {
+        let cert = Certificate::from_pem(&one.cert_pem)?;
+        let described = crate::x509::read::describe_certificate(&cert)?;
+        let serial = der::hex(&cert.serial);
+        if self.issued_here(PROCESS_SCOPE, "tls", &serial) {
+            return Ok(());
+        }
+        let public = crate::x509::keys::der_to_pem(&cert.spki, "PUBLIC KEY");
+        let ca = self.tier_for(PROCESS_SCOPE, "tls").unwrap_or(Json::Null);
+        let record = json!({
+            "slot": slot,
+            "useCase": "tls",
+            "scope": PROCESS_SCOPE,
+            "label": label,
+            "alg": one.algorithm,
+            "keyAlg": one.algorithm,
+            "signatureAlg": self.signature_for_issuer(
+                str_of(&ca, "keyAlg"), str_of(&ca, "signatureAlg")),
+            "subject": described["subject"],
+            "serialHex": serial,
+            "notBefore": time::iso(&cert.not_before),
+            "notAfter": time::iso(&cert.not_after),
+            "certificatePem": one.cert_pem,
+            "chainPem": one.chain_pem,
+            "thumbprint": thumbprint_of(&one.cert_pem),
+            "subjectPublicKeyPem": public,
+            "subjectKeyFingerprint": thumbprint_of(&public),
+            "altPublicKeyPem": null,
+            "pinned": false,
+            "createdAt": now_ms(),
+        });
+        let slot = format!("tls:{slot}");
+        self.attach_certificate(PROCESS_SCOPE, &slot, slot.clone(), &record);
+        Ok(())
     }
 
     /// `certificatesFor()`: the slot certificates of one use case, newest

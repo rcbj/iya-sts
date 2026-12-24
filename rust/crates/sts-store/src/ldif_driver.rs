@@ -25,7 +25,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard};
 
 use serde_json::{json, Map, Value as Json};
 
@@ -82,6 +82,10 @@ pub struct LdifDriver {
     /// was sealed under it. Node's `saveKeys()` is one synchronous
     /// callback, which nothing comes between.
     keys_file: Mutex<()>,
+    /// Whether the store is closed. Read for as long as a file is being
+    /// written, so that a close waits for the write it finds and refuses
+    /// every one after it: the files are the next process's by then.
+    closed: RwLock<bool>,
 }
 
 impl LdifDriver {
@@ -89,7 +93,20 @@ impl LdifDriver {
         LdifDriver {
             dir: dir.into(),
             keys_file: Mutex::new(()),
+            closed: RwLock::new(false),
         }
+    }
+
+    /// The right to write, held until it is written. Never across an await.
+    fn writing(&self) -> StoreResult<RwLockReadGuard<'_, bool>> {
+        let closed = self.closed.read().unwrap_or_else(PoisonError::into_inner);
+        if *closed {
+            return Err(StoreError::new(
+                "persistence: the ldif store is closed; nothing is written \
+                 to it.",
+            ));
+        }
+        Ok(closed)
     }
 
     fn realm_file(&self, id: &str) -> StoreResult<PathBuf> {
@@ -180,7 +197,8 @@ impl Driver for LdifDriver {
         material: &'a str,
     ) -> StoreFuture<'a, ()> {
         Box::pin(async move {
-            // No await below, so it is never held across one.
+            // No await below, so neither is ever held across one.
+            let _open = self.writing()?;
             let _one = self
                 .keys_file
                 .lock()
@@ -229,6 +247,8 @@ impl Driver for LdifDriver {
 
     fn open(&self) -> StoreFuture<'_, ()> {
         Box::pin(async move {
+            *self.closed.write().unwrap_or_else(PoisonError::into_inner) =
+                false;
             fs::create_dir_all(&self.dir)?;
             #[cfg(unix)]
             {
@@ -252,7 +272,10 @@ impl Driver for LdifDriver {
     }
 
     fn close(&self) -> StoreFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
+        Box::pin(async move {
+            *self.closed.write().unwrap_or_else(PoisonError::into_inner) = true;
+            Ok(())
+        })
     }
 
     fn load_directory(&self) -> StoreFuture<'_, Option<Directory>> {
@@ -334,6 +357,7 @@ impl Driver for LdifDriver {
         change: &'a DirectoryChange,
     ) -> StoreFuture<'a, Vec<crate::model::DirectoryOutcome>> {
         Box::pin(async move {
+            let _open = self.writing()?;
             for id in &change.removed_realms {
                 match fs::remove_file(self.realm_file(id)?) {
                     Ok(()) => tracing::info!(
@@ -367,6 +391,7 @@ impl Driver for LdifDriver {
 
     fn save_realms<'a>(&'a self, rows: &'a [Json]) -> StoreFuture<'a, ()> {
         Box::pin(async move {
+            let _open = self.writing()?;
             let doc = json!({
                 "version": 1,
                 "note": "The trust realms iya-sts had defined when this was written. The DEFAULT realm is not here \
@@ -385,6 +410,7 @@ impl Driver for LdifDriver {
         overrides: &'a Map<String, Json>,
     ) -> StoreFuture<'a, ()> {
         Box::pin(async move {
+            let _open = self.writing()?;
             let doc = json!({
                 "version": 1,
                 "note": "Runtime appconfig overrides — the TOP of config.js's five layers, which is what a console \

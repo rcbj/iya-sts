@@ -331,6 +331,14 @@ fn list(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()
 }
 
+/// The members of Node's document that name an address nothing answers here
+/// yet. A client that is told of one asks it, so it is told of none.
+pub const NOT_SERVED: &[&str] = &[
+    "crypto_metadata_uri",
+    "grant_management_endpoint",
+    "grant_management_actions_supported",
+];
+
 /// What the document is built from.
 pub struct MetadataInputs<'a> {
     pub settings: &'a std::sync::Arc<Settings>,
@@ -721,6 +729,9 @@ pub fn as_metadata(inputs: &MetadataInputs<'_>) -> Json {
     // FAPI (#138): what the profile in force narrows.
     let mut doc = Json::Object(m);
     crate::fapi::Fapi::of(settings).apply_to_metadata(&mut doc);
+    if let Some(members) = doc.as_object_mut() {
+        members.retain(|name, _| !NOT_SERVED.contains(&name.as_str()));
+    }
     doc
 }
 
@@ -969,7 +980,8 @@ pub fn oidc_metadata(
         "display_values_supported",
         json!(["page", "popup", "touch"]),
     );
-    put("claims_locales_supported", json!(["en-US"]));
+    let offered = crate::claim_locales::offered(settings);
+    put("claims_locales_supported", json!(offered));
     put("claims_parameter_supported", json!(true));
     put(
         "end_session_endpoint",

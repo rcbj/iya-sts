@@ -504,6 +504,22 @@ impl Issuance {
         self.gate.check(&realm::current_id(), kind, asked)
     }
 
+    /// What would be decided of a token that is out already, with nothing
+    /// audited or counted. The risk of its sign-in was judged then.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn preview(&self, kind: Kind, asked: &Json) -> Answer {
+        self.gate.check(&realm::current_id(), kind, asked)
+    }
+
+    /// `roleEligibility.decide()` of a role a token carries.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn eligible(
+        &self,
+        asked: &eligibility::Question,
+    ) -> eligibility::Eligibility {
+        self.eligibility.decide(&realm::current_id(), asked)
+    }
+
     /// `gate.checkExchange(asked)`: the realm's own policy, asked whether
     /// one party may act for another.
     #[tracing::instrument(level = "debug", skip_all)]

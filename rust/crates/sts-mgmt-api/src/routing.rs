@@ -446,6 +446,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::ReissuePkiUseCase
         | Operation::RecertifyPkiUseCase
         | Operation::ImportPkiCa
+        | Operation::BuildPkiRoot
         | Operation::ClearPkiChain
         | Operation::IssuePkiKeyPair
         | Operation::RevokePkiKeyPair
@@ -515,6 +516,9 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::IssueEstServerKey
         | Operation::ReissueScepRa
         | Operation::GetPki
+        | Operation::EnrolPivCertificate
+        | Operation::RecoverEscrowedPivKey
+        | Operation::GetEscrowedPivKeys
         | Operation::GetOutboundDeliveries
         | Operation::RetryOutboundDelivery
         | Operation::GetAcme

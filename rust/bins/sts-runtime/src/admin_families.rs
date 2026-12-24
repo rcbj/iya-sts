@@ -235,6 +235,7 @@ impl AdminFamilies {
             signals: self.signals.get()?,
             persistence: &self.oauth.get()?.0.persistence,
             door: self.door.get()?,
+            listeners: self.listeners.get(),
         })
     }
 
@@ -425,6 +426,7 @@ impl AdminFamilies {
             | "exportPkiKeyPair"
             | "removePkiObject"
             | "clearPkiObjects") => self.workbench(a, act, body),
+            "buildPkiRoot" => Some(self.pki_acts(a)?.build_root(body)),
             "buildPkiChain" => {
                 let scope = Self::scope_from(&json!({}));
                 Some(self.pki_acts(a)?.build_chain(&scope, body))
@@ -1265,6 +1267,27 @@ const TIER_WHAT: [&str; 3] = [
      0 — it signs LEAVES and no further CA, which is what makes \"an application certificate cannot be used \
      to mint another\" a property of the encoding rather than of this service's manners.",
 ];
+
+/// `describeTier()` of the Root: never its key.
+fn describe_root(one: &Json) -> Json {
+    let text = |name: &str| one[name].as_str().filter(|held| !held.is_empty());
+    let ends = text("notAfter")
+        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok());
+    json!({
+        "tier": one["tier"], "useCase": Json::Null, "label": one["label"],
+        "what": TIER_WHAT.first().copied().unwrap_or(""),
+        "scope": text("scope"), "subject": one["subject"],
+        "serialHex": one["serialHex"],
+        "notBefore": one["notBefore"], "notAfter": one["notAfter"],
+        "keyAlg": one["keyAlg"], "signatureAlg": one["signatureAlg"],
+        "altKeyAlg": text("altKeyAlg"),
+        "altSignatureAlg": text("altSignatureAlg"),
+        "thumbprint": one["thumbprint"],
+        "imported": one["imported"] == json!(true),
+        "certificatePem": one["certificatePem"],
+        "expired": ends.is_some_and(|at| at < chrono::Utc::now()),
+    })
+}
 
 /// `describeChain(rawChainFor(scope))`: the hierarchy with no private key.
 fn describe_chain(a: &Authority, scope: &str) -> Json {

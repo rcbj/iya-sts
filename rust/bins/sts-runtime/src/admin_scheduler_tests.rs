@@ -8,15 +8,19 @@
 use std::collections::HashSet;
 
 use serde_json::{json, Value as Json};
+use sts_cluster::schedule::{JobSpec, Schedule};
 use sts_cluster::scheduler::By;
 use sts_core::errors::codes;
 use sts_core::realm;
+use sts_guards::databases::Database;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::gate::{Caller, ConsoleOperation};
 use sts_mgmt_api::request::Query;
 use sts_mgmt_api::setup::Answered;
+use sts_store::mariadb::MariadbDriver;
+use sts_store::postgres::PostgresDriver;
 
-use super::super::first_start::tests::started;
+use super::super::first_start::tests::{product, started, Scratch};
 use super::refused_to_a_realm;
 use crate::stack::Stack;
 
@@ -239,4 +243,120 @@ async fn one_run_however_many_ask_at_once() {
     });
     assert_eq!(ids.len(), 1);
     stack.stop().await;
+}
+
+fn mode_of(database: Database) -> &'static str {
+    match database {
+        Database::ServicesMariadb => "mariadb",
+        _ => "postgres",
+    }
+}
+
+/// The key rows of a store that no service has open.
+async fn keys_stored(
+    files: &std::path::Path,
+    over: Option<Database>,
+) -> String {
+    let Some(database) = over else {
+        return std::fs::read_to_string(files.join("data/keys.json")).unwrap();
+    };
+    let url = database.address().unwrap();
+    let driver: std::sync::Arc<dyn sts_store::driver::Driver> =
+        if mode_of(database) == "mariadb" {
+            let made = MariadbDriver::new(&url, false, "", 2);
+            std::sync::Arc::new(made.unwrap())
+        } else {
+            std::sync::Arc::new(PostgresDriver::new(&url, false, 2).unwrap())
+        };
+    let held = driver.load_keys().await.unwrap();
+    driver.close().await.unwrap();
+    format!("{held:?}")
+}
+
+/// A run that stores one row when it is let go, over the files of a service
+/// that is being stopped. Answers how it is let go, and `keys.json` as it
+/// was when the stop returned and as it is once the run has ended.
+async fn stopped_during_a_run(
+    let_go_first: bool,
+    over: Option<Database>,
+) -> (String, String) {
+    const LATE: &str = "a-late-run";
+    let at = Scratch::new(if let_go_first { "ends" } else { "stays" });
+    let operator = match over {
+        None => product(&at.0),
+        Some(database) => {
+            // The same at every run: the store keeps what it sealed.
+            let kek = at.0.join("kek");
+            std::fs::write(&kek, "00".repeat(32)).unwrap();
+            json!({ "persistence": {
+                        "mode": mode_of(database),
+                        "databaseUrl": database.address(),
+                        "databaseTlsRejectUnauthorized": false },
+                    "keys": { "source": "persisted", "kekProvider": "file",
+                              "kekFile": kek } })
+        }
+    };
+    let stack = started(operator).await;
+    let (begun, begins) = tokio::sync::oneshot::channel::<()>();
+    let (let_go, gone) = tokio::sync::oneshot::channel::<()>();
+    let (tell, told) = tokio::sync::oneshot::channel::<()>();
+    let once = std::sync::Mutex::new(Some((begun, gone, tell)));
+    let driver = stack.persistence.driver().unwrap();
+    let mut job =
+        JobSpec::new(LATE, "Late", "Stores late.", "a", Schedule::ManualOnly);
+    job.run = Some(std::sync::Arc::new(move |_| {
+        let (begun, gone, tell) = once.lock().unwrap().take().unwrap();
+        let driver = driver.clone();
+        Box::pin(async move {
+            begun.send(()).unwrap();
+            gone.await.unwrap();
+            pause(200).await;
+            let done = driver.save_keys("late", "of a run").await;
+            tell.send(()).unwrap();
+            done.map(|()| json!({})).map_err(|e| e.to_string())
+        })
+    }));
+    stack.scheduler.register(job).unwrap();
+    let jobs = &stack.scheduler;
+    jobs.request_run(LATE, None, json!({}), &By::default())
+        .unwrap();
+    jobs.tick().await;
+    begins.await.unwrap();
+    let mut let_go = Some(let_go);
+    if let_go_first {
+        let_go.take().unwrap().send(()).unwrap();
+    }
+    stack.stop().await;
+    let at_the_stop = keys_stored(&at.0, over).await;
+    if let Some(let_go) = let_go {
+        let_go.send(()).unwrap();
+    }
+    told.await.unwrap();
+    pause(50).await;
+    (at_the_stop, keys_stored(&at.0, over).await)
+}
+
+/// What a service writes, it writes before its stop returns: over files, a
+/// later write would stand over what the next start has stored.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_waits_for_a_run_and_then_nothing_is_stored() {
+    let (then, now) = stopped_during_a_run(true, None).await;
+    assert!(
+        then.contains("of a run"),
+        "the stop did not wait for the run"
+    );
+    assert_eq!(then, now);
+    // One that stays longer than a stop waits.
+    let (then, now) = stopped_during_a_run(false, None).await;
+    assert!(!then.contains("of a run"));
+    assert_eq!(then, now, "a run stored after the stop had returned");
+    for database in [Database::Services, Database::ServicesMariadb] {
+        if database.address().is_none() {
+            continue;
+        }
+        let over = Some(database);
+        let (then, now) = stopped_during_a_run(false, over).await;
+        assert!(!then.contains("of a run"));
+        assert_eq!(then, now, "a run stored after the stop had returned");
+    }
 }

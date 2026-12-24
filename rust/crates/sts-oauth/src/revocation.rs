@@ -27,7 +27,7 @@
 //! the token endpoint; a door here states the `exp` itself.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
@@ -58,6 +58,10 @@ pub fn revoked_exp_of(value: &Json) -> i64 {
     }
 }
 
+/// Told of each token that is revoked, and of one that is restored: the
+/// access-token status list writes its bit.
+type Marker = Box<dyn Fn(&str, bool) + Send + Sync>;
+
 pub struct RevokedTokens {
     lifecycle: Arc<RealmLifecycle>,
     settings: Arc<Settings>,
@@ -69,6 +73,7 @@ pub struct RevokedTokens {
     /// `revocationsOverCapLoggedAt`.
     over_cap_logged: Mutex<i64>,
     observer: Mutex<Option<Observer>>,
+    marker: OnceLock<Marker>,
 }
 
 impl RevokedTokens {
@@ -93,9 +98,24 @@ impl RevokedTokens {
             reclaimed: Mutex::new(HashMap::new()),
             over_cap_logged: Mutex::new(0),
             observer: Mutex::new(None),
+            marker: OnceLock::new(),
         });
         lifecycle.forgotten_by(&made);
         made
+    }
+
+    /// `setStatusMarker()`, once, at start.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_marker(&self, marker: Marker) {
+        if self.marker.set(marker).is_err() {
+            tracing::warn!("oauth2: the revoked bits have a writer already");
+        }
+    }
+
+    fn mark(&self, jti: &str, is_revoked: bool) {
+        if let Some(tell) = self.marker.get() {
+            tell(jti, is_revoked);
+        }
     }
 
     /// `setRevocationObserver()`.
@@ -156,6 +176,7 @@ impl RevokedTokens {
             json!({ "exp": exp })
         };
         self.set.set(jti, row);
+        self.mark(jti, true);
         tracing::info!(
             "admin: the token with jti {} is revoked ({}). {} revoked in total.",
             jti,
@@ -185,7 +206,11 @@ impl RevokedTokens {
     /// `restore()`: the non-standard un-revoke, offered for experimenting. A
     /// token of a revoked grant stays revoked.
     pub fn restore(&self, jti: &str) -> bool {
-        !self.by_grant(jti) && self.set.delete(jti)
+        let was = !self.by_grant(jti) && self.set.delete(jti);
+        if was {
+            self.mark(jti, false);
+        }
+        was
     }
 
     /// `makeRoomForRevocation()`: the expired revocations dropped at the

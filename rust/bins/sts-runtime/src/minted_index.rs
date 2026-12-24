@@ -21,13 +21,11 @@ use std::sync::Arc;
 
 use serde_json::Value as Json;
 use sts_oauth::js::{string_of, to_number};
+use sts_oauth::token_index::keys_of;
 use sts_store::side::IndexHooks;
 
 use crate::account_review;
 use crate::family_verifications::retention;
-
-/// `CARRIED_MAX` (`common/properties.ts`).
-const CARRIED_MAX: usize = 64;
 
 /// What a store files its rows under.
 type By = fn(&Json, &str) -> Vec<String>;
@@ -36,8 +34,9 @@ type Sort = fn(&Json, &str) -> Option<Json>;
 
 /// The stores, by handle.
 pub const FILED: &[(&str, By, Option<Sort>)] = &[
-    ("admin_stats.tokens", token, Some(token_sort)),
+    ("admin_stats.tokens", keys_of, Some(token_sort)),
     ("admin_stats.users", user, Some(user_sort)),
+    (crate::access_token_status::ENTRIES, status_entry, None),
     ("oauth2_bcp.refreshTokens", family, None),
     ("oauth2_bcp.grantTokens", family, None),
     ("ssf_streams.queued", stream, None),
@@ -81,6 +80,12 @@ fn number(row: &Json, name: &str) -> f64 {
 
 fn member(row: &Json, name: &str) -> Vec<String> {
     text(row, name).into_iter().collect()
+}
+
+/// A place in the access-token status list, by its token.
+fn status_entry(row: &Json, _key: &str) -> Vec<String> {
+    let jti = text(row, "jti").into_iter();
+    jti.map(|jti| format!("j:{jti}")).collect()
 }
 
 /// A refresh token's record and what was issued with it.
@@ -132,72 +137,6 @@ fn user_sort(row: &Json, _key: &str) -> Option<Json> {
     let at = [number(row, "lastAt"), number(row, "firstAt")];
     let at = at.into_iter().find(|n| *n != 0.0 && !n.is_nan())?;
     (at > 0.0).then(|| Json::from(at))
-}
-
-/// The names of a list a record carries, as many as are kept.
-fn carried(row: &Json, name: &str) -> Vec<String> {
-    let list = row.get(name).and_then(Json::as_array);
-    let list = list.into_iter().flatten().take(CARRIED_MAX);
-    list.map(|v| string_of(Some(v)).trim().to_string())
-        .collect()
-}
-
-/// `detailTypesOf()`: the types of the RFC 9396 details a token carries.
-fn detail_types(row: &Json) -> Vec<String> {
-    if row.get("detailTypes").is_some_and(Json::is_array) {
-        return carried(row, "detailTypes");
-    }
-    let of = |name| row.get(name).and_then(Json::as_array);
-    let details =
-        of("authorizationDetails").or_else(|| of("authorization_details"));
-    let mut out: Vec<String> = Vec::new();
-    for detail in details.into_iter().flatten() {
-        let Some(kind) = detail.get("type").and_then(Json::as_str) else {
-            continue;
-        };
-        let fits = !kind.is_empty() && kind.encode_utf16().count() <= 512;
-        let new = !out.iter().any(|held| held == kind);
-        if fits && new && out.len() < CARRIED_MAX {
-            out.push(kind.to_string());
-        }
-    }
-    out
-}
-
-/// An issued token: its person, session, client, keys and what it carries.
-fn token(row: &Json, _key: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for (prefix, name) in [
-        ("u", "username"),
-        ("s", "sub"),
-        ("sid", "sessionId"),
-        ("c", "client_id"),
-        ("jkt", "jkt"),
-        ("x5t", "x5t"),
-        ("spki", "x5tSpki"),
-        ("k", "kid"),
-        ("set", "setId"),
-    ] {
-        out.extend(text(row, name).map(|v| format!("{prefix}:{v}")));
-    }
-    let roles: Vec<String> = carried(row, "roles")
-        .iter()
-        .map(|r| r.to_lowercase())
-        .collect();
-    if let Some(client) = text(row, "client_id") {
-        out.extend(roles.iter().map(|r| format!("cr:{client} {r}")));
-        let scope = text(row, "scope").unwrap_or_default();
-        let scopes = scope.split_whitespace().take(CARRIED_MAX);
-        out.extend(scopes.map(|one| format!("cs:{client} {one}")));
-    }
-    out.extend(roles.iter().map(|r| format!("r:{r}")));
-    for kind in detail_types(row) {
-        let key = format!("ad:{}", kind.trim());
-        if !out.contains(&key) {
-            out.push(key);
-        }
-    }
-    out
 }
 
 fn token_sort(row: &Json, _key: &str) -> Option<Json> {
