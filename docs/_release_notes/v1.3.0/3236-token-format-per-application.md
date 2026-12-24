@@ -2,6 +2,7 @@
 title: "Opaque access tokens can be chosen for one application"
 kind: added
 issue: 3236
+pr: 3246
 backport: "1.2.x"
 ---
 
