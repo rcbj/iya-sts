@@ -4373,6 +4373,66 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
+## POST /admin-api/agents/clientTokens
+
+`countAgentClientTokens`
+
+**The tokens recording a client for an agent would revoke (#3028)**
+
+How many live access and refresh tokens an OAuth client holds, and for how many people, before `issueCredential` or `rotateCredential` records it for an agent and revokes them. Numbers only, and nothing is changed. It is a POST, and takes the write scope, because it asks what the act asks. The console asks and warns; those operations do not require it. The access-control policy decides it as it decides the act. A client the caller may not record is answered as one that does not exist. The numbers are what is held now: a token issued before the act is revoked too, and a GNAP token that is not a JWT is not counted.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `credential` | string |  | The credential that would be rotated. Without one the client would be a new credential. |
+| `id` | string | yes | The agent, by the id this service assigned. |
+| `ref` | string | yes | The OAuth client that would be recorded. |
+
+**200**: The numbers.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `more` | boolean | yes | True when the client has more records than were read, so both numbers are the least there are. |
+| `ok` | boolean | yes |  |
+| `people` | integer | yes | How many people those tokens are for. A token the client holds for itself is for nobody. |
+| `tokens` | integer | yes | The live access and refresh tokens that were found. |
+
+**400**: The agent may not take a credential now, or has no such credential.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent, or that client cannot be recorded for it.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The tokens could not be counted. It does not mean there are none.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## POST /admin-api/agents/create
 
 `createAgent`
