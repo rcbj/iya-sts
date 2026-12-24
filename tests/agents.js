@@ -2719,6 +2719,12 @@ function people(t, ctx) {
     new Set(Object.keys(said).map((key) => said[key])).size === 5,
   '9n. an agent\'s host, none registered, and one that could not be read ' +
     'are told apart', JSON.stringify(said));
+  const made = Hosts.newBody({ createFields:
+    require('../admin-core/create_forms').fieldsOf('agentHosts'),
+  state: { draft: { owners: ['uid=o'] }, finds: {} } }, ctx);
+  const boxes = made.match(/<input[^>]* name="owners"[^>]*>/g) || [];
+  t.equal(boxes.map((box) => / required/.test(box)).join(' '), 'true false',
+    '9p. one owner is enough: the box for another is not required');
   const Platforms = require('../admin-ui/web_agent_platforms');
   const held = { id: 'p', profile: 'wag', name: 'P', sponsor: 'uid=old',
                  scopes: ['a', 'b'], status: 'active' };

@@ -134,17 +134,18 @@ class AgentPeople {
     const values = ([] as unknown[]).concat(value === undefined ||
       value === null ? [] : value as Json).map(String).filter(Boolean);
     const label = esc(WebKit.unescapeText(WebKit.plainTextOf(o.label)));
-    const box = (one: string, id: string): string =>
+    // Of several boxes the first is the one a required field needs.
+    const box = (one: string, id: string, first: boolean): string =>
       '<input type="text" name="' + field.name + '" size="32" ' +
       'maxlength="1024" value="' + esc(one) + '"' +
       (id ? ' id="' + esc(id) + '"' : '') +
       (field.many ? ' aria-label="' + label + '"' : '') +
-      (o.attrs || '') + '>' + (GONE.test(one) ? '<div class="warn fg-warn">' +
+      (first && o.attrs || '') + '>' + (GONE.test(one) ? '<div class="warn fg-warn">' +
         (o.gone || t.html('consoleAgents.people.gone')) + '</div>' : '');
     return (field.many
       ? values.concat(['']).map((one, i) => box(one, i === values.length
-        ? 'fgv-' + token : '')).join(' ')
-      : box(values[0] || '', o.id || 'fgv-' + token)) +
+        ? 'fgv-' + token : '', !i)).join(' ')
+      : box(values[0] || '', o.id || 'fgv-' + token, true)) +
       WebKit.fieldSearchOf(token, 'principals', (o.finds || {})[token],
         o.post, t, { kinds: field.kinds, many: !!field.many });
   }
