@@ -93,6 +93,23 @@ The provider receives the gateway's key and nothing of the person's.
 the four keep a token for some time. Introspection is what makes a hold or a
 revocation take effect at once.
 
+### A back end that takes no token
+
+A back end that is older than OAuth2 may take only a SAML assertion or a
+Kerberos ticket. **Put a bridge in front of it**: a tool server of its own,
+which is also an agent with a [delegation](agent-delegation.md) below the
+gateway's. It exchanges the token it received for what its back end takes:
+
+| The back end takes | The bridge asks for it at | The realm needs |
+|---|---|---|
+| a SAML 2.0 assertion | WS-Trust, with the token in [`ActAs`](ws-trust.md) | the back end as an application with a `wstrustAppliesTo` |
+| a Kerberos ticket | the token endpoint, with a Kerberos [`requested_token_type`](configure-oauth2-grants.md), or WS-Trust | the back end as a [Kerberos service](kerberos.md) of the realm; `oauth2.tokenExchangeKerberosOutput` or `wstrust.issueKerberos` on |
+
+The assertion and the ticket are about the person, and both name the agents
+that act for them. The realm's `agent-authorization` policy decides each of
+them as it decides a token, so one change of it closes all three. **The back
+end must take nothing else**: no shared account for the bridge.
+
 ### What every gateway needs in the realm
 
 1. An [application](applications.md) for the gateway with a client secret,
