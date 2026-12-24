@@ -1694,7 +1694,8 @@ async function whatIsKnownOfAnAgentsRisk(root) {
   fs.writeFileSync(path.join(dir, "kek"), crypto.randomBytes(32)
     .toString("base64"), { mode: 0o600 });
   const env = { STS_MODE: "product", STS_HTTPS: "true",
-    STS_KEYS_SOURCE: "persisted", STS_KEYS_KEK_PROVIDER: "file", STS_KEYS_KEK_FILE: path.join(dir, "kek"),
+    STS_KEYS_SOURCE: "persisted", STS_KEYS_KEK_PROVIDER: "file",
+    STS_KEYS_KEK_FILE: path.join(dir, "kek"),
     STS_SECRETS_ALLOW_LOCAL_SECRETS: "true",
     // The stack's own database account.
     STS_PERSISTENCE_ALLOW_DEFAULT_DATABASE_PASSWORD: "true",
