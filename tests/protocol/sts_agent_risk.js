@@ -438,7 +438,13 @@ async function compromised(w, agent) {
     assert.ok(list.json.compromised.some((one) => one.agentId === agent.id),
               list.text.slice(0, 300));
   });
-  await kit.admin(BASE, '/agent-risk/clearCompromise', { agent: agent.id });
+  const cleared = await kit.call('POST', BASE +
+    '/admin-api/agent-risk/clearCompromise', { agent: agent.id },
+  await machine('admin:read admin:security'));
+  job.check('7. admin:security does, without admin:write', function () {
+    assert.strictEqual(cleared.status, HttpStatus.OK,
+                       cleared.text.slice(0, 300));
+  });
   const after = await risk(agent.id);
   job.check('7. admin:security does', function () {
     assert.strictEqual(after.compromised, false);
@@ -536,7 +542,7 @@ async function test() {
   for (const one of made) {
     await kit.admin(BASE, '/agents/terminate', { id: one.id });
   }
-  assert.ok(job.checks >= 51, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 52, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }
