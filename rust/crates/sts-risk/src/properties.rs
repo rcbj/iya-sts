@@ -41,3 +41,11 @@ pub const DOWNLOAD_IDLE_MS: u64 = 60_000;
 pub const MAX_DOWNLOAD_BYTES: usize = 4 * 1024 * 1024 * 1024;
 pub const MAX_REDIRECTS: u32 = 3;
 pub const MAX_TERMS_PAGE_BYTES: usize = 2 * 1024 * 1024;
+/// How often the reactions still owed are looked for: this soon while they
+/// are being answered, twice as long after each look that answered none, up
+/// to the second, and the third while none is owed. Whoever finds one owed
+/// asks for a look at once.
+pub const OWED_FIRST_MS: i64 = MINUTE_MS;
+pub const OWED_SLOW_MS: i64 = 8 * MINUTE_MS;
+pub const OWED_REST_MS: i64 = 15 * MINUTE_MS;
+pub const OWED_PAGE: i64 = 200;

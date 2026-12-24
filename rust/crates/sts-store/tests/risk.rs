@@ -641,6 +641,105 @@ async fn an_assessment_is_kept_settled_and_counted() {
     .await;
 }
 
+/// What is owed to a change is stored with the level and in no other way:
+/// one for each level, until somebody settles it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_change_is_owed_with_its_level_until_it_is_settled() {
+    on_every_store(async |a, b| {
+        let realm = &fresh("o")[..20];
+        let (at, bt) = (a.tables(), b.tables());
+        let row = |level: &str, updated_at: i64| StandingRow {
+            subject: "s1".into(),
+            level: level.into(),
+            updated_at,
+            ..StandingRow::default()
+        };
+        let owed = |claim: &str, signal: &str| Owed {
+            claim: claim.into(),
+            username: "ann".into(),
+            signals: vec![signal.into()],
+            score: Some(1.5),
+            ..Owed::default()
+        };
+        let mine = async || {
+            let all = bt.owed_after((realm, ""), 10).await.unwrap();
+            let mut all = all.into_iter().filter(|of| of.realm == realm);
+            all.next().map(|of| of.changes).unwrap_or_default()
+        };
+        let stand = async |of: &dyn RiskTables, level, when, owed: &Owed| {
+            let row = row(level, when);
+            of.put_standing(realm, &row, Some(owed)).await.unwrap()
+        };
+        let one = owed("one", "tor");
+        let first = stand(at, "MEDIUM", 10, &one).await;
+        assert_eq!(first, Stood::default());
+        let [held] = &mine().await[..] else {
+            panic!("a first standing owes its change");
+        };
+        assert_eq!(
+            (&*held.level, &*held.previous, held.at),
+            ("MEDIUM", "", 10)
+        );
+        assert_eq!(
+            (&held.signals[..], held.score),
+            (&one.signals[..], Some(1.5))
+        );
+        // The same level again is no change.
+        let same = owed("same", "x");
+        let stood = stand(bt, "MEDIUM", 20, &same).await;
+        assert_eq!(stood.earlier, std::slice::from_ref(held));
+        assert_eq!(mine().await.len(), 1);
+        // To HIGH, to nothing known, and to HIGH again.
+        let two = owed("two", "guessed");
+        assert_eq!(stand(at, "HIGH", 30, &two).await.before, "MEDIUM");
+        let none = owed("none", "y");
+        stand(at, "UNSCORED", 40, &none).await;
+        let three = owed("three", "denied");
+        stand(at, "HIGH", 50, &three).await;
+        let all = mine().await;
+        let claims: Vec<&str> = all.iter().map(|o| &*o.claim).collect();
+        assert_eq!(claims, ["one", "three"], "one for each level");
+        assert_eq!(all[1].signals, ["denied", "guessed"]);
+        assert_eq!(all[1].previous, "", "from a level that says nothing");
+
+        let high = ("HIGH", "three");
+        let gone = bt.owed_step(realm, "s1", ("HIGH", "two"), OwedStep::Settle);
+        assert!(!gone.await.unwrap(), "that one is part of the third");
+        let (x, y) = tokio::join!(
+            at.owed_step(realm, "s1", high, OwedStep::Reacted),
+            bt.owed_step(realm, "s1", high, OwedStep::Reacted)
+        );
+        assert_ne!(x.unwrap(), y.unwrap(), "one of them says so");
+        assert!(mine().await[1].reacted);
+        for of in [high, ("MEDIUM", "one")] {
+            let done = bt.owed_step(realm, "s1", of, OwedStep::Settle);
+            assert!(done.await.unwrap());
+        }
+        assert!(mine().await.is_empty());
+        let after = at.owed_step(realm, "s1", high, OwedStep::Claim("mail"));
+        assert!(!after.await.unwrap(), "nothing is owed");
+
+        // By pages, each from where the last ended.
+        for n in 0..5 {
+            let row = StandingRow {
+                subject: format!("p{n}"),
+                ..row("HIGH", 60)
+            };
+            at.put_standing(realm, &row, Some(&three)).await.unwrap();
+        }
+        let mut seen = Vec::new();
+        let mut after = String::new();
+        for _ in 0..3 {
+            let page = bt.owed_after((realm, &after), 2).await.unwrap();
+            let page = page.into_iter().filter(|of| of.realm == realm);
+            seen.extend(page.map(|of| of.subject));
+            after = seen.last().unwrap().clone();
+        }
+        assert_eq!(seen, ["p0", "p1", "p2", "p3", "p4"]);
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_standing_moves_and_a_reaction_is_claimed_once() {
     on_every_store(async |a, b| {
@@ -656,12 +755,25 @@ async fn a_standing_moves_and_a_reaction_is_claimed_once() {
             ..StandingRow::default()
         };
         assert_eq!(bt.standing(realm, "s1").await.unwrap(), None);
-        assert!(!at.claim_action(realm, "s1", "mail", "one").await.unwrap());
-        at.put_standing(realm, &row("LOW", 0.1, 10)).await.unwrap();
-        bt.put_standing(realm, &row("LOW", 0.2, 20)).await.unwrap();
+        let high = ("HIGH", "one");
+        let claim = OwedStep::Claim;
+        let none = at.owed_step(realm, "s1", high, claim("mail"));
+        assert!(!none.await.unwrap(), "nobody of that name");
+        at.put_standing(realm, &row("LOW", 0.1, 10), None)
+            .await
+            .unwrap();
+        bt.put_standing(realm, &row("LOW", 0.2, 20), None)
+            .await
+            .unwrap();
         let held = at.standing(realm, "s1").await.unwrap().unwrap();
         assert_eq!((held.score, held.crossed_at), (0.2, 10));
-        at.put_standing(realm, &row("HIGH", 12.5, 30))
+        let owed = Owed {
+            claim: "one".into(),
+            username: "ann".into(),
+            earlier_only: true,
+            ..Owed::default()
+        };
+        at.put_standing(realm, &row("HIGH", 12.5, 30), Some(&owed))
             .await
             .unwrap();
         let held = bt.standing(realm, "s1").await.unwrap().unwrap();
@@ -669,18 +781,19 @@ async fn a_standing_moves_and_a_reaction_is_claimed_once() {
         assert_eq!((held.crossed_at, held.updated_at), (30, 30));
 
         let (x, y) = tokio::join!(
-            at.claim_action(realm, "s1", "mail", "one"),
-            bt.claim_action(realm, "s1", "mail", "one")
+            at.owed_step(realm, "s1", high, claim("mail")),
+            bt.owed_step(realm, "s1", high, claim("mail"))
         );
         assert_ne!(x.unwrap(), y.unwrap(), "one of them reacts");
-        assert!(bt.claim_action(realm, "s1", "ssf", "one").await.unwrap());
-        assert!(bt.claim_action(realm, "s1", "mail", "two").await.unwrap());
+        assert!(bt.owed_step(realm, "s1", high, claim("ssf")).await.unwrap());
+        let other = at.owed_step(realm, "s1", ("HIGH", "two"), claim("x"));
+        assert!(!other.await.unwrap(), "that change is not owed");
 
         let calm = StandingRow {
             subject: "s2".into(),
             ..row("LOW", 0.1, 5)
         };
-        at.put_standing(realm, &calm).await.unwrap();
+        at.put_standing(realm, &calm, None).await.unwrap();
         let page = bt.list_standings(realm, 1, 0).await.unwrap();
         assert_eq!((page.total, page.rows[0].subject.as_str()), (2, "s1"));
         let levels = bt.standing_levels(realm).await.unwrap();
@@ -742,7 +855,7 @@ async fn another_node_is_told() {
                 updated_at: at,
                 ..StandingRow::default()
             };
-            tables.put_standing("told", &row).await.unwrap();
+            tables.put_standing("told", &row, None).await.unwrap();
         }
         let rows = log.changes_since(before, 1_000).await.unwrap();
         let told: Vec<(&str, &str)> = rows

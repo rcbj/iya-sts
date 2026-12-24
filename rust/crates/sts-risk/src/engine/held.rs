@@ -227,6 +227,7 @@ pub(super) enum Ask {
 /// `risk.population-users`: how many people have signed in to each realm.
 pub(super) struct Populations {
     settings: Arc<Settings>,
+    // realm: forgotten with it.
     held: Mutex<HashMap<(String, bool), Arc<Population>>>,
     counter: Mutex<Counter>,
 }

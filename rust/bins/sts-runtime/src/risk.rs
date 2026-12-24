@@ -325,14 +325,17 @@ impl Around {
 
 /// `conditional_access.reevaluate()`, as the engine asks it. The service is
 /// made after the engine and before anything is served.
-#[derive(Default)]
-struct Review(OnceLock<Weak<Conditional>>);
+struct Review {
+    conditional: OnceLock<Weak<Conditional>>,
+    service: Arc<Service>,
+}
 
 impl AccessReview for Review {
     fn reevaluate(&self, username: &str, reason: &str) -> Result<(), String> {
-        let conditional = self.0.get().and_then(Weak::upgrade);
+        let conditional = self.conditional.get().and_then(Weak::upgrade);
         let conditional =
             conditional.ok_or("conditional access is not there to ask")?;
+        drop(self.service.deciding()?);
         let realm = realm::current_id();
         // It reads the directory and ends sessions: not for a thread that
         // serves others.
@@ -397,8 +400,12 @@ impl Risk {
             persistence: parts.persistence.clone(),
             mode: parts.mode.clone(),
             shared: OnceLock::new(),
+            around: around.clone(),
         });
-        let review = Arc::new(Review::default());
+        let review = Arc::new(Review {
+            conditional: OnceLock::new(),
+            service: service.clone(),
+        });
         // Nothing here sends mail to a person.
         let engine = Engine::new(
             parts.settings.clone(),
@@ -484,28 +491,25 @@ impl Risk {
         }
     }
 
-    fn shared(&self) -> Option<Arc<Shared>> {
+    pub(crate) fn shared(&self) -> Option<Arc<Shared>> {
         self.service.shared()
     }
 
-    /// What it was not given as the runtime was built. Without it a person
-    /// would seem to hold no device and no session, so the service does not
-    /// start ([`crate::stack::Stack::start`]).
+    /// An error where it was not given something as the runtime was built.
+    /// Without it a person would seem to hold no device and no session, so
+    /// the service does not start ([`crate::stack::Stack::start`]).
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn unfilled(&self) -> Vec<&'static str> {
-        let slots = [
-            (
-                self.service.shared.get().is_some(),
-                "what risk acts through",
-            ),
-            (
-                self.review.0.get().is_some(),
-                "conditional access on a risk",
-            ),
-            (self.around.scheduler.get().is_some(), "the jobs of risk"),
-        ];
-        let empty = slots.into_iter().filter(|(filled, _)| !filled);
-        empty.map(|(_, name)| name).collect()
+    pub fn ready(&self) -> Result<(), String> {
+        self.service
+            .shared
+            .get()
+            .ok_or("risk has nothing to act through")?;
+        self.review
+            .conditional
+            .get()
+            .ok_or("nobody reviews a risk")?;
+        self.around.scheduler.get().ok_or("risk has no scheduler")?;
+        Ok(())
     }
 
     /// `factsForIssuance()`: what an issuance policy is told of the person
@@ -519,7 +523,12 @@ impl Risk {
     /// Conditional access, told when a person's risk has moved.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reviewed_by(&self, conditional: &Arc<Conditional>) {
-        if self.review.0.set(Arc::downgrade(conditional)).is_err() {
+        if self
+            .review
+            .conditional
+            .set(Arc::downgrade(conditional))
+            .is_err()
+        {
             tracing::debug!("risk: conditional access was given already");
         }
     }

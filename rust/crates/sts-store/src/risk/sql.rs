@@ -232,6 +232,13 @@ pub(super) enum Locked<'a> {
     Standing {
         realm: &'a str,
         row: &'a StandingRow,
+        owed: Option<&'a Owed>,
+    },
+    Owed {
+        realm: &'a str,
+        subject: &'a str,
+        change: (&'a str, &'a str),
+        step: OwedStep<'a>,
     },
     Spend {
         process: &'a str,
@@ -254,8 +261,8 @@ pub(super) struct Done {
     changed: bool,
     activated: Activated,
     abandoned: Vec<VersionName>,
-    /// The level a standing had.
-    replaced: String,
+    /// What a standing replaced.
+    stood: Stood,
     spent: Spent,
 }
 
@@ -1160,16 +1167,24 @@ pub(super) async fn step<H: Held>(
             abandoned: abandon(held, before, [t(why), t(code)], at).await?,
             ..Done::default()
         },
-        Locked::Standing { realm, row } => {
-            let before = put_standing(held, realm, row).await?;
-            if !before.is_empty() && before != row.level {
+        Locked::Standing { realm, row, owed } => {
+            let stood = put_standing(held, realm, row, owed).await?;
+            if !stood.before.is_empty() && stood.before != row.level {
                 changes.add(STANDING_CHANGE, realm, &row.subject);
             }
             Done {
-                replaced: before,
+                stood,
                 ..Done::changed(true)
             }
         }
+        Locked::Owed {
+            realm,
+            subject,
+            change,
+            step,
+        } => Done::changed(
+            owed_step(held, [realm, subject], change, step).await?,
+        ),
         Locked::Spend { process, all } => Done {
             spent: budgets::spend(held, process, all).await?,
             ..Done::default()
@@ -1224,6 +1239,24 @@ async fn activate<H: Held>(
             ..Activated::default()
         });
     }
+    // The row exists before it is locked: two first activations that each
+    // found none would both write one, and the older version could be last.
+    let columns = crate::written!(
+        POSTGRES,
+        "sts_risk_datasets",
+        realm,
+        dataset,
+        kind,
+        state,
+        updated_at
+    );
+    let sql = format!(
+        "{} INTO sts_risk_datasets ({columns}) VALUES (?, ?, ?, 'empty', ?) {}",
+        either(H::POSTGRES, "INSERT", "INSERT IGNORE"),
+        either(H::POSTGRES, "ON CONFLICT DO NOTHING", "")
+    );
+    let args = vec![t(&of.realm), t(&of.dataset), t(kind), n(now)];
+    held.run(sql, args).await?;
     let previous = active_version(held, of).await?;
     if previous == of.version {
         return Ok(Activated {
@@ -1391,13 +1424,37 @@ async fn abandon<H: Held>(
     Ok(out)
 }
 
-/// The standing's row, made or replaced; answers the level it had, empty
-/// for a person who had none.
+/// A step with what is owed to a person, on the locked row.
+async fn owed_step<H: Held>(
+    held: &mut H,
+    [realm, subject]: [&str; 2],
+    (level, claim): (&str, &str),
+    step: OwedStep<'_>,
+) -> StoreResult<bool> {
+    let sql = "SELECT actions FROM sts_risk_subjects WHERE realm = ? AND \
+               subject = ? FOR UPDATE";
+    let rows = held.read(sql.into(), vec![t(realm), t(subject)]).await?;
+    let Some(row) = rows.first() else {
+        return Ok(false);
+    };
+    let mut actions = row.json("actions", json!({}));
+    if !owed::step(&mut actions, level, claim, step) {
+        return Ok(false);
+    }
+    let sql = "UPDATE sts_risk_subjects SET actions = ? WHERE realm = ? AND \
+               subject = ?";
+    let args = vec![j(&actions), t(realm), t(subject)];
+    held.run(sql.into(), args).await?;
+    Ok(true)
+}
+
+/// The standing's row, made or replaced, and what it replaced.
 async fn put_standing<H: Held>(
     held: &mut H,
     realm: &str,
     row: &StandingRow,
-) -> StoreResult<String> {
+    owed: Option<&Owed>,
+) -> StoreResult<Stood> {
     fits(H::POSTGRES, "sts_risk_subjects.realm", realm, REALM)?;
     fits(H::POSTGRES, "sts_risk_subjects.subject", &row.subject, WIDE)?;
     // The row exists before it is locked, so that two nodes that each see a
@@ -1412,14 +1469,19 @@ async fn put_standing<H: Held>(
         reason,
         last_assessment,
         crossed_at,
-        updated_at
+        updated_at,
+        actions
     );
     let sql = format!(
         "{} INTO sts_risk_subjects ({columns}) VALUES (?, ?, ?, ?, ?, ?, ?, \
-         ?) {}",
+         ?, ?) {}",
         either(H::POSTGRES, "INSERT", "INSERT IGNORE"),
         either(H::POSTGRES, "ON CONFLICT DO NOTHING", "")
     );
+    let mut first = json!({});
+    if let Some(owed) = row.owes("", owed) {
+        owed::owe(&mut first, owed);
+    }
     let args = vec![
         t(realm),
         t(&row.subject),
@@ -1429,19 +1491,27 @@ async fn put_standing<H: Held>(
         t(&row.last_assessment),
         n(row.updated_at),
         n(row.updated_at),
+        j(&first),
     ];
     if held.run(sql, args).await? > 0 {
-        return Ok(String::new());
+        return Ok(Stood::default());
     }
-    let sql = "SELECT level, crossed_at FROM sts_risk_subjects WHERE realm = \
-               ? AND subject = ? FOR UPDATE";
+    let sql = "SELECT level, crossed_at, actions FROM sts_risk_subjects WHERE \
+               realm = ? AND subject = ? FOR UPDATE";
     let rows = held
         .read(sql.into(), vec![t(realm), t(&row.subject)])
         .await?;
-    let (before, crossed) = rows
+    let (before, crossed, mut actions) = rows
         .first()
-        .map(|r| (r.text("level"), r.int("crossed_at")))
+        .map(|r| {
+            let actions = r.json("actions", json!({}));
+            (r.text("level"), r.int("crossed_at"), actions)
+        })
         .unwrap_or_default();
+    let earlier = owed::all(&actions);
+    if let Some(owed) = row.owes(&before, owed) {
+        owed::owe(&mut actions, owed);
+    }
     let crossed = if before == row.level {
         crossed
     } else {
@@ -1449,7 +1519,8 @@ async fn put_standing<H: Held>(
     };
     let sql = "UPDATE sts_risk_subjects SET score = ?, level = ?, \
                previous_level = ?, reason = ?, last_assessment = ?, \
-               crossed_at = ?, updated_at = ? WHERE realm = ? AND subject = ?";
+               crossed_at = ?, updated_at = ?, actions = ? WHERE realm = ? \
+               AND subject = ?";
     let args = vec![
         score(row.score),
         t(&row.level),
@@ -1458,11 +1529,12 @@ async fn put_standing<H: Held>(
         t(&row.last_assessment),
         n(crossed),
         n(row.updated_at),
+        j(&actions),
         t(realm),
         t(&row.subject),
     ];
     held.run(sql.into(), args).await?;
-    Ok(before)
+    Ok(Stood { before, earlier })
 }
 
 /// The rows a filter's texts keep: each that is given is asked.
@@ -1917,37 +1989,49 @@ impl<E: Engine> HistoryTables for E {
     }
 
     // One statement decides: of any number of nodes, one changes the row.
-    fn claim_action<'a>(
+    fn owed_step<'a>(
         &'a self,
         realm: &'a str,
         subject: &'a str,
-        reaction: &'a str,
-        assessment: &'a str,
+        change: (&'a str, &'a str),
+        step: OwedStep<'a>,
     ) -> StoreFuture<'a, bool> {
-        let (sql, name) = if E::POSTGRES {
-            (
-                "UPDATE sts_risk_subjects SET actions = actions || \
-                 jsonb_build_object(?, ?) WHERE realm = ? AND subject = ? AND \
-                 (actions->>?) IS DISTINCT FROM ?",
-                Cow::Borrowed(reaction),
-            )
-        } else {
-            (
-                "UPDATE sts_risk_subjects SET actions = JSON_SET(actions, ?, \
-                 ?) WHERE realm = ? AND subject = ? AND NOT \
-                 (JSON_VALUE(actions, ?) <=> ?)",
-                Cow::Owned(format!("$.{}", json!(reaction))),
-            )
-        };
-        let args = vec![
-            Arg::Text(name.clone()),
-            t(assessment),
-            t(realm),
-            t(subject),
-            Arg::Text(name),
-            t(assessment),
-        ];
-        Box::pin(async move { Ok(self.run(sql.into(), args).await? > 0) })
+        Box::pin(async move {
+            let step = Locked::Owed {
+                realm,
+                subject,
+                change,
+                step,
+            };
+            Ok(self.locked(step).await?.changed)
+        })
+    }
+
+    fn owed_after<'a>(
+        &'a self,
+        (realm, subject): (&'a str, &'a str),
+        limit: i64,
+    ) -> StoreFuture<'a, Vec<OwedTo>> {
+        let owes = either(
+            E::POSTGRES,
+            "actions->'owed' IS NOT NULL",
+            "JSON_EXISTS(actions, '$.owed')",
+        );
+        let sql = format!(
+            "SELECT realm, subject, actions FROM sts_risk_subjects WHERE \
+             (realm > ? OR (realm = ? AND subject > ?)) AND {owes} ORDER BY \
+             realm, subject LIMIT ?"
+        );
+        Box::pin(async move {
+            let args = vec![t(realm), t(realm), t(subject), n(limit)];
+            let rows = self.read(sql, args).await?;
+            let of = |r: &Cells| OwedTo {
+                realm: r.text("realm"),
+                subject: r.text("subject"),
+                changes: owed::all(&r.json("actions", json!({}))),
+            };
+            Ok(rows.iter().map(of).collect())
+        })
     }
 
     fn standing<'a>(
@@ -1970,9 +2054,11 @@ impl<E: Engine> HistoryTables for E {
         &'a self,
         realm: &'a str,
         row: &'a StandingRow,
-    ) -> StoreFuture<'a, String> {
+        owed: Option<&'a Owed>,
+    ) -> StoreFuture<'a, Stood> {
         Box::pin(async move {
-            Ok(self.locked(Locked::Standing { realm, row }).await?.replaced)
+            let step = Locked::Standing { realm, row, owed };
+            Ok(self.locked(step).await?.stood)
         })
     }
 

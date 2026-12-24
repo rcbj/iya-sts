@@ -11,6 +11,7 @@
 //! | `standing` | a person's last risk, and the facts a policy is told |
 //! | `live` | what becomes of an assessment, and live sessions re-checked |
 //! | `respond` | what a change of a person's level sets off |
+//! | `owed` | the changes whose reactions are still owed |
 //! | [`report`] | the metrics, the calibration, the pages |
 //!
 //! **IT DECIDES NOTHING.** The issuance policy is told [`Facts`] and
@@ -25,12 +26,14 @@
 mod assess;
 mod held;
 mod live;
+mod owed;
 pub mod report;
 mod respond;
 pub mod signals;
 mod standing;
 
 use std::collections::HashMap;
+use std::sync::atomic::AtomicI64;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -45,11 +48,12 @@ use sts_store::risk::{
 
 use crate::datasets::Datasets;
 use crate::ports::{AccessReview, PersonMail, PortFuture};
-use crate::properties::{DURATIONS_KEPT, HOUR_MS};
+use crate::properties::{DURATIONS_KEPT, HOUR_MS, OWED_FIRST_MS};
 use crate::refusal::Refusal;
 use crate::store::RiskStore;
 
 pub use live::{ClonedKey, Heard, Outcome, Said};
+pub use owed::OwedRun;
 pub use respond::Answered;
 pub use standing::satisfied_by;
 
@@ -453,6 +457,8 @@ pub struct Change {
 pub struct Decided {
     pub reactions: Vec<String>,
     pub policy: String,
+    /// What could not be decided, and why; empty where all of it was.
+    pub undecided: String,
 }
 
 /// What a person is told of an unusual sign-in.
@@ -500,7 +506,19 @@ pub trait EnginePorts: Send + Sync {
     ) -> Result<(), String>;
     /// The sessions a person has now.
     fn held_by(&self, username: &str) -> Option<Vec<String>>;
-    fn decide(&self, change: &Change) -> Decided;
+    /// What a person holds now and held before `at`.
+    fn held_before(
+        &self,
+        username: &str,
+        at: i64,
+    ) -> Result<Vec<String>, String>;
+    /// An error where the policy could not be asked, which is not the
+    /// answer that it permits nothing.
+    fn decide(&self, change: &Change) -> Result<Decided, String>;
+    /// Some reactions stay owed: the job that takes them is asked for.
+    fn stays_owed(&self);
+    /// `None` for a realm that is gone.
+    fn realm(&self, id: &str) -> Option<Arc<Realm>>;
     fn take<'a>(
         &'a self,
         reaction: &'a str,
@@ -545,8 +563,11 @@ pub struct Engine {
     standings: Arc<Standings>,
     populations: Arc<Populations>,
     stacks: TlsStacks,
+    // realm: nothing, its key is the text of a setting and it is bounded.
     parsed: Mutex<HashMap<String, Arc<Factors>>>,
     tally: Mutex<Tally>,
+    /// How long until what is owed is looked at again.
+    owed_every_ms: AtomicI64,
 }
 
 fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -578,6 +599,7 @@ impl Engine {
             stacks: TlsStacks::default(),
             parsed: Mutex::new(HashMap::new()),
             tally: Mutex::new(tally),
+            owed_every_ms: AtomicI64::new(OWED_FIRST_MS),
             settings,
             store,
             datasets,
@@ -671,7 +693,8 @@ impl Engine {
 
     /// A person's standing, stored; the change it makes is answered in the
     /// background. The level it replaces is the store's word, so of two
-    /// sign-ins at two nodes one alone sees it move.
+    /// sign-ins at two nodes one alone sees it move. That it is to be
+    /// answered is stored with it.
     async fn stand(
         self: &Arc<Self>,
         username: &str,
@@ -680,21 +703,25 @@ impl Engine {
         change: Change,
     ) -> Result<(), Refusal> {
         let realm = realm::current_id();
-        let before = self.history().put_standing(&realm, &row).await;
-        let before = before.map_err(Refusal::store)?;
-        self.standings.hold(&realm, &row.subject, username, risk);
-        self.level_moved(Change {
+        let change = Change {
             realm,
-            subject: row.subject,
+            subject: row.subject.clone(),
             username: username.to_string(),
-            level: row.level,
-            previous: if before == "UNSCORED" {
-                String::new()
-            } else {
-                before
-            },
+            level: row.level.clone(),
             ..change
-        });
+        };
+        let owed = (!username.is_empty()).then(|| change.owed());
+        let history = self.history();
+        let stood = history.put_standing(&change.realm, &row, owed.as_ref());
+        let stood = stood.await.map_err(Refusal::store)?;
+        self.standings
+            .hold(&change.realm, &row.subject, username, risk);
+        let previous = if stood.before == "UNSCORED" {
+            String::new()
+        } else {
+            stood.before
+        };
+        self.level_moved(Change { previous, ..change }, stood.earlier);
         Ok(())
     }
 

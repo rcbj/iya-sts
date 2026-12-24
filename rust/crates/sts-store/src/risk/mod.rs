@@ -22,6 +22,7 @@ pub mod address;
 pub mod budgets;
 mod engines;
 pub mod memory;
+mod owed;
 mod sql;
 
 use std::collections::BTreeMap;
@@ -31,6 +32,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 
 use crate::driver::StoreFuture;
+
+pub use owed::{Owed, OwedStep, OwedTo, Stood};
 
 /// The change-log rows this family writes: a dataset's active version
 /// moved, and a person's standing moved to another level.
@@ -598,6 +601,23 @@ pub struct StandingRow {
     pub updated_at: i64,
 }
 
+impl StandingRow {
+    /// `owed`, as this row makes it: `None` where the level did not move, or
+    /// says nothing of a risk.
+    fn owes(&self, before: &str, owed: Option<&Owed>) -> Option<Owed> {
+        if self.level == before || ["", "UNSCORED"].contains(&&*self.level) {
+            return None;
+        }
+        let previous = if before == "UNSCORED" { "" } else { before };
+        owed.map(|owed| Owed {
+            at: self.updated_at,
+            level: self.level.clone(),
+            previous: previous.to_string(),
+            ..owed.clone()
+        })
+    }
+}
+
 /// A row of `sts_risk_session_context`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SessionContext {
@@ -752,28 +772,38 @@ pub trait HistoryTables: Send + Sync {
         &'a self,
         row: &'a AssessmentRow,
     ) -> StoreFuture<'a, bool>;
-    /// Whether this caller is the one to react to an assessment: once for
-    /// each reaction, of every node.
-    fn claim_action<'a>(
+    /// A step with a change of level that is owed (`claim_action` of the
+    /// Node store, where only a reaction is claimed). `false` where another
+    /// caller made it, or the change is no longer owed.
+    fn owed_step<'a>(
         &'a self,
         realm: &'a str,
         subject: &'a str,
-        reaction: &'a str,
-        assessment: &'a str,
+        change: (&'a str, &'a str),
+        step: OwedStep<'a>,
     ) -> StoreFuture<'a, bool>;
+    /// The people something is owed to, of every realm, by realm and
+    /// subject, after the one named. It looks at every standing there is:
+    /// the scheduler asks it, and no request.
+    fn owed_after<'a>(
+        &'a self,
+        after: (&'a str, &'a str),
+        limit: i64,
+    ) -> StoreFuture<'a, Vec<OwedTo>>;
     fn standing<'a>(
         &'a self,
         realm: &'a str,
         subject: &'a str,
     ) -> StoreFuture<'a, Option<StandingRow>>;
-    /// `previous_level` and `crossed_at` are the store's to work out. Answers
-    /// the level it replaced, empty for a person with none, so that of two
-    /// writers one alone sees the level move.
+    /// `previous_level` and `crossed_at` are the store's to work out. Of two
+    /// writers one alone sees the level move. Where it does, `owed` is
+    /// written with it, its level, previous level and time those of the row.
     fn put_standing<'a>(
         &'a self,
         realm: &'a str,
         row: &'a StandingRow,
-    ) -> StoreFuture<'a, String>;
+        owed: Option<&'a Owed>,
+    ) -> StoreFuture<'a, Stood>;
     /// The highest score first.
     fn list_standings<'a>(
         &'a self,

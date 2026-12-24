@@ -45,8 +45,9 @@ struct Counted {
 
 struct Standing {
     row: StandingRow,
-    /// The assessment each reaction was last claimed for.
-    actions: HashMap<String, String>,
+    /// The column of that name: the assessment each reaction was last
+    /// claimed for, and what is owed.
+    actions: Json,
 }
 
 /// One realm's history.
@@ -758,21 +759,47 @@ impl HistoryTables for MemoryRisk {
         at_once(Ok(done.is_some()))
     }
 
-    fn claim_action<'a>(
+    fn owed_step<'a>(
         &'a self,
         realm: &'a str,
         subject: &'a str,
-        reaction: &'a str,
-        assessment: &'a str,
+        (level, claim): (&'a str, &'a str),
+        step: OwedStep<'a>,
     ) -> StoreFuture<'a, bool> {
         let mut held = self.history();
-        let Some(held) = held.of(realm).standings.get_mut(subject) else {
-            return at_once(Ok(false));
-        };
-        let before = held
-            .actions
-            .insert(reaction.to_string(), assessment.to_string());
-        at_once(Ok(before.as_deref() != Some(assessment)))
+        let of = held
+            .realms
+            .get_mut(realm)
+            .and_then(|r| r.standings.get_mut(subject));
+        at_once(Ok(of.is_some_and(|held| {
+            owed::step(&mut held.actions, level, claim, step)
+        })))
+    }
+
+    fn owed_after<'a>(
+        &'a self,
+        after: (&'a str, &'a str),
+        limit: i64,
+    ) -> StoreFuture<'a, Vec<OwedTo>> {
+        let held = self.history();
+        let mut out = Vec::new();
+        for (realm, of) in &held.realms {
+            for (subject, one) in &of.standings {
+                let changes = owed::all(&one.actions);
+                if (realm.as_str(), subject.as_str()) > after
+                    && !changes.is_empty()
+                {
+                    out.push(OwedTo {
+                        realm: realm.clone(),
+                        subject: subject.clone(),
+                        changes,
+                    });
+                }
+            }
+        }
+        out.sort_by(|a, b| (&a.realm, &a.subject).cmp(&(&b.realm, &b.subject)));
+        out.truncate(usize::try_from(limit).unwrap_or(0));
+        at_once(Ok(out))
     }
 
     fn standing<'a>(
@@ -792,22 +819,30 @@ impl HistoryTables for MemoryRisk {
         &'a self,
         realm: &'a str,
         row: &'a StandingRow,
-    ) -> StoreFuture<'a, String> {
+        owed: Option<&'a Owed>,
+    ) -> StoreFuture<'a, Stood> {
         let mut held = self.history();
         let standings = &mut held.of(realm).standings;
         let before = standings.remove(&row.subject);
-        let (level, crossed_at, actions) = match before {
+        let (level, crossed_at, mut actions) = match before {
             Some(b) => (b.row.level, b.row.crossed_at, b.actions),
-            None => (String::new(), row.updated_at, HashMap::new()),
+            None => (String::new(), row.updated_at, json!({})),
         };
         let moved = level != row.level;
+        let stood = Stood {
+            before: level.clone(),
+            earlier: owed::all(&actions),
+        };
+        if let Some(owed) = row.owes(&level, owed) {
+            owed::owe(&mut actions, owed);
+        }
         let row = StandingRow {
             crossed_at: if moved { row.updated_at } else { crossed_at },
-            previous_level: level.clone(),
+            previous_level: level,
             ..row.clone()
         };
         standings.insert(row.subject.clone(), Standing { row, actions });
-        at_once(Ok(level))
+        at_once(Ok(stood))
     }
 
     fn list_standings<'a>(

@@ -18,6 +18,9 @@ use sts_risk::refusal::Refusal;
 use super::android::{RECHECK_JOB, REFRESH_JOB};
 use super::Risk;
 
+/// What is owed to a change of a person's level.
+pub(super) const OWED_JOB: &str = "risk.owed-reactions";
+
 const HOUR_MS: f64 = 60.0 * 60.0 * 1000.0;
 
 type Work =
@@ -103,6 +106,11 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
         }
         let every = risk.settings.value_of("risk.mdsRefreshS").as_int();
         every as f64 * 1000.0
+    }));
+    let engine = Arc::downgrade(&risk.engine);
+    let owed = Schedule::Every(Arc::new(move || {
+        let engine = engine.upgrade();
+        engine.map_or(HOUR_MS, |engine| engine.owed_every_ms() as f64)
     }));
     [
         Job {
@@ -252,6 +260,29 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
                     let done = risk.engine.rescore_all().await.map_err(why)?;
                     Ok(json!({ "sessions": done.sessions,
                                "raised": done.raised }))
+                })
+            },
+            everywhere: false,
+        },
+        Job {
+            id: OWED_JOB,
+            title: "Reactions to a risk that are still owed",
+            describe: "Decides again what a change of a person's risk sets \
+                off, where the risk-response policy or conditional access \
+                could not be asked, or the node that was answering stopped: \
+                the change is stored with the level until it has been \
+                answered. Every minute while it gets somewhere, less often \
+                while it does not or nothing is owed."
+                .into(),
+            owner: "rust: sts-risk engine/owed.rs",
+            every: owed,
+            needs: None,
+            work: |risk, _| {
+                Box::pin(async move {
+                    let done = risk.engine.answer_all_owed().await;
+                    let done = done.map_err(why)?;
+                    Ok(json!({ "answered": done.answered,
+                               "owed": done.owed }))
                 })
             },
             everywhere: false,

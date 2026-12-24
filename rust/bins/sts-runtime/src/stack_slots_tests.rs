@@ -34,7 +34,7 @@ async fn risk_is_given_what_it_acts_through_before_anything_is_served() {
         crate::test_environment::dials_nobody(),
     );
     let stack = Stack::build(std::sync::Arc::new(settings)).unwrap();
-    assert_eq!(stack.risk.unfilled(), [""; 0]);
+    stack.risk.ready().unwrap();
     let lifecycle = sts_core::realm_lifecycle::RealmLifecycle::new(
         stack.registry.clone(),
         stack.settings.clone(),
@@ -54,7 +54,15 @@ async fn risk_is_given_what_it_acts_through_before_anything_is_served() {
         threads: stack.threads.clone(),
         caches: std::sync::Arc::new(sts_cache::CacheRegistry::new()),
     });
-    assert_eq!(alone.unfilled().len(), 3, "{:?}", alone.unfilled());
+    // Each of the three is missed.
+    let missing = || alone.ready().unwrap_err();
+    assert_eq!(missing(), "risk has nothing to act through");
+    alone.joined_to(&stack.risk.shared().unwrap());
+    assert_eq!(missing(), "nobody reviews a risk");
+    alone.reviewed_by(&stack.conditional);
+    assert_eq!(missing(), "risk has no scheduler");
+    alone.scheduled_by(&stack.scheduler);
+    alone.ready().unwrap();
 }
 
 /// The entries' follower is a slot of its own: empty, it is named.

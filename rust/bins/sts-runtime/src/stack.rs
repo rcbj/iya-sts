@@ -1651,10 +1651,7 @@ impl Stack {
         }
         // Nothing is served before these are there: empty, they answer a
         // request as if a person held nothing.
-        let empty = self.risk.unfilled();
-        if !empty.is_empty() {
-            return Err(format!("nothing answers for: {}", empty.join(", ")));
-        }
+        self.risk.ready()?;
         self.persistence.start().await?;
         // A VALUE BOUND TO ITS RECORD waits for every node of a cluster to
         // read one (`clusterReadsBoundEnvelopes()`). This runtime does not

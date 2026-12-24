@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use serde_json::{json, Value as Json};
 use sts_core::mode::Mode;
-use sts_core::realm::{self, RealmRegistry};
+use sts_core::realm::{self, Realm, RealmRegistry};
 use sts_logout::logout::TerminateOptions;
 use sts_risk::engine::{Change, Decided, EnginePorts, LiveSession, Risk};
 use sts_risk::failures::FailurePorts;
@@ -22,6 +22,8 @@ use sts_store::persistence::Persistence;
 
 use crate::account_events::{self, Change as Said};
 use crate::family::Shared;
+use crate::risk::jobs::OWED_JOB;
+use crate::risk::Around;
 
 const ACTOR: &str = "risk scoring";
 /// What an address is sealed under, as Node seals it.
@@ -35,6 +37,7 @@ pub(super) struct Service {
     pub mode: Arc<Mode>,
     /// What it acts through, once the families are declared.
     pub shared: OnceLock<Weak<Shared>>,
+    pub around: Arc<Around>,
 }
 
 impl Service {
@@ -46,6 +49,16 @@ impl Service {
     fn acting(&self) -> Result<Arc<Shared>, String> {
         self.shared()
             .ok_or_else(|| "the service is not started, or stopping".into())
+    }
+
+    /// The same, with the directory as it is now. A change of risk is
+    /// answered after the request that made it, or in a job, so no request
+    /// has brought the copy the policies are read from up to date.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn deciding(&self) -> Result<Arc<Shared>, String> {
+        let shared = self.acting()?;
+        tokio::task::block_in_place(|| shared.door.refresh());
+        Ok(shared)
     }
 
     fn seal(&self, address: &str) -> String {
@@ -256,35 +269,44 @@ impl EnginePorts for Service {
         .ok()
     }
 
-    // A decision nobody could make permits nothing.
-    fn decide(&self, change: &Change) -> Decided {
+    // A row that does not say when it began is one the person held.
+    fn held_before(
+        &self,
+        username: &str,
+        at: i64,
+    ) -> Result<Vec<String>, String> {
+        let shared = self.acting()?;
+        shared.deps.logout.held_ids_before(username, at as f64)
+    }
+
+    // A decision nobody could make permits nothing, and is not the answer
+    // that nothing is permitted.
+    fn decide(&self, change: &Change) -> Result<Decided, String> {
         let asked = json!({
             "username": change.username, "level": change.level,
             "previousLevel": change.previous, "signals": change.signals,
             "score": change.score,
         });
-        let Some(shared) = self.shared() else {
-            return Decided::default();
-        };
-        match shared.access.on_risk(&asked) {
-            Ok(found) => Decided {
-                reactions: found
-                    .reactions
-                    .iter()
-                    .map(|one| (*one).to_string())
-                    .collect(),
-                policy: found.policy,
-            },
-            Err(fault) => {
-                tracing::warn!(
-                    "{}risk: the reactions to {}'s risk were not decided: \
-                     {fault}",
-                    sts_core::log::tag(sts_core::errors::codes::STS_RISK_0020),
-                    change.username
-                );
-                Decided::default()
-            }
-        }
+        let shared = self.deciding()?;
+        let found = shared.access.on_risk(&asked);
+        let found = found.map_err(|fault| fault.to_string())?;
+        Ok(Decided {
+            reactions: found
+                .reactions
+                .iter()
+                .map(|one| (*one).to_string())
+                .collect(),
+            policy: found.policy,
+            undecided: found.undecided,
+        })
+    }
+
+    fn stays_owed(&self) {
+        self.around.ask_for(OWED_JOB, "a reaction that is owed");
+    }
+
+    fn realm(&self, id: &str) -> Option<Arc<Realm>> {
+        self.registry.get(id)
     }
 
     fn take<'a>(

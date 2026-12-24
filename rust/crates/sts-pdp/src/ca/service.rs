@@ -830,8 +830,8 @@ impl CaService {
 
     /// `reevaluate()`: a person whose standing changed, asked about with
     /// nothing of a session; whether their sessions were ended. **One that
-    /// cannot be decided ends nothing.** The error is that nobody can say
-    /// who they are.
+    /// cannot be decided ends nothing**, and is an error where Node answers
+    /// that none were: whoever asked has it to ask again.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reevaluate(
         &self,
@@ -846,40 +846,29 @@ impl CaService {
         {
             return Ok(false);
         }
-        Ok(match self.reconsider(realm, name) {
-            Ok(None) => false,
-            Ok(Some(ended)) => {
-                let why = if why.is_empty() {
-                    "no reason given"
-                } else {
-                    why
-                };
-                tracing::info!(
-                    "conditional access: reevaluated {name} ({why}); \
-                     sessions {}",
-                    if ended { "ended." } else { "not ended." }
-                );
-                ended
-            }
-            Err(fault) => {
-                tracing::error!(
-                    "{}conditional access could not reevaluate {name}: \
-                     {fault}",
-                    tag(codes::STS_CA_0002)
-                );
-                false
-            }
-        })
+        let Some(ended) = self.reconsider(realm, name)? else {
+            return Ok(false);
+        };
+        let why = if why.is_empty() {
+            "no reason given"
+        } else {
+            why
+        };
+        tracing::info!(
+            "conditional access: reevaluated {name} ({why}); sessions {}",
+            if ended { "ended." } else { "not ended." }
+        );
+        Ok(ended)
     }
 
     /// `None` where nothing called for their end.
     fn reconsider(&self, realm: &str, name: &str) -> Asked<Option<bool>> {
-        let risk = self.around.standing_risk(realm, name);
-        let risk = risk.unwrap_or_else(|fault| {
-            // Not known, which a document says the meaning of.
-            tracing::debug!("Caught in reconsider(): {fault}");
-            None
-        });
+        // Not known is a fact too, which a document says the meaning of; that
+        // it ends nothing is an answer only where the risk was read.
+        let (risk, unread) = match self.around.standing_risk(realm, name) {
+            Ok(risk) => (risk, None),
+            Err(fault) => (None, Some(fault)),
+        };
         let facts = Facts {
             people: &*self.around,
             registers: &*self.registers,
@@ -904,13 +893,9 @@ impl CaService {
         let docs = self.store.policies(realm)?;
         let decision = self.assess(realm, &context, &docs)?;
         if !ends_on_facts(&decision) {
-            return Ok(None);
+            return unread.map_or(Ok(None), Err);
         }
-        let ended = self.around.end_everything(realm, name);
-        let ended = ended.unwrap_or_else(|fault| {
-            tracing::debug!("Caught in reconsider(): {fault}");
-            false
-        });
+        let ended = self.around.end_everything(realm, name)?;
         if ended {
             let ids = decision.finding.matched_rows();
             let ids: Vec<&str> = ids.map(|row| row.id.as_str()).collect();

@@ -1343,3 +1343,25 @@ On the cutover release's list (D21) as well.
   itself**, and the operations beside it stand. Each operation is a step of its
   own in Rust and is tried again on a conflict; RFC 7644 section 3.12 gives an
   operation no status for "try later".
+
+### 11.7 A deliberate difference in what a rising risk sets off
+
+On the cutover release's list (D21) as well.
+
+* **A reaction to a person's risk that could not be decided is owed, not
+  dropped.** Node asks the risk-response policy and conditional access once,
+  as the level moves; where either cannot be asked it takes no reaction and
+  does not come back to it, so sessions that should have ended go on. Here the
+  change is written with the level, in one transaction, under `owed` in the
+  row's `actions` (no change of schema, and Node reads past it). It is decided
+  again at the person's next standing and by the job `risk.owed-reactions`, by
+  whichever node gets there, each reaction once.
+* What counts as not decided: a store or policy that does not answer, a policy
+  that does not load, and one that is Indeterminate where it could have been
+  Permit. **A policy an administrator disabled is an answer**, as in Node:
+  nothing is owed to it.
+* Of what is ended late, a session that began after the change is spared, as
+  the sign-in that made the change always was.
+* `reevaluate()` of conditional access gives an error where the risk could not
+  be read or the sessions not ended. Node answers `false`, as for "nothing to
+  end".
