@@ -126,6 +126,18 @@ impl Database {
         Some(Database { engine, url })
     }
 
+    /// One table of it is gone from here on: a store that cannot answer.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) async fn lose(&self, table: &str) {
+        let gone = format!("DROP TABLE {table}");
+        if let Engine::Mariadb = self.engine {
+            let mut own = connect_mariadb(&self.url).await;
+            own.query_drop(gone).await.unwrap();
+        } else {
+            connect(&self.url).await.batch_execute(&gone).await.unwrap();
+        }
+    }
+
     /// Its tables, and one of this test's that is told of every write of an
     /// entry, whatever the write changed.
     async fn fill_mariadb(from: &str, name: &str, url: &str) {

@@ -278,7 +278,7 @@ async fn every_marked_operation_of_the_table_is_held_to_the_registry() {
                 "adminApi": { "clientSecret": "a secret of this test's" },
                 "transactions": { "enforce": "on", "createsPerSubject": 1000 },
             }),
-            std::collections::HashMap::new(),
+            crate::test_environment::dials_nobody(),
         );
         let stack = Stack::build(Arc::new(settings)).unwrap();
         stack.start().await.unwrap();

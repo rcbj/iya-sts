@@ -167,6 +167,7 @@ pub struct Stack {
     numbers: Arc<SeqAllocator>,
     /// Certificate trust and the one way out (`trust.rs`, `outbound/`).
     pub trust: Arc<crate::trust::Trust>,
+    pub(crate) risk: Arc<crate::risk::Risk>,
     /// The realms' signing keys with their certificates.
     pub certifier: Arc<Certifier>,
     /// The transaction registry (#2447), asked by every door that serves a
@@ -966,6 +967,26 @@ impl Stack {
         for job in trust.jobs() {
             scheduler.register(job)?;
         }
+        // THE RISK DATASETS, before the sign-in service, which asks them
+        // about authenticators.
+        let risk = crate::risk::Risk::declare(crate::risk::Parts {
+            settings: settings.clone(),
+            mode: mode.clone(),
+            registry: registry.clone(),
+            lifecycle: lifecycle.clone(),
+            handles: handles.clone(),
+            persistence: persistence.clone(),
+            driver: driver.clone(),
+            store: chosen.as_str(),
+            audit: audit.clone(),
+            trust: trust.clone(),
+            threads: threads.clone(),
+            caches: caches.clone(),
+        });
+        risk.scheduled_by(&scheduler);
+        for job in risk.jobs() {
+            scheduler.register(job)?;
+        }
         let surfaces = sts_http::surfaces::SurfaceHost::build(
             settings.clone(),
             mode.clone(),
@@ -1094,11 +1115,6 @@ impl Stack {
                 }),
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
-        let attested = Arc::new(crate::passkey_trust::PasskeyTrust {
-            settings: settings.clone(),
-            persistence: persistence.clone(),
-            trust: trust.clone(),
-        });
         let told = Arc::new(sts_logout::wiring::BackSlot::default());
         // THE REGISTER OF DEVICES (`common/devices.ts`), before the sign-in
         // service, which recognises them.
@@ -1145,7 +1161,6 @@ impl Stack {
                 signals: Arc::new(signals.clone()),
                 gate: signin_gate.clone(),
                 crypto: threads.crypto.clone(),
-                attested: attested.clone(),
                 backchannel: Some(told.clone()),
                 session_management: Some(Arc::new(
                     sts_oauth::session_management::BrowserStateCookie(
@@ -1153,6 +1168,8 @@ impl Stack {
                     ),
                 )),
                 transactions: transactions.clone(),
+                authenticators: risk.clone(),
+                risk: Some(risk.clone()),
             },
         );
         lifecycle.forgotten_by(&signin.sessions);
@@ -1217,6 +1234,7 @@ impl Stack {
         );
         let world = Arc::new(crate::family_kerberos::policy::World {
             passkeys: signin.profiles.clone(),
+            credentials: signin.signin.credentials.clone(),
             devices: devices.clone(),
             watch: watch.clone(),
             settings: settings.clone(),
@@ -1241,6 +1259,7 @@ impl Stack {
                 ),
             ),
             audit: audit.clone(),
+            risk: risk.clone(),
         });
         let conditional = crate::conditional_access::Conditional::declare(
             crate::conditional_access::Parts {
@@ -1253,6 +1272,7 @@ impl Stack {
                 caches: &caches,
             },
         );
+        risk.reviewed_by(&conditional);
         let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
             world,
             conditional.clone(),
@@ -1390,6 +1410,7 @@ impl Stack {
             Arc::new(crate::application_documents::DocumentSlot::default());
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                risk: risk.clone(),
                 watch: watch.clone(),
                 devices: devices.clone(),
                 trust: trust.clone(),
@@ -1548,6 +1569,7 @@ impl Stack {
             binding: binding.clone(),
             passkeys: signin.profiles.clone(),
             transactions: transactions.clone(),
+            risk: risk.clone(),
         })?;
         for job in families.jobs() {
             scheduler.register(job)?;
@@ -1640,6 +1662,7 @@ impl Stack {
             audit_ring,
             numbers,
             trust,
+            risk: risk.clone(),
         })
     }
 
@@ -1670,6 +1693,9 @@ impl Stack {
         for slot in self.unfilled() {
             tracing::warn!("nothing in this runtime answers for: {}", slot);
         }
+        // Nothing is served before these are there: empty, they answer a
+        // request as if a person held nothing.
+        self.risk.ready()?;
         self.persistence.start().await?;
         // A VALUE BOUND TO ITS RECORD waits for every node of a cluster to
         // read one (`clusterReadsBoundEnvelopes()`). This runtime does not
@@ -1969,8 +1995,6 @@ impl Stack {
 mod tests {
     #![allow(clippy::unwrap_used)] // tests
 
-    use std::collections::HashMap;
-
     use axum::body::Body;
     use axum::http::Request;
     use serde_json::json;
@@ -1979,7 +2003,10 @@ mod tests {
     use super::*;
 
     fn settings(operator: Json) -> Arc<Settings> {
-        Arc::new(Settings::new(operator, HashMap::new()))
+        Arc::new(Settings::new(
+            operator,
+            crate::test_environment::dials_nobody(),
+        ))
     }
 
     #[tokio::test]

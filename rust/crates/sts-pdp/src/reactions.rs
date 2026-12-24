@@ -34,6 +34,9 @@ pub struct Reactions {
     pub built_in: bool,
     /// Why nothing could be decided; '' where it was.
     pub why: String,
+    /// What could not be read or evaluated, and why; '' where all of it
+    /// was. A policy that is disabled is an answer, and permits nothing.
+    pub undecided: String,
 }
 
 impl Reactions {
@@ -155,11 +158,15 @@ impl ReactionPep {
             policy: in_force.name.clone(),
             built_in: in_force.built_in,
             why: String::new(),
+            undecided: String::new(),
         };
         let policy = match &in_force.policy {
             Ok(policy) => policy,
             Err(why) => {
                 found.why = not_loaded(kind, &in_force.name, why);
+                if !matches!(why, NotLoaded::Disabled) {
+                    found.undecided.clone_from(&found.why);
+                }
                 return Ok(found);
             }
         };
@@ -167,8 +174,22 @@ impl ReactionPep {
             let request = build(action);
             let answer =
                 self.engine.evaluate(realm, policy, &request, &snapshot);
-            if answer.decision == Decision::Permit {
-                found.reactions.push(*action);
+            match answer.decision {
+                Decision::Permit => found.reactions.push(*action),
+                // The last could not have been Permit either.
+                Decision::Deny
+                | Decision::NotApplicable
+                | Decision::IndeterminateD => {}
+                // Node permits nothing on it, and does not say so.
+                _ => {
+                    if !found.undecided.is_empty() {
+                        found.undecided.push_str("; ");
+                    }
+                    found.undecided.push_str(&format!(
+                        "the policy \"{}\" could not be evaluated for {action}",
+                        in_force.name
+                    ));
+                }
             }
         }
         Ok(found)

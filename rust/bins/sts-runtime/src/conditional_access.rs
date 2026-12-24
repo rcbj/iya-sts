@@ -13,10 +13,12 @@
 //! nodes' copies have; making room in the history is nobody's part, so two
 //! decisions that drop one old row do not refuse each other.
 //!
-//! WHAT IS NOT BUILT YET. No engine assesses a person's standing risk, so a
-//! document that asks about it is told that it is not known, and nothing
-//! calls [`CaService::reevaluate`]. There is one cell, so a signal about
-//! somebody this realm does not hold has no home to be sent to.
+//! The risk engine tells it that a person's risk has moved, and answers
+//! where they stand; that it cannot answer is said, and a document decides
+//! what a fact nobody could tell means.
+//!
+//! There is one cell, so a signal about somebody this realm does not hold
+//! has no home to be sent to.
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
@@ -197,11 +199,9 @@ impl People for Around {
 }
 
 impl Surroundings for Around {
-    fn standing_risk(&self, _: &str, _: &str) -> Asked<Option<Json>> {
-        Err(Fault(
-            "a person's standing risk is not available in this runtime yet"
-                .to_string(),
-        ))
+    fn standing_risk(&self, realm: &str, name: &str) -> Asked<Option<Json>> {
+        self.asked(realm, || self.world.risk.standing_now(name))?
+            .map_err(Fault)
     }
 
     fn end_everything(&self, realm: &str, name: &str) -> Asked<bool> {

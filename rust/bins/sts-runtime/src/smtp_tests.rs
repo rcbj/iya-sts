@@ -6,7 +6,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -163,7 +162,7 @@ async fn sent(
     let (port, _tasks) = listening(peer).await;
     let settings = Settings::new(
         json!({ "persistence": { "mode": "memory" } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
     let mut options = SmtpOptions {

@@ -20,7 +20,7 @@ use sts_core::realm_store::{RealmMap, StoreHandles};
 use sts_core::settings::Settings;
 use sts_core::unit::Around;
 use sts_directory::Directory;
-use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::families::{Asked, Receiving, Upload};
 use sts_mgmt_api::setup::{Answered, Retiring};
 use sts_store::persistence::{MemoryDirectory, Persistence};
 
@@ -94,6 +94,12 @@ pub trait Family: Send + Sync {
     /// call [`Door::act`]; it writes with [`Door::act_in_turn`].
     fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
         let _ = asked;
+        None
+    }
+
+    /// A file its console page takes, read as it arrives.
+    fn receive(&self, upload: Upload) -> Option<Receiving> {
+        drop(upload);
         None
     }
 
@@ -223,6 +229,8 @@ pub struct FamilyDeps {
     pub transactions: Arc<sts_transactions::Transactions>,
     /// Certificate trust, and the one way out (`outbound`).
     pub trust: Arc<crate::trust::Trust>,
+    /// The risk datasets, and what is made of them.
+    pub(crate) risk: Arc<crate::risk::Risk>,
     /// Whether several nodes share the store.
     pub clustered: bool,
     /// This node among them, for a lease of a family's own.
@@ -465,6 +473,9 @@ pub struct Shared {
     /// The partners a person may connect, for the portal's own page. Unset
     /// until that family is declared.
     pub(crate) federation: OnceLock<Weak<crate::family_federation::Federation>>,
+    /// The hardware tokens, for the portal's page of them. Unset likewise.
+    pub(crate) hardware_tokens:
+        OnceLock<Weak<crate::family_hardware_tokens::HardwareTokenFamily>>,
 }
 
 /// `federationVerifierMetadata()` of the ambient realm at a base URL.
@@ -546,6 +557,7 @@ impl Shared {
             access_requests,
             partner_signals: OnceLock::new(),
             federation: OnceLock::new(),
+            hardware_tokens: OnceLock::new(),
             deps,
             door,
             registers,
@@ -664,6 +676,7 @@ fn from(address: String) -> Around {
 pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
     shared.deps.devices.joined_to(&shared);
+    shared.deps.risk.joined_to(&shared);
     let kerberos =
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?;
     let saml = crate::family_saml::Saml::over(shared.clone());
@@ -692,6 +705,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_report::ReportFamily::family(shared.clone())?,
         crate::family_devices::Devices::family(shared.clone()),
         crate::family_device_bound::DeviceBoundSessions::family(shared.clone()),
+        crate::family_risk::RiskAdmin::family(shared.clone()),
         crate::family_verifications::Verifications::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
@@ -701,6 +715,9 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_oid4vc::Vc::family(shared.clone()),
         crate::family_gnap::Gnap::family(shared.clone()),
         crate::family_uma::Uma::family(shared.clone()),
+        crate::family_hardware_tokens::HardwareTokenFamily::family(
+            shared.clone(),
+        ),
         crate::family_federation::Federation::family(shared.clone()),
         crate::family_conditional_access::ConditionalAccessFamily::family(
             shared.clone(),
@@ -753,6 +770,13 @@ impl Families {
             .iter()
             .find(|f| f.administers(asked.family))
             .and_then(|f| f.admin(asked))
+    }
+
+    /// The family that takes files in: risk's datasets are the only ones.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn receive(&self, upload: Upload) -> Option<Receiving> {
+        let of = self.0.iter().find(|f| f.administers("risk"));
+        of.and_then(|f| f.receive(upload))
     }
 
     /// The family's read that waits for the store.

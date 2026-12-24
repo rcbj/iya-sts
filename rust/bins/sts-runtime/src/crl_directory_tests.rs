@@ -19,7 +19,7 @@ async fn started(publish: bool, units: bool) -> Stack {
                 "pki": { "publishCrlToDirectory": publish },
                 // Its own refresh would write beside the tests'.
                 "scheduler": { "enabled": false } }),
-        std::collections::HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();

@@ -577,7 +577,10 @@ mod tests {
         let started = |mode: &str| {
             let is = json!({ "mode": mode, "persistence": {
                              "mode": "memory" } });
-            let settings = Arc::new(Settings::new(is, Default::default()));
+            let settings = Arc::new(Settings::new(
+                is,
+                crate::test_environment::dials_nobody(),
+            ));
             (Mode::new(settings.clone()), settings)
         };
         if std::env::var(CHILD).is_ok() {

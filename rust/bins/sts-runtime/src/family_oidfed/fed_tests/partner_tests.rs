@@ -4,6 +4,7 @@
 //! Entities on a server of their own, over TLS, that do not always answer
 //! what they should.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use axum::response::IntoResponse;
