@@ -130,10 +130,13 @@ async function walk() {
   await provisioning(world.username);
   const scope = [SCIM];
   const own = await world.signIn({ scope: SCIM, resource: world.audience });
+  // The agent is handed the web application's token, which in product mode is
+  // the one it may exchange.
+  const handed = await world.signIn({ scope: SCIM });
   const agent = await world.agent('scim', true);
   await kit.delegate(SITE, world.dn, agent.urn, world.dn,
     { scopes: scope, heldScopes: scope, audiences: [world.audience] });
-  const answer = await world.exchange(agent.client, own,
+  const answer = await world.exchange(agent.client, handed,
     { scope: scope.join(' ') });
   assert.ok(exchangeKit.issued(answer), answer.text.slice(0, 400));
   const token = answer.json.access_token;
