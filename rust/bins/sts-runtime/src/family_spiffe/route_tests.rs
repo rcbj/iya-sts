@@ -14,7 +14,7 @@ use axum::body::Body;
 use axum::http::Request;
 use serde_json::{json, Map, Value as Json};
 use sts_core::settings::Settings;
-use sts_core::unit::{Committer, InMemory, Later, Refusal, Work};
+use sts_core::unit::{Committer, Ended, InMemory, Later, Refusal, Work};
 use tower::ServiceExt;
 
 use crate::stack::Stack;
@@ -199,17 +199,25 @@ async fn many_first_callers_make_one_authority() {
     stack.stop().await;
 }
 
-/// The first call makes the realm's authorities, and they are not its own
-/// to lose: another has been given them meanwhile.
+/// The first call makes the realm's authorities, which are stored before
+/// they are held, and they are not its own to lose: another has been given them meanwhile.
 #[tokio::test]
 async fn authorities_made_for_a_call_outlive_its_unit() {
     let stack = started_with(true, json!({})).await;
     let store = Store::under(&stack);
     store.fails.store(true, Ordering::SeqCst);
     realm(&stack, "acme", &[]);
-    let (status, first) = asked(&stack, "/realm/acme/spiffe/bundle").await;
-    assert_eq!(status, 200, "{first}");
+    // What the store did not take, nobody is given.
+    for _ in 0..2 {
+        let (status, no) = asked(&stack, "/realm/acme/spiffe/bundle").await;
+        assert!(status >= 500, "{status}: {no}");
+    }
     store.fails.store(false, Ordering::SeqCst);
+    let call = asked(&stack, "/realm/acme/spiffe/bundle");
+    let undone = stack.units.run("a call undone", call, |_| false).await;
+    let Ended::RolledBack((200, first)) = undone else {
+        panic!("{undone:?}");
+    };
     let again = asked(&stack, "/realm/acme/spiffe/bundle").await;
     assert_eq!(again, (200, first));
     stack.stop().await;

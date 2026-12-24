@@ -7,6 +7,7 @@
 #![allow(clippy::unwrap_used)] // tests
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -230,6 +231,51 @@ impl World {
         let said = sent(&self.router, "GET", &path, &headers, String::new());
         let (status, answer, _) = said.await;
         (status, answer)
+    }
+
+    /// `password`, typed twice with the link of somebody called emil.
+    fn takes(
+        &self,
+        path: &'static str,
+        link: &str,
+        password: &str,
+    ) -> impl Future<Output = (u16, Json)> + Send + 'static {
+        let (_, token) = link.split_once("#token=").unwrap();
+        let body = json!({ "user": "emil", "token": token,
+                           "password": password, "confirm": password });
+        let router = self.router.clone();
+        async move {
+            let json = [("content-type", "application/json")];
+            let said = sent(&router, "POST", path, &json, body.to_string());
+            let (status, answer, _) = said.await;
+            (status, answer)
+        }
+    }
+
+    /// The password is set with the link once the service has answered, and
+    /// another request with that link is not refused for it meanwhile.
+    async fn waits_for_the_service(
+        &self,
+        path: &'static str,
+        link: &str,
+        password: &str,
+    ) {
+        let all = self.peer.let_by.acquire_many(100).await.unwrap();
+        let heard = self.peer.heard.notified();
+        tokio::pin!(heard);
+        heard.as_mut().enable();
+        let slow = tokio::spawn(self.takes(path, link, password));
+        let heard = tokio::time::timeout(Duration::from_secs(20), heard).await;
+        heard.expect("the service is asked");
+        // One this service lists itself, so nobody else is asked.
+        let (status, no) = self.takes(path, link, "Unbelievable").await;
+        assert_eq!(status, 400, "{path}: {no}");
+        let no = no.to_string();
+        assert!(no.contains("appeared in a data breach"), "{path}: {no}");
+        assert!(!slow.is_finished());
+        drop(all);
+        let (status, yes) = slow.await.unwrap();
+        assert_eq!(status, 200, "{path}: {yes}");
     }
 
     async fn set(&self, key: &str, value: Json) {
@@ -531,6 +577,37 @@ async fn a_service_that_does_not_answer_decides_what_the_operator_said() {
         let (status, no) = w.create(name, "Correct-Horse-Battery-8!").await;
         assert_eq!(status, 400, "{name}: {no}");
     }
+    w.stack.stop().await;
+}
+
+/// A password chosen with a link is asked about before the link is claimed:
+/// while the service takes its time, the link is as free as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_is_nobodys_while_the_service_is_asked() {
+    const KNOWN: &str = "Only-The-Service-Knows-9!";
+    let w = world("breach-link").await;
+    w.set("transactions.enforce", json!("warn")).await;
+    w.set("risk.breachTimeoutMs", json!(30_000)).await;
+    w.peer.knows(KNOWN, 42);
+    let body = json!({ "username": "emil", "invent": false,
+        "credential": "activation", "attributes": named("Emil") });
+    let (status, made) = w.act("users/create", body).await;
+    assert_eq!(status, 200, "{made}");
+    let link = made["activationUrl"].as_str().unwrap().to_string();
+    let path = "/account-api/activation";
+    w.waits_for_the_service(path, &link, "Slowly-Answered-14!")
+        .await;
+
+    let asked = json!({ "username": "emil" });
+    let (status, made) = w.act("users/issue-password-reset", asked).await;
+    assert_eq!(status, 200, "{made}");
+    let link = made["resetUrl"].as_str().unwrap().to_string();
+    let path = "/account-api/reset-password";
+    let (status, no) = w.takes(path, &link, KNOWN).await;
+    assert_eq!(status, 400, "{no}");
+    assert!(no.to_string().contains("appeared in a data breach"), "{no}");
+    w.waits_for_the_service(path, &link, "Slowly-Answered-15!")
+        .await;
     w.stack.stop().await;
 }
 

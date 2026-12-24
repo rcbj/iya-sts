@@ -173,6 +173,21 @@ pub fn awaits_account_choice(record: Option<&Value>, now_ms: f64) -> bool {
         && js::truthy(r.get("accountChoice"))
 }
 
+/// A browser's set once a session is in it.
+struct Joined {
+    row: Object,
+    /// What the set's cookie carries now.
+    value: String,
+    added: bool,
+    dropped: u64,
+}
+
+enum NotJoined {
+    Full,
+    /// The set went while the session was joining it.
+    Gone,
+}
+
 impl Sessions {
     /// `multipleAccounts()`: `authn.multipleAccounts` in the ambient realm.
     // A hot path: every session read; no span.
@@ -323,7 +338,7 @@ impl Sessions {
         self.accounts
             .add_session(&mut row, &id, &Self::account_of(&session));
         let value = self.accounts.rotate(&mut row);
-        self.accounts.save(&mut row);
+        self.accounts.begin(&mut row);
         let set_id = js::string_of(row.get("id"));
         {
             let mut marks = r.accounts.lock();
@@ -810,47 +825,23 @@ impl Sessions {
         default_found: Option<&(String, Value)>,
     ) {
         let sid = js::string_of(session.get("id"));
-        let mut row = self
-            .account_set_of(request)
-            .unwrap_or_else(|| self.accounts.fresh());
-        let set_id = js::string_of(row.get("id"));
-        if let Some((did, dsession)) = default_found {
-            let listed =
-                js::truthy(row.get("sessions").and_then(|s| s.get(did)));
-            if *did != sid
-                && Self::account_eligible(dsession)
-                && self.account_session_live(did)
-                && !listed
-            {
-                self.accounts.add_session(
-                    &mut row,
-                    did,
-                    &Self::account_of(dsession),
-                );
-                self.stamp_account_set(did, dsession, &set_id);
-            }
+        let held = self.account_set_of(request);
+        let mut joined =
+            self.join_account_set(held.as_ref(), session, default_found);
+        if held.is_some() && matches!(joined, Err(NotJoined::Gone)) {
+            // It is not brought back: the session begins another.
+            joined = self.join_account_set(None, session, default_found);
         }
-        self.accounts.prune(
-            &mut row,
-            &mut |one| one == sid || self.account_session_kept(one),
-            None,
-        );
-        let added = !js::truthy(row.get("sessions").and_then(|s| s.get(&sid)));
-        let held = Value::Object(session.clone());
-        let (done, dropped) =
-            self.accounts
-                .add_session(&mut row, &sid, &Self::account_of(&held));
-        if !done {
-            tracing::warn!(
-                "{}authn: session {} could not join its browser's account \
-                 set, which is full; it is the browser's session alone.",
-                tag(codes::STS_AUTHN_0340.as_str()),
-                sid
-            );
+        let Ok(Joined {
+            row,
+            value,
+            added,
+            dropped,
+        }) = joined
+        else {
             return;
-        }
-        let value = self.accounts.rotate(&mut row);
-        self.accounts.save(&mut row);
+        };
+        let set_id = js::string_of(row.get("id"));
         self.accounts.write_cookie(response, &value);
         if let Some(r) = request {
             r.accounts.lock().set_id = set_id.clone();
@@ -888,6 +879,66 @@ impl Sessions {
         }
     }
 
+    /// The session made one of the set read as `read`, or of a new one.
+    fn join_account_set(
+        &self,
+        read: Option<&Object>,
+        session: &Object,
+        default_found: Option<&(String, Value)>,
+    ) -> Result<Joined, NotJoined> {
+        let sid = js::string_of(session.get("id"));
+        let mut row = read.cloned().unwrap_or_else(|| self.accounts.fresh());
+        let found = default_found.filter(|(did, dsession)| {
+            *did != sid
+                && Self::account_eligible(dsession)
+                && self.account_session_live(did)
+                && !js::truthy(row.get("sessions").and_then(|s| s.get(did)))
+        });
+        if let Some((did, dsession)) = found {
+            let account = Self::account_of(dsession);
+            self.accounts.add_session(&mut row, did, &account);
+        }
+        self.accounts.prune(
+            &mut row,
+            &mut |one| one == sid || self.account_session_kept(one),
+            None,
+        );
+        let added = !js::truthy(row.get("sessions").and_then(|s| s.get(&sid)));
+        let held = Value::Object(session.clone());
+        let (done, dropped) =
+            self.accounts
+                .add_session(&mut row, &sid, &Self::account_of(&held));
+        if done {
+            let value = self.accounts.rotate(&mut row);
+            match read {
+                None => self.accounts.begin(&mut row),
+                Some(read) if self.accounts.change(read, &mut row) => {}
+                Some(_) => return Err(NotJoined::Gone),
+            }
+            self.stamp_found(found, &row);
+            return Ok(Joined {
+                row,
+                value,
+                added,
+                dropped,
+            });
+        }
+        tracing::warn!(
+            "{}authn: session {} could not join its browser's account set, \
+             which is full; it is the browser's session alone.",
+            tag(codes::STS_AUTHN_0340.as_str()),
+            sid
+        );
+        Err(NotJoined::Full)
+    }
+
+    fn stamp_found(&self, found: Option<&(String, Value)>, row: &Object) {
+        if let Some((sid, session)) = found {
+            let set_id = js::string_of(row.get("id"));
+            self.stamp_account_set(sid, session, &set_id);
+        }
+    }
+
     /// `accountSessionEnded(session)`: a session that ended, however,
     /// moves to its set's remembered accounts, found by the stamped id.
     // A hot path: asked on every session read or sign-in; the door's
@@ -900,14 +951,12 @@ impl Sessions {
         if set_id.is_empty() {
             return;
         }
-        if let Some(mut row) = self.accounts.by_id(&set_id) {
+        if let Some(read) = self.accounts.by_id(&set_id) {
             let sid = js::string_of(s.get("id"));
-            if self
-                .accounts
-                .end_session(&mut row, &sid, f64::NAN)
-                .is_some()
-            {
-                self.accounts.save(&mut row);
+            let mut row = read.clone();
+            let ended = self.accounts.end_session(&mut row, &sid, f64::NAN);
+            if ended.is_some() {
+                self.accounts.change(&read, &mut row);
             }
         }
     }
@@ -1029,16 +1078,17 @@ impl Sessions {
 
     /// `freshAccountSet(req)`: the set brought up to date for a page.
     fn fresh_account_set(&self, request: &Request) -> Option<Object> {
-        let mut row = self.ensure_account_set(Some(request), true)?;
+        let read = self.ensure_account_set(Some(request), true)?;
+        let mut row = read.clone();
         let (ended, expired) = self.accounts.prune(
             &mut row,
             &mut |sid| self.account_session_kept(sid),
             None,
         );
-        if ended > 0 || expired > 0 {
-            self.accounts.save(&mut row);
-        }
-        Some(row)
+        // One that is gone since is no set of this browser's any more.
+        let is_held = (ended == 0 && expired == 0)
+            || self.accounts.change(&read, &mut row);
+        is_held.then_some(row)
     }
 
     /// `browserAccounts(req)`, for `GET /authn-api/accounts`: `{ enabled,
@@ -1555,13 +1605,15 @@ impl Sessions {
                 .and_then(|r| r.get("remembered").and_then(|m| m.get(&key)))
                 .filter(|e| js::truthy(Some(e)))
                 .cloned();
-            let Some(mut row) = row else {
+            let Some(read) = row else {
                 return keep(Self::not_remembered());
             };
-            if !self.accounts.forget(&mut row, &key) {
+            let mut row = read.clone();
+            if !self.accounts.forget(&mut row, &key)
+                || !self.accounts.change(&read, &mut row)
+            {
                 return keep(Self::not_remembered());
             }
-            self.accounts.save(&mut row);
             self.deps.records.record_account_choice("forgotten", None);
             let username = entry
                 .as_ref()
@@ -1643,10 +1695,13 @@ impl Sessions {
         {
             return keep(ended());
         }
-        let mut row = row.unwrap_or_default();
+        let read = row.unwrap_or_default();
+        let mut row = read.clone();
         row.insert("lastActiveSid".into(), json!(live_sid));
         let rotated = self.accounts.rotate(&mut row);
-        self.accounts.save(&mut row);
+        if !self.accounts.change(&read, &mut row) {
+            return keep(ended());
+        }
         self.accounts.write_cookie(response, &rotated);
         let set_id = js::string_of(row.get("id"));
         request.accounts.lock().set_id = set_id.clone();

@@ -176,6 +176,8 @@ mod starting;
 mod store;
 mod surface_callbacks;
 #[cfg(test)]
+mod table_lock_tests;
+#[cfg(test)]
 mod test_environment;
 mod threads;
 mod transactions;
