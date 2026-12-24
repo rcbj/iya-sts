@@ -1,0 +1,2 @@
+sts_token_standing.js
+sts_xacml_remote_pep.js
