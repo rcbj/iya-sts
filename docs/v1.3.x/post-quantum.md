@@ -200,7 +200,7 @@ which travel in the headers of every request:
 | ML-DSA-65 | 3,309 bytes | 5,231 | 13,521 |
 | ML-DSA-65-ES384 (hybrid) | 3,412 bytes | 5,385 | |
 | ML-DSA-87 | 4,627 bytes | 6,989 | 18,174 |
-| SLH-DSA-SHA2-128s | 7,856 bytes | 11,315 | |
+| SLH-DSA-SHA2-128s | 7,856 bytes | 11,315 | 22,406 |
 | An opaque access token | none | 43 | |
 
 * **Base64url adds a third**, so ML-DSA-65's 3,309 bytes are 4,412
@@ -236,10 +236,11 @@ path is the one that decides.
 **This service's own limit is 64 KB for all request headers together.** Past
 it an HTTP/1.1 request is answered `431`, logged as `STS-HTTP-0026`, and an
 HTTP/2 request has its stream refused with no status. Every row of the table
-above fits, a DPoP request signed with ML-DSA-87 in both places included. Lower
-the HTTP/1.1 limit with [`http.maxHeaderBytes`](configuration.md), for every
-listener or for one of them; the HTTP/2 one is fixed. Over HTTP/1.1 the limit
-was 16 KB before this setting existed, and refused that ML-DSA-87 request.
+above fits. Lower it with [`http.maxHeaderBytes`](configuration.md), for every
+listener or for one of them. HTTP/2 counts 32 more bytes for each header, and a
+client's first request may be sent before it has been told the limit. Over
+HTTP/1.1 the limit was 16 KB before this setting existed, and refused a DPoP
+request signed with ML-DSA-87.
 
 A cookie is held to about 4 KB by browsers, which no ML-DSA-65 token fits. An
 application should keep tokens on its server and give the browser a session

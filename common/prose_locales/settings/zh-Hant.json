@@ -160,8 +160,8 @@
     "text": "請求標頭上限（位元組）"
   },
   "http.maxHeaderBytes|description": {
-    "en": "395740a4ea4e22e4",
-    "text": "一個 HTTP/1.1 請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求一律可攜帶 64 KB。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
+    "en": "ad8264d70fecadfd",
+    "text": "一個 HTTP/1.1 請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求受同一限制，每個標頭另計 32 位元組，超出時其串流會被拒絕。使用預設值時，仍改由 NODE_OPTIONS 中的 --max-http-header-size 決定。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
   },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
@@ -16408,24 +16408,24 @@
     "text": "主連接埠：請求標頭上限（位元組）"
   },
   "listenerMain.maxHeaderBytes|description": {
-    "en": "eb69efa3caeb4177",
-    "text": "僅適用於主連接埠監聽器：http.maxHeaderBytes。預設值 -1 依循 http.maxHeaderBytes；其他任何值只對此監聽器生效。一個 HTTP/1.1 請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求一律可攜帶 64 KB。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
+    "en": "e19d48f78782490c",
+    "text": "僅適用於主連接埠監聽器：http.maxHeaderBytes。預設值 -1 依循 http.maxHeaderBytes；其他任何值只對此監聽器生效。一個 HTTP/1.1 請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求受同一限制，每個標頭另計 32 位元組，超出時其串流會被拒絕。使用預設值時，仍改由 NODE_OPTIONS 中的 --max-http-header-size 決定。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
   },
   "listenerDebugger.maxHeaderBytes|label": {
     "en": "c476219af5ae7485",
     "text": "協定偵錯工具：請求標頭上限（位元組）"
   },
   "listenerDebugger.maxHeaderBytes|description": {
-    "en": "d59b9f95e3c9042e",
-    "text": "僅適用於協定偵錯工具監聽器：http.maxHeaderBytes。預設值 -1 依循 http.maxHeaderBytes；其他任何值只對此監聽器生效。一個 HTTP/1.1 請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求一律可攜帶 64 KB。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
+    "en": "a4e9e77c50cd696d",
+    "text": "僅適用於協定偵錯工具監聽器：http.maxHeaderBytes。預設值 -1 依循 http.maxHeaderBytes；其他任何值只對此監聽器生效。一個 HTTP/1.1 請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求受同一限制，每個標頭另計 32 位元組，超出時其串流會被拒絕。使用預設值時，仍改由 NODE_OPTIONS 中的 --max-http-header-size 決定。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
   },
   "listenerRevocation.maxHeaderBytes|label": {
     "en": "c5cf076ff2ada812",
     "text": "撤銷（純 HTTP）：請求標頭上限（位元組）"
   },
   "listenerRevocation.maxHeaderBytes|description": {
-    "en": "4edb6a1e5882e1a4",
-    "text": "僅適用於撤銷（純 HTTP）監聽器：http.maxHeaderBytes。預設值 -1 依循 http.maxHeaderBytes；其他任何值只對此監聽器生效。一個 HTTP/1.1 請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求一律可攜帶 64 KB。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
+    "en": "dfb62e1af2861c13",
+    "text": "僅適用於撤銷（純 HTTP）監聽器：http.maxHeaderBytes。預設值 -1 依循 http.maxHeaderBytes；其他任何值只對此監聽器生效。一個 HTTP/1.1 請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求受同一限制，每個標頭另計 32 位元組，超出時其串流會被拒絕。使用預設值時，仍改由 NODE_OPTIONS 中的 --max-http-header-size 決定。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",

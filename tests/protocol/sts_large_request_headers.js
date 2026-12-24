@@ -10,13 +10,15 @@
 // characters, past the 16 KiB node's HTTP/1.1 parser stops at by default, and
 // this service answered 431 to a request made with algorithms it offers.
 //
-//   1. for ES256, ML-DSA-65 and ML-DSA-87: a DPoP-bound access token signed
-//      with it, and a proof signed with it, are answered 200 at UserInfo over
-//      HTTP/1.1 and over HTTP/2; the ML-DSA-87 pair is over 16 KiB, or the
+//   1. for ES256, ML-DSA-65, ML-DSA-87 and SLH-DSA-SHA2-128s (the largest
+//      signature this service makes): a DPoP-bound access token signed with
+//      it, and a proof signed with it, are answered 200 at UserInfo over
+//      HTTP/1.1 and over HTTP/2; the last two pairs are over 16 KiB, or the
 //      job would be proving nothing
 //   2. with 60 KB of headers a request reaches the handler, which refuses
 //      the token (401) — through a request worker where the service has them
-//   3. past 64 KiB the answer is 431 and the connection survives to carry it
+//   3. past 64 KiB the answer over HTTP/1.1 is 431, and over HTTP/2 the
+//      stream is refused and the same connection answers the next request
 //
 // It runs in a throwaway realm in development mode, for the password grant,
 // and changes no process-wide setting.
@@ -57,7 +59,9 @@ const REALM = ("hdr-" + names.runStamp()).toLowerCase()
   .replace(/[^a-z0-9-]/g, "").slice(0, 31);
 const WHERE = base + "/realm/" + REALM;
 const ALGS = [["ES256", "ec"], ["ML-DSA-65", "ml-dsa-65"],
-              ["ML-DSA-87", "ml-dsa-87"]];
+              ["ML-DSA-87", "ml-dsa-87"],
+              ["SLH-DSA-SHA2-128s", "slh-dsa-sha2-128s"]];
+const PAST_DEFAULT = ["ML-DSA-87", "SLH-DSA-SHA2-128s"];
 const NODE_DEFAULT = 16384;
 
 let checks = 0;
@@ -118,6 +122,45 @@ function h2(url, headers) {
   });
 }
 
+// 70 KB of headers and then a small request, on ONE HTTP/2 session: what
+// became of each, a status or an error's code.
+async function refusedThenServed() {
+  log.debug("Entering refusedThenServed().");
+  // Node's own CLIENT stops at 64 KiB unless told otherwise, and reports it
+  // as a refused stream: without this the request would never be sent.
+  const session = http2.connect(base, { ca: serviceTrust.trustedCa(),
+                                        maxSendHeaderBlockLength: 1048576 });
+  let failed = "";
+  session.on("error", function (e) {
+    failed = String(e.code || e.message);
+  });
+  const ask = function (bytes) {
+    log.debug("Entering ask(). " + bytes);
+    log.debug("Leaving ask().");
+    return new Promise(function (resolve) {
+      const stream = session.request({
+        ":path": new URL(WHERE + "/oauth2/userinfo").pathname,
+        authorization: "Bearer " + "x".repeat(bytes) });
+      stream.on("response", function (h) {
+        resolve(h[":status"]);
+      });
+      stream.on("error", function (e) {
+        resolve(String(e.code));
+      });
+      stream.resume();
+      stream.end();
+    });
+  };
+  // The bound holds a client that has been told of it, so one request goes
+  // first: what a client sends before that is not held to it.
+  await ask(100);
+  const first = await ask(70000);
+  const second = failed ? failed : await ask(100);
+  session.close();
+  log.debug("Leaving refusedThenServed().");
+  return { first: first, second: second };
+}
+
 async function api(path, payload) {
   log.debug("Entering api(). " + path);
   const r = await fetch(base + path, { method: "POST",
@@ -140,9 +183,12 @@ function dpopClient(alg, kind) {
     : { kty: "AKP", alg: alg, pub: exported.pub };
   let nonce = "";
   const b64 = function (value) {
+    log.debug("Entering b64().");
+    log.debug("Leaving b64().");
     return Buffer.from(JSON.stringify(value)).toString("base64url");
   };
   const proof = function (method, url, extra) {
+    log.debug("Entering proof(). " + method);
     const input = b64({ typ: "dpop+jwt", alg: alg, jwk: jwk }) + "." +
       b64(Object.assign({ jti: crypto.randomUUID(), htu: url, htm: method,
         iat: Math.floor(Date.now() / 1000) }, nonce ? { nonce: nonce } : {},
@@ -151,12 +197,14 @@ function dpopClient(alg, kind) {
       ? crypto.sign("sha256", Buffer.from(input),
                     { key: pair.privateKey, dsaEncoding: "ieee-p1363" })
       : crypto.sign(null, Buffer.from(input), pair.privateKey);
+    log.debug("Leaving proof().");
     return input + "." + signature.toString("base64url");
   };
   log.debug("Leaving dpopClient().");
   return {
     // Sent again once when the answer hands out a nonce to use.
     send: async function (method, url, extra, act) {
+      log.debug("Entering send(). " + method);
       let r = null;
       for (let i = 0; i < 2; i += 1) {
         const one = proof(method, url, extra);
@@ -167,6 +215,7 @@ function dpopClient(alg, kind) {
         }
         nonce = given;
       }
+      log.debug("Leaving send().");
       return r;
     }
   };
@@ -216,8 +265,8 @@ async function test() {
             "and proof are answered 200", function () {
         assert.strictEqual(r.status, HttpStatus.OK, r.status + " " +
                            r.raw.slice(0, 300));
-        assert.ok(alg !== "ML-DSA-87" || size > NODE_DEFAULT,
-                  "the largest pair is not past 16 KiB: " + size);
+        assert.ok(PAST_DEFAULT.indexOf(alg) < 0 || size > NODE_DEFAULT,
+                  "the pair is not past 16 KiB: " + size);
       });
     }
   }
@@ -235,8 +284,15 @@ async function test() {
   }
   const over = await h1("GET", WHERE + "/oauth2/userinfo",
                         { authorization: "Bearer " + "x".repeat(70000) });
-  check("past 64 KiB the answer is 431", function () {
+  check("past 64 KiB the answer over HTTP/1.1 is 431", function () {
     assert.strictEqual(over.status, 431, String(over.status));
+  });
+  const both = await refusedThenServed();
+  check("and over HTTP/2 the stream is refused, and the same connection " +
+        "answers the next request", function () {
+    assert.strictEqual(both.first, "ERR_HTTP2_STREAM_ERROR", both.first);
+    assert.strictEqual(both.second, HttpStatus.UNAUTHORIZED,
+                       String(both.second));
   });
   log.info("sts_large_request_headers: " + checks + " checks passed.");
   log.debug("Leaving test().");

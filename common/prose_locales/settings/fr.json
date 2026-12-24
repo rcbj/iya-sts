@@ -160,8 +160,8 @@
     "text": "Taille maximale des en-têtes de requête (octets)"
   },
   "http.maxHeaderBytes|description": {
-    "en": "395740a4ea4e22e4",
-    "text": "Combien d’octets la ligne de requête et tous les en-têtes d’une requête HTTP/1.1 peuvent occuper ensemble, cookies compris ; une requête plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 peut toujours porter 64 Ko. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
+    "en": "ad8264d70fecadfd",
+    "text": "Combien d’octets la ligne de requête et tous les en-têtes d’une requête HTTP/1.1 peuvent occuper ensemble, cookies compris ; une requête plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 est soumise à la même limite, en comptant 32 octets de plus par en-tête, et son flux est refusé au-delà. À la valeur par défaut, un --max-http-header-size dans NODE_OPTIONS décide toujours à sa place. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
   },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
@@ -16408,24 +16408,24 @@
     "text": "Port principal : taille maximale des en-têtes de requête (octets)"
   },
   "listenerMain.maxHeaderBytes|description": {
-    "en": "eb69efa3caeb4177",
-    "text": "Pour l’écouteur du port principal uniquement : http.maxHeaderBytes. -1, la valeur par défaut, suit http.maxHeaderBytes ; toute autre valeur ne s’applique qu’à cet écouteur. Combien d’octets la ligne de requête et tous les en-têtes d’une requête HTTP/1.1 peuvent occuper ensemble, cookies compris ; une requête plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 peut toujours porter 64 Ko. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
+    "en": "e19d48f78782490c",
+    "text": "Pour l’écouteur du port principal uniquement : http.maxHeaderBytes. -1, la valeur par défaut, suit http.maxHeaderBytes ; toute autre valeur ne s’applique qu’à cet écouteur. Combien d’octets la ligne de requête et tous les en-têtes d’une requête HTTP/1.1 peuvent occuper ensemble, cookies compris ; une requête plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 est soumise à la même limite, en comptant 32 octets de plus par en-tête, et son flux est refusé au-delà. À la valeur par défaut, un --max-http-header-size dans NODE_OPTIONS décide toujours à sa place. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
   },
   "listenerDebugger.maxHeaderBytes|label": {
     "en": "c476219af5ae7485",
     "text": "Débogueur de protocoles : taille maximale des en-têtes de requête (octets)"
   },
   "listenerDebugger.maxHeaderBytes|description": {
-    "en": "d59b9f95e3c9042e",
-    "text": "Pour l’écouteur du débogueur de protocoles uniquement : http.maxHeaderBytes. -1, la valeur par défaut, suit http.maxHeaderBytes ; toute autre valeur ne s’applique qu’à cet écouteur. Combien d’octets la ligne de requête et tous les en-têtes d’une requête HTTP/1.1 peuvent occuper ensemble, cookies compris ; une requête plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 peut toujours porter 64 Ko. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
+    "en": "a4e9e77c50cd696d",
+    "text": "Pour l’écouteur du débogueur de protocoles uniquement : http.maxHeaderBytes. -1, la valeur par défaut, suit http.maxHeaderBytes ; toute autre valeur ne s’applique qu’à cet écouteur. Combien d’octets la ligne de requête et tous les en-têtes d’une requête HTTP/1.1 peuvent occuper ensemble, cookies compris ; une requête plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 est soumise à la même limite, en comptant 32 octets de plus par en-tête, et son flux est refusé au-delà. À la valeur par défaut, un --max-http-header-size dans NODE_OPTIONS décide toujours à sa place. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
   },
   "listenerRevocation.maxHeaderBytes|label": {
     "en": "c5cf076ff2ada812",
     "text": "Révocation (HTTP simple) : taille maximale des en-têtes de requête (octets)"
   },
   "listenerRevocation.maxHeaderBytes|description": {
-    "en": "4edb6a1e5882e1a4",
-    "text": "Pour l’écouteur de révocation (HTTP simple) uniquement : http.maxHeaderBytes. -1, la valeur par défaut, suit http.maxHeaderBytes ; toute autre valeur ne s’applique qu’à cet écouteur. Combien d’octets la ligne de requête et tous les en-têtes d’une requête HTTP/1.1 peuvent occuper ensemble, cookies compris ; une requête plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 peut toujours porter 64 Ko. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
+    "en": "dfb62e1af2861c13",
+    "text": "Pour l’écouteur de révocation (HTTP simple) uniquement : http.maxHeaderBytes. -1, la valeur par défaut, suit http.maxHeaderBytes ; toute autre valeur ne s’applique qu’à cet écouteur. Combien d’octets la ligne de requête et tous les en-têtes d’une requête HTTP/1.1 peuvent occuper ensemble, cookies compris ; une requête plus grande reçoit une réponse 431. 65536, la valeur par défaut, laisse la place à un jeton d’accès et à une preuve DPoP signés avec ML-DSA-87, soit environ 18 Ko ensemble. Une requête HTTP/2 est soumise à la même limite, en comptant 32 octets de plus par en-tête, et son flux est refusé au-delà. À la valeur par défaut, un --max-http-header-size dans NODE_OPTIONS décide toujours à sa place. Un proxy ou un répartiteur de charge placé devant a sa propre limite, souvent 8 Ko. Une nouvelle connexion suit aussitôt un changement."
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",
