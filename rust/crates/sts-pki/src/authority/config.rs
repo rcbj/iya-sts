@@ -134,6 +134,9 @@ pub struct PkiConfig {
     pub root_years: i64,
     pub intermediate_years: i64,
     pub issuing_years: i64,
+    /// `pki.rootRenewalLeadDays` and `pki.caRenewalLeadDays`.
+    pub root_renewal_lead_days: i64,
+    pub ca_renewal_lead_days: i64,
     /// `pki.leafLifetimeDays`.
     pub leaf_days: i64,
     /// `pki.crlLifetimeMinutes`.
@@ -166,6 +169,8 @@ impl PkiConfig {
             root_years: 0,
             intermediate_years: 0,
             issuing_years: 0,
+            root_renewal_lead_days: 1095,
+            ca_renewal_lead_days: 365,
             leaf_days: 365,
             crl_lifetime_minutes: 60,
             auto_build: true,
@@ -221,6 +226,8 @@ impl PkiConfig {
             root_years: int("pki.rootLifetimeYears"),
             intermediate_years: int("pki.intermediateLifetimeYears"),
             issuing_years: int("pki.issuingLifetimeYears"),
+            root_renewal_lead_days: int("pki.rootRenewalLeadDays"),
+            ca_renewal_lead_days: int("pki.caRenewalLeadDays"),
             leaf_days: int("pki.leafLifetimeDays"),
             crl_lifetime_minutes: int("pki.crlLifetimeMinutes"),
             auto_build: settings.value_of("pki.autoBuild").as_bool(),
@@ -274,6 +281,16 @@ impl PkiConfig {
             _ => 0,
         };
         n.max(0)
+    }
+
+    /// `caRenewalLeadMs()`, in days.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn renewal_lead_days(&self, tier: &str) -> i64 {
+        let days = match tier {
+            "root" => self.root_renewal_lead_days,
+            _ => self.ca_renewal_lead_days,
+        };
+        days.max(0)
     }
 
     /// The organisation a build uses when none was asked for.

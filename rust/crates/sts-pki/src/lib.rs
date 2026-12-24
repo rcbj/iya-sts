@@ -26,5 +26,6 @@ pub mod listener;
 pub mod path;
 pub mod status;
 pub mod x509;
+pub mod yubico;
 
 pub use error::{PkiError, PkiResult};
