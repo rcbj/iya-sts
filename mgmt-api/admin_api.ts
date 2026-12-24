@@ -295,9 +295,6 @@ import rbac = require('../admin-ui/admin_rbac');
 // taking the ids from it moves no route and cannot let this document offer a
 // set the service does not have.
 import stats = require('../common/admin_stats');
-// A DISABLED ACCOUNT (2026-09-17): the gate refuses a person's token once
-// their account is disabled. A library loaded long before this file.
-import accountState = require('../common/account_state');
 // The applications registry, for the `enum` of protocol family ids on the
 // create body. A library too — it registers nothing and admin.js required it
 // long before this line — so this moves no route, and taking the ids from the
@@ -343,7 +340,7 @@ import vcIssuer = require('../oid4vc/vc_issuer');
 // nothing; `xacml_model` is the XACML family's table and loads here earlier
 // than the family does (23c), which moves no route because it has none.
 import audit = require('../common/audit');
-import RegistrationGate = require('../common/registration_gate');
+import TokenStanding = require('../common/token_standing');
 import delegation = require('../common/delegation');
 import usedAssertions = require('../common/used_assertions');
 import issuanceGate = require('../common/issuance_gate');
@@ -580,7 +577,6 @@ interface AdminApiDeps {
   config: typeof config;
   rbac: typeof rbac;
   stats: typeof stats;
-  accountState: typeof accountState;
   applications: typeof applications;
   resourceMetadata: typeof resourceMetadata;
   spec: typeof spec;
@@ -894,7 +890,6 @@ class AdminApi {
       config: config,
       rbac: rbac,
       stats: stats,
-      accountState: accountState,
       applications: applications,
       resourceMetadata: resourceMetadata,
       spec: spec,
@@ -13053,54 +13048,6 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
-  // A TOKEN DIES WITH THE SIGN-ON SESSION IT WAS ISSUED ON (#446, 2026-10-05).
-  //
-  // The server-rendered console held a relying-party session that named the
-  // sign-on session it came from and ended with it (`common/oidc_rp.ts`), so
-  // signing out, or a session running out, closed the console at once. A
-  // console that is a client of this API holds a TOKEN instead, and a token
-  // is good until it expires unless somebody asks — so this gate asks.
-  //
-  // No token carries a session identifier (`common/admin_stats.js`,
-  // `signJwt()`'s third argument): the token registry was told which session
-  // an issuance ran on, and is asked by `jti`. The session is then asked of
-  // `authn/`, through `oauth2.sessionIsLive()`, the one answer to "is this
-  // session live" a token-bearing door uses. Both in the realm that issued
-  // the token, which is where the code flow ran.
-  //
-  // TWO THINGS IT DELIBERATELY DOES NOT REFUSE. A token issued on NO session
-  // — `client_credentials`, and the API explorer's — has nothing to end. And
-  // a token the registry no longer holds (it is capped, and drops the oldest)
-  // answers no session and is honoured until it expires: refusing what the
-  // registry forgot would turn a cache's eviction into a sign-out.
-  // ---------------------------------------------------------------------------
-  /**
-   * Returns the sign-on session a token was issued on when that session has
-   * ended.
-   *
-   * @param claims - the token's verified claims
-   * @param tokenRealm - the id of the realm that issued the token
-   * @returns the session's id, or '' when the token was issued on no session,
-   *   the registry does not hold it, or its session is live
-   */
-  endedSessionOf(claims, tokenRealm): string {
-    const { log, realms, stats } = this.deps;
-    log.debug("Entering AdminApi.endedSessionOf().");
-    const jti = String((claims && claims.jti) || '');
-    if (!jti) {
-      log.debug("Leaving AdminApi.endedSessionOf(). No jti.");
-      return '';
-    }
-    const ended = realms.run(realms.get(tokenRealm), function () {
-      const sid = String(stats.sessionIdOfJti(jti) || '');
-      return sid && !oauth2.sessionIsLive(sid) ? sid : '';
-    });
-    log.debug("Leaving AdminApi.endedSessionOf(). " +
-              (ended ? 'Ended.' : 'Live, or none.'));
-    return ended;
-  }
-
-  // ---------------------------------------------------------------------------
   // WHO IS CALLING, FOR AN AUDIT ROW (#446, 2026-10-05).
   //
   // The gate leaves the verified token's subject on `res.locals.apiCaller`.
@@ -13479,13 +13426,13 @@ class AdminApi {
 
   // THE GATE'S ROWS, READ OFF THE LOOP BEFORE THE SYNCHRONOUS CHECKS (#880).
   //
-  // `endedSessionOf()` reads the token register by jti and then the session,
-  // and the disabled-account and role checks read the person. On a request
+  // `TokenStanding` reads the token register by jti and then the session,
+  // and its account check and the role check read the person. On a request
   // worker each of those is a synchronous store read the first time that
   // caller is seen, and it holds the event loop. The rows are asked here,
   // together, before those checks run, so the checks find them held. A warm
-  // that fails holds nothing and the checks read as they always did: the
-  // decision is not cached, and a failed warm is not a refusal.
+  // that fails holds nothing and the checks read for themselves: the
+  // decision is not cached, and what they cannot read either is refused.
   //
   // The directory is required HERE and not at the top. `ldap/ldap_server.js`
   // registers its routes when it is required, and it is position 21, after
@@ -13508,7 +13455,6 @@ class AdminApi {
     const sub = String((claims && claims.sub) || '');
     const clientId = String((claims && claims.client_id) || '');
     const person = sub && sub !== clientId ? sub : '';
-    const ambient = realms.currentId();
     try {
       await realms.run(realms.get(tokenRealm), async function () {
         if (jti) {
@@ -13534,12 +13480,6 @@ class AdminApi {
         }
         await ldap.serviceAccountNamesAsync();
       });
-      // `isDisabled()` runs in the request's realm, which is not always the
-      // realm that issued the token. The person is warmed there too.
-      if (person && ambient !== tokenRealm) {
-        const ldap = require('../ldap/ldap_server');
-        await ldap.warmSubjectsAsync([person]);
-      }
     } catch (e) {
       log.debug("Caught in AdminApi.warmGateRows(): " +
                 ((e && e.message) || e));
@@ -13821,20 +13761,24 @@ class AdminApi {
         // until it expired after a global logout — or after their account was
         // disabled, which is the one case the disable exists for.
         // `invalid_token` for both: RFC 6750 section 3.1's "revoked".
-        const { accountState } = self.deps;
+        //
+        // ASKED IN THE REALM THAT ISSUED THE TOKEN, whichever realm this
+        // request is about: `common/token_standing.ts`, the one place these
+        // questions are asked for a door that takes another realm's token.
         const person = String(claims.sub || '');
-        const revoked = !!(claims.jti &&
-          self.deps.stats.isRevoked(String(claims.jti)));
-        const account = !!(person &&
-          person !== String(claims.client_id || ''));
-        const disabled = !!(account && accountState.isDisabled(person));
-        // Beside the disability test (#1395). The JSON sentence stays the
-        // one this gate already sends. The registration case is not
-        // collapsed into STS-API-0122.
-        const registrationBlocked = !!(account &&
-          RegistrationGate.blocks(person));
-        if (revoked || disabled || registrationBlocked) {
-          const code = !revoked && registrationBlocked
+        const standing = TokenStanding.refusal(claims, tokenRealm);
+        if (standing === 'unreadable') {
+          errorCodes.mark(res, 'STS-API-0154');
+          return self.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, {
+            error: 'temporarily_unavailable', errors: [
+              'Whether that access token still stands could not be read. ' +
+              'Try again.'] });
+        }
+        if (standing === 'revoked' || standing === 'disabled' ||
+            standing === 'registration') {
+          // The registration case is not collapsed into STS-API-0122
+          // (#1395). The JSON sentence stays the one this gate sends.
+          const code = standing === 'registration'
             ? 'STS-SREG-0014' : 'STS-API-0122';
           errorCodes.mark(res, code);
           if (code === 'STS-SREG-0014') {
@@ -13855,12 +13799,11 @@ class AdminApi {
             'That access token has been revoked, or the account it was ' +
             'issued to is disabled.'] });
         }
-        // AND A TOKEN WHOSE SIGN-ON SESSION HAS ENDED (#446, 2026-10-05) —
-        // see `endedSessionOf()`. `invalid_token`, as for a revoked one: to
-        // the caller it is the same fact, a credential that stopped being
-        // one, and the code says which.
-        const endedSession = self.endedSessionOf(claims, tokenRealm);
-        if (endedSession) {
+        // AND A TOKEN WHOSE SIGN-ON SESSION HAS ENDED (#446, 2026-10-05).
+        // `invalid_token`, as for a revoked one: to the caller it is the
+        // same fact, a credential that stopped being one, and the code says
+        // which.
+        if (standing === 'session') {
           errorCodes.mark(res, 'STS-API-0126');
           res.set('WWW-Authenticate',
                   'Bearer error="invalid_token", scope="' + scopesWanted + '"');
@@ -15241,11 +15184,6 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
 import accessGate = require('../common/access_gate');
 // The mode. A LEAF (rule 3): registers nothing, requires only `config`.
 import mode = require('../common/mode');
-// THE AUTHORIZATION SERVER, for the one question the gate asks it (#446):
-// whether the sign-on session a token was issued on is still live. Built at
-// 9 and this module at 19, so this is a cache hit that moves nothing; since
-// #50's R1 a require of a converted module registers no route either.
-import oauth2 = require('../oauth-oidc/oauth2');
 import InstanceSlot = require('../common/instance_slot');
 
 // ---------------------------------------------------------------------------

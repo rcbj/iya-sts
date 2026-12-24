@@ -602,6 +602,12 @@ class CommonProperties {
   static readonly MAX_PACKAGES = 2000;
   // common/realms.js
   static readonly ABSENT_MS = 60 * 1000;
+  // common/realms.js and persistence/persistence_minted.js: how long a row
+  // that could not be read is not asked for again (#3219).
+  static readonly UNREAD_MS = 5 * 1000;
+  // persistence/persistence_minted.js: how many of them are remembered as
+  // logged.
+  static readonly UNREAD_LOGGED_MAX = 10000;
   // common/realms.js
   static readonly RETIRING_GRACE_MS = 30000;
   // common/realms.js
