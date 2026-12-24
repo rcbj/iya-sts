@@ -500,6 +500,8 @@ impl HardwareTokens {
     /// `recordAttested()`: a credential on a token, the serial taken from
     /// its attestation. Answers the token, and whether it is new.
     ///
+    /// Two people with certificates of their own on one YubiKey is expected
+    /// and is not blocked.
     /// The holder is whoever registered it FIRST: a second person's
     /// credential is filed under that person and moves nothing, or anybody
     /// who enrolled on a key could take its record. A lost token registered

@@ -2769,6 +2769,11 @@ const JOBS = [
   // portal_list_refusals, portal_owned).
   { file: 'sts_portal_rules.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): the issuer's list of trusted entities, signed, kept and
+  // signed again, and the size of the request encryption key
+  // (vc_trusted_list).
+  { file: 'sts_vci_trusted_list.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): what a passkey sign-in asks and refuses — discoverable
   // credentials and the user handle, synced passkeys under
   // backupEligibility, product's first-use refusal, one choice or one per

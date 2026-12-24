@@ -235,6 +235,21 @@ async fn an_address_that_moved_is_told_to_the_one_before() {
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0]["to"], "vic@example.org");
     assert!(said(&told[0]).contains("vic@new.example"), "{}", told[0]);
+
+    // A change of their own goes to the address it is to be.
+    let mail = stack.admin.mail.clone();
+    request(&stack, || {
+        let asked = mail.start_address_change(
+            "vic",
+            "vic@own.example",
+            "a test",
+            "vic",
+        );
+        assert!(asked.is_ok(), "{asked:?}");
+    });
+    let link = outbox(&stack, "vic", "address-verification").await;
+    assert_eq!(link.len(), 1, "{link:?}");
+    assert_eq!(link[0]["to"], "vic@own.example");
     stack.stop().await;
 }
 

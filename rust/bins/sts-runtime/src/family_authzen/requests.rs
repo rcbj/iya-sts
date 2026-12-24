@@ -99,9 +99,8 @@ impl Requests {
         Switches::of(|key| settings.value_of(key).as_bool())
     }
 
-    fn number(&self, name: &str) -> i64 {
-        let settings = &self.shared.deps.settings;
-        settings.value_of(&format!("authzen.{name}")).as_int()
+    fn number(&self, key: &str) -> i64 {
+        self.shared.deps.settings.value_of(key).as_int()
     }
 
     fn now(&self) -> i64 {
@@ -111,8 +110,8 @@ impl Requests {
     /// How often a callback is tried where its endpoint says nothing.
     fn tries(&self) -> Tries {
         Tries::of(
-            self.number("callbackAttempts"),
-            self.number("callbackBackoffS"),
+            self.number("authzen.callbackAttempts"),
+            self.number("authzen.callbackBackoffS"),
         )
     }
 

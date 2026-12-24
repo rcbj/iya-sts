@@ -120,7 +120,7 @@ impl Requests {
         if body["task"]["status"] != PENDING {
             return Ok(out);
         }
-        let after = self.number("accessRequestRetryAfterS").to_string();
+        let after = self.number("authzen.accessRequestRetryAfterS").to_string();
         Ok(headed(out, "retry-after", &after))
     }
 

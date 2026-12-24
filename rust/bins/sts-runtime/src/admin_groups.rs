@@ -1145,7 +1145,7 @@ impl rp::GroupWriter for GroupWriter {
             );
         };
         // Read before the change: the console's writes run one at a time.
-        let choices = self.policy_choices(ou);
+        let choices = policy_choices(&self.dir, ou);
         let given = Json::from(wanted.as_str());
         if let Some(why) = reference_problem(&given, Some(&choices), name) {
             return refused(codes::STS_LDAP_0195, why);
@@ -1304,6 +1304,45 @@ const POLICY_REFERENCES: [(&str, &str, &str); 6] = [
     ),
 ];
 
+/// The names a reference may hold: the realm's named policies there.
+fn policy_choices(dir: &LiveDir, ou: &str) -> Vec<String> {
+    let mut out = vec![sts_policy::selection::DEFAULT_NAME.to_string()];
+    let realm = sts_core::realm::current_id();
+    let rows = dir.container(&realm, ou).map(|(_, rows)| rows);
+    for one in rows.iter().flat_map(|rows| rows.iter()) {
+        let name = one.first("cn").unwrap_or("").trim().to_lowercase();
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// `groupPolicyReferences()`: each kind of policy a group may name, the
+/// names it may give, and the one it gives. `attributes` are the group's.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn policy_references(dir: &LiveDir, attributes: &Json) -> Json {
+    let held = |wanted: &str| {
+        let row = attributes.as_object()?;
+        let (_, values) = row
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(wanted))?;
+        let one = match values {
+            Json::Array(all) => all.first()?,
+            one => one,
+        };
+        Some(one.as_str()?.trim().to_lowercase())
+    };
+    POLICY_REFERENCES
+        .iter()
+        .map(|(name, noun, ou)| {
+            json!({ "attribute": name, "noun": noun,
+                    "choices": policy_choices(dir, ou),
+                    "value": held(name).unwrap_or_default() })
+        })
+        .collect()
+}
+
 /// What a change to one attribute of a group left: `before` is the value
 /// it replaced, `None` where the group held the asked value already.
 struct Changed {
@@ -1351,20 +1390,6 @@ impl GroupWriter {
             codes::STS_LDAP_0008,
             "This realm has no directory.".into(),
         ))
-    }
-
-    /// The names a reference may hold: the realm's named policies there.
-    fn policy_choices(&self, ou: &str) -> Vec<String> {
-        let mut out = vec![sts_policy::selection::DEFAULT_NAME.to_string()];
-        let realm = sts_core::realm::current_id();
-        let rows = self.dir.container(&realm, ou).map(|(_, rows)| rows);
-        for one in rows.iter().flat_map(|rows| rows.iter()) {
-            let name = one.first("cn").unwrap_or("").trim().to_lowercase();
-            if !name.is_empty() && !out.contains(&name) {
-                out.push(name);
-            }
-        }
-        out
     }
 
     /// One attribute of a group set to `value`, or removed for `""`.

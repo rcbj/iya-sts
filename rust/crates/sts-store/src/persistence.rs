@@ -474,6 +474,9 @@ impl Persistence {
             ),
             me: me.clone(),
         });
+        if let Some(sets) = me.key_sets() {
+            me.size(&sets);
+        }
         if let Some(driver) = &me.driver {
             let weak = Arc::downgrade(&me);
             driver.follow_realms(Arc::new(move |id: &str| {
@@ -928,6 +931,24 @@ impl Persistence {
             return Ok(());
         }
         self.flush().await.map(|_| ())
+    }
+
+    /// A realm's key set is made with the sizes that realm sets.
+    fn size(&self, sets: &crate::key_sets::KeySets) {
+        let settings = self.settings.clone();
+        let realms = self.lifecycle.registry().clone();
+        sets.sized_by(Arc::new(move |id| {
+            let realm =
+                realms.get(id).unwrap_or_else(|| realms.default_realm());
+            let key = "oid4vci.requestEncryptionKeyBits";
+            let bits = sts_core::realm::run_sync(realm, || {
+                settings.value_of(key).as_int()
+            });
+            u32::try_from(bits)
+                .ok()
+                .filter(|bits| *bits >= 2048)
+                .unwrap_or(2048)
+        }));
     }
 
     /// ONE FLUSH, ONE TRANSACTION (`saveTogether()`, #1590 P4a and P4b):
@@ -1872,6 +1893,7 @@ impl Persistence {
         if keys.stores_deks() {
             if let Some(driver) = self.driver.clone() {
                 let sets = crate::key_sets::KeySets::new(driver, keys.clone());
+                self.size(&sets);
                 let read = sets.load().await?;
                 tracing::info!(
                     "keystore: {} realm key set(s) read from the store and checked; they are held sealed.",

@@ -328,9 +328,9 @@ impl Core {
         Ok(())
     }
 
-    /// `recordToken()`: the YubiKey and the certificate on it. The
-    /// certificate stands where it could not be recorded, and earns no
-    /// hardware claim.
+    /// `recordToken()`: the YubiKey and the certificate on it. A token that
+    /// could not be recorded refuses the issuance: a certificate nobody could
+    /// retire with its lost card is not given out.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn piv_token(
         &self,
@@ -338,7 +338,7 @@ impl Core {
         record: &Json,
         facts: &Json,
         actor: &str,
-    ) {
+    ) -> Outcome<()> {
         let text = |from: &Json, name: &str| str_of(from, name).to_string();
         let model = match (str_of(facts, "formFactor"), &facts["fips"]) {
             ("", fips) if *fips == true => "YubiKey FIPS".to_string(),
@@ -385,14 +385,20 @@ impl Core {
             "actor": if actor.is_empty() { &entry.id } else { actor },
             "via": record["via"],
         }));
-        if let Err(why) = kept {
+        kept.map_err(|why| {
             tracing::error!(
-                "{}piv: certificate {serial} was issued from a verified PIV \
-                 attestation, and its token could not be recorded ({why}); it \
-                 earns no hardware claim.",
+                "{}piv: the token of certificate {serial}, asked for with a \
+                 verified PIV attestation, could not be recorded ({why}); the \
+                 request is refused.",
                 sts_core::log::tag(codes::STS_PIV_0014.as_str())
             );
-        }
+            Refusal::new(
+                codes::STS_ENROLL_0041,
+                503,
+                "The hardware token the attestation names could not be \
+                 recorded, so the certificate was taken back; try again.",
+            )
+        })
     }
 
     /// Whether the key of an issuance is one this realm escrows; a refusal
