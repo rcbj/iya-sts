@@ -231,7 +231,12 @@ holds no longer updates or deletes its registration (RFC 7592).
 `admin:security` it is still refused, over the management API and SCIM, the
 settings its rules read, every policy and what policies read, the roles and
 groups that give it its rights, who administers this service, undoing a
-revocation, resetting every setting at once, and removing a realm. The rule is
+revocation, resetting every setting at once, and removing a realm. Nor does it
+change what the service trusts (certificate authorities, keys, federations,
+truststores, SPIFFE, and where secrets are kept), what is recorded and where it
+goes, or which credentials, clients, and connections are accepted. An agent's
+certificate does not bind to the directory with SASL EXTERNAL, and its SPIFFE
+ID does not administer the SPIRE Server API. The rule is
 built in: no policy, parameter or setting turns it off.
 
 **A change to an application that was not stored is answered as one.** Client

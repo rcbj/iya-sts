@@ -60,14 +60,25 @@ const REFUSALS: Record<string, [string, string]> = Object.freeze({
     'An agent does not change who administers this service.'],
   'restore': ['STS-AGENT-0687',
     'An agent does not undo a revocation or drop the limits of a realm.'],
+  'trust': ['STS-AGENT-0690',
+    'An agent does not change what this service trusts, its keys, or where ' +
+    'its secrets are kept.'],
+  'record': ['STS-AGENT-0691',
+    'An agent does not change what is recorded, or where it is sent.'],
+  'accepted': ['STS-AGENT-0692',
+    'An agent does not change which credentials, clients, and connections ' +
+    'this service accepts, or how much of each.'],
+  'bind': ['STS-AGENT-0693',
+    'An agent\'s certificate does not sign a person in to the directory.'],
   'unclassified': ['STS-AGENT-0688',
     'This operation is not one an agent may use.']
 });
 const UNKNOWN: [string, string] = ['STS-AGENT-0689',
   'What limits agents could not be read, so this was refused.'];
 
-// How deep a body is read for the settings it names.
+// How deep a body is read for the settings it names, and how many it names.
 const BODY_DEPTH = 6;
+const MOST_SETTINGS = 256;
 
 /** What is asked of one principal, where a store writes. */
 interface Asked {
@@ -97,6 +108,7 @@ interface AgentLimitsDeps {
   roles: () => Json;
   applications: () => Json;
   rbac: () => Json;
+  delegation: () => Json;
   pdp: () => Json;
 }
 
@@ -142,6 +154,7 @@ class AgentLimits {
       roles: (): Json => require('./roles'),
       applications: (): Json => require('./applications'),
       rbac: (): Json => require('../admin-ui/admin_rbac'),
+      delegation: (): Json => require('./delegation_policy'),
       pdp: (): Json => require('../xacml/xacml_pdp')
     };
   }
@@ -281,6 +294,19 @@ class AgentLimits {
     return out;
   }
 
+  // Whether one of the groups is one whose members nobody acts for.
+  private shielded(groups: string[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentLimits.shielded().");
+    const policyOf = this.deps.delegation();
+    const kept = new Set<string>(policyOf.protectedGroupKeys());
+    const yes = policyOf.DelegationPolicy.groupKeys(groups.map((dn) =>
+      ({ dn: dn, cn: AgentLimits.nameIn(dn) }))).some((key: string) =>
+      kept.has(key));
+    log.debug("Leaving AgentLimits.shielded(). " + yes);
+    return yes;
+  }
+
   /**
    * What a group is to the caller: a role it gives counts, and so does one
    * that a group above it gives.
@@ -311,6 +337,9 @@ class AgentLimits {
       !!roles.roleGroupOf(AgentLimits.nameIn(one)) ||
       this.protection('group', AgentLimits.nameIn(one)))) {
       out.push(STATES.administrator);
+    }
+    if (this.shielded(Array.from(above.values()))) {
+      out.push(STATES.shielded);
     }
     log.debug("Leaving AgentLimits.groupStates(). " + out.join(' '));
     return out;
@@ -407,6 +436,50 @@ class AgentLimits {
     return errorCodes.mark(out, code);
   }
 
+  // One decision for each setting a write names, and the first refusal.
+  private decideEach(caller: string, facts: Facts | null): Refusal | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentLimits.decideEach().");
+    const settings = (facts && facts.settings) || [];
+    let refused = settings.length > MOST_SETTINGS
+      ? this.decide(caller, null)
+      : (settings.length < 2 ? this.decide(caller, facts) : null);
+    for (let i = 0; settings.length > 1 && !refused && i < settings.length;
+      i += 1) {
+      refused = this.decide(caller, Object.assign({}, facts,
+        { settings: [settings[i]] }));
+    }
+    log.debug("Leaving AgentLimits.decideEach(). " + !!refused);
+    return refused;
+  }
+
+  /**
+   * Whether a credential that is an agent's may be used where it would
+   * administer SPIFFE, or be a person of the directory.
+   *
+   * @param kind - `spiffe` or `certificate`
+   * @param ref - the reference, as the register of agents keeps it
+   * @param write - `WRITES.trust` or `WRITES.bind`
+   * @returns the refusal, or null; a credential no agent holds is not refused
+   */
+  credentialRefusal(kind: string, ref: string, write: string):
+      Refusal | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentLimits.credentialRefusal(). " + kind);
+    let caller = '';
+    try {
+      const held = this.deps.agents().agentForReference(kind, ref);
+      caller = held.ok !== true || held.agentId ? 'agent' : '';
+    } catch (e) {
+      log.debug("Caught in AgentLimits.credentialRefusal(): " +
+        ((e && (e as Error).message) || e));
+      caller = 'unreadable';
+    }
+    const refused = caller ? this.decide(caller, { write: write }) : null;
+    log.debug("Leaving AgentLimits.credentialRefusal(). " + !!refused);
+    return refused;
+  }
+
   /**
    * Asks about one write of one caller.
    *
@@ -430,7 +503,7 @@ class AgentLimits {
         ((e && (e as Error).message) || e));
       facts = null;
     }
-    const refused = this.decide(caller, facts);
+    const refused = this.decideEach(caller, facts);
     log.debug("Leaving AgentLimits.ask(). " + !!refused);
     return refused;
   }
@@ -539,5 +612,7 @@ export = {
   AgentLimits: AgentLimits,
   routeRefusal: instance.routeRefusal.bind(instance),
   entryRefusal: instance.entryRefusal.bind(instance),
+  credentialRefusal: instance.credentialRefusal.bind(instance),
+  WRITES: WRITES,
   guard: instance.guard.bind(instance)
 };
