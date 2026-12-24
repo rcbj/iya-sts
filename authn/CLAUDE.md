@@ -4521,3 +4521,9 @@ up again and does not await; `backdateAuthentication()` runs on the line
 after it; and a touch held by the session window goes with its slot when the
 session ends. A caller that does hold one across an await writes through
 `noteSessionChanged()`, which asks whether the session is still there.
+
+## An application's name is a reserved username (2026-12-23)
+
+`namesAnApplication()` in `registration.ts` treats one as taken: a person of
+that name is read as the application's service account (#221) at the doors that
+take a name and a password. An administrator may still create one.
