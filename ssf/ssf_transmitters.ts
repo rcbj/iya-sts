@@ -1255,7 +1255,8 @@ class SsfTransmitters {
                         'and with it the credential to ask the partner with' };
     }
     const out = row.kind === CREATE_INTENT
-      ? await this.undoCreate(record, row.id, data, String(state.streamId || ''))
+      ? await this.undoCreate(record, row.id, data,
+                              String(state.streamId || ''))
       : state.streamId !== data.streamId
         ? { done: 'stream ' + data.streamId + ' is no longer held here' }
         : row.kind === DELETE_INTENT
