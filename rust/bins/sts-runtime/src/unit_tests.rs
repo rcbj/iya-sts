@@ -10,7 +10,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier};
 
@@ -67,7 +66,7 @@ async fn stack_with(atomic: bool, threads: Json) -> (Arc<Stack>, Arc<Failing>) {
                 "scheduler": { "disabledJobs":
                                sts_authn::job::SESSION_EXPIRY_JOB },
                 "threads": threads }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
@@ -861,7 +860,10 @@ async fn a_revocation_whose_request_failed_stands_at_another_node() {
             "global": { "publicBaseUrl": "http://sts.example" },
         });
         async move {
-            let settings = Settings::new(settings, HashMap::new());
+            let settings = Settings::new(
+                settings,
+                crate::test_environment::dials_nobody(),
+            );
             let stack = Stack::build(Arc::new(settings)).unwrap();
             stack.start().await.unwrap();
             Arc::new(stack)

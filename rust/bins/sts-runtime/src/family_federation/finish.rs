@@ -8,7 +8,7 @@
 
 use axum::http::StatusCode;
 use axum::response::Response;
-use serde_json::{json, Value as Json};
+use serde_json::{json, Map, Value as Json};
 use sts_authn_api::flow::Call;
 use sts_core::errors::{self, codes};
 use sts_core::log::tag;
@@ -52,6 +52,8 @@ pub(super) fn told(key: &'static str, params: &[(&'static str, &str)]) -> Said {
 /// What became of a sign-in that was let through.
 enum Begun {
     Session(Json),
+    /// What the person is asked for before they are made.
+    Lacks(Vec<String>),
     /// A second factor is to be proved here first.
     StepUp(Wanted),
 }
@@ -122,13 +124,6 @@ impl Turn<'_> {
         // is asked of the person first, once.
         if let Some(given) = result.supplied(&decision) {
             super::profile::with_supplied(&mut mapped, given);
-        } else if decision.create && !self.enforces_risk() {
-            let asked = self.to_ask(&decision.username, &mapped);
-            if !asked.is_empty() {
-                drop(alone);
-                drop(turn);
-                return self.begin_profile(record, result, &decision, asked);
-            }
         }
         let begun = self.session(record, &result, &mapped, &decision)?;
         drop(alone);
@@ -147,6 +142,9 @@ impl Turn<'_> {
         match begun {
             Begun::Session(session) => {
                 self.signed_in(record, &result, mapped, decision, &session)
+            }
+            Begun::Lacks(asked) => {
+                self.begin_profile(record, result, decision, asked)
             }
             Begun::StepUp(wanted) => {
                 self.begin_step_up(record, result, decision, &wanted)
@@ -489,17 +487,51 @@ impl Turn<'_> {
         );
     }
 
-    // Whether what risk makes of a sign-in has to be decided on. This
-    // runtime has no risk engine, so such a sign-in is refused.
-    fn enforces_risk(&self) -> bool {
-        let deps = self.deps();
-        let on = |key| deps.settings.value_of(key).as_bool();
-        on("risk.assessSignIns")
-            && (!deps.mode.observes_risk_only()
-                || on("risk.enforceInDevelopment"))
+    // `creationRefusal()`: whether the issuance policy lets this sign-in
+    // make an account, asked with the sign-in's risk before anybody is made.
+    // With no risk to tell it of there is nothing to ask.
+    fn creation_refused(
+        &self,
+        record: &Record,
+        result: &SignIn,
+        username: &str,
+        (amr, detail): (&[String], &Map<String, Json>),
+    ) -> bool {
+        let sessions = &self.deps().sessions;
+        let risk = sessions.risk_of(detail.get("risk").unwrap_or(&Json::Null));
+        let facts = sessions.risk_facts(&risk, amr, &result.acr);
+        if facts.is_null() {
+            return false;
+        }
+        let null = Json::Null;
+        let fed = detail.get("federation").unwrap_or(&null);
+        let or = |name: &str, none: &str| match fed[name].as_str() {
+            None | Some("") => none.to_string(),
+            Some(text) => text.to_string(),
+        };
+        let verified = fed["mailVerified"] != json!(false);
+        let answer = self.fed.shared.issuance.check(
+            sts_pdp::issuance::Kind::Account,
+            &json!({
+                "application": "",
+                "subject": { "kind": "user", "name": username,
+                             "authenticated": true },
+                "claims": null, "risk": facts, "rolesWaived": true,
+                "deviceDeferred": true, "browser": true,
+                "authenticationEvent": { "authority": {
+                    "kind": "federation", "id": record.id(),
+                    "category": or("category", "enterprise"),
+                    "provider": or("provider", ""),
+                    "emailVerified": if verified { "true" } else { "false" },
+                } },
+            }),
+        );
+        !answer.allowed
     }
 
-    // `startFederatedSession()`: the session, or why there is none.
+    // `startFederatedSession()`: the session, or why there is none. What is
+    // missing is asked for after the sign-in's risk, so nobody it refuses is
+    // shown the form.
     fn session(
         &mut self,
         record: &Record,
@@ -529,33 +561,50 @@ impl Turn<'_> {
                 said("refusals.federation.noSessionStarted"),
             )
         };
-        if self.enforces_risk() {
-            tracing::warn!(
-                "{}federation: {username} was refused through {}: \
-                 risk.assessSignIns is on and its decisions are enforced \
-                 here, and this runtime has no risk engine to ask yet.",
-                tag(codes::STS_RISK_0016),
-                record.id()
+        let request = self.arrived.session_request();
+        let sessions = self.deps().sessions.clone();
+        let amr = sign_in::federated_amr(
+            &result.amr.iter().map(|m| json!(m)).collect::<Vec<_>>(),
+        );
+        // Each relationship is a credential of its own to the history, and
+        // somebody this would make is assessed as the partner's subject.
+        let mut about = detail.clone();
+        if decision.create {
+            let text = format!("{} {}", record.id(), result.subject);
+            let digest =
+                sts_crypto::jws_alg::Hash::Sha256.digest(text.as_bytes());
+            about.insert(
+                "provisionalSubject".into(),
+                json!(format!(
+                    "urn:sts:federation-newcomer:{}",
+                    sts_crypto::b64::encode(&digest)
+                )),
             );
-            self.deps().audit.audit(&json!({
-                "action": "session.refuse", "actor": username,
-                "errorCode": codes::STS_RISK_0016.as_str(),
-                "protocol": via, "channel": "http", "target": "",
-                "summary": format!(
-                    "a session for {username} was refused on risk at the \
-                     {via} door"
-                ),
-                "detail": {
-                    "application": record.text("fedApplication"),
-                    "why": "no risk engine is there to assess it",
-                },
-            }));
-            return Err(no_session(codes::STS_RISK_0016));
+        }
+        let made = sessions.assess_sign_in(&request, username, &via, &about);
+        if let Some(made) = made {
+            detail.insert("risk".into(), made);
+        }
+        if decision.create
+            && self.creation_refused(record, result, username, (&amr, &detail))
+        {
+            return Err(Refused::new(
+                403,
+                codes::STS_FED_0179,
+                said("refusals.federation.what.authenticationFailed"),
+                said("refusals.federation.noAccountCreated"),
+            ));
         }
         let not_provisioned = |code, why| {
             let what = "refusals.federation.what.notProvisioned";
             Refused::new(403, code, said(what), why)
         };
+        if decision.create && result.supplied(decision).is_none() {
+            let asked = self.to_ask(username, mapped);
+            if !asked.is_empty() {
+                return Ok(Begun::Lacks(asked));
+            }
+        }
         if decision.create {
             let missing = self.lacking(username, mapped).join(", ");
             if !missing.is_empty() {
@@ -568,14 +617,10 @@ impl Turn<'_> {
                 ));
             }
         }
-        let request = self.arrived.session_request();
-        let sessions = self.deps().sessions.clone();
         let started = sessions.start_session(
             &mut self.out,
             username,
-            &sign_in::federated_amr(
-                &result.amr.iter().map(|m| json!(m)).collect::<Vec<_>>(),
-            ),
+            &amr,
             &result.acr,
             &via,
             &mut detail,
@@ -587,6 +632,11 @@ impl Turn<'_> {
             if let Some(one) = &result.partner_refresh {
                 let held = Held::of(record, sid, one, now_ms_f64());
                 self.fed.stores.hold_refresh(&held);
+            }
+            if decision.create && decision.how == How::Created {
+                // For risk scoring's `network-signups`: who, and from
+                // which network. No refusal of a password.
+                self.deps().risk.signed_up(username);
             }
             return Ok(Begun::Session(session));
         }

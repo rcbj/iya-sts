@@ -53,7 +53,10 @@ impl On {
             // and take some of the claims.
             "scheduler": { "enabled": false },
         });
-        let settings = Arc::new(Settings::new(settings, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            settings,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         let fetched = Arc::new(AtomicUsize::new(0));

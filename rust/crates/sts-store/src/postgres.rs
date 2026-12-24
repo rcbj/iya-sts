@@ -55,10 +55,9 @@ use crate::commit::{
     Lost, TxnNumbers, CONFLICT_RETRIES,
 };
 use crate::driver::{
-    minted_change_key, risk_model, ChangeLog, ChangeRow, Directory, Driver,
-    Fault, KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow,
-    MintedWrite, PurgeKind, RiskModels, StoreError, StoreFuture, StoreResult,
-    RISK_MODELS,
+    minted_change_key, ChangeLog, ChangeRow, Directory, Driver, Fault,
+    KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow, MintedWrite,
+    PurgeKind, StoreError, StoreFuture, StoreResult,
 };
 use crate::merge::{merge_entry, Outcome};
 use crate::model::{
@@ -353,7 +352,7 @@ pub struct PostgresDriver {
     pool: Pool,
     /// This process's name in the change log, and the claim on a stable
     /// one (`origin.rs`).
-    origin: Origin,
+    pub(crate) origin: Origin,
     /// The data keys entries are sealed under (#391), adopted when the
     /// keystore starts; held weakly, because the keystore holds this
     /// driver. Until then, and where nothing durable seals, the plaintext
@@ -361,7 +360,7 @@ pub struct PostgresDriver {
     keys: crate::codec::EntryKeys,
     /// What numbers this process's transactions in the change log, and what
     /// its lost COMMITs came to (`commit.rs`).
-    txns: TxnNumbers,
+    pub(crate) txns: TxnNumbers,
     commits: CommitCounts,
     /// The key rows waiting for a transaction.
     waiting_keys: KeyQueue,
@@ -549,7 +548,8 @@ impl PostgresDriver {
     /// other processes (`recordChanges()`). Answers the server process it
     /// ran on, which is what a lost COMMIT is asked about; `None` when the
     /// transaction changed nothing.
-    async fn record_changes(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn record_changes(
         &self,
         tx: &deadpool_postgres::Transaction<'_>,
         rows: &Changes,
@@ -919,53 +919,6 @@ impl Driver for PostgresDriver {
 
     fn adopt_data_keys(&self, keys: &Arc<crate::keystore::DataKeys>) {
         self.keys.adopt(keys);
-    }
-
-    fn risk_models<'a>(
-        &'a self,
-        dataset: &'a str,
-        kind: &'a str,
-        keys: &'a [String],
-    ) -> StoreFuture<'a, Option<RiskModels>> {
-        Box::pin(async move {
-            let sql = RISK_MODELS.replace(
-                "{keys}",
-                "f.key_kind = $2 AND f.authenticator_key = ANY($3)",
-            ) + "d.dataset = $1";
-            let rows = self
-                .client()
-                .await?
-                .query(&sql, &[&dataset, &kind, &keys])
-                .await
-                .map_err(err)?;
-            let Some(first) = rows.first() else {
-                return Ok(None);
-            };
-            let model = |r: &tokio_postgres::Row| {
-                let kind: Option<String> = r.get("key_kind");
-                kind.map(|kind| {
-                    risk_model(
-                        [
-                            kind,
-                            r.get("authenticator_key"),
-                            r.get("description"),
-                            r.get("protocol_family"),
-                            r.get("certification_level"),
-                            r.get("latest_status"),
-                        ],
-                        (r.get("latest_status_at"), r.get("compromised")),
-                        r.get("status_reports"),
-                        r.get("metadata_statement"),
-                    )
-                })
-            };
-            Ok(Some(RiskModels {
-                version: first.get("active_version"),
-                next_update_at: first.get("due_at"),
-                published_at: first.get("published_at"),
-                rows: rows.iter().filter_map(model).collect(),
-            }))
-        })
     }
 
     fn follow_realms(&self, of: crate::realm_rows::RealmsOf) {
@@ -1730,6 +1683,10 @@ impl Driver for PostgresDriver {
     fn transactions(
         &self,
     ) -> Option<&dyn crate::transactions::TransactionRows> {
+        Some(self)
+    }
+
+    fn risk(&self) -> Option<&dyn crate::risk::RiskTables> {
         Some(self)
     }
 
@@ -3200,7 +3157,8 @@ impl PostgresDriver {
     /// gone is a successor's claim; a claim that lapsed under our lock is
     /// extended on this connection (with a transaction open, no second one
     /// is waited for) and read again.
-    async fn check_origin_fence(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn check_origin_fence(
         &self,
         tx: &deadpool_postgres::Transaction<'_>,
     ) -> StoreResult<()> {

@@ -5,8 +5,8 @@
 //! [`IssuanceGate`] over the one set of policies this process holds
 //! (`family_kerberos::policy`), which the KDC asks too.
 //!
-//! WHAT IT DOES NOT KNOW. No risk is assessed in this runtime, so a rule
-//! about it finds nothing.
+//! The policy reads the risk of the session the tokens rest on, or the
+//! person's standing, itself.
 
 use std::sync::Arc;
 

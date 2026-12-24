@@ -12,6 +12,17 @@
 
 use super::*;
 
+/// A second factor somebody demanded: a step-up never enrols one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Demand {
+    Nothing,
+    /// Any factor, on risk.
+    Any,
+    /// A security key, by the relying party or on risk: nothing else
+    /// answers it.
+    Key,
+}
+
 /// What the step asks for, once the application's list is applied.
 pub(super) struct Narrowed {
     pub factor: String,
@@ -39,9 +50,8 @@ impl SignIn {
         factor.to_string()
     }
 
-    /// `narrowSecondFactor(username, allowed, enrolled, factor, demand)`:
-    /// `key_demanded` is a security key asked for by the relying party,
-    /// which nothing else answers. `Err` is the refusal.
+    /// `narrowSecondFactor(username, allowed, enrolled, factor, demand)`.
+    /// `Err` is the refusal.
     #[tracing::instrument(level = "debug", skip(self, enrolled))]
     pub(super) fn narrow_second_factor(
         &self,
@@ -49,7 +59,7 @@ impl SignIn {
         allowed: &[String],
         enrolled: &Json,
         factor: &str,
-        key_demanded: bool,
+        demand: Demand,
     ) -> Result<Narrowed, (ErrorCode, Sentence)> {
         let asks = |factor: &str, then_enrol: bool| {
             Ok(Narrowed {
@@ -60,22 +70,28 @@ impl SignIn {
         if allows_step_factor(allowed, factor) {
             return asks(factor, false);
         }
-        if key_demanded {
+        if demand != Demand::Key {
+            let held = Self::allowed_held_factor(allowed, enrolled);
+            if !held.is_empty() {
+                return asks(&held, false);
+            }
+        }
+        if demand != Demand::Nothing {
             tracing::info!(
-                "{}authn: a security key was demanded of \"{username}\", and \
-                 the application allows only {}, none of which they hold to \
+                "{}authn: a {} was demanded of \"{username}\", and the \
+                 application allows only {}, none of which they hold to \
                  answer it; refused.",
                 sts_core::log::tag(codes::STS_AUTHN_0307),
+                match demand {
+                    Demand::Key => "security key",
+                    _ => "second factor",
+                },
                 allowed.join(", ")
             );
             return Err((
                 codes::STS_AUTHN_0307,
                 Sentence::say("refusals.authn.secondFactorDemandUnmet", &[]),
             ));
-        }
-        let held = Self::allowed_held_factor(allowed, enrolled);
-        if !held.is_empty() {
-            return asks(&held, false);
         }
         if !truthy(enrolled.get("mfaRequired")) {
             // They hold none: the requirement's own step offers what the

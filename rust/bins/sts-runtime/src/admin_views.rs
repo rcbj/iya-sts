@@ -277,6 +277,8 @@ pub struct Views {
     /// The audit log `GET /admin-api/audit` reads (`sts-audit`).
     pub audit: Arc<sts_audit::AuditLog>,
     pub persistence: Arc<sts_store::persistence::Persistence>,
+    /// Where a person stands, for their page.
+    pub risk: Arc<crate::risk::Risk>,
     /// What was issued that is no JWT (`artifacts.rs`).
     pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     /// A person's GNAP grants, from that family.
@@ -1980,6 +1982,7 @@ impl Views {
             "ldap": self.ldap_object(&wanted),
             "factors": self.factors.of(&wanted),
             "serviceAccount": self.service_accounts.one(&wanted),
+            "risk": self.standing_of(&subject),
             "federationLinks": links,
             "federationLinksPaging": paging,
             // `userPageData()`, in part.
@@ -1997,6 +2000,17 @@ impl Views {
         let tokens = self.tokens_held_by(&key);
         person_sessions::put_activity(&mut out, asked.query, &sessions, tokens);
         Ok(out)
+    }
+
+    /// `riskFor(query)`: null for a person never assessed, and where the
+    /// store could not say.
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn standing_of(&self, subject: &str) -> Json {
+        let read = self.risk.settle(self.risk.engine.standing_for(subject));
+        read.unwrap_or_else(|why| {
+            tracing::debug!("risk: a standing not read: {why}");
+            Json::Null
+        })
     }
 
     /// `sessionRowsFor(key)`: the live sign-on sessions of one person,

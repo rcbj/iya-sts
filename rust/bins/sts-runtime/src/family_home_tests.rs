@@ -5,8 +5,6 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::HashMap;
-
 use axum::body::Body;
 use serde_json::Map;
 use sts_core::settings::Settings;
@@ -20,7 +18,10 @@ async fn started(own: Json) -> Stack {
     for (group, held) in own.as_object().unwrap() {
         operator[group] = held.clone();
     }
-    let settings = Arc::new(Settings::new(operator, HashMap::new()));
+    let settings = Arc::new(Settings::new(
+        operator,
+        crate::test_environment::dials_nobody(),
+    ));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();
     stack
