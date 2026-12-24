@@ -2669,29 +2669,7 @@ impl AuthorizationEndpoint {
             domain_hint: s(q.get("domain_hint")),
             ..Begin::default()
         };
-        match self.hand_off.begin_authentication(&begin, &ask.request) {
-            Ok(location) => Answer::redirect(&if self.mode.hides_step_ids() {
-                hide_step(&location, &client_id)
-            } else {
-                location
-            }),
-            Err(e) => {
-                tracing::error!(
-                    "{}the authorization response could not be issued: {}",
-                    sts_core::log::tag(codes::STS_OAUTH_0169),
-                    e
-                );
-                self.fail(
-                    ask,
-                    &q,
-                    session.is_some(),
-                    codes::STS_OAUTH_0169,
-                    "server_error",
-                    &e,
-                )
-                .await
-            }
-        }
+        self.hand_over(ask, &q, session.is_some(), &begin).await
     }
 
     /// The consent decision for a signed-in person, then the response
@@ -3113,6 +3091,63 @@ impl AuthorizationEndpoint {
         Ok(())
     }
 
+    // To the screen `begin` asks for.
+    async fn hand_over(
+        &self,
+        ask: &AuthorizeAsk,
+        q: &Map<String, Json>,
+        signed_in: bool,
+        begin: &Begin,
+    ) -> Answer {
+        match self.hand_off.begin_authentication(begin, &ask.request) {
+            Ok(location) => Answer::redirect(&if self.mode.hides_step_ids() {
+                hide_step(&location, &begin.application)
+            } else {
+                location
+            }),
+            Err(e) => {
+                tracing::error!(
+                    "{}the authorization response could not be issued: {}",
+                    sts_core::log::tag(codes::STS_OAUTH_0169),
+                    e
+                );
+                self.fail(
+                    ask,
+                    q,
+                    signed_in,
+                    codes::STS_OAUTH_0169,
+                    "server_error",
+                    &e,
+                )
+                .await
+            }
+        }
+    }
+
+    // Back to the sign-in screen, and from there to this same request.
+    async fn sign_in_again(
+        &self,
+        ask: &AuthorizeAsk,
+        q: &Map<String, Json>,
+        client_id: &str,
+        username: String,
+    ) -> Answer {
+        let server = crate::authorization_servers::current();
+        let begin = Begin {
+            return_to: format!(
+                "{}/oauth2/authorize?{}",
+                crate::authorization_servers::path_of(&server),
+                self.return_query(ask, q),
+            ),
+            hint: username,
+            protocol: "OAuth 2.0 / OIDC".into(),
+            application: client_id.to_string(),
+            ui_locales: s(q.get("ui_locales")),
+            ..Begin::default()
+        };
+        self.hand_over(ask, q, true, &begin).await
+    }
+
     /// `issueAuthorizationResponse()` for a signed-in person.
     async fn issue(
         &self,
@@ -3280,10 +3315,7 @@ impl AuthorizationEndpoint {
             }
         };
         // THE CODE IS WHAT IS ASKED ABOUT, whatever the response type is: a
-        // rule that decides the code flow decides the implicit one. A
-        // session whose sign-in mechanism the application does not allow is
-        // refused here; Node sends the person to sign in again, on a screen
-        // that offers what is allowed, which this one does not yet do.
+        // rule that decides the code flow decides the implicit one.
         let caps = match self.issuance.check(&crate::issuance::Question {
             kind: crate::issuance::Kind::AuthorizationCode,
             application: &client_id,
@@ -3300,12 +3332,36 @@ impl AuthorizationEndpoint {
         }) {
             Ok(caps) => caps,
             Err(refused) => {
+                // A SESSION ON A MECHANISM THE CLIENT DOES NOT ALLOW (#457,
+                // #475) IS A SIGN-IN, NOT AN ERROR: the person is here, and
+                // the screen offers only what is allowed.
+                if let Some(again) =
+                    refused.sign_in_again.as_ref().filter(|_| signed_in)
+                {
+                    let prompt = s(q.get("prompt"));
+                    let none = prompt.split_whitespace().any(|p| p == "none");
+                    let code = again.code(none);
+                    if none {
+                        return back(code, "login_required", &refused.why)
+                            .await;
+                    }
+                    tracing::info!(
+                        "oauth2: \"{client_id}\" allows signing in with {}, \
+                         and the session of \"{username}\" used none of \
+                         them; sent to sign in again.",
+                        again.allowed.join(", ")
+                    );
+                    return self
+                        .sign_in_again(ask, q, &client_id, username)
+                        .await
+                        .marked(code);
+                }
                 return back(
                     refused.authorization_code,
                     "access_denied",
                     &refused.why,
                 )
-                .await
+                .await;
             }
         };
         let audience = self.audience_of(&details);

@@ -229,6 +229,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scim" => "scim",
         "gnap" => "gnap",
         "attribute-sources" => "attribute-sources",
+        "hardware-tokens" => "hardware-tokens",
         "conditional-access" => "conditional-access",
         "uma" => "uma",
         "xacml" | "pep-audit" => "xacml",

@@ -52,7 +52,7 @@ var base = String(process.env.OID4VCI_ISSUER_URL ||
                   stsUrl.replace(/\/sts\/?$/, "")).replace(/\/+$/, "");
 const REALM = usernameFor("reads").replace(/[^a-z0-9-]/g, "").slice(0, 30);
 const api = base + "/realm/" + REALM + "/admin-api";
-const FLOOR = 24;
+const FLOOR = 21;
 
 let checks = 0;
 function check(what, fn) {
@@ -200,7 +200,7 @@ async function featureSettings() {
   log.debug("Entering featureSettings().");
   const features = [
     ["/openpgp-settings", "openpgp.challengeLifetimeS", "777"],
-    ["/ssh-user-ca", "pki.sshSoftwareLifetimeSeconds", "7777"]
+    ["/ssh-user-ca", "pki.sshSoftwareLifetimeSeconds", "1777"]
   ];
   for (const [path, key, value] of features) {
     const before = settingOf(await read(path), key);

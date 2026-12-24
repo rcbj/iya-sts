@@ -519,6 +519,7 @@ async fn mariadb_read(
     Ok(rows.iter().map(mariadb_cells).collect())
 }
 
+/// Out as every connection of this driver is, so a close ends it as well.
 struct MariadbHeld(crate::in_hand::Held<mysql_async::Transaction<'static>>);
 
 impl Held for MariadbHeld {

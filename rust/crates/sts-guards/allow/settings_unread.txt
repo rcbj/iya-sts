@@ -55,7 +55,6 @@ risc.reasonLanguage
 
 [composed] crates/sts-enroll/src/core/mod.rs | format!("{}.allowedProfiles", family) | one a protocol of enrolment
 acme.allowedProfiles
-est.allowedProfiles
 scep.allowedProfiles
 
 [composed] crates/sts-enroll/src/core/mod.rs | format!("{}.defaultProfile", family) | one a protocol of enrolment
@@ -169,7 +168,6 @@ global.proxyProtocol
 global.proxyProtocolTimeoutMs
 
 [strict] Kerberos agent | no PKINIT sign-in is said to be bound to hardware
-hardwareTokens.hardwareClaims
 
 [fixed] OAuth agent | an access token is a JWT; an opaque one is not made
 oauth2.accessTokenFormat
@@ -294,7 +292,6 @@ selfService.termsVersion
 webauthn.attestationEvidenceTsaUrl
 
 [feature] directory agent | the YK-VAL endpoint
-yubiotp.ykval
 
 [feature] directory agent | a partner's picture kept here
 profilePhoto.cacheFederated
@@ -500,7 +497,6 @@ spiffe.dockerSigstoreTufUrl
 spiffe.dockerSocketPath
 
 [unchecked] directory agent | product asks nobody for attested hardware at a sign-in
-mode.requiresAttestedHardwareOfEveryone
 
 [unchecked] units agent | product starts on the database password everybody knows
 mode.refusesDefaultDatabasePassword
@@ -534,8 +530,6 @@ mode.acceptsFileSecretDestinations
 mode.usesUnvalidatedImplementations
 
 [feature] directory agent | files of token seeds
-mode.refusesPlaintextSeedFiles
-mode.refusesPlaintextYubiCsv
 
 [shown] directory agent | the account review: no job deletes anybody in this runtime yet
 account.deleteDormantAfterDays

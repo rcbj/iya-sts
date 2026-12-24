@@ -85,7 +85,7 @@ impl Sessions {
             "subject": subject, "username": username, "sessionId": "",
             "door": via,
             "clientId": js::or_empty(detail.get("application")),
-            "context": self.context_of(detail, Some(request)),
+            "context": self.context_of(username, detail, Some(request)),
             "registeredDevice": device,
             "deviceAwaited": detail.get("deviceAwaited")
                 == Some(&Value::Bool(true)),
@@ -196,7 +196,8 @@ impl Sessions {
             return;
         }
         let none = Object::new();
-        let now = self.context_of(&none, Some(request));
+        let name = js::or_empty(user.get("username"));
+        let now = self.context_of(&name, &none, Some(request));
         let (was, is) = (risk.place(last), risk.place(&now));
         let key = is.join("|");
         if is == was || js::or_empty(session.get("riskDriftKey")) == key {

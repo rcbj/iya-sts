@@ -409,6 +409,7 @@ fn pure(doc: &Value, replay: &Arc<Replay>) -> Vec<String> {
                 replay.step(&json!({"calls": case["calls"], "now": last_now}));
                 let s = service(replay);
                 let answer = s.authn_policy_refusal(
+                    "",
                     &strings(&args[0]),
                     Some(&json!({"kind": args[1]})),
                 );

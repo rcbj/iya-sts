@@ -7,16 +7,13 @@
 //!
 //! The policy reads the risk of the session the tokens rest on, or the
 //! person's standing, itself.
-//!
-//! WHAT IT DOES NOT KNOW. A sign-in that a NAMED authentication policy governs cannot be judged,
-//! and is refused in product (`World::allowed_mechanisms`).
 
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::realm;
 use sts_oauth::issuance::{
-    Caps, IssuanceGate, Question, Refused, Restrictions,
+    Caps, IssuanceGate, Question, Refused, Restrictions, SignInAgain,
 };
 use sts_pdp::issuance::Kind;
 
@@ -55,11 +52,20 @@ impl IssuanceGate for TokenIssuance {
         }
         // The session the tokens rest on: its factors and its device are
         // the policy's facts.
-        if let Some(held) = (!question.session_id.is_empty())
-            .then(|| self.sessions.session_by_id(question.session_id))
-            .flatten()
-        {
-            asked["session"] = held;
+        if !question.session_id.is_empty() {
+            match self.sessions.session_by_id(question.session_id) {
+                Some(held) => asked["session"] = held,
+                // It ended since the request was read, so what it was
+                // signed in with cannot be asked about.
+                None if kind == Kind::AuthorizationCode => {
+                    return Err(Refused::policy(
+                        "The sign-on session this request came with has \
+                         ended. Sign in again."
+                            .to_string(),
+                    ));
+                }
+                None => {}
+            }
         }
         let here = realm::current_id();
         let answer = self.policies.issuance(&here, kind, &asked);
@@ -75,7 +81,19 @@ impl IssuanceGate for TokenIssuance {
         } else if is("retiring") {
             Refused::retiring(why)
         } else {
-            Refused::policy(why)
+            let again = answer.detail.get("mechanism").map(|m| SignInAgain {
+                allowed: m["allowed"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|one| one.as_str().map(String::from))
+                    .collect(),
+                second_factor: m["secondFactor"] == json!(true),
+            });
+            Refused {
+                sign_in_again: again,
+                ..Refused::policy(why)
+            }
         })
     }
 

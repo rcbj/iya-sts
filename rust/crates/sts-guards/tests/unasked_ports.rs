@@ -130,12 +130,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "No trust is held, so a cross-realm ticket is refused.",
     ),
     (
-        "bins/sts-runtime/src/family_kerberos/policy.rs|IssuanceFacts for World",
-        "mechanisms_of second_factors_of",
-        "UNTIL FILLED: no factor is reported; a policy that needs one \
-         refuses.",
-    ),
-    (
         "bins/sts-runtime/src/family_kerberos/policy.rs|KdcDelegation for RealmDelegation",
         "certificate",
         "UNTIL FILLED: a certificate names nobody, which refuses.",
@@ -645,6 +639,18 @@ const UNASKED: &[(&str, &str, &str)] = &[
 /// `file|function`, the slots it reads that may be empty, and why the answer
 /// it gives then lets nobody in.
 const UNFILLED: &[(&str, &str)] = &[
+    (
+        "crates/sts-credentials/src/credentials.rs|fido_amr",
+        "filled as the families are declared, before anything is served; with no register no key is known to be software, and Node answers the same",
+    ),
+    (
+        "crates/sts-credentials/src/credentials.rs|note_enrolled",
+        "filled as the families are declared, before anything is served; it records a token beside a passkey that is already written, and decides nothing",
+    ),
+    (
+        "crates/sts-credentials/src/credentials.rs|oath_hardware",
+        "with no register no code is evidence of hardware",
+    ),
     (
         "bins/sts-runtime/src/crl_directory.rs|known",
         "filled as the hierarchy is opened, before anything is served; without an authority there is no list to publish",

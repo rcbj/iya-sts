@@ -414,6 +414,9 @@ impl Views {
                     &by.unwrap_or_default(),
                 ));
             }
+            "exportPasskeyAttestationEvidence" => {
+                return Some(self.factors.passkey_evidence(asked))
+            }
             "grantAdminRole" | "revokeAdminRole" => {
                 return Some(self.rbac_action(asked))
             }
