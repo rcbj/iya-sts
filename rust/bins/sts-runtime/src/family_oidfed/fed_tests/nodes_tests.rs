@@ -14,6 +14,10 @@ use sts_store::persistence::LiveDirectory as _;
 
 use super::*;
 
+/// The tests here share a database, and what one writes or locks in it is in
+/// the way of the other.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn node(name: &str, url: &str, kek: &str, units: bool) -> Json {
     let mut out = plain(units);
     out["persistence"]["mode"] = json!("postgres");
@@ -41,6 +45,7 @@ async fn soon<F: std::future::Future<Output = bool>>(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn two_nodes_are_one_entity() {
+    let _turn = TURN.lock().await;
     for units in [false, true] {
         one_entity_on_two_nodes(units).await;
     }
@@ -228,6 +233,7 @@ async fn no_key_until_it_is_stored(units: bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_first_key_that_is_not_stored_is_nobodys() {
+    let _turn = TURN.lock().await;
     for units in [false, true] {
         no_key_until_it_is_stored(units).await;
     }

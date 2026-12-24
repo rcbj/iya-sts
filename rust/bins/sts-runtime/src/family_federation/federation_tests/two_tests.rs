@@ -12,6 +12,10 @@ use sts_guards::databases::Database;
 use super::client_tests::Provider;
 use super::*;
 
+/// The tests here share a database, and what one writes or locks in it is in
+/// the way of the other.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 impl Run {
     /// What this node wrote, there for another to read.
     async fn tells(&self, other: &Run) {
@@ -201,6 +205,7 @@ async fn once_at_two_nodes(url: &str, units: bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_is_good_once_is_good_once_at_two_nodes() {
+    let _turn = TURN.lock().await;
     let Some(url) = Database::Federation.address() else {
         return;
     };
@@ -270,6 +275,7 @@ async fn nobody_until_they_are_stored(url: &str, units: bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn who_is_not_stored_is_let_in_by_nobody() {
+    let _turn = TURN.lock().await;
     let Some(url) = Database::Federation.address() else {
         return;
     };
