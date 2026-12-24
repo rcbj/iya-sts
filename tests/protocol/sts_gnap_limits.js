@@ -34,6 +34,9 @@
 //      naming somebody who does not own the identifier waits on their
 //      portal and their approval is REFUSED there; one naming the owner is
 //      approved with its limit LOWERED on the portal, and the token says so.
+//      A receiver's ticked boxes are a list: one, two or all of three kept,
+//      and a list that names another, holds a structure or is empty refused.
+//      Each request that waited is counted on the monitor.
 //      The portal is the static application of #568, answered through
 //      /account-api.
 //
@@ -355,7 +358,7 @@ async function test() {
       client: { key: absent.keyObject() },
       user: { sub_ids: [{ format: "email", email: who + "@gnap.test" }] } } });
   };
-  const answerOnPortal = async function (who, form) {
+  const answerOnPortal = async function (who, form, lists) {
     log.debug("Entering answerOnPortal().");
     const page = await portal(null, who, "/portal/ciba");
     const waiting = waitingOn(page);
@@ -367,6 +370,7 @@ async function test() {
     new URLSearchParams(form || "").forEach(function (value, name) {
       fields[name] = value;
     });
+    Object.assign(fields, lists || {});
     const answer = await (await portalOf(who)).act("/portal/ciba", fields);
     log.debug("Leaving answerOnPortal().");
     return { page: page, answer: answer };
@@ -405,6 +409,77 @@ async function test() {
     assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.deepStrictEqual(claimsOf(r.json.access_token.value)
                              .access[0].limits, { count: 1 }, r.text);
+  });
+
+  // THE RECEIVERS, ticked as the boxes the page draws: a list under one name.
+  const SHOPS = ["shop-a", "shop-b", "shop-c"];
+  const askForShops = async function () {
+    log.debug("Entering askForShops().");
+    const out = await absent.send("POST", h.GRANT, { json: {
+      access_token: { access: [{ type: h.DEMO, actions: ["spend"],
+        limits: { amount: "100", currency: "EUR", receiver: SHOPS } }] },
+      client: { key: absent.keyObject() },
+      user: { sub_ids: [{ format: "email",
+                          email: OWNER + "@gnap.test" }] } } });
+    assert.ok(out.json && out.json.continue, out.text);
+    log.debug("Leaving askForShops().");
+    return out.json.continue;
+  };
+  const kept = [["shop-a", "shop-c"], ["shop-b"], SHOPS];
+  for (let i = 0; i < kept.length; i++) {
+    const cont = await askForShops();
+    const given = await answerOnPortal(OWNER, "lim_t0r0_receiverShown=1",
+                                       { lim_t0r0_receiver: kept[i] });
+    r = await absent.send("POST", cont.uri,
+                          { token: cont.access_token.value });
+    check("4f. the owner keeps " + kept[i].length + " of three receivers, " +
+          "sent as the list of the ticked boxes, and the token names them",
+          function () {
+      assert.ok(/name="lim_t0r0_receiver" value="shop-c" checked/
+        .test(given.page.text), given.page.text.slice(0, 1200));
+      assert.strictEqual(given.answer.status, HttpStatus.OK,
+                         given.answer.text.slice(0, 400));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
+      assert.deepStrictEqual(claimsOf(r.json.access_token.value)
+                               .access[0].limits.receiver, kept[i], r.text);
+    });
+  }
+  const lastCont = await askForShops();
+  const wrongs = [["shop-a", "shop-z"], [{ x: 1 }, "shop-a"], []];
+  for (let i = 0; i < wrongs.length; i++) {
+    const given = await answerOnPortal(OWNER, "lim_t0r0_receiverShown=1",
+                                       { lim_t0r0_receiver: wrongs[i] });
+    check("4g. " + JSON.stringify(wrongs[i]) + " is refused, and the " +
+          "request still waits", function () {
+      assert.strictEqual(given.answer.status, HttpStatus.BAD_REQUEST,
+                         given.answer.text.slice(0, 400));
+    });
+  }
+  const twice = await answerOnPortal(OWNER, "",
+                                     { shown: ["a", "b"] });
+  check("4h. a list where one value is taken is refused as before",
+        function () {
+    assert.strictEqual(twice.answer.status, HttpStatus.BAD_REQUEST,
+                       twice.answer.text.slice(0, 400));
+  });
+  await answerOnPortal(OWNER, "lim_t0r0_receiverShown=1",
+                       { lim_t0r0_receiver: ["shop-a", "shop-b"] });
+  r = await absent.send("POST", lastCont.uri,
+                        { token: lastCont.access_token.value });
+  check("4i. and the request the refusals left waiting is approved",
+        function () {
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
+    assert.deepStrictEqual(claimsOf(r.json.access_token.value)
+                             .access[0].limits.receiver,
+                           ["shop-a", "shop-b"], r.text);
+  });
+
+  r = await h.apiGet(h.realmApi + "/gnap/monitor");
+  check("4j. each request that waited for its owner is counted, under one " +
+        "client or another", function () {
+    // Two in 4a and 4c, three in 4f, one in 4g.
+    assert.strictEqual(r.body.totals.ownerQueued, 6,
+                       JSON.stringify(r.body.totals));
   });
 
   log.info(h.checks + " check(s) passed.");
