@@ -171,7 +171,7 @@ class AccountReset {
     log.debug("Entering AccountReset.endEverySession().");
     try {
       const result = this.deps.logout().terminate(
-        this.deps.stats().identityKeyOf(username), [], {
+        this.deps.stats().personKeyOf(username), [], {
           actor: username, channel: 'portal', initiatingEntity: 'user',
           by: 'a new password set from a password reset link (the portal)'
         });

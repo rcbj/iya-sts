@@ -283,13 +283,9 @@ class SpnegoAuthn {
   // **A FOREIGN REALM KEEPS ITS REALM**, and that asymmetry is deliberate.
   // `bob@PARTNER.COM` arriving over a cross-realm ticket is not this
   // service's `bob`, and issuing a token that says he is would be an assertion
-  // nothing here has any basis for. What happens instead is worth knowing
-  // rather than discovering: `admin_stats.js`'s `identityOf()` splits at the
-  // last '@' for filing purposes, so the DIRECTORY still folds the two onto one
-  // entry and the Realms column says which realms were folded. The directory
-  // answers "which human is this" and the token answers "who am I asserting" —
-  // they are allowed to differ, and this is one of the few places where they
-  // do.
+  // nothing here has any basis for. The whole principal is the name everywhere
+  // after this (#3215): the directory looks that name up, and it is a person
+  // of its own, or nobody.
   //
   // A multi-component name (`a/b@REALM`) is kept whole before the '@', because
   // a service principal signing in is unusual but not wrong and the components
@@ -905,9 +901,10 @@ class SpnegoAuthn {
                                     clientRealm === principals.REALM);
     const detail = {
       // The PRINCIPAL as presented, not the username the session carries. They
-      // differ by the realm and `admin_stats.js`'s identityOf() folds them onto
-      // one person anyway — so recording the stripped form here would lose the
-      // only place the full principal is ever written down.
+      // differ by this realm's own Kerberos realm, which the funnel takes off
+      // a Kerberos principal (`helpers.principalNameOf()`) — so recording the
+      // stripped form here would lose the only place the full principal is
+      // ever written down.
       presented: verdict.client,
       protocol: 'Kerberos v5',
       method: factors.method,

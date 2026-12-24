@@ -546,7 +546,7 @@ invention.
 
 **A presented username that is a live `stsPseudonym` is that filing person's
 session (#644).** The issued subject stays the entry's `urn:uuid`. The issued
-username is the filing name. `identityOf()` stays a pure fold. The directory
+username is the filing name. `identityOf()` asks no directory about a name. The
 probe is `recordAuthentication()`, at request time, and only when the
 directory module is already loaded.
 
@@ -2528,8 +2528,7 @@ would keep the sessions apart on `/admin/sessions` — and it would also seed a
 directory entry per session, put a new row on `/admin/users` every time
 somebody pressed the button, and leave `anonymous` a name that could never be
 granted a configured role, because it would be different by the time anybody
-typed it. One entry, many sessions, is the choice `identityKeyOf()` already
-makes for everybody else.
+typed it. One entry, many sessions, is the choice made for everybody else.
 
 It goes through `recordAuthentication()` like any other sign-in, which is what
 gives it that entry — but with `method: 'declined'` and a note saying so, so
