@@ -4601,7 +4601,10 @@ its word in `CODES`. `tests/agent_authz.js` asks each rule by itself, and
   realm's, the agent's and each delegation's, and one the realm gave none is
   `unclassified`. Every class given has to run alone, so an agent's own can
   only be stricter. The refusal carries `class-approval` in an obligation,
-  which `agent_tool_policy.ts` reads as "ask a person".
+  which `agent_tool_policy.ts` reads as "ask a person". Beside it is the one
+  an enforcement point is handed (`authzen/CLAUDE.md`, *AN AGENT AS THE
+  SUBJECT*); a policy without that one still asks a person, and does not say
+  so.
 * **A STORED POLICY FROM BEFORE THE RULE** is found by the rule's id
   (`heldBy()`), and the built-in rule is asked beside it. Both have to permit.
 * **`continue` IS THE SCHEDULER'S QUESTION**: may this agent go on, given its

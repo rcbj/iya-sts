@@ -316,6 +316,11 @@ A call is two exchanges and one decision:
 
 What must stay true:
 
+* **A no that a person can lift says so** (use case 14.2), in the obligation
+  the gateway declares (`custom`). With `_meta.authorization_details` in the
+  call it exchanges, which asks the person, and asks AuthZEN about the token it
+  gets back before it calls the tool. Without them it answers
+  `approval-needed`. Any other no is final.
 * **The gateway enforces and never decides.** `tools/list` asks about each
   tool, `tools/call` asks again, and an answer is used once. A rule about who
   may use a tool belongs in the realm's `agent-authorization` policy.
