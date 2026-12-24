@@ -511,7 +511,10 @@ async function body(t) {
   const v100 = instance(clock, [], [], []);
   v100.deps.stats = function () {
     return {
-      identityKeyOf: function (name) {
+      personKeyOf: function (name) {
+        return name;
+      },
+      holderKeyOf: function (name) {
         return name;
       },
       tokenList: function () {

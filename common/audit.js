@@ -739,6 +739,11 @@ const ACTIONS = [
   { action: 'hardware-token.unblock', category: 'directory',
     label: 'A lost or stolen hardware token was unblocked by an ' +
            'administrator' },
+  { action: 'hardware-token.merge', category: 'directory',
+    label: 'Two hardware token records of one device were merged by an ' +
+           'administrator' },
+  { action: 'hardware-token.name-maker', category: 'directory',
+    label: 'The maker of a hardware token was named by an administrator' },
   { action: 'hardware-token.entry-removed', category: 'directory',
     label: 'A hardware token was removed from a person\'s entry, ' +
            'and their credentials on it left the register' },
@@ -752,6 +757,9 @@ const ACTIONS = [
     label: 'A vendor\'s PSKC seed file was imported, or refused' },
   { action: 'oath-token.assign', category: 'directory',
     label: 'An imported OATH token was assigned to, or claimed by, a person' },
+  { action: 'oath-token.name-maker', category: 'directory',
+    label: 'The maker of an imported OATH token was named by an ' +
+           'administrator' },
   { action: 'oath-token.claim', category: 'directory',
     label: 'A person\'s claim of an imported OATH token was refused' },
   { action: 'oath-token.remove', category: 'directory',
@@ -3908,9 +3916,7 @@ function authenticationEventsFor(names) {
 // detail.sub or detail.presented is one of the names the caller handed,
 // trimmed and exact. Names are not lower-cased. The summary and the target
 // are not read: the target is a session id, and a sentence that happens to
-// contain the name is not the person. An e-mail is not a name of its own;
-// identityOf() files the local part as the key and keeps the whole address
-// as the presented form, which is already one of the four fields. Inlined
+// contain the name is not the person. Inlined
 // in the filter: it runs once per row of the ring, and an Entering line
 // there would be the log. `since` is a millisecond instant; a finite value
 // above zero keeps rows at or after it. The console's user tab passes none,

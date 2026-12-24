@@ -9406,7 +9406,7 @@ class OAuth2Server {
                     '(krb5TrustedForDelegation).');
     }
     stats.recordAuthentication({
-      presented: verdict.principal, protocol: 'OAuth 2.0',
+      presented: verdict.principal, principal: true, protocol: 'OAuth 2.0',
       method: 'RFC 8693 token exchange of a Kerberos token (subject_token)',
       client_id: client.client_id,
       note: 'The ticket was accepted by this service\'s Kerberos acceptor ' +
@@ -14655,9 +14655,8 @@ class OAuth2Server {
   // Ending a code here ends BOTH, which is what makes a signed-out code
   // unredeemable rather than merely unissuable.
   //
-  // The match is on the USERNAME the code was issued for, normalised by
-  // admin_stats.js's identityKeyOf() so that `alice` and `alice@REALM` are one
-  // person — the same normalisation every other door in this service uses.
+  // The match is on the USERNAME the code was issued for, which is the whole
+  // name of the person who signed in (`stats.holderKeyOf()`).
   // ---------------------------------------------------------------------------
   /**
    * Lists the outstanding authorization codes issued for a person, from both
@@ -14677,7 +14676,7 @@ class OAuth2Server {
     // `dropCode()`, so nothing here needs, or has, the code.
     authzCodes.forEach(function (record, code) {
       const username = (record.user && record.user.username) || '';
-      if (stats.identityKeyOf(username) !== wanted) return;
+      if (stats.holderKeyOf(username, '') !== wanted) return;
       // An expired code is not a live credential and listing it as one would be
       // offering to end something that has already ended. It is swept here
       // rather than reported, which is what every other reader of this Map
@@ -18829,7 +18828,9 @@ class OAuth2Server {
     }
 
     if (grant === 'password') {
-      const username = String(body.username || '');
+      // The person the typed name is, resolved once and before anything is
+      // checked (#3215).
+      const username = helpers.signInNameOf(body.username);
       if (!username || !body.password) {
         log.debug("Leaving the token endpoint. The grant was refused.");
         errorCodes.mark(res, 'STS-OAUTH-0218');
