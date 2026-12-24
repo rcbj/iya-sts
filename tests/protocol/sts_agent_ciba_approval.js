@@ -160,11 +160,10 @@ async function main() {
   const alice = await portalSignin.signInToThePortal(BASE, w.username, null,
     { password: w.password });
   const agent = await w.agent('ciba', true);
-  for (const one of [['oauthBackchannelTokenDeliveryMode', 'poll'],
-    ['oauthGrantType', GRANT]]) {
-    await kit.admin(BASE, '/applications/add', { application: agent.client,
-      attribute: one[0], value: one[1] });
-  }
+  await kit.admin(BASE, '/applications/set', { application: agent.client,
+    attribute: 'oauthBackchannelTokenDeliveryMode', value: 'poll' });
+  await kit.admin(BASE, '/applications/add', { application: agent.client,
+    attribute: 'oauthGrantType', value: GRANT });
   await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: [w.scope],
     heldScopes: [w.scope], audiences: [w.audience], operations: ['pay'],
     approval: 'ciba' });
