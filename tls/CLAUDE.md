@@ -1856,8 +1856,8 @@ Pooling settings on each HTTP/HTTPS listener tab."
   answered it 431. It is node's `maxHeaderSize`, which bounds HTTP/1.1, and
   `maxHeaderListSize` in the HTTP/2 SETTINGS, which bounds a stream once the
   client has acknowledged them (node announces no bound by itself). **A
-  `--max-http-header-size` in NODE_OPTIONS decides while the row is at its
-  default**: it was the
+  `--max-http-header-size` in NODE_OPTIONS decides until somebody sets the
+  row** (`config.sourceOf()`, so setting it to its own default counts): it was the
   documented way until the row existed, and an upgrade may not overrule it. **The two hops
   behind a listener take 1 MiB** (`WORKER_REQUEST_MAX_HEADER_BYTES`: a
   request worker's server and the inter-cell one), because the listener has

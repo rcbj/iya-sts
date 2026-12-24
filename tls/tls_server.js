@@ -5890,13 +5890,16 @@ function httpPolicyFor(kind, realmId) {
   // AN OPERATOR WHO SET NODE'S OWN FLAG KEEPS WHAT THEY SET, higher or lower.
   // NODE_OPTIONS=--max-http-header-size was the only way to change this until
   // the setting existed, and the documentation said to use it, so an upgrade
-  // may not overrule it. The setting decides once it is not at its default,
-  // here or for the listener.
+  // may not overrule it. The setting decides once somebody has SET it, here or
+  // for the listener: asked by where the value came from and not by what it
+  // is, so that setting it to 65536 is a decision too.
   const flagged = require('http').maxHeaderSize;
   const ownBytes = kind ? ownValue(kind, realmId, 'maxHeaderBytes')
                         : undefined;
+  const source = config.sourceOf('http.maxHeaderBytes');
   const byFlag = flagged !== TlsProperties.NODE_HEADER_BYTES &&
-                 headerBytes === most && ownBytes === undefined;
+                 ownBytes === undefined &&
+                 (source === 'default' || source === 'defaults');
   log.debug('Leaving httpPolicyFor().');
   return {
     keepAliveTimeoutS: keepAlive,

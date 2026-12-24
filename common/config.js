@@ -1621,14 +1621,15 @@ const SETTINGS = [
     env: 'STS_HTTP_MAX_HEADER_BYTES', type: 'int', dflt: 65536,
     min: 8192, max: 65536, runtime: true, perProcess: true,
     description: 'How many bytes the request line and all the headers of ' +
-                 'one HTTP/1.1 request may take together, cookies included; ' +
-                 'a larger request is answered 431. 65536, the default, ' +
+                 'one request may take together, cookies included; a larger ' +
+                 'HTTP/1.1 request is answered 431. 65536, the default, ' +
                  'leaves room for an access token and a DPoP proof signed ' +
                  'with ML-DSA-87, which are about 18 KB together. An HTTP/2 ' +
                  'request is held to the same limit, counted with 32 more ' +
                  'bytes for each header, and its stream is refused past ' +
-                 'it. At the default, a --max-http-header-size in ' +
-                 'NODE_OPTIONS still decides instead. A proxy or load ' +
+                 'it. Until this is set, a --max-http-header-size in ' +
+                 'NODE_OPTIONS decides instead, and may be larger. A proxy ' +
+                 'or load ' +
                  'balancer in front has a limit of its own, often 8 KB. A new ' +
                  'connection follows a change at once.' },
   // HTTP/2 ON EVERY TLS HTTP LISTENER (#407, 2026-10-19; rcbj: "enabled by

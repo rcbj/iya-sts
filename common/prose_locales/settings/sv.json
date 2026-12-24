@@ -160,8 +160,8 @@
     "text": "Begärans huvuden, högst (byte)"
   },
   "http.maxHeaderBytes|description": {
-    "en": "ad8264d70fecadfd",
-    "text": "Hur många byte begäranderaden och alla huvuden i en HTTP/1.1-begäran får uppta tillsammans, inklusive cookies; en större begäran besvaras med 431. 65536, standardvärdet, ger plats för en åtkomsttoken och ett DPoP-bevis signerade med ML-DSA-87, tillsammans cirka 18 kB. En HTTP/2-begäran har samma gräns, där 32 byte extra räknas för varje huvud, och dess ström avvisas om den överskrids. Vid standardvärdet avgör ett --max-http-header-size i NODE_OPTIONS fortfarande i stället. En proxy eller lastbalanserare framför har en egen gräns, ofta 8 kB. En ny anslutning följer en ändring direkt."
+    "en": "5381d246e0264bad",
+    "text": "Hur många byte begäranderaden och alla huvuden i en begäran får uppta tillsammans, inklusive cookies; en större HTTP/1.1-begäran besvaras med 431. 65536, standardvärdet, ger plats för en åtkomsttoken och ett DPoP-bevis signerade med ML-DSA-87, tillsammans cirka 18 kB. En HTTP/2-begäran har samma gräns, där 32 byte extra räknas för varje huvud, och dess ström avvisas om den överskrids. Tills detta har angetts avgör ett --max-http-header-size i NODE_OPTIONS i stället, och det får vara större. En proxy eller lastbalanserare framför har en egen gräns, ofta 8 kB. En ny anslutning följer en ändring direkt."
   },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
@@ -16408,24 +16408,24 @@
     "text": "Huvudport: begärans huvuden, högst (byte)"
   },
   "listenerMain.maxHeaderBytes|description": {
-    "en": "e19d48f78782490c",
-    "text": "Gäller bara huvudportens lyssnare: http.maxHeaderBytes. -1, standardvärdet, följer http.maxHeaderBytes; allt annat avgör bara för den här lyssnaren. Hur många byte begäranderaden och alla huvuden i en HTTP/1.1-begäran får uppta tillsammans, inklusive cookies; en större begäran besvaras med 431. 65536, standardvärdet, ger plats för en åtkomsttoken och ett DPoP-bevis signerade med ML-DSA-87, tillsammans cirka 18 kB. En HTTP/2-begäran har samma gräns, där 32 byte extra räknas för varje huvud, och dess ström avvisas om den överskrids. Vid standardvärdet avgör ett --max-http-header-size i NODE_OPTIONS fortfarande i stället. En proxy eller lastbalanserare framför har en egen gräns, ofta 8 kB. En ny anslutning följer en ändring direkt."
+    "en": "ffb7bd472e7e5fc9",
+    "text": "Gäller bara huvudportens lyssnare: http.maxHeaderBytes. -1, standardvärdet, följer http.maxHeaderBytes; allt annat avgör bara för den här lyssnaren. Hur många byte begäranderaden och alla huvuden i en begäran får uppta tillsammans, inklusive cookies; en större HTTP/1.1-begäran besvaras med 431. 65536, standardvärdet, ger plats för en åtkomsttoken och ett DPoP-bevis signerade med ML-DSA-87, tillsammans cirka 18 kB. En HTTP/2-begäran har samma gräns, där 32 byte extra räknas för varje huvud, och dess ström avvisas om den överskrids. Tills detta har angetts avgör ett --max-http-header-size i NODE_OPTIONS i stället, och det får vara större. En proxy eller lastbalanserare framför har en egen gräns, ofta 8 kB. En ny anslutning följer en ändring direkt."
   },
   "listenerDebugger.maxHeaderBytes|label": {
     "en": "c476219af5ae7485",
     "text": "Protokollfelsökare: begärans huvuden, högst (byte)"
   },
   "listenerDebugger.maxHeaderBytes|description": {
-    "en": "a4e9e77c50cd696d",
-    "text": "Gäller bara protokollfelsökarens lyssnare: http.maxHeaderBytes. -1, standardvärdet, följer http.maxHeaderBytes; allt annat avgör bara för den här lyssnaren. Hur många byte begäranderaden och alla huvuden i en HTTP/1.1-begäran får uppta tillsammans, inklusive cookies; en större begäran besvaras med 431. 65536, standardvärdet, ger plats för en åtkomsttoken och ett DPoP-bevis signerade med ML-DSA-87, tillsammans cirka 18 kB. En HTTP/2-begäran har samma gräns, där 32 byte extra räknas för varje huvud, och dess ström avvisas om den överskrids. Vid standardvärdet avgör ett --max-http-header-size i NODE_OPTIONS fortfarande i stället. En proxy eller lastbalanserare framför har en egen gräns, ofta 8 kB. En ny anslutning följer en ändring direkt."
+    "en": "3b92eca227ba712a",
+    "text": "Gäller bara protokollfelsökarens lyssnare: http.maxHeaderBytes. -1, standardvärdet, följer http.maxHeaderBytes; allt annat avgör bara för den här lyssnaren. Hur många byte begäranderaden och alla huvuden i en begäran får uppta tillsammans, inklusive cookies; en större HTTP/1.1-begäran besvaras med 431. 65536, standardvärdet, ger plats för en åtkomsttoken och ett DPoP-bevis signerade med ML-DSA-87, tillsammans cirka 18 kB. En HTTP/2-begäran har samma gräns, där 32 byte extra räknas för varje huvud, och dess ström avvisas om den överskrids. Tills detta har angetts avgör ett --max-http-header-size i NODE_OPTIONS i stället, och det får vara större. En proxy eller lastbalanserare framför har en egen gräns, ofta 8 kB. En ny anslutning följer en ändring direkt."
   },
   "listenerRevocation.maxHeaderBytes|label": {
     "en": "c5cf076ff2ada812",
     "text": "Återkallelse (okrypterad HTTP): begärans huvuden, högst (byte)"
   },
   "listenerRevocation.maxHeaderBytes|description": {
-    "en": "dfb62e1af2861c13",
-    "text": "Gäller bara lyssnaren för återkallelse (okrypterad HTTP): http.maxHeaderBytes. -1, standardvärdet, följer http.maxHeaderBytes; allt annat avgör bara för den här lyssnaren. Hur många byte begäranderaden och alla huvuden i en HTTP/1.1-begäran får uppta tillsammans, inklusive cookies; en större begäran besvaras med 431. 65536, standardvärdet, ger plats för en åtkomsttoken och ett DPoP-bevis signerade med ML-DSA-87, tillsammans cirka 18 kB. En HTTP/2-begäran har samma gräns, där 32 byte extra räknas för varje huvud, och dess ström avvisas om den överskrids. Vid standardvärdet avgör ett --max-http-header-size i NODE_OPTIONS fortfarande i stället. En proxy eller lastbalanserare framför har en egen gräns, ofta 8 kB. En ny anslutning följer en ändring direkt."
+    "en": "134a1f8be00168cf",
+    "text": "Gäller bara lyssnaren för återkallelse (okrypterad HTTP): http.maxHeaderBytes. -1, standardvärdet, följer http.maxHeaderBytes; allt annat avgör bara för den här lyssnaren. Hur många byte begäranderaden och alla huvuden i en begäran får uppta tillsammans, inklusive cookies; en större HTTP/1.1-begäran besvaras med 431. 65536, standardvärdet, ger plats för en åtkomsttoken och ett DPoP-bevis signerade med ML-DSA-87, tillsammans cirka 18 kB. En HTTP/2-begäran har samma gräns, där 32 byte extra räknas för varje huvud, och dess ström avvisas om den överskrids. Tills detta har angetts avgör ett --max-http-header-size i NODE_OPTIONS i stället, och det får vara större. En proxy eller lastbalanserare framför har en egen gräns, ofta 8 kB. En ny anslutning följer en ändring direkt."
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",

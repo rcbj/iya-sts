@@ -160,8 +160,8 @@
     "text": "Encabezados de solicitud como máximo (bytes)"
   },
   "http.maxHeaderBytes|description": {
-    "en": "ad8264d70fecadfd",
-    "text": "Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud HTTP/1.1, cookies incluidas; una solicitud mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Con el valor predeterminado, un --max-http-header-size en NODE_OPTIONS sigue decidiendo en su lugar. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
+    "en": "5381d246e0264bad",
+    "text": "Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
   },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
@@ -16408,24 +16408,24 @@
     "text": "Puerto principal: encabezados de solicitud como máximo (bytes)"
   },
   "listenerMain.maxHeaderBytes|description": {
-    "en": "e19d48f78782490c",
-    "text": "Solo para la escucha del puerto principal: http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud HTTP/1.1, cookies incluidas; una solicitud mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Con el valor predeterminado, un --max-http-header-size en NODE_OPTIONS sigue decidiendo en su lugar. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
+    "en": "ffb7bd472e7e5fc9",
+    "text": "Solo para la escucha del puerto principal: http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
   },
   "listenerDebugger.maxHeaderBytes|label": {
     "en": "c476219af5ae7485",
     "text": "Depurador de protocolos: encabezados de solicitud como máximo (bytes)"
   },
   "listenerDebugger.maxHeaderBytes|description": {
-    "en": "a4e9e77c50cd696d",
-    "text": "Solo para la escucha del depurador de protocolos: http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud HTTP/1.1, cookies incluidas; una solicitud mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Con el valor predeterminado, un --max-http-header-size en NODE_OPTIONS sigue decidiendo en su lugar. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
+    "en": "3b92eca227ba712a",
+    "text": "Solo para la escucha del depurador de protocolos: http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
   },
   "listenerRevocation.maxHeaderBytes|label": {
     "en": "c5cf076ff2ada812",
     "text": "Revocación (HTTP sin cifrar): encabezados de solicitud como máximo (bytes)"
   },
   "listenerRevocation.maxHeaderBytes|description": {
-    "en": "dfb62e1af2861c13",
-    "text": "Solo para la escucha de revocación (HTTP sin cifrar): http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud HTTP/1.1, cookies incluidas; una solicitud mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Con el valor predeterminado, un --max-http-header-size en NODE_OPTIONS sigue decidiendo en su lugar. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
+    "en": "134a1f8be00168cf",
+    "text": "Solo para la escucha de revocación (HTTP sin cifrar): http.maxHeaderBytes. -1, el predeterminado, sigue a http.maxHeaderBytes; cualquier otro valor decide solo para esta escucha. Cuántos bytes pueden ocupar en total la línea de solicitud y todos los encabezados de una solicitud, cookies incluidas; una solicitud HTTP/1.1 mayor recibe un 431. 65536, el predeterminado, deja espacio para un token de acceso y una prueba DPoP firmados con ML-DSA-87, que suman unos 18 KB. Una solicitud HTTP/2 tiene el mismo límite, contando 32 bytes más por encabezado, y su flujo se rechaza si lo supera. Mientras no se establezca, decide en su lugar un --max-http-header-size en NODE_OPTIONS, que puede ser mayor. Un proxy o balanceador de carga situado delante tiene su propio límite, a menudo de 8 KB. Una conexión nueva sigue un cambio de inmediato."
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",
