@@ -139,6 +139,9 @@ import admin = require('../admin-ui/admin');
  * The bundle endpoint's path, `spiffe.bundlePath`, read once at require time.
  */
 const BUNDLE_PATH = config.value('spiffe.bundlePath') || '/spiffe/bundle';
+import SpiffeProperties = require('./properties');
+// The per-process job that renews the TCP listeners' certificates.
+const LISTENER_JOB = 'spiffe.listener-certificate';
 
 // Listener state. Declared HERE, beside the other module state rather than
 // beside `listen()` where it is written, because the HTTP views read it and
@@ -463,6 +466,8 @@ class SpiffeServer {
     log.debug('Entering SpiffeServer.description().');
     const base = baseUrlOf(req);
     const state = ca.state();
+    // This realm's sockets alone: the page asks for no sign-in.
+    const here = this.bindingsHere();
     const document = {
       what: 'A SPIFFE issuing authority: the bundle endpoint, the Workload ' +
             'API and the SPIRE Server API. The SPIRE Server API ' +
@@ -552,7 +557,7 @@ class SpiffeServer {
       },
       workloadApi: {
         service: 'SpiffeWorkloadAPI',
-        listeners: this.bindingsNow().workload,
+        listeners: here.workload,
         securityHeader: rpc.SECURITY_HEADER + ': true',
         // As IN FORCE (#181): true in a product realm whatever is stored.
         securityHeaderRequired:
@@ -567,7 +572,7 @@ class SpiffeServer {
         })
       },
       serverApi: {
-        listeners: this.bindingsNow().api,
+        listeners: here.api,
         services: serverApi.SERVICE_HANDLERS.map(function (entry) {
           return {
             name: entry.label,
@@ -586,7 +591,7 @@ class SpiffeServer {
         service: 'spiffe.broker.API',
         specification: 'SPIFFE Broker API and SPIFFE Broker Endpoint ' +
                        '(Incubating)',
-        listeners: this.bindingsNow().broker,
+        listeners: here.broker,
         securityHeader: rpc.BROKER_SECURITY_HEADER + ': true',
         brokers: auth.brokers(),
         referenceTypes: [broker.PID_REFERENCE, broker.K8S_REFERENCE],
@@ -1087,7 +1092,8 @@ class SpiffeServer {
         : peerRead
           ? await rpc.bindAttestedSocket(server, entry.socketPath,
             function (socket) {
-              return self.observeLocalCaller(entry.socketPath, socket);
+              return self.observeLocalCaller(entry.socketPath, socket,
+                                             realmId);
             })
           : await rpc.bindOne(server, entry.address,
             tls ? secure : rpc.grpc.ServerCredentials.createInsecure());
@@ -1495,7 +1501,7 @@ class SpiffeServer {
     log.debug('Entering SpiffeServer.attestConnection(). realm=' +
               (realmId || 'default'));
     const self = this;
-    const facts = peer.observe(socket);
+    const facts = peer.observe(socket, realmId);
     if (!facts.error) {
       try {
         facts.selectors = await this.inRealm(realmId, function () {
@@ -1531,12 +1537,13 @@ class SpiffeServer {
    *
    * @param socketPath - the socket's path
    * @param socket - the accepted socket
+   * @param realmId - the realm whose listener accepted it
    * @returns the facts
    */
-  async observeLocalCaller(socketPath, socket) {
+  async observeLocalCaller(socketPath, socket, realmId) {
     const { log, peer, rpc } = this.deps;
     log.debug('Entering SpiffeServer.observeLocalCaller().');
-    const facts = peer.observe(socket);
+    const facts = peer.observe(socket, realmId);
     facts.localSocket = rpc.socketPrivacy(socketPath);
     log.debug('Leaving SpiffeServer.observeLocalCaller(). ' + facts.tag +
               ' uid=' + facts.uid + ' private=' + facts.localSocket.private);
@@ -1548,11 +1555,13 @@ class SpiffeServer {
   /**
    * Describes workload attestation for `GET /spiffe`, the console and
    * `/admin-api`: the TCP posture, the native module, the attestors and the
-   * open connections.
+   * open connections of the realm asking.
    *
+   * @param everyRealm - every realm's connections, for a reader whose
+   *   administrators are the service's
    * @returns the state
    */
-  workloadAttestationState() {
+  workloadAttestationState(everyRealm?: boolean) {
     const { log, peer, mode, auth, realms } = this.deps;
     log.debug('Entering SpiffeServer.workloadAttestationState().');
     const kernel = peer.state();
@@ -1583,7 +1592,13 @@ class SpiffeServer {
         !mode.requiresWorkloadAttestation(),
       attestors: attestors.attestors,
       unknownConfigured: attestors.unknownConfigured,
-      connections: kernel.connections
+      connections: kernel.connections.filter(function (one) {
+        return everyRealm || one.realm === realmId;
+      }).map(function (one) {
+        const row: Record<string, any> = Object.assign({}, one);
+        delete row.realm;
+        return row;
+      })
     };
   }
 
@@ -1919,6 +1934,32 @@ class SpiffeServer {
     return { workload: workloadAll, api: apiAll, broker: brokerAll };
   }
 
+  // **ONE REALM'S, FOR WHOEVER IS SHOWN THEM (2026-12-22).** `GET /spiffe`
+  // asks for no sign-in and a realm's administrators are confined to it, and
+  // both drew every realm's sockets, so a page of one tenant named the
+  // others. Only the default realm's console reads `bindingsNow()` whole:
+  // its administrators are the service's.
+  /**
+   * Returns the bindings of the realm asking, as `bindingsNow()` shapes them.
+   *
+   * @returns `{ workload, api, broker }`
+   */
+  bindingsHere() {
+    const { log, realms } = this.deps;
+    log.debug("Entering SpiffeServer.bindingsHere().");
+    const here = realms.currentId() === realms.DEFAULT_ID ? '' :
+      realms.currentId();
+    const now = this.bindingsNow();
+    const own = function (rows) {
+      return (rows || []).filter(function (one) {
+        return String(one.realm || '') === here;
+      });
+    };
+    log.debug("Leaving SpiffeServer.bindingsHere().");
+    return { workload: own(now.workload), api: own(now.api),
+             broker: own(now.broker) };
+  }
+
   /**
    * Closes every realm's listeners.
    */
@@ -2112,6 +2153,91 @@ class SpiffeServer {
   }
 
   // ---------------------------------------------------------------------------
+  // A LISTENER'S CERTIFICATE IS REPLACED PAST HALF ITS LIFE (2026-12-22).
+  //
+  // It lives `spiffe.caTtl` (a day by default) and was minted at `listen()`
+  // and on a new Root alone, so a service up for longer presented an expired
+  // certificate and every mutual-TLS caller refused it until a restart. The
+  // authority above it rotates on its own job, `spiffe.authority-rotation`,
+  // and a certificate minted here is signed by whichever is active.
+  //
+  // PER PROCESS, because the socket is this process's and no other can
+  // re-key it. One realm that fails is logged, keeps its certificate and is
+  // due again at the next run; the others are still done.
+  // ---------------------------------------------------------------------------
+  /**
+   * Re-keys every mutual-TLS listener whose certificate is past half its life.
+   *
+   * @param nowMs - the time to judge by
+   * @returns how many listeners took a new certificate, and how many failed
+   */
+  async renewListenerCertificates(nowMs: number):
+      Promise<{ renewed: number; failed: number }> {
+    const { log, rpc, errorCodes } = this.deps;
+    log.debug('Entering SpiffeServer.renewListenerCertificates().');
+    const out = { renewed: 0, failed: 0 };
+    for (const [realmId, entry] of Array.from(listeners.entries())) {
+      const due = [entry.apiCredentials, entry.brokerCredentials]
+        .filter(function (one) {
+          return !!one && nowMs >= Number(one.stsRenewAfterMs);
+        });
+      for (const credentials of due) {
+        try {
+          await this.inRealm(realmId, function () {
+            return rpc.refreshServerApiCredentials(credentials);
+          });
+          out.renewed += 1;
+        } catch (e) {
+          out.failed += 1;
+          log.error(errorCodes.tag('STS-SPIFFE-0161') +
+                    'spiffe: the "' + (realmId || 'default') + '" realm\'s ' +
+                    (credentials.stsSurface || 'SPIFFE') + ' listener could ' +
+                    'not take a new certificate and keeps the one it has: ' +
+                    ((e && e.message) || e));
+        }
+      }
+    }
+    log.debug('Leaving SpiffeServer.renewListenerCertificates(). ' +
+              JSON.stringify(out));
+    return out;
+  }
+
+  /**
+   * Registers the per-process job that renews the listeners' certificates.
+   */
+  registerListenerJob(): void {
+    const { log } = this.deps;
+    const self = this;
+    log.debug('Entering SpiffeServer.registerListenerJob().');
+    const scheduler = require('../cluster/scheduler');
+    if (scheduler.job(LISTENER_JOB)) {
+      log.debug('Leaving SpiffeServer.registerListenerJob(). Registered.');
+      return;
+    }
+    scheduler.register({
+      id: LISTENER_JOB,
+      title: 'SPIFFE listener certificates',
+      describe: 'Gives each realm\'s SPIRE Server API and Broker API ' +
+                'listener in this process a new certificate once the one it ' +
+                'presents is past half its life, without closing the ' +
+                'listener.',
+      owner: 'spiffe/spiffe_server.ts',
+      kind: 'per-process',
+      quiet: true,
+      everyMs: function (): number {
+        return SpiffeProperties.LISTENER_CHECK_MS;
+      },
+      off: function (): string {
+        return listeners.size ? '' : 'this process holds no SPIFFE listener';
+      },
+      run: async function (ctx: any): Promise<any> {
+        return { summary: await self.renewListenerCertificates(ctx.nowMs()) };
+      }
+    });
+    log.debug('Leaving SpiffeServer.registerListenerJob().');
+  }
+
+  // ---------------------------------------------------------------------------
   // A REALM'S FEDERATION CHANGED: ITS TWO TCP LISTENERS' TRUST FOLLOWS (#438).
   //
   // The SPIRE Server API and the Broker API trust the realm's federated trust
@@ -2279,13 +2405,17 @@ class SpiffeServer {
       });
     }
 
+    instance.registerListenerJob();
+
     admin.setSpiffeReader(function () {
-      const now = instance.bindingsNow();
+      const every = realms.currentId() === realms.DEFAULT_ID;
+      const now = every ? instance.bindingsNow() : instance.bindingsHere();
       // The workload attestation state rides the same reader (#40): it is
       // this module's, and a slot of its own would fail rule 3e's test.
       return { workload: now.workload, api: now.api, broker: now.broker,
                bundlePath: BUNDLE_PATH,
-               workloadAttestation: instance.workloadAttestationState() };
+               workloadAttestation:
+                 instance.workloadAttestationState(every) };
     });
     helpers.log.debug("Leaving SpiffeServer.wire().");
   }

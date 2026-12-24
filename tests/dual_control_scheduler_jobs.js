@@ -604,6 +604,21 @@ async function checks(t) {
               JSON.stringify({ 'admin.dualControl': 'false' }),
             'G. posted back unchanged, as a section\'s Save does, it is left ' +
             'out and the realm decides', JSON.stringify([saved, savedRow]));
+    // What was left out is not written back when the act is approved.
+    config.setOverride(SHARED, changed === 'true');
+    const replayed = await decideAs('approve', savedRow.id, confined);
+    const afterReplay = { shared: String(config.text(SHARED)),
+      on: within(function () {
+        return dualControl.on('');
+      }) };
+    config.setOverride(SHARED, String(stands) === 'true');
+    within(function () {
+      config.setOverride('admin.dualControl', true);
+    });
+    t.check(replayed.ok === true && afterReplay.shared === changed &&
+            afterReplay.on === false,
+            'G. approved after the shared setting changed, it leaves the new ' +
+            'value alone', JSON.stringify([replayed, afterReplay]));
     const resetShared = within(function () {
       return [ask(CONFIG, 'reset', { key: SHARED }).answered,
         ask(CONFIG, 'set', { key: SHARED, value: changed }).answered];
@@ -655,6 +670,9 @@ async function checks(t) {
             'H. with the realm\'s on both wait in the realm, and with ' +
             'neither on both run', JSON.stringify(table));
     config.setOverride('admin.dualControl', true);
+    t.check(rotateAs(Object.assign({}, admin, { realm: '' })) === 'default',
+            'H. a requester whose realm is not known is held by the ' +
+            'service\'s setting, as a service administrator is');
     const opted = within(function () {
       return { got: ask(KEYS, 'rotate', {}), state: dualControl.state() };
     });

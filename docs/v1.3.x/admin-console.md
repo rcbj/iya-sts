@@ -2591,8 +2591,8 @@ mode does not check. A realm in product mode does not show it.
   mark is all it changes. Nothing consults the mark when the artifact is
   presented, so it goes on working until it expires. Signing the principal
   out is a different act: this KDC then refuses a TGS-REQ whose ticket
-  authenticated before the sign-out, and that refusal does not reach a
-  service ticket already in a cache. A verifiable credential is not on this
+  authenticated before the sign-out, and this service's own sign-in refuses an older
+  service ticket; no other service does. A verifiable credential is not on this
   list: its status list is how one is revoked. See
   [OpenID4VCI](oid4vci.md#status-lists).
 * **This console does not draw front-channel logout.** It does end sign-on

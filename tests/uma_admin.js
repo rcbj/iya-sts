@@ -399,9 +399,9 @@ async function childBody() {
               return row.method + ' ' + (row.path || row.route);
             }).join(', '));
     const res = fakeRes();
-    post.handler({ method: 'POST', params: { action: 'revoke-rpt' },
-                   body: JSON.stringify({ rpt: 'nothing' }), query: {},
-                   headers: { 'content-type': 'application/json' } }, res);
+    await post.handler({ method: 'POST', params: { action: 'revoke-rpt' },
+      body: JSON.stringify({ rpt: 'nothing' }), query: {},
+      headers: { 'content-type': 'application/json' } }, res);
     t.check(res.statusCode === HttpStatus.BAD_REQUEST &&
             errorCodes.codeOf(res) === 'STS-UMA-0505' &&
             res.body.indexOf('STS-UMA') < 0,

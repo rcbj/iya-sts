@@ -83,6 +83,9 @@ function world() {
       evidence: function () {
         return w.known;
       },
+      sessionOf: function () {
+        return '';
+      },
       settle: function (request) {
         if (w.covers) {
           w.settled += 1;

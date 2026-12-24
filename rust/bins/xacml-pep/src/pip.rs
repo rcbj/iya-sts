@@ -271,6 +271,9 @@ pub struct PipAnswer {
 /// `<Attributes>` are a request fragment, so nothing here parses a value by
 /// hand.
 pub fn read_answer(text: &str) -> Result<PipAnswer, String> {
+    if xml::is_too_deep(text) {
+        return Err("the PDP's answer nests elements too deeply".to_string());
+    }
     let document = roxmltree::Document::parse(text)
         .map_err(|e| format!("not well-formed XML: {}", e))?;
     let root = document.root_element();
@@ -537,6 +540,16 @@ impl RemotePip {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_nested_too_deeply_is_refused() {
+        let xml =
+            format!("{}{}", "<a>".repeat(200_000), "</a>".repeat(200_000));
+        assert_eq!(
+            read_answer(&xml).unwrap_err(),
+            "the PDP's answer nests elements too deeply"
+        );
+    }
 
     const S: &str =
         "urn:oasis:names:tc:xacml:1.0:subject-category:access-subject";

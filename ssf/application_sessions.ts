@@ -327,6 +327,7 @@ class ApplicationSessions {
    *
    * @param record - the stream
    * @returns its names and kinds, or null
+   * @throws an Error when the registry is here and could not be read
    */
   applicationOf(record: any): AppNames | null {
     const { log, loadApplications } = this.deps;
@@ -344,15 +345,19 @@ class ApplicationSessions {
       log.debug("Leaving ApplicationSessions.applicationOf(). A person's.");
       return null;
     }
-    let owner = null;
+    let registry = null;
     try {
-      owner = loadApplications().ssfAllowedEventsFor(by);
+      registry = loadApplications();
     } catch (e) {
       log.debug("Caught in ApplicationSessions.applicationOf(): " +
                 ((e && e.message) || e));
-      // No registry: no application owns it.
-      owner = null;
+      // No registry in this process: no application owns it.
+      registry = null;
     }
+    // A registry that is here and cannot be READ throws to the caller:
+    // `scope()` withholds, because "no application owns it" would be sending
+    // an application events about people who never signed in to it.
+    const owner = registry ? registry.ssfAllowedEventsFor(by) : null;
     if (!owner) {
       log.debug("Leaving ApplicationSessions.applicationOf(). No " +
                 "application.");
@@ -652,7 +657,18 @@ class ApplicationSessions {
       log.debug("Leaving ApplicationSessions.scope(). No opinion.");
       return undefined;
     }
-    const app = this.applicationOf(record);
+    let app: AppNames | null = null;
+    try {
+      app = this.applicationOf(record);
+    } catch (e) {
+      log.debug("Caught in ApplicationSessions.scope(): " +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-SSF-0165') + 'ssf: which application ' +
+               'owns a stream could not be read (' + e.message + '); the ' +
+               'event is withheld from it.');
+      log.debug("Leaving ApplicationSessions.scope(). Owner unread.");
+      return false;
+    }
     if (app && this.deps.agentSignals().isAbout(subject)) {
       const concerned = this.concernsAgent(app, subject);
       log.debug("Leaving ApplicationSessions.scope(). An agent's: " +
