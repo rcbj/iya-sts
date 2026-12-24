@@ -15,7 +15,8 @@
 //!    why no type error is ever said of a scalar here.
 //! 2. The schema, and the FIRST issue zod v4 reports, in its words
 //!    (`fromZod()`): the shape's members in declaration order, then the
-//!    keys a strict object does not name. A union (`anyOf`) answers the
+//!    keys a strict object does not name. A union (`anyOf`, `oneOf`)
+//!    answers the
 //!    one option that failed only on its checks (`too_big`, `too_small`,
 //!    `invalid_format` — zod's non-aborting issues), and `Invalid input`
 //!    where none or several did. A member missing where it is required and
@@ -24,7 +25,7 @@
 //!
 //! The keywords handled are the ones the model's request bodies and
 //! queries use (`type`, `properties`, `required`, `additionalProperties`,
-//! `anyOf`, `const`, `enum`, `minLength`, `maxLength`, `pattern`, `items`,
+//! `anyOf`, `oneOf`, `const`, `enum`, `minLength`, `maxLength`, `pattern`, `items`,
 //! `maxItems`); `tests/node_vectors.rs` holds the sentences to Node's.
 
 use indexmap::IndexMap;
@@ -351,17 +352,28 @@ fn wrong_type(kind: &str, value: &Json, at: &str) -> Issue {
 
 /// The issues of one member's schema for its (flattened) value.
 fn member_issues(schema: &Json, value: Option<&Json>, at: &str) -> Vec<Issue> {
-    if let Some(options) = schema.get("anyOf").and_then(Json::as_array) {
+    let options = |k: &str| schema.get(k).and_then(Json::as_array);
+    let only_one = options("oneOf");
+    if let Some(options) = only_one.or_else(|| options("anyOf")) {
         let Some(value) = value else {
             return Vec::new();
         };
         let mut results = Vec::new();
+        let mut taken = 0;
         for option in options {
             let found = member_issues(option, Some(value), at);
             if found.is_empty() {
-                return Vec::new();
+                taken += 1;
+            } else {
+                results.push(found);
             }
-            results.push(found);
+        }
+        // `oneOf` is one of them and no other.
+        if taken == 1 || (taken > 1 && only_one.is_none()) {
+            return Vec::new();
+        }
+        if taken > 1 {
+            results.clear();
         }
         let continuing: Vec<&Vec<Issue>> = results
             .iter()
@@ -622,6 +634,24 @@ mod tests {
         assert_eq!(said(json!({ "attributes": "x" })).0, "invalid");
         assert_eq!(said(json!({ "name": { "a": "x" } })).0, "structured");
         assert_eq!(ask(json!({ "name": true })), Ok(json!({ "name": "true" })));
+    }
+
+    /// One value or several, as a page sends the boxes that are ticked.
+    #[test]
+    fn a_member_of_one_value_or_several_is_a_list() {
+        let one = json!({ "type": "string", "maxLength": 4 });
+        let schema = json!({ "type": "object", "properties": {
+            "right": { "oneOf": [one, { "type": "array", "items": one }] },
+            "both": { "oneOf": [one, one] } } });
+        let ask = |v: Json| check_parsed(&v, "body", &schema);
+        for (sent, held) in [
+            (json!("t0r0"), json!(["t0r0"])),
+            (json!(["t0r0", "t0r1"]), json!(["t0r0", "t0r1"])),
+        ] {
+            assert_eq!(ask(json!({ "right": sent })).unwrap()["right"], held);
+        }
+        assert!(ask(json!({ "right": ["t0r0", "longer"] })).is_err());
+        assert!(ask(json!({ "both": "x" })).is_err());
     }
 
     #[test]

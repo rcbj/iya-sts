@@ -13,6 +13,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_gnap::grants::{By, Ending, Grants};
+use sts_gnap::interact::{PortalAnswer, PortalAnswered};
 use sts_gnap::js;
 use sts_gnap::proof::TlsPeer;
 use sts_gnap::refusal::Refusal;
@@ -185,6 +186,61 @@ impl Seam {
         family.shared().door.refresh();
         family.apart(|world, grants| {
             console::person_view(world, grants, username, query)
+        })
+    }
+
+    /// `Approval.pendingFor()`: the requests that wait for this person.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn waiting_for(&self, username: &str) -> Vec<Json> {
+        self.family()
+            .and_then(|family| {
+                family.apart(|_, grants| {
+                    grants.approval_rules().pending_for(username)
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    /// `gnapAsk()`: the levels a waiting request's step-up asks for, the
+    /// strongest first; none where it asks for none.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn asks_of(&self, username: &str, id: &str) -> Vec<String> {
+        let waiting = self.waiting_for(username);
+        let Some(one) = waiting.iter().find(|one| one["id"] == id) else {
+            return Vec::new();
+        };
+        let acrs: Vec<String> = one["acr"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(js::string)
+            .collect();
+        if acrs.is_empty() {
+            return acrs;
+        }
+        self.family()
+            .and_then(|family| {
+                family.apart(|_, grants| {
+                    grants.approval_rules().assess(&acrs, &json!({}), None).ask
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    /// `Approval.answer()`, on a thread that may wait; `None` before the
+    /// service has started.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn answer_for(
+        &self,
+        username: &str,
+        session: &Json,
+        id: &str,
+        answer: &PortalAnswer<'_>,
+    ) -> Option<Result<PortalAnswered, Refusal>> {
+        self.family()?.apart(|_, grants| {
+            let work = grants.answer_as_owner(username, session, id, answer);
+            // Boxed: what an answer starts is too large for a stack.
+            tokio::runtime::Handle::current().block_on(Box::pin(work))
         })
     }
 
