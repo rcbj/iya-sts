@@ -275,6 +275,14 @@ function ending(t, ask, alice) {
     other.status === HttpStatus.OK,
     'fixture: a chain of two, and the child\'s own delegation',
     JSON.stringify([top, child, other]));
+  const pages = require('../portal/web_agent_delegations');
+  const said = ask(alice, 'GET', ONE, { id: top.body.id }).body.delegation;
+  const table = pages.render({ kind: 'delegation', delegation: said },
+    { t: { html: String }, query: {} }).split('<details')[0];
+  t.check(said.delegateNames.length === 1 &&
+    said.delegateNames[0].indexOf('urn:') < 0 &&
+    table.indexOf(said.delegateNames[0]) > 0 && table.indexOf(b) < 0,
+  '4. the page names the agent it may be passed to', JSON.stringify(said));
   const open = function (agent, id) {
     return sessions.open({ agentId: agent, delegationId: id,
       audience: AUDIENCE }).session.id;

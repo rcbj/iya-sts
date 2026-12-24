@@ -315,6 +315,8 @@ class PortalAgentDelegations {
       resources: row.resources,
       operations: row.operations,
       delegates: row.delegates,
+      delegateNames: (row.delegates || []).map((one: string): string =>
+        this.nameOf(one) || one),
       depth: row.depth,
       approval: row.approval,
       backupApproverGroup: row.backupApproverGroup || '',
