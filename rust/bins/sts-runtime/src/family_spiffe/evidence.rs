@@ -23,7 +23,7 @@ use sts_pki::x509::keys::{der_to_pem, pem_to_der};
 use sts_spiffe::authority::bundle::FederationTrust;
 use sts_spiffe::authority::SpiffeAuthority;
 use sts_spiffe::ports::{
-    Deployment, LocalApi, LocalRefusal, Outbound, OutboundAnswer, OutboundAsk,
+    Deployment, LocalApi, LocalFailure, Outbound, OutboundAnswer, OutboundAsk,
     PathAsk, SshAuthorities, Trust,
 };
 use sts_trust::checks::Ask;
@@ -328,10 +328,10 @@ impl LocalApi for Evidence {
         &self,
         socket: &str,
         path: &str,
-    ) -> Result<Vec<u8>, LocalRefusal> {
+    ) -> Result<Vec<u8>, LocalFailure> {
         let answered = self.trust.outbound.get_local(socket, path).await;
         let status = answered.as_ref().map_or(0, |answer| answer.status);
-        let answer = Self::success(answered).map_err(|why| LocalRefusal {
+        let answer = Self::success(answered).map_err(|why| LocalFailure {
             refused: (400..500).contains(&status),
             why,
         })?;

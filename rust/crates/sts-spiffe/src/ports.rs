@@ -123,7 +123,7 @@ pub struct OutboundAnswer {
 /// Why a local API gave no document; `refused` where it answered that it
 /// will not (a 4xx), which asking again does not change.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LocalRefusal {
+pub struct LocalFailure {
     pub refused: bool,
     pub why: String,
 }
@@ -135,7 +135,7 @@ pub trait LocalApi: Send + Sync {
         &self,
         socket: &str,
         path: &str,
-    ) -> Result<Vec<u8>, LocalRefusal>;
+    ) -> Result<Vec<u8>, LocalFailure>;
 }
 
 /// The outbound door (`federation/federation_http.ts`). `Err` is its `why`,

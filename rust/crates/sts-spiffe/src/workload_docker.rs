@@ -221,7 +221,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::ports::LocalRefusal;
+    use crate::ports::LocalFailure;
 
     const ID: &str = "0123456789abcdef0123456789abcdef\
                       0123456789abcdef0123456789abcdef";
@@ -248,7 +248,7 @@ mod tests {
             &self,
             socket: &str,
             path: &str,
-        ) -> Result<Vec<u8>, LocalRefusal> {
+        ) -> Result<Vec<u8>, LocalFailure> {
             self.asked.lock().unwrap().push(format!("{socket} {path}"));
             let body = if !self.answers {
                 None
@@ -259,7 +259,7 @@ mod tests {
                 Some(json!({ "Id": "sha256:aa" }))
             };
             body.map(|b| b.to_string().into_bytes())
-                .ok_or(LocalRefusal {
+                .ok_or(LocalFailure {
                     refused: false,
                     why: "it answered 500".into(),
                 })

@@ -6,13 +6,17 @@
 //! there is no host to vet and no peer to verify; the family's switch, its
 //! times and its cap hold as for any request.
 
+use hyper::header::{HeaderValue, ACCEPT, USER_AGENT};
+use hyper::{HeaderMap, Method};
+use url::Url;
+
 use super::{
-    timeout, Answer, Body, How, Keep, OutboundDoor, Request, Unanswered,
+    Answer, Destination, Effect, Exchange, How, OutboundDoor, Unanswered,
     FEDERATION,
 };
-use hyper::header;
-use sts_core::unit;
-use tokio::net::UnixStream;
+
+/// The host such a request names: there is none, and an engine asks for one.
+const HOST: &str = "docker";
 
 impl OutboundDoor {
     /// `path` as the API at `socket` answers it.
@@ -25,30 +29,32 @@ impl OutboundDoor {
         self.policy()
             .sends(&FEDERATION)
             .map_err(|why| Unanswered::new(How::Off, why))?;
-        let wait = self.millis("federation.outboundTimeoutMs", 1);
+        let unbuilt = |why: String| Unanswered::new(How::Build, why);
+        let url = Url::parse(&format!("http://{HOST}{path}"))
+            .map_err(|e| unbuilt(e.to_string()))?;
+        let agent = HeaderValue::try_from(self.agent("federation"))
+            .map_err(|e| unbuilt(e.to_string()))?;
+        let mut headers = HeaderMap::new();
+        headers.insert(USER_AGENT, agent);
+        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         let cap = self.whole("federation.maxResponseBytes", 0);
-        let cap = usize::try_from(cap).unwrap_or(0);
-        let request = Request::builder()
-            .uri(path)
-            .header(header::HOST, "docker")
-            .header(header::ACCEPT, "application/json")
-            .header(header::USER_AGENT, self.agent("federation"))
-            .header(header::CONNECTION, "close")
-            .body(Body::empty())
-            .map_err(|e| Unanswered::new(How::Build, e.to_string()))?;
-        let asked = async {
-            let stream =
-                UnixStream::connect(socket).await.map_err(super::network)?;
-            Self::converse(stream, request, wait, cap, Keep::Memory).await
-        };
-        let deadline = self.millis("federation.outboundDeadlineMs", 0);
-        let deadline = deadline.max(wait);
-        match unit::waiting(timeout(deadline, asked)).await {
-            Ok(answered) => answered,
-            Err(_) => Err(Unanswered::new(
-                How::TimedOut,
-                format!("it did not answer within {} ms", deadline.as_millis()),
-            )),
-        }
+        self.exchange(Exchange {
+            to: Destination {
+                host: HOST.to_string(),
+                port: 80,
+                address: None,
+                path: Some(path.to_string()),
+                tls: None,
+            },
+            local: Some(socket.to_string()),
+            effect: Effect::Asks,
+            url,
+            method: Method::GET,
+            headers,
+            body: Vec::new(),
+            timeout: self.millis("federation.outboundTimeoutMs", 1),
+            cap: usize::try_from(cap).unwrap_or(0),
+        })
+        .await
     }
 }

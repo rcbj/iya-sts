@@ -64,7 +64,7 @@ use sts_trust::ports::{
     NamedFiles,
 };
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadBuf};
-use tokio::net::TcpStream;
+use tokio::net::{TcpStream, UnixStream};
 use tokio::sync::Notify;
 use tokio::time::timeout;
 use url::Url;
@@ -402,6 +402,8 @@ impl Drop for Place {
 enum Socket {
     Plain(TcpStream),
     Tls(tokio_openssl::SslStream<TcpStream>),
+    /// A socket of this host ([`OutboundDoor::get_local`]).
+    Local(UnixStream),
 }
 
 /// An open connection. Dropped, it is closed and its place given back.
@@ -420,6 +422,7 @@ impl AsyncRead for Connection {
         match &mut self.socket {
             Socket::Plain(s) => std::pin::Pin::new(s).poll_read(cx, into),
             Socket::Tls(s) => std::pin::Pin::new(s).poll_read(cx, into),
+            Socket::Local(s) => std::pin::Pin::new(s).poll_read(cx, into),
         }
     }
 }
@@ -433,6 +436,7 @@ impl AsyncWrite for Connection {
         match &mut self.socket {
             Socket::Plain(s) => std::pin::Pin::new(s).poll_write(cx, bytes),
             Socket::Tls(s) => std::pin::Pin::new(s).poll_write(cx, bytes),
+            Socket::Local(s) => std::pin::Pin::new(s).poll_write(cx, bytes),
         }
     }
 
@@ -443,6 +447,7 @@ impl AsyncWrite for Connection {
         match &mut self.socket {
             Socket::Plain(s) => std::pin::Pin::new(s).poll_flush(cx),
             Socket::Tls(s) => std::pin::Pin::new(s).poll_flush(cx),
+            Socket::Local(s) => std::pin::Pin::new(s).poll_flush(cx),
         }
     }
 
@@ -453,6 +458,7 @@ impl AsyncWrite for Connection {
         match &mut self.socket {
             Socket::Plain(s) => std::pin::Pin::new(s).poll_shutdown(cx),
             Socket::Tls(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+            Socket::Local(s) => std::pin::Pin::new(s).poll_shutdown(cx),
         }
     }
 }
@@ -481,6 +487,8 @@ pub struct Fetch<'a> {
 /// An HTTP request whose destination is settled.
 struct Exchange {
     to: Destination,
+    /// The socket of this host it goes over, in place of `to`.
+    local: Option<String>,
     effect: Effect,
     url: Url,
     method: Method,
@@ -576,6 +584,7 @@ impl OutboundDoor {
         let mut headers = HeaderMap::new();
         headers.insert(hyper::header::USER_AGENT, agent);
         let asked = Exchange {
+            local: None,
             to: Destination {
                 host,
                 port: url.port_or_known_default().unwrap_or(443),
@@ -776,6 +785,7 @@ impl OutboundDoor {
             None
         };
         self.exchange(Exchange {
+            local: None,
             effect: ask.effect,
             to: Destination {
                 host,
@@ -969,20 +979,15 @@ impl OutboundDoor {
         into: Keep<'_>,
     ) -> Result<Answer, Unanswered> {
         let request = request_of(&asked)?;
-        let connection = self.connect(&asked.to, asked.effect).await?;
-        Self::converse(connection, request, asked.timeout, asked.cap, into)
-            .await
-    }
-
-    /// One request and its answer over a connection that is made, `wait`
-    /// between two parts of it and `cap` bytes of body at most.
-    async fn converse(
-        connection: impl AsyncRead + AsyncWrite + Unpin + Send,
-        request: Request<Body>,
-        wait: Duration,
-        cap: usize,
-        into: Keep<'_>,
-    ) -> Result<Answer, Unanswered> {
+        let connection = match &asked.local {
+            None => self.connect(&asked.to, asked.effect).await?,
+            Some(at) => Connection {
+                socket: Socket::Local(
+                    UnixStream::connect(at).await.map_err(network)?,
+                ),
+                place: None,
+            },
+        };
         let (mut sender, conversation) =
             hyper::client::conn::http1::Builder::new()
                 .max_buf_size(ANSWER_HEADERS_MAX)
@@ -992,11 +997,14 @@ impl OutboundDoor {
         let quiet = || {
             Unanswered::new(
                 How::TimedOut,
-                format!("nothing was received for {} ms", wait.as_millis()),
+                format!(
+                    "nothing was received for {} ms",
+                    asked.timeout.as_millis()
+                ),
             )
         };
         let work = async {
-            let answer = timeout(wait, sender.send_request(request))
+            let answer = timeout(asked.timeout, sender.send_request(request))
                 .await
                 .map_err(|_| quiet())?
                 .map_err(network)?;
@@ -1014,15 +1022,19 @@ impl OutboundDoor {
                 _ => None,
             };
             let mut received = 0;
-            while let Some(part) =
-                timeout(wait, body.next()).await.map_err(|_| quiet())?
+            while let Some(part) = timeout(asked.timeout, body.next())
+                .await
+                .map_err(|_| quiet())?
             {
                 let part = part.map_err(network)?;
                 received += part.len();
-                if received > cap {
+                if received > asked.cap {
                     return Err(Unanswered::new(
                         How::TooLarge,
-                        format!("it answered with more than {} bytes", cap),
+                        format!(
+                            "it answered with more than {} bytes",
+                            asked.cap
+                        ),
                     ));
                 }
                 match &mut file {
@@ -1176,6 +1188,7 @@ impl OutboundDoor {
         }
         let answered = self
             .exchange(Exchange {
+                local: None,
                 // A status, a list or a certificate: OCSP asks by POST.
                 effect: Effect::Asks,
                 to: Destination {
