@@ -846,6 +846,7 @@ async function seed() {
 async function main() {
   log.debug("Entering main().");
   if (['127.0.0.1', 'localhost', '[::1]'].indexOf(HOST.hostname) < 0) {
+    log.debug("Leaving main(). Not a loopback service.");
     throw new Error('this changes settings: loopback services only');
   }
   state.ca = fs.readFileSync(process.env.STS_CA_FILE);

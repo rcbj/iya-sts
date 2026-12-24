@@ -233,13 +233,15 @@ The defaults, from each product's own documentation in December, 2026:
 A limit on **all** headers counts cookies too, and the smallest limit on the
 path is the one that decides.
 
-**This service's own limit is 16 KB for all request headers together.** Past
-it the answer is `431`, logged as `STS-HTTP-0026`. Every access token in the
+**This service's own limit is 16 KB for all request headers together over
+HTTP/1.1, and 64 KB over HTTP/2.** Past it an HTTP/1.1 request is answered
+`431`, logged as `STS-HTTP-0026`, and an HTTP/2 request has its stream refused
+with no status. Every access token in the
 table above fits. **A DPoP request signed with ML-DSA-87 in both places does
-not**: this service refuses it at `/oauth2/userinfo` and every other endpoint
+not over HTTP/1.1**: this service refuses it at `/oauth2/userinfo` and every other endpoint
 that takes a token.
 
-To accept one, start the container with
+To accept one over HTTP/1.1, start the container with
 `NODE_OPTIONS=--max-http-header-size=65536` in its environment, which was
 tested with exactly that request. There is no setting for it on the console.
 

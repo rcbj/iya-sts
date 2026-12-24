@@ -584,6 +584,14 @@ function main() {
     put(at, replaced(parts[at].join('\n'), row[2],
                      pretty(by.classical.xml), xmlAlgorithms(by)));
   });
+  // The envelope around the WS-Trust JWT, from the request that JWT came
+  // back on, so the two sections show one token. It has one algorithm.
+  const envelope = find('### WS-Trust RSTR carrying a JWT');
+  put(envelope, parts[envelope].join('\n').replace(
+    /```xml\n[\s\S]*?\n```/, function () {
+      return '```xml\n' + pretty(captured.classical.wstrustJwt.classical
+        .response) + '\n```';
+    }));
   CERTIFICATES.forEach(function (row) {
     const at = find(row[0]);
     const lines = ['| Authorities | Signed with | Size (DER) |',
