@@ -604,7 +604,8 @@ class WebShell {
       // so the leaf was an EMPTY crumb — "Admin console ›" with nothing after
       // it — on exactly the pages whose title is the only thing saying what
       // happened.
-      const label = item ? item.label : (active || title);
+      const label = item ? item.label
+        : ((!up && title) || active || title);
       if (up) {
         crumbs.push({ label: label, href: up.href,
                       // Said in the tooltip rather than in the crumb, because

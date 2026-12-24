@@ -2742,7 +2742,7 @@ class WebKit {
    *   `password`, `long` for a text area, `select`, `checkbox` for a
    *   yes/no pair, `checks` for a box per choice), `choices` for a select
    *   or boxes (`value`, `label`), `draw` for the control of a `drawn`
-   *   field (with `search` when it holds one, `searching` while that is
+   *   field (with `search`, the name of the search it holds, `searching` while that is
    *   open, and `many` when it is several boxes), `checkedValue`,
    *   `uncheckedValue`, `boxLabel` and `uncheckedLabel` for the pair,
    *   `value` (what it starts with), `required`, `placeholder`, and `attrs`
@@ -2858,8 +2858,9 @@ class WebKit {
           WebKit.esc((when.values || []).join(' ')) + '"'
         : '';
       const labelText = WebKit.unescapeText(WebKit.plainTextOf(row.label));
-      return '<div id="fgc-' + WebKit.esc(id) + '" class="fg-cell' +
-        (active ? ' fg-required' : '') +
+      // A search answers at its own name (`fieldSearchOf()`).
+      return '<div id="fgc-' + WebKit.esc(row.search || id) +
+        '" class="fg-cell' + (active ? ' fg-required' : '') +
         (row.search ? ' fg-search' : '') +
         (row.searching ? ' fg-search-open' : '') + '"' +
         (row.search ? ' tabindex="-1"' : '') + ' data-label="' +

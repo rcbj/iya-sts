@@ -379,8 +379,10 @@ class PortalOffers {
       try {
         one();
       } catch (e) {
+        // Not known to be empty, so the tab is drawn: its page says why.
         log.debug("Caught in PortalOffers.agentsOf(): " + what + ": " +
                   ((e && e.message) || e));
+        out[what] = true;
       }
       log.debug("Leaving read().");
     };
@@ -388,18 +390,18 @@ class PortalOffers {
       log.debug("Leaving PortalOffers.agentsOf(). Nobody.");
       return out;
     }
-    read('approvals', function (): void {
+    read('agentApprovals', function (): void {
       out.waiting.agentApprovals = require('./portal_agent_approvals')
         .PortalAgentApprovals.pending(require('../common/agent_approvals')
           .waitingFor(name));
     });
-    read('hosts', function (): void {
+    read('agentHosts', function (): void {
       const keys = require('../common/agent_administration')
         .fromPortal({ username: name }).keys || [];
       out.agentHosts = require('../common/agent_hosts')
         .stewardedBy(keys).length > 0;
     });
-    read('sponsorships', function (): void {
+    read('agentSponsorships', function (): void {
       const view = require('./portal_agent_sponsorships').view(name, {});
       out.waiting.agentSponsorships = view.paging.total;
       out.agentSponsorships = view.accountable || view.paging.total > 0 ||
@@ -438,10 +440,9 @@ class PortalOffers {
       piv: PortalOffers.pivEnrolOn() || !!h.piv,
       ssh: PortalOffers.sshIssueOn(),
       openpgp: openpgp || mail || !!h.openpgp || !!h.smime,
-      // Drawn unless the person is known to have nothing in it. The other
-      // tabs of Agents are for everybody.
-      agentHosts: h.agentHosts !== false,
-      agentSponsorships: h.agentSponsorships !== false
+      // The other tabs of Agents are for everybody.
+      agentHosts: !!h.agentHosts,
+      agentSponsorships: !!h.agentSponsorships
     };
     const anyTab = tabs.hardware || tabs.oath || tabs.yubiotp || tabs.piv ||
       tabs.ssh || tabs.openpgp;

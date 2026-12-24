@@ -190,7 +190,7 @@ class AgentPeople {
    */
   static words(t: Json, token: string, label: string, post: string,
                finds: Json): Json {
-    return { label: label, type: 'drawn', search: true,
+    return { label: label, type: 'drawn', search: token,
              many: AgentPeople.many(token),
              searching: !!(finds || {})[token],
              draw: (id: string, value: unknown, attrs: string): string =>

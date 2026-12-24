@@ -1,6 +1,6 @@
 ---
 title: "Directory → Agents is one page with tabs"
-kind: feature
+kind: changed
 issue: 3272
 ---
 

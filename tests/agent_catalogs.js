@@ -360,7 +360,9 @@ function literals(html) {
   const out = shown.map(function (piece) {
     return piece.replace(/&[a-z0-9#]+;/gi, ' ').trim();
   }).filter(function (piece) {
-    return /\p{L}/u.test(piece) && IDENTIFIERS.indexOf(piece) < 0;
+    // A date and time as it is typed is no word.
+    return /\p{L}/u.test(piece) && !/^[\d-]+T[\d:]+Z$/.test(piece) &&
+      IDENTIFIERS.indexOf(piece) < 0;
   });
   log.debug("Leaving literals(). " + out.length);
   return out;

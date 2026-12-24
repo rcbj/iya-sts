@@ -490,7 +490,14 @@ const PortalAgentTabs = require('../portal/web_agent_tabs');
         if (PortalShell.pageHidden(path, onOffers) !== false) {
           parts.push('hidden-on');
         }
-        if (onNav.indexOf(href) < 0) {
+        // A tab is not in the column; its own bar leaves it out (#3272).
+        const tabbed = tabKeys.indexOf(key) >= 0;
+        const barred = function (offers) {
+          return PortalAgentTabs.shown(offers).some(function (one) {
+            return one.key === key;
+          });
+        };
+        if (tabbed ? !barred(onOffers) : onNav.indexOf(href) < 0) {
           parts.push('nav-on');
         }
         if (!offCat.pages || offCat.pages[key] !== false) {
@@ -500,7 +507,7 @@ const PortalAgentTabs = require('../portal/web_agent_tabs');
         if (PortalShell.pageHidden(path, offOffers) !== true) {
           parts.push('hidden-off');
         }
-        if (offNav.indexOf(href) >= 0) {
+        if (tabbed ? barred(offOffers) : offNav.indexOf(href) >= 0) {
           parts.push('nav-off');
         }
         if (offNav.indexOf(neighborHref) < 0) {

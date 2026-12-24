@@ -5023,6 +5023,38 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
+## GET /admin-api/agents/new
+
+`getNewAgentForm`
+
+**What an agent may be registered with, and which of it is required**
+
+The create's fields in `createFields`, each with `required` — `owner` and `sponsor` are the two the create refuses without (STS-AGENT-0001, STS-AGENT-0002); the rest are optional. **It registers nothing**: the create is `POST /admin-api/agents/create`.
+
+**Mirrors** `GET /admin/agents/new` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The fields, and which are required.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `createFields` | list | yes |  |
+| `createFields[]` | object |  | One field of a directory object's create (#1132): the name the create takes it under and whether the create refuses without it. A field is required exactly when the create refuses an empty or absent value; every other field is optional. |
+| `createFields[].name` | string | yes |  |
+| `createFields[].required` | boolean | yes |  |
+| `createFields[].requiredWhen` | object |  | A field required for some choices only: the create refuses without it when `field` holds one of `values` — `*` meaning any value at all, so two fields that go together each name the other — and is otherwise indifferent. `required` is false for such a field. |
+| `createFields[].requiredWhen.field` | string | yes |  |
+| `createFields[].requiredWhen.values` | list | yes |  |
+| `createFields[].requiredWhen.values[]` | string |  |  |
+
 ## POST /admin-api/agents/quarantine
 
 `quarantineAgent`

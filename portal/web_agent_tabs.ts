@@ -37,6 +37,9 @@ type PortalPage = import('../types/account-api').PortalPage;
 interface AgentTab {
   // The address of its list.
   path: string;
+  // What the console calls it, where each has a switch (Portal pages).
+  label: string;
+  heading: string;
   // Its member of `offers`, and its name in `portalAgents.tabs`.
   key: string;
   // How many wait for the person, from the list's own answer.
@@ -45,11 +48,16 @@ interface AgentTab {
 
 const TABS: AgentTab[] = [
   { path: kit.BASE + '/agent-approvals', key: 'agentApprovals',
+    label: 'Agent approvals', heading: 'Approval tasks waiting for you',
     waiting: (view: Json): unknown => view.waiting },
-  { path: kit.BASE + '/agent-notifications', key: 'agentNotifications' },
-  { path: kit.BASE + '/agent-delegations', key: 'agentDelegations' },
-  { path: kit.BASE + '/agent-hosts', key: 'agentHosts' },
+  { path: kit.BASE + '/agent-notifications', key: 'agentNotifications',
+    label: 'Agent notifications', heading: 'Notifications for you' },
+  { path: kit.BASE + '/agent-delegations', key: 'agentDelegations',
+    label: 'Agent delegations', heading: 'What agents may do for you' },
+  { path: kit.BASE + '/agent-hosts', key: 'agentHosts',
+    label: 'Agent hosts', heading: 'Agent hosts you own or operate' },
   { path: kit.BASE + '/agent-sponsorships', key: 'agentSponsorships',
+    label: 'Agent sponsorships', heading: 'Agents you are asked to sponsor',
     waiting: (view: Json): unknown => view.paging && view.paging.total }
 ];
 
