@@ -3407,6 +3407,43 @@ const CODES = [
       'act, because the transfer policy did not permit it; the line names ' +
       'the rule (#3259).',
     spec: 'none — recorded, and the asking cell refuses' },
+  { code: 'STS-CELL-0222',
+    summary: 'Another cell did not say which approvals of agents\' ' +
+      'transactions wait there for a person homed here: it could not be ' +
+      'reached, did not answer in time, or could not say. The page says ' +
+      'that something may be missing (#3259).',
+    spec: 'none — a warning in the log; HTTP 503 for that cell\'s own page' },
+  { code: 'STS-CELL-0223',
+    summary: 'The approvals that wait here for people homed in another cell ' +
+      'are not released to it, because the transfer policy does not permit ' +
+      'it; the line names the rule. That cell is told only how many there ' +
+      'are (#3259).',
+    spec: 'none — recorded' },
+  { code: 'STS-CELL-0224',
+    summary: 'A person\'s answer to an agent\'s transaction was sent to the ' +
+      'cell that holds it, which did not say what became of it. It may ' +
+      'have been recorded there. It is not sent again; the person reads ' +
+      'the list again (#3259).',
+    spec: 'HTTP 503' },
+  { code: 'STS-CELL-0225',
+    summary: 'A person\'s answer to an agent\'s transaction could not be ' +
+      'sent to the cell that holds it, so nothing was recorded (#3259).',
+    spec: 'HTTP 503' },
+  { code: 'STS-CELL-0226',
+    summary: 'A list of approvals or an answer named a region that is none ' +
+      'for this person in this realm; refused as a request that does not ' +
+      'exist (#3259).',
+    spec: 'HTTP 400' },
+  { code: 'STS-CELL-0227',
+    summary: 'A cell asked about the approvals of somebody the routing ' +
+      'index does not home there, and was refused (#3259).',
+    spec: 'none — the operation fails at the asking cell' },
+  { code: 'STS-CELL-0228',
+    summary: 'An approver homed in another cell could not be told of an ' +
+      'agent\'s transaction: the routing index could not be read, or the ' +
+      'notice could not be queued. The request is on their list all the ' +
+      'same (#3259).',
+    spec: 'none — a warning in the log' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +

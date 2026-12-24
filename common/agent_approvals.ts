@@ -247,6 +247,8 @@ interface ApprovalDeps {
   /** Asks the access-control policy (`agent_administration.ts`). */
   administration(): Json;
   mail(): Json;
+  // Tells people who may be homed in another cell.
+  cells(): Json;
   audit(): Json;
   scheduler(): Json;
 }
@@ -347,6 +349,9 @@ class AgentApprovals {
       },
       mail: function (): Json {
         return require('./mail');
+      },
+      cells: function (): Json {
+        return require('./cell_approvals');
       },
       audit: function (): Json {
         return require('./audit');
@@ -665,7 +670,8 @@ class AgentApprovals {
   // Tells people that something waits, and which agents ask, by the names
   // they are registered under. The message does not say what: the transaction
   // is shown only to somebody who signed in.
-  private notify(row: ApprovalRow, people: string[]): void {
+  // Somebody homed in another cell is told by their home (#3259).
+  private async notify(row: ApprovalRow, people: string[]): Promise<void> {
     const { log } = this.deps;
     const mail = this.deps.mail();
     const approvers = this.deps.approvers;
@@ -673,7 +679,7 @@ class AgentApprovals {
     const agents = row.agents.map(function (one) {
       return approvers.nameOf(one) || one;
     }).join(' > ');
-    people.forEach(function (username) {
+    await this.deps.cells().tell(row, people, function (username: string) {
       // It never throws, and a person with no address still has the queue.
       mail.send({ username: username, template: 'agent-approval-waiting',
                   values: { user: username, agents: agents },
@@ -887,7 +893,7 @@ class AgentApprovals {
     this.record(row, 'agent.approval.requested', asked.agentId, 'success',
       'An agent asked for the approval of one transaction.');
     require('./agent_metrics').record('approvalsRequested', asked.agentId);
-    this.notify(row, people);
+    await this.notify(row, people);
     log.debug("Leaving AgentApprovals.ask(). Asked " + people.length + ".");
     return this.stateRefusal(row);
   }
@@ -941,7 +947,7 @@ class AgentApprovals {
     }) as ApprovalRow;
     this.record(written, 'agent.approval.escalated', '', 'success',
       'A transaction nobody answered was put to a group.');
-    this.notify(written, added);
+    await this.notify(written, added);
     log.debug("Leaving AgentApprovals.widen(). " + added.length);
     return added.length > 0;
   }
@@ -1402,6 +1408,20 @@ class AgentApprovals {
     return rows.map(function (row) {
       return self.view(row);
     });
+  }
+
+  /**
+   * Whether any request here was put to a person, answered or not.
+   *
+   * @param username - the person
+   * @returns true when one was
+   */
+  anyFor(username: string): boolean {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.anyFor().");
+    const who = String(username || '').toLowerCase();
+    log.debug("Leaving AgentApprovals.anyFor().");
+    return !!who && store.keys('asked:' + who).length > 0;
   }
 
   /**

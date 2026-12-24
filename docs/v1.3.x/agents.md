@@ -1176,7 +1176,10 @@ no more rights in the other cells from their next request on.
   transfer that is not permitted. An agent can still be stopped by an
   administrator who is homed in the cell that is asked.
 
-An approval that is waiting is kept in the cell that asked for it. Within one
+**Approvals.** A transaction that waits for a person stays in the cell the agent
+asked in, and the person answers it from the portal of their own cell. How that
+looks, and what the transfer rules change, is in
+[Agent approvals](agent-approvals.md#in-a-service-of-several-regions). Within one
 cell a transaction of a delegation is approved once and used for one token, also
 when it is asked for with two tokens. Two cells do not share that record: the
 same transaction that is asked for in two cells is two requests, and each one

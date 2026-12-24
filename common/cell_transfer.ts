@@ -33,6 +33,9 @@
 //     side is then the JURISDICTION the client declares
 //     (`servingJurisdiction`), since a service provider is in no cell, and
 //     no is "out of scope" — not pushed, deprovisioned if pushed before.
+//     With `agent-approval` (#3259) it is what WAITS here for one person,
+//     asked by the cell that holds the request, with the person's home as the
+//     serving side; no is a number and nothing else.
 //
 // **NOTHING HERE DECIDES.** rcbj's rule is that every authorization decision is
 // a rule of the issuance policy and code supplies facts: this gathers them —

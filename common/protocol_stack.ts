@@ -2285,6 +2285,9 @@ class ProtocolStack {
     // arrangement — a library whose install() registers one operation.
     require('./cell_rehome').install();
     require('./cell_people').install();
+    // What waits here for an approver homed elsewhere, and their answer
+    // (#3259): three operations on the channel and no route.
+    require('./cell_approvals').install();
     // And the queue of what one cell owes another: its store is declared
     // before persistence starts, so a start takes up what was queued, and
     // its sweep is registered. No route, no slot.

@@ -1193,6 +1193,22 @@ class AgentStanding {
   }
 
   /**
+   * Whether anything is kept here that a person gave, or that lets an agent
+   * act for them. It reads nobody: the subject is the key.
+   *
+   * @param subject - the person, as `urn:uuid:<entryUUID>`
+   * @returns true when something is
+   */
+  anyFor(subject: string): boolean {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.anyFor().");
+    const who = String(subject || '').toLowerCase();
+    log.debug("Leaving AgentStanding.anyFor().");
+    return !!who && (store.keys('by:' + who).length > 0 ||
+      store.keys('person:' + who).length > 0);
+  }
+
+  /**
    * What a person is to a standing approval, for the access-control policy.
    *
    * @param id - the approval

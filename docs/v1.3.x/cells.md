@@ -60,7 +60,10 @@ the session locally. The home cell stays in charge:
 **People behind AI agents.** The same setting decides whether another cell may
 ask if the owner, the sponsor, or an operator of an agent stands, and in which
 groups that count they are. No session and no attribute is copied for it. See
-[People in other cells](agents.md#people-in-other-cells).
+[People in other cells](agents.md#people-in-other-cells). It also decides, in the
+other direction, whether a person's home may show the approvals that wait for
+them in another cell, or only how many there are. See
+[In a service of several regions](agent-approvals.md#in-a-service-of-several-regions).
 
 **A hard geofence.** With `cells.hardGeofence` on, a person reaching a cell
 outside their home jurisdiction (and not permitted by a listed transfer) is

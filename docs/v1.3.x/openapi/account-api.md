@@ -1631,6 +1631,8 @@ The door of the portal's `POST /portal/activate`.
 
 One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the operation, the resource, its details, the payee and the amount of a payment, and what the token would allow. Twenty rows. The query does not name a person.
 
+In a service of several regions the list holds what waits in every region that answers and may say so. `elsewhere` names the others: say that something may be missing where the reason is `silent`. `region` asks for one region's own page.
+
 The door of the portal's `GET /portal/agent-approvals`.
 
 Scope: `account:manage`.
@@ -1640,6 +1642,7 @@ Scope: `account:manage`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `page` | query | string |  | The page, from 1. |
+| `region` | query | string |  | One region's own page, by the `region` of an `elsewhere` entry. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1647,12 +1650,20 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `elsewhere` | list |  | In a service of several regions: those whose requests are not all here. |
+| `elsewhere[]` | object |  | A region whose requests are not all in the list. |
+| `elsewhere[].reason` | one of `silent`, `withheld`, `more` | yes | `silent`: it did not answer, so something may be missing. `withheld`: the realm's transfer rules let it say only how many there are. `more`: it holds more than were sent. |
+| `elsewhere[].region` | string | yes | The region, for the query's `region`. |
+| `elsewhere[].standing` | integer | yes | How many standing approvals are there and are not in the list. |
+| `elsewhere[].view` | boolean | yes | Whether the region's own page can be opened with `region`. |
+| `elsewhere[].waiting` | integer | yes | How many requests wait there and are not in the list. |
 | `kind` | one of `tasks` |  |  |
 | `paging` | object |  | One page of a portal list. |
 | `paging.page` | integer |  |  |
 | `paging.pages` | integer |  |  |
 | `paging.per` | integer |  |  |
 | `paging.total` | integer |  |  |
+| `region` | string |  | With the query's `region`: the one region this page is of. |
 | `rows` | list |  |  |
 | `rows[]` | object |  | One transaction an agent asks this person to approve. |
 | `rows[].agentId` | string |  | The agent that asks, which may be a gateway the acting agent went through. |
@@ -1674,6 +1685,7 @@ Scope: `account:manage`.
 | `rows[].id` | string |  |  |
 | `rows[].operation` | string |  | What the agent wants to do. |
 | `rows[].payee` | string |  | Only a payment has a payee, an amount and a currency. |
+| `rows[].region` | string |  | The region that holds it, where that is not the person's home. An answer names it. It means nothing to anybody else. |
 | `rows[].relationshipId` | string |  | The delegation the agent acts on. |
 | `rows[].repeat` | object |  | What a person who approves this may let the agent repeat. Absent where the agent's policy allows none. |
 | `rows[].repeat.choose` | boolean | yes | Whether the person may choose fewer of either. |
@@ -1703,6 +1715,7 @@ Scope: `account:manage`.
 | `standing[].limits[].value` | string | yes |  |
 | `standing[].maxRuns` | integer | yes |  |
 | `standing[].operation` | string | yes |  |
+| `standing[].region` | string |  | The region that holds it, where that is not the person's home. An answer names it. It means nothing to anybody else. |
 | `standing[].relationshipId` | string | yes |  |
 | `standing[].resource` | string | yes |  |
 | `standing[].runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
@@ -1764,13 +1777,31 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
+**503**: The region asked for did not answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
 ## POST /account-api/agent-approvals
 
 `answerAgentApproval`
 
 **Approves or denies one agent transaction, or revokes a standing approval**
 
-`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the execution session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused.
+`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the execution session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused. `region` is the row's own, for one another region holds: the answer is sent there once. A 503 says that nothing was recorded, or that the region did not say whether it was: read the list again before you answer again.
 
 The door of the portal's `POST /portal/agent-approvals`.
 
@@ -1794,6 +1825,7 @@ Scope: `account:manage`.
 | `id` | string | yes | The request's id, or the standing approval's. |
 | `limits` | list, or string |  |  |
 | `limits[]` | string |  |  |
+| `region` | string |  | The `region` of the row, where it has one. |
 | `runs` | string |  | How many runs, this one included, where the person may choose. Left out, the policy's. |
 | `standing` | one of `yes` |  | With `approve`: let the agent repeat it. |
 
@@ -1848,13 +1880,21 @@ Scope: `account:manage`.
 | `error` | string |  |  |
 | `errors` | list | yes |  |
 | `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean | yes |  |
 | `stepUp` | object |  |  |
 | `stepUp.acrValues` | string |  |  |
 | `stepUp.maxAge` | number |  |  |
 | `stepUp.prompt` | string |  |  |
 
-**503**: Whether the request had already been answered could not be asked, so nothing was recorded. Try again after `Retry-After`.
+**503**: With `Retry-After`: whether the request had already been answered could not be asked, so nothing was recorded; try again. Without it: the region that holds the request could not be reached, or did not say what became of the answer; read the list again.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

@@ -276,6 +276,40 @@ policy can need an approval for an operation, and so can another delegation of
 the chain. Where the realm's policy asks each time for an operation the
 delegation lists, the page names that operation.
 
+### In a service of several regions
+
+An agent can ask in a region other than the one the person is homed in. The
+request stays there. When the person opens **Agent approvals**, the portal asks
+every other region at once what waits for them, and shows one list. The answer
+is sent to the region that holds the request, and that region decides: it asks
+its own policy, and it measures the age of the sign-in by its own clock and its
+own setting.
+
+* **The transfer rules apply.** A request leaves its region only where the realm
+  permits the transfer to the person's home, in `cells.permittedTransfers`.
+  Where it does not, the page shows how many requests wait there, says why it
+  shows no more, and links to that region's own page. With
+  `cells.hardGeofence` on, there is no link, and the person cannot answer from
+  there.
+* **A region that does not answer in three seconds** is named as a gap: the
+  page says that something may be missing. It never says that nothing waits
+  when it does not know.
+* **When the outcome is not known.** A connection can fail after the answer was
+  sent. The page then says so and reads the list again. The service does not
+  send the answer a second time.
+* **Messages.** The person's home sends the message that something waits. It
+  names the agents only where the transfer is permitted.
+
+| Code | Meaning |
+|---|---|
+| `STS-CELL-0222` | A cell did not say what waits there. Logged once until it changes. |
+| `STS-CELL-0223` | A cell tells another only the number, because the transfer is not permitted. |
+| `STS-CELL-0224` | An answer was sent and its outcome is not known. |
+| `STS-CELL-0225` | An answer could not be sent. Nothing was recorded. |
+| `STS-CELL-0226` | A request named a region that is none for this person. |
+| `STS-CELL-0227` | A cell asked about a person who is not homed there. |
+| `STS-CELL-0228` | An approver homed in another cell could not be told. The request is on their list. |
+
 ## When something goes wrong
 
 A [restriction hold](agents.md#restriction-holds) stops every agent acting for

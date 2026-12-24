@@ -921,6 +921,15 @@ class CommonProperties {
   static readonly CELL_PEOPLE_ROUNDS = 3;
   static readonly CELL_PEOPLE_DEPTH = 8;
   static readonly CELL_PEOPLE_NAME = 1024;
+  // common/cell_approvals.ts: how long the list of what waits for a person
+  // waits for the other cells, how many requests and how many standing
+  // approvals one of them may answer with, how much of a clock's difference
+  // between two cells is none, and how long a tag that stands for a cell is
+  static readonly CELL_APPROVALS_ANSWER_MS = 3000;
+  static readonly CELL_APPROVALS_ROWS = 100;
+  static readonly CELL_APPROVALS_STANDING = 50;
+  static readonly CELL_APPROVALS_SKEW_S = 60;
+  static readonly CELL_APPROVALS_TAG = 22;
   // common/xml_rsa_grandfathered.js
   static readonly CLAIM_MS = 10 * 60 * 1000;
   // common/xml_rsa_grandfathered.js

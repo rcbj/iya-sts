@@ -13,3 +13,11 @@ holds for one request. The realm's transfer rules
 or does not answer, the request is refused as unavailable, and the audit record
 carries `STS-CELL-0219` or `STS-CELL-0220`. See
 [People in other cells](agents.md#people-in-other-cells).
+
+A transaction that waits in another cell is on the person's **Agent approvals**
+page at home, and is answered from there. Where the realm does not permit the
+transfer, the page shows how many wait and links to that cell's own page. See
+[In a service of several regions](agent-approvals.md#in-a-service-of-several-regions).
+
+Between cells, a request that changes something is no longer sent to a second
+node after a connection to the first one was made.

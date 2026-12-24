@@ -25,6 +25,11 @@
 // where the delegation says `webauthn`. A denial needs neither: it stops
 // something, and nobody should have to sign in again to do that. What the
 // session proved is read from the sign-on session, never from the request.
+//
+// IN A SERVICE OF SEVERAL CELLS a request stays in the cell the agent asked in
+// and the portal is the person's home (#3259): `common/cell_approvals.ts` asks
+// the others for theirs, and carries an answer to the one that holds the row.
+// `decided()` is what every cell does with an answer.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -32,6 +37,7 @@ import InstanceSlot = require('../common/instance_slot');
 import ModelZod = require('../common/model_zod');
 import PortalProperties = require('./properties');
 import HttpStatus = require('../common/http_status');
+import errorCodes = require('../common/error_codes');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -48,6 +54,9 @@ const STANDING_SHOWN = 50;
 const OVER = ['STS-AGENT-0206', 'STS-AGENT-0494', 'STS-AGENT-0499',
               'STS-AGENT-0500'];
 
+// The refusals where nothing was recorded because a store could not be asked.
+const UNSAVED = ['STS-AGENT-0501', 'STS-AGENT-0213'];
+
 interface ApprovalDeps {
   log: { debug(message: string): void };
   approvals: () => Json;
@@ -56,6 +65,9 @@ interface ApprovalDeps {
   stepUp: () => Json;
   authn: () => Json;
   administration: () => Json;
+  // What the other cells of the service hold (#3259).
+  cells: () => Json;
+  errorCodes: typeof errorCodes;
   setting: (key: string) => number;
 }
 
@@ -110,6 +122,8 @@ class PortalAgentApprovals {
       stepUp: (): Json => require('../oauth-oidc/step_up'),
       authn: (): Json => require('../authn/authn'),
       administration: (): Json => require('../common/agent_administration'),
+      cells: (): Json => require('../common/cell_approvals'),
+      errorCodes: errorCodes,
       setting: (key: string): number =>
         Number(require('../common/config').value(key))
     };
@@ -135,42 +149,107 @@ class PortalAgentApprovals {
   }
 
   /**
-   * One page of the rows that name this person, and nobody else.
+   * The pager of a list, at a page there is.
+   *
+   * @param total - how many rows there are
+   * @param asked - the page that was asked for
+   * @returns `{ page, pages, per, total }`
+   */
+  pagingOf(total: number, asked: unknown): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.pagingOf().");
+    const pages = Math.max(1, Math.ceil(total / PER_PAGE));
+    log.debug("Leaving PortalAgentApprovals.pagingOf().");
+    return { page: Math.min(pages, this.pageOf({ page: asked })),
+             pages: pages, per: PER_PAGE, total: total };
+  }
+
+  /**
+   * What this cell holds for a person: the requests that wait for them, and
+   * the standing approvals that are still good.
+   *
+   * @param username - the person
+   * @returns `{ rows, standing }`, neither drawn
+   */
+  held(username: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.held().");
+    log.debug("Leaving PortalAgentApprovals.held().");
+    return { rows: username ? this.deps.approvals().waitingFor(username) : [],
+             standing: username ? this.repeating(username) : [] };
+  }
+
+  /**
+   * Why the policy does not let a caller read their list, or null.
+   *
+   * @param who - the caller, as `agent_administration.ts` describes them
+   * @returns the refusal, or null
+   */
+  mayList(who: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.mayList().");
+    log.debug("Leaving PortalAgentApprovals.mayList().");
+    return this.deps.administration().decide({ kind: 'agent-approval',
+      id: '', act: 'list', caller: who });
+  }
+
+  // The person, as the other cells are asked about them (#3259).
+  private askerOf(caller: AccountCaller, who: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.askerOf().");
+    const claims = (caller as Json).claims;
+    log.debug("Leaving PortalAgentApprovals.askerOf().");
+    return { subject: /^urn:uuid:/i.test(String(caller.sub || ''))
+      ? String(caller.sub) : '', username: caller.username,
+    clientId: String(caller.clientId || ''),
+    parties: this.deps.agents().Agents.partiesOf(claims).concat(
+      caller.parties || []),
+    delegated: who.kind === 'delegated' || caller.delegated === true };
+  }
+
+  /**
+   * One page of the rows that name this person, and nobody else: this cell's
+   * and, in a service of several, those of every cell that says so.
    *
    * @param caller - the signed-in person
    * @param query - `page`
-   * @returns `{ kind, rows, paging }`
+   * @param who - the same, as the policy is told it
+   * @returns a promise of `{ kind, rows, paging }`
    */
-  private page(caller: AccountCaller | null, query: Json): Json {
+  private async page(caller: AccountCaller, query: Json, who: Json):
+      Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering PortalAgentApprovals.page().");
-    const username = caller ? String(caller.username || '') : '';
-    const mine: Json[] = username
-      ? this.deps.approvals().waitingFor(username) : [];
-    const pages = Math.max(1, Math.ceil(mine.length / PER_PAGE));
-    const asked = this.pageOf(query);
-    const at = Math.min(pages, asked);
-    const self = this;
-    const shown = mine.slice((at - 1) * PER_PAGE, at * PER_PAGE)
-      .map(function (row: Json): Json {
-        return self.task(row);
+    const mine = this.held(caller.username);
+    const far = await this.deps.cells().waiting(this.askerOf(caller, who));
+    const order = function (x: Json, y: Json): number {
+      return x.id < y.id ? -1 : (x.id > y.id ? 1 : 0);
+    };
+    const rows = mine.rows.concat(far.rows).sort(function (x: Json, y: Json) {
+      return Date.parse(x.at) - Date.parse(y.at) || order(x, y);
+    });
+    const standing = mine.standing.concat(far.standing).sort(
+      function (x: Json, y: Json) {
+        return Date.parse(y.at) - Date.parse(x.at) || order(x, y);
       });
-    const standing = username
-      ? this.repeating(username) : [];
+    const paging = this.pagingOf(rows.length, query && query.page);
+    const self = this;
     log.debug("Leaving PortalAgentApprovals.page(). " +
-      mine.length + " row(s).");
+      rows.length + " row(s).");
+    // What another cell holds is drawn there.
     return Object.assign({
       kind: 'tasks',
-      rows: shown,
-      paging: { page: at, pages: pages, per: PER_PAGE,
-                total: mine.length }
-    }, {
+      rows: rows.slice((paging.page - 1) * PER_PAGE, paging.page * PER_PAGE)
+        .map(function (row: Json): Json {
+          return row.region ? row : self.task(row);
+        }),
+      paging: paging,
       standing: standing.slice(0, STANDING_SHOWN).map(
         function (row: Json): Json {
-          return self.standingRow(row);
+          return row.region ? row : self.standingRow(row);
         }),
-      standingTotal: standing.length
-    });
+      standingTotal: mine.standing.length + far.standingTotal
+    }, far.elsewhere.length ? { elsewhere: far.elsewhere } : {});
   }
 
   /**
@@ -179,7 +258,7 @@ class PortalAgentApprovals {
    * @param row - the request
    * @returns the row the page draws
    */
-  private task(row: Json): Json {
+  task(row: Json): Json {
     const { log } = this.deps;
     log.debug("Entering PortalAgentApprovals.task().");
     const self = this;
@@ -210,8 +289,13 @@ class PortalAgentApprovals {
     return out;
   }
 
-  // The members the portal shows of a standing approval.
-  private standingRow(row: Json): Json {
+  /**
+   * The members the portal shows of a standing approval.
+   *
+   * @param row - the standing approval
+   * @returns the row the page draws
+   */
+  standingRow(row: Json): Json {
     const { log } = this.deps;
     log.debug("Entering PortalAgentApprovals.standingRow().");
     log.debug("Leaving PortalAgentApprovals.standingRow().");
@@ -262,69 +346,63 @@ class PortalAgentApprovals {
     log.debug("Leaving PortalAgentApprovals.signInOf(). " + !!assessed);
     return { age: assessed && Number.isFinite(assessed.elapsed)
       ? Math.max(0, assessed.elapsed) : null,
-    limit: this.deps.setting('agents.approvalAuthenticationAgeS'),
+    limit: this.signInLimit(),
     classes: assessed && assessed.met === true ? ['phr'] : [] };
   }
 
+  /**
+   * How old a sign-in may be to approve, in seconds: this cell's setting.
+   *
+   * @returns the seconds
+   */
+  signInLimit(): number {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.signInLimit().");
+    log.debug("Leaving PortalAgentApprovals.signInLimit().");
+    return this.deps.setting('agents.approvalAuthenticationAgeS');
+  }
+
   // The sign-in that would do, for the page to ask for.
-  private stepUpFor(id: string, caller: AccountCaller, signIn: Json): Json {
+  private stepUpFor(id: string, username: string, signIn: Json): Json {
     const { log } = this.deps;
     log.debug("Entering PortalAgentApprovals.stepUpFor().");
-    const request = this.deps.approvals().requestFor(id, caller.username);
+    const request = this.deps.approvals().requestFor(id, username);
     log.debug("Leaving PortalAgentApprovals.stepUpFor().");
     return { acrValues: request && request.approval === 'webauthn' ? 'phr'
       : '', prompt: 'login', maxAge: signIn.limit };
   }
 
-  // A refusal of the policy's or the register's, at this door.
-  private refused(ctx: AccountContext, res: Json, refusal: Json,
-                  extra?: Json): unknown {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.refused().");
-    const code = ctx.errorCodes.codeOf(refusal) || 'STS-AGENT-0499';
-    log.debug("Leaving PortalAgentApprovals.refused(). " + code);
-    // error-code: none — the refusal's own code, read off it
-    return ctx.refuse(res, OVER.indexOf(code) >= 0
-      ? HttpStatus.BAD_REQUEST : HttpStatus.FORBIDDEN, code,
-    refusal.errors, extra);
+  // A refusal as an outcome: its own code, read off it. The policy's is
+  // forbidden, except where the request is over or not there for this person.
+  private refusalOf(refusal: Json, byPolicy: boolean, extra?: Json): Json {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering PortalAgentApprovals.refusalOf().");
+    const code = errorCodes.codeOf(refusal) || 'STS-AGENT-0499';
+    const status = UNSAVED.indexOf(code) >= 0
+      ? HttpStatus.SERVICE_UNAVAILABLE
+      : (byPolicy && OVER.indexOf(code) < 0 ? HttpStatus.FORBIDDEN
+        : HttpStatus.BAD_REQUEST);
+    log.debug("Leaving PortalAgentApprovals.refusalOf(). " + code);
+    return Object.assign({ ok: false, code: code, status: status,
+                           errors: refusal.errors }, extra || {});
   }
 
-  /**
-   * POST: revokes a standing approval of the person's.
-   *
-   * @param ctx - the account API's helpers
-   * @param res - the response
-   * @param caller - the signed-in person
-   * @param who - the same, as the policy is told it
-   * @param id - the standing approval
-   * @returns the answer
-   */
-  private async revoke(ctx: AccountContext, res: Json,
-                       caller: AccountCaller, who: Json, id: string):
-                       Promise<unknown> {
+  // Revokes a standing approval of the person's.
+  private async revoked(asked: Json): Promise<Json> {
     const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.revoke().");
+    log.debug("Entering PortalAgentApprovals.revoked().");
     const standing = this.deps.standing();
     const refusal = this.deps.administration().decide({
-      kind: 'agent-standing', id: id, act: 'revoke', caller: who,
-      relations: standing.relationsTo(id, caller.username) });
+      kind: 'agent-standing', id: asked.id, act: 'revoke', caller: asked.who,
+      relations: standing.relationsTo(asked.id, asked.username) });
     if (refusal) {
-      log.debug("Leaving PortalAgentApprovals.revoke(). Refused.");
-      return this.refused(ctx, res, refusal);
+      log.debug("Leaving PortalAgentApprovals.revoked(). Refused.");
+      return this.refusalOf(refusal, true);
     }
-    const done = await standing.revoke(id, caller.username);
-    if (done.ok !== true) {
-      const code = ctx.errorCodes.codeOf(done) || 'STS-AGENT-0206';
-      log.debug("Leaving PortalAgentApprovals.revoke(). " + code);
-      // error-code: none — the engine's own code, read off the refusal
-      return ctx.refuse(res, code === 'STS-AGENT-0213'
-        ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST, code,
-        done.errors);
-    }
-    log.debug("Leaving PortalAgentApprovals.revoke().");
-    return ctx.json(res, 200, { ok: true,
-      message: ctx.translatorFor(caller.username)
-        .text('portalAgents.standing.revoked') });
+    const done = await standing.revoke(asked.id, asked.username);
+    log.debug("Leaving PortalAgentApprovals.revoked(). " + done.ok);
+    return done.ok === true ? { ok: true, did: 'revoked' }
+      : this.refusalOf(done, false);
   }
 
   /**
@@ -347,12 +425,64 @@ class PortalAgentApprovals {
   }
 
   /**
-   * POST: the person's answer to one request.
+   * Asks the policy about a person's answer and carries it out, whichever
+   * cell they are homed in (#3259).
+   *
+   * @param asked - `username`, `who` as the policy is told them, `action`,
+   *   `id`, `endSession`, `repeat`, `amr`, and `signIn` as `signInOf()`
+   *   answers it
+   * @returns a promise of `{ ok: true, did, standing, sessionEnded }`, or of
+   *   a refusal: `{ ok: false, code, status, errors, stepUp }`
+   */
+  async decided(asked: Json): Promise<Json> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering PortalAgentApprovals.decided().");
+    if (asked.endSession && asked.action !== 'deny') {
+      log.debug("Leaving PortalAgentApprovals.decided(). No denial.");
+      return this.refusalOf(errorCodes.mark({ ok: false,
+        errors: ['Only a denial can end the session.'] },
+      'STS-AGENT-0517'), false);
+    }
+    if (asked.action === 'revoke') {
+      log.debug("Leaving PortalAgentApprovals.decided(). A revocation.");
+      return this.revoked(asked);
+    }
+    const approvals = this.deps.approvals();
+    const approve = asked.action === 'approve';
+    const refusal = approvals.refusalOf(asked.id, asked.who,
+      approve ? 'approve' : 'deny', asked.signIn);
+    if (refusal) {
+      log.debug("Leaving PortalAgentApprovals.decided(). Not permitted.");
+      return this.refusalOf(refusal, true,
+        errorCodes.codeOf(refusal) === 'STS-AGENT-0503'
+          ? { stepUp: this.stepUpFor(asked.id, asked.username,
+                                     asked.signIn) } : undefined);
+    }
+    const answered = await approvals.answer(asked.id, asked.username,
+      approve, { amr: asked.amr, standing: asked.repeat,
+                 endSession: asked.endSession, caller: asked.who });
+    if (answered.ok !== true) {
+      log.debug("Leaving PortalAgentApprovals.decided(). Refused.");
+      return this.refusalOf(answered, false);
+    }
+    const given = answered.standing;
+    log.debug("Leaving PortalAgentApprovals.decided(). " + answered.state);
+    return Object.assign({ ok: true, did: approve ? 'approved' : 'denied' },
+      given ? { standing: { maxRuns: given.maxRuns,
+                            endsAt: given.endsAt } } : {},
+      typeof answered.sessionEnded === 'boolean'
+        ? { sessionEnded: answered.sessionEnded } : {});
+  }
+
+  /**
+   * POST: the person's answer to one request, carried out by the cell that
+   * holds it.
    *
    * @param ctx - the account API's helpers
    * @param res - the response
    * @param caller - the signed-in person
-   * @param body - the checked body: `action` and `id`
+   * @param body - the checked body: `action`, `id`, and `region` for one
+   *   another cell holds
    * @returns the answer
    */
   private async answer(ctx: AccountContext, res: Json,
@@ -360,59 +490,90 @@ class PortalAgentApprovals {
                        Promise<unknown> {
     const { log } = this.deps;
     log.debug("Entering PortalAgentApprovals.answer().");
-    const endSession = body.endSession === 'yes';
-    if (endSession && body.action !== 'deny') {
-      log.debug("Leaving PortalAgentApprovals.answer(). No denial.");
-      return ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AGENT-0517',
-        'Only a denial can end the session.');
-    }
     const who = this.deps.administration().fromPortal(caller);
-    if (body.action === 'revoke') {
-      log.debug("Leaving PortalAgentApprovals.answer(). A revocation.");
-      return this.revoke(ctx, res, caller, who, body.id);
-    }
-    const approvals = this.deps.approvals();
-    const approve = body.action === 'approve';
     const signIn = this.signInOf(caller.signOn);
-    const refusal = approvals.refusalOf(body.id, who,
-      approve ? 'approve' : 'deny', signIn);
-    if (refusal) {
-      log.debug("Leaving PortalAgentApprovals.answer(). Not permitted.");
-      return this.refused(ctx, res, refusal,
-        ctx.errorCodes.codeOf(refusal) === 'STS-AGENT-0503'
-          ? { stepUp: this.stepUpFor(body.id, caller, signIn) } : undefined);
-    }
     const proved = this.deps.authn().sessionView(caller.signOn || {});
-    const answered = await approvals.answer(body.id, caller.username,
-      approve, { amr: proved.methods || [],
-                 standing: this.repeatOf(body), endSession: endSession,
-                 caller: who });
-    if (answered.ok !== true) {
-      const code = ctx.errorCodes.codeOf(answered) || 'STS-AGENT-0499';
-      const unsaved = code === 'STS-AGENT-0501';
-      if (unsaved) {
-        res.set('Retry-After',
-          String(PortalProperties.ANSWER_RETRY_AFTER_S));
-      }
-      log.debug("Leaving PortalAgentApprovals.answer(). Refused.");
-      // error-code: none — the engine's own code, read off the refusal
-      return ctx.refuse(res, unsaved ? HttpStatus.SERVICE_UNAVAILABLE
-        : HttpStatus.BAD_REQUEST, code, answered.errors);
+    const asked: Json = { action: body.action, id: body.id,
+      endSession: body.endSession === 'yes', repeat: this.repeatOf(body),
+      amr: proved.methods || [] };
+    let outcome: Json;
+    if (body.region) {
+      const refusal = this.mayList(who);
+      // The other cell measures the age itself, so it is told when.
+      outcome = refusal ? this.refusalOf(refusal, true)
+        : await this.deps.cells().answer(this.askerOf(caller, who),
+          body.region, Object.assign(asked, { signIn: {
+            at: signIn.age === null ? null
+              : Math.floor(Date.now() / 1000) - signIn.age,
+            classes: signIn.classes } }));
+    } else {
+      outcome = await this.decided(Object.assign(asked, {
+        username: caller.username, who: who, signIn: signIn }));
     }
+    log.debug("Leaving PortalAgentApprovals.answer(). " + outcome.ok);
+    return outcome.ok === true ? this.said(ctx, res, caller, outcome)
+      : this.refused(ctx, res, outcome);
+  }
+
+  // An outcome that is a refusal, at this door.
+  private refused(ctx: AccountContext, res: Json, outcome: Json): unknown {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.refused(). " + outcome.code);
+    if (outcome.code === 'STS-AGENT-0501') {
+      res.set('Retry-After', String(PortalProperties.ANSWER_RETRY_AFTER_S));
+    }
+    log.debug("Leaving PortalAgentApprovals.refused().");
+    // error-code: none — the refusal's own code, read off it
+    return ctx.refuse(res, outcome.status, outcome.code, outcome.errors,
+      Object.assign({}, outcome.stepUp ? { stepUp: outcome.stepUp } : {},
+        outcome.messages ? { messages: outcome.messages } : {}));
+  }
+
+  // What was done, in the person's language.
+  private said(ctx: AccountContext, res: Json, caller: AccountCaller,
+               outcome: Json): unknown {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.said().");
     const t = ctx.translatorFor(caller.username);
-    log.debug("Leaving PortalAgentApprovals.answer(). " + answered.state);
-    const given = answered.standing;
-    if (typeof answered.sessionEnded === 'boolean') {
-      return ctx.json(res, 200, { ok: true,
-        sessionEnded: answered.sessionEnded,
-        message: t.text('portalAgents.approvals.' + (answered.sessionEnded
-          ? 'deniedAndEnded' : 'deniedNotEnded')) });
+    const given = outcome.standing;
+    const ended = outcome.sessionEnded;
+    const key = outcome.did === 'revoked' ? 'standing.revoked'
+      : (typeof ended === 'boolean'
+        ? 'approvals.' + (ended ? 'deniedAndEnded' : 'deniedNotEnded')
+        : (given ? 'standing.given' : 'approvals.' + outcome.did));
+    log.debug("Leaving PortalAgentApprovals.said(). " + key);
+    return ctx.json(res, 200, Object.assign({ ok: true,
+      message: t.text('portalAgents.' + key, given ? { runs: given.maxRuns,
+        until: t.date(Date.parse(given.endsAt)) } : undefined) },
+    typeof ended === 'boolean' ? { sessionEnded: ended } : {}));
+  }
+
+  /**
+   * GET: what waits for the person, or with `region` one page of what a
+   * single other cell holds.
+   *
+   * @param ctx - the account API's helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param query - `page` and `region`
+   * @returns the answer
+   */
+  private async list(ctx: AccountContext, res: Json, caller: AccountCaller,
+                     query: Json): Promise<unknown> {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.list().");
+    const who = this.deps.administration().fromPortal(caller);
+    const refusal = this.mayList(who);
+    if (refusal) {
+      log.debug("Leaving PortalAgentApprovals.list(). Refused.");
+      return this.refused(ctx, res, this.refusalOf(refusal, true));
     }
-    return ctx.json(res, 200, { ok: true, message: given
-      ? t.text('portalAgents.standing.given', { runs: given.maxRuns,
-        until: t.date(Date.parse(given.endsAt)) }) : approve
-      ? t.text('portalAgents.approvals.approved')
-      : t.text('portalAgents.approvals.denied') });
+    const got = query.region ? await this.deps.cells().view(
+      this.askerOf(caller, who), String(query.region), this.pageOf(query))
+      : { ok: true, view: await this.page(caller, query, who) };
+    log.debug("Leaving PortalAgentApprovals.list(). " + got.ok);
+    return got.ok === true ? ctx.json(res, 200, got.view)
+      : this.refused(ctx, res, got);
   }
 
   /**
@@ -432,17 +593,8 @@ class PortalAgentApprovals {
         mirrors: 'GET ' + ctx.PORTAL + '/agent-approvals',
         query: querySchema('getAgentApprovalTasks'),
         handler: function (req, res, caller, input): unknown {
-          const query = (input && input.query) ||
-            (req && req.query) || {};
-          const administration = self.deps.administration();
-          const refusal = administration.decide({ kind: 'agent-approval',
-            id: '', act: 'list',
-            caller: administration.fromPortal(caller) });
-          if (refusal) {
-            return self.refused(ctx, res, refusal);
-          }
-          return ctx.json(res, 200,
-            self.page(caller, query));
+          return self.list(ctx, res, caller as AccountCaller,
+            (input && input.query) || (req && req.query) || {});
         } },
       { method: 'POST', path: ctx.BASE + '/agent-approvals',
         operationId: 'answerAgentApproval',
@@ -476,5 +628,12 @@ export = {
   installInstance: (instance: PortalAgentApprovals): void =>
     slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
-  accountOperations: slot.forward('accountOperations')
+  accountOperations: slot.forward('accountOperations'),
+  held: slot.forward('held'),
+  mayList: slot.forward('mayList'),
+  task: slot.forward('task'),
+  standingRow: slot.forward('standingRow'),
+  pagingOf: slot.forward('pagingOf'),
+  signInLimit: slot.forward('signInLimit'),
+  decided: slot.forward('decided')
 };

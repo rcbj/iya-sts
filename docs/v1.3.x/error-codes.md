@@ -685,6 +685,13 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0219` | Whether somebody homed in another cell can act was not known: their home cell could not be reached or answered something else, or the routing index could not be read. What an agent, a delegation or a host needed them for is refused as unavailable, and nobody is said not to exist (#3259). | none — the answer is a 503; RFC 6749 section 4.1.2.1 temporarily_unavailable at an OAuth endpoint |
 | `STS-CELL-0220` | The home cell of somebody an agent, a delegation or a host names may not say whether they can act: the transfer policy did not permit it, and the line names the rule. What needed them is refused as unavailable. List the transfer in cells.permittedTransfers to permit it (#3259). | none — the answer is a 503 |
 | `STS-CELL-0221` | This cell did not tell another whether people homed here can act, because the transfer policy did not permit it; the line names the rule (#3259). | none — recorded, and the asking cell refuses |
+| `STS-CELL-0222` | Another cell did not say which approvals of agents' transactions wait there for a person homed here: it could not be reached, did not answer in time, or could not say. The page says that something may be missing (#3259). | none — a warning in the log; HTTP 503 for that cell's own page |
+| `STS-CELL-0223` | The approvals that wait here for people homed in another cell are not released to it, because the transfer policy does not permit it; the line names the rule. That cell is told only how many there are (#3259). | none — recorded |
+| `STS-CELL-0224` | A person's answer to an agent's transaction was sent to the cell that holds it, which did not say what became of it. It may have been recorded there. It is not sent again; the person reads the list again (#3259). | HTTP 503 |
+| `STS-CELL-0225` | A person's answer to an agent's transaction could not be sent to the cell that holds it, so nothing was recorded (#3259). | HTTP 503 |
+| `STS-CELL-0226` | A list of approvals or an answer named a region that is none for this person in this realm; refused as a request that does not exist (#3259). | HTTP 400 |
+| `STS-CELL-0227` | A cell asked about the approvals of somebody the routing index does not home there, and was refused (#3259). | none — the operation fails at the asking cell |
+| `STS-CELL-0228` | An approver homed in another cell could not be told of an agent's transaction: the routing index could not be read, or the notice could not be queued. The request is on their list all the same (#3259). | none — a warning in the log |
 
 ## STS-SCHED
 
