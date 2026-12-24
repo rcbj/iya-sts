@@ -603,11 +603,13 @@ async function theWidths(driver, name) {
 async function inArabic(driver) {
   log.debug("Entering inArabic().");
   await openInRealm(driver, "/admin/config");
-  await driver.executeScript(`
+  const chosen = await driver.executeScript(`
     const list = document.getElementById('console-language');
-    list.value = 'ar';
+    list.value = 'ar-EG';
     list.dispatchEvent(new Event('change', { bubbles: true }));
+    return list.value;
   `);
+  assert.strictEqual(chosen, "ar-EG", "the chooser offers no ar-EG");
   await driver.wait(function () {
     return driver.executeScript(
       "return document.documentElement.dir === 'rtl';");
