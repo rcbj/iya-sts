@@ -33,6 +33,15 @@
 //   G. WS-Federation: re-prompted once (STS-WSFED-0017, STS-WSFED-0022) and
 //      refused when it comes back still unmet (STS-WSFED-0018,
 //      STS-WSFED-0023);
+//   I. SAML 2.0's AuthnRequest and its unsolicited Response, and SAML 1.1:
+//      sent to sign in again once (STS-SAML-0099, STS-SAML-0106,
+//      STS-SAML-0101, STS-SAML-0108) and refused when it comes back still
+//      unmet (STS-SAML-0100, STS-SAML-0107, STS-SAML-0102,
+//      STS-SAML-0109); IsPassive is refused with no trip;
+//   J. a GNAP grant approved on such a session releases no SAML assertion
+//      (STS-GNAP-0090);
+//   K. the policy a person's GROUP names holds at an OAuth client that
+//      names none, until the group names it no more;
 //   H. (mfa D, E) somebody holding only an authenticator app, signing in to
 //      an application that allows only a security key, is asked for the
 //      app's code FIRST, then offered a passkey to set up and nothing else,
@@ -42,8 +51,7 @@
 //
 // NOT carried, and why: sections A and C of both files (which mechanism an
 // event satisfies, and `issuance_gate.check()` asked directly) are the
-// process's own functions (class (d)); the SAML profiles take G's shape and
-// their drivers need a signed AuthnRequest (owed with the SAML phase).
+// process's own functions (class (d)).
 //
 // OWNED HERE (local: true): this repository's authentication policy.
 // ---------------------------------------------------------------------------
@@ -55,6 +63,10 @@ const assert = require("assert");
 const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
+const K = require("./oauth_wire_kit.js").kit("sts_authn_mechanism_doors");
+const S = require("./saml_wire_kit.js").samlKit(K);
+const gnap = require("./gnap_client.js");
+const gnapFlow = require("./gnap_flow.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -586,6 +598,222 @@ async function sectionFG(rb, plain) {
     assert.ok(after > before, before + " -> " + after);
   });
   log.debug("Leaving sectionFG().");
+  return { password: cookie, app: fayCookie, alice: alice };
+}
+
+// What `act()` answers, and how many rows of each code it added.
+async function rose(rb, codes, act) {
+  log.debug("Entering rose(). " + codes.join(" "));
+  const before = [];
+  for (const code of codes) {
+    before.push(await codeCount(rb, code));
+  }
+  const answer = await act();
+  const by = [];
+  for (let i = 0; i < codes.length; i += 1) {
+    by.push(await codesSettle(rb, codes[i], before[i] + 1) - before[i]);
+  }
+  log.debug("Leaving rose(). " + by.join(" "));
+  return { answer: answer, by: by };
+}
+
+// A browser holding the cookies of a header.
+function browserWith(cookie) {
+  log.debug("Entering browserWith().");
+  const b = K.browser();
+  S.keep(b, String(cookie).split("; "));
+  log.debug("Leaving browserWith().");
+  return b;
+}
+
+async function samlApplication(rb, protocol, tag, policyName) {
+  log.debug("Entering samlApplication(). " + tag);
+  const id = "https://" + tag + "-" + STAMP + ".example.test/" + protocol;
+  const fields = { samlEntityId: [id],
+    samlAssertionConsumerService: [id + "/acs"],
+    appAuthnPolicy: policyName };
+  fields[protocol + "IdpInitiatedSso"] = "TRUE";
+  await ok(rb + "/admin-api/applications/create", { identifier: id,
+    name: id, protocols: [protocol], fields: fields }, "created " + id);
+  log.debug("Leaving samlApplication().");
+  return id;
+}
+
+// `held` is a session the application's policy does not allow; `trip` and
+// `refused` the codes of the one trip to the screen and of coming back.
+async function samlDoors(rb, which, policyName, held, codes) {
+  log.debug("Entering samlDoors(). " + which);
+  const tag = "amec-" + policyName;
+  const sp = await samlApplication(rb, "saml2", tag, policyName);
+  const asked = function (passive) {
+    log.debug("Entering asked().");
+    log.debug("Leaving asked().");
+    return S.redirect(rb + "/saml2/sso", S.authnRequestXml({ issuer: sp,
+      acs: sp + "/acs", passive: passive }).xml, { relayState: "rs" });
+  };
+  const two = [codes.trip, codes.refused];
+  let r = await rose(rb, two, function () {
+    return S.drive(REALM, browserWith(held), asked(false), { at: "skip" });
+  });
+  check("I. " + which + ": an AuthnRequest is sent to sign in again, once, " +
+        "and answered RequestDenied when it comes back unmet (" +
+        two.join(", ") + ")", function () {
+    assert.strictEqual(r.answer.screens, 1);
+    const said = r.answer.response;
+    assert.ok(said && said.codes.indexOf("RequestDenied") >= 0,
+              K.shown(r.answer.final));
+    assert.ok(!/<(saml2?:)?(Encrypted)?Assertion\b/.test(said.xml));
+    assert.ok(r.by[0] >= 1 && r.by[1] >= 1, r.by.join(" "));
+  });
+  r = await rose(rb, [], function () {
+    return browserWith(held).go(asked(true));
+  });
+  check("I. " + which + ": with IsPassive it is answered with no assertion " +
+        "and no trip", function () {
+    assert.strictEqual(r.answer.status, HttpStatus.OK, K.shown(r.answer));
+    const said = S.responseOf(r.answer.text);
+    assert.ok(said && said.codes.indexOf("RequestDenied") >= 0,
+              K.shown(r.answer));
+    assert.ok(!/<(saml2?:)?(Encrypted)?Assertion\b/.test(said.xml));
+  });
+  const link = rb + "/saml2/unsolicited?" + new URLSearchParams({
+    providerId: sp, shire: sp + "/acs", target: "rs" }).toString();
+  r = await rose(rb, [codes.trip], function () {
+    return browserWith(held).go(link);
+  });
+  check("I. " + which + ": an unsolicited Response is a trip to the screen " +
+        "too, " + codes.trip, function () {
+    assert.strictEqual(r.answer.status, HttpStatus.SEE_OTHER,
+                       K.shown(r.answer));
+    assert.ok(SCREEN.test(r.answer.location), r.answer.location);
+    assert.ok(r.by[0] >= 1, r.by.join(" "));
+  });
+  const rp = await samlApplication(rb, "saml11", tag, policyName);
+  const old = [codes.trip11, codes.refused11];
+  r = await rose(rb, old, function () {
+    return S.drive(REALM, browserWith(held), rb + "/saml11/sso?" +
+      new URLSearchParams({ providerId: rp, shire: rp + "/acs",
+                            TARGET: rp + "/app" }).toString(),
+      { at: "skip" });
+  });
+  check("I. " + which + ": SAML 1.1 sends it to sign in again once and " +
+        "refuses it 403 when it comes back unmet (" + old.join(", ") + ")",
+        function () {
+    assert.strictEqual(r.answer.screens, 1);
+    assert.strictEqual(r.answer.final.status, HttpStatus.FORBIDDEN,
+                       K.shown(r.answer.final));
+    assert.ok(!r.answer.response);
+    assert.ok(r.by[0] >= 1 && r.by[1] >= 1, r.by.join(" "));
+  });
+  log.debug("Leaving samlDoors().");
+}
+
+async function sectionI(rb, held) {
+  log.debug("Entering sectionI().");
+  log.info("=== I. SAML ===");
+  await samlDoors(rb, "a password session where a key or a wallet is asked",
+    "amec-keywallet", held.password,
+    { trip: "STS-SAML-0099", refused: "STS-SAML-0100",
+      trip11: "STS-SAML-0101", refused11: "STS-SAML-0102" });
+  await samlDoors(rb, "an authenticator-app session where a security key is " +
+    "asked", "amec-keys-only", held.app,
+    { trip: "STS-SAML-0106", refused: "STS-SAML-0107",
+      trip11: "STS-SAML-0108", refused11: "STS-SAML-0109" });
+  log.debug("Leaving sectionI().");
+}
+
+async function sectionJ(rb, held) {
+  log.debug("Entering sectionJ().");
+  log.info("=== J. GNAP ===");
+  // Asked of a service that offers the format: one that issues no SAML
+  // assertion here has none to withhold (RFC 9635 section 9).
+  const discovery = await K.send(rb + "/gnap", { method: "OPTIONS" });
+  const offered = (discovery.json || {}).assertion_formats_supported || [];
+  assert.ok(offered.indexOf("id_token") >= 0, "no GNAP discovery document: " +
+            K.shown(discovery));
+  if (offered.indexOf("saml2") < 0) {
+    log.warn("J SKIPPED: this service offers no saml2 assertion over GNAP (" +
+             offered.join(", ") + ").");
+    log.debug("Leaving sectionJ(). Not offered.");
+    return;
+  }
+  await realmSet(REALM, "gnap.continueWaitS", 0);
+  const h = gnapFlow.harness({ base: base, realm: REALM, password: PW,
+                               log: log });
+  gnap.setRegistrar(null);
+  // A grant for the subject alone, approved on the session of `held`.
+  const released = async function (tag, policyName) {
+    log.debug("Entering released(). " + tag);
+    const c = new gnap.Client({ key: gnap.newKey("ES256") });
+    const fields = { gnapKey: JSON.stringify(c.keyObject()) };
+    if (policyName) {
+      fields.appAuthnPolicy = policyName;
+    }
+    await ok(rb + "/admin-api/applications/create", {
+      identifier: "amec-gnap-" + tag + "-" + STAMP,
+      name: "amec gnap " + tag, protocols: ["gnap"], fields: fields },
+      "created the GNAP client " + tag);
+    const b = h.browser();
+    S.keep(b, String(held.password).split("; "));
+    const done = await h.redirectGrant(c, held.alice, {
+      access_token: undefined,
+      subject: { sub_id_formats: ["opaque"],
+                 assertion_formats: ["id_token", "saml2"] } },
+      { browser: b });
+    log.debug("Leaving released().");
+    return (((done.released || {}).subject || {}).assertions || []).map(
+      function (one) {
+        return one.format;
+      });
+  };
+  const open = await released("any", "");
+  check("J1. a client that names no policy is released both assertions on " +
+        "a password session", function () {
+    assert.deepStrictEqual(open.sort(), ["id_token", "saml2"]);
+  });
+  const narrowed = await released("keys", "amec-keywallet");
+  check("J2. one that allows only a key or a wallet is released no SAML " +
+        "assertion on it", function () {
+    assert.ok(narrowed.indexOf("saml2") < 0, narrowed.join(" "));
+  });
+  log.debug("Leaving sectionJ().");
+}
+
+async function sectionK(rb, plain, held) {
+  log.debug("Entering sectionK().");
+  log.info("=== K. the policy a person's group names ===");
+  const group = "amec-group-" + STAMP;
+  await ok(rb + "/admin-api/groups/create", { group: group,
+    members: [held.alice] }, "created the group");
+  const before = await authz(rb, plain, held.password);
+  check("K1. a client that names no policy is issued to on a password " +
+        "session", function () {
+    assert.ok(/^\?code=/.test(new URL(before.location).search),
+              before.location);
+  });
+  const names = function (policyName) {
+    log.debug("Entering names().");
+    log.debug("Leaving names().");
+    return ok(rb + "/admin-api/groups/set-policy", { group: group,
+      attribute: "stsAuthnPolicy", policy: policyName },
+      "the group's policy");
+  };
+  await names("amec-keywallet");
+  const r = await rose(rb, ["STS-OAUTH-0945"], function () {
+    return authz(rb, plain, held.password);
+  });
+  check("K2. once a group of the person names one, the same session is " +
+        "sent to sign in again there, STS-OAUTH-0945", function () {
+    assert.ok(SCREEN.test(r.answer.location), r.answer.location);
+    assert.ok(r.by[0] >= 1, r.by.join(" "));
+  });
+  await names("");
+  const after = await authz(rb, plain, held.password);
+  check("K3. and is issued to again once it names none", function () {
+    assert.ok(/^\?code=/.test(new URL(after.location).search),
+              after.location);
+  });
+  log.debug("Leaving sectionK().");
 }
 
 async function sectionH(rb, plain) {
@@ -671,7 +899,10 @@ async function test() {
   await client(rb, plain, "");
   await sectionB(rb);
   await sectionDE(rb);
-  await sectionFG(rb, plain);
+  const held = await sectionFG(rb, plain);
+  await sectionI(rb, held);
+  await sectionJ(rb, held);
+  await sectionK(rb, plain, held);
   await sectionH(rb, plain);
   log.debug("Leaving test().");
 }

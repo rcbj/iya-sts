@@ -23,9 +23,8 @@
 //! WHAT IS NOT HERE, and how it answers meanwhile (the report says why):
 //! a post-login UPGRADE (#1100, #939's ceremony: `postLoginUpgradeAct()`,
 //! `upgradeStepFacts()`) — the upgrade's doors are a later slice's, so a
-//! step armed for one answers [`Outcome::Unported`] (Express's 404); a
-//! proof before an enrolment (`thenEnrol`, #475) answers the same, as the
-//! other steps already do; an account recovery's enrolment (#724) is minted
+//! step armed for one answers [`Outcome::Unported`] (Express's 404); an
+//! account recovery's enrolment (#724) is minted
 //! by doors not in this runtime, so no step carries `recovery`.
 
 use std::sync::OnceLock;
@@ -2165,10 +2164,6 @@ impl SignIn {
                     "profile": text(step["postLogin"].get("profile")) } }));
             return Outcome::Answered(self.finish_post_login(call, step));
         }
-        if truthy(step.get("thenEnrol")) && !passwordless {
-            // `enrolAfterProof()` (#475), as the other steps answer it.
-            return Outcome::Unported("thenEnrol");
-        }
         let registered = mode == "create";
         let answered = if v["answeredBy"].is_object() {
             v["answeredBy"].clone()
@@ -2226,6 +2221,11 @@ impl SignIn {
         } else {
             Evidence::key_after(&step, Json::Object(credential))
         };
+        if truthy(step.get("thenEnrol")) && !passwordless {
+            // A proof before an enrolment (#475): no session yet.
+            let amr = &evidence.amr;
+            return Outcome::Answered(self.enrol_after_proof(call, &step, amr));
+        }
         let application = step
             .get("authn")
             .map(|a| text(a.get("application")))

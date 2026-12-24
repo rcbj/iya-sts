@@ -44,6 +44,7 @@ use crate::pending::PendingStores;
 use crate::ports::{PostLogin, SignInFacts};
 
 mod after_partner;
+mod narrowing;
 mod partners;
 mod passkeys;
 pub mod roles;
@@ -1337,7 +1338,7 @@ impl SignIn {
                 )
                 .marked(codes::STS_AUTHN_0204);
         }
-        let factor = if passwordless || force_key {
+        let mut factor = if passwordless || force_key {
             "webauthn".to_string()
         } else if !configured.is_empty() {
             configured.clone()
@@ -1347,6 +1348,34 @@ impl SignIn {
             String::new()
         };
         let mfa_allowed = self.facts.mfa_allowed_for(&application, username);
+        // Never a passwordless sign-in's key, which is a first factor.
+        let mut then_enrol = false;
+        if !mfa_allowed.is_empty() && !factor.is_empty() && !passwordless {
+            match self.narrow_second_factor(
+                username,
+                &mfa_allowed,
+                &enrolled,
+                &factor,
+                force_key,
+            ) {
+                Ok(narrowed) => {
+                    factor = narrowed.factor;
+                    then_enrol = narrowed.then_enrol;
+                }
+                Err((code, why)) => {
+                    return self
+                        .screen_refused(
+                            call,
+                            &mut record,
+                            why,
+                            400,
+                            false,
+                            false,
+                        )
+                        .marked(code);
+                }
+            }
+        }
         let requirement = self.credentials.mfa_requirement_for(username);
         if truthy(requirement.get("required")) && passwordless {
             let by_user = truthy(requirement.get("byUser"));
@@ -1505,7 +1534,7 @@ impl SignIn {
                 "email": "",
                 "backup": backup, "passwordless": passwordless,
                 "riskKey": false, "mfaAllowed": mfa_allowed,
-                "thenEnrol": false,
+                "thenEnrol": then_enrol,
                 "expires": num(self.now() + self.mfa_step_ttl_ms()) });
             self.narrow_step(&mut step);
             if factor == "webauthn" {
@@ -1616,6 +1645,9 @@ impl SignIn {
         }
         if truthy(step.get("backup")) && !allows("backup") {
             step["backup"] = json!(false);
+        }
+        if truthy(step.get("passwordAlternate")) && !allows("password") {
+            step["passwordAlternate"] = json!(false);
         }
     }
 
@@ -2152,6 +2184,10 @@ impl SignIn {
         mut step: Json,
         evidence: Evidence,
     ) -> Answer {
+        if truthy(step.get("thenEnrol")) {
+            // A proof before an enrolment (#475): no session yet.
+            return self.enrol_after_proof(call, &step, &evidence.amr);
+        }
         let username = text(step.get("username"));
         let application = step
             .get("authn")
@@ -2265,18 +2301,12 @@ impl SignIn {
             .succeeded_shared("mfa-code", &call.request.address, &username)
             .await;
         self.stores.mfa.delete(id);
-        if truthy(step.get("thenEnrol")) {
-            return Outcome::Unported("thenEnrol");
-        }
-        Outcome::Answered(self.finish_step(
-            call,
-            step.clone(),
-            Evidence::one_time_code_after(
-                &step,
-                &text(verdict.value.get("kind")),
-                truthy(verdict.value.get("hardware")),
-            ),
-        ))
+        let evidence = Evidence::one_time_code_after(
+            &step,
+            &text(verdict.value.get("kind")),
+            truthy(verdict.value.get("hardware")),
+        );
+        Outcome::Answered(self.finish_step(call, step, evidence))
     }
 
     /// `mfaBackupCodeAct(req, res, mfaId, body)` and `finishBackupCode()`.
@@ -2378,9 +2408,6 @@ impl SignIn {
         // A RECOVERY CODE IS A RECOVERY DOOR, AND IT IS RECORDED ON THE
         // ENTRY (Node's fix of 2026-11-14, #444 D12) — before either way on.
         self.note_recovery_door(&username, "recovery-code");
-        if truthy(step.get("thenEnrol")) {
-            return Outcome::Unported("thenEnrol");
-        }
         Outcome::Answered(self.finish_step(
             call,
             step.clone(),
@@ -2602,9 +2629,6 @@ impl SignIn {
             .await;
         self.limits.forget_failures(&username).await;
         self.stores.mfa.delete(id);
-        if truthy(step.get("thenEnrol")) {
-            return Outcome::Unported("thenEnrol");
-        }
         let mut amr = SignIn::first_amr_of(&step);
         amr.push("pwd".into());
         let evidence = Evidence {

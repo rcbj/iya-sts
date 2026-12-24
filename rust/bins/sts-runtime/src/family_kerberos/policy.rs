@@ -22,6 +22,7 @@ use sts_core::mode::Mode;
 use sts_core::realm;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
+use sts_credentials::phishing::PhishingResistance;
 use sts_kdc::delegation::{
     CertificateIdentity, Decision, DelegationPolicy as KdcDelegation,
     Mechanism, PartyFacts, PolicyQuestion, ServiceEntry,
@@ -252,42 +253,34 @@ impl IssuanceFacts for World {
             .map(|fields| declared_families_of(&fields))
             .unwrap_or_default())
     }
-    // A NAMED authentication policy (`appAuthnPolicy`, a group's
-    // `stsAuthnPolicy`) is not resolved in this runtime yet, so a sign-in
-    // one governs cannot be judged. Nothing named is every mechanism.
     fn allowed_mechanisms(
         &self,
         _: &str,
         application: &str,
         person: &str,
     ) -> Asked<Vec<String>> {
-        if self
-            .register
-            .with(|v| v.names_authn_policy(application, person))
-        {
-            return missing("a named authentication policy");
-        }
-        Ok(Vec::new())
+        Ok(self.passkeys.mechanisms_for(application, person).mechanisms)
     }
-    fn mechanisms_of(&self, _sign_in: SignIn<'_>) -> Vec<String> {
-        Vec::new()
+    fn mechanisms_of(&self, sign_in: SignIn<'_>) -> Vec<String> {
+        crate::family_issuance::mechanisms_used(sign_in)
     }
     fn allowed_second_factors(
         &self,
         _: &str,
-        _: &str,
-        _: &str,
+        application: &str,
+        person: &str,
     ) -> Asked<Vec<String>> {
-        missing("an application's allowed second factors")
+        let found = self.passkeys.mechanisms_for(application, person);
+        Ok(found.second_factors)
     }
-    fn second_factors_of(&self, _sign_in: SignIn<'_>) -> Vec<String> {
-        Vec::new()
+    fn second_factors_of(&self, sign_in: SignIn<'_>) -> Vec<String> {
+        crate::family_issuance::second_factors_used(sign_in)
     }
-    fn phishing_resistance(&self, _: SignIn<'_>) -> Asked<Json> {
-        missing("phishing resistance")
+    fn phishing_resistance(&self, sign_in: SignIn<'_>) -> Asked<Json> {
+        Ok(crate::family_issuance::phishing_fact(sign_in))
     }
-    fn latest_event_of(&self, _: &Json) -> Asked<Option<Json>> {
-        missing("a session's events")
+    fn latest_event_of(&self, session: &Json) -> Asked<Option<Json>> {
+        Ok(PhishingResistance::latest_event_of(session).cloned())
     }
     fn hardware_token(&self, _: &str, _: &str) -> Asked<Option<HeldToken>> {
         missing("the hardware token register")

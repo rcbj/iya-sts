@@ -82,6 +82,32 @@ fn satisfied(
     out
 }
 
+/// `authn_mechanisms.{ofEvent,satisfiedBy}()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn mechanisms_used(sign_in: SignIn<'_>) -> Vec<String> {
+    satisfied(sign_in, mechanisms::of_event)
+}
+
+/// `mfa_mechanisms.{ofEvent,satisfiedBy}()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn second_factors_used(sign_in: SignIn<'_>) -> Vec<String> {
+    satisfied(sign_in, |event| {
+        mechanisms::second_factor_of_event(event)
+            .into_iter()
+            .collect()
+    })
+}
+
+/// `phishing_resistance.factOf()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn phishing_fact(sign_in: SignIn<'_>) -> Json {
+    let earned = match sign_in {
+        SignIn::Event(event) => PhishingResistance::of_event(event),
+        SignIn::Session(session) => PhishingResistance::of_session(session),
+    };
+    json!(PhishingResistance::fact_of(&earned))
+}
+
 /// What the gate asks beside the policies, in the ambient realm.
 struct Facts {
     devices: Arc<crate::devices::Register>,
@@ -241,7 +267,7 @@ impl IssuanceFacts for Facts {
         Ok(self.allowed(application, person, "mechanisms"))
     }
     fn mechanisms_of(&self, sign_in: SignIn<'_>) -> Vec<String> {
-        satisfied(sign_in, mechanisms::of_event)
+        mechanisms_used(sign_in)
     }
     fn allowed_second_factors(
         &self,
@@ -252,18 +278,10 @@ impl IssuanceFacts for Facts {
         Ok(self.allowed(application, person, "secondFactors"))
     }
     fn second_factors_of(&self, sign_in: SignIn<'_>) -> Vec<String> {
-        satisfied(sign_in, |event| {
-            mechanisms::second_factor_of_event(event)
-                .into_iter()
-                .collect()
-        })
+        second_factors_used(sign_in)
     }
     fn phishing_resistance(&self, sign_in: SignIn<'_>) -> Asked<Json> {
-        let earned = match sign_in {
-            SignIn::Event(event) => PhishingResistance::of_event(event),
-            SignIn::Session(session) => PhishingResistance::of_session(session),
-        };
-        Ok(json!(PhishingResistance::fact_of(&earned)))
+        Ok(phishing_fact(sign_in))
     }
     fn latest_event_of(&self, session: &Json) -> Asked<Option<Json>> {
         Ok(PhishingResistance::latest_event_of(session).cloned())
