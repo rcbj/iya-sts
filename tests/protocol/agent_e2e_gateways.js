@@ -237,7 +237,7 @@ async function asksNobody(s) {
 async function doorShut(s) {
   log.debug('Entering doorShut().');
   const who = Object.keys(s.people)[0];
-  const token = await s.signIn(who);
+  const token = await s.signIn(who, s.audience);
   const service = services(s)[0];
   const mcp = gateways.mcp(s.gateway.place(s, service).url,
                            { Authorization: 'Bearer ' + token });
@@ -273,7 +273,7 @@ async function neverExchanged(s) {
 async function modelDoorShut(s) {
   log.debug('Entering modelDoorShut().');
   const at = s.gateway.modelPlace(s);
-  const token = await s.signIn(Object.keys(s.people)[0]);
+  const token = await s.signIn(Object.keys(s.people)[0], s.audience);
   const r = await kit.call('POST', at.url + '/chat/completions', {
     model: at.name || s.model.name,
     messages: [{ role: 'user', content: 'Hello' }] },

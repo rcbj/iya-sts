@@ -240,6 +240,7 @@ async function make(root, spec, gateway, state) {
     w.model.retrieval = at.name + '-' + spec.retrieval;
   }
   const web = clientOf('web');
+  const site = placeOf('web');
   const pep = clientOf('pep');
   const own = w.gatewayClient = clientOf('gateway');
   const landing = w.front.at(lab + '/landed');
@@ -251,7 +252,8 @@ async function make(root, spec, gateway, state) {
     await kit.admin(base, '/applications/create', { identifier: identifier,
       kind: 'oauth2-client', name: identifier, protocols: ['oauth2'],
       fields: Object.assign({ oauthClientId: [identifier],
-        oauthConfidential: 'TRUE', oauthAllowedScope: permissions,
+        oauthConfidential: 'TRUE',
+        oauthAllowedScope: permissions.concat('openid'),
         oauthDelegatedPermission: permissions }, jwk ? {
         oauthTokenEndpointAuthMethod: 'private_key_jwt',
         oauthJwks: JSON.stringify({ keys: [jwk] }) } : {
@@ -268,7 +270,9 @@ async function make(root, spec, gateway, state) {
       oauthAudience: [audience], oauthPermissionBaseUri: audience,
       oauthPermission: declared[audience], oauthAllowedScope: [],
       oauthDelegatedPermission: [],
-      appAllowedToActOnBehalfOf: callers }, fields || {}));
+      appAllowedToActOnBehalfOf: callers.filter(function (one) {
+        return one !== identifier;
+      }) }, fields || {}));
     log.debug('Leaving api().');
   }
 
@@ -514,9 +518,23 @@ async function make(root, spec, gateway, state) {
                       { client: service.client, permission: one });
     }
   }
+  // A token an agent was called with is for the gateway or for a peer, and
+  // what is behind that is asked for with it.
+  const doors = [receivers[0]].concat(Object.keys(w.peers).map(
+    function (name) {
+      return clientOf(name + '-api');
+    }));
+  for (const door of doors) {
+    for (const one of receivers) {
+      if (one !== door) {
+        await kit.admin(base, '/applications/add', { application: door,
+          attribute: 'appAllowedToDelegateTo', value: one });
+      }
+    }
+  }
   await application(web, null, { oauthRedirectUri: [landing],
-    oauthGrantType: ['authorization_code'], oauthResponseType: ['code'],
-    appAllowedToDelegateTo: receivers.concat(callers) });
+    oauthAudience: [site], oauthGrantType: ['authorization_code'],
+    oauthResponseType: ['code'], appAllowedToDelegateTo: receivers });
 
   // Who asks AuthZEN: the product by certificate, this service's default, or
   // whoever in the companion does, by token.
@@ -785,7 +803,8 @@ async function make(root, spec, gateway, state) {
    * browser, for a token addressed to one place.
    *
    * @param {string} who - the person
-   * @param {string} [audience] - the gateway's when left out
+   * @param {string} [audience] - the application itself when left out,
+   *   whose token an agent exchanges
    * @param {string[]} [wanted] - the scopes, all of the world's when left
    *   out
    * @returns {Promise<string>} the token
@@ -796,11 +815,11 @@ async function make(root, spec, gateway, state) {
     const state = crypto.randomBytes(12).toString('hex');
     const address = w.metadata.authorization_endpoint + '?' +
       new URLSearchParams({ response_type: 'code', client_id: web,
-        redirect_uri: landing, scope: w.permissions(audience || w.audience,
-          wanted || scopes).join(' '),
+        redirect_uri: landing, scope: audience ? w.permissions(audience,
+          wanted || scopes).join(' ') : 'openid',
         state: state, code_challenge: s256(verifier),
         code_challenge_method: 'S256',
-        resource: audience || w.audience });
+        resource: audience || site });
     const landed = new URL(await w.people[who].visit(address, landing));
     assert.strictEqual(landed.searchParams.get('state'), state, who +
       '\'s sign-in ended with ' + landed.searchParams.get('error'));
@@ -1004,7 +1023,7 @@ async function make(root, spec, gateway, state) {
     const at = gateway.modelPlace(w);
     const headers = Object.assign({}, at.headers);
     if (can.modelTakesToken) {
-      const token = await w.signIn(who);
+      const token = await w.signIn(who, w.audience);
       [].concat(gateway.header || 'Authorization').forEach(function (name) {
         headers[name] = 'Bearer ' + token;
       });
