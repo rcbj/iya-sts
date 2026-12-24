@@ -27,7 +27,8 @@
 // here, naming the issuing realm, and never asks the stores itself. The
 // doors: `/admin-api`'s gate and `/report-api`'s. `/account-api` takes its own
 // realm's token only, and asks here for the same answers. The person's roles
-// are the sixth fact and are `role_permissions.ts`'s, which takes the realm too.
+// are the sixth fact and are `role_permissions.ts`'s, which takes the realm
+// too.
 //
 // A TOKEN DIES WITH THE SIGN-ON SESSION IT WAS ISSUED ON (#446). No token
 // carries a session identifier (`admin_stats.js`, `signJwt()`'s third
