@@ -343,7 +343,7 @@ function childMain() {
         sub: helpers.subjectForName(known), jkt: DPOP.jkt });
     });
     BOUND[knownReport] = true;
-    const elsewhere = async function () {
+    const atBoth = async function () {
       const out = [];
       for (const [token, path] of [[knownToken, '/admin-api/groups?per=1'],
         [knownReport, '/report-api/catalog']]) {
@@ -352,7 +352,7 @@ function childMain() {
       }
       return out;
     };
-    const notAgent = await elsewhere();
+    const notAgent = await atBoth();
     note(notAgent.every(function (pair) {
       return pair[1].status !== HttpStatus.UNAUTHORIZED;
     }) && notAgent[0][1].status === HttpStatus.OK,
@@ -363,7 +363,7 @@ function childMain() {
     }), '4. and it is asked of the realm that issued the token',
          JSON.stringify(seenIn));
     answer = function (actor) { return actor.name === known; };
-    const isAgent = await elsewhere();
+    const isAgent = await atBoth();
     note(isAgent[0][0].status === HttpStatus.OK && isAgent.every(
       function (pair) {
         return pair[0].status === notAgent[isAgent.indexOf(pair)][0].status &&
@@ -373,7 +373,7 @@ function childMain() {
           'another, by the management API and the report API',
          isAgent.map(said).join(' / '));
     answer = function () { throw new Error('a test: it cannot be read'); };
-    const unsure = await elsewhere();
+    const unsure = await atBoth();
     note(unsure[0][0].status === HttpStatus.OK && unsure.every(
       function (pair) {
         return pair[1].status === HttpStatus.SERVICE_UNAVAILABLE;
