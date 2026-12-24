@@ -2,7 +2,7 @@
 title: "A resource owner is told by mail that a UMA request waits for them"
 kind: fixed
 issue: 9999
-backport: "1.2.x"
+backport: "1.2.x, 1.1.x"
 ---
 The message to a resource owner whose approval a User-Managed Access request
 waits for was never sent: the call failed and was only logged
