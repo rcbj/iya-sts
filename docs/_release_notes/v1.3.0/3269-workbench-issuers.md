@@ -2,6 +2,7 @@
 title: "The Certificate Workbench offers a realm the authorities of its own branch"
 kind: security
 issue: 3269
+pr: 3306
 backport: "1.2.x, 1.1.x"
 ---
 
