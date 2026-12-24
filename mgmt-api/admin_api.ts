@@ -2640,7 +2640,7 @@ class AdminApi {
    * @returns `{ status, body }`
    */
   replayHeld(row, approver): Promise<any> {
-    const { log, errorCodes } = this.deps;
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering AdminApi.replayHeld(). " + row.operationId);
     const entry = (ROUTES || []).filter(function (one) {
