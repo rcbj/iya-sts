@@ -511,6 +511,19 @@ async function theList(driver) {
           assert.deepStrictEqual(last.text.split(/\s*,\s*/), left);
         });
 
+  // Enter in a box presses the form's first submit button.
+  await pressAndWait(driver, `
+    const list = document.querySelector(arguments[0]);
+    list.querySelector('input[type=number]').value = '9';
+    return Array.from(list.closest('form').elements).filter(function (e) {
+      return e.type === 'submit'; })[0] || 'no button in the form';
+  `, [LIST], "Enter");
+  const entered = await stored();
+  check("5a. Enter in a box saves, and resets nothing", function () {
+    assert.deepStrictEqual(entered.text.split(/\s*,\s*/),
+      ["tor-exit=9", "new-device=1.5"]);
+  });
+  await shown(driver);
   await pressAndWait(driver, `
     return document.querySelector(arguments[0]) || 'no Reset on the row';
   `, ["button[formaction*='reset=" + KEY + "']"], "Reset");

@@ -403,7 +403,28 @@ function theReset(t) {
           drawn({ source: 'default', overridden: false }, false)
             .indexOf(button) < 0,
           '10. in the default realm it has one, and an unset one has none');
+  const form = SettingsForms.section({ group: 'Risk', settings: [
+    Object.assign({}, row, { source: 'realm' })] }, '/admin/risk',
+  { inRealm: true }, T);
+  t.check(form.indexOf('class="default-submit"') > 0 &&
+          form.indexOf('default-submit') < form.indexOf('formaction='),
+          '10. Enter in a box presses Save, and not a Reset');
   log.debug("Leaving theReset().");
+}
+
+// What a section's Reset is answered with fits the model of the operation
+// its form posts to.
+async function theResetsAnswer(t) {
+  log.debug("Entering theResetsAnswer().");
+  config.setOverride('risk.signalFactors', 'tor-exit=8');
+  const answer = await post({ reset: 'risk.signalFactors' });
+  t.equal(Object.keys(answer.json).sort().join(),
+          'applied,changed,message,ok,settings',
+          '10. the Reset of a section answers as set-many does');
+  t.equal(answer.json.changed.join() + ' ' +
+          config.value('risk.signalFactors').join(), 'risk.signalFactors ',
+          '10. and the setting is back');
+  log.debug("Leaving theResetsAnswer().");
 }
 
 // The Configuration page's own count, in a realm and outside one.
@@ -482,6 +503,7 @@ async function runBody(t) {
   await configPage(t);
   t.log.info('=== 10. the Reset of a value set in a realm ===');
   theReset(t);
+  await theResetsAnswer(t);
   await theCount(t);
   log.debug("Leaving runBody().");
 }
