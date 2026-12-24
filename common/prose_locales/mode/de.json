@@ -23,6 +23,18 @@
     "en": "b0da5c4d2cc617e2",
     "text": "Geprüft gegen das gehashte `userPassword` im Verzeichniseintrag der Person, an jeder dieser Türen. Eine Person ohne gesetztes `userPassword` kann sich überhaupt nicht anmelden. Der Passwort-Grant von OAuth 2.0 existiert im Produktmodus nicht, der den Modus nach RFC 9700 impliziert (Abschnitt 2.4). WS-Trust verlangt Anmeldedaten und akzeptiert eine Assertion nur, wenn dieser Bereich sie signiert hat und sie innerhalb ihrer Conditions liegt."
   },
+  "mode.requirements.outside-names.what": {
+    "en": "26a6d1192c4fff87",
+    "text": "Ein Name von einer externen Partei bezeichnet eine Person hier nur als Ganzes"
+  },
+  "mode.requirements.outside-names.development": {
+    "en": "54f17a2cecf54745",
+    "text": "Der Name bob@partner.example eines deklarierten Assertion-Ausstellers oder eines vertrauten Kerberos-Realms wird anhand des Teils vor dem @ abgeglichen und ist damit der bob dieses Bereichs."
+  },
+  "mode.requirements.outside-names.product": {
+    "en": "08b6dd6642afa106",
+    "text": "Er bezeichnet die Person, deren Name genau diese ganze Zeichenfolge ist, oder, von einem Aussteller, bob@ mit der eigenen Domain dieses Bereichs, und sonst niemanden: Die Assertion oder das Ticket wird abgelehnt."
+  },
   "mode.requirements.credential-issuer-tokens.what": {
     "en": "44c70d0922c9471b",
     "text": "Ein OpenID4VCI-Endpunkt akzeptiert nur ein Zugriffstoken, das dieser Bereich prüfen kann"
