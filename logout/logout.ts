@@ -1928,10 +1928,11 @@ class Logout {
               'the whole revocation model Kerberos has. What a KDC does see ' +
               'is the next TGS-REQ, so a sign-out records an INSTANT on the ' +
               'principal and a request presenting a ticket authenticated ' +
-              'before it is refused KDC_ERR_TGT_REVOKED. IT DOES NOT REACH ' +
-              'A SERVICE TICKET ALREADY IN A CACHE: accepting one never ' +
-              'contacts this KDC, which is a fact about Kerberos rather ' +
-              'than a gap here. A fresh AS-REQ succeeds, because signing ' +
+              'before it is refused KDC_ERR_TGT_REVOKED. This service\'s own ' +
+              'sign-in refuses such a service ticket too. AT ANY OTHER ' +
+              'SERVICE IT DOES NOT REACH A SERVICE TICKET ALREADY IN A ' +
+              'CACHE: accepting one never contacts this KDC, which is a ' +
+              'fact about Kerberos rather than a gap here. A fresh AS-REQ succeeds, because signing ' +
               'out is not being locked out — and its ticket is accepted ' +
               'while every ticket from before the sign-out, renewed or ' +
               'not, stays refused until the latest one could still be ' +
@@ -2035,9 +2036,10 @@ class Logout {
                        ' ' + 'signed out at ' +
                             principal.signedOutAt.toISOString() + '; a ' +
                             'TGS-REQ presenting an older ticket is now ' +
-                            'refused KDC_ERR_TGT_REVOKED. A service ticket ' +
-                            'already in a cache still works against the ' +
-                            'service that accepts it.' };
+                            'refused KDC_ERR_TGT_REVOKED, and so is an ' +
+                            'older service ticket at this service\'s own ' +
+                            'sign-in. One already in a cache still works ' +
+                            'against any other service that accepts it.' };
         } },
 
       // -----------------------------------------------------------------------
@@ -2338,7 +2340,7 @@ class Logout {
   // rows can therefore share one. That is Kerberos rather than an
   // approximation: this KDC can stamp a sign-out instant on a principal and
   // nothing finer exists, so ending "this TGT" refuses every TGT that principal
-  // authenticated before now and reaches no service ticket already in a cache.
+  // authenticated before now and reaches no service ticket already in a cache but at this service's own door.
   // `why` says so on every one of those rows, because a button that quietly did
   // more than it said would be worse than no button.
   // ---------------------------------------------------------------------------
@@ -2751,9 +2753,10 @@ class Logout {
           ? 'Ending this stamps a sign-out instant on ' + key + '@' + realm +
             ' — every ticket-granting ticket authenticated before now is ' +
             'then refused KDC_ERR_TGT_REVOKED, not just this one, because ' +
-            'Kerberos has no per-ticket revocation. A service ticket ' +
-            'already in a cache goes on working: accepting one never ' +
-            'contacts this KDC.'
+            'Kerberos has no per-ticket revocation. This service\'s own ' +
+            'sign-in refuses an older service ticket too. At any other ' +
+            'service one already in a cache goes on working: accepting it ' +
+            'never contacts this KDC.'
           : 'logout.kerberosSignOut is off, so this service leaves the KDC ' +
             'alone and a ticket already issued goes on working. Turn it on ' +
             'to have older tickets refused.'

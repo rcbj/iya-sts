@@ -18355,7 +18355,9 @@ const SETTINGS = [
                  'from before the sign-out, a renewal included, stays ' +
                  'refused until the latest one could still be valid. ' +
                  'Turning it OFF leaves the KDC behaving ' +
-                 'exactly as it did before this feature existed.' },
+                 'exactly as it did before this feature existed. While it ' +
+                 'is on, this service\'s own Kerberos sign-in refuses a ' +
+                 'service ticket from before the sign-out too.' },
 
   { key: 'logout.ldapDisconnect', group: 'Logout',
     label: 'A logout drops LDAP connections bound as that person',
