@@ -118,6 +118,8 @@ async function second(t, node, handed) {
           row.registered === 3,
           '2. the host session is one session, with both\'s counts',
           JSON.stringify(row));
+  t.check(row.peakPresent === 3, '2. and all that are present are its peak',
+          JSON.stringify(row));
   t.check(row.unique === 3, '2. an agent both processes met is one agent',
           JSON.stringify(row));
   handed.second = node.dump();
@@ -168,7 +170,7 @@ async function body(t, node) {
 function run(t) {
   log.debug("Entering run().");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-agent-metrics-'));
-  [1, 5, 2].forEach(function (count, step) {
+  [1, 6, 2].forEach(function (count, step) {
     harness.runInChild(t, __filename, count,
       { [STEP]: String(step), [FILE]: path.join(dir, 'handed.json') });
   });
