@@ -1503,6 +1503,10 @@
     "en": "cee7dfa862b82044",
     "text": "एजेंट होस्ट"
   },
+  "endpoints.route./admin-api/agent-hosts/new.name": {
+    "en": "7a7c6efcf1f39103",
+    "text": "नए एजेंट होस्ट का फ़ॉर्म"
+  },
   "endpoints.route./admin-api/agent-hosts/create.name": {
     "en": "46b2a532d9f7965b",
     "text": "एजेंट होस्ट बनाएँ"

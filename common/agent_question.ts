@@ -616,6 +616,46 @@ class AgentQuestion {
     return out;
   }
 
+  /**
+   * Where an agent runs, credential by credential: each OAuth client and
+   * each outside platform it has a credential of, active or suspended, and
+   * the hosts registered for it. No host is an empty list, and not being
+   * able to read them is null. For a page: nothing is decided by it.
+   *
+   * @param agentId - the agent, by its id
+   * @returns the credentials and their hosts, or null
+   */
+  placesOf(agentId: string): Json[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.placesOf().");
+    let out: Json[] | null = null;
+    try {
+      const hosts = this.deps.hosts();
+      const facts: Partial<AgentFacts> = { agentId: 'urn:uuid:' + agentId,
+        parties: [] };
+      out = (this.agent(facts).credentials as Json[]).filter((one) =>
+        STANDING.indexOf(one.status) >= 0 &&
+        ['oauth-client', 'workload'].indexOf(one.kind) >= 0)
+        .map((one: Json): Json => {
+          const client = one.kind === 'oauth-client';
+          const ids: string[] = client ? hosts.hostsOfClient(one.ref)
+            : this.platformHosts([one], STANDING);
+          return { credential: String(one.id), kind: String(one.kind),
+            ref: String(client ? one.ref : one.issuer),
+            hosts: ids.map((id) => hosts.get(id, false))
+              .filter((got: Json) => got && got.ok === true)
+              .map((got: Json) => ({ id: String(got.host.id),
+                displayName: String(got.host.displayName || '') })) };
+        });
+    } catch (e) {
+      log.debug("Caught in AgentQuestion.placesOf(): " +
+        ((e && (e as Error).message) || e));
+      out = null;
+    }
+    log.debug("Leaving AgentQuestion.placesOf(). " + (out && out.length));
+    return out;
+  }
+
   // Where an outside platform runs the agent: the host its registration names.
   private platformHosts(credentials: Json[],
       states: string[] = ['active']): string[] {
@@ -815,7 +855,8 @@ const shared = new AgentQuestion(AgentQuestion.defaultDeps());
 const api = {
   AgentQuestion: AgentQuestion,
   gather: (asking: Asking): Gathered => shared.gather(asking),
-  hostsOf: (agentId: string): string[] | null => shared.hostsOf(agentId)
+  hostsOf: (agentId: string): string[] | null => shared.hostsOf(agentId),
+  placesOf: (agentId: string): Json[] | null => shared.placesOf(agentId)
 };
 
 export = api;

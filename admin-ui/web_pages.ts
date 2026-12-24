@@ -89,6 +89,7 @@ import AgentTabs = require('./web_agent_tabs');
 import AgentGovernancePage = require('./web_agent_governance');
 import AgentDelegationsPage = require('./web_agent_delegations');
 import AgentHoldsPage = require('./web_agent_holds');
+import AgentHostsPage = require('./web_agent_hosts');
 import AgentPlatformsPage = require('./web_agent_platforms');
 import AgentStandingPage = require('./web_agent_standing');
 import AgentRiskPage = require('./web_agent_risk');
@@ -764,6 +765,17 @@ const PAGES: WebPage[] = [
     operation: '/admin-api/agents/new',
     render: function (view: Json, ctx?: Json): string {
       return AgentsPage.newBody(view, ctx || WebKit.context());
+    } },
+  { path: '/admin/agent-hosts', title: 'Agent hosts',
+    operation: '/admin-api/agent-hosts', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-hosts', AgentHostsPage.render) },
+  // DIRECTORY → AGENTS → HOSTS → NEW AGENT HOST (#3271), reached from the
+  // list, and from the page of an agent whose host nobody registered: the
+  // client and the name it brings fill the form.
+  { path: '/admin/agent-hosts/new', title: 'New agent host',
+    operation: '/admin-api/agent-hosts/new', ownParams: ['client', 'name'],
+    render: function (view: Json, ctx?: Json): string {
+      return AgentHostsPage.newBody(view, ctx || WebKit.context());
     } },
   // Reached from the list: the record a named person signs (#3028).
   { path: '/admin/agent-accountability', title: 'Agent accountability',

@@ -113,6 +113,16 @@ const FORMS: Record<string, CreateField[]> = {
     { name: 'deputy', required: false },
     { name: 'expiresAt', required: false }
   ],
+  // `AgentHosts.create()`: a host with no name is STS-AGENT-0245 and one with
+  // no owner STS-AGENT-0249.
+  agentHosts: [
+    { name: 'displayName', required: true },
+    { name: 'owners', required: true },
+    { name: 'operators', required: false },
+    { name: 'clientId', required: false },
+    { name: 'spiffeIds', required: false },
+    { name: 'roles', required: false }
+  ],
   // `attributeSources.act()`'s `add-source` (`normalise()`, `problemOf()`,
   // STS-ATTR-0005 for each): the id, where the database is, who to sign in
   // as, the table, its key column and at least one `column=attribute` are

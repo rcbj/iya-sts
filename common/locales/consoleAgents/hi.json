@@ -9,7 +9,7 @@
   "expires": "समाप्ति",
   "reason": "कारण",
   "create": "पंजीकृत करें",
-  "tabs": "{name, select, agents {एजेंट} delegations {प्रत्यायोजन} holds {होल्ड} platforms {प्लेटफ़ॉर्म} standing {स्थायी अनुमोदन} risk {जोखिम} accountability {जवाबदेही} other {{name}}}",
+  "tabs": "{name, select, agents {एजेंट} hosts {होस्ट} delegations {प्रत्यायोजन} holds {होल्ड} platforms {प्लेटफ़ॉर्म} standing {स्थायी अनुमोदन} risk {जोखिम} accountability {जवाबदेही} other {{name}}}",
   "tab": "{name, select, overview {अवलोकन} people {लोग} credentials {क्रेडेंशियल} limits {यह क्या कर सकता है} state {रोकना और समीक्षा} record {सत्र और ऑडिट} other {{name}}}",
   "back": "सभी एजेंट",
   "newAgent": "नया एजेंट",

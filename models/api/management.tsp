@@ -53269,7 +53269,25 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   @js(#{`description`:"With `agent`: the delegations a review of it answers for, or null when they could not be read."})
   `liveDelegations`?: AgentLiveDelegation[] | null;
   @js(#{`description`:"With `agent`: its newest 50 execution sessions, ended ones included."})
-  `sessions`?: AgentSessionView[]
+  `sessions`?: AgentSessionView[];
+  @js(#{`description`:"With `agent`: where it runs, by each OAuth client and each outside platform it has a credential of that is active or suspended. Null when that could not be read."})
+  `hosts`?: AgentPlace[] | null
+}
+
+@hoisted model AgentPlace {
+  @js(#{`description`:"The credential's id."})
+  `credential`: string;
+  @js(#{`description`:"`oauth-client` or `workload`."})
+  `kind`: string;
+  @js(#{`description`:"The client id, or the platform's issuer."})
+  `ref`: string;
+  @js(#{`description`:"The hosts registered for it. Empty when none is: the agent is then issued nothing through it."})
+  `hosts`: AgentPlaceHost[]
+}
+
+@hoisted model AgentPlaceHost {
+  `id`: string;
+  `displayName`: string
 }
 
 @hoisted model AgentLiveDelegation {
@@ -55715,13 +55733,53 @@ op `checkAgentHold`(
   `realm`: string
 }
 
-// One schema for the list and for one host: each answer omits the
-// other's field. The list's rows are counters. One host is the view.
 @hoisted model AgentHostOk {
   `ok`: boolean;
-  `host`?: AgentHostView;
-  `hosts`?: AgentHostReport[]
+  `host`: AgentHostView
 }
+
+@hoisted model AgentHostFilter {
+  `q`: string
+}
+
+@hoisted model AgentHostLiveSession {
+  @js(#{`description`:"What `POST /admin-api/agent-hosts/end-session` takes as `sessionId`. It is a digest: it opens nothing and is no credential."})
+  `id`: string;
+  @js(#{`description`:"How the host authenticated: its client authentication method, `device`, `gnap` or `wstrust`."})
+  `how`: string;
+  `openedAt`: string;
+  @js(#{`description`:"When the host was last issued a token in it."})
+  `usedAt`: string
+}
+
+@hoisted model AgentHostAgent {
+  `id`: string;
+  `displayName`: string;
+  @js(#{`description`:"The lifecycle a reader sees, so an agent past its expiry is expired."})
+  `lifecycle`: string
+}
+
+// One schema for the list and for one host: each answer omits the
+// other's fields. The list's rows are counters. One host is the view.
+@hoisted model AgentHostPage {
+  `ok`: boolean;
+  `host`?: AgentHostView;
+  @js(#{`description`:"With `host`: a page of its live sessions, newest first."})
+  `sessions`?: AgentHostLiveSession[];
+  `sessionsPaging`?: AgentPaging;
+  @js(#{`description`:"With `host`: a page of the agents that run on it, by the host's OAuth client or by an outside platform registered to run there. Null when they could not be read, which is not the same as none."})
+  `agents`?: AgentHostAgent[] | null;
+  `agentsPaging`?: AgentPaging | null;
+  `hosts`?: AgentHostReport[];
+  `filter`?: AgentHostFilter;
+  `paging`?: AgentPaging
+}
+
+@js(#{
+    `description`:"What Directory → Agents → Hosts → New agent host draws (#3271): the create's fields with which of them are required."
+  }) @component model `NewAgentHostForm` {
+    `createFields`: (`CreateFormField`)[]
+  }
 
 @hoisted model AgentHostDeleteOk {
   `ok`: boolean;
@@ -55794,7 +55852,7 @@ op `checkAgentHold`(
   #{
     `operationId`:"getAgentHosts",
     `summary`:"Agent hosts and their counters (#3028)",
-    `description`:"Every host's counters. `host` is one host, by the id this service assigned, and that answer is the host rather than the counters. Empty is the list. An unknown id is refused. Session lists are not in either answer.\n\n**Mirrors** `GET /admin/agent-hosts` on the admin console.",
+    `description`:"One page of the hosts and their counters. `q` finds a host by the beginnings of words of its display name or its client id, or by its whole id. `host` is one host, by the id this service assigned: that answer is the host, a page of its live sessions and a page of the agents that run on it. An unknown id is refused.\n\n**Mirrors** `GET /admin/agent-hosts` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -55815,16 +55873,42 @@ op `checkAgentHold`(
       }
     },
     `parameters`:#[
-      #{`name`:"host",`in`:"query",`required`:false,`schema`:null,`description`:"One host, by the id this service assigned. Empty is the list of counters."}
+      #{`name`:"host",`in`:"query",`required`:false,`schema`:null,`description`:"One host, by the id this service assigned. Empty is the list of counters."},
+      #{`name`:"q",`in`:"query",`required`:false,`schema`:null,`description`:"Beginnings of words of the display name or the client id, all of which have to match, or a whole host id."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page of the list to return. A page past the end returns the last one."},
+      #{`name`:"sessionsPage",`in`:"query",`required`:false,`schema`:null,`description`:"With host: which page of its live sessions. A page past the end returns the last one."},
+      #{`name`:"agentsPage",`in`:"query",`required`:false,`schema`:null,`description`:"With host: which page of the agents that run on it. A page past the end returns the last one."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"GET /admin/agent-hosts"
   })
 op `getAgentHosts`(
   @js(#{`maxLength`:128}) `parameters/0/schema`: string,
-  `responses/200/content/application~1json/schema`: AgentHostOk,
+  @js(#{`maxLength`:256}) `parameters/1/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/2/schema`: integer,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/3/schema`: integer,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/4/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/5/schema`: integer,
+  `responses/200/content/application~1json/schema`: AgentHostPage,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-hosts/new",
+  "get",
+  #{
+    `operationId`:"getNewAgentHostForm",
+    `summary`:"What an agent host may be created with, and which of it is required",
+    `description`:"The create's fields in `createFields`, each with `required` — `displayName` and `owners` are the two the create refuses without (STS-AGENT-0245, STS-AGENT-0249); the rest are optional. **It creates nothing**: the create is `POST /admin-api/agent-hosts/create`.\n\n**Mirrors** `GET /admin/agent-hosts/new` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The fields, and which are required.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getNewAgentHostForm`(`responses/200/content/application~1json/schema`: `NewAgentHostForm`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
 @endpoint("/admin-api/agent-hosts/create",
@@ -55832,7 +55916,7 @@ op `getAgentHosts`(
   #{
     `operationId`:"createAgentHost",
     `summary`:"Create an agent host (#3028)",
-    `description`:"Creates one agent host. The id is assigned here. The body does not choose it, and a session id on the body does not open a session. The realm is the caller's. `owners` omitted is refused and nothing is created, and each owner and operator has to be a person or a group in this realm's directory. A presented token without admin:write is refused before the body is read. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts/create` on the admin console.",
+    `description`:"Creates one agent host. The id is assigned here. The body does not choose it, and a session id on the body does not open a session. The realm is the caller's. `owners` omitted is refused and nothing is created, and each owner and operator has to be a person or a group in this realm's directory. A presented token without admin:write is refused before the body is read. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts` and `POST /admin/agent-hosts/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was created. No session was opened.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55842,7 +55926,7 @@ op `getAgentHosts`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-hosts/create"
+    `x-mirrors`:"POST /admin/agent-hosts and POST /admin/agent-hosts/new"
   })
 op `createAgentHost`(
   `requestBody/content/application~1json/schema`: AgentHostCreateBody,
@@ -55856,7 +55940,7 @@ op `createAgentHost`(
   #{
     `operationId`:"updateAgentHost",
     `summary`:"Change an agent host's configuration (#3028)",
-    `description`:"Changes the host named by `host`, or by `id` when `host` is absent. The caller is an administrator. An owner or an operator who is not one changes the host in the user portal. The last owner cannot be removed. Counters on the body are not applied. An unknown host is refused.\n\n**Mirrors** `POST /admin/agent-hosts/update` on the admin console.",
+    `description`:"Changes the host named by `host`, or by `id` when `host` is absent. The caller is an administrator. An owner or an operator who is not one changes the host in the user portal. The last owner cannot be removed. Counters on the body are not applied. An unknown host is refused.\n\n**Mirrors** `POST /admin/agent-hosts` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was changed.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55867,7 +55951,7 @@ op `createAgentHost`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-hosts/update"
+    `x-mirrors`:"POST /admin/agent-hosts"
   })
 op `updateAgentHost`(
   `requestBody/content/application~1json/schema`: AgentHostUpdateBody,
@@ -55882,7 +55966,7 @@ op `updateAgentHost`(
   #{
     `operationId`:"deleteAgentHost",
     `summary`:"Delete an agent host (#3028)",
-    `description`:"Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts/delete` on the admin console.",
+    `description`:"Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was deleted.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55893,7 +55977,7 @@ op `updateAgentHost`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-hosts/delete"
+    `x-mirrors`:"POST /admin/agent-hosts"
   })
 op `deleteAgentHost`(
   `requestBody/content/application~1json/schema`: AgentHostIdBody,
@@ -55908,7 +55992,7 @@ op `deleteAgentHost`(
   #{
     `operationId`:"endAgentHostSession",
     `summary`:"End an agent-host session (#3028)",
-    `description`:"Ends the session `sessionId` on the host named by `host`, or by `id` when `host` is absent. A client id is not that session. The live count decreases by one. The unique count does not, and the ended id stays counted. The refresh token and the access tokens the session rests on are revoked. This does not open a session and does not delete the host.\n\n**Mirrors** `POST /admin/agent-hosts/end-session` on the admin console.",
+    `description`:"Ends the session `sessionId` on the host named by `host`, or by `id` when `host` is absent. A client id is not that session. The live count decreases by one. The unique count does not, and the ended id stays counted. The refresh token and the access tokens the session rests on are revoked. This does not open a session and does not delete the host.\n\n**Mirrors** `POST /admin/agent-hosts` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The session is ended. `live` on it is false.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55919,7 +56003,7 @@ op `deleteAgentHost`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-hosts/end-session"
+    `x-mirrors`:"POST /admin/agent-hosts"
   })
 op `endAgentHostSession`(
   `requestBody/content/application~1json/schema`: AgentHostEndBody,

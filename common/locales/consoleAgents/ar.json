@@ -9,7 +9,7 @@
   "expires": "تاريخ الانتهاء",
   "reason": "السبب",
   "create": "تسجيل",
-  "tabs": "{name, select, agents {الوكلاء} delegations {التفويضات} holds {الحجوزات} platforms {المنصات} standing {الموافقات الدائمة} risk {المخاطر} accountability {المساءلة} other {{name}}}",
+  "tabs": "{name, select, agents {الوكلاء} hosts {المضيفون} delegations {التفويضات} holds {الحجوزات} platforms {المنصات} standing {الموافقات الدائمة} risk {المخاطر} accountability {المساءلة} other {{name}}}",
   "tab": "{name, select, overview {نظرة عامة} people {الأشخاص} credentials {بيانات الاعتماد} limits {ما يمكنه فعله} state {الإيقاف والمراجعة} record {الجلسات والتدقيق} other {{name}}}",
   "back": "كل الوكلاء",
   "newAgent": "وكيل جديد",

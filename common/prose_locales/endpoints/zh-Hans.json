@@ -1503,6 +1503,10 @@
     "en": "cee7dfa862b82044",
     "text": "代理主机"
   },
+  "endpoints.route./admin-api/agent-hosts/new.name": {
+    "en": "7a7c6efcf1f39103",
+    "text": "新建代理主机表单"
+  },
   "endpoints.route./admin-api/agent-hosts/create.name": {
     "en": "46b2a532d9f7965b",
     "text": "创建代理主机"

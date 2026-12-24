@@ -82,12 +82,15 @@ const ROLE_OWNERS_PAGE = '/admin/roles/owners';
 const CREATE_PAGES = ['/admin/groups/new', '/admin/roles/new',
                       '/admin/devices/new', '/admin/attribute-sources/new',
                       '/admin/secret-destinations/new',
-                      '/admin/agents/new'];
+                      '/admin/agents/new', '/admin/agent-hosts/new'];
 
-// AN AGENT'S OWNER, SPONSOR, DEPUTY AND OPERATORS (#3256) are searched for on
-// its page and on its create page. A search is told apart from an act by
+// AN AGENT'S OWNER, SPONSOR, DEPUTY AND OPERATORS (#3256), and an agent
+// host's owners and operators (#3271), are searched for on its page and on
+// its create page. A search is told apart from an act by
 // `fgsearch` and `fgadd` alone, which no other form there carries.
-const AGENT_PAGES = ['/admin/agents', '/admin/agents/new'];
+const AGENT_PAGES = ['/admin/agents', '/admin/agents/new',
+                     '/admin/agent-hosts', '/admin/agent-hosts/new',
+                     '/admin/agent-platforms'];
 
 // AN APPLICATION'S OWNERS TAB (#604), the same arrangement.
 const APPLICATION_OWNERS_PAGE = '/admin/applications/owners';
@@ -412,10 +415,11 @@ class WebAnswers {
   // parsing and the address are tested without a browser.
   // ---------------------------------------------------------------------------
   /**
-   * Whether a page is one of an agent's, where its people are searched for.
+   * Whether a page is an agent's or an agent host's, where its people are
+   * searched for.
    *
    * @param page - the console path the form posts to
-   * @returns true for the agent's page and the create page
+   * @returns true for the object's page and the create page
    */
   static isAgentPage(page: string): boolean {
     return AGENT_PAGES.indexOf(page) >= 0;
@@ -1360,6 +1364,16 @@ class WebAnswers {
         answer.agent && answer.agent.id) {
       return '/admin/agents?' + new URLSearchParams({
         agent: String(answer.agent.id) }).toString();
+    }
+    // A HOST CREATED ON ITS CREATE PAGE (#3271) lands on the host, and a
+    // deleted one on the list it is not on any more.
+    if (page === '/admin/agent-hosts/new' && action === 'create' &&
+        answer.host && answer.host.id) {
+      return '/admin/agent-hosts?' + new URLSearchParams({
+        host: String(answer.host.id) }).toString();
+    }
+    if (page === '/admin/agent-hosts' && action === 'delete') {
+      return page;
     }
     if (page === '/admin/groups/new' && action === 'create' && answer.dn) {
       return '/admin/groups?' + new URLSearchParams({

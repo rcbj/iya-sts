@@ -9,7 +9,7 @@
   "expires": "到期时间",
   "reason": "原因",
   "create": "注册",
-  "tabs": "{name, select, agents {代理} delegations {委托} holds {限制保留} platforms {平台} standing {长期批准} risk {风险} accountability {问责} other {{name}}}",
+  "tabs": "{name, select, agents {代理} hosts {主机} delegations {委托} holds {限制保留} platforms {平台} standing {长期批准} risk {风险} accountability {问责} other {{name}}}",
   "tab": "{name, select, overview {概览} people {人员} credentials {凭证} limits {允许的操作} state {停止与审查} record {会话与审计} other {{name}}}",
   "back": "所有代理",
   "newAgent": "新建代理",

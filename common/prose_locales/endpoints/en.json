@@ -375,6 +375,7 @@
   "endpoints.route./admin-api/agent-risk.name": "Agent risk",
   "endpoints.route./admin-api/agent-risk/:action.name": "Agent risk acts",
   "endpoints.route./admin-api/agent-hosts.name": "Agent hosts",
+  "endpoints.route./admin-api/agent-hosts/new.name": "New agent host form",
   "endpoints.route./admin-api/agent-hosts/create.name": "Create an agent host",
   "endpoints.route./admin-api/agent-hosts/update.name": "Change an agent host",
   "endpoints.route./admin-api/agent-hosts/delete.name": "Delete an agent host",

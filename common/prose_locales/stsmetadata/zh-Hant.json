@@ -2628,36 +2628,40 @@
     "text": "為代理程式評分，或加上或移除遭入侵標記"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts.what": {
-    "en": "1faeaa42b3d7c5c3",
-    "text": "NON-SPEC (#3028)。該領域的代理程式所執行的主機及其工作階段計數器。?host= 為單一主機。對應 GET /admin/agent-hosts。"
+    "en": "6f69f3fa9335fec4",
+    "text": "NON-SPEC (#3028)。該領域的代理程式所執行的主機的一頁，用 ?q= 尋找，及其工作階段計數器。?host= 為單一主機，包括其作用中的工作階段和在其上執行的代理程式。對應 GET /admin/agent-hosts。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/new.what": {
+    "en": "df171627025103e5",
+    "text": "非規範（#3271）。以 JSON 說明建立代理程式主機可以使用什麼：建立的每個欄位，以及缺少它時建立是否會被拒絕——名稱和一個擁有者為必填，其餘不是。它不建立任何內容：建立是 POST /admin-api/agent-hosts/create。對應 GET /admin/agent-hosts/new。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
-    "en": "8066bb7f1a105cfb",
-    "text": "NON-SPEC (#3028)。管理員指名擁有者和操作者，每一個都是目錄中的人員或群組。對應 POST /admin/agent-hosts/create。"
+    "en": "3d1d2edd105ddd46",
+    "text": "NON-SPEC (#3028)。管理員指名擁有者和操作者，每一個都是目錄中的人員或群組。對應 POST /admin/agent-hosts 和 POST /admin/agent-hosts/new。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
     "en": "d6db5246da585097",
     "text": "建立一個代理程式主機"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
-    "en": "13bc00f3046cfdee",
-    "text": "NON-SPEC (#3028)。不能移除最後一個擁有者。對應 POST /admin/agent-hosts/update。"
+    "en": "b6984899871b6e8d",
+    "text": "NON-SPEC (#3028)。不能移除最後一個擁有者。對應 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
     "en": "6f9a7fd8bb8a7509",
     "text": "變更一個代理程式主機"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
-    "en": "4c77b508534f4349",
-    "text": "NON-SPEC (#3028)。其工作階段和限制保留會隨之刪除，其代理程式因沒有主機而被拒絕。對應 POST /admin/agent-hosts/delete。"
+    "en": "e141b0740ca60f1b",
+    "text": "NON-SPEC (#3028)。其工作階段和限制保留會隨之刪除，其代理程式因沒有主機而被拒絕。對應 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
     "en": "b1fafd289b2cc1a0",
     "text": "刪除一個代理程式主機"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
-    "en": "20ffb6ec9b42b0f9",
-    "text": "NON-SPEC (#3028)。已結束的工作階段仍計入唯一工作階段數。對應 POST /admin/agent-hosts/end-session。"
+    "en": "25a5ec9691b716ba",
+    "text": "NON-SPEC (#3028)。已結束的工作階段仍計入唯一工作階段數。對應 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
     "en": "4c86241f9f0d9b72",

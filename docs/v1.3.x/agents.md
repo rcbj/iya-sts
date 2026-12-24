@@ -843,7 +843,9 @@ system. **An agent whose host is not known is refused.** The host is found
 from the OAuth client that asks for the token: exactly one host in the realm
 has to store that client id. A client on no host, or on two, is an agent
 with no host, and no token is issued about it. The same is asked of an
-AuthZEN evaluation whose subject is an agent.
+AuthZEN evaluation whose subject is an agent. In the console, the **Runs on**
+row of the agent's page names its host, or says that none is registered and
+leads to [the page that registers one](#registering-a-host--adminagent-hostsnew).
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
 `owners`, and optionally `operators`, `roles`, `spiffeIds` and `clientId`.
@@ -858,8 +860,24 @@ one host: a second host that names it is refused, on any node, and so is one
 that names it at the same moment. The client can be named again once its host
 lets go of it or is deleted.
 
-`GET /admin-api/agent-hosts` lists the hosts with their session counters:
-`live` now, and `unique` over the host's life. `?host=<id>` is one host.
+`GET /admin-api/agent-hosts` answers a page of the hosts with their session
+counters: `live` now, and `unique` over the host's life. A page has 50 rows
+unless `per` asks for another number, 300 at most, and `page` is which one.
+`q` finds a host by the beginnings of words of its name or its client id, all
+of which have to match, or by its whole id. It does not find the middle of a
+word.
+
+`?host=<id>` is one host, with a page of its live `sessions` and one of the
+`agents` that run on it: those with an active or suspended credential of the
+host's client, or of an outside platform registered to run there.
+`sessionsPage` and `agentsPage` choose the page. `agents` is `null` when they
+could not be read, which is not the same as none. The `id` of a session is
+what `end-session` takes. It is no token and opens nothing.
+
+In the answer of `GET /admin-api/agents?agent=<id>`, `hosts` says where that
+agent runs: one row for each such credential, with the hosts registered for
+it. An empty list in a row means that no host is registered. `null` means that
+it could not be read.
 
 A realm holds at most 1000 hosts.
 
@@ -1168,7 +1186,7 @@ either of them added is kept. Resuming the agent afterwards works as usual.
 
 ## The console
 
-**Directory → Agents** is one page with a tab for the agents, their
+**Directory → Agents** is one page with a tab for the agents, their hosts, their
 delegations, the holds, the platforms, the standing approvals, the risk and
 the accountability record. Each tab has an address of its own, such as
 `/admin/agent-holds`, so a link to one opens it.
@@ -1195,10 +1213,33 @@ starts [pending](#lifecycle), and the page opens it. `GET
 /admin-api/agents/new` answers the same fields, each with whether the create
 refuses without it, and the create is `POST /admin-api/agents/create`.
 
+### Agent hosts in the console
+
+**Directory → Agents → Hosts** (`/admin/agent-hosts`) lists the hosts, with a
+search, and says of each whether it reports: a session of its client is live,
+one was, or none has been opened yet. The page of one host has a tab for its
+settings, the agents that run on it, its live sessions, its owners and
+operators, and its removal.
+
+**End** ends one session and revokes the tokens issued in it. **Delete the
+host** ends all of them and removes the holds at the host, and its agents are
+issued nothing until another host has their client. The button waits for a box
+to be ticked. A reader who may not write sees the hosts and no form.
+
+### Registering a host — `/admin/agent-hosts/new`
+
+**New agent host**, above the list, opens the page. The **name** and one
+**owner** are required. The OAuth client, the operators, the SPIFFE IDs and the
+roles can wait, but the agents of a client run on no host until a host names
+it. The page of an agent whose host is not registered leads here with the
+client filled in. `GET /admin-api/agent-hosts/new` answers the same fields,
+each with whether the create refuses without it, and the create is `POST
+/admin-api/agent-hosts/create`.
+
 ### Choosing the people
 
-Every field that names somebody has a search, on this page and on the agent's
-own. Type part of a name and press **Find**. The results come five at a time,
+Every field that names somebody has a search, on this page, on the agent's
+own, on an agent host's and on an outside platform's. Type part of a name and press **Find**. The results come five at a time,
 and **Use** or **Add** puts one in the field. Nothing is written until the
 form is saved.
 
@@ -1207,6 +1248,7 @@ form is saved.
 | Owner | One person, one group or one application |
 | Sponsor, deputy | One person |
 | Operators | People and groups |
+| Owners of a host | People and groups |
 
 A name that is not in the directory any more is shown with a note, and stays
 until another is chosen.
