@@ -344,7 +344,7 @@ function person(who) {
    *
    * @param {object} terms - the form's fields: `agent`, `scopes`,
    *   `audiences`, `resources`, `operations`, `delegates`, `expiresInDays`,
-   *   `approval`; a list is written with spaces
+   *   `depth`, `approval`; a list is written with spaces
    * @returns {Promise<string>} the delegation's id
    */
   async function grant(terms) {
@@ -357,7 +357,7 @@ function person(who) {
     Object.keys(terms).forEach(function (name) {
       values[name] = [].concat(terms[name]).join(' ');
     });
-    await press('the grant', { form: 'form[data-integer=expiresInDays]',
+    await press('the grant', { form: 'form[data-integer~=expiresInDays]',
                                values: values });
     const problem = (await told()).error;
     assert.strictEqual(problem, '', 'the grant was refused: ' + problem);
