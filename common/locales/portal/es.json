@@ -80,6 +80,8 @@
   "nav.agent-delegations.heading": "Lo que los agentes pueden hacer por usted",
   "nav.agent-sponsorships.label": "Patrocinio de agentes",
   "nav.agent-sponsorships.heading": "Agentes que se le pide que patrocine",
+  "nav.agent-supervision.label": "Supervisión de agentes",
+  "nav.agent-supervision.heading": "Agentes que usted supervisa",
   "nav.device.label": "Iniciar sesión en un dispositivo",
   "nav.device.heading": "Iniciar sesión en un dispositivo",
   "nav.claim-sources.label": "Fuentes de claims",

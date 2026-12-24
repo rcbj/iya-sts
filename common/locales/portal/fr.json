@@ -80,6 +80,8 @@
   "nav.agent-delegations.heading": "Ce que des agents peuvent faire pour vous",
   "nav.agent-sponsorships.label": "Parrainage d’agents",
   "nav.agent-sponsorships.heading": "Agents que l’on vous demande de parrainer",
+  "nav.agent-supervision.label": "Supervision des agents",
+  "nav.agent-supervision.heading": "Agents que vous supervisez",
   "nav.device.label": "Connecter un appareil",
   "nav.device.heading": "Connecter un appareil",
   "nav.claim-sources.label": "Sources de revendications",

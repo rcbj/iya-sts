@@ -1,0 +1,468 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_supervision.js
+//
+// ===========================================================================
+// THE AGENT SUPERVISOR (#3271), over the real directory, agent register,
+// holds, delegations, access-control policy, audit log and portal
+// operations, in a realm of its own.
+//
+// 1. A group of the usual name gives nobody the role until the realm names
+//    it. Then its members hold it, a person of another realm does not, and
+//    the portal offers the page to them alone.
+// 2. They suspend, resume, quarantine, release and review an agent, and
+//    suspend and resume a delegation, and place and lift a hold. Each act
+//    names them in the audit log.
+// 3. What is theirs: they stop it, and lift nothing on it.
+// 4. A delegation its delegator paused is not theirs to resume.
+// 5. Two at once: one act is done, and the other is told who was first.
+// 6. What waits is counted and read from the index, a page at a time.
+// 7. They are told in the administrators' place. With none, none enabled,
+//    or no answer, the administrators are.
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const assert = require('assert');
+const nodeCrypto = require('crypto');
+const ldap = require('../ldap/ldap_server');
+const rbac = require('../admin-ui/admin_rbac');
+const accountState = require('../common/account_state');
+const agents = require('../common/agents');
+const audit = require('../common/audit');
+const delegations = require('../common/agent_delegations');
+const hosts = require('../common/agent_hosts');
+const HttpStatus = require('../common/http_status');
+const i18n = require('../common/i18n');
+const notices = require('../common/agent_notices');
+const Offers = require('../portal/portal_offers');
+const portal = require('../portal/portal_agent_supervision');
+const realms = require('../common/realms');
+const supervisors = require('../common/agent_supervisors');
+
+const log = require('bunyan').createLogger({ name: 'agent_supervision',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const STAMP = nodeCrypto.randomBytes(4).toString('hex');
+const REALM = 'sup' + STAMP;
+const GROUP = 'agent-supervisors';
+const SETTING = 'roles.agentSupervisorGroup';
+const ADMIN = { name: 'the-admin', kind: 'person', administrator: true };
+const FUTURE = '2099-01-01T00:00:00Z';
+const AUDIENCE = 'https://records.example';
+const MOVED = 'STS-AGENT-0882';
+
+function personOf(name) {
+  log.debug('Entering personOf(). ' + name);
+  const made = ldap.createUser(name, { invent: false, attributes: {
+    cn: name, givenName: 'Super', sn: 'Visor',
+    mail: name + '@example.test' } });
+  log.debug('Leaving personOf().');
+  assert.ok(made && made.dn, JSON.stringify(made));
+  return made.dn;
+}
+
+// One operation as the account API calls it: { status, code, body }.
+async function call(operationId, who, input) {
+  log.debug('Entering call(). ' + operationId + ' as ' + who);
+  const out = { status: 0, code: '', body: null };
+  const ctx = { BASE: '/account-api', PORTAL: '/portal',
+    translatorFor: function () {
+      return i18n.translator(['en']);
+    },
+    json: function (res, status, body) {
+      out.status = status;
+      out.body = body;
+    },
+    refuse: function (res, status, code, errors, extra) {
+      out.status = status;
+      out.code = code;
+      out.body = Object.assign({ ok: false, errors: errors }, extra || {});
+    } };
+  const row = portal.accountOperations(ctx).find(function (one) {
+    return one.operationId === operationId;
+  });
+  await row.handler({}, {}, { username: who }, input);
+  log.debug('Leaving call(). ' + out.status + ' ' + out.code);
+  return out;
+}
+
+function act(who, body) {
+  log.debug('Entering act().');
+  log.debug('Leaving act().');
+  return call('superviseAgent', who, { body: body });
+}
+
+async function one(who, agent) {
+  log.debug('Entering one().');
+  const got = await call('getSupervisedAgent', who, { query: { id: agent } });
+  log.debug('Leaving one().');
+  assert.strictEqual(got.status, HttpStatus.OK, JSON.stringify(got));
+  return got.body;
+}
+
+async function onAgent(who, agent, what, extra) {
+  log.debug('Entering onAgent(). ' + what);
+  const view = await one(who, agent);
+  log.debug('Leaving onAgent().');
+  return act(who, Object.assign({ on: 'agent', act: what, id: agent,
+    seen: view.agent.seen }, extra || {}));
+}
+
+function agentOf(owner, sponsor, extra) {
+  log.debug('Entering agentOf().');
+  const made = agents.act('create', Object.assign({ owner: owner,
+    sponsor: sponsor, purpose: 'supervised ' + STAMP }, extra || {}), ADMIN);
+  assert.ok(made.ok, JSON.stringify(made));
+  const started = agents.act('activate', { id: made.agent.id }, ADMIN);
+  assert.ok(started.ok, JSON.stringify(started));
+  log.debug('Leaving agentOf().');
+  return made.agent.id;
+}
+
+function stateOf(agent) {
+  log.debug('Entering stateOf().');
+  log.debug('Leaving stateOf().');
+  return agents.one(agent).lifecycle;
+}
+
+function lastAct() {
+  log.debug('Entering lastAct().');
+  log.debug('Leaving lastAct().');
+  return audit.list().find(function (row) {
+    return row.action === 'agent.supervision';
+  }) || {};
+}
+
+function refused(t, answer, code, what) {
+  log.debug('Entering refused(). ' + code);
+  t.check(answer.status >= HttpStatus.BAD_REQUEST && answer.code === code &&
+    JSON.stringify(answer.body).indexOf('STS-') < 0, what,
+  JSON.stringify(answer));
+  log.debug('Leaving refused().');
+}
+
+async function theRole(t, cast) {
+  log.debug('Entering theRole().');
+  t.log.info('=== 1. who holds the role ===');
+  const made = ldap.createGroup(GROUP, { members: [cast.sue, cast.sam] });
+  t.check(made && made.ok !== false, 'fixture: the group',
+          JSON.stringify(made));
+  refused(t, await call('getAgentSupervision', 'sue', {}), 'STS-AGENT-0886',
+    '1. a group of that name gives nobody the role until it is named');
+  t.check(supervisors.list(10).names.length === 0 &&
+    (await Offers.forPerson('sue')).pages.agentSupervision === false,
+  '1. nor is the page offered');
+  realms.setOverride(REALM, SETTING, GROUP);
+  const seen = await call('getAgentSupervision', 'sue', {});
+  t.check(seen.status === HttpStatus.OK && seen.body.kind === 'supervision',
+    '1. a member of the group the realm names reads the page',
+    JSON.stringify(seen));
+  t.check((await Offers.forPerson('sue')).pages.agentSupervision === true &&
+    (await Offers.forPerson('own')).pages.agentSupervision === false,
+  '1. and is offered it, and an agent\'s owner is not');
+  refused(t, await call('getAgentSupervision', 'own', {}), 'STS-AGENT-0886',
+    '1. an agent\'s owner is refused it');
+  refused(t, await onAgentAs('own', cast.agent, 'suspend'),
+    'STS-AGENT-0886', '1. and does nothing through it');
+  log.debug('Leaving theRole().');
+}
+
+// An act by somebody who cannot read the page, with the true mark.
+async function onAgentAs(who, agent, what) {
+  log.debug('Entering onAgentAs().');
+  const view = await one('sue', agent);
+  log.debug('Leaving onAgentAs().');
+  return act(who, { on: 'agent', act: what, id: agent,
+                    seen: view.agent.seen });
+}
+
+async function theActs(t, cast) {
+  log.debug('Entering theActs().');
+  t.log.info('=== 2. what a supervisor does ===');
+  for (const [what, after] of [['suspend', 'suspended'],
+    ['resume', 'active'], ['quarantine', 'quarantined'],
+    ['releaseQuarantine', 'suspended'], ['resume', 'active']]) {
+    const done = await onAgent('sue', cast.agent, what,
+                               { reason: 'why ' + what });
+    const row = lastAct();
+    t.check(done.status === HttpStatus.OK && done.body.ok === true &&
+      stateOf(cast.agent) === after && row.actor === 'sue' &&
+      row.target === cast.agent && row.protocol === 'User portal' &&
+      row.detail.act === what && row.detail.reason === 'why ' + what,
+    '2. ' + what + ': the agent is ' + after + ', and the audit log names ' +
+      'the supervisor', JSON.stringify([done, row]));
+  }
+  const view = await one('sue', cast.agent);
+  t.check(view.may.suspend && view.may.quarantine && view.may.review &&
+    !view.may.resume && !view.may.releaseQuarantine && view.own === false &&
+    view.delegations.length === 1 && view.delegations[0].maySuspend,
+  '2. the page offers what the policy would let them do now',
+  JSON.stringify(view));
+  const line = view.delegations[0];
+  const off = await act('sue', { on: 'delegation', act: 'suspend',
+    id: line.id, seen: line.seen });
+  const between = (await one('sue', cast.agent)).delegations[0];
+  const on = await act('sam', { on: 'delegation', act: 'resume',
+    id: line.id, seen: between.seen });
+  t.check(off.status === HttpStatus.OK && between.status === 'suspended' &&
+    between.mayResume && on.status === HttpStatus.OK &&
+    delegations.read(line.id).relationship.status === 'active',
+  '2. a delegation is suspended by one and resumed by another',
+  JSON.stringify([off, between, on]));
+  const some = await onAgent('sue', cast.agent, 'review',
+                             { answer: 'confirm' });
+  refused(t, some, 'STS-AGENT-0722',
+    '2. a review that leaves a delegation out is refused');
+  const whole = await onAgent('sue', cast.agent, 'review',
+    { answer: 'confirm', delegations: 'confirm:' + line.id });
+  t.check(whole.status === HttpStatus.OK &&
+    agents.list({ agent: cast.agent }).agent.review.last.by === 'sue',
+  '2. a whole review is recorded as theirs', JSON.stringify(whole));
+  const placed = await act('sue', { on: 'hold', act: 'place',
+    person: 'own', host: cast.host, reason: 'odd' });
+  const held = await call('getAgentSupervision', 'sam',
+                          { query: { show: 'held' } });
+  const row = held.body.rows[0] || {};
+  t.check(placed.status === HttpStatus.OK && row.state === 'held' &&
+    row.name === 'own' && row.by === 'sue' && row.reason === 'odd' &&
+    row.hostName === 'Gateway' && row.mayRestore === true,
+  '2. a hold is placed, and another supervisor sees who placed it',
+  JSON.stringify([placed, held]));
+  cast.hold = row.id;
+  refused(t, await act('sue', { on: 'agent', act: 'terminate',
+    id: cast.agent }), 'STS-AGENT-0883', '2. no other act is a supervisor\'s');
+  log.debug('Leaving theActs().');
+}
+
+async function theirOwn(t, cast) {
+  log.debug('Entering theirOwn().');
+  t.log.info('=== 3. what is their own ===');
+  for (const [name, agent] of [['owns', cast.owned],
+    ['sponsors', cast.sponsored]]) {
+    const view = await one('sue', agent);
+    t.check(view.own === true && view.may.suspend === true &&
+      view.may.review === false, '3. an agent the supervisor ' + name +
+      ' is shown as theirs', JSON.stringify(view.may));
+    await onAgent('sam', agent, 'quarantine');
+    refused(t, await onAgent('sue', agent, 'releaseQuarantine'),
+      'STS-AGENT-0880', '3. they do not release it from quarantine');
+    const other = await onAgent('sam', agent, 'releaseQuarantine');
+    t.check(other.status === HttpStatus.OK, '3. another supervisor does',
+      JSON.stringify(other));
+    refused(t, await onAgent('sue', agent, 'review', { answer: 'confirm' }),
+      'STS-AGENT-0880', '3. nor do they review it');
+  }
+  await act('sam', { on: 'hold', act: 'place', person: 'sue',
+                     host: cast.host });
+  const rows = (await call('getAgentSupervision', 'sue',
+    { query: { show: 'held' } })).body.rows;
+  const own = rows.find(function (row) {
+    return row.name === 'sue';
+  });
+  t.check(own && own.mayRestore === false,
+    '3. the hold on themselves has no button', JSON.stringify(rows));
+  refused(t, await act('sue', { on: 'hold', act: 'restore', id: own.id }),
+    'STS-AGENT-0880', '3. and they do not lift it');
+  t.check((await act('sam', { on: 'hold', act: 'restore', id: own.id }))
+    .status === HttpStatus.OK, '3. another supervisor does');
+  log.debug('Leaving theirOwn().');
+}
+
+async function paused(t, cast) {
+  log.debug('Entering paused().');
+  t.log.info('=== 4. what its delegator paused ===');
+  const line = (await one('sue', cast.agent)).delegations[0];
+  delegations.suspend(line.id, { actor: 'own', through: 'portal' });
+  const now = (await one('sue', cast.agent)).delegations[0];
+  t.check(now.status === 'suspended' && now.mayResume === false,
+    '4. it has no button', JSON.stringify(now));
+  const tried = await act('sue', { on: 'delegation', act: 'resume',
+                                   id: now.id, seen: now.seen });
+  t.check(tried.status === HttpStatus.FORBIDDEN &&
+    delegations.read(line.id).relationship.status === 'suspended',
+  '4. and is not resumed', JSON.stringify(tried));
+  log.debug('Leaving paused().');
+}
+
+async function atOnce(t, cast) {
+  log.debug('Entering atOnce().');
+  t.log.info('=== 5. two at once ===');
+  const seen = (await one('sue', cast.agent)).agent.seen;
+  const body = { on: 'agent', act: 'quarantine', id: cast.agent, seen: seen };
+  const two = await Promise.all([act('sue', body), act('sam', body)]);
+  const won = two[0].status === HttpStatus.OK ? 0 : 1;
+  const lost = two[1 - won];
+  t.check(two[won].status === HttpStatus.OK &&
+    lost.status === HttpStatus.CONFLICT && lost.code === MOVED &&
+    lost.body.changed.by === ['sue', 'sam'][won] &&
+    lost.body.changed.state === 'quarantined' && !!lost.body.changed.at,
+  '5. one act is done, and the other says who was first',
+  JSON.stringify(two));
+  const freed = await onAgent('sam', cast.agent, 'releaseQuarantine');
+  refused(t, await act('sue', Object.assign({}, body, { act: 'resume' })),
+    MOVED, '5. a page drawn before is told so, whatever it asks');
+  t.check(freed.status === HttpStatus.OK &&
+    stateOf(cast.agent) === 'suspended', '5. and changed nothing');
+  const lifts = await Promise.all(['sue', 'sam'].map(function (who) {
+    return act(who, { on: 'hold', act: 'restore', id: cast.hold });
+  }));
+  const codes = lifts.map(function (one) {
+    return one.status + one.code;
+  }).sort();
+  t.check(codes[0] === '200' && codes[1] === '409' + MOVED,
+    '5. one hold is lifted once', JSON.stringify(lifts));
+  log.debug('Leaving atOnce().');
+}
+
+async function waiting(t, cast) {
+  log.debug('Entering waiting().');
+  t.log.info('=== 6. what waits ===');
+  const counts = async function () {
+    const view = (await call('getAgentSupervision', 'sue', {})).body;
+    return view.waiting.reduce(function (out, row) {
+      out[row.show] = row.count;
+      return out;
+    }, {});
+  };
+  const before = await counts();
+  const made = [];
+  for (let i = 0; i < 21; i += 1) {
+    made.push(agentOf('own', 'own'));
+    agents.act('quarantine', { id: made[i] }, ADMIN);
+  }
+  const after = await counts();
+  t.check(after.quarantined === before.quarantined + 21 &&
+    after.suspended === before.suspended, '6. each kind is counted',
+  JSON.stringify([before, after]));
+  const pages = [];
+  for (const page of ['1', '2']) {
+    pages.push((await call('getAgentSupervision', 'sue',
+      { query: { show: 'quarantined', page: page } })).body);
+  }
+  const ids = pages[0].rows.concat(pages[1].rows).map(function (row) {
+    return row.id;
+  });
+  t.check(pages[0].rows.length === 20 && pages[0].paging.pages === 2 &&
+    new Set(ids).size === after.quarantined &&
+    ids.length === after.quarantined && made.every(function (id) {
+    return ids.indexOf(id) >= 0;
+  }), '6. twenty to a page, and each agent on one page',
+  JSON.stringify([ids.length, pages[1].paging]));
+  agents.act('releaseQuarantine', { id: made[0] }, ADMIN);
+  const last = await counts();
+  t.check(last.quarantined === after.quarantined - 1 &&
+    last.suspended === after.suspended + 1,
+  '6. an agent that is released leaves the one list for the other',
+  JSON.stringify(last));
+  const found = (await call('getAgentSupervision', 'sue',
+    { query: { find: 'sue' } })).body;
+  t.check(found.show === 'found' && found.rows.some(function (row) {
+    return row.id === cast.owned;
+  }) && !found.rows.some(function (row) {
+    return row.id === cast.agent;
+  }), '6. a person\'s agents are found by the person',
+  JSON.stringify(found.rows));
+  log.debug('Leaving waiting().');
+}
+
+function told(ref, extra) {
+  log.debug('Entering told(). ' + ref);
+  notices.announce(Object.assign({ person: 'own', kind: 'agent-state',
+    ref: ref, actor: 'root', values: { agent: 'A', state: 'suspended',
+      reason: 'odd' } }, extra || {}));
+  const out = ['own', 'sue', 'sam', 'adm'].filter(function (name) {
+    return notices.list(name).some(function (row) {
+      return row.ref === ref;
+    });
+  }).join(' ');
+  log.debug('Leaving told(). ' + out);
+  return out;
+}
+
+function theNotices(t) {
+  log.debug('Entering theNotices().');
+  t.log.info('=== 7. who is told ===');
+  const granted = rbac.grant('adm', 'write', { via: 'agent_supervision.js',
+                                               realm: REALM });
+  t.check(granted.ok === true, 'fixture: an administrator',
+          JSON.stringify(granted));
+  t.check(rbac.rolesOf('sue').length === 0,
+    '7. a supervisor holds no console role',
+    JSON.stringify(rbac.rolesOf('sue')));
+  t.equal(told('n-1'), 'own sue sam',
+    '7. the supervisors are told, and the administrator is not');
+  t.equal(told('n-2', { kind: 'sponsor-missing', values: { agent: 'A' } }),
+    'own adm', '7. what only an administrator can settle is told to them');
+  accountState.setDisabled('sam', true);
+  t.equal(told('n-7'), 'own sue', '7. one who is disabled is not');
+  accountState.setDisabled('sam', false);
+  realms.setOverride(REALM, SETTING, 'nobody-' + STAMP);
+  t.equal(told('n-3'), 'own adm',
+    '7. with no supervisor the administrator is told');
+  realms.setOverride(REALM, SETTING, '');
+  t.equal(told('n-4'), 'own adm', '7. and where the realm names no group');
+  realms.setOverride(REALM, SETTING, GROUP);
+  const read = ldap.readGroupEntry;
+  ldap.readGroupEntry = function () {
+    throw new Error('the directory is down');
+  };
+  let blind = '';
+  try {
+    blind = told('n-5');
+  } finally {
+    ldap.readGroupEntry = read;
+  }
+  t.check(blind === 'own adm' && audit.list().some(function (row) {
+    return row.action === 'agent.notice.failed' && row.target === 'n-5' &&
+      row.errorCode === 'STS-AGENT-0881';
+  }), '7. and where nobody can say, which is recorded', blind);
+  t.check(told('n-6') === 'own sue sam',
+    '7. and the supervisors again after that');
+  log.debug('Leaving theNotices().');
+}
+
+async function run(t) {
+  log.debug('Entering run().');
+  const made = realms.create({ id: REALM, domain: REALM + '.example.net',
+    name: 'agent supervision (#3271)' });
+  t.check(made.ok !== false, 'fixture: a realm', JSON.stringify(made));
+  await realms.run(REALM, async function () {
+    const cast = {};
+    ['sue', 'sam', 'own', 'adm'].forEach(function (name) {
+      cast[name] = personOf(name);
+    });
+    const host = hosts.create(ADMIN, { displayName: 'Gateway',
+      owners: [cast.own], clientId: 'gw-' + STAMP });
+    t.check(host.ok, 'fixture: an agent host', JSON.stringify(host));
+    cast.host = host.host.id;
+    cast.agent = agentOf('own', 'own');
+    cast.owned = agentOf('sue', 'own');
+    cast.sponsored = agentOf('own', 'sue');
+    const line = agents.delegate({ delegator: cast.own,
+      delegate: 'urn:uuid:' + cast.agent, sponsor: cast.own, scopes: [],
+      audiences: [AUDIENCE], resources: [AUDIENCE],
+      operations: ['records.read'], expiresAt: FUTURE });
+    t.check(line.ok, 'fixture: a delegation', JSON.stringify(line));
+    await theRole(t, cast);
+    await theActs(t, cast);
+    await theirOwn(t, cast);
+    await paused(t, cast);
+    await atOnce(t, cast);
+    await waiting(t, cast);
+    theNotices(t);
+  });
+  realms.remove(REALM);
+  log.debug('Leaving run().');
+}
+
+module.exports = {
+  name: 'agent_supervision',
+  describe: 'an Agent Supervisor of the realm stops, lifts and reviews ' +
+    'agents in the user portal, lifts nothing on their own, and is told in ' +
+    'the administrators\' place (#3271)',
+  run: run
+};

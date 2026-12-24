@@ -80,6 +80,8 @@
   "nav.agent-delegations.heading": "ما يجوز للوكلاء فعله نيابة عنك",
   "nav.agent-sponsorships.label": "رعاية الوكلاء",
   "nav.agent-sponsorships.heading": "وكلاء يُطلب منك رعايتهم",
+  "nav.agent-supervision.label": "الإشراف على الوكلاء",
+  "nav.agent-supervision.heading": "الوكلاء الذين تشرف عليهم",
   "nav.device.label": "تسجيل دخول جهاز",
   "nav.device.heading": "تسجيل دخول جهاز",
   "nav.claim-sources.label": "مصادر المطالبات",

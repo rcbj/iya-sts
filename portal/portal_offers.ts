@@ -286,7 +286,7 @@ class PortalOffers {
     const held: Json = {
       passkey: false, totp: false, recovery: false, hotp: false,
       yubiotp: false, appPassword: false, hardware: false, piv: false,
-      openpgp: false, smime: false, selfIssued: false
+      openpgp: false, smime: false, selfIssued: false, supervisor: false
     };
     const note = function (where: string, e: Json): void {
       log.debug("Entering note().");
@@ -294,6 +294,14 @@ class PortalOffers {
                 ((e && e.message) || e));
       log.debug("Leaving note().");
     };
+    try {
+      const rules = require('../common/agent_administration');
+      held.supervisor = !rules.decide({ kind: 'agent', id: '', act: 'read',
+        caller: rules.fromPortal({ username: name }), relations: [],
+        state: [], preview: true });
+    } catch (e) {
+      note('supervision', e);
+    }
     try {
       const credentials = require('../common/credentials');
       held.passkey = (credentials.keysOf(name) || []).length > 0;
@@ -438,6 +446,9 @@ class PortalOffers {
       agentHosts: PortalOffers.pageOn('agentHosts', true),
       agentDelegations: PortalOffers.pageOn('agentDelegations', true),
       agentSponsorships: PortalOffers.pageOn('agentSponsorships', true),
+      // AGENT SUPERVISION (#3271): only for whom the policy lets read it.
+      agentSupervision: PortalOffers.pageOn('agentSupervision',
+        !!h.supervisor),
       device: PortalOffers.pageOn('device',
         PortalOffers.truthy('oauth2.deviceAuthorization')),
       claimSources: PortalOffers.pageOn('claimSources',

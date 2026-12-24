@@ -1,0 +1,709 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// portal/portal_agent_supervision.ts — WHAT AN AGENT SUPERVISOR SEES AND DOES
+// (#3271).
+//
+// `/portal/agent-supervision`, for a person in the group that
+// `roles.agentSupervisorGroup` names. Three operations: what waits for
+// somebody, one agent with its delegations and hosts, and one act.
+//
+// WHO MAY DO WHAT IS THE ACCESS-CONTROL POLICY'S, asked here for each act and
+// again by the register that carries it out (`xacml/agent_admin_rules.ts`, the
+// standing `supervisor`). `may` in an answer is the same question asked as a
+// preview: it decides which buttons are drawn and nothing else.
+//
+// WHAT WAITS IS READ FROM INDEXES, a page at a time: agents by the word they
+// are filed under (`Agents.waiting()`), and holds by their state. Nothing
+// here walks a register, and so an agent is found by its id or by a person it
+// belongs to, never by a part of its name.
+//
+// TWO AT ONCE. An act carries `seen`, a mark of the state its page was drawn
+// from. The acts on one agent or one delegation are done one at a time in the
+// whole service, each on what the one before it stored. Where the mark no
+// longer fits, nothing is done and the answer says who did what, and when.
+// Two who lift one hold are told apart by the hold's own claim.
+//
+// Requiring this file registers nothing.
+// ---------------------------------------------------------------------------
+
+import helpers = require('../common/helpers');
+import InstanceSlot = require('../common/instance_slot');
+import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
+import AgentDoor = require('../mgmt-api/agent_door');
+import PortalAgentDoor = require('./portal_agent_door');
+
+type Json = any;
+type AccountContext = import('../types/account-api').AccountContext;
+type AccountCaller = import('../types/account-api').AccountCaller;
+type AccountOperation = import('../types/account-api').AccountOperation;
+
+const PER_PAGE = 20;
+
+/** The delegations of one agent an answer holds; the rest are counted. */
+const DELEGATIONS_MAX = 200;
+
+/** The hosts of one agent an answer holds. */
+const HOSTS_MAX = 50;
+
+/** What waits, in the order it is shown. */
+const WAITING = Object.freeze(['quarantined', 'held', 'overdue',
+  'suspended']);
+
+const LOCK = 'agents.supervision';
+
+const AGENT_ACTS = Object.freeze(['suspend', 'resume', 'quarantine',
+  'releaseQuarantine', 'review']);
+
+const DELEGATION_ACTS = Object.freeze(['suspend', 'resume']);
+
+const HOLD_ACTS = Object.freeze(['place', 'restore']);
+
+const MOVED = 'Somebody changed this while you were looking at it. Nothing ' +
+  'was done.';
+
+const BUSY = 'Somebody else is changing this now. Send it again.';
+
+const NO_ACT = 'That is not something a supervisor does here.';
+
+const NOT_ONE: [string, string] = ['STS-AGENT-0886',
+  'This is for the Agent Supervisors of the realm.'];
+
+const UNREAD = 'The agents could not be read. Ask again.';
+
+const LIFTED = Object.freeze(['STS-AGENT-0466', 'STS-AGENT-0467']);
+
+interface SupervisionDeps {
+  log: typeof helpers.log;
+  errorCodes: Json;
+  agents(): Json;
+  governance(): Json;
+  administration(): Json;
+  delegations(): Json;
+  authority(): Json;
+  holds(): Json;
+  hosts(): Json;
+  hostsOf(id: string): string[] | null;
+  audit(): Json;
+  /** Runs an act while no other of the same name runs in the service. */
+  alone(name: string, act: () => Json): Promise<Json>;
+}
+
+/**
+ * The supervision of a realm's agents, in the user portal (#3271).
+ */
+class PortalAgentSupervision {
+  /**
+   * @param deps - the registers, the policy's gatherer and the logger
+   */
+  constructor(private readonly deps: SupervisionDeps) {
+    deps.log.debug("Entering PortalAgentSupervision.constructor().");
+    deps.log.debug("Leaving PortalAgentSupervision.constructor().");
+  }
+
+  /**
+   * The registers, each required when it is first asked.
+   *
+   * @returns the production dependency set
+   */
+  static defaultDeps(): SupervisionDeps {
+    helpers.log.debug("Entering PortalAgentSupervision.defaultDeps().");
+    helpers.log.debug("Leaving PortalAgentSupervision.defaultDeps().");
+    return {
+      log: helpers.log,
+      errorCodes: require('../common/error_codes'),
+      agents: (): Json => require('../common/agents'),
+      governance: (): Json => require('../common/agent_governance'),
+      administration: (): Json => require('../common/agent_administration'),
+      delegations: (): Json => require('../common/agent_delegations'),
+      authority: (): Json => require('../common/agent_delegation_authority'),
+      holds: (): Json => require('../common/agent_holds'),
+      hosts: (): Json => require('../common/agent_hosts'),
+      hostsOf: (id: string): string[] | null =>
+        require('../common/agent_question').hostsOf(id),
+      audit: (): Json => require('../common/audit'),
+      alone: (name: string, act: () => Json): Promise<Json> =>
+        require('../common/registration_lock').withLock(name,
+          (lock: Json): Json => lock.caughtUp ? act() : { locked: 'store' },
+          LOCK)
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // WHAT AN ANSWER HOLDS.
+  // -------------------------------------------------------------------------
+  /**
+   * The name in a DN, for a person who is shown another's.
+   *
+   * @param dn - the DN
+   * @returns its first value, or the text
+   */
+  static nameIn(dn: string): string {
+    helpers.log.debug("Entering PortalAgentSupervision.nameIn().");
+    const found = /^[A-Za-z]+=((?:\\.|[^,\\+])+)/.exec(String(dn || ''));
+    helpers.log.debug("Leaving PortalAgentSupervision.nameIn().");
+    return found ? found[1].replace(/\\(.)/g, '$1') : String(dn || '');
+  }
+
+  /**
+   * The mark of the state something is in.
+   *
+   * @param state - its state
+   * @param at - when it came into it
+   * @returns the mark
+   */
+  static markOf(state: string, at: string): string {
+    helpers.log.debug("Entering PortalAgentSupervision.markOf().");
+    helpers.log.debug("Leaving PortalAgentSupervision.markOf().");
+    return String(state || '') + '@' + String(at || '');
+  }
+
+  // Asks the policy without doing anything.
+  private may(person: Json, kind: string, id: string, act: string,
+      facts: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.may(). " + act);
+    const yes = !this.deps.administration().decide({ kind: kind, id: id,
+      act: act, caller: person, relations: facts.relations,
+      state: facts.state, preview: true });
+    log.debug("Leaving PortalAgentSupervision.may(). " + yes);
+    return yes;
+  }
+
+  // An agent as a row, and who put it in the state it is in.
+  private rowOf(held: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.rowOf().");
+    const rules = this.deps.governance();
+    const change = this.deps.agents().Agents
+      .changeView(held.lifecycleChange) || {};
+    const review = rules.reviewOf(held.governance);
+    log.debug("Leaving PortalAgentSupervision.rowOf().");
+    return { kind: 'agent', id: held.identifier,
+      name: held.displayName || held.identifier, state: held.lifecycle,
+      by: PortalAgentSupervision.nameIn(change.actor || ''),
+      at: change.at || '', reason: change.reason || '',
+      owner: PortalAgentSupervision.nameIn(held.owner),
+      sponsor: PortalAgentSupervision.nameIn(held.sponsor),
+      reviewDue: rules.dueOf(review),
+      seen: PortalAgentSupervision.markOf(held.lifecycle, change.at) };
+  }
+
+  // A hold as a row.
+  private holdRow(person: Json, hold: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.holdRow().");
+    const got = this.deps.hosts().get(hold.hostId, false);
+    const last = (hold.events || [])[(hold.events || []).length - 1] || {};
+    log.debug("Leaving PortalAgentSupervision.holdRow().");
+    return { kind: 'hold', id: hold.id,
+      name: PortalAgentSupervision.nameIn(hold.userId), state: hold.status,
+      by: PortalAgentSupervision.nameIn(last.actor || ''),
+      at: last.at || '', reason: last.reason || '', host: hold.hostId,
+      hostName: got && got.ok === true
+        ? String(got.host.displayName || '') : '',
+      mayRestore: hold.status === 'held' && this.may(person, 'agent-hold',
+        hold.hostId, 'restore', this.holdFacts(person, hold)) };
+  }
+
+  // What the person is to a hold and to its host. A name the directory does
+  // not answer for cannot be said to be somebody else's.
+  private holdFacts(person: Json, hold: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.holdFacts().");
+    const facts = this.deps.administration().objectFacts(person,
+      'agent-hold', hold.hostId);
+    let own = true;
+    try {
+      const rules = this.deps.governance();
+      const on = this.deps.agents().person(hold.userId);
+      own = rules.keyOf((on && on.dn) || hold.userId) ===
+        rules.keyOf(person.dn);
+    } catch (e) {
+      log.debug("Caught in PortalAgentSupervision.holdFacts(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving PortalAgentSupervision.holdFacts(). " + own);
+    return { relations: facts.relations.concat(own ? ['held-person'] : []),
+             state: facts.state };
+  }
+
+  // -------------------------------------------------------------------------
+  // THE THREE OPERATIONS.
+  // -------------------------------------------------------------------------
+  /**
+   * What waits for somebody, one kind at a time, or the agents of a person.
+   *
+   * @param person - the caller, as the policy is asked about them
+   * @param query - `show`, one of the kinds; `find`, a person or an agent's
+   *   id; and `page`
+   * @returns the view
+   */
+  view(person: Json, query: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.view().");
+    const asked = query || {};
+    const agents = this.deps.agents();
+    const holds = this.deps.holds();
+    const held = { hosts: null, userId: '', state: 'held' };
+    const counts: Record<string, number> = {};
+    WAITING.forEach(function (word) {
+      counts[word] = word === 'held' ? holds.list(held, 0, 1).total
+        : agents.waiting(word, 0, 1).total;
+    });
+    const find = String(asked.find || '').trim();
+    // The first thing that waits, where nothing was chosen.
+    const show = find ? 'found' : (WAITING.indexOf(asked.show) >= 0
+      ? asked.show : (WAITING.find((word) => counts[word] > 0) ||
+        WAITING[0]));
+    const found: Json[] = find ? this.found(find) : [];
+    const total = find ? found.length : counts[show];
+    const pages = Math.max(1, Math.ceil(total / PER_PAGE));
+    const wanted = Math.floor(Number(asked.page));
+    const at = Math.min(pages, wanted >= 1 ? wanted : 1);
+    const from = (at - 1) * PER_PAGE;
+    let rows: Json[] = [];
+    if (show === 'held') {
+      rows = holds.list(held, from, PER_PAGE).holds
+        .map((one: Json) => this.holdRow(person, one));
+    } else {
+      rows = (find ? found.slice(from, from + PER_PAGE)
+        : agents.waiting(show, from, PER_PAGE).rows)
+        .map((one: Json) => this.rowOf(one));
+    }
+    log.debug("Leaving PortalAgentSupervision.view(). " + total);
+    return { kind: 'supervision', show: show, find: find,
+      waiting: WAITING.map((word) => ({ show: word,
+        count: counts[word] })), rows: rows,
+      paging: { page: at, pages: pages, per: PER_PAGE, total: total } };
+  }
+
+  // The agents a text names: one by its id, or those of a person.
+  private found(text: string): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.found().");
+    const agents = this.deps.agents();
+    const one = agents.one(text.replace(/^urn:uuid:/i, ''));
+    const who = one ? null : agents.person(text);
+    const key = who && who.dn ? this.deps.governance().keyOf(who.dn) : '';
+    const all = new Map<string, Json>();
+    (one ? [one] : (key ? agents.stewardedBy([key])
+      .concat(agents.holders('sponsor', key)) : []))
+      .forEach((held: Json) => all.set(held.identifier, held));
+    log.debug("Leaving PortalAgentSupervision.found(). " + all.size);
+    return Array.from(all.values());
+  }
+
+  /**
+   * One agent, what acts for whom through it, and what this person may do.
+   *
+   * @param person - the caller, as the policy is asked about them
+   * @param id - the agent
+   * @returns the view, or null for no such agent
+   */
+  one(person: Json, id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.one().");
+    const held = this.deps.agents().one(id);
+    if (!held) {
+      log.debug("Leaving PortalAgentSupervision.one(). None.");
+      return null;
+    }
+    const facts = this.deps.administration().objectFacts(person, 'agent',
+                                                         id);
+    const may: Record<string, boolean> = {};
+    AGENT_ACTS.forEach((act) => {
+      may[act] = this.may(person, 'agent', id, act, facts);
+    });
+    const read = this.deps.delegations().delegatorsOf('urn:uuid:' + id);
+    if (!read || read.ok !== true) {
+      throw new Error('the delegations of the agent could not be read');
+    }
+    const live = read.relationships.filter((row: Json) =>
+      row.status !== 'revoked' &&
+      !(Date.parse(row.expiresAt) <= Date.now()));
+    const hosts = this.deps.hostsOf(id);
+    if (hosts === null) {
+      throw new Error('the hosts of the agent could not be read');
+    }
+    const out = { kind: 'agent', agent: Object.assign(this.rowOf(held),
+      { purpose: held.purpose || '' }), may: may,
+    // Theirs in some way: what they stop, somebody else lets go on.
+    own: facts.relations.length > 0,
+    delegations: live.slice(0, DELEGATIONS_MAX).map((row: Json) => {
+      const about = this.delegationFacts(person, row);
+      return { id: row.id,
+        delegator: PortalAgentSupervision.nameIn(row.delegator),
+        status: row.status, operations: row.operations || [],
+        audiences: row.audiences || [],
+        seen: this.delegationMark(row),
+        maySuspend: row.status === 'active' && this.may(person,
+          'agent-delegation', row.id, 'suspend', about),
+        mayResume: row.status === 'suspended' && this.may(person,
+          'agent-delegation', row.id, 'resume', about) };
+    }),
+    delegationsTotal: live.length,
+    hosts: hosts.slice(0, HOSTS_MAX).map((host: string) => {
+      const got = this.deps.hosts().get(host, false);
+      return { id: host, name: got && got.ok === true
+        ? String(got.host.displayName || host) : host,
+      mayPlace: this.may(person, 'agent-hold', host, 'place',
+        this.deps.administration().objectFacts(person, 'agent-hold',
+                                                host)) };
+    }) };
+    log.debug("Leaving PortalAgentSupervision.one().");
+    return out;
+  }
+
+  private delegationMark(row: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.delegationMark().");
+    const history = row.history || [];
+    log.debug("Leaving PortalAgentSupervision.delegationMark().");
+    return PortalAgentSupervision.markOf(row.status,
+      String((history[history.length - 1] || {}).at || ''));
+  }
+
+  // What the person is to a delegation and to its agent, and what a resume
+  // of it depends on.
+  private delegationFacts(person: Json, row: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.delegationFacts().");
+    const engine = this.deps.delegations();
+    const administration = this.deps.administration();
+    const party = engine.AgentDelegations.party(row.delegate);
+    const agent = party && party.kind === 'agent'
+      ? String(party.identity).slice('agent:'.length) : '';
+    const from = this.deps.agents().person(String(row.delegator || ''));
+    const sponsor = engine.AgentDelegations.party(row.sponsor);
+    const state = [String(row.status)];
+    if (engine.suspendedThrough(row) === 'portal') {
+      state.push('suspended-in-portal');
+    }
+    if (sponsor && this.deps.authority().holding(sponsor, [], [])
+      .stands === true) {
+      state.push('sponsor-stands');
+    }
+    const relations = administration.relations(person, {
+      delegator: (from && from.dn) || row.delegator, sponsor: row.sponsor })
+      .concat(administration.objectFacts(person, 'agent', agent).relations);
+    log.debug("Leaving PortalAgentSupervision.delegationFacts().");
+    return { relations: Array.from(new Set(relations)), state: state };
+  }
+
+  // -------------------------------------------------------------------------
+  // ONE ACT.
+  // -------------------------------------------------------------------------
+  private refused(code: string, sentence: string, more: Json = {}): Json {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering PortalAgentSupervision.refused(). " + code);
+    const out = Object.assign({ ok: false, errors: [sentence] }, more);
+    errorCodes.mark(out, code);
+    log.debug("Leaving PortalAgentSupervision.refused().");
+    return out;
+  }
+
+  // Nothing was done, and what somebody else did.
+  private moved(state: string, by: string, at: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.moved().");
+    log.debug("Leaving PortalAgentSupervision.moved().");
+    return this.refused('STS-AGENT-0882', MOVED, { changed: { state: state,
+      by: PortalAgentSupervision.nameIn(by), at: at } });
+  }
+
+  // A review's answers, each sent as `<answer>:<delegation>`.
+  private answers(body: Json): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.answers().");
+    log.debug("Leaving PortalAgentSupervision.answers().");
+    return ([] as Json[]).concat(body.delegations || []).map(
+      (one: Json): Json => {
+        const at = String(one).indexOf(':');
+        return { answer: String(one).slice(0, Math.max(0, at)),
+                 id: String(one).slice(at + 1) };
+      });
+  }
+
+  private onAgent(person: Json, body: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.onAgent(). " + body.act);
+    const agents = this.deps.agents();
+    const held = agents.one(String(body.id));
+    const change = held ? agents.Agents.changeView(held.lifecycleChange) ||
+      {} : {};
+    const out = held && PortalAgentSupervision.markOf(held.lifecycle,
+      change.at) !== String(body.seen || '')
+      ? this.moved(held.lifecycle, change.actor || '', change.at || '')
+      : agents.act(body.act, { id: String(body.id),
+        reason: AgentDoor.reasonOf(body) || undefined, answer: body.answer,
+        note: AgentDoor.reasonOf(body) || '',
+        delegations: this.answers(body) }, person);
+    log.debug("Leaving PortalAgentSupervision.onAgent().");
+    return out;
+  }
+
+  private onDelegation(person: Json, body: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.onDelegation(). " + body.act);
+    const engine = this.deps.delegations();
+    const read = engine.read(String(body.id));
+    if (!read || read.ok !== true) {
+      log.debug("Leaving PortalAgentSupervision.onDelegation(). None.");
+      return read;
+    }
+    const row = read.relationship;
+    const barred = this.deps.administration().decide(Object.assign({
+      kind: 'agent-delegation', id: row.id, act: body.act, caller: person },
+    this.delegationFacts(person, row)));
+    const last = (row.history || [])[(row.history || []).length - 1] || {};
+    const out = barred || (this.delegationMark(row) !==
+      String(body.seen || '') ? this.moved(row.status, last.actor || '',
+        last.at || '') : engine[body.act](row.id,
+        { actor: person.name, through: 'supervision' }));
+    log.debug("Leaving PortalAgentSupervision.onDelegation().");
+    return out;
+  }
+
+  private async onHold(person: Json, body: Json): Promise<Json> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering PortalAgentSupervision.onHold(). " + body.act);
+    const holds = this.deps.holds();
+    const restore = body.act === 'restore';
+    const got = restore ? holds.get(String(body.id)) : null;
+    if (restore && (!got || got.ok !== true)) {
+      log.debug("Leaving PortalAgentSupervision.onHold(). None.");
+      return got;
+    }
+    const host = String(restore ? got.hold.hostId : body.host || '')
+      .trim().toLowerCase();
+    const who = restore ? null
+      : this.deps.agents().person(String(body.person || '').trim());
+    const barred = this.deps.administration().decide(Object.assign({
+      kind: 'agent-hold', id: host, act: body.act, caller: person },
+    restore ? this.holdFacts(person, got.hold)
+      : this.deps.administration().objectFacts(person, 'agent-hold', host)));
+    let out = barred;
+    if (!out && !restore && !(who && who.kind === 'person')) {
+      out = this.refused('STS-AGENT-0312', 'No such user.');
+    }
+    if (!out) {
+      const known = this.deps.hosts().get(host, false);
+      const hosts = known && known.ok === true ? [{ id: known.host.id }] : [];
+      const reason = AgentDoor.reasonOf(body);
+      out = await (restore ? holds.restore({ holdId: got.hold.id,
+        hosts: hosts, reason: reason }, person.name) : holds.place({
+        userId: who.dn, hostId: host, hosts: hosts, reason: reason },
+      person.name));
+      if (restore && out.ok !== true &&
+          LIFTED.indexOf(errorCodes.codeOf(out)) >= 0) {
+        const now = holds.get(got.hold.id);
+        const events = (now && now.ok === true && now.hold.events) || [];
+        const last = events[events.length - 1] || {};
+        out = this.moved(now && now.ok === true ? now.hold.status : '',
+                         last.actor || '', last.at || '');
+      }
+    }
+    log.debug("Leaving PortalAgentSupervision.onHold().");
+    return out;
+  }
+
+  /**
+   * Does one act. The policy decides it; what it was done to is judged as
+   * it is now.
+   *
+   * @param person - the caller, as the policy is asked about them
+   * @param body - `on`, `agent`, `delegation` or `hold`; `act`; `id`, or
+   *   `person` and `host` for a hold that is placed; `seen`; and `reason`
+   * @returns `{ ok: true }`, or the refusal, with `changed` where somebody
+   *   else was first
+   */
+  async act(person: Json, body: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.act(). " + body.on);
+    const acts = ({ agent: AGENT_ACTS, delegation: DELEGATION_ACTS,
+                    hold: HOLD_ACTS } as Json)[String(body.on)] || [];
+    let out: Json;
+    if (acts.indexOf(body.act) < 0) {
+      out = this.refused('STS-AGENT-0883', NO_ACT);
+    } else if (AgentDoor.reasonOf(body) === null) {
+      out = this.refused('STS-AGENT-0742', AgentDoor.REASON);
+    } else if (body.on === 'hold') {
+      out = await this.onHold(person, body);
+    } else {
+      out = await this.deps.alone(body.on + ':' + String(body.id),
+        () => body.on === 'agent' ? this.onAgent(person, body)
+          : this.onDelegation(person, body));
+      if (out && out.locked) {
+        out = this.refused('STS-AGENT-0884', BUSY);
+      }
+    }
+    if (out && out.ok === true) {
+      this.recorded(person.name, body, out);
+    }
+    log.debug("Leaving PortalAgentSupervision.act(). " + !!(out && out.ok));
+    return out;
+  }
+
+  // The audit row that says a supervisor did it, beside the register's own.
+  private recorded(actor: string, body: Json, result: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.recorded().");
+    this.deps.audit().audit({ action: 'agent.supervision', actor: actor,
+      outcome: 'success', protocol: 'User portal', channel: 'portal',
+      target: String((result.hold && result.hold.id) || body.id || ''),
+      summary: 'An Agent Supervisor acted: ' + body.act + ' on ' +
+        (body.on === 'agent' ? 'an agent' : 'a ' + body.on),
+      detail: { on: body.on, act: body.act, as: 'AGENT_SUPERVISOR',
+        reason: AgentDoor.reasonOf(body) || '',
+        answer: body.act === 'review' ? String(body.answer || '') : '' } });
+    log.debug("Leaving PortalAgentSupervision.recorded().");
+  }
+
+  // Whether this person reads agents here. The refusal is sent already.
+  private admitted(ctx: AccountContext, res: Json, person: Json,
+      id: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.admitted().");
+    // Not an owner's door: the pages of what is theirs are others.
+    const yes = PortalAgentDoor.admit(ctx, res, { kind: 'agent', id: id,
+      act: 'read', caller: person, relations: [], state: [],
+      codes: { 'not-theirs': NOT_ONE, 'needs-write': NOT_ONE } });
+    log.debug("Leaving PortalAgentSupervision.admitted(). " + yes);
+    return yes;
+  }
+
+  // One request, a register that throws being a refusal and not a fault.
+  private async answered(ctx: AccountContext, res: Json,
+      work: () => Promise<unknown> | unknown): Promise<unknown> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering PortalAgentSupervision.answered().");
+    let out: unknown;
+    try {
+      out = await work();
+    } catch (e) {
+      log.error(errorCodes.tag('STS-AGENT-0885') + 'agents: a ' +
+        'supervisor\'s request could not be carried out: ' +
+        ((e && (e as Error).message) || e));
+      out = ctx.refuse(res, HttpStatus.SERVICE_UNAVAILABLE,
+        'STS-AGENT-0885', UNREAD);
+    }
+    log.debug("Leaving PortalAgentSupervision.answered().");
+    return out;
+  }
+
+  private async handle(ctx: AccountContext, res: Json,
+      caller: AccountCaller | null, body: Json): Promise<unknown> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering PortalAgentSupervision.handle().");
+    const person = PortalAgentDoor.who(caller);
+    if (!this.admitted(ctx, res, person, '')) {
+      log.debug("Leaving PortalAgentSupervision.handle(). Not admitted.");
+      return undefined;
+    }
+    const said = ctx.translatorFor(person.name);
+    const result = await this.act(person, body);
+    if (!result || result.ok !== true) {
+      const code = errorCodes.codeOf(result || {}) || 'STS-AGENT-0885';
+      const changed = result && result.changed;
+      log.debug("Leaving PortalAgentSupervision.handle(). " + code);
+      return ctx.refuse(res, STATUS[code] || HttpStatus.BAD_REQUEST, code,
+        (result && result.errors) || [UNREAD],
+        changed ? { changed: changed } : undefined);
+    }
+    log.debug("Leaving PortalAgentSupervision.handle().");
+    return ctx.json(res, 200, { ok: true,
+      message: said.text('portalAgents.supervision.done') });
+  }
+
+  /**
+   * The operations, for `account-api/account_api.ts`.
+   *
+   * @param ctx - the account API's helpers
+   * @returns the operations
+   */
+  accountOperations(ctx: AccountContext): AccountOperation[] {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering PortalAgentSupervision.accountOperations().");
+    const at = '/agent-supervision';
+    const rows: AccountOperation[] = [
+      { method: 'GET', path: ctx.BASE + at,
+        operationId: 'getAgentSupervision', tag: 'Agent supervision',
+        access: 'person', mirrors: 'GET ' + ctx.PORTAL + at,
+        query: ModelZod.query('account', 'getAgentSupervision'),
+        handler: function (_req, res, caller, input): unknown {
+          const person = PortalAgentDoor.who(caller);
+          return self.answered(ctx, res, () =>
+            self.admitted(ctx, res, person, '') ? ctx.json(res, 200,
+              self.view(person, (input && input.query) || {})) : undefined);
+        } },
+      { method: 'GET', path: ctx.BASE + at + '/agent',
+        operationId: 'getSupervisedAgent', tag: 'Agent supervision',
+        access: 'person', mirrors: 'GET ' + ctx.PORTAL + at + '/agent',
+        query: ModelZod.query('account', 'getSupervisedAgent'),
+        handler: function (_req, res, caller, input): unknown {
+          const person = PortalAgentDoor.who(caller);
+          const id = String(((input && input.query) || {}).id || '');
+          return self.answered(ctx, res, function (): unknown {
+            if (!self.admitted(ctx, res, person, id)) {
+              return undefined;
+            }
+            const view = self.one(person, id);
+            return view ? ctx.json(res, 200, view) : ctx.refuse(res,
+              HttpStatus.NOT_FOUND, 'STS-AGENT-0005', 'No such agent.');
+          });
+        } },
+      { method: 'POST', path: ctx.BASE + at,
+        operationId: 'superviseAgent', tag: 'Agent supervision',
+        access: 'person', mirrors: 'POST ' + ctx.PORTAL + at,
+        body: ModelZod.body('account', 'superviseAgent'),
+        handler: function (_req, res, caller, input): unknown {
+          return self.answered(ctx, res, () =>
+            self.handle(ctx, res, caller, input.body));
+        } }
+    ];
+    log.debug("Leaving PortalAgentSupervision.accountOperations().");
+    return rows;
+  }
+}
+
+/** What a refusal is answered with; anything else is a 400. */
+const STATUS: Record<string, number> = Object.freeze({
+  'STS-AGENT-0005': HttpStatus.NOT_FOUND,
+  'STS-AGENT-0411': HttpStatus.NOT_FOUND,
+  'STS-AGENT-0071': HttpStatus.FORBIDDEN,
+  'STS-AGENT-0413': HttpStatus.FORBIDDEN,
+  'STS-AGENT-0471': HttpStatus.FORBIDDEN,
+  'STS-AGENT-0518': HttpStatus.FORBIDDEN,
+  'STS-AGENT-0519': HttpStatus.FORBIDDEN,
+  'STS-AGENT-0720': HttpStatus.FORBIDDEN,
+  'STS-AGENT-0880': HttpStatus.FORBIDDEN,
+  'STS-AGENT-0882': HttpStatus.CONFLICT,
+  'STS-AGENT-0884': HttpStatus.CONFLICT,
+  'STS-AGENT-0723': HttpStatus.CONFLICT,
+  'STS-AGENT-0468': HttpStatus.SERVICE_UNAVAILABLE,
+  'STS-AGENT-0885': HttpStatus.SERVICE_UNAVAILABLE });
+
+const slot = new InstanceSlot<PortalAgentSupervision>(
+  'portal/portal_agent_supervision',
+  () => new PortalAgentSupervision(PortalAgentSupervision.defaultDeps()),
+  null,
+  helpers.log);
+
+slot.buildNowUnlessDeferred();
+
+/**
+ * The supervision of a realm's agents, in the user portal (#3271).
+ * @namespace
+ */
+export = {
+  PortalAgentSupervision: PortalAgentSupervision,
+  installInstance: (instance: PortalAgentSupervision): void =>
+    slot.install(instance),
+  instanceOrigin: (): string => slot.origin(),
+  accountOperations: slot.forward('accountOperations')
+};

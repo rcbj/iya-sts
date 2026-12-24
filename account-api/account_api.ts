@@ -213,6 +213,9 @@ const PROVIDERS: Array<() => Json> = [
     return require('../portal/portal_agent_sponsorships');
   },
   function () {
+    return require('../portal/portal_agent_supervision');
+  },
+  function () {
     return require('../portal/portal_agent_accountability');
   },
   function () {

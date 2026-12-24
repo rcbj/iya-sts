@@ -80,6 +80,8 @@
   "nav.agent-delegations.heading": "एजेंट आपके लिए क्या कर सकते हैं",
   "nav.agent-sponsorships.label": "एजेंट प्रायोजन",
   "nav.agent-sponsorships.heading": "वे एजेंट जिनका प्रायोजक बनने का आपसे अनुरोध है",
+  "nav.agent-supervision.label": "एजेंट पर्यवेक्षण",
+  "nav.agent-supervision.heading": "वे एजेंट जिनका आप पर्यवेक्षण करते हैं",
   "nav.device.label": "किसी डिवाइस को साइन इन करें",
   "nav.device.heading": "किसी डिवाइस को साइन इन करें",
   "nav.claim-sources.label": "क्लेम स्रोत",

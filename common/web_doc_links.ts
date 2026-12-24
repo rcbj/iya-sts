@@ -462,6 +462,10 @@ const PORTAL: Record<string, string> = {
   '/portal/agent-sponsorships':
     'user-facing-pages.html#agent-sponsorships',
   '/portal/agent-sponsorships/record': 'agent-governance.html',
+  '/portal/agent-supervision':
+    'user-facing-pages.html#agent-supervision',
+  '/portal/agent-supervision/agent':
+    'user-facing-pages.html#agent-supervision',
   '/portal/agent-delegations/delegation':
     'user-facing-pages.html#agent-delegations',
   '/portal/agent-evidence':

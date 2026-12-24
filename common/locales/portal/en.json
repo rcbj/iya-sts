@@ -80,6 +80,8 @@
   "nav.agent-delegations.heading": "What agents may do for you",
   "nav.agent-sponsorships.label": "Agent sponsorships",
   "nav.agent-sponsorships.heading": "Agents you are asked to sponsor",
+  "nav.agent-supervision.label": "Agent supervision",
+  "nav.agent-supervision.heading": "Agents you supervise",
   "nav.device.label": "Sign in a device",
   "nav.device.heading": "Sign in a device",
   "nav.claim-sources.label": "Claim sources",

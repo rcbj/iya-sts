@@ -667,6 +667,9 @@ class ProtocolStack {
     this.build('portal/portal_agent_sponsorships',
                require('../portal/portal_agent_sponsorships'),
                'PortalAgentSponsorships');
+    this.build('portal/portal_agent_supervision',
+               require('../portal/portal_agent_supervision'),
+               'PortalAgentSupervision');
     this.build('portal/portal_agent_accountability',
                require('../portal/portal_agent_accountability'),
                'PortalAgentAccountability');

@@ -192,6 +192,7 @@ class PortalShell {
       'agent-hosts': 'agentHosts',
       'agent-delegations': 'agentDelegations',
       'agent-sponsorships': 'agentSponsorships',
+      'agent-supervision': 'agentSupervision',
       'claim-sources': 'claimSources',
       'connected-accounts': 'connectedAccounts',
       'claim-languages': 'claimLanguages',

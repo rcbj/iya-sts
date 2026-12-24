@@ -691,6 +691,11 @@ const NAV = [
       // Drawn by `web_agent_sponsorships.ts`.
       { path: BASE + '/agent-sponsorships', label: 'Agent sponsorships',
         heading: 'Agents you are asked to sponsor' },
+      // AGENT SUPERVISION (#3271): what waits for a person in the realm's
+      // group of Agent Supervisors, and shown to nobody else. Drawn by
+      // `web_agent_supervision.ts`.
+      { path: BASE + '/agent-supervision', label: 'Agent supervision',
+        heading: 'Agents you supervise' },
       // SIGN IN A DEVICE (#150, 2026-09-26), for CIBA's reason: the code a
       // television or a command line shows is typed here, and an approval
       // signs this person in on it (RFC 8628). Drawn by `portal_device.ts`.
