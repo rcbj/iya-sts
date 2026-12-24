@@ -34,6 +34,7 @@ use tokio::net::{TcpStream, UdpSocket};
 use tower::ServiceExt;
 
 use crate::stack::Stack;
+use crate::unit_tests::Failing;
 
 mod node_tests;
 
@@ -1053,29 +1054,47 @@ async fn a_first_sign_in_is_no_risk_and_starts_a_session() {
 
 /// Development only observes a risk, unless it is told to decide on it.
 /// With one earlier sign-in enough to be scored against, every score is over
-/// a line this low. The KDC decides before it issues a ticket;
-/// `/authn/spnego`, as in Node, is decided on where the person stands, which
-/// the sign-in before left high.
+/// a line this low. The KDC decides before it issues a ticket, and
+/// `/authn/spnego` before it starts a session: each on the sign-in it is
+/// asked for, which is written down with what was decided.
 #[tokio::test(flavor = "multi_thread")]
-async fn development_issues_a_ticket_unless_it_enforces_risk() {
+async fn a_ticket_is_decided_on_the_risk_of_its_own_sign_in() {
     let lines = json!({
         "risk": { "mediumScorePercent": 1, "highScorePercent": 1,
                   "minimumHistory": 1 },
+        "adminApi": { "authRequired": false },
     });
-    let (stack, at) = start(lines).await;
-    let held = signed_in(at, Over::Tcp, "EXAMPLE.COM", "alice").await;
-    for (enforced, status) in [(false, 200), (true, 403)] {
-        let (token, _) =
-            negotiate(at, &held, "EXAMPLE.COM", "web.example.com").await;
+    for enforced in [false, true] {
+        let (stack, at) = start(lines.clone()).await;
         let key = "risk.enforceInDevelopment";
         stack.settings.set_override(key, json!(enforced)).unwrap();
+        // The first is not scored: there is nothing to score it against.
+        let held = signed_in(at, Over::Tcp, "EXAMPLE.COM", "alice").await;
+        let (token, _) =
+            negotiate(at, &held, "EXAMPLE.COM", "web.example.com").await;
         let sent = [("authorization", token.as_str())];
         let said = asked(stack.router(), DOOR, &sent).await;
+        let status = if enforced { 403 } else { 200 };
         assert_eq!(said.status, status, "{enforced}: {}", said.body);
+        let inside = said.header("set-cookie").contains("sts_session=");
+        assert_eq!(inside, !enforced);
+        let seen = asked(stack.router(), "/admin-api/risk", &[]).await;
+        let seen: Json = serde_json::from_str(&seen.body).unwrap();
+        let rows = seen["assessments"]["rows"].as_array().unwrap();
+        let door = "Kerberos v5 (SPNEGO)";
+        let rows: Vec<&Json> =
+            rows.iter().filter(|r| r["door"] == door).collect();
+        assert_eq!(rows.len(), 1, "{seen:#}");
+        let decided = rows[0]["decision"].as_str().unwrap();
+        assert_eq!(decided.starts_with("observe:"), !enforced, "{decided}");
+        assert_eq!(rows[0]["level"], "HIGH");
+        let request = as_req("EXAMPLE.COM", "alice", Some(PEOPLE_PASSWORD));
+        let again = send(at, Over::Tcp, &request).await;
+        if enforced {
+            assert_eq!(refused(&again), 12);
+        }
+        stack.stop().await;
     }
-    let request = as_req("EXAMPLE.COM", "alice", Some(PEOPLE_PASSWORD));
-    assert_eq!(refused(&send(at, Over::Tcp, &request).await), 12);
-    stack.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1156,5 +1175,32 @@ async fn a_door_that_is_closed_says_so() {
         (403, json!("off"))
     );
     assert_eq!(said.header("www-authenticate"), "");
+    stack.stop().await;
+}
+
+/// A TICKET IS SENT IF WHAT WAS WRITTEN FOR IT IS KEPT: where the store does
+/// not take it, the client is told to try again (KDC_ERR_SVC_UNAVAILABLE).
+/// An exchange that writes nothing asks the store for nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_exchange_is_kept_whole_or_answered_as_failed() {
+    let (stack, at) =
+        start(json!({ "persistence": { "atomicUnits": true } })).await;
+    let store = Failing::before(&stack);
+    let realm = "EXAMPLE.COM";
+    let held = signed_in(at, Over::Tcp, realm, "alice").await;
+    // Development makes who and what it is asked for.
+    let newcomer = || as_req(realm, "newcomer", Some(PEOPLE_PASSWORD));
+    let unseen = || tgs_req(&held, realm, &["HTTP", "unseen.example.com"]);
+    store.fails.store(true, Ordering::SeqCst);
+    for request in [newcomer(), unseen()] {
+        let reply = send(at, Over::Tcp, &request).await;
+        assert_eq!(refused(&reply), 29);
+    }
+    signed_in(at, Over::Tcp, realm, "alice").await;
+    store.fails.store(false, Ordering::SeqCst);
+    for request in [newcomer(), unseen()] {
+        let reply = send(at, Over::Tcp, &request).await;
+        assert!(KdcRep::read(&reply).is_ok());
+    }
     stack.stop().await;
 }

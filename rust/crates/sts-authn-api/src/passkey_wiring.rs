@@ -8,23 +8,23 @@
 //! | Port | Answered with |
 //! |---|---|
 //! | `PolicySource` | the settings and mode, and the stored passkey profiles read by `sts-policy`'s passkey kind over the live directory's `ou=passkeyPolicies` |
-//! | `KeyPorts` | the live directory's `stsWebauthnCredential` and user-handle attributes (`writeWebauthn()`, `readWebauthnUserHandle()`, `writeWebauthnUserHandle()`, `webauthnUserHandleOwner()`), a process's claims and counters, and the ceremony log |
+//! | `KeyPorts` | the live directory's `stsWebauthnCredential` and user-handle attributes (`writeWebauthn()`, `readWebauthnUserHandle()`, `writeWebauthnUserHandle()`, `webauthnUserHandleOwner()`), the cluster's claims and counters, and the ceremony log |
 //! | `AttestationPorts` | the WebAuthn policy's attestation settings; the FIDO metadata, the Android status list and revocation are the runtime's ([`Authenticators`]) |
 //! | `AuditSink` | the audit log (`sts-audit`) the runtime hands in, else the log |
 //! | `PostLogin` | a process's progress rows; no post-login policy is read here, so none is ever due |
 //!
-//! WHAT REPLACED WHAT, AND WHAT IS OWED. Node's `claims.claim()` and
-//! `counters.advance()` are `cluster/claims.ts` and `cluster/counters.ts`,
-//! held in the store across nodes; here they are one process's maps, which
-//! is the whole cluster of a single-node runtime. A multi-node runtime owes
-//! them the store's claim and counter rows (`sts-cluster`). The owner of a
-//! user handle is found by a walk of the realm's people where Node keeps an
-//! index (`userHandleIndexes()`), owed the same index.
+//! WHAT REPLACED WHAT. Node's `claims.claim()` and `counters.advance()` are
+//! the cluster's claims and counters here too, handed in by the runtime, so
+//! a challenge and a key's counter are good once among all nodes. The owner
+//! of a user handle is found by the directory's index of handles.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Map, Value as Json};
+use sts_cluster::schedule::BoxFuture;
+use sts_cluster::scheduler::{ClaimRefused, Claims};
+use sts_core::counters::{Advance, Counters};
 use sts_core::mode::Mode;
 use sts_core::realm::RealmRegistry;
 use sts_core::settings::Settings;
@@ -566,23 +566,16 @@ impl AuditSink for LogAudit {
     }
 }
 
-/// A process's claims and counters (`cluster/claims.ts`,
-/// `cluster/counters.ts` with one node).
-#[derive(Default)]
-pub struct LocalCoordination {
-    // realm: every row runs out by itself.
-    claims: Mutex<HashMap<String, f64>>,
-    // realm: by a credential, which no other realm has.
-    counters: Mutex<HashMap<String, f64>>,
-}
-
 /// The key doors' ports.
 pub struct KeyStore {
     pub authenticators: Arc<dyn Authenticators>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
     pub directory: Arc<DirectoryPorts>,
     pub ceremonies: Arc<Ceremonies>,
-    pub coordination: Arc<LocalCoordination>,
+    /// Agreed by every node on the store: a challenge answered twice, or a
+    /// key registered twice, is refused wherever it arrives.
+    pub claims: Arc<dyn Claims>,
+    pub counters: Arc<dyn Counters>,
     pub signals: Arc<dyn sts_credentials::ports::AccountSignals>,
 }
 
@@ -606,57 +599,50 @@ impl KeyPorts for KeyStore {
         Ok(None)
     }
 
-    fn claim(
-        &self,
-        scope: &str,
-        value: &str,
+    fn claim<'a>(
+        &'a self,
+        scope: &'a str,
+        value: &'a str,
         ttl_ms: f64,
-        realm: &str,
-    ) -> Json {
-        let now = sts_core::time::now_ms_f64();
-        let key = format!("{realm}\u{0}{scope}\u{0}{value}");
-        let mut held = self
-            .coordination
-            .claims
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        held.retain(|_, until| *until > now);
-        if held.contains_key(&key) {
-            return json!({ "ok": false, "reason": "used" });
-        }
-        held.insert(key.clone(), now + ttl_ms);
-        json!({ "ok": true, "handle": key })
+        realm: &'a str,
+    ) -> BoxFuture<'a, Json> {
+        Box::pin(async move {
+            match self.claims.claim(scope, value, realm, ttl_ms).await {
+                Ok(claim) => json!({ "ok": true, "handle": claim.handle }),
+                Err(ClaimRefused::Held) => {
+                    json!({ "ok": false, "reason": "used" })
+                }
+                Err(ClaimRefused::Store(why)) => {
+                    json!({ "ok": false, "reason": "store", "why": why })
+                }
+            }
+        })
     }
 
-    fn release(&self, handle: &Json) {
-        if let Some(key) = handle.as_str() {
-            self.coordination
-                .claims
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(key);
-        }
+    fn release<'a>(&'a self, handle: &'a Json) -> BoxFuture<'a, ()> {
+        self.claims.release(handle)
     }
 
-    fn advance(&self, scope: &str, key: &str, value: f64, realm: &str) -> Json {
-        let slot = format!("{realm}\u{0}{scope}\u{0}{key}");
-        let mut held = self
-            .coordination
-            .counters
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        // `cluster_counters.js`'s `verdictOf()`: advanced where it goes
-        // above the highest; a counter that is always zero stands.
-        let highest = held.get(&slot).copied();
-        if highest.is_none_or(|h| value > h) {
-            held.insert(slot, value);
-            return json!({ "ok": true, "advanced": true, "highest": value });
-        }
-        let highest = highest.unwrap_or(0.0);
-        if value == 0.0 && highest == 0.0 {
-            return json!({ "ok": true, "advanced": false, "highest": 0 });
-        }
-        json!({ "ok": false, "reason": "behind", "highest": highest })
+    fn advance<'a>(
+        &'a self,
+        scope: &'a str,
+        key: &'a str,
+        value: f64,
+        realm: &'a str,
+    ) -> BoxFuture<'a, Json> {
+        Box::pin(async move {
+            // An authenticator's counter is 32 bits; the doors floor it.
+            #[allow(clippy::cast_possible_truncation)]
+            let wanted = value as i64;
+            match self.counters.advance(scope, key, wanted, realm).await {
+                Advance::Ok => json!({ "ok": true, "highest": value }),
+                Advance::Behind(highest) => json!({ "ok": false,
+                    "reason": "behind", "highest": highest }),
+                Advance::Unproved(why) => {
+                    json!({ "ok": false, "reason": "store", "why": why })
+                }
+            }
+        })
     }
 
     fn ceremony(&self, row: &Json) {

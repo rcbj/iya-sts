@@ -44,9 +44,13 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 use narrowing::Demand;
 
 use crate::pending::PendingStores;
-use crate::ports::{PostLogin, SignInFacts, SignInSources, SourceRefusal};
+use crate::ports::{
+    OnConnection, PostLogin, SignInFacts, SignInSources, SourceRefusal,
+};
 
+mod after_first;
 mod after_partner;
+mod certificate;
 mod narrowing;
 mod partners;
 mod passkeys;
@@ -69,6 +73,8 @@ pub const PASSWORD_CHANGE_PATH: &str = "/authn/password-change";
 pub const EMAIL_CODE_PATH: &str = "/authn/email-code";
 /// The emailed link's page.
 pub const EMAIL_LINK_PATH: &str = "/authn/email-link";
+/// The page a password is asked for on as the second factor.
+const PASSWORD_FACTOR_PATH: &str = "/authn/password-factor";
 /// The stable name an unauthenticated session is given (`ANONYMOUS_USERNAME`).
 pub const ANONYMOUS_USERNAME: &str = "anonymous";
 
@@ -88,6 +94,8 @@ pub struct Call {
     pub base: String,
     /// `realms.currentPrefix()`.
     pub prefix: String,
+    /// The client certificate of its connection, where one verified.
+    pub certificate: Option<OnConnection>,
 }
 
 /// An answer: the status, the JSON, the cookies set on it, and the code
@@ -878,7 +886,9 @@ impl SignIn {
             "email": email,
             "clientDisplay": self.facts.client_display(&text(record.get("application"))),
             "reauthentication": text(record.get("reauthentication")),
-            "certificate": Json::Null,
+            "certificate": if screen_offered && !usernameless {
+                self.certificate_option(call, record)
+            } else { Json::Null },
             "postQuantumRequired": if truthy(record.get("postQuantumRequired")) {
                 self.post_quantum_help() } else { Json::Null },
             "forgot": if locked.is_empty() && self.facts.offers_password_reset() {
@@ -1037,14 +1047,19 @@ impl SignIn {
         record["chooseRoles"] = json!(fields.choose_roles == "1");
         match action {
             "certificate" => {
-                return Outcome::Unported("continueWithCertificate")
+                return Outcome::Answered(
+                    self.certificate_sign_in(call, record).await,
+                )
             }
             "passkey" => {
-                return Outcome::Answered(self.passkey_sign_in(
-                    call,
-                    record,
-                    &fields.passkey_credential,
-                ))
+                return Outcome::Answered(
+                    Box::pin(self.passkey_sign_in(
+                        call,
+                        record,
+                        &fields.passkey_credential,
+                    ))
+                    .await,
+                )
             }
             "email-code" | "email-link" => {
                 return Outcome::Unported("signInByEmail")
@@ -2679,12 +2694,17 @@ impl SignIn {
         }
         let credentials = self.credentials.clone();
         let (name, given) = (username.clone(), code.to_string());
-        let verified = self
+        let found = self
             .crypto
-            .run(move || credentials.verify_backup_code(&name, &given))
+            .run(move || credentials.find_backup_code(&name, &given))
             .await;
-        let verdict = match verified {
-            Ok(v) => v,
+        // The comparisons cost, so they are made off this thread; the code
+        // is then spent, once whichever node it is typed at.
+        let verdict = match found {
+            Ok(Ok(found)) => {
+                Box::pin(self.credentials.spend_backup_code(found)).await
+            }
+            Ok(Err(refused)) => refused,
             Err(e) => return Outcome::Answered(SignIn::not_checked(e)),
         };
         if !verdict.ok() && passwordless {

@@ -60,7 +60,7 @@ pub fn revoked_exp_of(value: &Json) -> i64 {
 
 /// Told of each token that is revoked, and of one that is restored: the
 /// access-token status list writes its bit.
-type Marker = Box<dyn Fn(&str, bool) + Send + Sync>;
+pub(crate) type Marker = Box<dyn Fn(&str, bool) + Send + Sync>;
 
 pub struct RevokedTokens {
     lifecycle: Arc<RealmLifecycle>,

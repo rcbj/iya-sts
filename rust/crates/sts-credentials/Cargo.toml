@@ -12,6 +12,8 @@ publish.workspace = true
 
 [dependencies]
 sts-core.workspace = true
+sts-cluster.workspace = true
+futures-util.workspace = true
 sts-authn.workspace = true
 sts-crypto.workspace = true
 sts-xml.workspace = true

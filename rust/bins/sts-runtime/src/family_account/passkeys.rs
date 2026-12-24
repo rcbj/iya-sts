@@ -344,13 +344,15 @@ impl Account {
             .keys
             .pending_key_enrolment_for(who)
             .unwrap_or(Json::Null);
-        let done = signin.keys.confirm_key_enrolment(
-            who,
-            &asked.said("enrolment_id"),
-            &credential,
-            &json!({ "origin":
+        let done = crate::family::asked_of_the_cluster(
+            signin.keys.confirm_key_enrolment(
+                who,
+                &asked.said("enrolment_id"),
+                &credential,
+                &json!({ "origin":
                          signin.expected_origin_for(asked.base, &credential),
                      "rpId": signin.rp_id_of(asked.base) }),
+            ),
         );
         if !done.ok() {
             return self.key_not_made(asked, &done, &credential, &waiting);

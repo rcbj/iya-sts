@@ -130,12 +130,19 @@ fn build(version: &str) -> Built {
         index: sts_directory::LiveIndex::new(directory.clone()),
         directory: directory.clone(),
         persistence,
+        resets: Arc::new(|| false),
+        claims: sts_cluster::membership::StoreClaims::new(
+            sts_cluster::membership::MemoryClusterStore::new(Arc::new(
+                sts_core::time::now_ms_f64,
+            )),
+            "a",
+        ),
         records: None,
         audit: None,
         signals: said.clone(),
         version: version.to_string(),
     });
-    let _ = stack.signin.sources.set(Arc::new(NoSources));
+    assert!(stack.signin.sources.set(Arc::new(NoSources)).is_ok());
     let surfaces = sts_http::surfaces::SurfaceHost::build(
         settings,
         mode,
@@ -744,6 +751,7 @@ async fn rust_answers_every_step_as_node_did() {
                         own_origins: vec![origin.clone()],
                         address: "127.0.0.1".into(),
                         certificate: None,
+                        signs_in: None,
                     };
                     let sent = built.stack.api.serve(&arrived).await;
                     let cookies: Vec<String> = sent

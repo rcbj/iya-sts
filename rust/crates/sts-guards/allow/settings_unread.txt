@@ -39,6 +39,13 @@ listener*.http2
 [composed] bins/sts-runtime/src/family_account/offers.rs | format!("portalPages.{key}") | one switch a page of the portal
 portalPages.*
 
+[composed] crates/sts-registers/src/registration_policy.rs | format!("selfService.{name}") | one switch an act of a person on their own account
+selfService.accountDeletion
+selfService.authenticationManagement
+selfService.marketingConsent
+selfService.profileManagement
+selfService.sessionManagement
+
 [composed] bins/sts-runtime/src/saml.rs | format!("{surface}.signatureAlgorithm") | one a surface that signs XML
 saml2.signatureAlgorithm
 saml11.signatureAlgorithm
@@ -154,9 +161,8 @@ oauth2.clientAttestationMaxAgeS
 oauth2.clientAttestationPopMaxAgeS
 oauth2.clientAttestationTrustedKeys
 
-[strict] trust agent | nobody signs in by a certificate: /tls/sign-in is not served
+[strict] trust agent | a certificate signs in on its own connection only: none is handed over or read out of a header
 certSignIn.handoff
-certSignIn.requireRevocation
 tls.trustedProxyAddresses
 
 [strict] units agent | a PROXY header is not read, so the peer is the balancer
@@ -221,8 +227,6 @@ oidcRp.renewBeforeExpiryS
 mail.expiryReminderDays
 mail.expiryReminderKinds
 mail.expiryReminders
-mail.resetRequiresBackupCode
-mail.resetRequiresVerifiedAddress
 mail.secondFactorAlertWindowS
 mail.signInAlertWindowS
 
@@ -247,18 +251,15 @@ piv.attestationAnchors
 piv.externalPolicyOids
 
 [feature] directory agent | self-registration
-selfService.accountDeletion
 selfService.administratorApprovalRequired
 selfService.allowedEmailDomains
 selfService.attemptsPerAddress
-selfService.authenticationManagement
 selfService.botProtection
 selfService.defaultAccountStatus
 selfService.defaultGroups
 selfService.defaultRoles
 selfService.deletionRetentionDays
 selfService.emailVerificationRequired
-selfService.marketingConsent
 selfService.maxPendingRegistrations
 selfService.maxSignupsPerHour
 selfService.maxSignupsPerHourPerClient
@@ -266,12 +267,10 @@ selfService.nativeRegistration
 selfService.privacyConsentRequired
 selfService.privacyUrl
 selfService.privacyVersion
-selfService.profileManagement
 selfService.reacceptance
 selfService.registrationExpiration
 selfService.requiredAttributes
 selfService.risk
-selfService.sessionManagement
 selfService.socialRegistration
 selfService.termsAcceptanceRequired
 selfService.termsUrl
@@ -288,7 +287,6 @@ profilePhoto.cacheFederated
 [feature] directory agent | attribute sources
 
 [feature] directory agent | risk scoring and its datasets
-risk.geoMinimumCount
 
 [feature] directory agent | reports
 report.artifactBytesPerPerson

@@ -38,6 +38,19 @@ pub(crate) struct Failing {
     pub(crate) fails: AtomicBool,
 }
 
+impl Failing {
+    /// Between this stack's units and its store from now on.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn before(stack: &Stack) -> Arc<Failing> {
+        let store = Arc::new(Failing {
+            inner: Commits(UnitCommits::new(&stack.persistence)),
+            fails: AtomicBool::new(false),
+        });
+        stack.units.commit_through(store.clone());
+        store
+    }
+}
+
 impl Committer for Failing {
     fn commit(&self, work: Work) -> Later<Result<(), Refusal>> {
         if self.fails.load(Ordering::SeqCst) {
@@ -70,11 +83,7 @@ async fn stack_with(atomic: bool, threads: Json) -> (Arc<Stack>, Arc<Failing>) {
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
-    let store = Arc::new(Failing {
-        inner: Commits(UnitCommits::new(&stack.persistence)),
-        fails: AtomicBool::new(false),
-    });
-    stack.units.commit_through(store.clone());
+    let store = Failing::before(&stack);
     (Arc::new(stack), store)
 }
 

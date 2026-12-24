@@ -556,6 +556,12 @@ impl People {
         People { deps, accounts }
     }
 
+    /// The lock of an account, for a door that is no administrator's.
+    // A hot path: a borrow; no span.
+    pub fn accounts(&self) -> &AccountState {
+        &self.accounts
+    }
+
     /// `usersAction(body, context)` for the actions this crate ports:
     /// `create`, `disable`, `enable`, and the refusal of an unknown one.
     /// `None` for an action Node has that is not ported here.

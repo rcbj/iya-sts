@@ -38,6 +38,7 @@
 //! carries no span.
 
 use std::any::Any;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, PoisonError};
 
 use indexmap::IndexMap;
@@ -59,9 +60,127 @@ fn same<V>(a: &Row<V>, b: &Row<V>) -> bool {
     }
 }
 
+/// The values a row is found under besides its key: Node's `indexBy`. Asked
+/// under the lock of the rows, it answers from the row alone.
+pub type Files<V> = Arc<dyn Fn(&V) -> Vec<String> + Send + Sync>;
+
+/// The rows, and which of them are filed under each value. Every write of a
+/// row goes through [`Rows::insert`], [`Rows::remove`] or [`Rows::edit`],
+/// so the two are never apart.
+struct Rows<V> {
+    rows: Ordered<Arc<V>>,
+    files: Option<Files<V>>,
+    /// Value, then the row's place, which is the order they answer in.
+    filed: HashMap<String, BTreeMap<u64, String>>,
+}
+
+impl<V> Rows<V> {
+    fn none(files: Option<Files<V>>) -> Rows<V> {
+        Rows {
+            rows: Ordered::default(),
+            files,
+            filed: HashMap::new(),
+        }
+    }
+
+    fn values(&self, row: &V) -> Vec<String> {
+        self.files.as_ref().map_or_else(Vec::new, |of| of(row))
+    }
+
+    fn file(&mut self, key: &str, values: Vec<String>) {
+        let Some(at) = self.rows.place(key).filter(|_| !values.is_empty())
+        else {
+            return;
+        };
+        for value in values {
+            let held = self.filed.entry(value).or_default();
+            held.insert(at, key.to_string());
+        }
+    }
+
+    fn unfile(&mut self, at: u64, values: &[String]) {
+        for value in values {
+            let Some(held) = self.filed.get_mut(value) else {
+                continue;
+            };
+            held.remove(&at);
+            if held.is_empty() {
+                self.filed.remove(value);
+            }
+        }
+    }
+
+    fn insert(&mut self, key: &str, row: Arc<V>) -> Row<V> {
+        if self.files.is_none() {
+            return self.rows.insert(key, row);
+        }
+        let values = self.values(&row);
+        let at = self.rows.place(key);
+        let was = self.rows.insert(key, row);
+        if let (Some(at), Some(was)) = (at, &was) {
+            let old = self.values(was);
+            self.unfile(at, &old);
+        }
+        self.file(key, values);
+        was
+    }
+
+    fn remove(&mut self, key: &str) -> Row<V> {
+        let at = self.rows.place(key)?;
+        let was = self.rows.remove(key)?;
+        let old = self.values(&was);
+        self.unfile(at, &old);
+        Some(was)
+    }
+
+    fn under(&self, value: &str) -> Vec<(String, Arc<V>)> {
+        let Some(held) = self.filed.get(value) else {
+            return Vec::new();
+        };
+        held.values()
+            .filter_map(|key| {
+                self.rows.get(key).map(|row| (key.clone(), row.clone()))
+            })
+            .collect()
+    }
+
+    /// Files every row again, where somebody wrote past the three.
+    fn file_all(&mut self) {
+        if self.files.is_none() {
+            return;
+        }
+        self.filed.clear();
+        let all: Vec<(String, Vec<String>)> = self
+            .rows
+            .iter()
+            .map(|(key, row)| (key.to_string(), self.values(row)))
+            .collect();
+        for (key, values) in all {
+            self.file(&key, values);
+        }
+    }
+}
+
+impl<V: Clone> Rows<V> {
+    fn edit<R>(&mut self, key: &str, f: impl FnOnce(&mut V) -> R) -> Option<R> {
+        if self.files.is_none() {
+            return self.rows.get_mut(key).map(|v| f(Arc::make_mut(v)));
+        }
+        let at = self.rows.place(key)?;
+        let old = self.values(self.rows.get(key)?);
+        let answer = f(Arc::make_mut(self.rows.get_mut(key)?));
+        let new = self.values(self.rows.get(key)?);
+        if old != new {
+            self.unfile(at, &old);
+            self.file(key, new);
+        }
+        Some(answer)
+    }
+}
+
 /// The shared copy of one partition's rows, in the order they were put.
 pub struct Cells<V> {
-    rows: RwLock<Ordered<Arc<V>>>,
+    rows: RwLock<Rows<V>>,
     /// Where its lock stands among those held together.
     rank: Rank,
 }
@@ -76,9 +195,36 @@ impl<V> Cells<V> {
     /// Empty rows whose lock has a place of its own.
     pub fn placed(rank: Rank) -> Cells<V> {
         Cells {
-            rows: RwLock::new(Ordered::default()),
+            rows: RwLock::new(Rows::none(None)),
             rank,
         }
+    }
+
+    /// Rows that are also found under what `files` answers for each.
+    pub fn filed(files: Option<Files<V>>) -> Cells<V> {
+        Cells {
+            rows: RwLock::new(Rows::none(files)),
+            rank: Rank::Rows,
+        }
+    }
+
+    /// The rows filed under a value, in their order; none is looked at that
+    /// is not.
+    pub fn under(&self, value: &str) -> Vec<(String, Arc<V>)> {
+        let _order = holding(self.rank);
+        let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
+        rows.under(value)
+    }
+
+    /// What a row is filed under.
+    pub fn files(&self, row: &V) -> Vec<String> {
+        // The function is taken out first: it is not this lock's to hold.
+        let of = {
+            let _order = holding(self.rank);
+            let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
+            rows.files.clone()
+        };
+        of.map_or_else(Vec::new, |of| of(row))
     }
 }
 
@@ -86,13 +232,13 @@ impl<V> Cells<V> {
     pub fn get(&self, key: &str) -> Row<V> {
         let _order = holding(self.rank);
         let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
-        rows.get(key).cloned()
+        rows.rows.get(key).cloned()
     }
 
     pub fn has(&self, key: &str) -> bool {
         let _order = holding(self.rank);
         let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
-        rows.contains_key(key)
+        rows.rows.contains_key(key)
     }
 
     pub fn len(&self) -> usize {
@@ -100,6 +246,7 @@ impl<V> Cells<V> {
         self.rows
             .read()
             .unwrap_or_else(PoisonError::into_inner)
+            .rows
             .len()
     }
 
@@ -110,13 +257,14 @@ impl<V> Cells<V> {
     pub fn keys(&self) -> Vec<String> {
         let _order = holding(self.rank);
         let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
-        rows.keys().map(str::to_string).collect()
+        rows.rows.keys().map(str::to_string).collect()
     }
 
     pub fn entries(&self) -> Vec<(String, Arc<V>)> {
         let _order = holding(self.rank);
         let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
-        rows.iter()
+        rows.rows
+            .iter()
             .map(|(k, v)| (k.to_string(), v.clone()))
             .collect()
     }
@@ -147,7 +295,7 @@ impl<V> Cells<V> {
         let _order = holding(self.rank);
         let mut rows =
             self.rows.write().unwrap_or_else(PoisonError::into_inner);
-        if !same(&rows.get(key).cloned(), was) {
+        if !same(&rows.rows.get(key).cloned(), was) {
             return false;
         }
         match row {
@@ -169,7 +317,7 @@ impl<V> Cells<V> {
         let _order = holding(self.rank);
         let mut rows =
             self.rows.write().unwrap_or_else(PoisonError::into_inner);
-        let Some(next) = f(rows.get(key).map(|v| v.as_ref())) else {
+        let Some(next) = f(rows.rows.get(key).map(|v| v.as_ref())) else {
             return;
         };
         match next {
@@ -187,13 +335,26 @@ impl<V> Cells<V> {
     /// write of one takes: for work no unit holds, as [`Cells::put`] is.
     pub fn together<R>(&self, f: impl FnOnce(&mut Ordered<Arc<V>>) -> R) -> R {
         let _order = holding(self.rank);
-        f(&mut self.rows.write().unwrap_or_else(PoisonError::into_inner))
+        let mut rows =
+            self.rows.write().unwrap_or_else(PoisonError::into_inner);
+        let answer = f(&mut rows.rows);
+        rows.file_all();
+        answer
     }
 
     /// Replaces every row at once. The new rows are put together, and the
     /// old ones let go, while nobody waits for the lock.
     pub fn replace(&self, with: IndexMap<String, Arc<V>>, note: impl FnOnce()) {
-        let mut with: Ordered<Arc<V>> = with.into_iter().collect();
+        let files = {
+            let _order = holding(self.rank);
+            let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
+            rows.files.clone()
+        };
+        let mut with = Rows {
+            rows: with.into_iter().collect(),
+            ..Rows::none(files)
+        };
+        with.file_all();
         {
             let _order = holding(self.rank);
             let mut rows =
@@ -206,10 +367,10 @@ impl<V> Cells<V> {
 
     pub fn clear(&self) {
         let _order = holding(self.rank);
-        self.rows
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        let mut rows =
+            self.rows.write().unwrap_or_else(PoisonError::into_inner);
+        rows.rows.clear();
+        rows.filed.clear();
     }
 }
 
@@ -225,7 +386,7 @@ impl<V: Clone> Cells<V> {
         let _order = holding(self.rank);
         let mut rows =
             self.rows.write().unwrap_or_else(PoisonError::into_inner);
-        let answer = rows.get_mut(key).map(|v| f(Arc::make_mut(v)))?;
+        let answer = rows.edit(key, f)?;
         note();
         Some(answer)
     }
@@ -658,6 +819,24 @@ impl<V> Staged<V> {
         }
         let row = |key: String| (key.clone(), self.peek(&key));
         keys.into_iter().map(row).collect()
+    }
+
+    /// The rows this unit sees filed under a value: the shared ones, with
+    /// its own writes over them, and none recorded as read.
+    pub fn under(&self, value: &str) -> Vec<(String, Arc<V>)> {
+        let own: IndexMap<String, Row<V>> =
+            self.changes().into_iter().collect();
+        let mut out = self.cells.under(value);
+        out.retain(|(key, _)| !own.contains_key(key));
+        for (key, row) in own {
+            let Some(row) = row else {
+                continue;
+            };
+            if self.cells.files(&row).iter().any(|one| one == value) {
+                out.push((key, row));
+            }
+        }
+        out
     }
 
     /// The rows this unit sees, each recorded as read.

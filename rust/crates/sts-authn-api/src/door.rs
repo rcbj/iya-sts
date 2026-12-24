@@ -72,6 +72,8 @@ pub struct Arrived {
     /// The client certificate of the connection, where the listener's side
     /// left one on the request.
     pub certificate: Option<sts_authn::ports::PresentedCertificate>,
+    /// Whom that certificate signs in, where it verified.
+    pub signs_in: Option<crate::ports::OnConnection>,
 }
 
 /// What the door answers before the HTTP layer's flush: the status, the
@@ -109,6 +111,10 @@ pub struct AuthnApi {
     /// The wallet sign-in's operations, filled by the Verifier's family (a
     /// late binding, as the others).
     pub wallet: std::sync::OnceLock<Arc<dyn crate::ports::WalletPages>>,
+    /// Who reads the certificate of a connection as a sign-in (a late
+    /// binding, as the others); empty, the screen offers none.
+    pub certificates:
+        std::sync::OnceLock<Arc<dyn crate::ports::CertificateDoor>>,
     /// The transaction registry (`transactions.rs`).
     pub transactions: Arc<sts_transactions::Transactions>,
 }
@@ -250,6 +256,19 @@ impl AuthnApi {
     pub fn set_wallet(&self, pages: Arc<dyn crate::ports::WalletPages>) {
         if self.wallet.set(pages).is_err() {
             tracing::warn!("authn-api: the wallet sign-in was filled twice.");
+        }
+    }
+
+    /// Fills the certificate sign-in (once).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_certificates(
+        &self,
+        door: Arc<dyn crate::ports::CertificateDoor>,
+    ) {
+        if self.certificates.set(door).is_err() {
+            tracing::warn!(
+                "authn-api: the certificate sign-in was filled twice."
+            );
         }
     }
 
@@ -660,6 +679,7 @@ impl AuthnApi {
             request,
             base: arrived.base.clone(),
             prefix: arrived.prefix.clone(),
+            certificate: arrived.signs_in.clone(),
         }
     }
 
@@ -1199,11 +1219,14 @@ impl AuthnApi {
                         &text(body.get("lane")),
                         &text(body.get("algorithms")),
                     ),
-                    "finishPasskeyStep" => self.signin.mfa_webauthn_act(
-                        call,
-                        id,
-                        &text(body.get("credential")),
-                    ),
+                    "finishPasskeyStep" => {
+                        Box::pin(self.signin.mfa_webauthn_act(
+                            call,
+                            id,
+                            &text(body.get("credential")),
+                        ))
+                        .await
+                    }
                     "beginAppEnrolment" => {
                         self.signin.mfa_setup_act(call, id, "totp", "").await
                     }

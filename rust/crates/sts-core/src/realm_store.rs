@@ -48,7 +48,9 @@ use serde::Serialize;
 use serde_json::Value as Json;
 
 pub use crate::cells::Reason;
-use crate::cells::{Cells, Kind, Opening, Place, Row, Settle, Settled, Staged};
+use crate::cells::{
+    Cells, Files, Kind, Opening, Place, Row, Settle, Settled, Staged,
+};
 use crate::errors::codes;
 use crate::log::tag;
 use crate::realm::{self, DEFAULT_ID};
@@ -455,6 +457,7 @@ struct Inner<V> {
     independent: bool,
     spent_by: Option<&'static str>,
     settle: Arc<ByDeclaration>,
+    files: Option<Files<V>>,
 }
 
 impl<V> Inner<V> {
@@ -477,7 +480,7 @@ impl<V> Inner<V> {
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .entry(id.to_string())
-            .or_default()
+            .or_insert_with(|| Arc::new(Cells::filed(self.files.clone())))
             .clone()
     }
 
@@ -702,6 +705,28 @@ where
         spec: StoreSpec,
         reconcile: Option<Arc<dyn Reconcile<V>>>,
     ) -> RealmMap<V> {
+        RealmMap::declared(lifecycle, handles, spec, reconcile, None)
+    }
+
+    /// [`RealmMap::new`] with the values each row is found under besides
+    /// its key ([`RealmView::under`]): Node's `indexBy`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn filed(
+        lifecycle: &Arc<RealmLifecycle>,
+        handles: &Arc<StoreHandles>,
+        spec: StoreSpec,
+        files: Files<V>,
+    ) -> RealmMap<V> {
+        RealmMap::declared(lifecycle, handles, spec, None, Some(files))
+    }
+
+    fn declared(
+        lifecycle: &Arc<RealmLifecycle>,
+        handles: &Arc<StoreHandles>,
+        spec: StoreSpec,
+        reconcile: Option<Arc<dyn Reconcile<V>>>,
+        files: Option<Files<V>>,
+    ) -> RealmMap<V> {
         let inner = Arc::new(Inner {
             partitions: RwLock::new(HashMap::new()),
             handle: RwLock::new(None),
@@ -713,6 +738,7 @@ where
             independent: spec.independent.is_some(),
             spent_by: spec.spent_by,
             settle: Arc::new(ByDeclaration::of(&spec)),
+            files,
         });
         let handle = handles.declare(
             &spec,
@@ -791,6 +817,12 @@ where
     pub fn keys(&self) -> Vec<String> {
         self.current().keys()
     }
+    /// [`RealmView::under`] of the ambient realm.
+    // Hot path (a store's own operations): no span.
+    pub fn under(&self, value: &str) -> Vec<(String, V)> {
+        self.current().under(value)
+    }
+
     pub fn entries(&self) -> Vec<(String, V)> {
         self.current().entries()
     }
@@ -872,6 +904,21 @@ where
             None => self.part.get(key),
         };
         row.map(|v| V::clone(&v))
+    }
+
+    /// The row as it is committed, whatever the current unit wrote.
+    // Hot path (a store's own operations): no span.
+    pub fn committed(&self, key: &str) -> Option<V> {
+        self.part.get(key).map(|v| V::clone(&v))
+    }
+
+    /// The rows the current unit wrote, as it sees them: none outside one.
+    // Hot path (a store's own operations): no span.
+    pub fn written(&self) -> Vec<(String, V)> {
+        let changes = self.staged().map(|mine| mine.changes());
+        let held = changes.unwrap_or_default().into_iter();
+        held.filter_map(|(key, row)| row.map(|v| (key, V::clone(&v))))
+            .collect()
     }
 
     pub fn set(&self, key: &str, value: V) {
@@ -996,6 +1043,17 @@ where
         rows.into_iter().map(|(k, v)| (k, V::clone(&v))).collect()
     }
 
+    /// The rows filed under a value, in the store's order and a unit's own
+    /// last. Only a store declared with [`RealmMap::filed`] has any.
+    // Hot path (a store's own operations): no span.
+    pub fn under(&self, value: &str) -> Vec<(String, V)> {
+        let rows = match self.staged() {
+            Some(mine) => mine.under(value),
+            None => self.part.under(value),
+        };
+        rows.into_iter().map(|(k, v)| (k, V::clone(&v))).collect()
+    }
+
     /// The rows `wanted` names, in the store's order, and no other one
     /// copied. [`RealmView::entries`] copies every row there is.
     // Hot path (a store's own operations): no span.
@@ -1084,6 +1142,7 @@ where
             independent: spec.independent.is_some(),
             spent_by: spec.spent_by,
             settle: Arc::new(ByDeclaration::of(&spec)),
+            files: None,
         });
         let handle = handles.declare(
             &spec,

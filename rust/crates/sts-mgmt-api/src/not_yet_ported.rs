@@ -24,7 +24,6 @@ macro_rules! not_yet_ported {
         | Operation::GetListeners
         | Operation::SetListeners
         | Operation::SetListenerApplications
-        | Operation::GetGeolocation
         | Operation::GetCaches
         | Operation::GetDatabase
         | Operation::GetSecrets

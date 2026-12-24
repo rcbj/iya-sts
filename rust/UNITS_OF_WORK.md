@@ -543,10 +543,15 @@ operation as it is and every store writes at once, as before.
   blocking threads carry none by themselves, because only keys are made
   there. A family's request does its work on one, and takes its unit along
   (`Shared::waiting()`).
-* **The policy repository's revisions** (`sts-pdp`, `revisions.rs`; not in
-  the runtime yet) are numbered by one task that every waiting request
-  shares, so it does not see what a unit has not committed. An act that
-  writes a policy and waits for its number has to wait after its commit.
+* **The policy repository's revisions** (`sts-pdp`, `revisions.rs`) are
+  numbered by one task that every waiting request shares, so it does not see
+  what a unit has not committed. An act that writes a policy is numbered
+  after its commit (`policy_watch.rs`, `soon()`), and nobody waits for it.
+* **A KDC exchange is one unit**, and a part of the request's where it came
+  to `/KdcProxy`. The keys a realm cannot answer without are nobody's part:
+  they are in the store before the claim to make them is given back.
+* **A document used once** (`used_assertions.rs`) is reserved until its
+  operation is committed, and given back where that is rolled back.
 * **A job is nobody's unit** (Node's writer 0), and the scheduler opens none.
   A body that changes several rows for one thing runs them in a unit. One that
   goes through many rows uses `Units::in_steps()`: a hundred items to a step,

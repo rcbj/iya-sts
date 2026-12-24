@@ -8,7 +8,7 @@
 #![allow(clippy::unwrap_used)] // a test file
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -31,6 +31,10 @@ use sts_threads::blocking::BlockingThreads;
 /// The service every node of a test is part of.
 struct World {
     realm: Arc<Realm>,
+    /// How far this world's clock is ahead.
+    ahead: AtomicI64,
+    /// A reaction that is being taken does not come to its end.
+    slow: AtomicBool,
     /// The policy cannot be asked.
     policy_down: AtomicBool,
     /// Conditional access cannot be asked.
@@ -49,7 +53,8 @@ struct Ports(Arc<World>);
 
 impl EnginePorts for Ports {
     fn now_ms(&self) -> i64 {
-        chrono::Utc::now().timestamp_millis()
+        let ahead = self.0.ahead.load(Ordering::SeqCst);
+        chrono::Utc::now().timestamp_millis() + ahead
     }
     fn sealed(&self) -> bool {
         true
@@ -109,7 +114,12 @@ impl EnginePorts for Ports {
     ) -> PortFuture<'a, Result<(), String>> {
         let mut taken = self.0.taken.lock().unwrap();
         *taken.entry(reaction.to_string()).or_default() += 1;
-        Box::pin(async { Ok(()) })
+        Box::pin(async {
+            while self.0.slow.load(Ordering::SeqCst) {
+                tokio::task::yield_now().await;
+            }
+            Ok(())
+        })
     }
     fn audit(&self, event: Json) {
         self.0.audited.lock().unwrap().push(event);
@@ -170,6 +180,8 @@ impl World {
                 id: format!("r{}", &id[..18]),
                 ..Realm::default_realm()
             }),
+            ahead: AtomicI64::new(0),
+            slow: AtomicBool::new(false),
             policy_down: AtomicBool::new(true),
             access_down: AtomicBool::new(false),
             half: Mutex::default(),
@@ -215,6 +227,11 @@ impl World {
         };
         let done = node.authenticator_compromised(found);
         assert!(realm::run(self.realm.clone(), done).await);
+    }
+
+    /// Whoever made a change has had the time to answer it.
+    fn later(&self) {
+        self.ahead.fetch_add(10_000, Ordering::SeqCst);
     }
 
     fn times(&self, reaction: &str) -> u64 {
@@ -297,6 +314,7 @@ async fn a_reaction_nobody_could_decide_is_taken_once_when_somebody_can() {
         // Both nodes start again, and the policy is still not there.
         let [a, b] = stores(of, &own).await;
         let (a, b) = (world.node(a), world.node(b));
+        world.later();
         let minute = a.owed_every_ms();
         for times in [2, 4, 8, 8] {
             let run = a.answer_all_owed().await.unwrap();
@@ -334,6 +352,7 @@ async fn what_is_owed_is_answered_at_the_persons_next_standing() {
         .await;
         // The same level again, at the other node: no change of its own.
         world.policy_down.store(false, Ordering::SeqCst);
+        world.later();
         world.endangered(&b, "s1").await;
         until("the sessions are ended", || {
             world.times("risk-end-sessions") == 1
@@ -365,6 +384,7 @@ async fn a_review_that_failed_is_owed_and_the_reactions_are_not() {
         })
         .await;
         assert_eq!(world.times("risk-end-sessions"), 1, "{what}");
+        world.later();
         let run = b.answer_all_owed().await.unwrap();
         assert_eq!((run.answered, run.owed), (0, 1), "{what}");
         world.access_down.store(false, Ordering::SeqCst);
@@ -394,10 +414,71 @@ async fn a_decision_made_in_part_is_owed_and_repeats_nothing() {
         })
         .await;
         assert_eq!(world.times("risk-end-sessions"), 1, "{what}");
+        world.later();
         assert_eq!(a.answer_all_owed().await.unwrap().owed, 1, "{what}");
         world.half.lock().unwrap().clear();
         assert_eq!(a.answer_all_owed().await.unwrap().answered, 1, "{what}");
         assert_eq!(world.times("risk-end-sessions"), 1, "{what}");
+    })
+    .await;
+}
+
+/// A change is left to whoever made it for as long as answering it takes:
+/// the job and another node's standing find it, and take no part of it. What
+/// was not answered by then is theirs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_change_is_left_to_its_first_attempt() {
+    on_every_store(async |what, of, own| {
+        let world = World::new();
+        world.policy_down.store(false, Ordering::SeqCst);
+        world.slow.store(true, Ordering::SeqCst);
+        let [a, b] = stores(of, &own).await;
+        let (a, b) = (world.node(a), world.node(b));
+        let minute = b.owed_every_ms();
+        world.endangered(&a, "s1").await;
+        until("the first reaction is being taken", || {
+            world.times("risk-announce") == 1
+        })
+        .await;
+        for _ in 0..2 {
+            let run = b.answer_all_owed();
+            let run = tokio::time::timeout(Duration::from_secs(20), run);
+            let run = run.await.expect("the job waits for nobody").unwrap();
+            assert_eq!((run.answered, run.owed), (0, 1), "{what}");
+            assert_eq!(b.owed_every_ms(), minute, "{what}: looked at soon");
+        }
+        // The same level again, at the other node.
+        world.endangered(&b, "s1").await;
+        until("the job is asked for", || {
+            world.called.load(Ordering::SeqCst) == 1
+        })
+        .await;
+        assert_eq!(world.asked.load(Ordering::SeqCst), 1, "{what}");
+        assert_eq!(world.times("risk-end-sessions"), 0, "{what}");
+
+        world.slow.store(false, Ordering::SeqCst);
+        until("the first attempt answers all of it", || {
+            world.looked.load(Ordering::SeqCst) == 1
+        })
+        .await;
+        let told = world.audited.lock().unwrap().clone();
+        assert_eq!(told.len(), 1, "{what}: {told:?}");
+        let said = told[0]["summary"].as_str().unwrap();
+        let both = "taken: risk-announce, risk-end-sessions";
+        assert!(said.contains(both), "{what}: {said}");
+
+        // Another person's, which nobody comes back to.
+        world.policy_down.store(true, Ordering::SeqCst);
+        world.endangered(&a, "s2").await;
+        until("the job is asked for", || {
+            world.called.load(Ordering::SeqCst) == 2
+        })
+        .await;
+        world.policy_down.store(false, Ordering::SeqCst);
+        world.later();
+        let run = b.answer_all_owed().await.unwrap();
+        assert_eq!((run.answered, run.owed), (1, 0), "{what}");
+        assert_eq!(world.times("risk-end-sessions"), 2, "{what}");
     })
     .await;
 }

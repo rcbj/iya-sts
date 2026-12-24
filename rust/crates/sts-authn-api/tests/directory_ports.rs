@@ -25,8 +25,13 @@ use sts_store::persistence::{MemoryDirectory, Persistence, StoreMode};
 const DORA: &str = "0b6f6c1e-8c55-4b8a-9b2e-3d1f0d5c2a11";
 
 fn ports() -> DirectoryPorts {
+    ports_in("development")
+}
+
+fn ports_in(mode: &str) -> DirectoryPorts {
     let settings = Arc::new(Settings::new(
-        json!({ "persistence": { "mode": "memory" } }),
+        json!({ "persistence": { "mode": "memory" },
+                "mode": mode }),
         HashMap::new(),
     ));
     let mode = Mode::shared(settings.clone());
@@ -90,6 +95,31 @@ fn a_disabled_person_is_found_by_every_name_a_door_holds() {
     assert!(p.read_account_disabled(&subject).unwrap());
     for who in ["emil", "nobody", "", "anonymous"] {
         assert_eq!(p.disabled_state(who), AccountLock::Enabled);
+    }
+}
+
+/// An address nobody holds is its local part's person where no password is
+/// checked, and nobody where one is; a name somebody holds whole, and one a
+/// relationship made, are nobody else's in either.
+#[test]
+fn an_address_nobody_holds_is_folded_only_where_no_password_is_checked() {
+    use sts_authn::ports::People;
+    const EMIL: &str = "0b6f6c1e-8c55-4b8a-9b2e-3d1f0d5c2a12";
+    for mode in ["development", "product"] {
+        let p = ports_in(mode);
+        let held = [("entryuuid", DORA), ("stspseudonym", "emil@a.example")];
+        person(&p, "dora", &held);
+        person(&p, "emil", &[("entryuuid", EMIL)]);
+        person(&p, "rel~emil", &[]);
+        let named = |typed: &str| p.user_for(typed)["username"].clone();
+        assert_eq!(named("emil@a.example"), "dora", "{mode}");
+        assert_eq!(named("rel~emil@b.example"), "rel~emil@b.example");
+        let folded = mode == "development";
+        let who = if folded { "emil" } else { "emil@b.example" };
+        assert_eq!(named("emil@b.example"), who, "{mode}");
+        let sub = p.user_for("emil@b.example")["sub"].clone();
+        assert_eq!(sub == format!("urn:uuid:{EMIL}"), folded, "{mode}");
+        assert_eq!(p.user_for("nobody@b.example")["sub"], "", "{mode}");
     }
 }
 

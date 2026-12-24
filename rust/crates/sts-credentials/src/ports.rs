@@ -101,6 +101,14 @@ pub trait CredentialDirectory: Send + Sync {
     ) -> Hook<bool> {
         Err("no password reset link is kept here".into())
     }
+    /// `readPasswordResetLink(name)`: the link outstanding.
+    fn read_password_reset_link(
+        &self,
+        name: &str,
+    ) -> Hook<Option<crate::credentials::ResetLink>>;
+    /// The link whose hash was `seen` cleared; false where the entry holds
+    /// another by now, or none.
+    fn take_password_reset_link(&self, name: &str, seen: &str) -> Hook<bool>;
     /// When the reset link the person holds runs out, in milliseconds;
     /// `None` where they hold none.
     fn read_password_reset_expiry(&self, _name: &str) -> Hook<Option<i64>> {
@@ -149,6 +157,14 @@ pub trait CredentialDirectory: Send + Sync {
     /// `writeBackupCodes(name, json)`.
     fn write_backup_codes(&self, name: &str, value: Option<&str>)
         -> Hook<bool>;
+    /// The same over the value that was `seen`, `None` where the entry holds
+    /// another by now.
+    fn replace_backup_codes(
+        &self,
+        name: &str,
+        seen: &str,
+        value: &str,
+    ) -> Hook<Option<bool>>;
     /// `readAppPasswords(name)`: `stsAppPassword`'s JSON.
     fn read_app_passwords(&self, name: &str) -> Hook<Option<String>>;
     /// `writeAppPasswords(name, json)`; `None` removes the attribute.

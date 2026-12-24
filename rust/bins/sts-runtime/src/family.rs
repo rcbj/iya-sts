@@ -146,6 +146,11 @@ pub struct Opened {
 
 /// What every family is built over: the runtime's own instances.
 pub struct FamilyDeps {
+    /// The acts on a person, for their own doors ([`Shared::people`]).
+    pub(crate) register: Arc<sts_registers::people::People>,
+    /// The copy of the directory `register` reads and writes, which is not
+    /// the doors' own.
+    pub(crate) register_dir: Arc<LiveDir>,
     /// The register of devices.
     pub(crate) devices: Arc<crate::devices::Register>,
     /// The passkey profiles, as the sign-in service reads them.
@@ -154,6 +159,8 @@ pub struct FamilyDeps {
     pub binding: Arc<sts_authn::device_bound::DeviceBound>,
     /// Where the registers say what changed; Shared Signals hears it.
     pub signals: crate::account_events::Signals,
+    /// The mail channel, for what a family tells a person.
+    pub mail: Arc<crate::mail::MailChannel>,
     /// The claims a token is issued with.
     pub issuing: Arc<crate::claim_sets::Issuing>,
     pub settings: Arc<Settings>,
@@ -189,6 +196,8 @@ pub struct FamilyDeps {
     pub sessions: Arc<sts_authn::Sessions>,
     /// The sign-in screen's logic, for a door that answers one.
     pub signin: Arc<sts_authn_api::flow::SignIn>,
+    /// The breached passwords.
+    pub breached: Arc<sts_authn_api::breached::BreachedPasswords>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
     /// Where the KDC hears a password that is in hand.
     pub passwords: Arc<sts_authn_api::wiring::PasswordSlot>,
@@ -225,8 +234,6 @@ pub struct FamilyDeps {
     pub selected: crate::family_oid4vc::SelectedClaims,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
-    /// The mail channel, for what a family tells a person.
-    pub mail: Arc<sts_mail::channel::Mail>,
     /// The transaction registry, asked before a marked operation.
     pub transactions: Arc<sts_transactions::Transactions>,
     /// Certificate trust, and the one way out (`outbound`).
@@ -509,6 +516,20 @@ pub(crate) trait Anchored: Send + Sync {
 }
 
 impl Shared {
+    /// One of the console's acts on a person, for their own door: in turn,
+    /// and over the directory as it is now. The register has a copy of its
+    /// own, which a door that only refreshes its own leaves behind: whoever
+    /// was made a moment ago is nobody there.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn people<T>(
+        &self,
+        act: impl FnOnce(&sts_registers::people::People) -> T,
+    ) -> T {
+        let _turn = self.door.turn();
+        self.deps.register_dir.reload();
+        act(&self.deps.register)
+    }
+
     /// The family that asks a federation partner about its signals.
     // A hot path: no span.
     pub(crate) fn signals(&self) -> Option<Arc<crate::family_ssf::Ssf>> {
@@ -656,6 +677,15 @@ impl Shared {
     }
 }
 
+/// What a claim or a counter answers, for work on the threads
+/// [`Shared::waiting`] runs on, which may wait for it.
+// Hot path (every ceremony that is finished): no span.
+pub(crate) fn asked_of_the_cluster<T>(
+    work: impl std::future::Future<Output = T>,
+) -> T {
+    tokio::runtime::Handle::current().block_on(work)
+}
+
 // Runs work with each of these around it, the first outermost.
 fn run_in(around: &mut dyn Iterator<Item = Around>, work: &mut dyn FnMut()) {
     match around.next() {
@@ -715,6 +745,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_piv::Piv::family(shared.clone()),
         crate::family_authorizations::Authorizations::family(shared.clone()),
         crate::family_ca_renewal::CaRenewal::family(shared.clone()),
+        crate::family_certificate::CertificateSignIn::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
         crate::family_report::ReportFamily::family(shared.clone())?,

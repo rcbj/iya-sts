@@ -25,6 +25,7 @@ use sts_core::log::tag;
 use sts_core::realm;
 use sts_core::settings::Settings;
 use sts_core::time::now_ms_f64;
+use sts_directory::entries::Field;
 use sts_directory::{Directory, Entry, EntryExt};
 use sts_federation::map::Incoming;
 use sts_federation::record::Record;
@@ -33,7 +34,7 @@ use sts_ldap::service_dn::{name_usable_in_dn, normalize_dn};
 use sts_oauth::consent::ConsentRegister;
 use sts_registers::js;
 use sts_registers::ownership::GRANTING_GROUP_SETTINGS;
-use sts_store::codec::{granting_keys_of, GRANTING_ATTRIBUTES};
+use sts_store::codec::{granting_group_keys_of, GRANTING_ATTRIBUTES};
 use sts_xml::dom::{Document, NodeId};
 
 use super::Turn;
@@ -185,12 +186,15 @@ fn named<'a>(
 ) -> Option<&'a Entry> {
     let wanted = name.to_lowercase();
     tree.get(r, planned).or_else(|| {
-        let has = |one: &&Entry| {
-            let mut all = one.values("cn").iter();
-            all.any(|cn| js::trim(cn).to_lowercase() == wanted)
-                && !tree.group_rule(r, &one.dn, &one.attributes).is_empty()
-        };
-        tree.realms().get(r)?.entries.values().find(has)
+        let entries = &tree.realms().get(r)?.entries;
+        [Field::CommonName, Field::OtherCommonName]
+            .into_iter()
+            .flat_map(|field| entries.holding(field, &wanted))
+            .map(|(_, one)| one)
+            .find(|one| {
+                !one.values("cn").is_empty()
+                    && !tree.group_rule(r, &one.dn, &one.attributes).is_empty()
+            })
     })
 }
 
@@ -214,19 +218,26 @@ fn granted_by(
         return Some(format!("named by {key}"));
     }
     let at = normalize_dn(Some(dn));
-    let names = |value: &String| {
-        granting_keys_of(value)
-            .iter()
-            .any(|key| *key == cn || normalize_dn(Some(key)) == at)
+    // What cannot be asked is not answered with "nothing".
+    let Some(realm) = tree.realms().get(r) else {
+        return Some("in a realm that is not here".to_string());
     };
-    let entries = || tree.realms().get(r).into_iter();
-    for one in entries().flat_map(|all| all.entries.values()) {
-        let found = GRANTING_ATTRIBUTES
-            .iter()
-            .find(|attribute| one.values(attribute).iter().any(names));
-        if let Some(attribute) = found {
-            return Some(format!("{attribute} of {}", one.dn));
-        }
+    let entries = &realm.entries;
+    // By the index, never by a walk: a service account's owner is among the
+    // people, who may be any number.
+    let named = [&cn, &at].into_iter().find_map(|key| {
+        Some(entries.holding(Field::GrantingGroup, key).first()?.1)
+    });
+    if let Some(one) = named {
+        let of = |attribute: &&&str| {
+            let mut only = indexmap::IndexMap::new();
+            only.insert(attribute.to_string(), one.values(attribute).to_vec());
+            granting_group_keys_of(&only)
+                .iter()
+                .any(|key| *key == cn || normalize_dn(Some(key)) == at)
+        };
+        let attribute = GRANTING_ATTRIBUTES.iter().find(of).unwrap_or(&"");
+        return Some(format!("{attribute} of {}", one.dn));
     }
     let policy = tree.in_container(r, "policies").into_iter().find(|one| {
         let mut all = one.values("xacmlpolicydocument").iter();

@@ -173,6 +173,8 @@ pub fn family_of(path: &str) -> &'static str {
         | "users/set-preferred-self-issued-subject"
         | "users/deactivate-published-did" => return "oid4vc/person-dids",
         "ldap/peps" => return "xacml",
+        // Where people signed in from is counted by risk scoring.
+        "geolocation" => return "risk",
         // The AuthZEN API's own tab, under the policies' path.
         "xacml/authzen" => return "authzen",
         "xacml/authzen/approve-access-request"

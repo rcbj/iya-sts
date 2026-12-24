@@ -59,6 +59,7 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm::{self as ambient, Realm, DEFAULT_ID};
 use sts_core::realm_store::{RealmMap, StoreSpec};
+use sts_core::unit::{self, Ended};
 use sts_credentials::limits::RateLimiter;
 use sts_kdc::claims::{claim_type, ClaimInput, ClaimSpec};
 use sts_kdc::kdc::events::{ActKind, KdcEvent};
@@ -316,12 +317,31 @@ impl KerberosFamily {
             return ctx;
         }
         let _one = self.preparing.lock().await;
-        if !is_ready(self) {
-            self.seed_delegation(&ctx);
-            // What this could not find out or make is asked again by the
-            // next message, not left until the service starts again.
-            if self.keys.ensure(&ctx).await {
+        let Some(family) = self.itself.upgrade().filter(|_| !is_ready(self))
+        else {
+            return ctx;
+        };
+        // Nobody's part: a key has to be in the store before the claim to
+        // make one is given back, and stays when whoever asked first fails.
+        let (mine, realm) = (ctx.clone(), ambient::current());
+        let made = unit::background(
+            "a realm's keys",
+            ambient::run(realm, async move {
+                family.seed_delegation(&mine);
+                family.keys.ensure(&mine).await
+            }),
+        );
+        // What this could not find out or make is asked again by the next
+        // message, not left until the service starts again.
+        match unit::waiting(made).await {
+            Ok(true) => {
                 self.ready_realms().insert(id.to_string(), ctx.clone());
+            }
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!(
+                    "krb5: the keys of realm {id} were not made: {e}"
+                );
             }
         }
         ctx
@@ -408,7 +428,8 @@ impl KerberosFamily {
     }
 
     // In the realm and under the peer's address: caught up first, answered
-    // on the crypto pool, and sent once what it wrote is committed.
+    // on the crypto pool as one unit of work, and sent once what it wrote is
+    // committed.
     async fn answer(
         self: &Arc<Self>,
         message: Vec<u8>,
@@ -440,16 +461,23 @@ impl KerberosFamily {
         }
         let before = gate.mark();
         let message = Arc::new(message);
-        let answered = {
-            let (family, message) = (self.clone(), message.clone());
-            on_pool(&self.shared.deps.threads.crypto, async move {
-                Box::pin(family.ask(&message, Ask::Answer { pinned })).await
-            })
-            .await
-        };
-        let mut reply = match answered {
+        let mut reply = match self.as_unit(&message, pinned).await {
             Ok(reply) => reply,
-            Err(why) => {
+            Err(Unanswered::Undone(why)) => {
+                tracing::warn!(
+                    "{}krb5: what a KDC request changed was not committed \
+                     ({why}), and nothing of it is kept; it is answered \
+                     with an error instead of its reply.",
+                    tag(codes::STS_KRB_0259)
+                );
+                let code = if why.permanent {
+                    codes::STS_STORE_0183
+                } else {
+                    codes::STS_KRB_0259
+                };
+                self.plain(&message, Ask::NotCompleted(code)).await
+            }
+            Err(Unanswered::NotRun(why)) => {
                 tracing::error!(
                     "{}krb5: a KDC request could not be run ({why}); it is \
                      answered KDC_ERR_SVC_UNAVAILABLE.",
@@ -487,6 +515,42 @@ impl KerberosFamily {
             self.record_refusal(&reply, via);
         }
         Ok(reply)
+    }
+
+    // One exchange is one unit of work, or a part of the request's that
+    // brought it (`/KdcProxy`): a ticket is sent if everything that was
+    // written for it is kept. A refusal keeps what it counted; one that is
+    // KRB_ERR_GENERIC keeps nothing.
+    async fn as_unit(
+        self: &Arc<Self>,
+        message: &Arc<Vec<u8>>,
+        pinned: bool,
+    ) -> Result<Reply, Unanswered> {
+        let work = async {
+            let (family, message) = (self.clone(), message.clone());
+            let answered =
+                on_pool(&self.shared.deps.threads.crypto, async move {
+                    Box::pin(family.ask(&message, Ask::Answer { pinned })).await
+                })
+                .await;
+            if answered.as_ref().is_ok_and(|r| r.refusal.is_some()) {
+                unit::let_nobody_act();
+            }
+            match answered {
+                Ok(reply) if reply.generic => Err(Ok(reply)),
+                Ok(reply) => Ok(reply),
+                Err(why) => Err(Err(Unanswered::NotRun(why))),
+            }
+        };
+        let whole = |answer: &Result<_, _>| answer.is_ok();
+        let units = &self.shared.deps.units;
+        let part = unit::savepoint(work);
+        match units.run("a KDC exchange", part, whole).await {
+            Ended::Refused(_, why) => Err(Unanswered::Undone(why)),
+            Ended::Committed(answer) | Ended::RolledBack(answer) => {
+                answer.or_else(|kept_nothing| kept_nothing)
+            }
+        }
     }
 
     // An answer that needs no key: made where it stands.
@@ -818,6 +882,14 @@ enum Ask {
     /// Something other than a message: what it finds, it keeps itself, and
     /// the reply is empty.
     Look(Box<dyn FnOnce(&Kdc<'_>) + Send>),
+}
+
+/// Why an exchange has no reply of its own.
+enum Unanswered {
+    /// Its thread did not finish it.
+    NotRun(String),
+    /// What it changed could not be kept.
+    Undone(unit::Refusal),
 }
 
 fn seed_service(view: &View, identifier: &str, fields: &[(&str, Json)]) {

@@ -292,7 +292,7 @@ impl Ports for Here {
         let Some(theirs) = self.shared.deps.registry.get(id) else {
             return Sent::No(format!("there is no realm {id}"));
         };
-        let mail = &self.shared.deps.mail;
+        let mail = &self.shared.deps.mail.mail;
         let done = realm::run_sync(theirs, || {
             mail.send(&SendRequest::from_json(request))
         });

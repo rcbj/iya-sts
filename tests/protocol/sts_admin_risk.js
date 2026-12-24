@@ -548,6 +548,16 @@ async function theScoringMeasured(consoleClient) {
                     typeof r.body.process.assessed === "number",
                     JSON.stringify(r.body.process));
         });
+  check("and what this process screened against the breached passwords",
+        function () {
+          const b = r.body.process.breachedPasswords;
+          assert.ok(b && typeof b.enabled === "boolean", JSON.stringify(b));
+          ["screened", "breached", "unanswered", "fromCache"]
+            .forEach(function (k) {
+              assert.ok(Number.isInteger(b[k]) && b[k] >= 0,
+                        k + ": " + JSON.stringify(b));
+            });
+        });
   const a = r.body.assessments;
   check("its counts by level, by score band and per bucket each add up to " +
         "the total", function () {
