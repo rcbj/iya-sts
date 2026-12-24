@@ -1226,7 +1226,7 @@ class CellSessions {
     });
     channel.registerOp('subject-state', function (b: any) {
       return self.opSubjectState(b);
-    });
+    }, { reads: true });
     channel.registerOp('projection-write', function (b: any, c: any) {
       return self.opProjectionWrite(b, c);
     });
