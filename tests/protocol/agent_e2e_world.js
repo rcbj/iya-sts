@@ -398,9 +398,9 @@ async function make(root, spec, gateway, state) {
   };
 
   const holder = w.people[(spec.people || [])[0]] || w.people.admin;
+  const called = gateway.title + ' ' + stamp;
   Object.assign(w.agents.gateway, await kit.agent(base, holder.username, own,
-    gateway.title + ' ' + stamp), { displayName: gateway.title + ' ' +
-      stamp });
+    'A gateway in front of agents.', called), { displayName: called });
   await w.hosted('gateway');
 
   /**
@@ -442,7 +442,9 @@ async function make(root, spec, gateway, state) {
    * @param {string} who - the person
    * @param {string} agent - the agent
    * @param {object} terms - `scopes`, `services`, `operations`, `days`,
-   *   `approval`, `delegates` (agents), `peers`, `depth` (2 unless said)
+   *   `approval`, `delegates` (agents), `peers`, `depth` (2 unless said),
+   *   and `gatewayApproval`: `ciba` has each call an exchanging gateway makes
+   *   for the agent wait for the person, and nothing else
    * @returns {Promise<object>} `{ id, onward, own }`: the delegation, the
    *   one the gateway acts on, and, where those are the gateway's own, the
    *   one the agent asks its peers on
@@ -479,7 +481,8 @@ async function make(root, spec, gateway, state) {
     if (can.exchanges) {
       // What the agent lets the gateway do for it, below what it was given.
       // No person's act: an operator puts a gateway in front of an agent.
-      made.onward = await below(made, w.agents[agent].urn, 'gateway', {});
+      made.onward = await below(made, w.agents[agent].urn, 'gateway',
+        terms.gatewayApproval ? { approval: terms.gatewayApproval } : {});
     }
     if (!can.exchanges && (terms.peers || []).length) {
       // The gateway holds what it uses at a service. To ask another agent the

@@ -11,11 +11,12 @@
 //
 // `person()` answers one. What a person can do is what a page lets them:
 //
-//   anybody      `open(path)`, `fill(form, values)`, `press(...)`, `shows()`
-//   in the portal     `grant()`, `delegation(id, act)`, `approve()`,
-//                     `enrol()` for a passkey of a virtual authenticator
-//   in the console    `register()`, `credential()`, `lifecycle()`,
-//                     `audit(session)`
+//   anybody           `open(path)`, `press(what, form)`, `shows(css)`,
+//                     `visit(address, ends)`, `screenshot()`
+//   in the portal     `grant()`, `delegation(id, act)`, `answer(id, act)` for
+//                     an approval, `enrol()` for a passkey of a virtual
+//                     authenticator
+//   in the console    `register()`, `agent(id, action)`, `audit(filter)`
 //
 // NOTHING HERE CALLS AN API. A step the service asks for in between, a new
 // sign-in or a permission, is done as `console_steps.js` does it.

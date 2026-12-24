@@ -37,7 +37,8 @@
 // SAYS. No token is answered, logged or shown to the model.
 //
 // A task that waits answers `status: "waiting"` and a `run`, and a body of
-// `{ run }` goes on from there.
+// `{ run }` goes on from there. It also waits by itself, where a gateway says
+// that a person has to approve a call: going on makes that call again.
 // ===========================================================================
 
 const crypto = require("crypto");
@@ -52,6 +53,8 @@ const HttpStatus = { OK: 200, BAD_REQUEST: 400 };
 const log = util.logger("iya-sts-companion-agent-assistant");
 
 const JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer";
+// What the lab's gateway answers while a person has not approved a call.
+const PENDING = "approval-pending";
 const PEER = { type: "object", required: ["message"],
                properties: { message: { type: "string" } } };
 
@@ -369,31 +372,50 @@ class AgentAssistant {
       if (run.asked.pauseAfter !== undefined && run.turns === pause &&
           !run.paused) {
         run.paused = true;
-        while (this.runs.size >= CompanionProperties.LAB_RUNS) {
-          this.runs.delete(this.runs.keys().next().value);
-        }
-        this.runs.set(run.id, run);
         log.debug("Leaving AgentAssistant.go(). Waits.");
-        return AgentAssistant.told(run, "waiting");
+        return this.wait(run);
       }
-      const message = await this.think(run);
-      if (!message) {
-        log.debug("Leaving AgentAssistant.go(). No model.");
-        return AgentAssistant.told(run, "failed");
+      if (!run.calls.length) {
+        const message = await this.think(run);
+        if (!message) {
+          log.debug("Leaving AgentAssistant.go(). No model.");
+          return AgentAssistant.told(run, "failed");
+        }
+        run.messages.push(message);
+        run.calls = (message.tool_calls || []).slice();
+        run.answer = run.calls.length ? "" : String(message.content || "");
       }
-      run.messages.push(message);
-      const calls = message.tool_calls || [];
-      for (const call of calls) {
+      while (run.calls.length) {
+        const call = run.calls[0];
+        const content = await this.act(run, call);
+        if (run.steps[run.steps.length - 1].reason === PENDING) {
+          log.debug("Leaving AgentAssistant.go(). Waits for a person.");
+          return this.wait(run);
+        }
+        run.calls.shift();
         run.messages.push({ role: "tool", tool_call_id: call.id,
-                            content: await this.act(run, call) });
+                            content: content });
       }
       run.turns += 1;
-      if (!calls.length) {
-        run.answer = String(message.content || "");
-      }
     }
     log.debug("Leaving AgentAssistant.go().");
     return AgentAssistant.told(run, run.answer ? "done" : "failed");
+  }
+
+  /**
+   * Keeps a run until somebody has it go on.
+   *
+   * @param {object} run - the run
+   * @returns {object} the body
+   */
+  wait(run) {
+    log.debug("Entering AgentAssistant.wait().");
+    while (this.runs.size >= CompanionProperties.LAB_RUNS) {
+      this.runs.delete(this.runs.keys().next().value);
+    }
+    this.runs.set(run.id, run);
+    log.debug("Leaving AgentAssistant.wait().");
+    return AgentAssistant.told(run, "waiting");
   }
 
   /**
@@ -473,7 +495,7 @@ class AgentAssistant {
       if (!run) {
         run = { id: crypto.randomUUID(), agent: agent, asked: asked,
           steps: [], tokens: new Map(), offered: [], turns: 0,
-          paused: false, answer: "",
+          paused: false, answer: "", calls: [],
           messages: [{ role: "user", content: asked.message }],
           until: now + CompanionProperties.LAB_RUN_TTL_MS };
         await this.open(run);

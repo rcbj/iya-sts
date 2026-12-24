@@ -4127,6 +4127,12 @@ other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
   well when it asks another agent. `grant()` hides which; `s.acting()` answers
   who a tool will see. **The portal grants two hops.** Agent, second agent and
   exchanging gateway are three, so `depth: 3` is granted by an administrator.
+* **AN APPROVAL IS ASKED FOR BY THE EXCHANGE, NOT BY AUTHZEN**, which answers
+  `false` and no reason. `grant()`'s `gatewayApproval: 'ciba'` has every call
+  an exchanging gateway makes wait: the lab's gateway says so, the assistant's
+  task answers `waiting`, the person answers on the portal, and `s.goOn()`
+  makes the same call again. The transaction goes in `meta`, by tool, and has
+  to say everything the call's arguments do.
 * **PRODUCT SETTINGS THAT ARE NOT GUESSED.** ContextForge hands a peer its own
   token only when `AUTH_HEADER_NAME` moves its caller's elsewhere, and still
   takes what it exchanges from `Authorization`: a caller of a tool sends it in

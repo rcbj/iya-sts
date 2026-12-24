@@ -33,6 +33,7 @@ delete process.env.CONFIG_FILE;
 const crypto = require('crypto');
 const HttpStatus = require('../common/http_status');
 const base = require('./agent_lab');
+const { AgentAssistant } = require('../companion/agent_assistant.js');
 
 const log = require('bunyan').createLogger({ name: 'agent_lab_parties',
   level: process.env.LOG_LEVEL || 'info' });
@@ -359,6 +360,45 @@ async function waiting(t, w) {
   log.debug('Leaving waiting().');
 }
 
+// The agent alone: its model asks for two calls, and the first of them waits
+// for a person.
+async function approving(t) {
+  log.debug('Entering approving().');
+  const agent = Object.create(AgentAssistant.prototype);
+  const made = [];
+  let approved = false;
+  agent.runs = new Map();
+  agent.think = async function (run) {
+    log.debug('Entering think().');
+    log.debug('Leaving think().');
+    return run.turns ? { content: 'both done' } : { tool_calls: [
+      { id: 'one' }, { id: 'two' }] };
+  };
+  agent.act = async function (run, call) {
+    log.debug('Entering act(). ' + call.id);
+    made.push(call.id);
+    run.steps.push({ step: 'call', reason: approved ? ''
+      : 'approval-pending' });
+    log.debug('Leaving act().');
+    return approved ? 'done' : 'refused';
+  };
+  const run = { id: 'r', agent: { name: 'worker' }, asked: {}, steps: [],
+                calls: [], turns: 0, answer: '', messages: [] };
+  const held = await agent.go(run);
+  t.check(held.status === 'waiting' && made.join() === 'one' &&
+    agent.runs.get('r') === run && run.messages.length === 1,
+  '7d. a call a person has to approve stops the task there, and the model ' +
+    'is told nothing yet', JSON.stringify(held));
+  approved = true;
+  const on = await agent.go(run);
+  t.check(on.status === 'done' && on.answer === 'both done' &&
+    made.join() === 'one,one,two' && run.messages.filter(function (one) {
+    return one.role === 'tool';
+  }).length === 2, '7e. going on makes that call again, then the next, ' +
+    'and asks the model once more', made.join());
+  log.debug('Leaving approving().');
+}
+
 async function dialling(t, w) {
   log.debug('Entering dialling().');
   const r = await w.at('/agents/worker/task', task(w, { model: {
@@ -396,8 +436,8 @@ async function run(t) {
   const w = await base.world();
   try {
     await setup(w);
-    for (const part of [aTask, once, refusals, records, through, model, protocol, peers,
-      waiting, dialling, issuers]) {
+    for (const part of [aTask, once, refusals, records, through, model,
+      protocol, peers, waiting, approving, dialling, issuers]) {
       t.log.info('=== ' + part.name + ' ===');
       await part(t, w);
     }
