@@ -43,6 +43,7 @@ import ModelZod = require('../common/model_zod');
 import version = require('../common/version');
 import Classes = require('../common/domain_classes');
 import HttpStatus = require('../common/http_status');
+import TokenStanding = require('../common/token_standing');
 
 const log = bunyan.createLogger({ name: 'sts-report-api' });
 
@@ -76,8 +77,6 @@ function reportDepsOf(): any {
     reportDeps = {
       helpers: require('../common/helpers'),
       oauth2: require('../oauth-oidc/oauth2'),
-      stats: require('../common/admin_stats'),
-      accountState: require('../common/account_state'),
       jwt: require('../oauth-oidc/jwt_access_token'),
       opaque: require('../oauth-oidc/opaque_access_token'),
       dpop: require('../oauth-oidc/dpop'),
@@ -788,21 +787,29 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
   // `sub` first: it cannot be reassigned and a username can (ASVS 5.0.0 10.3.3).
   const person = String(deps.helpers.nameForSubject(claims.sub) ||
     claims.username || '');
-  if ((claims.jti && deps.stats.isRevoked(String(claims.jti))) ||
-      (person && deps.accountState.isDisabled(person))) {
-    reportUnauthenticated(res, 'STS-REPORT-0012', 'invalid_token',
-      'That access token has been revoked, or the account it was ' +
-      'issued to is disabled.');
-    log.debug("Leaving reportAuthenticateToken(). Revoked or disabled.");
+  // Judged where it was issued, which is the realm these checks run in: the
+  // default realm for a service administrator's token (above).
+  const standing = TokenStanding.refusal(claims,
+    String(require('../common/realms').currentId()));
+  if (standing === 'unreadable') {
+    reportSend(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-REPORT-0064',
+               'temporarily_unavailable',
+      'Whether that access token still stands could not be read. Try again.');
+    log.debug("Leaving reportAuthenticateToken(). Unreadable.");
     return null;
   }
-  const sid = claims.jti ? String(deps.stats.sessionIdOfJti(
-    String(claims.jti)) || '') : '';
-  if (sid && !deps.oauth2.sessionIsLive(sid)) {
+  if (standing === 'session') {
     reportUnauthenticated(res, 'STS-REPORT-0013', 'invalid_token',
       'That access token was issued on a sign-on session that has ' +
       'ended.');
     log.debug("Leaving reportAuthenticateToken(). Session ended.");
+    return null;
+  }
+  if (standing) {
+    reportUnauthenticated(res, 'STS-REPORT-0012', 'invalid_token',
+      'That access token has been revoked, or the account it was ' +
+      'issued to is disabled.');
+    log.debug("Leaving reportAuthenticateToken(). " + standing + ".");
     return null;
   }
   const certificateProblem = deps.mtls.checkBinding(claims, req, true);

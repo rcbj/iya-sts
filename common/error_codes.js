@@ -32923,6 +32923,13 @@ const CODES = [
       '(including an unknown action) and the action layer attached no ' +
       'more specific code (#2993).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-API-0154',
+    summary: 'A management API request was refused because the records its ' +
+      'access token stands on could not be read in the realm that issued ' +
+      'it: whether it is revoked, its account or its sign-on session. ' +
+      'Nothing was changed. The failure itself is logged where it ' +
+      'happened, as STS-STORE-0084 for the token register.',
+    spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +
@@ -35213,6 +35220,12 @@ const CODES = [
       '(report.artifactRetentionS).',
     spec: 'quota_exceeded (HTTP 429) at the submission; the job fails with ' +
       'quota_exceeded otherwise' },
+  { code: 'STS-REPORT-0064',
+    summary: 'A report API request was refused because the records its ' +
+      'access token stands on could not be read in the realm that issued ' +
+      'it: whether it is revoked, its account or its sign-on session. The ' +
+      'failure itself is logged where it happened.',
+    spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
   { code: 'STS-AUDIT-0001',
     summary: 'An audit export destination was refused because its ' +
       'configuration is not usable: an unknown action or type, a missing ' +

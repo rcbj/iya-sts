@@ -3872,6 +3872,7 @@ class IndexedMap extends Map {
  *   pageFrom: (after: string) =>
  *     { rows: { key: any, value: any }[], next: string },
  *   warm: (keys: any[]) => Promise<void>, peek: (k: any) => any,
+ *   getOrThrow: (k: any) => any,
  *   lookupEntriesAsync: (indexKey: string, limit?: number) =>
  *     Promise<{ key: any, origin?: string, own?: boolean, value: any }[]>,
  *   newestAsync: (limit: number) =>
@@ -4234,7 +4235,8 @@ function map(options) {
     }
   }
   // Hot path: every on-demand read. No Entering/Leaving pair.
-  function demandGet(k) {
+  // `must` asks as a strict store is asked, for the one question.
+  function demandGet(k, must) {
     const target = per();
     if (target.has(k) || !demandOn()) {
       return target.get(k);
@@ -4252,7 +4254,8 @@ function map(options) {
     } else if (absentKnown(k)) {
       return undefined;
     }
-    const found = onDemandReader.read(handleName, realmId, k, strict);
+    const found = onDemandReader.read(handleName, realmId, k,
+                                      strict || !!must);
     if (!found || !found.present) {
       // A FAILED read is not remembered: only the store's own "absent".
       if (found && found.present === false) {
@@ -4798,6 +4801,14 @@ function map(options) {
       log.debug("Entering get().");
       log.debug("Leaving get().");
       return onDemand ? demandGet(k) : per().get(k);
+    },
+    // THE SAME, FOR A CALLER WHO MUST KNOW: a row the store could not read
+    // THROWS here instead of answering absent, as a `strict` store's does.
+    // For the one reader of a store to whom absent lets something in.
+    getOrThrow: function (k) {
+      log.debug("Entering getOrThrow().");
+      log.debug("Leaving getOrThrow().");
+      return onDemand ? demandGet(k, true) : per().get(k);
     },
     // WHAT THIS PROCESS HOLDS FOR A KEY, AND NEVER A READ OF THE STORE
     // (2026-10-22, #820): for a writer on a hot path that must not block on
