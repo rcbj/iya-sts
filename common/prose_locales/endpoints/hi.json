@@ -463,6 +463,18 @@
     "en": "31e2cc7e078de787",
     "text": "एक समूह: पढ़ें, प्रतिस्थापित करें, संशोधित करें, हटाएँ"
   },
+  "endpoints.route./scim/v2/Agents.name": {
+    "en": "af9f23d022ffa2e0",
+    "text": "एजेंट: सूची और निर्माण"
+  },
+  "endpoints.route./scim/v2/Agents/.search.name": {
+    "en": "8a39fd19c4c56a4c",
+    "text": "एजेंट: POST से खोज"
+  },
+  "endpoints.route./scim/v2/Agents/:id.name": {
+    "en": "437a3ad48a172284",
+    "text": "एक एजेंट: पढ़ना, प्रतिस्थापन, संशोधन, हटाना"
+  },
   "endpoints.route./scim/v2/.search.name": {
     "en": "ad4bb06fc5614a1c",
     "text": "दोनों संसाधन प्रकारों में खोज"
@@ -1411,25 +1423,117 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agents/clientTokens.name": {
+    "en": "3949787431e823e4",
+    "text": "टोकन जो क्लाइंट खो देगा"
+  },
   "endpoints.route./admin-api/agents/:action.name": {
     "en": "4428fe2e3dc992ed",
     "text": "एजेंट पर कार्रवाइयाँ"
   },
-  "endpoints.route./admin-api/agent-standing/enable.name": {
-    "en": "2ba6e88d90f7871f",
-    "text": "स्थायी अनुमोदन चालू करें"
+  "endpoints.route./admin-api/agent-delegations.name": {
+    "en": "b1522cb8f4096811",
+    "text": "एजेंट प्रत्यायोजन"
   },
-  "endpoints.route./admin-api/agent-standing/grant.name": {
-    "en": "2f2423b11f3f4c1f",
-    "text": "स्थायी अनुमोदन दें"
+  "endpoints.route./admin-api/agent-delegations/:action.name": {
+    "en": "81602e71e8cc8d76",
+    "text": "एजेंट प्रत्यायोजन पर कार्रवाइयाँ"
   },
-  "endpoints.route./admin-api/agent-standing/run.name": {
-    "en": "5a5b46f327a276ba",
-    "text": "एक स्थायी अनुमोदन चलाएँ"
+  "endpoints.route./admin-api/agent-platforms.name": {
+    "en": "1dd516651d749372",
+    "text": "एजेंट प्लेटफ़ॉर्म"
+  },
+  "endpoints.route./admin-api/agent-platforms/:action.name": {
+    "en": "d4937ff584d6c080",
+    "text": "एजेंट प्लेटफ़ॉर्म पर कार्रवाइयाँ"
+  },
+  "endpoints.route./admin-api/agent-sessions.name": {
+    "en": "1cd9b23c49955617",
+    "text": "एजेंट सत्र"
+  },
+  "endpoints.route./admin-api/agent-sessions/open.name": {
+    "en": "ecdb32e6b3f2564c",
+    "text": "एजेंट सत्र खोलें"
+  },
+  "endpoints.route./admin-api/agent-sessions/terminate.name": {
+    "en": "a7fecdb60f431ce2",
+    "text": "एजेंट सत्र समाप्त करें"
+  },
+  "endpoints.route./admin-api/agent-decisions.name": {
+    "en": "1f2bd48d796c98e2",
+    "text": "एजेंट निर्णय"
+  },
+  "endpoints.route./admin-api/agent-accountability.name": {
+    "en": "ee44c1b732c7b649",
+    "text": "एजेंटों की जवाबदेही का अभिलेख"
+  },
+  "endpoints.route./admin-api/agent-audit-trail.name": {
+    "en": "a6c2bcac772bc297",
+    "text": "एजेंट ऑडिट ट्रेल"
+  },
+  "endpoints.route./admin-api/agent-standing.name": {
+    "en": "2de7b3d3e6800f9f",
+    "text": "स्थायी अनुमोदन"
   },
   "endpoints.route./admin-api/agent-standing/revoke.name": {
-    "en": "ce62f117047fc8a1",
+    "en": "811321ba360fe3f6",
     "text": "स्थायी अनुमोदन निरस्त करें"
+  },
+  "endpoints.route./admin-api/agent-standing/restore.name": {
+    "en": "9903bb74c05fad31",
+    "text": "स्थायी अनुमोदन बहाल करें"
+  },
+  "endpoints.route./admin-api/agent-standing/schedule.name": {
+    "en": "b9cc708596940756",
+    "text": "स्थायी अनुमोदन छोटा करें"
+  },
+  "endpoints.route./admin-api/agent-risk.name": {
+    "en": "971ebfc75e43baf6",
+    "text": "एजेंट जोखिम"
+  },
+  "endpoints.route./admin-api/agent-risk/:action.name": {
+    "en": "47b6e44e59fe81f1",
+    "text": "एजेंट जोखिम पर कार्रवाइयाँ"
+  },
+  "endpoints.route./admin-api/agent-hosts.name": {
+    "en": "cee7dfa862b82044",
+    "text": "एजेंट होस्ट"
+  },
+  "endpoints.route./admin-api/agent-hosts/create.name": {
+    "en": "46b2a532d9f7965b",
+    "text": "एजेंट होस्ट बनाएँ"
+  },
+  "endpoints.route./admin-api/agent-hosts/update.name": {
+    "en": "b547b6fcb889a5f8",
+    "text": "एजेंट होस्ट बदलें"
+  },
+  "endpoints.route./admin-api/agent-hosts/delete.name": {
+    "en": "f76040a1eed9e72d",
+    "text": "एजेंट होस्ट हटाएँ"
+  },
+  "endpoints.route./admin-api/agent-hosts/end-session.name": {
+    "en": "1350a70ed4b10638",
+    "text": "एजेंट होस्ट सत्र समाप्त करें"
+  },
+  "endpoints.route./admin-api/agent-holds.name": {
+    "en": "1fbdefcf318de2c8",
+    "text": "एजेंट होल्ड"
+  },
+  "endpoints.route./admin-api/agent-holds/place.name": {
+    "en": "6937d1164d06deb9",
+    "text": "होस्ट पर एजेंटों पर होल्ड लगाएँ"
+  },
+  "endpoints.route./admin-api/agent-holds/restore.name": {
+    "en": "c311c374dc5a12d5",
+    "text": "एजेंटों से होल्ड हटाएँ"
+  },
+  "endpoints.route./admin-api/agent-holds/check.name": {
+    "en": "53a7eaa03f36d5b3",
+    "text": "होल्ड जाँचें"
+  },
+  "endpoints.route./admin-api/agent-evidence/offer.name": {
+    "en": "e35a99238ecb8de2",
+    "text": "वर्कलोड साक्ष्य की कड़ी दें"
   },
   "endpoints.route./admin-api/hardware-tokens.name": {
     "en": "386404ef0cf5e649",

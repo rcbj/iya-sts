@@ -7024,7 +7024,7 @@ may have come in between.
 
 **Where work began at another issuer, `sts_origin` says so, and an ordinary
 client's token does not**, because that token is on released lines. The token
-register keeps it instead (`asserted_by`, `assertedByOfJti()`), through a
+register keeps it instead (`asserted_by`, `restsOnOrThrow()`), through a
 renewal and an exchange, and an agent's token exchange states it. Once the
 register has forgotten the token, nothing does. It is never authority.
 

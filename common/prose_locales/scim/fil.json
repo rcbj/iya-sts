@@ -115,6 +115,10 @@
     "en": "0042ecdb060ae12e",
     "text": "Burahin."
   },
+  "scim.endpoints.agents": {
+    "en": "43b42849d53f5848",
+    "text": "Mga ahente (scim.agents, naka-off bilang default): ang rehistro ng mga ahente, sa pamamagitan ng mga aksyon ng /admin-api/agents at para sa sinumang maaaring gumawa ng mga iyon."
+  },
   "scim.endpoints.groups": {
     "en": "228c8cdc3717f718",
     "text": "Mga group, na ang mga miyembro ay nire-resolve mula sa member, uniqueMember at memberUid nang pare-pareho."

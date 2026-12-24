@@ -535,7 +535,8 @@ encrypted refresh token or a mangled JWT became a key of the persisted
 rcbj's rule (2026-12-17) is that no token is stored or logged unless a
 specification requires it.
 
-It now answers a jti only when it READ one: out of a JWT's payload, out of an
+It now answers a jti only when it READ one: out of the payload of a JWT this
+realm recorded or signed (below), out of an
 encrypted refresh token this realm can open, out of an opaque access token
 this realm issued (`opaque_access_token.jtiOf()`, which looks the handle up
 by its digest), or as a bare value the register or the revoked set already
@@ -546,6 +547,20 @@ mode at debug level, `app.js`'s call log records request bodies, this one
 included (`redactsRequestLog()` is product-only). The cost is that a bare jti this realm has forgotten (the register
 is capped) can no longer be revoked by typing it; pasting the token itself
 still works. `tests/admin_token_paste_kept.js` holds it.
+
+**A JWT of another realm is refused, `STS-ADMIN-1137` (#3219, 2026-12-24)**, at
+revoke, restore and `restore-token`. A revocation counts only in the realm that
+issued the token (`common/token_standing.ts`), so one recorded elsewhere must
+not be answered as done. A JWT is this realm's when the register
+or the revoked set holds its jti, or one of this realm's keys signed it (the
+register is capped). The refusal names the realm to go to, taken from the
+token's own `iss` and only where that has a realm's shape; nothing says whether
+that realm exists. **It is not revoked there from here**: that would let a
+realm's own administrator act on another realm, which `admin-ui/admin_scope.ts`
+refuses. The siblings already say so or count honestly: a bare jti or a handle
+of another realm is `STS-ADMIN-1133`, an artifact or a set not found is
+refused, a session that is not here is refused, and a revocation by person,
+client or kind reports how many it revoked. `tests/token_standing.js` section 5.
 
 ## `properties.ts`: the fixed bounds (2026-12-13)
 
@@ -778,7 +793,35 @@ file's header argues each point. What a maintainer needs quickly:
   `/admin-api` operationId, with a `when(body)` predicate where only some
   bodies are (an administrator role, a CA certificate, the setting turned
   off) and an `alsoIn(body)` where another realm's own setting also holds it
-  (a realm removed, a realm's setting written from outside). Adding an action
+  (a realm removed, a realm's setting written from outside, a PKI scope; the
+  service's own branches are the default realm's). A row's `run` names the
+  scheduler's job the act queues: **a Run now of it is held AS that act**
+  (#3174, `actOfRun()`), under its own operationId and body, so the model's
+  list names no second operation, and it replays through its own handler, in
+  the realm the run named. **An act that reaches past the realm it is asked
+  in is held in the DEFAULT realm** (`holderOf()`, #3174): `admin_scope.ts`
+  says which those are, so nobody approves what they could not ask for, and
+  the single-administrator rule counts the service's administrators and not an
+  empty realm's. A service administrator's `resetAllSettings` at a realm's
+  address is one, since it names no setting and clears the service-only ones.
+  **Either roster decides (rcbj on #3174)**: `alsoDecides()` names the realm
+  whose own business such an act is (a run in it, its removal, its settings)
+  while that realm's setting is on, whatever service-only settings are
+  written with its own, and the row's `also` keeps it from then on; that
+  realm's page lists the row and a decision runs in the default realm
+  (`homeOf()`), on the one row and claim. An act held in a realm counts the
+  default realm's administrators too (`decidersOf()`), who may act there. A
+  service-wide act (the KEK, the Root, a truststore) has no second roster, and
+  nor has a setting that lands on the process at any address
+  (`config.isProcessWide()`); one posted unchanged is left out of the held
+  body, and one changed together with the realm's own control is refused
+  (`splitProblem()`, `STS-ADMIN-1138`), or it would carry that past the realm.
+  **Whether an act is held never depends on the address**: `heldRowFor()` reads
+  the setting of the holder and of the subject. **A service administrator's
+  act at a realm that turned the control off is held in the default realm while
+  the service's is on** (rcbj on #3174), and that realm has no say in it: its
+  opt-out is for its own administrators, whose acts follow its setting alone.
+  The row's `realm` is where it runs. Adding an action
   is one row; `tests/dual_control.js` I holds every row to a management API
   POST that mirrors a console page. **And one name in the model (#2671)**:
   a held body and an approved answer are held to the model of the operation

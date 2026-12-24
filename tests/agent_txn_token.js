@@ -188,6 +188,24 @@ async function standing(t, k) {
       world.must(k.facts.record({ subject: w.agent.urn, score: 1000,
         realm: k.realms.currentId() }), 'risk');
     }],
+    ['a sign-on session that cannot be looked up', ['0871', 'issued'],
+      function () {
+        k.realms.setOnDemandReader({
+          active: function (handle) {
+            return handle === 'admin_stats.tokens';
+          },
+          journalled: function () {
+            return false;
+          },
+          // As the store's reader: a failure is thrown to who asks strictly.
+          read: function (handle, realmId, key, strict) {
+            if (strict) {
+              throw new Error('the store is away');
+            }
+            return null;
+          }
+        });
+      }],
     ['a risk that cannot be read', ['0436', '0436'], function (w) {
       w.deps.question = function () {
         return broken('risk', function () {
@@ -212,11 +230,14 @@ async function standing(t, k) {
     t.equal(said(good), 'issued', 'A. issued before ' + way[0]);
     await way[2](w);
     w.tokens = new TransactionToken(w.deps);
-    t.equal([said(await issue(w, token)),
-      said(await replace(w, good.response && good.response.access_token))]
-      .join(), way[1].map(function (one) {
-      return 'STS-AGENT-' + one;
-    }).join(), 'A. and with it neither issued nor replaced');
+    const got = [said(await issue(w, token)),
+      said(await replace(w, good.response && good.response.access_token))];
+    k.realms.setOnDemandReader(null);
+    // A replacement reads no session: the token it replaces carries it.
+    t.equal(got.join(), way[1].map(function (one) {
+      return one === 'issued' ? one : 'STS-AGENT-' + one;
+    }).join(), 'A. and with it ' + (way[1][1] === 'issued'
+      ? 'not issued' : 'neither issued nor replaced'));
   }
   log.debug('Leaving standing().');
 }

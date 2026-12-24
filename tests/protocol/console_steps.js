@@ -132,8 +132,13 @@ const LOOK = `
   const path = location.pathname.replace(/^\\/realm\\/[^/]+/, '');
   const onSignIn = /^\\/authn\\//.test(path);
   const ignore = document.getElementById('mfa-setup-ignore');
-  const user = document.querySelector("input[name='username']");
-  const secret = document.querySelector("input[name='password']");
+  // THE NEXT STEP'S ADDRESS COMES BEFORE ITS PAGE: until that is drawn, the
+  // password form just submitted is still there, and it is not the step's.
+  const step = /[?&#]mfa=/.test(location.search + location.hash);
+  const user = step ? null
+    : document.querySelector("input[name='username']");
+  const secret = step ? null
+    : document.querySelector("input[name='password']");
   const passkey = document.getElementById('wa-go');
   const visible = function (e) {
     return !!e && e.checkVisibility() && !e.disabled;
@@ -155,7 +160,7 @@ const WINDOW_GONE =
 // What WebDriver says of a field that is no longer in the page.
 const REDRAWN = /^(StaleElementReference|NoSuchElement)Error$/;
 
-async function signInStep(driver, credentials, done, where) {
+async function signInStep(driver, credentials, done, where, passkey) {
   log.debug("Entering signInStep().");
   const seen = await driver.executeScript(LOOK).catch(function (e) {
     // A window that closed under the look, or a document torn down.
@@ -190,6 +195,9 @@ async function signInStep(driver, credentials, done, where) {
     // with, which ends the sign-in in one step.
     done[seen.href] = true;
     try {
+      if (passkey) {
+        await passkey();
+      }
       await driver.findElement(By.id("wa-go")).click();
     } catch (e) {
       if (!REDRAWN.test(String((e && e.name) || ""))) {
@@ -283,7 +291,10 @@ const STEP_ENDED = /not given|could not be had|another account/i;
 // job is signed in as, `{ username, password }` — asked each time, because a
 // job may switch who it is. `options.home()`, when given, answers the
 // handle of the window the job works in; otherwise it is the one current
-// when `before()` is called.
+// when `before()` is called. `options.passkey()`, when given, is called in the
+// window that is about to ask for a passkey, before its button is pressed, and
+// in the job's own window after another one asked: a virtual authenticator
+// answers in the one window it was made in.
 function forDriver(driver, options) {
   log.debug("Entering forDriver().");
   const opts = options || {};
@@ -309,6 +320,7 @@ function forDriver(driver, options) {
     log.debug("Entering throughThePopup().");
     const done = {};
     const where = { href: "", text: "" };
+    let used = false;
     let typed = false;
     let typedAt = 0;
     await driver.switchTo().window(handle).catch(function (e) {
@@ -320,11 +332,13 @@ function forDriver(driver, options) {
       if (open.indexOf(handle) < 0) {
         break;
       }
-      const did = await signInStep(driver, credentials, done, where)
+      const did = await signInStep(driver, credentials, done, where,
+                                   opts.passkey)
         .catch(function (e) {
           log.debug("Caught in the popup: " + ((e && e.message) || e));
           return "gone";
         });
+      used = used || did === "passkey";
       if (did === "typed" || did === "passkey") {
         typed = true;
         typedAt = Date.now();
@@ -344,6 +358,9 @@ function forDriver(driver, options) {
       await pause(POLL_MS);
     }
     await driver.switchTo().window(home);
+    if (used && opts.passkey) {
+      await opts.passkey();
+    }
     const stillOpen = (await driver.getAllWindowHandles()).indexOf(handle) >= 0;
     if (stillOpen) {
       log.warn("[steps] a window the console opened never closed; it is " +

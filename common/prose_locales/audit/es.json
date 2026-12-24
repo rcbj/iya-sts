@@ -991,6 +991,10 @@
     "en": "134b88075c58eab3",
     "text": "Un operador importó una llave de seguridad U2F para alguien"
   },
+  "audit.actions.admin.security.setting.label": {
+    "en": "1740e9ce7b70288f",
+    "text": "Se cambió un ajuste que solo cambia un administrador de seguridad"
+  },
   "audit.actions.admin.password.reset.label": {
     "en": "079b0b2fbe1a3633",
     "text": "Un operador restableció la contraseña de alguien"
@@ -1194,6 +1198,238 @@
   "audit.actions.spiffe.entry.delete.label": {
     "en": "53297b800cad6afc",
     "text": "Se eliminó una entrada de registro"
+  },
+  "audit.actions.agent.lifecycle.label": {
+    "en": "8ca5bc58a5f175c6",
+    "text": "Se registró un agente de IA o cambió su ciclo de vida"
+  },
+  "audit.actions.agent.reassign.label": {
+    "en": "b61e58613e29f152",
+    "text": "Un agente de IA recibió otro propietario o patrocinador"
+  },
+  "audit.actions.agent.update.label": {
+    "en": "1609046a015e3f1b",
+    "text": "Cambiaron la descripción, el propósito, la caducidad o las capacidades de un agente de IA"
+  },
+  "audit.actions.agent.operators.label": {
+    "en": "9bb4022429a162ca",
+    "text": "Cambiaron los operadores de un agente de IA"
+  },
+  "audit.actions.agent.decisions.dropped.label": {
+    "en": "c902f916265bbdbc",
+    "text": "Se eliminaron decisiones sobre agentes antes de tiempo"
+  },
+  "audit.actions.agent.review.label": {
+    "en": "da16afa846a0e7c2",
+    "text": "Se revisaron un agente y sus delegaciones"
+  },
+  "audit.actions.agent.review.due.label": {
+    "en": "9987cd5fe2b4f5e7",
+    "text": "Vence la revisión de un agente"
+  },
+  "audit.actions.agent.accountability.signed.label": {
+    "en": "eab640efcfcc371c",
+    "text": "Se firmó el registro de responsabilidad de los agentes"
+  },
+  "audit.actions.agent.drill.label": {
+    "en": "5ae0f29a11489e5b",
+    "text": "Se hizo un simulacro de parada en un agente"
+  },
+  "audit.actions.agent.paused.label": {
+    "en": "e367b74700944318",
+    "text": "Una regla de pausa detuvo un agente"
+  },
+  "audit.actions.agent.sponsor.offer.label": {
+    "en": "ac6cabc437d58793",
+    "text": "Se pidió a una persona que patrocinara un agente de IA cuyo patrocinador se fue, o no se pudo pedir a nadie"
+  },
+  "audit.actions.agent.sponsor.answer.label": {
+    "en": "b502a3b8998063fd",
+    "text": "Una persona aceptó o rechazó patrocinar un agente de IA"
+  },
+  "audit.actions.agent.credential.label": {
+    "en": "526e50868f08b23d",
+    "text": "Se emitió, rotó o cambió una credencial de un agente de IA"
+  },
+  "audit.actions.agent.attestation.label": {
+    "en": "355897f3f662ab17",
+    "text": "Se anotó una atestación de carga de trabajo para un agente de IA"
+  },
+  "audit.actions.agent.risk.assessed.label": {
+    "en": "ed9ca4c97aed6dd7",
+    "text": "Se evaluó el riesgo de un agente de IA"
+  },
+  "audit.actions.agent.risk.compromised.label": {
+    "en": "21d76782f9832673",
+    "text": "Un agente de IA se marcó como comprometido"
+  },
+  "audit.actions.agent.risk.cleared.label": {
+    "en": "b0330749e0ee3c02",
+    "text": "Se quitó la marca de comprometido de un agente de IA"
+  },
+  "audit.actions.agent.evidence.offered.label": {
+    "en": "a8f0a756a8449d58",
+    "text": "Se envió por correo a una persona un enlace de evidencia de carga de trabajo"
+  },
+  "audit.actions.agent.delegation.cascaded.label": {
+    "en": "60194ca7e65f0864",
+    "text": "Se suspendió o revocó una delegación junto con su agente o su patrocinador"
+  },
+  "audit.actions.agent.platform.label": {
+    "en": "918f3d816a528bbe",
+    "text": "Se cambió el registro de una plataforma de agentes"
+  },
+  "audit.actions.agent.workload.label": {
+    "en": "c618d2734b4335df",
+    "text": "Un agente de IA presentó su identidad de carga de trabajo"
+  },
+  "audit.actions.agent.workload.refused.label": {
+    "en": "86e4fbcd74a74f8a",
+    "text": "Se rechazó una identidad de carga de trabajo que presentó un agente de IA"
+  },
+  "audit.actions.agent.administration.refused.label": {
+    "en": "2978c0d8eb178ad7",
+    "text": "Se rechazó una escritura en el registro de agentes"
+  },
+  "audit.actions.delegation.administration.refused.label": {
+    "en": "63069dadd41ddabc",
+    "text": "Se rechazó una escritura en una delegación de agente"
+  },
+  "audit.actions.delegation.grant.label": {
+    "en": "2a6f2eee9c480be6",
+    "text": "Se concedió una delegación de agente"
+  },
+  "audit.actions.delegation.suspend.label": {
+    "en": "ff6a9192de750cd2",
+    "text": "Se suspendió una delegación de agente"
+  },
+  "audit.actions.delegation.resume.label": {
+    "en": "f5b1e26567c310f7",
+    "text": "Se reanudó una delegación de agente"
+  },
+  "audit.actions.delegation.sponsor.label": {
+    "en": "b0025d536dcbaf2a",
+    "text": "Otra persona pasó a ser patrocinadora de una delegación de agente"
+  },
+  "audit.actions.delegation.narrow.label": {
+    "en": "080400c21c5c836f",
+    "text": "Una revisión limitó una delegación de agente"
+  },
+  "audit.actions.delegation.complete.label": {
+    "en": "1cfd7e2f7b63cf46",
+    "text": "Se enumeraron las operaciones de una delegación de agente"
+  },
+  "audit.actions.delegation.revoke.label": {
+    "en": "91063e9e63fd74f7",
+    "text": "Se revocó una delegación de agente"
+  },
+  "audit.actions.agent.session.opened.label": {
+    "en": "88ee87e2a770f599",
+    "text": "Se abrió una sesión de ejecución de agente"
+  },
+  "audit.actions.agent.session.terminated.label": {
+    "en": "d1bcd292d2ea795f",
+    "text": "Se terminó una sesión de ejecución de agente"
+  },
+  "audit.actions.agent.host.created.label": {
+    "en": "f41aff036c69eca8",
+    "text": "Se creó un anfitrión de agente"
+  },
+  "audit.actions.agent.host.updated.label": {
+    "en": "5f34574048cc8bcf",
+    "text": "Se cambió un anfitrión de agente"
+  },
+  "audit.actions.agent.host.deleted.label": {
+    "en": "d3f28161a8395c41",
+    "text": "Se eliminó un anfitrión de agente"
+  },
+  "audit.actions.agent.host.session-ended.label": {
+    "en": "9efbbb45155ec198",
+    "text": "Se terminó una sesión de anfitrión de agente"
+  },
+  "audit.actions.agent.hold.placed.label": {
+    "en": "23ef31a686108b2f",
+    "text": "Se retuvo un agente en un anfitrión"
+  },
+  "audit.actions.agent.hold.restored.label": {
+    "en": "a019830625c566dd",
+    "text": "Se levantó una retención de agente"
+  },
+  "audit.actions.agent.approval.requested.label": {
+    "en": "a9396d04ed248a3f",
+    "text": "Un agente pidió a una persona que aprobara una transacción"
+  },
+  "audit.actions.agent.approval.escalated.label": {
+    "en": "ddc76f29aedd35c0",
+    "text": "Una transacción de agente sin respuesta se planteó a un grupo"
+  },
+  "audit.actions.agent.approval.approved.label": {
+    "en": "cae9026e4289d708",
+    "text": "Una persona aprobó la transacción de un agente"
+  },
+  "audit.actions.agent.approval.denied.label": {
+    "en": "158900c68eb5cbaf",
+    "text": "Una persona denegó la transacción de un agente"
+  },
+  "audit.actions.agent.approval.cancelled.label": {
+    "en": "4cd1b70c4e2a13a5",
+    "text": "Una persona retiró una aprobación antes de que se utilizara"
+  },
+  "audit.actions.agent.approval.expired.label": {
+    "en": "dcbfa458e96b72a6",
+    "text": "Nadie respondió a tiempo a la transacción de un agente"
+  },
+  "audit.actions.agent.approval.spent.label": {
+    "en": "bb8da57dc8e1fb19",
+    "text": "Se utilizó una aprobación en el token de un agente"
+  },
+  "audit.actions.agent.notice.failed.label": {
+    "en": "c2b41386b673e32b",
+    "text": "No se avisó a alguien de una retención de agente"
+  },
+  "audit.actions.agent.standing.granted.label": {
+    "en": "b8974164d1ce62ca",
+    "text": "Una persona permitió a un agente repetir una acción"
+  },
+  "audit.actions.agent.standing.ended.label": {
+    "en": "15984b3659fea80b",
+    "text": "Terminó una aprobación permanente"
+  },
+  "audit.actions.agent.standing.revoked.label": {
+    "en": "2193af1e0948f9da",
+    "text": "Se revocó una aprobación permanente"
+  },
+  "audit.actions.agent.standing.restored.label": {
+    "en": "c8d897bb5736428e",
+    "text": "Se restableció una aprobación permanente tras una revisión"
+  },
+  "audit.actions.agent.standing.shortened.label": {
+    "en": "49efd625a2335cea",
+    "text": "Se acortó la programación de una aprobación permanente"
+  },
+  "audit.actions.agent.transaction-token.issued.label": {
+    "en": "dbe9a70f73143cfa",
+    "text": "Se emitió un Transaction Token"
+  },
+  "audit.actions.agent.transaction-token.replaced.label": {
+    "en": "41e7c047c19584b6",
+    "text": "Se sustituyó un Transaction Token"
+  },
+  "audit.actions.agent.session.administration.refused.label": {
+    "en": "232084621657ff2b",
+    "text": "Se rechazó una escritura en una sesión de agente"
+  },
+  "audit.actions.agent.host.administration.refused.label": {
+    "en": "e0e153f188d0e02a",
+    "text": "Se rechazó una escritura en un anfitrión de agente"
+  },
+  "audit.actions.agent.hold.administration.refused.label": {
+    "en": "8159eb5a9281a4a0",
+    "text": "Se rechazó una escritura en una retención de agente"
+  },
+  "audit.actions.agent.risk.administration.refused.label": {
+    "en": "7ef03eba412a7ce4",
+    "text": "Se rechazó una escritura en el riesgo de un agente"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

@@ -464,8 +464,8 @@ Raised from: persistence/.
 | `STS-STORE-0081` | A request worker could not read, by key, the directory rows another worker had written that a dispatched LDAP write was handed in place of the read barrier's change-log pull (#626), so it pulled the whole change log instead, as every write did before. | none — the write waits for the pull and is answered as before |
 | `STS-STORE-0082` | The live readers of the change log could not be read, so no dead process was dropped from the fan-in of merge-own stores this time; nothing is dropped on a failed read, and the next change-log pull tries again a minute later (#618). | none — the fan-in keeps what it held |
 | `STS-STORE-0083` | The store is owed a tuning of schema version 19 (#630) — a table's storage parameters, or the retired btree on sts_minted.written_at — and the role this service dials with does not own the table to make it. Nothing is wrong without it, only slower: run postgres/schema.sql as the owner. | none — the store opens without it |
-| `STS-STORE-0084` | An on-demand minted store (#820) could not read a row or an index from the store through its bridge — a timeout, a refused connection, a thread that failed. The row is answered as absent, which every reader of these stores refuses: a refresh token not found is not honoured. | none |
-| `STS-STORE-0085` | An on-demand minted store (#820) read a row whose sealed body will not open under this process's keys. It is answered as absent. | none |
+| `STS-STORE-0084` | An on-demand minted store (#820) could not read a row or an index from the store through its bridge — a timeout, a refused connection, a thread that failed. The row is answered as absent for that read, which the readers of these stores refuse: a refresh token not found is not honoured. A reader to whom absent would let something in is told the read failed, and refuses: a management, report or account API request is answered 503 (STS-API-0154, STS-REPORT-0064, STS-ACCOUNT-0102). | none |
+| `STS-STORE-0085` | An on-demand minted store (#820) read a row whose sealed body will not open under this process's keys. It is answered as absent, or, as for STS-STORE-0084, the reader is told it could not be read. | none |
 | `STS-STORE-0086` | The front process could not complete the index of an indexed on-demand minted store (#820): a write of its index rows or of the completion mark failed. Nothing is lost — the store stays read back whole at the next start, which tries again. | none |
 | `STS-STORE-0087` | Another process's rows of a store read when its page is drawn (`contributionsOnRead`, #820) could not be read. Nothing is lost: they stay noted and are read at the next refresh, and the page draws what this process already holds. | none |
 | `STS-STORE-0088` | A replicated directory change of a realm this process never came to define waited ten minutes for the realm and was dropped. | — |
@@ -4025,6 +4025,7 @@ Raised from: scim/scim_client.ts, scim/scim_client_rules.ts, mgmt-api/scim_clien
 | `STS-SCIMC-0036` | An outbound SCIM client's base URI or token endpoint was not dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | none — nothing is sent |
 | `STS-SCIMC-0037` | An outbound SCIM client kept a resource out of its service provider because it is an administrator of the realm: a person who holds a console role (Admin Read, Admin Write, Security Administrator) or is the realm's bootstrap administrator, or a group that confers one of this service's own roles (the console's three, remote-peps, xacml-users, authzen-peps, the SSF and report groups, as configured). It is not a dead letter: it is never sent, and one pushed before is deprovisioned as the client's deprovision setting says. Recorded once per change of the decision, and listed on the client's page. | none — nothing is sent; audit row scim-client.kept-out |
 | `STS-SCIMC-0038` | An outbound SCIM client could not read whether a person administers the realm, or whether a group confers one of this service's own roles. Nothing is sent and nothing is deprovisioned: the delivery is retried, the service provider is not paused, and a cell asked for its share of such a group refuses to answer. | none — nothing is sent |
+| `STS-SCIMC-0039` | A process could not catch up with the store before a sweep of the outbound SCIM deliveries, so due deliveries that hold only another process's change were left for a later sweep. At most one line per scimClient.summaryS in a process; they are sent once it catches up. | none (a log line) |
 
 ## STS-SCIM
 
@@ -5505,7 +5506,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0301` | Name the correlation (#3028). | — |
 | `STS-AGENT-0302` | An agent of the exchange or of its delegation chain is not active: it is pending, suspended, expired, revoked, terminated or not in the register (#3028). | — |
 | `STS-AGENT-0310` | An agent host was not created: the realm already has 1000 (#3028). | — |
-| `STS-AGENT-0311` | A restriction hold was not placed: the realm is at its cap and every hold is still held. Restore one first (#3028). | — |
+| `STS-AGENT-0311` | A restriction hold was not placed: the realm is at its cap and every hold is still held. Lift one first (#3028). | — |
 | `STS-AGENT-0312` | A hold or a workload-evidence link named somebody who is not a person in this realm's directory (#3028). | — |
 | `STS-AGENT-0313` | An agent host's owner or operator is not a person or a group in this realm's directory (#3028). | — |
 | `STS-AGENT-0314` *(retired)* | A workload-evidence link named an agent this realm's register does not hold (#3028). | — |
@@ -5569,12 +5570,12 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0463` | A message about an agent was not queued for somebody it was for: no mail transport, no address, or a ceiling, which the mail log says. What it was about stands (#3028). | — |
 | `STS-AGENT-0464` | A realm has no administrator of its own to tell about an agent, or its roster could not be read (#3028). | — |
 | `STS-AGENT-0465` | A realm has more administrators than one act tells, so some were not told about an agent (#3028). | — |
-| `STS-AGENT-0466` | A restore named a hold that is already restored. Nothing changed and nobody was told (#3028). | HTTP 400 |
-| `STS-AGENT-0467` | A hold was placed again, or restored by somebody else, while a restore of it was being answered, and that restore changed nothing (#3028). | HTTP 400 |
-| `STS-AGENT-0468` | The claims store could not say whether a hold's restore was the first, so the hold stays in place (#3028). | HTTP 503 |
+| `STS-AGENT-0466` | A request to lift a hold named one already lifted. Nothing changed and nobody was told (#3028). | HTTP 400 |
+| `STS-AGENT-0467` | A hold was placed again, or lifted by somebody else, while a request to lift it was being answered, and that request changed nothing (#3028). | HTTP 400 |
+| `STS-AGENT-0468` | The claims store could not say whether a request to lift a hold was the first, so the hold stays in place (#3028). | HTTP 503 |
 | `STS-AGENT-0469` | The standing approvals under a hold could not be read, so the answer says null in their place (#3028). | — |
-| `STS-AGENT-0470` | An agent, by its own credential or by a token that names it, asked to place or restore a hold (#3028). | HTTP 403 |
-| `STS-AGENT-0471` | The person a hold is on asked to restore it as the host's owner, its operator or an administrator (#3028). | HTTP 403 |
+| `STS-AGENT-0470` | An agent, by its own credential or by a token that names it, asked to place or lift a hold (#3028). | HTTP 403 |
+| `STS-AGENT-0471` | The person a hold is on asked to lift it as the host's owner, its operator or an administrator (#3028). | HTTP 403 |
 | `STS-AGENT-0490` | An agent's token request was refused because its delegation requires an approval and it named no complete transaction, or named one where none can be approved (#3028). | — |
 | `STS-AGENT-0491` | An agent's token request was refused because the transaction it names was already asked about with another operation, resource, detail, payment, session, scope or audience (#3028). | — |
 | `STS-AGENT-0492` | An agent's token request waits: nobody has answered the approval of its transaction yet (#3028). | — |
@@ -5751,7 +5752,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0739` | A SCIM write carried the governance extension of an Agent in a realm where scim.agentGovernance is off (#3028). | — |
 | `STS-AGENT-0740` | A person tried to delegate a scope that no application declares, which product mode grants to nobody. Declare it as a permission of the API it is for (oauthPermissionBaseUri and oauthPermission on that application) and delegate its full identifier. The log line under this code names the scope (#3028). | — |
 | `STS-AGENT-0741` | The reason given with a suspension, a resumption or a revocation of a delegation was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
-| `STS-AGENT-0742` | The reason given with the placing or the restoring of a restriction hold was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
+| `STS-AGENT-0742` | The reason given with the placing or the lifting of a restriction hold was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
 | `STS-AGENT-0743` | The restriction holds of an agent or a delegation were not listed: the credentials, the hosts or the chain that say where the agent runs could not be read (#3028). | — |
 | `STS-AGENT-0770` | A person was refused a delegation in the user portal because it would let more agents act one after another than agents.personDelegationDepth allows (#3028). | — |
 | `STS-AGENT-0790` | An agent asked to act with nobody present on a delegation that does not let it, or no longer does. The sponsor of the agent grants a delegation with the term unattended (#3028). | — |
@@ -5764,6 +5765,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0831` | How many tokens recording an OAuth client for an agent would revoke could not be read. Nothing was changed (#3028). | HTTP 503 |
 | `STS-AGENT-0850` | A credential reference was not bound to an agent because another request was binding the same reference at that moment. Nothing was changed, and a second try is told what came of it (#3028). | — |
 | `STS-AGENT-0851` | A credential reference was not bound to an agent because the store every process shares could not say whether it is bound already. Nothing was changed (#3028). | — |
+| `STS-AGENT-0870` | An LDAP add, modify or rename wrote an agent, a delegation or a platform registration that names somebody by a DN this directory does not hold. It is refused, because the entry records who has the DN. Add the person, the group or the application first; in a service of several cells, write in the cell the person is homed in (#3028). | LDAP constraintViolation (19) |
+| `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
+| `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold. Nothing was stored. In a service of several cells, name a person in the cell they are homed in (#3028). | — |
 
 ## STS-HWTOKEN
 
@@ -7159,6 +7163,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1134` | A WS-Federation console or management API action was refused: an unknown action, no relying party named, no metadata document sent, or consuming it was refused (#2993). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1135` | A revoke of the Security Administrator's role was refused: the person is the last one holding it in the realm, and the last one is never removed, by anybody (rcbj, 2026-12-19, #3072). The same for a write or delete of the realm's Security Administrator group, or a delete of its last person, by any door. | HTTP 400 { ok: false, errors } (API); SCIM 400 scimType mutability; LDAP constraintViolation (19) |
 | `STS-ADMIN-1136` | A revoke of the Security Administrator's role was refused: another removal from the same roster held the claim that keeps two removals of the last two apart across nodes, or the claim store could not be asked. Nothing was changed (#3072). | HTTP 400 { ok: false, errors } (API); SCIM 400 scimType mutability; LDAP constraintViolation (19) |
+| `STS-ADMIN-1137` | A token revoke or restore was given a JWT of another realm, or one this service did not issue: no key of this realm signed it and its jti is not recorded here. Nothing was changed. A token is revoked in the realm that issued it, which the answer names where the token's issuer does (#3219). | HTTP 400 (API) or a 303 with error= |
+| `STS-ADMIN-1138` | A change of a realm's two-person approval settings was sent in one request with a setting of the whole service. Different administrators decide the two, so nothing was changed; send them apart (#3174). | HTTP 400 { ok: false, errors } |
 
 ## STS-API
 
@@ -7271,6 +7277,7 @@ Raised from: mgmt-api/.
 | `STS-API-0151` | An answer of an API this service publishes an OpenAPI document for relays a free-form value that does not meet its specification's own schema (#2672): a JWK (an object carrying kty) that is not an RFC 7517 public key of a registered type, or a piece of an OpenAPI document that is not OpenAPI 3.1 by the pinned meta-schema. Logged once per operation, status and place, naming the keys and schema keywords and never a value, and the answer was sent: a partner's odd value must not turn a page into a failure. Also said once if one of those schemas would not compile, after which the process does not hold values to it. | none: the answer is sent |
 | `STS-API-0152` | A management API write would change a protected field of an existing entry (#2971) — a group's or a role's members, a person's uid, cn or sn, the name of an entry — and the token does not carry admin:write with a subject holding ADMIN_WRITE: an owner's token, development's open API, or a Security Administrator's on anything but who holds SECURITY_ADMIN. The directory refused the write (STS-LDAP-0308). | HTTP 403 { error: "forbidden" } |
 | `STS-API-0153` | A management API WS-Federation action was refused (including an unknown action) and the action layer attached no more specific code (#2993). | HTTP 400 { ok: false, errors } |
+| `STS-API-0154` | A management API request was refused because the token register, which says which sign-on session the access token was issued on, could not be read, or because the realm that issued the token is gone. Nothing was changed. The failed read is logged as STS-STORE-0084 or STS-STORE-0085. An account that cannot be read refuses the token as a disabled one does (STS-API-0122), and a session that cannot be read as an ended one (STS-API-0126). | HTTP 503 { error: "temporarily_unavailable" } |
 
 ## STS-PORTAL
 
@@ -7446,6 +7453,7 @@ Raised from: account-api/.
 | `STS-ACCOUNT-0027` | A person asked the portal for the details of their S/MIME certificate, and their entry has none that can receive mail now. Nobody else's certificate is described. | HTTP 404 { ok: false, errors } |
 | `STS-ACCOUNT-0100` | A person's own localized-claims write was malformed: the claim is not one of the eight, the language tag is not well-formed, a value is over 4000 characters, a claim holds more than 32 languages, the document is over 64 KB, or a profile or website value is not an http(s) URL. Nothing was written (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ACCOUNT-0101` | A person's own localized-claims write was refused by the directory (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ACCOUNT-0102` | An /account-api request was refused because the token register, which says which sign-on session the access token was issued on, could not be read (#3219). The failed read is logged as STS-STORE-0084 or STS-STORE-0085. | HTTP 503 { error: "temporarily_unavailable" } |
 
 ## STS-LOGOUT
 
@@ -7804,6 +7812,7 @@ Raised from: report/.
 | `STS-REPORT-0061` | A report over a source for report administrators only (auditEvents, authActivity, credentialHolders, agentCorrelation: the catalog marks them adminOnly) was refused because the caller — or, for a scheduled run, the definition's owner — does not hold REPORT_ADMIN, or the access-control policy refused the source: a query, a job, a definition saved or run, or a result downloaded (#2126, ASVS 5.0.0 8.2.3). A definition saved before stays visible to its owner. | forbidden (HTTP 403); recorded for a scheduled run, whose occurrence is consumed |
 | `STS-REPORT-0062` | A caller of the Reports API made more expensive acts (an ad hoc query or preview, a job queued, a saved definition run, a result downloaded) than report.actsPerSubject allows in a report.actWindowS window, counted by the token's subject; further acts are refused until the window passes, and the other operations go on (#2167, ASVS 5.0.0 2.4.2). Also more than report.burstActsPerSubject such acts in a report.burstWindowS window, refused for the seconds left of it. | too_many_requests (HTTP 429) with Retry-After |
 | `STS-REPORT-0063` | A report job was refused, or failed, on its owner's quota (ASVS 5.0.0 5.2.4, #2321): the finished results they hold, with their jobs queued and running, already reach report.artifactsPerPerson, or the bytes those results hold reach report.artifactBytesPerPerson — or, before a result is stored, that result would pass it. A result is released when it expires (report.artifactRetentionS). | quota_exceeded (HTTP 429) at the submission; the job fails with quota_exceeded otherwise |
+| `STS-REPORT-0064` | A report API request was refused because the token register, which says which sign-on session the access token was issued on, could not be read. The failed read is logged as STS-STORE-0084 or STS-STORE-0085. An account that cannot be read refuses the token as a disabled one does (STS-REPORT-0012), and a session that cannot be read as an ended one (STS-REPORT-0013). | HTTP 503 { error: "temporarily_unavailable" } |
 
 ## STS-AUDIT
 

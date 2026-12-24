@@ -555,6 +555,18 @@
     "en": "37ee5778f968cdd3",
     "text": "不會過期：其記錄一旦變更即被取代（每次使用時都會比較記錄的位元組），並隨記錄一併移除；從不持久保存。"
   },
+  "caches.store.ldap.agent-index.title": {
+    "en": "88675234d8dc7f16",
+    "text": "目錄代理程式憑證索引"
+  },
+  "caches.store.ldap.agent-index.description": {
+    "en": "9d3d2a00b919d54c",
+    "text": "代理程式記錄的每個憑證參照到其在 ou=agents 下項目的對應，因此在權杖端點尋找某個 OAuth 用戶端的代理程式時無需讀取登錄（#3028）。"
+  },
+  "caches.store.ldap.agent-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "項目在寫入之後的首次查詢時，於每個處理程序中重新讀取。每個領域一個索引。"
+  },
   "caches.store.ldap.credential-tallies.title": {
     "en": "41d340493639d53a",
     "text": "人員與認證持有者計數"
@@ -570,6 +582,18 @@
   "caches.store.ldap.credential-tallies.lifetime": {
     "en": "e89a24bb9d11f866",
     "text": "直到本領域的 ou=users 下有任何寫入為止；在把目錄當作儲存區窗口持有的程序中，最多十秒。"
+  },
+  "caches.store.ldap.delegation-index.title": {
+    "en": "f2b1bba782b45424",
+    "text": "目錄委派索引"
+  },
+  "caches.store.ldap.delegation-index.description": {
+    "en": "c870c70e9942855e",
+    "text": "依每項委派關係所指名的對象編製索引，因此權杖要求無需讀取 ou=delegations 下的每個項目即可找到所需關係（#3028）。"
+  },
+  "caches.store.ldap.delegation-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "項目在寫入之後的首次查詢時，於每個處理程序中重新讀取。每個領域一個索引。"
   },
   "caches.store.ldap.device-index.title": {
     "en": "cb268f1d4224510b",
@@ -668,8 +692,8 @@
     "text": "強制：每個領域 64 份容器清單，最舊者被捨棄，下次被要求時再重新走訪。"
   },
   "caches.store.ldap.subtree-listings.lifetime": {
-    "en": "57e3e963207e4be2",
-    "text": "直到容器下的項目被新增、移除，或在未指明位置的情況下被寫入；每個列出的容器一個項目。"
+    "en": "03bcef903fcff157",
+    "text": "直到有內容在未指明位置的情況下被寫入。寫入該容器下的項目會單獨重新讀取。"
   },
   "caches.store.ldap.username-index.title": {
     "en": "f619a8c6ea91bc8f",

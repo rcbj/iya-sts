@@ -50,11 +50,16 @@ const ABOUT = /agent/i;
 // The English words a language writes the same way.
 const SAME = {
   fr: ['Active', 'Agent', 'Agents', 'Agent / DN', 'Attestation',
-       'Attestations', 'Description', 'Notifications'],
+       'Attestations', 'Description', 'Note', 'Notifications', 'Score',
+       'Session', 'Transaction',
+       '{count, plural, one {# agent} other {# agents}}'],
   es: ['no', 'No', 'Roles'],
-  fil: ['Agent', 'Agent / DN', 'Digest'],
-  sv: ['Agent', 'Agent / DN', 'Id', 'Sponsor', 'Status'],
-  de: ['Agent', 'Agent / DN', 'Digest', 'Name', 'Sponsor', 'Status']
+  fil: ['Agent', 'Agent / DN', 'Digest', 'Resource', 'Score', 'Session',
+        'Sponsor'],
+  sv: ['Agent', 'Agent (id)', 'Agent / DN', 'Id', 'Person', 'Risk',
+       'Session', 'Sponsor', 'Status'],
+  de: ['Agent', 'Agent / DN', 'Digest', 'Name', 'Person', 'Scopes',
+       'Sponsor', 'Status']
 };
 
 // What a page draws as an identifier in every language: the credential
@@ -163,6 +168,8 @@ const VIEWS = {
   '/portal/agent-delegations/delegation': [
     { kind: 'delegation', delegation: DELEGATION, onward: [DELEGATION],
       onwardMore: true },
+    { kind: 'delegation', delegation: DELEGATION, onward: [],
+      approvedEachTime: ['1'] },
     { kind: 'delegation', delegation: Object.assign({}, DELEGATION,
       { status: 'suspended', mayResume: true }), onward: [] },
     { kind: 'delegation', delegation: Object.assign({}, DELEGATION,

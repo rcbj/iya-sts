@@ -2086,8 +2086,9 @@ draft are gone; `jwt.rs` stays for the `oauth2` mechanism.
 `metadataUrl` (`<issuer>/.well-known/openid-configuration`), the
 `clientId`, `clientSecret`, `tokenEndpointAuthMethod`, `redirectUri` and
 `scopes` (with `openid` first) of `realm.clients`, `tlsCa` = the pulled
-`realm.tlsCaChain` inline (the service's listener chain; the library adds
-every certificate in it as an anchor and checks the host name), `signals`,
+`realm.tlsCaChain` inline (the listener's issuing chain and Root, never a
+node's own leaf since #1904; the library adds every certificate in it as an
+anchor and checks the host name), `signals`,
 and `allowInsecure` from `PEP_PROXY_RP_ALLOW_INSECURE` (an `http` issuer, a
 development provider only — it never relaxes the redirect URI, which the
 library holds to https or loopback). An entry is keyed by a digest of all of
@@ -2352,7 +2353,7 @@ on a timer.
   endpoints' real answers (the shapes here are D4's and D11's); the
   library against the service itself — discovery under the realm's issuer
   reachable from the PEP's network (the issuer's host name must resolve
-  there and match the pulled `tlsCaChain`'s leaf), the real ID Token
+  there and match the listener's certificate), the real ID Token
   (`typ`, `at_hash`, `sid`), the client-credentials token with
   `ssf.manage`, the SSF poll stream and a real `session-revoked`; the
   service's real JWKS and signed SAML assertion through the local path (the

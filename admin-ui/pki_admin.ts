@@ -809,7 +809,7 @@ class PkiAdmin {
   // administrator's revoke of the live certificate rotates*). Only the
   // family's current generation: an older one signs nothing already.
   private credentialRotationAfterRevoke(scope: string, body: Json): string {
-    const { log, pki, pkiRevocation } = this.deps;
+    const { log, pkiRevocation } = this.deps;
     log.debug("Entering PkiAdmin.credentialRotationAfterRevoke().");
     if (String((body && body.ca) || '').trim() !== 'jose') {
       log.debug("Leaving PkiAdmin.credentialRotationAfterRevoke(). " +
@@ -820,25 +820,8 @@ class PkiAdmin {
       String((body && body.serialHex) || '').trim());
     let found: Json = null;
     try {
-      const signer = require('../common/credential_signer');
-      const keys = require('../common/helpers').keySetIfMade(scope);
-      if (keys) {
-        signer.membersOf(keys).forEach(function (one: Json): void {
-          if (found || one.group === 'mdoc' || !one.publicJwk) {
-            return;
-          }
-          const current = signer.currentIn(keys,
-                                           signer.familySlotOf(one.slot));
-          if (!current || current.slot !== one.slot) {
-            return;
-          }
-          const held = pki.certificateFor(scope, 'jose',
-                                          signer.pkiSlotOf(one.slot));
-          if (held && pkiRevocation.normalSerial(held.serialHex) === serial) {
-            found = one;
-          }
-        });
-      }
+      found = require('../common/credential_signer')
+        .liveForSerial(scope, serial);
     } catch (e) {
       // The revocation stands; a lookup that fails rotates nothing.
       log.debug("Caught in PkiAdmin.credentialRotationAfterRevoke(): " +

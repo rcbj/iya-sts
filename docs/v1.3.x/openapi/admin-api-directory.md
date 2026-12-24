@@ -1214,7 +1214,7 @@ Scope: `admin:read`.
 | `delegation` | query | string |  | The holds at every host of the agent that receives this delegation. person in the answer is who the delegation begins with, when that is a person. |
 | `platform` | query | string |  | The holds at the host this platform registration names. |
 | `person` | query | string |  | The holds on one person, by username or distinguished name. |
-| `state` | query | string |  | held or cleared. An unknown value matches nothing. |
+| `state` | query | string |  | held, or cleared for one that was lifted. An unknown value matches nothing. |
 | `page` | query | integer |  | Which page of the match to return. A page past the end returns the last one. |
 | `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
@@ -1279,7 +1279,7 @@ Scope: `admin:read`.
 
 **Whether an agent may proceed on a host (#3028)**
 
-Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared` or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.
+Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared`, for a hold that was lifted, or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.
 
 **Mirrors** `no console page — a gateway or a script asks it` on the admin console.
 
@@ -1405,9 +1405,9 @@ Scope: `admin:write`.
 
 `restoreAgentHold`
 
-**Clear a restriction hold after review (#3028)**
+**Lift a restriction hold after review (#3028)**
 
-Clears the hold named by `holdId`. A hold that is already restored is refused, and of several restores at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.
+Lifts the hold named by `holdId`; its `status` is then `cleared`. A hold that is already lifted is refused, and of several such requests at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.
 
 **Mirrors** `POST /admin/agent-holds` on the admin console.
 
@@ -1427,7 +1427,7 @@ Scope: `admin:write`.
 | `holdId` | string |  | The hold id. A status on the body is not this id and is not applied. |
 | `reason` | string |  | Why, in the caller's words: at most 1024 characters, on one line. It is kept on the hold and in the audit log. |
 
-**200**: The hold is cleared. Standing approvals are unchanged.
+**200**: The hold is lifted. Standing approvals are unchanged.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1469,7 +1469,7 @@ Scope: `admin:write`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
-**503**: Whether this was the first restore could not be confirmed; the hold stays.
+**503**: Whether this was the first request to lift it could not be confirmed; the hold stays.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

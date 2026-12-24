@@ -33,7 +33,7 @@ const STEP = 'AGENT_METRICS_STEP';
 const FILE = 'AGENT_METRICS_FILE';
 const ADMIN = { dn: 'uid=root,ou=users,dc=example', name: 'root',
                 administrator: true, groups: [] };
-const ALICE = 'uid=alice,ou=users,dc=example';
+const ALICE = 'uid=alice,ou=users,dc=example,dc=com';
 const ACTS = 200;
 
 // The metrics over the real stores, with a register of three agents.
@@ -70,6 +70,10 @@ function rowOf(report) {
 async function first(t, node, handed) {
   log.debug("Entering first().");
   const hosts = require('../common/agent_hosts');
+  // Somebody of the directory: a host names who has the DN.
+  require('../ldap/ldap_server').createUser('alice', { invent: false,
+    attributes: { cn: 'alice', givenName: 'Alice', sn: 'Metrics',
+      mail: 'alice@example.test' } });
   const made = hosts.create(ADMIN, { displayName: 'Gateway',
                                      owners: [ALICE], clientId: 'gateway' });
   await node.minted.flush();
@@ -117,6 +121,8 @@ async function second(t, node, handed) {
           row.id === 'hs-one' && row.tokensIssued === 2 * ACTS &&
           row.registered === 3,
           '2. the host session is one session, with both\'s counts',
+          JSON.stringify(row));
+  t.check(row.peakPresent === 3, '2. and all that are present are its peak',
           JSON.stringify(row));
   t.check(row.unique === 3, '2. an agent both processes met is one agent',
           JSON.stringify(row));
@@ -168,7 +174,7 @@ async function body(t, node) {
 function run(t) {
   log.debug("Entering run().");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-agent-metrics-'));
-  [1, 5, 2].forEach(function (count, step) {
+  [1, 6, 2].forEach(function (count, step) {
     harness.runInChild(t, __filename, count,
       { [STEP]: String(step), [FILE]: path.join(dir, 'handed.json') });
   });

@@ -3336,12 +3336,40 @@ async function admittedAtTheEdge() {
   return caller;
 }
 
+// How the person signs in to an application of their own, by the code flow, so
+// that a product realm answers it too. That application delegates to the one
+// the agent acts on, which accepts the agent's client.
+async function signedInAtTheirApplication(client) {
+  log.debug("Entering signedInAtTheirApplication().");
+  const web = "pep-agent-web";
+  const site = "https://pep-agent-web.example.test/";
+  const secret = nodeCrypto.randomBytes(24).toString("base64url");
+  await createApplication(web, ["oauth2", "oidc"], { oauthClientId: [web],
+    oauthConfidential: "TRUE", oauthClientSecret: secret,
+    oauthTokenEndpointAuthMethod: "client_secret_post",
+    oauthRedirectUri: [site + "callback"], oauthResponseType: ["code"],
+    oauthGrantType: ["authorization_code"], oauthAudience: [site],
+    oauthAllowedScope: ["openid"], appAllowedToDelegateTo: [EDGE_APP] },
+    "registered the application the person uses");
+  await agentKit.admin(realmUrl(""), "/applications/add", {
+    application: EDGE_APP, attribute: "appAllowedToActOnBehalfOf",
+    value: client });
+  log.debug("Leaving signedInAtTheirApplication().");
+  return function (resource) {
+    return agentKit.personToken(realmUrl(""), { client: web, secret: secret,
+      redirectUri: site + "callback", username: ADMIN_PERSON,
+      password: passwords[ADMIN_PERSON], scope: "openid",
+      resource: resource || site });
+  };
+}
+
 // The agent's token through the reverse proxy: issued by exchange for the
 // person it acts for, on a route whose own policy permits every read and
 // write. `read` is delegated and `write` is not.
 async function anAgentIsNeverForwardedByTheEdge(realm, agent, secret) {
   log.debug("Entering anAgentIsNeverForwardedByTheEdge().");
-  const person = await personsToken(ADMIN_PERSON, EDGE_API);
+  const signIn = await signedInAtTheirApplication(agent.client);
+  const person = await signIn();
   const exchanged = await agentKit.call("POST", realm + "/oauth2/token",
     new URLSearchParams({ grant_type: TOKEN_EXCHANGE,
       client_id: agent.client, client_secret: secret,
@@ -3351,7 +3379,7 @@ async function anAgentIsNeverForwardedByTheEdge(realm, agent, secret) {
             exchanged.json.access_token, "the agent's token exchange " +
     "answered " + exchanged.status + " " + exchanged.text.slice(0, 300));
   const token = exchanged.json.access_token;
-  const own = await personsToken(ADMIN_PERSON, EDGE_API);
+  const own = await signIn(EDGE_API);
   await act("set-pep-proxy", { name: PEP_NAME, proxy: {
     enabled: true, upstream: pep.upstreamUrl, publicBaseUrl: pep.proxyUrl,
     upstreamTimeoutMs: PROXY_TIMEOUT_MS, maxBodyBytes: PROXY_MAX_BODY,
@@ -3469,38 +3497,39 @@ function askTheService(caller, body) {
 // `false` carries the obligation to have them asked.
 async function theEdgeSaysWhatTheServiceSays(realm, owner, caller, ask) {
   log.debug("Entering theEdgeSaysWhatTheServiceSays().");
-  const client = "pep-agent-asks";
-  await createApplication(client, ["oauth2"], { oauthClientId: [client],
-    oauthConfidential: "TRUE",
-    oauthClientSecret: nodeCrypto.randomBytes(24).toString("base64url"),
-    oauthTokenEndpointAuthMethod: "client_secret_post",
-    oauthAllowedScope: ["openid"] },
-    "registered the client of an agent that has to ask");
-  const agent = await agentKit.agent(realm, owner, client, "asks first");
-  await agentKit.host(realm, owner, client);
-  const terms = { scopes: ["openid"], audiences: [EDGE_API],
-    resources: [EDGE_API], operations: ["read"] };
-  const free = await agentKit.delegate(realm, owner, agent.urn, owner,
-    Object.assign({ approval: "none" }, terms));
-  const asks = await agentKit.delegate(realm, owner, agent.urn, owner,
-    Object.assign({ approval: "ciba" }, terms));
-  const sessions = {};
-  for (const one of [free, asks]) {
-    sessions[one.id] = (await agentKit.openSession(realm, agent.urn, one.id,
-                                                   EDGE_API)).id;
-  }
-  const question = function (delegation, operation, more) {
-    return { subject: { type: "agent", id: agent.urn },
+  // An agent for each: one person delegates to one agent once.
+  const party = async function (client, approval) {
+    await createApplication(client, ["oauth2"], { oauthClientId: [client],
+      oauthConfidential: "TRUE",
+      oauthClientSecret: nodeCrypto.randomBytes(24).toString("base64url"),
+      oauthTokenEndpointAuthMethod: "client_secret_post",
+      oauthAllowedScope: ["openid"],
+      appDelegationSemantics: ["delegation"],
+      appAllowedToDelegateTo: [EDGE_APP] }, "registered an agent's client");
+    const agent = await agentKit.agent(realm, owner, client, client);
+    await agentKit.host(realm, owner, client);
+    const delegation = await agentKit.delegate(realm, owner, agent.urn, owner,
+      { scopes: ["openid"], audiences: [EDGE_API], resources: [EDGE_API],
+        operations: ["read"], approval: approval });
+    const session = await agentKit.openSession(realm, agent.urn,
+                                               delegation.id, EDGE_API);
+    return { urn: agent.urn, terms: { delegation: delegation.id,
+                                      session: session.id } };
+  };
+  const free = await party("pep-agent-free", "none");
+  const asks = await party("pep-agent-asks", "ciba");
+  const question = function (who, operation, more) {
+    return { subject: { type: "agent", id: who.urn },
       action: { name: operation }, resource: { type: "api", id: EDGE_API },
-      context: Object.assign({ application: EDGE_APP, sts_agent: {
-        delegation: delegation, session: sessions[delegation] } }, more) };
+      context: Object.assign({ application: EDGE_APP,
+                               sts_agent: who.terms }, more) };
   };
   const can = { supported_obligations: ["custom"] };
   const cases = [
-    ["what is delegated", question(free.id, "read"), true, 0],
-    ["what is not", question(free.id, "write", can), false, 0],
-    ["what a person can approve", question(asks.id, "read", can), false, 1],
-    ["that, by a caller that can ask nobody", question(asks.id, "read"),
+    ["what is delegated", question(free, "read"), true, 0],
+    ["what is not", question(free, "write", can), false, 0],
+    ["what a person can approve", question(asks, "read", can), false, 1],
+    ["that, by a caller that can ask nobody", question(asks, "read"),
      false, 0]];
   const plain = function (r) {
     const context = Object.assign({}, r.body && r.body.context);
@@ -3604,7 +3633,8 @@ async function anAgentIsNeverDecidedAtTheEdge() {
     oauthClientSecret: nodeCrypto.randomBytes(24).toString("base64url"),
     oauthAudience: [EDGE_API], oauthAllowedScope: ["openid"] },
     "registered the application an agent acts on");
-  await createApplication(client, ["oauth2"], {
+  // "oidc" too: its exchange asks for openid, and is answered an ID Token.
+  await createApplication(client, ["oauth2", "oidc"], {
     oauthClientId: [client], oauthConfidential: "TRUE",
     oauthClientSecret: secret,
     oauthTokenEndpointAuthMethod: "client_secret_post",
@@ -6262,6 +6292,9 @@ async function theRealmsCertificateAuthority() {
               (last && last.status) + "), so nothing can be issued in it");
 }
 
+// The password each of them chose, for this run.
+const passwords = {};
+
 // THE TWO PEOPLE THE RBAC POLICY DECIDES ABOUT, created in this run's realm
 // (2026-09-12). They were the seeded `carol` (admin) and `alice` (staff); the
 // requests that assert an `employeeType` still assert the same one, and the PIP
@@ -6271,6 +6304,7 @@ async function createThePeople() {
   for (const one of [[ADMIN_PERSON, "admin", "Admin"],
                      [STAFF_PERSON, "staff", "Staff"]]) {
     const password = "Pep-" + nodeCrypto.randomBytes(18).toString("base64url");
+    passwords[one[0]] = password;
     const r = await postJson(api("/users/create"), {
       username: one[0], invent: false,
       attributes: { cn: "Remote PEP " + one[2] + " Person", givenName: "Remote",

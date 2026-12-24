@@ -2266,13 +2266,17 @@ const CODES = [
   { code: 'STS-STORE-0084',
     summary: 'An on-demand minted store (#820) could not read a row or an ' +
       'index from the store through its bridge — a timeout, a refused ' +
-      'connection, a thread that failed. The row is answered as absent, ' +
-      'which every reader of these stores refuses: a refresh token not ' +
-      'found is not honoured.',
+      'connection, a thread that failed. The row is answered as absent ' +
+      'for that read, which the readers of these stores refuse: a refresh ' +
+      'token not found is not honoured. A reader to whom absent would let ' +
+      'something in is told the read failed, and refuses: a management, ' +
+      'report or account API request is answered 503 (STS-API-0154, ' +
+      'STS-REPORT-0064, STS-ACCOUNT-0102).',
     spec: 'none' },
   { code: 'STS-STORE-0085',
     summary: 'An on-demand minted store (#820) read a row whose sealed body ' +
-      'will not open under this process\'s keys. It is answered as absent.',
+      'will not open under this process\'s keys. It is answered as absent, ' +
+      'or, as for STS-STORE-0084, the reader is told it could not be read.',
     spec: 'none' },
   { code: 'STS-STORE-0086',
     summary: 'The front process could not complete the index of an indexed ' +
@@ -19391,6 +19395,13 @@ const CODES = [
       'the delivery is retried, the service provider is not paused, and a ' +
       'cell asked for its share of such a group refuses to answer.',
     spec: 'none — nothing is sent' },
+  { code: 'STS-SCIMC-0039',
+    summary: 'A process could not catch up with the store before a sweep ' +
+      'of the outbound SCIM deliveries, so due deliveries that hold only ' +
+      'another process\'s change were left for a later sweep. At most one ' +
+      'line per scimClient.summaryS in a process; they are sent once it ' +
+      'catches up.',
+    spec: 'none (a log line)' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -26331,7 +26342,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0311',
     summary: 'A restriction hold was not placed: the realm is at its ' +
-      'cap and every hold is still held. Restore one first ' +
+      'cap and every hold is still held. Lift one first ' +
       '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0312',
@@ -26628,17 +26639,18 @@ const CODES = [
       'were not told about an agent (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0466',
-    summary: 'A restore named a hold that is already restored. Nothing ' +
+    summary: 'A request to lift a hold named one already lifted. Nothing ' +
       'changed and nobody was told (#3028).',
     spec: 'HTTP 400' },
   { code: 'STS-AGENT-0467',
-    summary: 'A hold was placed again, or restored by somebody else, while ' +
-      'a restore of it was being answered, and that restore changed nothing ' +
+    summary: 'A hold was placed again, or lifted by somebody else, while ' +
+      'a request to lift it was being answered, and that request changed ' +
+      'nothing ' +
       '(#3028).',
     spec: 'HTTP 400' },
   { code: 'STS-AGENT-0468',
-    summary: 'The claims store could not say whether a hold\'s restore was ' +
-      'the first, so the hold stays in place (#3028).',
+    summary: 'The claims store could not say whether a request to lift a ' +
+      'hold was the first, so the hold stays in place (#3028).',
     spec: 'HTTP 503' },
   { code: 'STS-AGENT-0469',
     summary: 'The standing approvals under a hold could not be read, so the ' +
@@ -26646,10 +26658,10 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0470',
     summary: 'An agent, by its own credential or by a token that names it, ' +
-      'asked to place or restore a hold (#3028).',
+      'asked to place or lift a hold (#3028).',
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0471',
-    summary: 'The person a hold is on asked to restore it as the host\'s ' +
+    summary: 'The person a hold is on asked to lift it as the host\'s ' +
       'owner, its operator or an administrator (#3028).',
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0490',
@@ -27467,7 +27479,7 @@ const CODES = [
       'characters, so nothing changed (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0742',
-    summary: 'The reason given with the placing or the restoring of a ' +
+    summary: 'The reason given with the placing or the lifting of a ' +
       'restriction hold was not one line of text of at most 1024 ' +
       'characters, so nothing changed (#3028).',
     spec: '' },
@@ -27538,6 +27550,25 @@ const CODES = [
     summary: 'A credential reference was not bound to an agent because the ' +
       'store every process shares could not say whether it is bound ' +
       'already. Nothing was changed (#3028).',
+    spec: '' },
+  // What the security review of the agent code found: 0870 to 0889.
+  { code: 'STS-AGENT-0870',
+    summary: 'An LDAP add, modify or rename wrote an agent, a delegation or ' +
+      'a platform registration that names somebody by a DN this directory ' +
+      'does not hold. It is refused, because the entry records who has the ' +
+      'DN. Add the person, the group or the application first; in a service ' +
+      'of several cells, write in the cell the person is homed in (#3028).',
+    spec: 'LDAP constraintViolation (19)' },
+  { code: 'STS-AGENT-0871',
+    summary: 'What a presented token rests on (its sign-on session, and ' +
+      'the issuer the work began at) could not be read from the token ' +
+      'register. Nothing was issued and nothing was spent, and the request ' +
+      'can be sent again (#3028).',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-AGENT-0872',
+    summary: 'An agent host was given an owner or an operator this ' +
+      'directory does not hold. Nothing was stored. In a service of several ' +
+      'cells, name a person in the cell they are homed in (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
@@ -34202,6 +34233,19 @@ const CODES = [
       'could not be asked. Nothing was changed (#3072).',
     spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
       'mutability; LDAP constraintViolation (19)' },
+  { code: 'STS-ADMIN-1137',
+    summary: 'A token revoke or restore was given a JWT of another realm, or ' +
+      'one this service did not issue: no key of this realm signed it and ' +
+      'its jti is not recorded here. Nothing was changed. A token is revoked ' +
+      'in the realm that issued it, which the answer names where the ' +
+      'token\'s issuer does (#3219).',
+    spec: 'HTTP 400 (API) or a 303 with error=' },
+  { code: 'STS-ADMIN-1138',
+    summary: 'A change of a realm\'s two-person approval settings was sent ' +
+      'in one request with a setting of the whole service. Different ' +
+      'administrators decide the two, so nothing was changed; send them ' +
+      'apart (#3174).',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -34746,6 +34790,15 @@ const CODES = [
       '(including an unknown action) and the action layer attached no ' +
       'more specific code (#2993).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-API-0154',
+    summary: 'A management API request was refused because the token ' +
+      'register, which says which sign-on session the access token was ' +
+      'issued on, could not be read, or because the realm that issued the ' +
+      'token is gone. Nothing was changed. The failed read is logged as ' +
+      'STS-STORE-0084 or STS-STORE-0085. An account that cannot be read ' +
+      'refuses the token as a disabled one does (STS-API-0122), and a ' +
+      'session that cannot be read as an ended one (STS-API-0126).',
+    spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +
@@ -35482,6 +35535,12 @@ const CODES = [
     summary: 'A person\'s own localized-claims write was refused by the ' +
       'directory (#1328).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ACCOUNT-0102',
+    summary: 'An /account-api request was refused because the token ' +
+      'register, which says which sign-on session the access token was ' +
+      'issued on, could not be read (#3219). The failed read is logged as ' +
+      'STS-STORE-0084 or STS-STORE-0085.',
+    spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +
@@ -37037,6 +37096,14 @@ const CODES = [
       '(report.artifactRetentionS).',
     spec: 'quota_exceeded (HTTP 429) at the submission; the job fails with ' +
       'quota_exceeded otherwise' },
+  { code: 'STS-REPORT-0064',
+    summary: 'A report API request was refused because the token ' +
+      'register, which says which sign-on session the access token was ' +
+      'issued on, could not be read. The failed read is logged as ' +
+      'STS-STORE-0084 or STS-STORE-0085. An account that cannot be read ' +
+      'refuses the token as a disabled one does (STS-REPORT-0012), and a ' +
+      'session that cannot be read as an ended one (STS-REPORT-0013).',
+    spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
   { code: 'STS-AUDIT-0001',
     summary: 'An audit export destination was refused because its ' +
       'configuration is not usable: an unknown action or type, a missing ' +

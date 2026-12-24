@@ -22,10 +22,10 @@
 // it in the reader's language. A new kind is a row in `KINDS`, its message in
 // the `portalAgents` catalogs and, when it is mailed, a mail template.
 //
-// WHO IT IS FOR is read from the directory, and the row is filed under that
-// DN. A person who is deleted takes their notices with them
-// (`forgetPerson()`, which the directory's one person delete calls), so
-// somebody made again under the name does not read them.
+// WHO IT IS FOR is read from the directory, and the row is filed under their
+// subject, which a rename does not change. A person who is deleted takes their
+// notices with them (`forgetPerson()`, which the directory's one person
+// delete calls), so somebody made again under the name does not read them.
 //
 // BOUNDED: a person keeps the newest `PERSON_CAP`, a realm `REALM_CAP`, and
 // none is kept past `RETAIN_MS`. The write makes room; the hourly sweep
@@ -124,8 +124,10 @@ interface NoticeDeps {
   errorCodes: typeof errorCodes;
   now(): number;
   store: AgentStore<NoticeRow>;
-  /** Who a name is in the ambient realm: their DN, or ''. */
+  /** Who a name is in the ambient realm: their subject, or ''. */
   person(name: string): string;
+  /** The username on their entry, or '' for nobody. */
+  username(name: string): string;
   /** The usernames of the ambient realm's administrators. */
   administrators(): string[];
   mail(): Json;
@@ -200,7 +202,11 @@ class AgentNotices {
       store: sharedNotices,
       person: function (name: string): string {
         const found = require('./agents').person(name);
-        return found && found.kind === 'person' ? String(found.dn || '') : '';
+        return found && found.kind === 'person'
+          ? String(found.subject || found.dn || '') : '';
+      },
+      username: function (name: string): string {
+        return String(require('./agents').person(name).username || '');
       },
       administrators: function (): string[] {
         const roster = require('../admin-ui/admin_rbac')
@@ -254,9 +260,10 @@ class AgentNotices {
   usernameOf(name: string): string {
     const { log } = this.deps;
     log.debug("Entering AgentNotices.usernameOf().");
-    const dn = /^uid=((?:\\.|[^,\\+])+),/i.exec(String(name || ''));
+    const text = String(name || '');
+    const username = text ? this.deps.username(text) : '';
     log.debug("Leaving AgentNotices.usernameOf().");
-    return dn ? dn[1].replace(/\\(.)/g, '$1') : String(name || '');
+    return username || text;
   }
 
   private refuse(code: string, sentence: string, why?: string): Refusal {

@@ -59,6 +59,7 @@ more than one family needs it, not because it felt general.
 | `account_state.ts` | **A DISABLED ACCOUNT — THE ONE PLACE ONE IS DISABLED, ENABLED AND ASKED ABOUT (2026-09-17).** `pwdAccountLockedTime` on the person's entry, written by the console's Disable button, `POST /admin-api/users/disable` and SCIM's `active: false` alike; a disable ENDS everything the person holds through the same global logout. A LIBRARY (rule 3at) that finds `logout/logout.ts` in `require.cache` and never requires it. |
 | `registration_policy.ts` | **WHAT A REALM'S SELF-SERVICE SWITCHES ALLOW (#1395).** `decide()` and `admit()` are pure. The load-time `config.addWriteRule` refuses an administrative default. It does not require the directory. `creatableNames()` is `SELF_ASSERTED` (what a person asserts about themselves) within the catalogue, never the whole catalogue: a claim source (`title`, `employeeType`, ...) is an administrator's. `usernameProblem()` holds a username to ASCII and refuses reserved names folded by `usernameSkeleton()`. |
 | `registration_gate.ts` | **WHETHER `stsRegistrationStatus` BLOCKS AUTHENTICATION (#1395).** `blocks()` beside `accountDisabled` and `isDisabled`. It finds `ldap/ldap_server.js` in `require.cache` and never requires it. Absent status is not a block; **a lookup that throws IS** (fails closed). `clearDeletionRequest()` is what `account_state.ts`'s enable calls. |
+| `token_standing.ts` | **WHAT A VERIFIED ACCESS TOKEN STANDS ON NOW**: whether it is revoked, whether the delegation or execution session an agent holds it on has ended (`agent_renewal.ts`, #3028, answered as revoked), its account's state, its registration status and its sign-on session, each asked in the realm that ISSUED it, whichever realm the request is about. The one place a door that takes another realm's token asks them (`/admin-api`, `/report-api`); `/account-api`, which takes its own realm's only, asks here too. A token register that cannot be read, or a realm that is gone, is `unreadable`: 503. An account that cannot be read is refused as disabled and a session as ended (401); whether a token is revoked is asked of keys held in memory. |
 | `registration_lock.ts` | **ONE REGISTRATION ACT ON ONE PERSON AT A TIME, ON EVERY NODE (#1395's review).** A `registration.person` claim, `syncNow()` once held, given back after `commitThrough()`. The expiry and retention jobs and `/admin-api/registration` approve and reject take it and read the person again under it. Another scope may be named, and `caughtUp` says whether the store's changes were heard; `agents.ts` binds a credential reference that way (#3028). |
 | `registration_jobs.ts` | **INCOMPLETE REGISTRATIONS EXPIRE, AND A REQUESTED DELETION WAITS (#1395).** Watcher `registration` on `stsMailVerified` advances `pending` and `pending-verification` when the address is newly verified, and does not start a session. Jobs `registration.expire` and `registration.deletion` delete through `usersAction` with `via: 'job'`, never `ldap.deletePerson`. A service account is skipped. `registrationExpiration` of 0 deletes nobody. The expiry job's interval is FIXED (five minutes) and each realm's setting is read inside the run; each candidate is deleted only under `registration_lock.ts` after `stillDue()` reads it again, and a deletion request on an account enabled again is cleared, not acted on. |
 | `outbound_tls.ts` | **WHETHER AN OUTBOUND REQUEST MAY BE PLAIN HTTP, AND WHETHER THE CERTIFICATE OF WHOEVER ANSWERS IS VERIFIED (#171, 2026-09-23)** — one policy for GNAP's push finish, SSF push, federation's back channels (and every requester that borrows them) and the XACML nudge, each handing in its three settings and two codes. A static utility class. See *`outbound_tls.ts`* below. |
@@ -92,6 +93,7 @@ more than one family needs it, not because it felt general.
 | `agent_administration.ts` | **WHO MAY ADMINISTER AN AGENT, AND WHAT BELONGS TO ONE (#3028).** It describes the caller, reads what they are to the object, and asks the access-control policy. No door and no register decides it: `agents.ts`, `agent_hosts.ts` and the doors ask here. The rules are `xacml/CLAUDE.md`'s, *THE RULES ABOUT ADMINISTERING AN AGENT*. |
 | `agent_stewards.ts` | **AN AGENT DOES NOT CHANGE WHO ANSWERS FOR IT (#3028).** What a person, a group or an application an agent writes is to that agent (it answers for it, may approve for it, answers for its host, or is its own client or the one above), walked upward through the groups it is in, put to the access-control policy. SCIM's four handlers, the management API's gate (`stewardRefusalOf()`; `entriesNamed()` is the list of resources) and RFC 7592's update and delete ask it. An application is asked about again where the directory writes it (`ProtectedFields.applicationRefusal()`), so an act nobody listed is still refused; a person or a group is not. **A new door that writes a person or a group for a token owes the question**; LDAP takes no token. `tests/agent_answers_for.js`, `tests/agent_own_client.js`. |
 | `agent_limits.ts` | **NOR WHAT LIMITS AGENTS (#3028).** The settings the agent rules read, policies, the roles and groups that give a caller its rights, who administers this service, and what was revoked. The facts are gathered here; `xacml/agent_limits_policy.ts`, built in and evaluated without `access_gate.ts`, decides. Asked by the management API's gate about the route, by `agent_stewards.ts` about an entry, and by each store at the write (`ProtectedFields.limitRefusal()`: `config.js`, `realms.js`, `roles.js`, the XACML and conditional access stores, a group's members), under the principal the management API, SCIM and the account API each set. **A new store of something that limits agents owes the question, and a setting an agent rule reads has to be on the policy's list**; `tests/agent_limits.js` fails for the second, and for a management API area the policy does not know. |
+| `agent_party.ts` | **WHOM A REFERENCE OF AN AGENT'S NAMES (#3028).** An agent's owner, operators, deputy and sponsor, a delegation's delegator, sponsor and backup group, a platform's sponsor and a host's owners and operators are stored as the ENTRY, its `entryUUID` beside the name it had (a DN still), and read as the DN that entry has now. So a rename moves nobody's standing, somebody made later under an old name has none, and **no door, job or node has to follow a rename or a delete**. `ldap/ldap_server.js` binds and reads the three registers at its boundary (`bindAgentParties()`, `agentPartyRow()`), `agent_hosts.ts` its rows. An index files the UUID; `keys()` turns a question by DN into it. A row carries `bound`, and the write hands it back, so what was read before a rename is stored as who it was. **A name nobody here has is refused at the doors** (`isSomebody()`: LDAP `STS-AGENT-0870`, a host `STS-AGENT-0872`), because it would be stored as nobody's for good, and somebody homed in another cell or not written yet was meant. A page of rows reads each party once; `Agents.list()` filters on what is stored and reads the parties of the page it shows. **A new attribute that names a party goes into `AGENT_PARTY_ATTRIBUTES`.** Holds, standing approvals and notices are filed under the subject instead. `tests/agent_party_moves.js`. |
 | `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts`, `agent_notices.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
 | `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. **`unattended` has three stored states**: granted (`TRUE`), withdrawn (`FALSE`) and never (absent). A re-grant of the pair replaces the row, so the new row keeps `FALSE`; without it an agent whose sponsor withdrew the term would be back to a token of its own that nothing limits. The index files both under the agent. |
 | `agent_metrics.ts`, `agent_host_sessions.ts` | **THE AGENT COUNTERS, AND WHEN A HOST'S SESSION OPENS (#3028).** `admin_stats.snapshot()`'s `agents`. Their section below. |
@@ -3637,6 +3639,20 @@ long before that family, and a process that never loaded it (an in-process
 test, the parent project's Kerberos jobs) is told so in the answer rather than
 handed nine modules it did not ask for.
 
+**A DOOR MAY READ A NAME TWO WAYS; CODE THAT ACTS HOLDS ONE ENTRY (#3215).**
+An account may be named `alice@EXAMPLE.COM` where `krb5.realm` is
+`EXAMPLE.COM`, and that is also how Kerberos writes the account `alice`. A door
+holds text from outside and cannot say which is meant, so `isDisabled()` asks
+about both and either one refuses. Nothing else may: `disabledState()` is one
+entry's own lock, and `setDisabled()`, `heldBy()`, `endEverything()` and every
+automatic path (a partner's signal, a risk response, the idle sweep, a deletion
+request, the clean-up) read and write that one entry, named by its subject or
+its own whole name. An administrator may type a principal at `/admin/logout`
+and at disable and enable; the operation resolves it first, and a page that
+holds an entry sends the subject instead (`admin-ui/web_users.ts`'s
+`exactName()`, `logout/logout.ts`'s `carriedName()`).
+`tests/person_name_resolution.js` sections E and G hold both halves.
+
 `tests/account_disable.js` drives every door above that a single process can
 reach, with a control before each.
 
@@ -5394,7 +5410,7 @@ with `Cannot find module` naming a file the operator never mentioned.
    **TWO INVERSIONS, and each fails rule 3e's test in a different direction.**
    `admin_stats.js` offers `setGroupResolver()` and this module fills it (a
    require the other way closes a cycle, since this module requires that one for
-   `identityKeyOf()`, the set ids and the reserved names); and this module offers
+   `personKeyOf()`, the set ids and the reserved names); and this module offers
    `setDirectory()`, which `ldap_server.js` fills with `groupsOfUser()` — a
    require reaching THAT module would drag every `/ldap` route to the front of
    the router. What it buys is the thing every inversion here buys: NO ISSUANCE
@@ -6007,9 +6023,10 @@ with `Cannot find module` naming a file the operator never mentioned.
 
    It requires `helpers.js`, `config.js`, `realms.js`, `error_codes.js`,
    `persistence/persistence_replication.js` and `admin_stats.js` — that last one
-   for `identityKeyOf()`'s normalisation only, so that `alice`, `alice@REALM`
-   and her `urn:uuid:<entryUUID>` (or the retired `urn:sts:user:alice`) are
-   one person on a chain rather than three.
+   for `identityKeyOf()`'s normalisation only, so that `alice`, her principal
+   in this realm's own Kerberos realm and her `urn:uuid:<entryUUID>` (or the
+   retired `urn:sts:user:alice`) are one person on a chain rather than three.
+   That is a picture's key and decides nothing (#3215).
    `admin_stats.js` requires nothing here, so there is no cycle and none of
    rule 3e's slots is needed. Keep it that way: it is called from the KDC, from
    WS-Trust and from the token endpoint, and anything it required all three
@@ -7153,7 +7170,7 @@ on its own and silently disagreed with an `ldapsearch`. It also means an
 URI.
 
 It requires `helpers.js`, `config.js`, `applications.js`, `error_codes.js` and
-`admin_stats.js` (for `identityKeyOf()`, so that `alice`, `alice@EXAMPLE.COM` and her
+`admin_stats.js` (for `personKeyOf()`, so that `alice` and her
 `urn:uuid:<entryUUID>` — or the retired `urn:sts:user:alice` — are one person
 here exactly as they are one entry in the directory, and for `revokeWhere()`),
 and nothing requires it back. **`oauth-oidc/oauth2_bcp.js` is reached LAZILY**

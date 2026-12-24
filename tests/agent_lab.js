@@ -343,15 +343,19 @@ async function gateway(t, w) {
     '3c. the tool gets the decision\'s id and another token',
     JSON.stringify(tool));
 
-  const refuse = async function (what, answer) {
+  // `reason` is `not-asked` where the realm said nothing that is an answer.
+  const refuse = async function (what, answer, reason) {
     log.debug('Entering refuse(). ' + what);
     r.reset();
     r.answer = answer;
     const forms = r.forms.length;
     const call = await w.mcp(token, 'tools/call', { name: 'notes.read' });
     const list = await w.mcp(token, 'tools/list');
+    const listed = reason ? !list.json.result &&
+      list.json.error.data.reason === reason
+      : list.json.result.tools.length === 0;
     t.check(call.json.error && call.json.error.data.reason ===
-      'not-permitted' && list.json.result.tools.length === 0 &&
+      (reason || 'not-permitted') && listed &&
       !r.forms.slice(forms).some(function (one) {
         return one.get('client_id') === 'edge';
       }), '3d. refused, and nothing exchanged: ' + what,
@@ -362,11 +366,16 @@ async function gateway(t, w) {
   const no = await refuse('a no', function () {
     return { decision: false };
   });
-  const absent = (await w.mcp(token, 'tools/call',
-                              { name: 'nothing' })).json.error;
-  absent.data.tool = no.data.tool;
-  t.equal(JSON.stringify(absent), JSON.stringify(no),
-          '3d. in the same words as a tool there is not');
+  const absent = async function (as, what) {
+    log.debug('Entering absent(). ' + what);
+    const got = (await w.mcp(token, 'tools/call',
+                             { name: 'nothing' })).json.error;
+    got.data.tool = as.data.tool;
+    t.equal(JSON.stringify(got), JSON.stringify(as),
+            '3d. in the same words as a tool there is not: ' + what);
+    log.debug('Leaving absent().');
+  };
+  await absent(no, 'a no');
   await refuse('a yes that is text', function () {
     return { decision: 'true' };
   });
@@ -375,10 +384,11 @@ async function gateway(t, w) {
   });
   await refuse('an answer that is not JSON', function () {
     return 'yes';
-  });
-  await refuse('an error that says yes', function () {
+  }, 'not-asked');
+  const unasked = await refuse('an error that says yes', function () {
     return { status: HttpStatus.INTERNAL_SERVER_ERROR, decision: true };
-  });
+  }, 'not-asked');
+  await absent(unasked, 'no answer');
   r.reset();
   let yes = true;
   r.answer = function () {

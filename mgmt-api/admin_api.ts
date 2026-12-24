@@ -295,9 +295,6 @@ import rbac = require('../admin-ui/admin_rbac');
 // taking the ids from it moves no route and cannot let this document offer a
 // set the service does not have.
 import stats = require('../common/admin_stats');
-// A DISABLED ACCOUNT (2026-09-17): the gate refuses a person's token once
-// their account is disabled. A library loaded long before this file.
-import accountState = require('../common/account_state');
 // The applications registry, for the `enum` of protocol family ids on the
 // create body. A library too — it registers nothing and admin.js required it
 // long before this line — so this moves no route, and taking the ids from the
@@ -343,7 +340,7 @@ import vcIssuer = require('../oid4vc/vc_issuer');
 // nothing; `xacml_model` is the XACML family's table and loads here earlier
 // than the family does (23c), which moves no route because it has none.
 import audit = require('../common/audit');
-import RegistrationGate = require('../common/registration_gate');
+import TokenStanding = require('../common/token_standing');
 import delegation = require('../common/delegation');
 import usedAssertions = require('../common/used_assertions');
 import issuanceGate = require('../common/issuance_gate');
@@ -580,7 +577,6 @@ interface AdminApiDeps {
   config: typeof config;
   rbac: typeof rbac;
   stats: typeof stats;
-  accountState: typeof accountState;
   applications: typeof applications;
   resourceMetadata: typeof resourceMetadata;
   spec: typeof spec;
@@ -860,7 +856,11 @@ const RECENT_SIGN_IN_ACTIONS = {
     'set-delegation-semantics', 'answer-ciba-request'],
   '/tokens/:action': ['restore', 'restore-artifact', 'restore-set'],
   '/logout/:action': ['restore-token', 'restore-kerberos'],
-  '/mail/:action': ['save-template']
+  '/mail/:action': ['save-template'],
+  // #3174: a run by hand does what the job's own page does, and most of the
+  // pages with such an act are in a family above. Every job, rather than a
+  // list of them a new one would be missing from.
+  '/scheduler/:action': ['run']
 };
 
 class AdminApi {
@@ -914,7 +914,6 @@ class AdminApi {
       config: config,
       rbac: rbac,
       stats: stats,
-      accountState: accountState,
       applications: applications,
       resourceMetadata: resourceMetadata,
       spec: spec,
@@ -2406,14 +2405,29 @@ class AdminApi {
     const { log, parseBody, errorCodes } = this.deps;
     log.debug("Entering AdminApi.holdForSecondAdministrator().");
     const action = String((req.params && req.params.action) || '');
-    const operationId = this.operationIdOf(entry, action);
+    const asked = this.operationIdOf(entry, action);
+    const sent = Object.assign({}, parseBody(req) || {});
+    delete sent.action;
+    const act = asked === 'runSchedulerJob' ? this.actOfRunNow(req, sent)
+      : { operationId: asked, route: path, action: action, body: sent,
+          realm: '' };
+    const operationId = act && act.operationId;
     if (!operationId || !dualControl.rowOf(operationId)) {
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Never held.");
       return false;
     }
-    const body = Object.assign({}, parseBody(req) || {});
-    delete body.action;
-    const row = dualControl.heldRowFor(operationId, body);
+    act.requester = (res.locals && res.locals.apiCaller) || {};
+    act.body = dualControl.bodyToHold(act);
+    // Two changes that different administrators decide are asked for apart.
+    const split = dualControl.splitProblem(act);
+    if (split) {
+      errorCodes.mark(res, 'STS-ADMIN-1138');
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false,
+                                                   errors: [split] });
+      log.debug("Leaving AdminApi.holdForSecondAdministrator(). Split it.");
+      return true;
+    }
+    const row = dualControl.heldRowFor(act);
     if (!row) {
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Not held.");
       return false;
@@ -2428,10 +2442,35 @@ class AdminApi {
       log.debug("Caught in AdminApi.holdForSecondAdministrator(): " +
                 ((e && e.message) || e));
     }
-    const result = dualControl.hold({
-      row: row, operationId: operationId, route: path, action: action,
-      body: body, caller: res.locals && res.locals.apiCaller,
-      authority: security ? 'SECURITY_ADMIN' : 'ADMIN_WRITE' });
+    // A KEY UNIT THERE IS NOT is refused before anybody is asked to approve it.
+    const lacking = this.unknownUnitsOf(operationId, act);
+    if (lacking) {
+      errorCodes.mark(res, 'STS-KEYS-0065');
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false,
+                                                   errors: [lacking] });
+      log.debug("Leaving AdminApi.holdForSecondAdministrator(). No unit.");
+      return true;
+    }
+    // HELD WHERE THE PEOPLE WHO MAY DECIDE IT ARE (`holderOf()`), and run where
+    // it was asked, or in the realm a run named.
+    const here = String(realms.currentId());
+    const holder = dualControl.holderOf(act);
+    const also = dualControl.alsoDecides(act);
+    const runsIn = act.realm || here;
+    const inHolder = function (fn) {
+      return holder === here ? fn() : realms.run(realms.get(holder), fn);
+    };
+    const result = inHolder(function () {
+      return dualControl.hold({
+        row: row, operationId: operationId, route: act.route,
+        action: act.action, body: act.body,
+        realm: runsIn === holder ? '' : runsIn, also: also,
+        where: act.realm
+          ? (act.service ? '' : ' in the realm "' + act.realm + '"')
+          : (holder === here ? '' : ', asked for in the realm "' + here + '"'),
+        caller: res.locals && res.locals.apiCaller,
+        authority: security ? 'SECURITY_ADMIN' : 'ADMIN_WRITE' });
+    });
     if (result.refused) {
       errorCodes.mark(res, result.code || 'STS-ADMIN-0975');
       this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: result
@@ -2443,19 +2482,73 @@ class AdminApi {
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Runs now.");
       return false;
     }
-    res.set('Location', BASE + '/approvals?id=' +
+    const page = inHolder(function () {
+      return realms.href('/admin/approvals');
+    });
+    const operation = inHolder(function () {
+      return realms.href(BASE + '/approvals');
+    });
+    res.set('Location', operation + '?id=' +
             encodeURIComponent(result.request.id));
     this.sendJson(res, HttpStatus.ACCEPTED, { ok: true, pending: true,
-      message: row.what + ' is waiting for a second administrator: ' +
-               'two-person approval is on in this realm. Another ' +
-               'administrator holding ' + result.request.authority +
-               ' approves or refuses it on /admin/approvals (POST ' + BASE +
-               '/approvals/approve with id ' + result.request.id + ') ' +
+      message: result.request.what +
+               ' is waiting for a second administrator: ' +
+               'two-person approval is on ' + (holder === here && !also
+                 ? 'in this realm. Another administrator'
+                 : 'for it. Another administrator of the service' +
+                   (also ? ' or of the realm "' + also + '"' : '')) +
+               ' holding ' + result.request.authority +
+               ' approves or refuses it on ' + page + ' (POST ' + operation +
+               '/approve with id ' + result.request.id + ') ' +
                'before ' + result.request.expiresAt + '.',
       approval: result.request });
     log.debug("Leaving AdminApi.holdForSecondAdministrator(). Held " +
               result.request.id + ".");
     return true;
+  }
+
+  /**
+   * The held operation a Run now amounts to, and the realm it runs in
+   * (#3174). One the scheduler's handler refuses answers null, so that it is
+   * refused there and nobody is asked to approve what could not run.
+   *
+   * @param req - the request, for the realm its caller is confined to
+   * @param body - `job`, `realm` and `params`
+   * @returns `{ operationId, route, action, body, realm }`, `realm` '' for
+   *   the one the request is in; or null
+   */
+  private actOfRunNow(req, body): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.actOfRunNow().");
+    const run = schedulerAdmin.readRun(req, body);
+    const act = run.refusal ? null
+      : dualControl.actOfRun(run.jobId, run.params);
+    log.debug("Leaving AdminApi.actOfRunNow(). " + !!act);
+    return act && Object.assign(act, { service: run.service,
+      realm: run.realm === realms.currentId() ? '' : run.realm });
+  }
+
+  // The refusal of a rotation that names a key unit its realm has not, or ''.
+  private unknownUnitsOf(operationId: string, act): string {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.unknownUnitsOf().");
+    const named = [].concat((act.body && act.body.units) || []).map(String)
+      .filter(function (one) {
+        return one && one !== 'all';
+      });
+    if (!named.length || !/^rotateSigningKeys/.test(operationId)) {
+      log.debug("Leaving AdminApi.unknownUnitsOf(). None named.");
+      return '';
+    }
+    const known = require('../common/signing_rotation')
+      .unitNames(act.realm || realms.currentId());
+    const unknown = named.filter(function (one) {
+      return known.indexOf(one) < 0;
+    });
+    log.debug("Leaving AdminApi.unknownUnitsOf(). " + unknown.length);
+    return unknown.length ? 'This realm has no signing unit ' +
+      unknown.slice(0, 5).join(', ') + '. It has: ' + known.join(', ') + '.'
+      : '';
   }
 
   /**
@@ -2477,11 +2570,24 @@ class AdminApi {
       you: this.callerNameOf(res)
     };
     if (id) {
-      const one = dualControl.get(id);
-      out.request = one ? dualControl.viewOf(one) : null;
+      out.request = this.inHomeOf(id, function () {
+        const one = dualControl.get(id);
+        return one ? dualControl.viewOf(one) : null;
+      });
     }
     log.debug("Leaving AdminApi.approvalsView(). " + out.requests.length);
     return out;
+  }
+
+  // Runs a read or a decision in the realm a held act is held in, which is
+  // the default realm for one this realm may decide too.
+  private inHomeOf(id: string, fn: () => any): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.inHomeOf().");
+    const home = dualControl.homeOf(id);
+    log.debug("Leaving AdminApi.inHomeOf(). " + home);
+    return home === realms.currentId() ? fn()
+      : realms.run(realms.get(home), fn);
   }
 
   /**
@@ -2504,11 +2610,15 @@ class AdminApi {
     const reason = String(body.reason || '');
     if (body.action === 'refuse') {
       log.debug("Leaving AdminApi.decideHeld(). Refuse.");
-      return dualControl.refuse(id, caller, reason);
+      return self.inHomeOf(id, function () {
+        return dualControl.refuse(id, caller, reason);
+      });
     }
     if (body.action === 'withdraw') {
       log.debug("Leaving AdminApi.decideHeld(). Withdraw.");
-      return dualControl.withdraw(id, caller, reason);
+      return self.inHomeOf(id, function () {
+        return dualControl.withdraw(id, caller, reason);
+      });
     }
     if (body.action !== 'approve') {
       log.debug("Leaving AdminApi.decideHeld(). Unknown action.");
@@ -2526,8 +2636,32 @@ class AdminApi {
       log.debug("Leaving AdminApi.decideHeld(). Sign in again.");
       return null;
     }
-    const result = await dualControl.approve(id, caller, function (row) {
-      return self.replayHeld(row, caller);
+    // AN ACT THAT REACHES PAST THIS REALM (#3174) is held in the default realm
+    // (`holderOf()`). One an earlier release stored here is still not a realm
+    // administrator's to decide.
+    const stored = dualControl.get(id);
+    if (stored && schedulerAdmin.confinedRealm(req) &&
+        dualControl.reachesPast(stored) &&
+        dualControl.alsoDecides(stored) !== realms.currentId()) {
+      log.debug("Leaving AdminApi.decideHeld(). Another realm's act.");
+      return { ok: false, status: HttpStatus.FORBIDDEN,
+               errorCode: 'STS-ADMIN-0973',
+               errors: ['That act reaches past this realm, so only a ' +
+                        'service administrator may approve it.'] };
+    }
+    const run = function (row) {
+      const realm = row.realm ? realms.get(row.realm) : null;
+      if (row.realm && !realm) {
+        return Promise.resolve({ status: HttpStatus.NOT_FOUND, body: {
+          ok: false, errors: ['There is no realm "' + row.realm +
+                              '" any more.'] } });
+      }
+      return realm ? realms.run(realm, function () {
+        return self.replayHeld(row, caller);
+      }) : self.replayHeld(row, caller);
+    };
+    const result = await self.inHomeOf(id, function () {
+      return dualControl.approve(id, caller, run);
     });
     if (result.approval === undefined ||
         result.errorCode === 'STS-ADMIN-0987') {
@@ -12728,7 +12862,7 @@ class AdminApi {
     const row: OwnerOperation = matched;
     const query = req.query || {};
     const body = method === 'GET' ? {} : (parseBody(req) || {});
-    const id = row.target(query, body).trim();
+    const id = row.target(query, body, action).trim();
     if (!id) {
       log.debug("Leaving AdminApi.ownedOperationOf(). It names no object.");
       return null;
@@ -13214,54 +13348,6 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
-  // A TOKEN DIES WITH THE SIGN-ON SESSION IT WAS ISSUED ON (#446, 2026-10-05).
-  //
-  // The server-rendered console held a relying-party session that named the
-  // sign-on session it came from and ended with it (`common/oidc_rp.ts`), so
-  // signing out, or a session running out, closed the console at once. A
-  // console that is a client of this API holds a TOKEN instead, and a token
-  // is good until it expires unless somebody asks — so this gate asks.
-  //
-  // No token carries a session identifier (`common/admin_stats.js`,
-  // `signJwt()`'s third argument): the token registry was told which session
-  // an issuance ran on, and is asked by `jti`. The session is then asked of
-  // `authn/`, through `oauth2.sessionIsLive()`, the one answer to "is this
-  // session live" a token-bearing door uses. Both in the realm that issued
-  // the token, which is where the code flow ran.
-  //
-  // TWO THINGS IT DELIBERATELY DOES NOT REFUSE. A token issued on NO session
-  // — `client_credentials`, and the API explorer's — has nothing to end. And
-  // a token the registry no longer holds (it is capped, and drops the oldest)
-  // answers no session and is honoured until it expires: refusing what the
-  // registry forgot would turn a cache's eviction into a sign-out.
-  // ---------------------------------------------------------------------------
-  /**
-   * Returns the sign-on session a token was issued on when that session has
-   * ended.
-   *
-   * @param claims - the token's verified claims
-   * @param tokenRealm - the id of the realm that issued the token
-   * @returns the session's id, or '' when the token was issued on no session,
-   *   the registry does not hold it, or its session is live
-   */
-  endedSessionOf(claims, tokenRealm): string {
-    const { log, realms, stats } = this.deps;
-    log.debug("Entering AdminApi.endedSessionOf().");
-    const jti = String((claims && claims.jti) || '');
-    if (!jti) {
-      log.debug("Leaving AdminApi.endedSessionOf(). No jti.");
-      return '';
-    }
-    const ended = realms.run(realms.get(tokenRealm), function () {
-      const sid = String(stats.sessionIdOfJti(jti) || '');
-      return sid && !oauth2.sessionIsLive(sid) ? sid : '';
-    });
-    log.debug("Leaving AdminApi.endedSessionOf(). " +
-              (ended ? 'Ended.' : 'Live, or none.'));
-    return ended;
-  }
-
-  // ---------------------------------------------------------------------------
   // WHO IS CALLING, FOR AN AUDIT ROW (#446, 2026-10-05).
   //
   // The gate leaves the verified token's subject on `res.locals.apiCaller`.
@@ -13640,13 +13726,13 @@ class AdminApi {
 
   // THE GATE'S ROWS, READ OFF THE LOOP BEFORE THE SYNCHRONOUS CHECKS (#880).
   //
-  // `endedSessionOf()` reads the token register by jti and then the session,
-  // and the disabled-account and role checks read the person. On a request
+  // `TokenStanding` reads the token register by jti and then the session,
+  // and its account check and the role check read the person. On a request
   // worker each of those is a synchronous store read the first time that
   // caller is seen, and it holds the event loop. The rows are asked here,
   // together, before those checks run, so the checks find them held. A warm
-  // that fails holds nothing and the checks read as they always did: the
-  // decision is not cached, and a failed warm is not a refusal.
+  // that fails holds nothing and the checks read for themselves: the
+  // decision is not cached, and what they cannot read either is refused.
   //
   // The directory is required HERE and not at the top. `ldap/ldap_server.js`
   // registers its routes when it is required, and it is position 21, after
@@ -13669,7 +13755,6 @@ class AdminApi {
     const sub = String((claims && claims.sub) || '');
     const clientId = String((claims && claims.client_id) || '');
     const person = sub && sub !== clientId ? sub : '';
-    const ambient = realms.currentId();
     try {
       await realms.run(realms.get(tokenRealm), async function () {
         if (jti) {
@@ -13695,12 +13780,6 @@ class AdminApi {
         }
         await ldap.serviceAccountNamesAsync();
       });
-      // `isDisabled()` runs in the request's realm, which is not always the
-      // realm that issued the token. The person is warmed there too.
-      if (person && ambient !== tokenRealm) {
-        const ldap = require('../ldap/ldap_server');
-        await ldap.warmSubjectsAsync([person]);
-      }
     } catch (e) {
       log.debug("Caught in AdminApi.warmGateRows(): " +
                 ((e && e.message) || e));
@@ -13982,22 +14061,24 @@ class AdminApi {
         // until it expired after a global logout — or after their account was
         // disabled, which is the one case the disable exists for.
         // `invalid_token` for both: RFC 6750 section 3.1's "revoked".
-        const { accountState } = self.deps;
+        //
+        // ASKED IN THE REALM THAT ISSUED THE TOKEN, whichever realm this
+        // request is about: `common/token_standing.ts`, the one place these
+        // questions are asked for a door that takes another realm's token.
         const person = String(claims.sub || '');
-        // Or one from before its client became an agent's (#3028).
-        const revoked = !!(claims.jti &&
-          self.deps.stats.isRevoked(String(claims.jti))) ||
-          !!require('../oauth-oidc/agent_renewal').ended(claims);
-        const account = !!(person &&
-          person !== String(claims.client_id || ''));
-        const disabled = !!(account && accountState.isDisabled(person));
-        // Beside the disability test (#1395). The JSON sentence stays the
-        // one this gate already sends. The registration case is not
-        // collapsed into STS-API-0122.
-        const registrationBlocked = !!(account &&
-          RegistrationGate.blocks(person));
-        if (revoked || disabled || registrationBlocked) {
-          const code = !revoked && registrationBlocked
+        const standing = TokenStanding.refusal(claims, tokenRealm);
+        if (standing === 'unreadable') {
+          errorCodes.mark(res, 'STS-API-0154');
+          return self.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, {
+            error: 'temporarily_unavailable', errors: [
+              'Whether that access token still stands could not be read. ' +
+              'Try again.'] });
+        }
+        if (standing === 'revoked' || standing === 'disabled' ||
+            standing === 'registration') {
+          // The registration case is not collapsed into STS-API-0122
+          // (#1395). The JSON sentence stays the one this gate sends.
+          const code = standing === 'registration'
             ? 'STS-SREG-0014' : 'STS-API-0122';
           errorCodes.mark(res, code);
           if (code === 'STS-SREG-0014') {
@@ -14018,12 +14099,11 @@ class AdminApi {
             'That access token has been revoked, or the account it was ' +
             'issued to is disabled.'] });
         }
-        // AND A TOKEN WHOSE SIGN-ON SESSION HAS ENDED (#446, 2026-10-05) —
-        // see `endedSessionOf()`. `invalid_token`, as for a revoked one: to
-        // the caller it is the same fact, a credential that stopped being
-        // one, and the code says which.
-        const endedSession = self.endedSessionOf(claims, tokenRealm);
-        if (endedSession) {
+        // AND A TOKEN WHOSE SIGN-ON SESSION HAS ENDED (#446, 2026-10-05).
+        // `invalid_token`, as for a revoked one: to the caller it is the
+        // same fact, a credential that stopped being one, and the code says
+        // which.
+        if (standing === 'session') {
           errorCodes.mark(res, 'STS-API-0126');
           res.set('WWW-Authenticate',
                   'Bearer error="invalid_token", scope="' + scopesWanted + '"');
@@ -15396,7 +15476,7 @@ interface OwnerOperation {
   kind: string;
   path?: string;
   pattern?: RegExp;
-  target: (query: any, body: any) => string;
+  target: (query: any, body: any, action: string) => string;
   project?: (answer: any) => any;
 }
 // The application attributes an owner's read answers: the access-control
@@ -15548,10 +15628,14 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
     } },
   { method: 'POST', kind: 'service-account',
     pattern: /^\/users\/([a-z][a-z-]*)$/,
-    target: function target(query, body) {
+    target: function target(query, body, action) {
       log.debug("Entering target().");
+      const named = String(body.user || body.username || '');
       log.debug("Leaving target().");
-      return String(body.user || body.username || '');
+      // THE ACCOUNT THE ACT IS ON (#3215): disable and enable read a name as
+      // `accountDisabledAction()` does, and the rule is asked about that one.
+      return action === 'disable' || action === 'enable'
+        ? stats.personKeyOf(named, { principal: true }) : named;
     } }
 ];
 // THE ACCESS GATE, armed by `xacml/xacml_access_pep.ts` at 23c. A LEAF
@@ -15560,11 +15644,6 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
 import accessGate = require('../common/access_gate');
 // The mode. A LEAF (rule 3): registers nothing, requires only `config`.
 import mode = require('../common/mode');
-// THE AUTHORIZATION SERVER, for the one question the gate asks it (#446):
-// whether the sign-on session a token was issued on is still live. Built at
-// 9 and this module at 19, so this is a cache hit that moves nothing; since
-// #50's R1 a require of a converted module registers no route either.
-import oauth2 = require('../oauth-oidc/oauth2');
 import InstanceSlot = require('../common/instance_slot');
 
 // ---------------------------------------------------------------------------

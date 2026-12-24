@@ -463,6 +463,18 @@
     "en": "31e2cc7e078de787",
     "text": "مجموعة واحدة: قراءة، واستبدال، وتعديل، وحذف"
   },
+  "endpoints.route./scim/v2/Agents.name": {
+    "en": "af9f23d022ffa2e0",
+    "text": "الوكلاء: السرد والإنشاء"
+  },
+  "endpoints.route./scim/v2/Agents/.search.name": {
+    "en": "8a39fd19c4c56a4c",
+    "text": "الوكلاء: البحث عبر POST"
+  },
+  "endpoints.route./scim/v2/Agents/:id.name": {
+    "en": "437a3ad48a172284",
+    "text": "وكيل واحد: القراءة والاستبدال والتعديل والحذف"
+  },
   "endpoints.route./scim/v2/.search.name": {
     "en": "ad4bb06fc5614a1c",
     "text": "البحث عبر نوعي الموارد كليهما"
@@ -1411,25 +1423,117 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agents/clientTokens.name": {
+    "en": "3949787431e823e4",
+    "text": "الرموز التي سيفقدها عميل"
+  },
   "endpoints.route./admin-api/agents/:action.name": {
     "en": "4428fe2e3dc992ed",
     "text": "إجراءات الوكيل"
   },
-  "endpoints.route./admin-api/agent-standing/enable.name": {
-    "en": "2ba6e88d90f7871f",
-    "text": "تفعيل الموافقة الدائمة"
+  "endpoints.route./admin-api/agent-delegations.name": {
+    "en": "b1522cb8f4096811",
+    "text": "تفويضات الوكلاء"
   },
-  "endpoints.route./admin-api/agent-standing/grant.name": {
-    "en": "2f2423b11f3f4c1f",
-    "text": "منح موافقة دائمة"
+  "endpoints.route./admin-api/agent-delegations/:action.name": {
+    "en": "81602e71e8cc8d76",
+    "text": "إجراءات تفويض الوكيل"
   },
-  "endpoints.route./admin-api/agent-standing/run.name": {
-    "en": "5a5b46f327a276ba",
-    "text": "تشغيل موافقة دائمة"
+  "endpoints.route./admin-api/agent-platforms.name": {
+    "en": "1dd516651d749372",
+    "text": "منصات الوكلاء"
+  },
+  "endpoints.route./admin-api/agent-platforms/:action.name": {
+    "en": "d4937ff584d6c080",
+    "text": "إجراءات منصة الوكلاء"
+  },
+  "endpoints.route./admin-api/agent-sessions.name": {
+    "en": "1cd9b23c49955617",
+    "text": "جلسات الوكيل"
+  },
+  "endpoints.route./admin-api/agent-sessions/open.name": {
+    "en": "ecdb32e6b3f2564c",
+    "text": "فتح جلسة وكيل"
+  },
+  "endpoints.route./admin-api/agent-sessions/terminate.name": {
+    "en": "a7fecdb60f431ce2",
+    "text": "إنهاء جلسة وكيل"
+  },
+  "endpoints.route./admin-api/agent-decisions.name": {
+    "en": "1f2bd48d796c98e2",
+    "text": "القرارات بشأن الوكلاء"
+  },
+  "endpoints.route./admin-api/agent-accountability.name": {
+    "en": "ee44c1b732c7b649",
+    "text": "سجل المساءلة عن الوكلاء"
+  },
+  "endpoints.route./admin-api/agent-audit-trail.name": {
+    "en": "a6c2bcac772bc297",
+    "text": "مسار تدقيق الوكيل"
+  },
+  "endpoints.route./admin-api/agent-standing.name": {
+    "en": "2de7b3d3e6800f9f",
+    "text": "الموافقات الدائمة"
   },
   "endpoints.route./admin-api/agent-standing/revoke.name": {
-    "en": "ce62f117047fc8a1",
+    "en": "811321ba360fe3f6",
     "text": "إبطال موافقة دائمة"
+  },
+  "endpoints.route./admin-api/agent-standing/restore.name": {
+    "en": "9903bb74c05fad31",
+    "text": "إعادة موافقة دائمة"
+  },
+  "endpoints.route./admin-api/agent-standing/schedule.name": {
+    "en": "b9cc708596940756",
+    "text": "تقصير موافقة دائمة"
+  },
+  "endpoints.route./admin-api/agent-risk.name": {
+    "en": "971ebfc75e43baf6",
+    "text": "مخاطر الوكلاء"
+  },
+  "endpoints.route./admin-api/agent-risk/:action.name": {
+    "en": "47b6e44e59fe81f1",
+    "text": "إجراءات مخاطر الوكيل"
+  },
+  "endpoints.route./admin-api/agent-hosts.name": {
+    "en": "cee7dfa862b82044",
+    "text": "مضيفو الوكلاء"
+  },
+  "endpoints.route./admin-api/agent-hosts/create.name": {
+    "en": "46b2a532d9f7965b",
+    "text": "إنشاء مضيف وكيل"
+  },
+  "endpoints.route./admin-api/agent-hosts/update.name": {
+    "en": "b547b6fcb889a5f8",
+    "text": "تغيير مضيف وكيل"
+  },
+  "endpoints.route./admin-api/agent-hosts/delete.name": {
+    "en": "f76040a1eed9e72d",
+    "text": "حذف مضيف وكيل"
+  },
+  "endpoints.route./admin-api/agent-hosts/end-session.name": {
+    "en": "1350a70ed4b10638",
+    "text": "إنهاء جلسة مضيف وكيل"
+  },
+  "endpoints.route./admin-api/agent-holds.name": {
+    "en": "1fbdefcf318de2c8",
+    "text": "حجوزات الوكلاء"
+  },
+  "endpoints.route./admin-api/agent-holds/place.name": {
+    "en": "6937d1164d06deb9",
+    "text": "فرض حجز على الوكلاء في مضيف"
+  },
+  "endpoints.route./admin-api/agent-holds/restore.name": {
+    "en": "c311c374dc5a12d5",
+    "text": "رفع حجز عن الوكلاء"
+  },
+  "endpoints.route./admin-api/agent-holds/check.name": {
+    "en": "53a7eaa03f36d5b3",
+    "text": "التحقق من حجز"
+  },
+  "endpoints.route./admin-api/agent-evidence/offer.name": {
+    "en": "e35a99238ecb8de2",
+    "text": "تقديم رابط لدليل عبء العمل"
   },
   "endpoints.route./admin-api/hardware-tokens.name": {
     "en": "386404ef0cf5e649",

@@ -210,6 +210,11 @@ const JOBS = [
   // realm's roster only when that realm's bootstrap window is closed, and
   // then revokes what it granted.
   { file: 'sts_realm_administrators.js', browser: false },
+  // A TOKEN IS JUDGED IN THE REALM THAT ISSUED IT: a service
+  // administrator's token used at two realms, before and after what ends
+  // it. `local: true`: the realms' administrators are ours. It removes its
+  // realm and its people when it passes.
+  { file: 'sts_token_standing.js', browser: false },
   // THE SECURITY ADMINISTRATOR (#645, 2026-11-02): Admin Write refused a
   // Directory → Policies save, a grant of the role and a holder's account;
   // a person holding only the role let through to the save and refused an
@@ -2897,6 +2902,10 @@ const JOBS = [
   // refused session answered with the screen (STS-AUTHN-0180).
   { file: 'sts_stable_subject.js', browser: false, local: true,
     optIn: '444' },
+  // #3215: a person is read by the whole name the directory holds, in a
+  // development and a product realm: RFC 7523 and RFC 7522 assertions, the
+  // sign-in screen, sign-out and disable, and SPNEGO between two realms.
+  { file: 'sts_person_name_resolution.js', browser: false, local: true },
   // D12 (#444): session_reauthentication.js — prompt=login keeps the sid,
   // rotates the <sid>.<handle> cookie, keeps refresh tokens in RFC 9700
   // mode, tells CAEP nothing; another person replaces the session.

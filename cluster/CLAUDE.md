@@ -803,10 +803,28 @@ scheduler.register({
   // or everyMs: () => n, or cron: '0 3 * * *' (UTC, croner), or manualOnly
   off: (realmId) => '',               // why it is off now, or ''
   manual: true,                       // may an administrator Run now
+  unconfirmed: (params) => null,      // what Run now lacks: { errorCode, why }
+  runParams: ['units'],               // the params Run now may send; else none
   timeoutS: 600,                      // default scheduler.runTimeoutS
   run: async (ctx) => ({ summary })   // ctx.stillOwner(), ctx.nowMs(), …
 });
 ```
+
+**RUN NOW IS A SECOND DOOR TO WHAT A JOB'S OWN OPERATION DOES** (#3174), so
+it asks what that operation asks.
+
+* A job whose operation needs a typed confirmation gives `unconfirmed`.
+* **`runParams` names the params a person may send**, and any other is refused.
+  A job's params are also how its owner's own code tells it which key was
+  revoked, so a job that reads one a person must not write leaves it out and
+  says so. A job with no `runParams` is handed none.
+* **Who asked is `ctx.requestedBy` and `ctx.requestedVia`**, from the run's row,
+  on the front and on a worker. A body never reads them out of its params.
+* An operation two-person approval holds names the job it queues (`run`, in
+  `admin-core/dual_control.ts`'s `HELD`), and Run now of that job is held as
+  that operation, once `SchedulerAdmin.readRun()` has passed it.
+* A person is asked for a recent sign-in for every job
+  (`mgmt-api/admin_api.ts`, `RECENT_SIGN_IN_ACTIONS`).
 
 A registration missing a member is refused WHOLE and thrown
 (`STS-SCHED-0009`). A setting of 0 for an interval means OFF, and the page

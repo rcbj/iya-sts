@@ -218,7 +218,9 @@ function childMain() {
       ['/admin-api/logout/:action', 'restore-token', true],
       ['/admin-api/logout/:action', 'global', false],
       ['/admin-api/mail/:action', 'save-template', true],
-      ['/admin-api/mail/:action', 'test', false]
+      ['/admin-api/mail/:action', 'test', false],
+      ['/admin-api/scheduler/:action', 'run', true],
+      ['/admin-api/scheduler/:action', 'step-down', false]
     ];
     const actionWrong = byAction.filter(function (row) {
       const entry = adminApi.ROUTES.filter(function (one) {

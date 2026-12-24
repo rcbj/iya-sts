@@ -122,6 +122,7 @@ function childMain() {
     const stsCrypto = require(ROOT_DIR + '/common/crypto');
     const signer = require(ROOT_DIR + '/tests/protocol/saml_xmldsig.js');
     const audit = require(ROOT_DIR + '/common/audit');
+    const realms = require(ROOT_DIR + '/common/realms');
     const config = require(ROOT_DIR + '/common/config');
     const chain = require(ROOT_DIR +
       '/tests/protocol/token_exchange_chain_kit.js');
@@ -481,6 +482,55 @@ function childMain() {
     '3. a renewed token says what the first said of the agent',
     brief(second) + ' first: ' + JSON.stringify(before));
     const next = second.json.refresh_token || first.json.refresh_token;
+
+    // Where the token register cannot be read, nobody can say which sign-on
+    // the presented token rests on, so nothing is issued or spent.
+    const register = realms.handleFor('admin_stats.tokens')
+      .partition(realms.DEFAULT_ID);
+    const away = async function (ask) {
+      const rows = Array.from(register.entries());
+      register.clear();
+      realms.setOnDemandReader({
+        active: function (handle) {
+          return handle === 'admin_stats.tokens';
+        },
+        journalled: function () {
+          return false;
+        },
+        // As the store's reader: a failure is thrown to who asks strictly.
+        read: function (handle, realmId, key, strict) {
+          if (strict) {
+            throw new Error('the store is away');
+          }
+          return null;
+        }
+      });
+      const got = await ask();
+      realms.setOnDemandReader(null);
+      rows.forEach(function (one) {
+        register.set(one[0], one[1]);
+      });
+      return got;
+    };
+    const renew = function () {
+      return as(renewing.client, { grant_type: 'refresh_token',
+        refresh_token: next });
+    };
+    for (const [what, ask] of [['a refresh', renew],
+      ['an exchange by an agent', function () {
+        return exchange(renewing.client, 'access_token');
+      }]]) {
+      const told = coded('STS-AGENT-0871');
+      const unread = await away(ask);
+      note(refusedAs(unread, HttpStatus.SERVICE_UNAVAILABLE,
+                     'temporarily_unavailable') &&
+        coded('STS-AGENT-0871') === told + 1,
+      '3. ' + what + ' whose token cannot be looked up is refused, to be ' +
+        'asked again', brief(unread));
+      const later = await ask();
+      note(later.status === HttpStatus.OK, '3. and ' + what + ' with the ' +
+        'same token is answered once it can be', brief(later));
+    }
     delegations.revoke(relationship);
     const gone = await as(renewing.client, { grant_type: 'refresh_token',
       refresh_token: next });

@@ -172,13 +172,18 @@
     },
     "agent-hold-placed": {
       "subject": "En begränsningsspärr sattes på {{service}}",
-      "text": "{{actor}} satte en begränsningsspärr för {{user}} på agentvärden {{host}}.\n\nBestående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.\n",
-      "html": "<p><strong>{{actor}}</strong> satte en begränsningsspärr för <strong>{{user}}</strong> på agentvärden <strong>{{host}}</strong>.</p><p>Bestående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.</p>"
+      "text": "{{actor}} satte en begränsningsspärr för {{user}} på agentvärden {{host}}.\n\nStående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.\n",
+      "html": "<p><strong>{{actor}}</strong> satte en begränsningsspärr för <strong>{{user}}</strong> på agentvärden <strong>{{host}}</strong>.</p><p>Stående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.</p>"
     },
     "agent-hold-restored": {
       "subject": "En begränsningsspärr hävdes på {{service}}",
-      "text": "{{actor}} hävde begränsningsspärren för {{user}} på agentvärden {{host}}.\n\nBestående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.\n",
-      "html": "<p><strong>{{actor}}</strong> hävde begränsningsspärren för <strong>{{user}}</strong> på agentvärden <strong>{{host}}</strong>.</p><p>Bestående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.</p>"
+      "text": "{{actor}} hävde begränsningsspärren för {{user}} på agentvärden {{host}}.\n\nStående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.\n",
+      "html": "<p><strong>{{actor}}</strong> hävde begränsningsspärren för <strong>{{user}}</strong> på agentvärden <strong>{{host}}</strong>.</p><p>Stående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.</p>"
+    },
+    "agent-approval-waiting": {
+      "subject": "En agents begäran väntar på ditt godkännande på {{service}}",
+      "text": "Hej {{user}},\n\nEn agent vill göra något som kräver godkännande, och du är en av dem som kan svara. Logga in i användarportalen och öppna Agentgodkännanden för att se åtgärden, resursen och uppgifterna, och godkänn eller neka begäran.\n\nBegäran gick genom dessa agenter, i den här ordningen: {{agents}}\n\nInget händer om ingen godkänner den.\n",
+      "html": "<p>Hej <strong>{{user}}</strong>,</p><p>En agent vill göra något som kräver godkännande, och du är en av dem som kan svara. Logga in i användarportalen och öppna Agentgodkännanden för att se åtgärden, resursen och uppgifterna, och godkänn eller neka begäran.</p><p>Begäran gick genom dessa agenter, i den här ordningen: <strong>{{agents}}</strong></p><p>Inget händer om ingen godkänner den.</p>"
     },
     "agent-state": {
       "subject": "En agent har ändrat tillstånd på {{service}}",

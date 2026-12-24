@@ -503,7 +503,7 @@ async function holdRules(cast, id) {
   const twice = await call('POST', HOLDS + '/restore',
     { holdId: placed.hold.id });
   check('a second restore is refused', function () {
-    refused(twice, HttpStatus.BAD_REQUEST, 'That hold is already restored.');
+    refused(twice, HttpStatus.BAD_REQUEST, 'That hold is already lifted.');
   });
   await toldOf(placed.hold.id, id);
   log.debug('Leaving holdRules().');

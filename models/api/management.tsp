@@ -4601,6 +4601,23 @@ namespace IyaSts.Api.Management {
     `leaderAtRequest`?: NullableObject117
   }
 
+@component model `SchedulerRunAccepted` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `error`?: string;
+    `error_description`?: string;
+    `accepted`?: boolean;
+    `runId`?: string;
+    `alreadyQueued`?: boolean;
+    `run`?: `WithRunIdJobIdRealm2`;
+    `href`?: string;
+    `command`?: string;
+    `leaderAtRequest`?: NullableObject117;
+    @js(#{`description`:"True when two-person approval holds the run: nothing is queued, and `approval` is the held act."}) `pending`?: boolean;
+    `approval`?: `DualControlRequest`
+  }
+
 @component model `WithNameTitleDescription` {
     `name`?: string;
     `title`?: string;
@@ -14878,7 +14895,7 @@ op `getScheduler`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
   #{
     `operationId`:"runSchedulerJob",
     `summary`:"Queue a run of one job now",
-    `description`:"Writes a queued run of `job` (in `realm`, for a realm-scoped job) that the scheduler's leader starts at its next tick, wherever this request was answered — 202 with its `runId` and `href`. A second request while one is queued answers the same run (`alreadyQueued`). Refused 404 for an unknown job, 400 for a job that runs on its schedule only, is off (with the reason: its setting, scheduler.enabled, or development mode), or names a realm that does not exist; 403 to a realm administrator for a service job or another realm.\n\n**Mirrors** `POST /admin/scheduler` on the admin console.",
+    `description`:"Writes a queued run of `job` (in `realm`, for a realm-scoped job) that the scheduler's leader starts at its next tick, wherever this request was answered — 202 with its `runId` and `href`. A second request while one is queued answers the same run (`alreadyQueued`). Refused 404 for an unknown job, 400 for a job that runs on its schedule only, is off (with the reason: its setting, scheduler.enabled, or development mode), or names a realm that does not exist; 403 to a realm administrator for a service job or another realm. A person must have signed in recently. Where the job's own operation needs a confirmation, `params.confirm` must carry it; where that operation is held by two-person approval, so is this, and the 202 says `pending`. A member of `params` the job does not take from a caller is refused.\n\n**Mirrors** `POST /admin/scheduler` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{
@@ -14913,7 +14930,7 @@ op `runSchedulerJob`(@js(#{`examples`:#[#{`job`:"pki.crl-directory-refresh"}]}) 
     }) `params`?: {}
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors14`,
-  `responses/202/content/application~1json/schema`: `WithOkMessageErrors14`,
+  `responses/202/content/application~1json/schema`: `SchedulerRunAccepted`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors14`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -21804,7 +21821,7 @@ op `getIssuedSet`(@js(#{`examples`:#["no-such-set"]}) `parameters/0/schema`: str
   #{
     `operationId`:"revokeToken",
     `summary`:"Revoke one token",
-    `description`:"By `jti`, or by pasting the whole token — what somebody has in their hand when they want a token invalidated is the token, not its identifier. A pasted token's SIGNATURE IS NOT VERIFIED and that is safe rather than sloppy: the only thing read out of it is the `jti`, which is then looked up in this service's own registry, so a forged token yields an identifier this service never issued and revoking one of those invalidates nothing.\n\nThis is the SAME revocation set RFC 7009's /oauth2/revoke writes to, so the token immediately introspects as inactive, is refused by UserInfo with `invalid_token`, and fails the refresh grant with `invalid_grant`.\n\n**Mirrors** `POST /admin/tokens` on the admin console.",
+    `description`:"By `jti`, or by pasting the whole token — what somebody has in their hand when they want a token invalidated is the token, not its identifier. Only the `jti` is read out of a pasted token.\n\n**Revoke a token in the realm that issued it.** A pasted token that this realm neither recorded nor signed is refused, nothing is changed, and the refusal names the realm to do it in where the token's issuer does.\n\nThis is the SAME revocation set RFC 7009's /oauth2/revoke writes to, so the token immediately introspects as inactive, is refused by UserInfo with `invalid_token`, and fails the refresh grant with `invalid_grant`.\n\n**Mirrors** `POST /admin/tokens` on the admin console.",
     `tags`:#["Tokens"],
     `responses`:#{
       `200`:#{
@@ -55387,7 +55404,7 @@ op `clearAgentCompromise`(
       #{`name`:"delegation",`in`:"query",`required`:false,`schema`:null,`description`:"The holds at every host of the agent that receives this delegation. person in the answer is who the delegation begins with, when that is a person."},
       #{`name`:"platform",`in`:"query",`required`:false,`schema`:null,`description`:"The holds at the host this platform registration names."},
       #{`name`:"person",`in`:"query",`required`:false,`schema`:null,`description`:"The holds on one person, by username or distinguished name."},
-      #{`name`:"state",`in`:"query",`required`:false,`schema`:null,`description`:"held or cleared. An unknown value matches nothing."},
+      #{`name`:"state",`in`:"query",`required`:false,`schema`:null,`description`:"held, or cleared for one that was lifted. An unknown value matches nothing."},
       #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page of the match to return. A page past the end returns the last one."},
       #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."}
     ],
@@ -55435,14 +55452,14 @@ op `placeAgentHold`(
   "post",
   #{
     `operationId`:"restoreAgentHold",
-    `summary`:"Clear a restriction hold after review (#3028)",
-    `description`:"Clears the hold named by `holdId`. A hold that is already restored is refused, and of several restores at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.\n\n**Mirrors** `POST /admin/agent-holds` on the admin console.",
+    `summary`:"Lift a restriction hold after review (#3028)",
+    `description`:"Lifts the hold named by `holdId`; its `status` is then `cleared`. A hold that is already lifted is refused, and of several such requests at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.\n\n**Mirrors** `POST /admin/agent-holds` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
-      `200`:#{`description`:"The hold is cleared. Standing approvals are unchanged.",`content`:#{`application/json`:#{`schema`:null}}},
+      `200`:#{`description`:"The hold is lifted. Standing approvals are unchanged.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
       `403`:#{`description`:"The caller is neither an administrator nor an owner or operator of the host, or is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
-      `503`:#{`description`:"Whether this was the first restore could not be confirmed; the hold stays.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"Whether this was the first request to lift it could not be confirmed; the hold stays.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
@@ -55462,7 +55479,7 @@ op `restoreAgentHold`(
   #{
     `operationId`:"checkAgentHold",
     `summary`:"Whether an agent may proceed on a host (#3028)",
-    `description`:"Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared` or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `no console page — a gateway or a script asks it` on the admin console.",
+    `description`:"Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared`, for a hold that was lifted, or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `no console page — a gateway or a script asks it` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The agent is not held. A held agent is not this answer.",`content`:#{`application/json`:#{`schema`:null}}},

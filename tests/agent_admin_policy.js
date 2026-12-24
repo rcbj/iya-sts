@@ -535,6 +535,7 @@ function changed(t) {
 function deputies(t) {
   log.debug('Entering deputies().');
   const state = {};
+  let multi = false;
   const one = new AgentAdministration(Object.assign(
     AgentAdministration.defaultDeps(), {
       agents: function () {
@@ -551,7 +552,12 @@ function deputies(t) {
       },
       accounts: function () {
         return { disabledState: function (name) {
-          return state['uid=' + name + ',o=t'];
+          return state[name];
+        } };
+      },
+      cells: function () {
+        return { isMulti: function () {
+          return multi;
         } };
       } }));
   const { ask } = asker(build(), true);
@@ -565,6 +571,11 @@ function deputies(t) {
       one.objectFacts(OWNER, 'agent', '1')), row[2],
     '1. a deputy, with owners ' + row[0] + ' and ' + row[1]);
   });
+  multi = true;
+  state['uid=a,o=t'] = 'gone';
+  state['uid=b,o=t'] = 'gone';
+  t.equal(ask('agent', 'update', OWNER, one.objectFacts(OWNER, 'agent', '1')),
+    WRITE, '1. a deputy, with owners who may be in another cell');
   const unread = new AgentAdministration(Object.assign(
     AgentAdministration.defaultDeps(), { ownership: function () {
       return { identityOf: function () {

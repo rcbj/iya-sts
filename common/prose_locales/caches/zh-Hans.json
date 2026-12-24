@@ -555,6 +555,18 @@
     "en": "37ee5778f968cdd3",
     "text": "不会过期：其记录一旦变化即被替换（每次使用时都会比较记录的字节），并随记录一起删除；从不持久化。"
   },
+  "caches.store.ldap.agent-index.title": {
+    "en": "88675234d8dc7f16",
+    "text": "目录代理凭证索引"
+  },
+  "caches.store.ldap.agent-index.description": {
+    "en": "9d3d2a00b919d54c",
+    "text": "代理记录的每个凭证引用到其在 ou=agents 下条目的映射，因此在令牌端点查找某个 OAuth 客户端的代理时无需读取登记册（#3028）。"
+  },
+  "caches.store.ldap.agent-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "条目在写入之后的首次查找时，于每个进程中重新读取。每个领域一个索引。"
+  },
   "caches.store.ldap.credential-tallies.title": {
     "en": "41d340493639d53a",
     "text": "人员与凭据持有者计数"
@@ -570,6 +582,18 @@
   "caches.store.ldap.credential-tallies.lifetime": {
     "en": "e89a24bb9d11f866",
     "text": "直到本领域的 ou=users 下有任何写入为止；在把目录作为存储窗口持有的进程中，最多十秒。"
+  },
+  "caches.store.ldap.delegation-index.title": {
+    "en": "f2b1bba782b45424",
+    "text": "目录委托索引"
+  },
+  "caches.store.ldap.delegation-index.description": {
+    "en": "c870c70e9942855e",
+    "text": "按每项委托关系所指名的对象编制索引，因此令牌请求无需读取 ou=delegations 下的每个条目即可找到所需关系（#3028）。"
+  },
+  "caches.store.ldap.delegation-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "条目在写入之后的首次查找时，于每个进程中重新读取。每个领域一个索引。"
   },
   "caches.store.ldap.device-index.title": {
     "en": "cb268f1d4224510b",
@@ -668,8 +692,8 @@
     "text": "强制：每个领域 64 个容器列表，丢弃最旧的，下次被请求时重新遍历。"
   },
   "caches.store.ldap.subtree-listings.lifetime": {
-    "en": "57e3e963207e4be2",
-    "text": "直到该容器下有条目被添加、移除，或在未指明位置的情况下被写入；每个被列出的容器一个条目。"
+    "en": "03bcef903fcff157",
+    "text": "直到有内容在未指明位置的情况下被写入。写入该容器下的条目会单独重新读取。"
   },
   "caches.store.ldap.username-index.title": {
     "en": "f619a8c6ea91bc8f",

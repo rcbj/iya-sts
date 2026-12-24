@@ -240,6 +240,57 @@ function main() {
     w.note(renewal.use(mint(other, 'Bearer')).code === 'STS-AGENT-0395',
       '4. a register that cannot say refuses');
     w.agents.recordsClient = asked;
+    // The directory itself, away: the register says so and not "no agent has
+    // a client".
+    const real = credentials.agentStore;
+    credentials.agentStore = function (method) {
+      if (method === 'anyAgentReference') {
+        throw new Error('the directory is away');
+      }
+      return real.apply(credentials, arguments);
+    };
+    const away = renewal.use(mint(other, 'Bearer')).code;
+    const advertised = w.agents.anyClient();
+    credentials.agentStore = real;
+    w.note(away === 'STS-AGENT-0395' && advertised === false,
+      '4. nor does a directory that is away make it an ordinary client\'s',
+      away + ' ' + advertised);
+
+    // The token register's index, away: nothing is counted as revoked, so
+    // the client is not recorded.
+    const realms = w.load('common/realms');
+    const unlisted = client('unlisted');
+    const itsOwn = held(unlisted);
+    const index = function (answer) {
+      realms.setOnDemandReader({
+        active: function (handle) {
+          return handle === 'admin_stats.tokens';
+        },
+        journalled: function () {
+          return false;
+        },
+        read: function () {
+          return { present: false };
+        },
+        byIndex: answer
+      });
+    };
+    // As the store answers it: what it cannot read is thrown where it was
+    // asked strictly, and nothing otherwise.
+    index(function (handle, realmId, value, strict) {
+      if (strict) {
+        throw new Error('the index is away');
+      }
+      return [];
+    });
+    const to = agent('unlisted');
+    const unasked = bind(to, unlisted);
+    realms.setOnDemandReader(null);
+    w.note(unasked.ok === false && w.agents.recordsClient(unlisted) === false &&
+      live(itsOwn) === 3, '3. nor is a client recorded where the index of ' +
+      'its tokens cannot be read', JSON.stringify(unasked).slice(0, 300));
+    w.note(bind(to, unlisted).ok === true && live(itsOwn) === 0,
+      '3. and it is, with its tokens revoked, once it can be');
 
     // 5.
     const server = new oauth2.OAuth2Server(

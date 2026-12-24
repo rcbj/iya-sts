@@ -234,6 +234,18 @@ an administrator to manage it. An access token carrying `owner:write` reaches
 the acts on that agent, and `owner:read` reads it. A member of a group that
 owns the agent counts as an owner.
 
+An agent, a delegation, a platform registration, and an agent host name a person,
+a group, or an application by its entry and not by its name. One that is renamed
+keeps what it had. When it is deleted, they show a distinguished name that says
+who it was and that nobody has, and somebody created later under the same name is
+not the owner, the operator, the deputy, or the delegator. An LDAP client reads
+these attributes as they are stored: `entryUUID=`, the entry's `entryUUID`, `+`,
+and the distinguished name it had. It can write an ordinary distinguished name.
+A name that nobody in the directory has is refused, so an owner is added before
+the agent. In a service of several cells, name a person in the cell they are
+homed in; the other cells show the stored reference and keep it.
+A restriction hold is on the person and not on their name, in the same way.
+
 | | Owner | Operator | Administrator |
 |---|---|---|---|
 | Lifecycle and credential acts, purpose, expiry | yes | yes | yes |
@@ -776,7 +788,7 @@ Each has:
 A gateway that sends the same `X-Request-ID` to AuthZEN and to the tool ties
 the decision to the tool call. A signal is a change to the agent (its state,
 its risk level, its owner or sponsor), to a delegation or a credential of the
-agent's, an approval revoked, or a hold placed or restored; it is recorded in
+agent's, an approval revoked, or a hold placed or lifted; it is recorded in
 each session it is about that has not ended. Tokens are never
 recorded: an opaque word or an `access_token=` value is replaced.
 
@@ -979,11 +991,12 @@ every agent acting for that person there. The person has to be in the realm's
 directory and the host in its register. From the moment it is answered, a
 request for a token is refused by every process and every node, and a token
 the agent already holds is not active. It is active again once the hold is
-lifted, if it has not expired. A hold on any host of the agent stops it. `restore`
-takes the `holdId` and clears it. A hold already restored is refused, and of
-several restores at once one succeeds. `check` answers whether an agent may
-proceed; a check that names no user is refused while anybody is held on that
-host, and so is one that names a user the directory cannot identify.
+lifted, if it has not expired. A hold on any host of the agent stops it.
+`restore` takes the `holdId` and lifts that hold, whose `status` is then
+`cleared`. A hold already lifted is refused, and of several such requests at
+once one succeeds. `check` answers whether an agent may proceed; a check that
+names no user is refused while anybody is held on that host, and so is one
+that names a user the directory cannot identify.
 
 `place` and `restore` take a `reason`, one line of at most 1024 characters. It
 is kept on the hold and in the audit log, as the words of whoever gave it.
@@ -992,36 +1005,36 @@ is kept on the hold and in the audit log, as the words of whoever gave it.
 `person` and `state`. **A hold is never on an agent, a delegation or a
 platform.** `agent`, `delegation` and `platform` answer the holds at the hosts
 these run on, and those hosts. The answer says which holds the caller may
-restore and where they may place one.
+lift and where they may place one.
 
 **Directory → Agent holds** in the console is that list, and it places and
-restores holds. The page of an agent, of a delegation and of a platform leads
+lifts holds. The page of an agent, of a delegation and of a platform leads
 to it. A hold leaves alone what the same agents do for somebody else, or on
 another host. To stop more, suspend the
 [delegation](agent-delegation.md#in-the-console), suspend or quarantine the
 agent, or suspend the [platform](#agent-platforms).
 
-An administrator places and restores holds. So does an owner or an operator
+An administrator places and lifts holds. So does an owner or an operator
 of that host, with a token that carries `owner:write`, on that host alone; an
 administrator can take this away with the `ownerAgentHostActions` parameter
 of the access-control policy. An agent never does, whatever its token
-carries. The person held cannot restore the hold on themselves, an
+carries. The person held cannot lift the hold on themselves, an
 administrator included; another administrator or operator does.
 
 A hold stops standing approvals from being used and removes none of them. The
 answer lists the ones the person has on that host, or `null` when they cannot
 be read.
 
-The person and every administrator of the realm are told when a hold is
-placed and when it is restored, by mail and under **Agent notifications** on
-the portal. Placing a hold that is already in place, and a refused restore,
-tell nobody. A message that cannot be sent is recorded in the audit log as
-`agent.notice.failed` and does not undo the hold. A notice is kept for 90
-days, and a person keeps their newest 200. At most 100 administrators are
-told of one hold.
+The person and every administrator of the realm are told when a hold is placed
+and when it is lifted, by mail and under **Agent notifications** on the
+portal. Placing a hold that is already in place, and a refused request to lift
+one, tell nobody. A message that cannot be sent is recorded in the audit log
+as `agent.notice.failed` and does not undo the hold. A notice is kept for 90
+days, and a person keeps their newest 200. At most 100 administrators are told
+of one hold.
 
-A realm holds at most 10000 holds. Cleared ones make room for new ones. When
-every one is still held, a new hold is refused until one is restored: a
+A realm holds at most 10000 holds. Lifted ones make room for new ones. When
+every one is still held, a new hold is refused until somebody lifts one: a
 hold is never lifted to make room.
 
 ## The workload-evidence link
@@ -1066,7 +1079,7 @@ delivery, retries and stream settings.
 | the agent's lifecycle changed | `agent-status-changed`, with `current_status` and `previous_status` |
 | the owner or the sponsor changed | `agent-ownership-changed`, with `role`. It does not name the person |
 | a delegation was granted, suspended, resumed or revoked | `agent-delegation-changed`, with `delegation_id` and `change` |
-| a hold was placed or restored | `agent-hold-changed`, with `hold_id` and `change` |
+| a hold was placed or lifted | `agent-hold-changed`, with `hold_id` and `change`, `placed` or `restored` |
 | an approval was withdrawn, or a standing approval revoked | `agent-approval-revoked`, with `approval_id` |
 | the agent's runtime was reported compromised | `agent-runtime-compromised` |
 
