@@ -32,6 +32,7 @@ sts-devices.workspace = true
 sts-directory.workspace = true
 sts-registers.workspace = true
 sts-report.workspace = true
+sts-risk.workspace = true
 sts-logout.workspace = true
 sts-saml.workspace = true
 sts-ws-federation.workspace = true
@@ -90,6 +91,8 @@ mysql_async.workspace = true
 # A database of its own for each test that starts twice over one store.
 postgres-openssl.workspace = true
 tokio-postgres.workspace = true
+# What the service logged, for a test that was answered 503.
+tracing-subscriber.workspace = true
 # The generated gRPC clients and the HTTP/2 under them, which drive SPIFFE's
 # listeners in the tests.
 sts-spiffe = { workspace = true, features = ["client"] }

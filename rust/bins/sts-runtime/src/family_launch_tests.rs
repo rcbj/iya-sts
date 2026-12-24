@@ -5,8 +5,6 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::HashMap;
-
 use axum::body::Body;
 use sts_core::settings::Settings;
 use tower::ServiceExt;
@@ -31,7 +29,10 @@ async fn started(units: bool, notice: bool) -> Stack {
         "persistence": { "mode": "memory", "atomicUnits": units },
         "security": { "protocolLeavingNotice": notice },
     });
-    let settings = Arc::new(Settings::new(operator, HashMap::new()));
+    let settings = Arc::new(Settings::new(
+        operator,
+        crate::test_environment::dials_nobody(),
+    ));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();
     stack

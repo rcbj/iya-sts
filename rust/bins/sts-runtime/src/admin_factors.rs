@@ -11,6 +11,8 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
+use sts_core::errors::codes;
+use sts_core::log::tag;
 use sts_core::settings::Settings;
 use sts_credentials::app_passwords::{AppPasswords, DOORS};
 use sts_credentials::credentials::{without_username, Credentials};
@@ -20,6 +22,7 @@ use sts_credentials::webauthn::policy::{clear_selection, WebauthnPolicy};
 use sts_credentials::webauthn::trust::recorded_algorithms;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::paging::{Options, Paging};
+use sts_mgmt_api::setup::Answered;
 use sts_registers::js;
 
 use super::views::text_of;
@@ -40,6 +43,7 @@ pub struct ConsoleFactors {
     pub credentials: Arc<Credentials>,
     pub webauthn: Arc<WebauthnPolicy>,
     pub settings: Arc<Settings>,
+    pub risk: Arc<crate::risk::Risk>,
 }
 
 fn on(facts: &Json, name: &str) -> bool {
@@ -163,6 +167,45 @@ fn or_null(value: &Json) -> Json {
 }
 
 impl ConsoleFactors {
+    /// One passkey's archived attestation and its RFC 4998 record, as it
+    /// was kept when the passkey was enrolled.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn passkey_evidence(&self, asked: &Asked<'_>) -> Answered {
+        let said = |name: &str| {
+            let given = asked.query.get(name).and_then(Json::as_str);
+            given.unwrap_or_default()
+        };
+        let (username, id) = (said("username").trim(), said("credentialId"));
+        let refuse = |status, code, why: &str| Answered {
+            status,
+            body: json!({ "errors": [why] }),
+            code: Some(code),
+        };
+        if username.is_empty() || id.is_empty() {
+            return refuse(
+                400,
+                codes::STS_AUTHN_0421,
+                "username and credentialId are required.",
+            );
+        }
+        let keys = self.credentials.keys_of(username);
+        let evidence = keys
+            .iter()
+            .find(|key| key["credentialId"] == id)
+            .map(|key| &key["attestation"]["evidence"])
+            .filter(|evidence| js::truthy(evidence));
+        match evidence {
+            Some(evidence) => Answered::ok(json!({
+                "username": username, "credentialId": id,
+                "evidence": evidence })),
+            None => refuse(
+                404,
+                codes::STS_AUTHN_0422,
+                "This passkey has no archived attestation evidence.",
+            ),
+        }
+    }
+
     /// `appPasswordsJson(query)`: one person's app passwords, never a hash.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn app_passwords_json(&self, asked: &Asked<'_>) -> Json {
@@ -369,12 +412,32 @@ impl ConsoleFactors {
                 Some(self.credentials.backup_codes().report())
             }
             "getWebauthnSettings" => {
-                // `mds`, the FIDO metadata in force, is left out until
-                // something here keeps it: the page then says it is unknown.
-                Some(self.webauthn.report())
+                let mut report = self.webauthn.report();
+                if let Some(mds) = self.metadata_in_force() {
+                    report["mds"] = mds;
+                }
+                Some(report)
             }
             _ => None,
         }
+    }
+
+    /// `riskDatasets.mdsSnapshot()`: the FIDO metadata a passkey is judged
+    /// by. Nothing where the store cannot say: the page then says that it
+    /// is unknown.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn metadata_in_force(&self) -> Option<Json> {
+        let read = self.risk.settle(self.risk.datasets.mds_state());
+        let (code, why) = match read {
+            Ok(Ok(state)) => return Some(state),
+            Ok(Err(refusal)) => (refusal.code, refusal.why),
+            Err(why) => (codes::STS_RISK_0005, why),
+        };
+        tracing::warn!(
+            "{}webauthn: the FIDO metadata in force could not be read: {why}",
+            tag(code)
+        );
+        None
     }
 
     /// `mfaRosterJson(req)`, from the users list of the same query.

@@ -7,8 +7,7 @@
 //! SAML 2.0, SAML 1.1, WS-Trust and WS-Federation ask through it.
 //!
 //! WHAT IS NOT BUILT YET REFUSES, where something would have been decided on
-//! it. No risk is assessed, so where its engines are enforced a person is
-//! refused unless the session carries an assessment a Node service made.
+//! it.
 //!
 //! [`SignInGateSlot`] is the same gate as the central sign-in asks it, where
 //! a session starts.
@@ -22,10 +21,8 @@ use sts_authn_api::ports::SignInGate;
 use sts_authn_api::wiring::DirectoryPorts;
 use sts_core::errors::codes;
 use sts_core::log::tag;
-use sts_core::mode::Mode;
 use sts_core::realm;
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::settings::Settings;
 use sts_credentials::phishing::PhishingResistance;
 use sts_directory::{AccountLock, EntryExt};
 use sts_pdp::answer::Answer;
@@ -82,6 +79,59 @@ fn satisfied(
     out
 }
 
+/// `authn_mechanisms.{ofEvent,satisfiedBy}()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn mechanisms_used(
+    sign_in: SignIn<'_>,
+    credentials: &sts_credentials::credentials::Credentials,
+) -> Vec<String> {
+    satisfied(sign_in, |event| {
+        mechanisms::of_event(event, |key| {
+            token_of(credentials, key).is_some_and(|t| t["status"] == "active")
+        })
+    })
+}
+
+/// `hardware_tokens.byKey()`.
+fn token_of(
+    credentials: &sts_credentials::credentials::Credentials,
+    key: &str,
+) -> Option<Json> {
+    credentials.register()?.by_key(key)
+}
+
+/// `hardware_tokens.byKey()`, as the gate asks it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn held_token(
+    credentials: &sts_credentials::credentials::Credentials,
+    key: &str,
+) -> Option<HeldToken> {
+    token_of(credentials, key).map(|token| HeldToken {
+        status: text(&token["status"]).to_string(),
+        holder: text(&token["holder"]).to_string(),
+    })
+}
+
+/// `mfa_mechanisms.{ofEvent,satisfiedBy}()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn second_factors_used(sign_in: SignIn<'_>) -> Vec<String> {
+    satisfied(sign_in, |event| {
+        mechanisms::second_factor_of_event(event)
+            .into_iter()
+            .collect()
+    })
+}
+
+/// `phishing_resistance.factOf()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn phishing_fact(sign_in: SignIn<'_>) -> Json {
+    let earned = match sign_in {
+        SignIn::Event(event) => PhishingResistance::of_event(event),
+        SignIn::Session(session) => PhishingResistance::of_session(session),
+    };
+    json!(PhishingResistance::fact_of(&earned))
+}
+
 /// What the gate asks beside the policies, in the ambient realm.
 struct Facts {
     devices: Arc<crate::devices::Register>,
@@ -91,11 +141,11 @@ struct Facts {
     dir: Arc<LiveDir>,
     lifecycle: Arc<RealmLifecycle>,
     people: DirectoryPorts,
+    credentials: Arc<sts_credentials::credentials::Credentials>,
     policies: SignInPolicies,
     passkeys: Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>,
     audit: Arc<sts_audit::AuditLog>,
-    settings: Arc<Settings>,
-    mode: Arc<Mode>,
+    risk: Arc<crate::risk::Risk>,
 }
 
 impl Facts {
@@ -126,52 +176,6 @@ impl Facts {
     }
 }
 
-impl Facts {
-    // `RiskEngine.enforced()`, where sign-ins are assessed at all.
-    fn enforces_risk(&self) -> bool {
-        let on = |key| self.settings.value_of(key).as_bool();
-        on("risk.assessSignIns")
-            && (!self.mode.observes_risk_only()
-                || on("risk.enforceInDevelopment"))
-    }
-
-    // `RiskEngine.factsOf()` of the assessment a session carries.
-    fn risk_of_session(&self, session: &Json) -> Option<Json> {
-        let risk = &session["risk"];
-        let on = |key| self.settings.value_of(key).as_bool();
-        if text(&risk["level"]).is_empty() || !on("risk.assessSignIns") {
-            return None;
-        }
-        let amr = list(&session["amr"]);
-        let by_email =
-            session["events"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|event| {
-                    text(&event["context"]["credential"]["kind"])
-                        .starts_with("email-")
-                });
-        let satisfied = if amr.iter().any(|a| a == "hwk") {
-            json!(["security-key", "second-factor"])
-        } else if text(&session["acr"]) == "mfa" && !by_email {
-            json!(["second-factor"])
-        } else {
-            json!([])
-        };
-        Some(json!({
-            "level": risk["level"],
-            "score": risk["score"].as_f64(),
-            "signals": list(&risk["signals"]),
-            "satisfied": satisfied,
-            "enforced": self.enforces_risk(),
-            "assessmentId": text(&risk["assessmentId"]),
-            "tlsOnly": risk["tlsOnly"] == json!(true),
-            "country": text(&risk["country"]),
-        }))
-    }
-}
-
 // The gate reads a fault here as the fact being absent, so each of these
 // answers the refusing way itself.
 impl IssuanceFacts for Facts {
@@ -191,7 +195,7 @@ impl IssuanceFacts for Facts {
         Ok(status.is_some_and(|s| !s.is_empty() && s != "active"))
     }
     fn risk(&self, _: &str, asked: &Json) -> Asked<Option<Json>> {
-        Ok(self.risk_of_session(&asked["session"]))
+        Ok(self.risk.facts_for_issuance(asked))
     }
     fn current_device(&self, realm: &str, fact: &Json) -> Asked<Option<Json>> {
         Ok(self.devices.in_realm(realm, |all| all.current(fact)))
@@ -241,7 +245,7 @@ impl IssuanceFacts for Facts {
         Ok(self.allowed(application, person, "mechanisms"))
     }
     fn mechanisms_of(&self, sign_in: SignIn<'_>) -> Vec<String> {
-        satisfied(sign_in, mechanisms::of_event)
+        mechanisms_used(sign_in, &self.credentials)
     }
     fn allowed_second_factors(
         &self,
@@ -252,24 +256,16 @@ impl IssuanceFacts for Facts {
         Ok(self.allowed(application, person, "secondFactors"))
     }
     fn second_factors_of(&self, sign_in: SignIn<'_>) -> Vec<String> {
-        satisfied(sign_in, |event| {
-            mechanisms::second_factor_of_event(event)
-                .into_iter()
-                .collect()
-        })
+        second_factors_used(sign_in)
     }
     fn phishing_resistance(&self, sign_in: SignIn<'_>) -> Asked<Json> {
-        let earned = match sign_in {
-            SignIn::Event(event) => PhishingResistance::of_event(event),
-            SignIn::Session(session) => PhishingResistance::of_session(session),
-        };
-        Ok(json!(PhishingResistance::fact_of(&earned)))
+        Ok(phishing_fact(sign_in))
     }
     fn latest_event_of(&self, session: &Json) -> Asked<Option<Json>> {
         Ok(PhishingResistance::latest_event_of(session).cloned())
     }
-    fn hardware_token(&self, _: &str, _: &str) -> Asked<Option<HeldToken>> {
-        missing("the hardware token register")
+    fn hardware_token(&self, _: &str, key: &str) -> Asked<Option<HeldToken>> {
+        Ok(held_token(&self.credentials, key))
     }
     fn audit(&self, _: &str, row: Object) {
         self.audit.audit(&Json::Object(row));
@@ -435,6 +431,7 @@ impl Issuance {
                 settings: deps.settings.clone(),
                 mode: deps.mode.clone(),
             },
+            credentials: deps.credentials.clone(),
             policies: SignInPolicies::new(
                 registers.dir.clone(),
                 deps.settings.clone(),
@@ -442,8 +439,7 @@ impl Issuance {
             ),
             passkeys: deps.passkeys.clone(),
             audit: deps.audit.clone(),
-            settings: deps.settings.clone(),
-            mode: deps.mode.clone(),
+            risk: deps.risk.clone(),
             engines: engines.clone(),
         });
         let pep = Arc::new(RolePep::new(
@@ -469,38 +465,10 @@ impl Issuance {
         }
     }
 
-    // A person whose risk has to be decided on and was never assessed.
-    fn refused_on_risk(&self, asked: &Json) -> Option<Answer> {
-        let subject = &asked["subject"];
-        if text(&subject["kind"]) != "user"
-            || subject["authenticated"] == json!(false)
-            || !self.facts.enforces_risk()
-            || self.facts.risk_of_session(&asked["session"]).is_some()
-        {
-            return None;
-        }
-        tracing::warn!(
-            "{}issuance: {} was refused for \"{}\": risk.assessSignIns is on \
-             and its engines are enforced here, the session carries no \
-             assessment, and this runtime has no risk engine to ask yet.",
-            tag(codes::STS_RISK_0016),
-            text(&subject["name"]),
-            text(&asked["application"]),
-        );
-        Some(Answer::refused(
-            "Deny",
-            "The sign-in could not be assessed.",
-            Some(codes::STS_RISK_0016),
-        ))
-    }
-
     /// `gate.check(asked)`, `asked` as Node's callers write it but for its
     /// `kind`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn check(&self, kind: Kind, asked: &Json) -> Answer {
-        if let Some(refused) = self.refused_on_risk(asked) {
-            return refused;
-        }
         self.gate.check(&realm::current_id(), kind, asked)
     }
 
@@ -718,9 +686,6 @@ impl sts_registers::roles::SelectedRoles for RoleSelection {
 ///
 /// AN EMPTY SLOT REFUSES: a session nobody was asked about is one an
 /// application may have narrowed.
-///
-/// RISK IS NOT ASKED ABOUT HERE: no engine assesses a sign-in in this
-/// runtime. The gate at the issue refuses where one would be enforced.
 #[derive(Default)]
 pub struct SignInGateSlot(OnceLock<Weak<Shared>>);
 

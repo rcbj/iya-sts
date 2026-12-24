@@ -21,9 +21,8 @@
 //! `Sessions::start_session()` exactly where Node calls `startSession()`.
 //!
 //! WHAT IS NOT HERE, and how it answers meanwhile (the report says why):
-//! a proof before an enrolment (`thenEnrol`, #475) answers
-//! [`Outcome::Unported`] (Express's 404), as the other steps already do; an account recovery's enrolment (#724) is minted
-//! by doors not in this runtime, so no step carries `recovery`.
+//! an account recovery's enrolment (#724) is minted by doors not in this
+//! runtime, so no step carries `recovery`.
 
 use std::sync::OnceLock;
 
@@ -499,7 +498,7 @@ impl SignIn {
         let verdict = self.webauthn.sign_in_verdict(
             key,
             username,
-            self.metadata.metadata(),
+            self.metadata.as_ref(),
         );
         if verdict.ok() {
             return None;
@@ -861,7 +860,11 @@ impl SignIn {
             "assertion",
         );
         let mut response = Response::default();
+        let earned = self
+            .credentials
+            .fido_amr(&owner, &text(known.get("credentialId")));
         let started = Evidence::discoverable_passkey(credential_said)
+            .with_key(earned)
             .start_session(
                 &self.sessions,
                 &mut response,
@@ -2199,10 +2202,6 @@ impl SignIn {
                     "profile": text(step["postLogin"].get("profile")) } }));
             return Outcome::Answered(self.finish_post_login(call, step));
         }
-        if truthy(step.get("thenEnrol")) && !passwordless {
-            // `enrolAfterProof()` (#475), as the other steps answer it.
-            return Outcome::Unported("thenEnrol");
-        }
         let registered = mode == "create";
         let answered = if v["answeredBy"].is_object() {
             v["answeredBy"].clone()
@@ -2260,6 +2259,15 @@ impl SignIn {
         } else {
             Evidence::key_after(&step, Json::Object(credential))
         };
+        let evidence = evidence.with_key(
+            self.credentials
+                .fido_amr(&username, &text(answered.get("id"))),
+        );
+        if truthy(step.get("thenEnrol")) && !passwordless {
+            // A proof before an enrolment (#475): no session yet.
+            let amr = &evidence.amr;
+            return Outcome::Answered(self.enrol_after_proof(call, &step, amr));
+        }
         let application = step
             .get("authn")
             .map(|a| text(a.get("application")))

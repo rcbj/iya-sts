@@ -57,6 +57,29 @@ pub struct Question<'a> {
     pub device: &'a Json,
 }
 
+/// Signing in again would answer: the session used no mechanism, or gave a
+/// second factor, that the application allows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignInAgain {
+    pub allowed: Vec<String>,
+    /// It is the second factor that is not allowed (#475).
+    pub second_factor: bool,
+}
+
+impl SignInAgain {
+    /// The code of the trip back to the screen, or of the `login_required`
+    /// that `prompt=none` makes of it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn code(&self, prompt_none: bool) -> ErrorCode {
+        match (self.second_factor, prompt_none) {
+            (false, false) => codes::STS_OAUTH_0945,
+            (false, true) => codes::STS_OAUTH_0946,
+            (true, false) => codes::STS_OAUTH_0952,
+            (true, true) => codes::STS_OAUTH_0953,
+        }
+    }
+}
+
 /// Why nothing is issued, and the code each endpoint records it under.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused {
@@ -66,6 +89,9 @@ pub struct Refused {
     pub token_error: &'static str,
     pub authorization_code: ErrorCode,
     pub why: String,
+    /// What the authorization endpoint sends the person back to the screen
+    /// for; `None` for a refusal.
+    pub sign_in_again: Option<SignInAgain>,
 }
 
 impl Refused {
@@ -77,6 +103,7 @@ impl Refused {
             token_error: "invalid_grant",
             authorization_code: codes::STS_OAUTH_0156,
             why,
+            sign_in_again: None,
         }
     }
 
@@ -88,6 +115,7 @@ impl Refused {
             token_error: "invalid_grant",
             authorization_code: codes::STS_CORE_0121,
             why,
+            sign_in_again: None,
         }
     }
 
@@ -100,6 +128,7 @@ impl Refused {
             token_error: "access_denied",
             authorization_code: codes::STS_OAUTH_0156,
             why,
+            sign_in_again: None,
         }
     }
 
@@ -111,6 +140,7 @@ impl Refused {
             token_error: "access_denied",
             authorization_code: codes::STS_OAUTH_0156,
             why,
+            sign_in_again: None,
         }
     }
 }

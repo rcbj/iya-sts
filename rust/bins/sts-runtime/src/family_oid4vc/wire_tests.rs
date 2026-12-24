@@ -6,7 +6,7 @@
 //! The running issuer and verifier, asked over a loopback socket by a
 //! wallet written here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -57,10 +57,8 @@ pub(super) async fn start(more: Json) -> Running {
     }
     // The whole of these tests is run with units of work on and off.
     let units = "STS_PERSISTENCE_ATOMIC_UNITS";
-    let env: HashMap<String, String> = std::env::var(units)
-        .map(|on| (units.to_string(), on))
-        .into_iter()
-        .collect();
+    let mut env = crate::test_environment::dials_nobody();
+    env.extend(std::env::var(units).map(|on| (units.to_string(), on)));
     let settings = Arc::new(Settings::new(operator, env));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();

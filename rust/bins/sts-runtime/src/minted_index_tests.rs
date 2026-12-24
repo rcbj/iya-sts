@@ -5,7 +5,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
@@ -53,7 +52,8 @@ fn declarations() -> Vec<String> {
 /// is written: each one this runtime writes has to file its rows.
 #[tokio::test]
 async fn every_store_node_looks_up_is_filed() {
-    let settings = Settings::new(json!({}), HashMap::new());
+    let settings =
+        Settings::new(json!({}), crate::test_environment::dials_nobody());
     let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
     let ours: Vec<String> = stack
         .handles
@@ -85,6 +85,39 @@ async fn every_store_node_looks_up_is_filed() {
         assert!(asked.iter().any(|h| h == handle), "{handle}: not Node's");
     }
     assert_eq!(asked.len(), FILED.len() + 1, "{asked:?}");
+}
+
+/// The three registers of hardware tokens, by their sources' `indexBy`.
+#[test]
+fn a_hardware_token_is_filed_as_node_files_it() {
+    let filed = |handle: &str, row: &Json| {
+        let (_, by, sort) = FILED.iter().find(|(h, ..)| *h == handle).unwrap();
+        (by(row, "k"), sort.and_then(|sort| sort(row, "k")))
+    };
+    let at = "2026-12-23T00:00:00.000Z";
+    let when = Some(json!(1_797_984_000_000.0));
+    let token = json!({
+        "holder": "u-1", "serial": "SN-1", "registeredAt": at,
+        "entrySync": "pending", "credentials": [
+            { "kind": "webauthn", "ref": "K0", "holder": "u-1" },
+            { "kind": "piv", "ref": "K1", "holder": "u-2" },
+            { "kind": "piv" },
+        ],
+    });
+    let (under, sort) = filed("hardware_tokens.register", &token);
+    let all = ["h:u-1", "s:SN-1", "c:webauthn:K0", "c:piv:K1", "h:u-2"];
+    assert_eq!(under, [&all[..], &["e:pending"]].concat());
+    assert_eq!(sort, when);
+    let seed = json!({ "serial": "SN-1", "holder": "u-1",
+                       "status": "assigned", "importedAt": at });
+    let (under, sort) = filed("oath_tokens.inventory", &seed);
+    assert_eq!(under, ["s:SN-1", "h:u-1", "st:assigned"]);
+    assert_eq!(sort, when);
+    let key = json!({ "publicId": "ccb", "holder": "ann",
+                      "status": "unassigned", "importedAt": at });
+    let (under, sort) = filed("yubiotp.inventory", &key);
+    assert_eq!(under, ["p:ccb", "st:unassigned"]);
+    assert_eq!(sort, when);
 }
 
 /// What `admin_stats.js`'s `indexBy` and `sortBy` answered for these, run in
@@ -173,7 +206,7 @@ async fn beside_node() -> Option<(crate::stack::Stack, String)> {
                 "persistence": { "mode": engine, "databaseUrl": url,
                                  "databaseTlsRejectUnauthorized": false,
                                  "atomicUnits": atomic, "dataDir": dir } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();

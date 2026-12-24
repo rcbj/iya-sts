@@ -5,7 +5,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::extract::Request as Asked;
@@ -24,7 +23,7 @@ use crate::stack::Stack;
 pub(crate) fn door(settings: &[(&str, &str)]) -> (Stack, Arc<OutboundDoor>) {
     let own = Settings::new(
         json!({ "persistence": { "mode": "memory" } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     for (key, value) in settings {
         own.set_override(key, json!(value)).unwrap();
@@ -139,7 +138,8 @@ pub(crate) async fn serving(
     certificate: &ListenerCertificate,
     router: axum::Router,
 ) -> (u16, tokio::task::JoinSet<()>) {
-    let settings = Settings::new(json!({}), HashMap::new());
+    let settings =
+        Settings::new(json!({}), crate::test_environment::dials_nobody());
     let policy = policy_for(&settings, &ListenerKind::Main);
     let applied = build_context(
         "t",
@@ -401,6 +401,56 @@ async fn a_whole_https_request_and_the_switch_that_verifies_nobody() {
     let refused = product.send(ask(&url)).await.unwrap_err();
     assert_eq!(refused.how, How::Peer);
     assert_eq!(served.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn an_operators_document_is_fetched_into_a_file() {
+    let own = certificate("localhost", &["127.0.0.1"]);
+    let (port, _served, _tasks) = secure(&own).await;
+    let work = std::env::temp_dir().join(format!("fetch-{port}"));
+    std::fs::create_dir(&work).unwrap();
+    let ca = work.join("ca.pem");
+    std::fs::write(&ca, &own.cert_pem).unwrap();
+    let named = ("federation.outboundCaFile", ca.to_str().unwrap());
+    let skip = ("federation.outboundSkipTlsVerification", "true");
+    let (_stack, trusting) = door(&[named]);
+    let url = format!("https://127.0.0.1:{port}");
+    let of = |url, cap, into| Fetch {
+        url,
+        agent: "a-test",
+        idle: Duration::from_secs(5),
+        cap,
+        into,
+    };
+    let (echo, moved) = (format!("{url}/echo"), format!("{url}/moved"));
+    let at = work.join("got");
+    let got = trusting.fetch(of(&echo, 1024, Keep::File(&at))).await;
+    let got = got.unwrap();
+    assert_eq!((got.status, got.body.len()), (200, 0));
+    let kept = std::fs::read(&at).unwrap();
+    let held = trusting.fetch(of(&echo, 1024, Keep::Memory)).await.unwrap();
+    assert_eq!(kept.is_empty(), held.body.is_empty());
+    assert!(!kept.is_empty());
+    // What is there already is not written over.
+    let again = trusting.fetch(of(&echo, 1024, Keep::File(&at))).await;
+    assert_eq!(again.unwrap_err().how, How::Build);
+    let small = work.join("small");
+    let large = trusting.fetch(of(&echo, 3, Keep::File(&small))).await;
+    assert_eq!(large.unwrap_err().how, How::TooLarge);
+    assert!(std::fs::metadata(&small).unwrap().len() <= 3);
+    // A redirect is the caller's to follow, and makes no file.
+    let none = work.join("none");
+    let sent = trusting.fetch(of(&moved, 1024, Keep::File(&none))).await;
+    assert_eq!(sent.unwrap().status, 302);
+    assert!(!none.exists());
+    let plain = format!("http://127.0.0.1:{port}/echo");
+    let plain = trusting.fetch(of(&plain, 1024, Keep::Memory)).await;
+    assert_eq!(plain.unwrap_err().how, How::Url);
+    // Verified even where development verifies nobody for a partner.
+    let (_stack, unknown) = door(&[skip]);
+    let refused = unknown.fetch(of(&echo, 1024, Keep::Memory)).await;
+    assert_eq!(refused.unwrap_err().how, How::Peer);
+    std::fs::remove_dir_all(&work).unwrap();
 }
 
 #[tokio::test]

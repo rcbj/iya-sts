@@ -6,7 +6,6 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,7 +32,10 @@ pub(super) async fn started_with(units: bool, own: Json) -> Stack {
         operator["persistence"]["atomicUnits"] = json!(true);
     }
     operator["spiffe"] = own;
-    let settings = Arc::new(Settings::new(operator, HashMap::new()));
+    let settings = Arc::new(Settings::new(
+        operator,
+        crate::test_environment::dials_nobody(),
+    ));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();
     stack

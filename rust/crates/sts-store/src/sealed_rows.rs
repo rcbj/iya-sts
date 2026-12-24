@@ -225,8 +225,11 @@ pub struct Resealed {
     pub other: u64,
     /// Left under their key: they do not open here.
     pub skipped: u64,
-    /// Written by somebody else in between.
+    /// Values outside the directory that somebody else wrote in between.
     pub lost: u64,
+    /// And entries: these are in `changed` as well, since what is stored is
+    /// not what it was.
+    pub entries_lost: u64,
     /// The entries whose stored values are others now, as `(realm, dn)`.
     pub changed: Vec<(String, String)>,
     /// The run ended at its limit and not at the end.
@@ -421,7 +424,7 @@ impl StoredSeals {
                     .extend(swaps.iter().map(at));
                 let done = patiently(|| engine.swap_entries(&swaps)).await?;
                 out.entries += done;
-                out.lost += (swaps.len() as u64).saturating_sub(done);
+                out.entries_lost += (swaps.len() as u64).saturating_sub(done);
                 *budget -= swaps.len();
                 out.changed.extend(swaps.iter().map(at));
             }

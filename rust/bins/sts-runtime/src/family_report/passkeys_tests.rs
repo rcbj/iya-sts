@@ -7,7 +7,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,7 +31,10 @@ struct Node {
 
 impl Node {
     async fn start(settings: Json, realm: &str) -> Node {
-        let settings = Arc::new(Settings::new(settings, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            settings,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         Node {

@@ -666,8 +666,9 @@ impl IssuanceGate {
     }
 
     /// `riskFactsOf()`: what the question carries, whatever it is, or what
-    /// the engine assessed.
-    fn risk_of(&self, realm: &str, asked: &Value) -> Option<Value> {
+    /// the engine assessed. A caller whose own rules read it asks here.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn risk_of(&self, realm: &str, asked: &Value) -> Option<Value> {
         if let Some(given) = get(asked, "risk") {
             return Some(given.clone()).filter(|risk| truthy(Some(risk)));
         }
@@ -675,7 +676,8 @@ impl IssuanceGate {
     }
 
     /// `deviceFactsOf()`.
-    fn device_of(&self, realm: &str, asked: &Value) -> Option<Value> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn device_of(&self, realm: &str, asked: &Value) -> Option<Value> {
         let events = get(part(asked, "session"), "events");
         let last = events.and_then(Value::as_array).and_then(|all| all.last());
         let fact = match get(asked, "device") {

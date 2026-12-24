@@ -393,6 +393,8 @@ pub trait KeyPorts: Send + Sync {
     /// `riskEngine.noteAuthenticatorCompromise(facts)` (the subject is the
     /// risk engine's own lookup).
     fn authenticator_compromised(&self, facts: &Json);
+    /// `hardware_tokens.noteFidoKey()`, for a passkey just written.
+    fn enrolled(&self, username: &str, key: &Json);
     /// `attestationRevocation.noteRegistration(what)`.
     fn android_registration(&self, what: &str);
     /// Whether the directory installed `writeWebauthn`.
@@ -1724,6 +1726,7 @@ impl KeyDoors {
             );
         }
         tracing::info!("credentials: a passkey was enrolled for {name}.");
+        self.d.ports.enrolled(&name, &record);
         // An upgrade's write has replaced or marked the old row itself.
         if set.is_none() {
             self.mark_possibly_replaced(&name, &record);

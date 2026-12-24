@@ -14,10 +14,11 @@
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use deadpool_postgres::{ConfigConnectImpl, Connect};
 use postgres_openssl::MakeTlsConnector;
+use tokio::sync::Notify;
 use tokio::task::{AbortHandle, JoinHandle};
 
 /// How long a close waits for a connection to be given back. Less than the
@@ -28,8 +29,9 @@ fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// This process's PostgreSQL connections: the server's number for each, and
-/// the task that drives it.
+/// This process's PostgreSQL connections, whichever pool they came from: the
+/// server's number for each, and the task that drives it. A task goes on for
+/// as long as a statement does, though nobody waits for its answer.
 #[derive(Clone, Default)]
 pub(crate) struct Driven(Arc<Mutex<Driving>>);
 
@@ -140,24 +142,112 @@ impl Connect for Dialer {
     }
 }
 
-/// The MariaDB connections that are out, by the server's numbers. Counted,
-/// since one given back may be out again before its last holder is done.
+/// How many of the connections that are not out any more are remembered.
+const REMEMBERED: usize = 256;
+
+/// One MariaDB connection, by its number at the server.
+struct Out {
+    /// Counted, since one given back may be out again before its last holder
+    /// is done.
+    holders: usize,
+    /// When it was last taken.
+    at: Instant,
+}
+
+#[derive(Default)]
+struct Taken {
+    is_ended: bool,
+    all: HashMap<u32, Out>,
+}
+
+/// This process's MariaDB connections, whichever pool they came from: that of
+/// the statements, that of the counts, and those of before a renewed login.
+///
+/// One that was given back is remembered too. Whoever is dropped in the
+/// middle of a statement gives it back while the server is still at it, and
+/// the library closes such a connection without waiting for that.
 #[derive(Clone, Default)]
-pub(crate) struct InHand(Arc<Mutex<HashMap<u32, usize>>>);
+pub(crate) struct InHand(Arc<State>);
+
+#[derive(Default)]
+struct State {
+    taken: Mutex<Taken>,
+    /// The end, and after it each connection that was given back.
+    moved: Notify,
+}
 
 impl InHand {
+    /// `None` once the store is closed: what was taken is let go of.
     // A hot path (every statement): no span.
-    pub(crate) fn hold<T>(&self, of: T, id: u32) -> Held<T> {
-        *locked(&self.0).entry(id).or_default() += 1;
-        Held {
+    pub(crate) fn hold<T>(&self, of: T, id: u32) -> Option<Held<T>> {
+        let mut taken = locked(&self.0.taken);
+        if taken.is_ended {
+            return None;
+        }
+        let at = Instant::now();
+        let one = taken.all.entry(id).or_insert(Out { holders: 0, at });
+        one.holders += 1;
+        one.at = at;
+        Some(Held {
             of,
             ticket: Ticket(self.clone(), id),
+        })
+    }
+
+    /// Nothing is held from here on.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn end(&self) {
+        locked(&self.0.taken).is_ended = true;
+        self.0.moved.notify_waiters();
+    }
+
+    /// Once [`end`](Self::end) was called.
+    // A hot path (whoever waits for a connection): no span.
+    pub(crate) async fn ended(&self) {
+        self.once(|taken| taken.is_ended).await;
+    }
+
+    /// Once each was given back, after the end.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn given_back(&self) {
+        self.once(|taken| taken.all.values().all(|one| one.holders == 0))
+            .await;
+    }
+
+    async fn once(&self, so: impl Fn(&Taken) -> bool) {
+        loop {
+            // Asked for before the look, so nothing is missed between them.
+            let next = self.0.moved.notified();
+            if so(&locked(&self.0.taken)) {
+                return;
+            }
+            next.await;
         }
     }
 
-    // A hot path, a question: no span.
-    pub(crate) fn numbers(&self) -> Vec<u32> {
-        locked(&self.0).keys().copied().collect()
+    /// The server's numbers, and how long ago each was last taken.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn numbers(&self) -> Vec<(u32, Duration)> {
+        let taken = locked(&self.0.taken);
+        let all = taken.all.iter();
+        all.map(|(id, one)| (*id, one.at.elapsed())).collect()
+    }
+
+    fn give_back(&self, id: u32) {
+        let mut taken = locked(&self.0.taken);
+        if let Some(one) = taken.all.get_mut(&id) {
+            one.holders = one.holders.saturating_sub(1);
+        }
+        if taken.all.len() > REMEMBERED {
+            let free = taken.all.iter().filter(|(_, one)| one.holders == 0);
+            let oldest = free.min_by_key(|(_, one)| one.at).map(|(id, _)| *id);
+            if let Some(oldest) = oldest {
+                taken.all.remove(&oldest);
+            }
+        }
+        if taken.is_ended {
+            self.0.moved.notify_waiters();
+        }
     }
 }
 
@@ -165,13 +255,7 @@ struct Ticket(InHand, u32);
 
 impl Drop for Ticket {
     fn drop(&mut self) {
-        let mut all = locked(&self.0 .0);
-        let left = all.get(&self.1).map_or(0, |held| held - 1);
-        if left == 0 {
-            all.remove(&self.1);
-        } else {
-            all.insert(self.1, left);
-        }
+        self.0.give_back(self.1);
     }
 }
 

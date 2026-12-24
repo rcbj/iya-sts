@@ -37,13 +37,17 @@ use sts_credentials::limits::{Limit, RateLimiter};
 use sts_credentials::webauthn::ceremonies::Ceremonies;
 use sts_credentials::webauthn::enrolment::KeyDoors;
 use sts_credentials::webauthn::policy::WebauthnPolicy;
+use sts_credentials::webauthn::trust::Metadata;
 use sts_credentials::Verdict;
 use sts_threads::crypto::{CryptoPool, PoolError};
+
+use narrowing::Demand;
 
 use crate::pending::PendingStores;
 use crate::ports::{SignInFacts, SignInSources, SourceRefusal};
 
 mod after_partner;
+mod narrowing;
 mod partners;
 mod passkeys;
 pub mod roles;
@@ -246,7 +250,7 @@ pub struct SignIn {
     /// `authn/webauthn_ceremonies.ts`.
     pub ceremonies: Arc<Ceremonies>,
     /// The FIDO metadata the attestation rules at sign-in look up.
-    pub metadata: Arc<dyn crate::passkey_wiring::Outside>,
+    pub metadata: Arc<dyn Metadata>,
     /// Who is asked for what after signing in (#1096).
     pub post_login: Arc<crate::post_login::PostLoginRegister>,
     /// The partners people sign in through, filled by their family.
@@ -257,6 +261,73 @@ pub struct SignIn {
 }
 
 /// The issuance policy's sentence, as the screen says it.
+/// A credential that verified, and a sign-in the policy then refused.
+fn policy_refused(which: &str, username: &str) -> Sentence {
+    Sentence::say(
+        &format!("refusals.authn.{which}"),
+        &[("username", username.into())],
+    )
+}
+
+/// What a password step was assessed at, and what the policy made of it.
+struct OnRisk {
+    /// Null where nothing was assessed.
+    assessment: Json,
+    /// What the policy is told; `None` where nothing was assessed.
+    facts: Option<Json>,
+    decision: String,
+    refused: bool,
+    /// The factor the policy asks for on risk; '' for none.
+    factor: String,
+}
+
+impl OnRisk {
+    fn of(of: &SignIn, made: Option<Json>, passwordless: bool) -> OnRisk {
+        let assessment = made.unwrap_or(Json::Null);
+        let presented = if passwordless { "hwk" } else { "pwd" };
+        let facts = (!assessment.is_null()).then(|| {
+            let risk = of.sessions.risk_of(&assessment);
+            of.sessions.risk_facts(&risk, &[presented.to_string()], "1")
+        });
+        OnRisk {
+            assessment,
+            facts,
+            decision: "permit".to_string(),
+            refused: false,
+            factor: String::new(),
+        }
+    }
+
+    /// `unproven`: nobody has authenticated yet and the answer would say
+    /// that the name holds a passkey, so nothing is refused here; the
+    /// session's start decides on the same assessment.
+    fn decided(mut self, gate: &Json, unproven: bool) -> OnRisk {
+        let risk = &gate["risk"];
+        if !truthy(Some(risk)) {
+            return self;
+        }
+        let action = text(risk.get("action"));
+        let observed = truthy(risk.get("observed"));
+        let before = if observed { "observe:" } else { "" };
+        self.decision = format!("{before}{action}");
+        if gate["allowed"] != json!(true) && !observed && !unproven {
+            self.refused = action == "refuse";
+            if !self.refused {
+                self.factor = text(risk.get("factor"));
+            }
+        }
+        self
+    }
+
+    fn settle(&self, of: &SignIn, gate: &Json, code: ErrorCode) {
+        of.sessions.settle_risk(
+            &self.assessment,
+            &json!({ "decision": self.decision, "errorCode": code.as_str(),
+                     "policy": gate.get("policy") }),
+        );
+    }
+}
+
 fn gate_sentence(gate: &Json) -> Sentence {
     Sentence::stored(
         text(gate.get("why")),
@@ -909,6 +980,7 @@ impl SignIn {
                 &application,
                 ANONYMOUS_USERNAME,
                 false,
+                None,
             );
             if gate.get("allowed") != Some(&Json::Bool(true)) {
                 tracing::info!(
@@ -1350,9 +1422,10 @@ impl SignIn {
     /// `finishPasswordSignIn(req, res, base, record, username,
     /// passwordless, secondFactor)`: a first factor verified, so a session
     /// — or the second factor the person holds, or the set-up step a
-    /// requirement asks for. The risk engine (#62) and the remembered
-    /// browser (#265) are not in this runtime yet; with no assessment and
-    /// no remembered browser Node takes the branches taken here.
+    /// requirement asks for. The sign-in is assessed first (#62), and the
+    /// policy told of it with the roles. The remembered browser (#265) is
+    /// not in this runtime yet; with none Node takes the branches taken
+    /// here.
     #[tracing::instrument(level = "debug", skip_all, fields(username))]
     pub fn finish_password_sign_in(
         &self,
@@ -1381,14 +1454,51 @@ impl SignIn {
                 )
                 .marked(codes::STS_AUTHN_0201);
         }
-        let gate = self.facts.gate_session(&application, username, true);
+        let mut detail = Map::new();
+        detail.insert("application".into(), json!(application));
+        let kind = if passwordless { "webauthn" } else { "password" };
+        detail.insert("credential".into(), json!({ "kind": kind }));
+        // A key may answer next, in either role, and prove the device.
+        detail.insert("deviceAwaited".into(), json!(true));
+        let assessment = self.sessions.assess_sign_in(
+            &call.request,
+            username,
+            &text(record.get("protocol")),
+            &detail,
+        );
+        let on_risk = OnRisk::of(self, assessment, passwordless);
+        let gate = self.facts.gate_session(
+            &application,
+            username,
+            true,
+            on_risk.facts.as_ref(),
+        );
         // BEFORE A KEY HAS ANSWERED NOBODY HAS AUTHENTICATED, and who holds
         // no passkey was given a ceremony: a refusal here would tell a
         // stranger that this name holds one, and which roles it has. The
         // session's start asks the policy again, once the key has answered.
         let unproven =
             passwordless && self.facts.predicate("hidesPasskeyHolders");
-        if gate.get("allowed") != Some(&Json::Bool(true))
+        let on_risk = on_risk.decided(&gate, unproven);
+        if on_risk.refused {
+            tracing::info!(
+                "authn: the sign-in for \"{}\" was refused on risk.",
+                username
+            );
+            on_risk.settle(self, &gate, codes::STS_RISK_0016);
+            return self
+                .screen_refused(
+                    call,
+                    &mut record,
+                    policy_refused("policyRefusedPassword", username),
+                    400,
+                    false,
+                    false,
+                )
+                .marked(codes::STS_RISK_0016);
+        }
+        if on_risk.factor.is_empty()
+            && gate.get("allowed") != Some(&Json::Bool(true))
             && (!unproven || truthy(gate.get("retiring")))
         {
             tracing::info!(
@@ -1421,6 +1531,42 @@ impl SignIn {
             String::new()
         };
         let mfa_keys = number(enrolled.get("mfaKeys"));
+        // A STEP-UP ON RISK ASKS FOR A FACTOR THE PERSON HOLDS ALREADY, AND
+        // NEVER ENROLS ONE: whoever knows the password, which is what the
+        // risk suspects, would enrol their own.
+        let key_on_risk = on_risk.factor == "security-key";
+        let holds_code = truthy(enrolled.get("oneTimeCode"));
+        if !on_risk.factor.is_empty()
+            && !(mfa_keys > 0.0 || (holds_code && !key_on_risk))
+        {
+            tracing::info!(
+                "authn: the issuance policy asks \"{}\" for a {} on risk, \
+                 and they hold none; refused.",
+                username,
+                on_risk.factor
+            );
+            on_risk.settle(self, &gate, codes::STS_RISK_0018);
+            return self
+                .screen_refused(
+                    call,
+                    &mut record,
+                    policy_refused("policyRefusedPassword", username),
+                    400,
+                    false,
+                    false,
+                )
+                .marked(codes::STS_RISK_0018);
+        }
+        let risk_choice = if on_risk.factor.is_empty() {
+            String::new()
+        } else {
+            match text(enrolled.get("secondFactor")) {
+                // An e-mail answers no risk.
+                held if !held.is_empty() && !held.starts_with("email-") => held,
+                _ if mfa_keys > 0.0 => "webauthn".to_string(),
+                _ => "totp".to_string(),
+            }
+        };
         let force_key = truthy(record.get("forceKey"));
         if force_key
             && !passwordless
@@ -1439,8 +1585,10 @@ impl SignIn {
                 )
                 .marked(codes::STS_AUTHN_0204);
         }
-        let factor = if passwordless || force_key {
+        let mut factor = if passwordless || force_key || key_on_risk {
             "webauthn".to_string()
+        } else if !risk_choice.is_empty() {
+            risk_choice
         } else if !configured.is_empty() {
             configured.clone()
         } else if second_factor {
@@ -1449,6 +1597,42 @@ impl SignIn {
             String::new()
         };
         let mfa_allowed = self.facts.mfa_allowed_for(&application, username);
+        // Never a passwordless sign-in's key, which is a first factor.
+        let mut then_enrol = false;
+        if !mfa_allowed.is_empty() && !factor.is_empty() && !passwordless {
+            let demand = if force_key || key_on_risk {
+                Demand::Key
+            } else if !on_risk.factor.is_empty() {
+                Demand::Any
+            } else {
+                Demand::Nothing
+            };
+            match self.narrow_second_factor(
+                username,
+                &mfa_allowed,
+                &enrolled,
+                &factor,
+                demand,
+            ) {
+                Ok(narrowed) => {
+                    factor = narrowed.factor;
+                    then_enrol = narrowed.then_enrol;
+                }
+                Err((code, why)) => {
+                    on_risk.settle(self, &gate, code);
+                    return self
+                        .screen_refused(
+                            call,
+                            &mut record,
+                            why,
+                            400,
+                            false,
+                            false,
+                        )
+                        .marked(code);
+                }
+            }
+        }
         let requirement = self.credentials.mfa_requirement_for(username);
         if truthy(requirement.get("required")) && passwordless {
             let by_user = truthy(requirement.get("byUser"));
@@ -1520,7 +1704,13 @@ impl SignIn {
                         "factor": "enrol", "alternate": "", "backup": false,
                         "passwordless": false, "requiredBy": required_by,
                         "mfaAllowed": mfa_allowed,
+                        "risk": on_risk.assessment,
                         "expires": num(self.now() + self.mfa_step_ttl_ms()) }),
+            );
+            self.note_enrolment_at_risk(
+                username,
+                &on_risk.assessment,
+                "required",
             );
             self.facts.audit(&json!({
                 "action": "authn.mfa.enrolment.required", "outcome": "success",
@@ -1559,8 +1749,14 @@ impl SignIn {
                             "passwordless": false,
                             "requiredBy": "administrator", "optional": true,
                             "mfaAllowed": mfa_allowed,
-                            "riskDecision": "permit",
+                            "risk": on_risk.assessment,
+                            "riskDecision": on_risk.decision,
                             "expires": num(self.now() + self.mfa_step_ttl_ms()) }),
+                );
+                self.note_enrolment_at_risk(
+                    username,
+                    &on_risk.assessment,
+                    "offered",
                 );
                 self.facts.audit(&json!({
                     "action": "authn.mfa.enrolment.offered", "outcome": "success",
@@ -1582,11 +1778,10 @@ impl SignIn {
         if !factor.is_empty() {
             self.stores.pending.delete(&id);
             let mfa_id = self.facts.random_id(24);
-            let holds_code = truthy(enrolled.get("oneTimeCode"));
             // NO OTHER WAY ROUND ON A PASSWORDLESS STEP: a one-time code is
             // never a first factor, and a link drawn only for a person who
             // holds one says what they hold.
-            let alternate = if force_key || passwordless {
+            let alternate = if force_key || passwordless || key_on_risk {
                 ""
             } else if factor == "webauthn" && holds_code {
                 "totp"
@@ -1598,7 +1793,7 @@ impl SignIn {
             let remaining = number(
                 enrolled.get("backupCodes").and_then(|b| b.get("remaining")),
             );
-            let backup = !force_key && remaining > 0.0;
+            let backup = !force_key && !key_on_risk && remaining > 0.0;
             let mut step = json!({ "authn": record, "username": username,
                 "challenge": self.facts.random_id(32),
                 "factor": factor, "alternate": alternate,
@@ -1606,8 +1801,11 @@ impl SignIn {
                 // (`mechanisms_for()`), so the step offers none.
                 "email": "",
                 "backup": backup, "passwordless": passwordless,
-                "riskKey": false, "mfaAllowed": mfa_allowed,
-                "thenEnrol": false,
+                "risk": on_risk.assessment,
+                // A key demanded on risk: the answer to the step is held to
+                // it (`keyDemandProblem()`).
+                "riskKey": key_on_risk, "mfaAllowed": mfa_allowed,
+                "thenEnrol": then_enrol,
                 "expires": num(self.now() + self.mfa_step_ttl_ms()) });
             self.narrow_step(&mut step);
             if factor == "webauthn" {
@@ -1663,7 +1861,8 @@ impl SignIn {
         said.insert("postLoginHold".into(), json!(true));
         said.insert("gated".into(), json!(true));
         said.insert("application".into(), json!(application));
-        said.insert("riskDecision".into(), json!("permit"));
+        said.insert("risk".into(), on_risk.assessment.clone());
+        said.insert("riskDecision".into(), json!(on_risk.decision));
         let mut response = Response::default();
         let started = Evidence::password().start_session(
             &self.sessions,
@@ -1682,6 +1881,36 @@ impl SignIn {
             response,
             false,
         )
+    }
+
+    /// `noteEnrolmentAtRisk()`: somebody with no second factor sets one up at
+    /// a sign-in that is unusual. It goes on, or the console could be locked
+    /// to everybody, and an operator is told.
+    fn note_enrolment_at_risk(
+        &self,
+        username: &str,
+        assessment: &Json,
+        how: &str,
+    ) {
+        let level = text(assessment.get("level"));
+        if level != "HIGH" && level != "MEDIUM" {
+            return;
+        }
+        let summary = format!(
+            "{username} was {how} a second factor to set up at a sign-in \
+             whose risk is {level}"
+        );
+        self.facts.audit(&json!({
+            "action": "authn.mfa.enrolment.at-risk", "outcome": "success",
+            "errorCode": codes::STS_RISK_0039.as_str(), "actor": username,
+            "target": username, "channel": "http", "summary": summary,
+            "detail": { "level": level,
+                        "assessment": text(assessment.get("id")) } }));
+        tracing::warn!(
+            "{}authn: {summary}. Whoever holds the password could enrol \
+             their own.",
+            sts_core::log::tag(codes::STS_RISK_0039)
+        );
     }
 
     /// `enrolmentOfferedFor(allowed)`: `(totp, webauthn)`.
@@ -1718,6 +1947,9 @@ impl SignIn {
         }
         if truthy(step.get("backup")) && !allows("backup") {
             step["backup"] = json!(false);
+        }
+        if truthy(step.get("passwordAlternate")) && !allows("password") {
+            step["passwordAlternate"] = json!(false);
         }
     }
 
@@ -1780,7 +2012,24 @@ impl SignIn {
         ]
         .contains(&code)
             && !why.is_empty();
-        let message = if says {
+        let on_risk = [
+            codes::STS_RISK_0016,
+            codes::STS_RISK_0017,
+            codes::STS_RISK_0018,
+        ]
+        .contains(&code);
+        let message = if on_risk {
+            // What was verified, and never the level or a signal.
+            let kind = said.get("credential").and_then(|c| c.get("kind"));
+            let named = text(kind);
+            let password = named.is_empty() || named == "password";
+            let which = if password {
+                "policyRefusedPassword"
+            } else {
+                "policyRefused"
+            };
+            policy_refused(which, username)
+        } else if says {
             match said.get("refusedMessage") {
                 Some(message) => Sentence::stored(why, message),
                 None => why.into(),
@@ -2254,6 +2503,10 @@ impl SignIn {
         mut step: Json,
         evidence: Evidence,
     ) -> Answer {
+        if truthy(step.get("thenEnrol")) {
+            // A proof before an enrolment (#475): no session yet.
+            return self.enrol_after_proof(call, &step, &evidence.amr);
+        }
         let username = text(step.get("username"));
         let application = step
             .get("authn")
@@ -2367,18 +2620,12 @@ impl SignIn {
             .succeeded_shared("mfa-code", &call.request.address, &username)
             .await;
         self.stores.mfa.delete(id);
-        if truthy(step.get("thenEnrol")) {
-            return Outcome::Unported("thenEnrol");
-        }
-        Outcome::Answered(self.finish_step(
-            call,
-            step.clone(),
-            Evidence::one_time_code_after(
-                &step,
-                &text(verdict.value.get("kind")),
-                truthy(verdict.value.get("hardware")),
-            ),
-        ))
+        let evidence = Evidence::one_time_code_after(
+            &step,
+            &text(verdict.value.get("kind")),
+            truthy(verdict.value.get("hardware")),
+        );
+        Outcome::Answered(self.finish_step(call, step, evidence))
     }
 
     /// `mfaBackupCodeAct(req, res, mfaId, body)` and `finishBackupCode()`.
@@ -2480,9 +2727,6 @@ impl SignIn {
         // A RECOVERY CODE IS A RECOVERY DOOR, AND IT IS RECORDED ON THE
         // ENTRY (Node's fix of 2026-11-14, #444 D12) — before either way on.
         self.note_recovery_door(&username, "recovery-code");
-        if truthy(step.get("thenEnrol")) {
-            return Outcome::Unported("thenEnrol");
-        }
         Outcome::Answered(self.finish_step(
             call,
             step.clone(),
@@ -2704,9 +2948,6 @@ impl SignIn {
             .await;
         self.limits.forget_failures(&username).await;
         self.stores.mfa.delete(id);
-        if truthy(step.get("thenEnrol")) {
-            return Outcome::Unported("thenEnrol");
-        }
         let mut amr = SignIn::first_amr_of(&step);
         amr.push("pwd".into());
         let evidence = Evidence {

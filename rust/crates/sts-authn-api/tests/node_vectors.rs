@@ -111,7 +111,8 @@ fn build(version: &str) -> Built {
     );
     let said = Arc::new(Said::default());
     let stack = SignInStack::declare(RuntimeParts {
-        attested: Arc::new(sts_authn_api::passkey_wiring::NoMetadata),
+        authenticators: Arc::new(sts_authn_api::passkey_wiring::NoMetadata),
+        risk: None,
         backchannel: None,
         session_management: None,
         devices: None,

@@ -1383,3 +1383,31 @@ On the cutover release's list (D21) as well.
   the refusal names the algorithms there are (`STS-TLS-0103`); a service set to
   one does not start. Node issues it. TLS clients that take one are few, and
   Ed25519 and the post-quantum algorithms stay.
+
+### 11.9 A deliberate difference in what a rising risk sets off
+
+On the cutover release's list (D21) as well.
+
+* **A reaction to a person's risk that could not be decided is owed, not
+  dropped.** The change is written with the level, in one transaction, under
+  `owed` in the row's `actions` (no change of schema). It is decided
+  again at the person's next standing and by the job `risk.owed-reactions`, by
+  whichever node gets there, each reaction once.
+* What counts as not decided: a store or policy that does not answer, a policy
+  that does not load, and one that is Indeterminate where it could have been
+  Permit. **A policy an administrator disabled is an answer**, as in Node:
+  nothing is owed to it.
+* Of what is ended late, a session that began after the change is spared, as
+  the sign-in that made the change always was.
+* `reevaluate()` of conditional access gives an error where the risk could not
+  be read or the sessions not ended.
+
+### 11.10 A deliberate difference in the numbers of the audit log
+
+On the cutover release's list (D21) as well.
+
+* **A shared store that does not answer at the start stops the start.** Each
+  node leases the numbers of its audit rows and delegations from the store, in
+  blocks. Where the first block cannot be leased, Node logs it and numbers in a
+  range of its own until the store answers; Rust does that only for a store
+  that is lost after the start.

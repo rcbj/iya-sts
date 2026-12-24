@@ -7,7 +7,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,7 +38,7 @@ async fn stack(atomic: bool) -> Arc<Stack> {
         json!({ "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "federation": { "outboundConnectTimeoutMs": 600_000,
                                 "outboundAllowHttp": true } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
@@ -573,7 +572,7 @@ async fn a_refilled_copy_keeps_the_settings() {
     let settings = Settings::new(
         json!({ "persistence": { "mode": "memory" },
                 "admin": { "bootstrapUsername": "keeper" } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();

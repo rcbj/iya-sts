@@ -79,7 +79,7 @@ use sts_core::realm;
 use sts_enroll::core::{Entry, Refusal};
 use sts_enroll::holder_certificates::Kind;
 use sts_enroll::ports::Monitor;
-use sts_mgmt_api::families::{Asked, FamilyPorts};
+use sts_mgmt_api::families::{Asked, FamilyPorts, Receiving, Upload};
 use sts_mgmt_api::operations::OPERATIONS;
 use sts_mgmt_api::request::missing_members;
 use sts_mgmt_api::setup::{Answered, Retiring};
@@ -1389,6 +1389,10 @@ impl AdminFamilies {
 }
 
 impl FamilyPorts for AdminFamilies {
+    fn receive(&self, upload: Upload) -> Option<Receiving> {
+        self.protocols.get()?.receive(upload)
+    }
+
     fn answer(&self, asked: &Asked<'_>) -> Option<Answered> {
         if asked.family == "deliveries" {
             let kinds = self.outbound.get()?;

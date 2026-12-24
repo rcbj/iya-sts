@@ -446,3 +446,95 @@ async fn an_applications_values_are_held_to_what_there_is() {
         .await;
     w.stack.stop().await;
 }
+
+/// RFC 6030's Figure 3: a counter-based token with the key of RFC 4226.
+const SEED_FILE: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
+<KeyContainer Version="1.0"
+    xmlns="urn:ietf:params:xml:ns:keyprov:pskc">
+  <KeyPackage>
+    <DeviceInfo>
+      <Manufacturer>Manufacturer</Manufacturer>
+      <SerialNo>987654321</SerialNo>
+    </DeviceInfo>
+    <Key Id="12345678"
+        Algorithm="urn:ietf:params:xml:ns:keyprov:pskc:hotp">
+      <AlgorithmParameters>
+        <ResponseFormat Length="8" Encoding="DECIMAL"/>
+      </AlgorithmParameters>
+      <Data>
+        <Secret>
+          <PlainValue>MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=</PlainValue>
+        </Secret>
+        <Counter><PlainValue>0</PlainValue></Counter>
+      </Data>
+    </Key>
+  </KeyPackage>
+</KeyContainer>"##;
+
+/// A code is evidence of hardware where the register has that token with
+/// that person, whatever the person's own entry says of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_entry_does_not_make_a_secret_a_hardware_token() {
+    let w = World::new().await;
+    for name in ["dora", "emil"] {
+        assert_eq!(w.create(name, json!({})).await.0, 200);
+    }
+    let mut policy = view(&w.stack, "getPolicies", "policies/", &json!({}))
+        .body["authn"]["defaults"]
+        .clone();
+    policy["profile"] = json!("default");
+    policy["hotpSecondFactor"] = json!(true);
+    w.ok("policies/save-authn-policy", policy).await;
+    let read = json!({ "pskc": SEED_FILE });
+    let read = w.ok("hardware-tokens/import-pskc", read).await;
+    let key = read["imported"][0]["key"].clone();
+    assert!(key.is_string(), "{read}");
+    let to = json!({ "key": key, "username": "dora" });
+    w.ok("hardware-tokens/assign-oath", to).await;
+
+    let held = &w.stack.signin.signin.credentials;
+    let codes = ["84755224", "94287082", "37359152", "26969429"];
+    let hardware = |name: &'static str, at: usize| async move {
+        let said = held.verify_hotp(name, &json!(codes[at])).await.unwrap();
+        assert!(said.ok(), "{name} {at}: {:?}", said.value);
+        said.value["hardware"].clone()
+    };
+    assert_eq!(hardware("dora", 0).await, true);
+
+    // The attributes are no door's to write by hand.
+    for attribute in ["stsHotpCredential", "stsHardwareToken", "stsOathToken"] {
+        let one = json!({ "user": "emil", "attribute": attribute,
+                          "value": "{}" });
+        let (status, said) = w.act("users/set-attribute", one).await;
+        assert_eq!(status, 400, "{attribute}: {said}");
+    }
+
+    // What a write of the directory itself could put there: the token's own
+    // record, and its value of the register, on somebody else's entry.
+    let mut mine: Json =
+        serde_json::from_str(&w.attribute("dora", "stshotpcredential")[0])
+            .unwrap();
+    assert_eq!(mine["source"], "pskc-import");
+    mine["id"] = json!("a-code-from-a-page");
+    let token = w.attribute("dora", "stshardwaretoken");
+    assert!(!token.is_empty());
+    let write = |name: &str, attribute: &str, values: Vec<String>| {
+        let _turn = w.stack.admin.a_turn();
+        w.stack.admin.dir.reload();
+        w.stack.admin.act(|tree| {
+            let dn = tree.locate(0, name).unwrap().dn.clone();
+            let one = [(attribute.to_string(), values)];
+            assert!(tree.write_person_attributes(0, &dn, &one).unwrap());
+        });
+    };
+    write("emil", "stsHotpCredential", vec![mine.to_string()]);
+    assert_eq!(hardware("emil", 1).await, false);
+    write("emil", "stsHardwareToken", token.clone());
+    assert_eq!(hardware("emil", 2).await, false);
+    // Nor somebody's own value that says more than the register does.
+    let mut more: Json = serde_json::from_str(&token[0]).unwrap();
+    more["key"] = json!("Manufacturer/another");
+    write("emil", "stsHardwareToken", vec![more.to_string()]);
+    assert_eq!(hardware("emil", 3).await, false);
+    w.stack.stop().await;
+}

@@ -25,9 +25,8 @@
 //!   `authn.allowOptionalSecondFactor`; what a NAMED policy allows, an
 //!   application's or a group's, is `RuntimeParts::gate`'s to say, as the
 //!   issuance policy is; the emailed factors are off;
-//! * no device is recognised, no risk is assessed, no browser is
-//!   remembered, no client display is registered, no service account and no
-//!   console role is known;
+//! * no device is recognised, no browser is remembered, no client display is
+//!   registered, no service account and no console role is known;
 //! * the identity register's refusal rows go to the log; the audit rows go
 //!   to the audit log the runtime hands in (`RuntimeParts::audit`).
 
@@ -43,7 +42,8 @@ use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::{SettingValue, Settings};
 use sts_credentials::credentials::{
-    Credentials, CredentialsDeps, PendingStores as CredentialPending,
+    android_marker_of, Credentials, CredentialsDeps,
+    PendingStores as CredentialPending,
 };
 use sts_credentials::limits::{MemoryBuckets, RateLimiter};
 use sts_credentials::ports::{self as cred_ports, Hook};
@@ -120,6 +120,10 @@ impl authn_ports::ModeQuestions for Environment {
 
     fn revokes_access_tokens_at_sign_out(&self) -> bool {
         self.predicate("revokesAccessTokensAtSignOut")
+    }
+
+    fn requires_attested_hardware_of_everyone(&self) -> bool {
+        self.predicate("requiresAttestedHardwareOfEveryone")
     }
 }
 
@@ -327,10 +331,22 @@ impl DirectoryPorts {
                 let attr = attribute.to_ascii_lowercase();
                 match values.as_ref().filter(|v| !v.is_empty()) {
                     Some(v) => {
-                        entry.attributes.insert(attr, v.clone());
+                        entry.attributes.insert(attr.clone(), v.clone());
                     }
                     None => {
                         entry.attributes.shift_remove(&attr);
+                    }
+                }
+                if attr == "stswebauthncredential" {
+                    // `deriveAndroidMarker()`: who holds a key whose chain
+                    // Google's list is asked about again.
+                    let keys = values.as_deref().unwrap_or_default();
+                    let marked = android_marker_of(keys);
+                    let marker = "stsandroidattestedcredential";
+                    if marked.is_empty() {
+                        entry.attributes.shift_remove(marker);
+                    } else {
+                        entry.attributes.insert(marker.into(), marked);
                     }
                 }
             }
@@ -932,6 +948,8 @@ pub struct Unconfigured {
     /// What a screen shows about the client that asks. The register of
     /// applications is made after the sign-in, which this waits for.
     pub client_display: Arc<OnceLock<ClientDisplay>>,
+    /// Who keeps the refusals a sign-in's risk is read from.
+    pub risk: Option<Arc<dyn authn_ports::RiskAssessment>>,
 }
 
 /// `applications.clientDisplayOf(clientId)`.
@@ -946,6 +964,10 @@ impl Unconfigured {
 impl authn_ports::SignInPolicy for Unconfigured {
     fn allows(&self, mechanism: &str, role: &str) -> bool {
         self.profiles.authn_allows(mechanism, role)
+    }
+
+    fn require_attested_hardware(&self) -> bool {
+        self.profiles.authn_value("requireAttestedHardware") == "always"
     }
 
     fn declared_mechanisms(
@@ -1203,6 +1225,9 @@ impl cred_ports::Observers for Unconfigured {
 
     fn failure(&self, username: &str, via: &str, code: &str) {
         tracing::info!("{} risk: a failure for {} at {}", code, username, via);
+        if let Some(risk) = &self.risk {
+            risk.refused(username, via, code);
+        }
     }
 }
 
@@ -1346,15 +1371,20 @@ impl SignInFacts for Facts {
         application: &str,
         username: &str,
         authenticated: bool,
+        risk: Option<&Json>,
     ) -> Json {
         // Not the device, yet: the key that may name it has not been
         // presented, and the session's start asks about it.
-        self.unconfigured.gate.check(&json!({
+        let mut ask = json!({
             "application": application, "kind": "start-session",
             "subject": { "kind": "user", "name": username,
                          "authenticated": authenticated },
             "claims": null, "deviceDeferred": true,
-        }))
+        });
+        if let Some(risk) = risk {
+            ask["risk"] = risk.clone();
+        }
+        self.unconfigured.gate.check(&ask)
     }
 
     fn mfa_allowed_for(
@@ -1520,9 +1550,6 @@ pub struct RuntimeParts {
     pub gate: Arc<dyn SignInGate>,
     /// The threads passwords are hashed on.
     pub crypto: Arc<sts_threads::crypto::CryptoPool>,
-    /// The lists and the revocation check a passkey's attestation is held
-    /// to.
-    pub attested: Arc<dyn crate::passkey_wiring::Outside>,
     /// Tells a session's relying parties that it ended.
     pub backchannel: Option<Arc<dyn authn_ports::Backchannel>>,
     /// The OP browser state's cookie (OpenID Connect Session Management),
@@ -1530,6 +1557,10 @@ pub struct RuntimeParts {
     pub session_management: Option<Arc<dyn authn_ports::SessionManagement>>,
     /// The transaction registry, one for the process.
     pub transactions: Arc<sts_transactions::Transactions>,
+    /// What is known of authenticators from outside.
+    pub authenticators: Arc<dyn crate::passkey_wiring::Authenticators>,
+    /// Who assesses the risk of a sign-in; `None` assesses none.
+    pub risk: Option<Arc<dyn authn_ports::RiskAssessment>>,
 }
 
 impl SignInStack {
@@ -1589,6 +1620,7 @@ impl SignInStack {
             signals: parts.signals.clone(),
             breached: breached.clone(),
             gate: parts.gate.clone(),
+            risk: parts.risk.clone(),
         });
         let service_accounts =
             Arc::new(crate::service_accounts::ServiceAccounts {
@@ -1640,7 +1672,7 @@ impl SignInStack {
                 },
                 backchannel: parts.backchannel.clone(),
                 session_management: parts.session_management.clone(),
-                risk: None,
+                risk: parts.risk,
                 claims: None,
                 clock: Arc::new(authn_ports::SystemClock),
             },
@@ -1660,15 +1692,17 @@ impl SignInStack {
             rules: webauthn.clone(),
             profile: webauthn.clone(),
             ports: Arc::new(crate::passkey_wiring::KeyStore {
+                credentials: credentials.clone(),
                 directory: directory.clone(),
                 ceremonies: ceremonies.clone(),
                 coordination: Arc::default(),
                 signals: parts.signals.clone(),
+                authenticators: parts.authenticators.clone(),
             }),
             attestation: Arc::new(crate::passkey_wiring::AttestationOver {
                 webauthn: webauthn.clone(),
                 env: env.clone(),
-                outside: parts.attested.clone(),
+                authenticators: parts.authenticators.clone(),
             }),
             pending: declare_pending_keys(&parts.lifecycle, &parts.handles),
             pending_admin: declare_pending_admin_keys(
@@ -1697,7 +1731,7 @@ impl SignInStack {
             keys,
             webauthn,
             ceremonies,
-            metadata: parts.attested,
+            metadata: parts.authenticators,
             post_login: post_login.clone(),
             homes: Arc::default(),
             sources: std::sync::OnceLock::new(),

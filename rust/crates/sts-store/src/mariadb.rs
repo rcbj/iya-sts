@@ -72,8 +72,9 @@
 //! [`MariadbDriver::directory_count`].
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::future::Future;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use mysql_async::prelude::Queryable;
 use mysql_async::{
@@ -98,12 +99,12 @@ use crate::commit::{
 };
 use crate::dialect::MARIADB_NOW as NOW;
 use crate::driver::{
-    minted_change_key, risk_model, ChangeLog, ChangeRow, Directory, Driver,
-    Fault, KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow,
-    MintedWrite, PurgeKind, RiskModels, StoreError, StoreFuture, StoreResult,
-    RISK_MODELS,
+    minted_change_key, ChangeLog, ChangeRow, Directory, Driver, Fault,
+    KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow, MintedWrite,
+    PurgeKind, StoreError, StoreFuture, StoreResult,
 };
 use crate::in_hand::{Held, InHand, PATIENCE};
+use crate::login::{Credentials, Dialled, Login, Pooling, ReadAgain};
 use crate::merge::{merge_entry, Outcome};
 use crate::model::{
     DirectoryChange, DirectoryOutcome, DirectoryUpsert, StoredEntry,
@@ -450,10 +451,13 @@ const MINTED_LIMITS: &[(&str, usize)] =
 // Hot path (a value is built): no span.
 pub(crate) fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
     let any: &dyn std::any::Any = &e;
-    let fault = match any
+    let code = any
         .downcast_ref::<mysql_async::Error>()
-        .and_then(server_code)
-    {
+        .and_then(server_code);
+    if code == Some(1969) {
+        crate::login::cancelled(&e);
+    }
+    let fault = match code {
         Some(1213 | 1205) => Fault::Conflict,
         Some(1264 | 1690 | 1406 | 1292 | 1366) => Fault::Permanent,
         _ => Fault::Other,
@@ -866,23 +870,111 @@ fn keys_match(columns: &[&str], count: usize) -> String {
 
 const SIDE_CONNECTIONS: usize = 2;
 
-/// The MariaDB store.
-pub struct MariadbDriver {
-    pool: Pool,
+/// Whether the server refused the login itself (`isLoginRefusal()`).
+fn login_refused(e: &mysql_async::Error) -> bool {
+    matches!(e, mysql_async::Error::Server(e) if e.code == 1045)
+}
+
+fn told_of_ended(n: usize) {
+    tracing::warn!(
+        "mariadb: {n} connection(s) were still in use as the store closed and \
+         were ended. What they had not committed is undone."
+    );
+}
+
+fn closed() -> StoreError {
+    err("the connections to the store are closed")
+}
+
+/// The connections made with one set of credentials.
+struct Pools {
+    main: Pool,
     /// Where a count row is made to exist while a flush's transaction is
     /// open (Node's `tallyPool`). NEVER THE POOL THE TRANSACTION CAME FROM:
     /// with every connection of that one held or waiting on a row the flush
     /// has locked, the flush would wait for a connection for ever.
     side: Pool,
-    /// The connections that are out, and how the close reaches the server
-    /// to end them.
+}
+
+/// What of a connection does not change while the service runs.
+struct How {
+    verify_tls: bool,
+    ca: String,
+    pooling: Pooling,
+    /// `Login::bound_statements`, in milliseconds.
+    bound: AtomicU64,
+}
+
+impl How {
+    fn opts(&self, with: &Credentials) -> StoreResult<OptsBuilder> {
+        let dial = Dial::parse(&with.url, self.verify_tls)?;
+        let mut ssl = SslOpts::default()
+            .with_danger_accept_invalid_certs(!dial.verify_chain)
+            .with_danger_skip_domain_validation(!dial.verify_hostname);
+        if !self.ca.trim().is_empty() {
+            let ca = self.ca.as_bytes().to_vec();
+            ssl = ssl.with_root_certs(vec![ca.into()]);
+        }
+        if let Some(client) = &with.client {
+            // The certificate this connection presents (#2254).
+            let bag = client.pkcs12().map_err(err)?;
+            let pair = mysql_async::ClientIdentity::new(bag.into());
+            ssl = ssl.with_client_identity(Some(pair));
+        }
+        let mut session: Vec<String> =
+            SESSION.iter().map(|s| s.to_string()).collect();
+        let bound = self.bound.load(Ordering::Acquire);
+        if bound > 0 {
+            let seconds = bound as f64 / 1000.0;
+            session.push(format!("SET SESSION max_statement_time = {seconds}"));
+        }
+        Ok(OptsBuilder::default()
+            .ip_or_hostname(dial.host.clone())
+            .tcp_port(dial.port)
+            .user(Some(dial.user.clone()))
+            .pass(Some(dial.password.clone()))
+            .db_name(Some(dial.database.clone()))
+            .prefer_socket(false)
+            .client_found_rows(true)
+            .ssl_opts(Some(ssl))
+            .init(session))
+    }
+
+    fn pools(&self, with: &Credentials) -> StoreResult<Pools> {
+        let of_at_most = |n| {
+            PoolConstraints::new(0, n)
+                .map(|c| {
+                    // As Node's pool. What is left open is rolled back
+                    // before another has the connection all the same.
+                    PoolOpts::default()
+                        .with_constraints(c)
+                        .with_reset_connection(false)
+                        .with_inactive_connection_ttl(self.pooling.idle)
+                })
+                .ok_or_else(|| err("the pool's bounds are not a range"))
+        };
+        let opts = self.opts(with)?;
+        let side = opts.clone().pool_opts(of_at_most(SIDE_CONNECTIONS)?);
+        let opts = opts.pool_opts(of_at_most(self.pooling.connections.max(2))?);
+        Ok(Pools {
+            main: Pool::new(Opts::from(opts)),
+            side: Pool::new(Opts::from(side)),
+        })
+    }
+}
+
+/// The MariaDB store.
+pub struct MariadbDriver {
+    pool: Dialled<Pools>,
+    /// How each pool is made, whatever its credentials are.
+    how: How,
+    /// The connections that are out, of whichever pool.
     in_hand: InHand,
-    dials: Opts,
-    origin: Origin,
+    pub(crate) origin: Origin,
     keys: crate::codec::EntryKeys,
     /// What numbers this process's transactions in the change log, and what
     /// its lost COMMITs came to (`commit.rs`).
-    txns: TxnNumbers,
+    pub(crate) txns: TxnNumbers,
     commits: CommitCounts,
     /// The key rows waiting for a transaction.
     waiting_keys: KeyQueue,
@@ -891,9 +983,6 @@ pub struct MariadbDriver {
 }
 
 type Tx = mysql_async::Transaction<'static>;
-
-/// `persistence.idleTimeoutMs`'s default.
-const IDLE: Duration = Duration::from_secs(30);
 
 impl MariadbDriver {
     /// A pool of at most `pool_max` connections to `url`, over TLS; `ca` is
@@ -906,45 +995,21 @@ impl MariadbDriver {
         ca: &str,
         pool_max: usize,
     ) -> StoreResult<MariadbDriver> {
-        let dial = Dial::parse(url, verify_tls)?;
-        let mut ssl = SslOpts::default()
-            .with_danger_accept_invalid_certs(!dial.verify_chain)
-            .with_danger_skip_domain_validation(!dial.verify_hostname);
-        if !ca.trim().is_empty() {
-            ssl = ssl.with_root_certs(vec![ca.as_bytes().to_vec().into()]);
-        }
-        let of_at_most = |n| {
-            PoolConstraints::new(0, n)
-                .map(|c| {
-                    // As Node's pool. What is left open is rolled back
-                    // before another has the connection all the same. Without
-                    // an idle time the pool closes each one as it is given
-                    // back, and every query pays for a new session.
-                    PoolOpts::default()
-                        .with_constraints(c)
-                        .with_reset_connection(false)
-                        .with_inactive_connection_ttl(IDLE)
-                })
-                .ok_or_else(|| err("the pool's bounds are not a range"))
+        let how = How {
+            verify_tls,
+            ca: ca.to_string(),
+            pooling: Pooling::of(pool_max),
+            bound: AtomicU64::default(),
         };
-        let opts = OptsBuilder::default()
-            .ip_or_hostname(dial.host.clone())
-            .tcp_port(dial.port)
-            .user(Some(dial.user.clone()))
-            .pass(Some(dial.password.clone()))
-            .db_name(Some(dial.database.clone()))
-            .prefer_socket(false)
-            .client_found_rows(true)
-            .ssl_opts(Some(ssl))
-            .init(SESSION.iter().map(|s| s.to_string()).collect())
-            .pool_opts(of_at_most(pool_max.max(2))?);
-        let side = opts.clone().pool_opts(of_at_most(SIDE_CONNECTIONS)?);
-        let opts = Opts::from(opts);
+        let with = Credentials {
+            url: url.to_string(),
+            client: None,
+        };
+        let pools = how.pools(&with)?;
         Ok(MariadbDriver {
-            pool: Pool::new(opts.clone()),
+            pool: Dialled::new(with, pools),
+            how,
             in_hand: InHand::default(),
-            dials: opts,
-            side: Pool::new(Opts::from(side)),
             origin: Origin::new()?,
             keys: crate::codec::EntryKeys::default(),
             txns: TxnNumbers::new()?,
@@ -956,49 +1021,189 @@ impl MariadbDriver {
 
     // Hot path (every statement): no span.
     pub(crate) async fn conn(&self) -> StoreResult<Held<Conn>> {
-        let conn = self.pool.get_conn().await.map_err(err)?;
+        let ask = |pool: Pool| async move { pool.get_conn().await };
+        let conn = self.taken(self.most(), |of| &of.main, ask).await?;
         let id = conn.id();
-        Ok(self.in_hand.hold(conn, id))
+        self.in_hand.hold(conn, id).ok_or_else(closed)
+    }
+
+    // Hot path (every flush): no span.
+    async fn side(&self) -> StoreResult<Held<Conn>> {
+        let ask = |pool: Pool| async move { pool.get_conn().await };
+        let conn = self.taken(SIDE_CONNECTIONS, |of| &of.side, ask).await?;
+        let id = conn.id();
+        self.in_hand.hold(conn, id).ok_or_else(closed)
     }
 
     // Hot path (every write): no span.
     pub(crate) async fn begin(&self) -> StoreResult<Held<Tx>> {
-        let begun = self.pool.start_transaction(TxOpts::default()).await;
-        let tx = begun.map_err(err)?;
+        let ask = |pool: Pool| async move {
+            pool.start_transaction(TxOpts::default()).await
+        };
+        let tx = self.taken(self.most(), |of| &of.main, ask).await?;
         let id = tx.id();
-        Ok(self.in_hand.hold(tx, id))
+        self.in_hand.hold(tx, id).ok_or_else(closed)
     }
 
-    // Ends on the server the connections that were not given back, and
-    // waits until it has undone what they had open.
-    async fn end_in_hand(&self) -> StoreResult<()> {
-        let left = self.in_hand.numbers();
-        if left.is_empty() {
-            return Ok(());
+    /// What `ask` takes from one of the pools, which has at most so many
+    /// connections: of the pool that is current, and once more of the next
+    /// one where the login was refused. A close ends the wait.
+    // Hot path (every statement): no span.
+    async fn taken<T, F>(
+        &self,
+        most: usize,
+        which: impl Fn(&Pools) -> &Pool,
+        ask: impl Fn(Pool) -> F,
+    ) -> StoreResult<T>
+    where
+        F: Future<Output = mysql_async::Result<T>>,
+    {
+        let from = |pools: &Pools| {
+            let pool = which(pools).clone();
+            let taken = ask(pool.clone());
+            async move {
+                tokio::select! {
+                    biased;
+                    done = self.in_time(&pool, most, taken) => done.map_err(Some),
+                    () = self.in_hand.ended() => Err(None),
+                }
+            }
+        };
+        let was = self.pool.now();
+        let e = match from(&was.pool).await {
+            Ok(done) => return Ok(done),
+            Err(e) => e.ok_or_else(closed)?,
+        };
+        let now = match login_refused(&e) {
+            true => self.pool.instead_of(&was, true).await,
+            false => None,
+        };
+        match now {
+            Some(now) => from(&now.pool)
+                .await
+                .map_err(|e| e.map_or_else(closed, err)),
+            None => Err(err(e)),
         }
-        let mut conn = Conn::new(self.dials.clone()).await.map_err(err)?;
+    }
+
+    /// The library has no limit of its own. Where every connection is in use
+    /// when the wait for a free one is over, that is what was met; otherwise
+    /// one is being made, and the time for that begins.
+    // Hot path (every statement): no span.
+    async fn in_time<T>(
+        &self,
+        pool: &Pool,
+        most: usize,
+        taken: impl Future<Output = mysql_async::Result<T>>,
+    ) -> mysql_async::Result<T> {
+        let pooling = &self.how.pooling;
+        let in_use = || {
+            let metrics = pool.metrics();
+            metrics.connections_in_use.load(Ordering::Relaxed) >= most
+        };
+        let ended = |why: String| Err(mysql_async::Error::Other(why.into()));
+        let mut taken = std::pin::pin!(taken);
+        if let Ok(done) = tokio::time::timeout(pooling.wait, &mut taken).await {
+            return done;
+        }
+        if in_use() {
+            return ended(match most {
+                SIDE_CONNECTIONS => format!(
+                    "none of the {most} connections for the counts was free \
+                     within {:?} (persistence.poolWaitMs)",
+                    pooling.wait
+                ),
+                _ => pooling.none_free(),
+            });
+        }
+        match tokio::time::timeout(pooling.connect, taken).await {
+            Ok(done) => done,
+            Err(_) => ended(pooling.not_made()),
+        }
+    }
+
+    /// How many connections the pool of the statements has at most.
+    // Hot path (every statement): no span.
+    fn most(&self) -> usize {
+        self.how.pooling.connections.max(2)
+    }
+
+    /// The same with other bounds.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn pooled(mut self, pooling: Pooling) -> StoreResult<MariadbDriver> {
+        self.how.pooling = pooling;
+        self.dial_with(self.credentials())?;
+        Ok(self)
+    }
+
+    /// How many wait for one that is free.
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> usize {
+        let now = self.pool.now();
+        let metrics = now.pool.main.metrics();
+        metrics.active_wait_requests.load(Ordering::Relaxed)
+    }
+
+    /// A connection that is no pool's, for the close.
+    async fn own(&self) -> StoreResult<Conn> {
+        let now = self.pool.now();
+        let opts = Opts::from(self.how.opts(&now.with)?);
+        let e = match Conn::new(opts).await {
+            Ok(conn) => return Ok(conn),
+            Err(e) => e,
+        };
+        // The password may have been changed since the last connection.
+        match self.pool.instead_of(&now, login_refused(&e)).await {
+            Some(next) => {
+                let opts = Opts::from(self.how.opts(&next.with)?);
+                Conn::new(opts).await.map_err(err)
+            }
+            None => Err(err(e)),
+        }
+    }
+
+    /// Ends on the server what is still there of this process's connections,
+    /// and waits until it has undone what they had open. How many there were.
+    async fn end_in_hand(&self) -> StoreResult<usize> {
+        let taken = self.in_hand.numbers();
+        if taken.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.own().await?;
+        // A server that was started again counts from one: a number from
+        // before that may be somebody else's by now.
+        let up: Option<(String, u64)> = conn
+            .query_first("SHOW GLOBAL STATUS LIKE 'Uptime'")
+            .await
+            .map_err(err)?;
+        let up = up.map_or(0, |(_, seconds)| seconds);
+        let all: Vec<String> = taken
+            .iter()
+            .filter(|(_, ago)| ago.as_secs() < up)
+            .map(|(id, _)| id.to_string())
+            .collect();
+        if all.is_empty() {
+            conn.disconnect().await.map_err(err)?;
+            return Ok(0);
+        }
+        let there = format!(
+            "SELECT id FROM information_schema.processlist WHERE id IN ({})",
+            all.join(", ")
+        );
+        let mut left: Vec<u64> = conn.query(&there).await.map_err(err)?;
+        let ended = left.len();
         for id in &left {
             // One that has gone by itself is an error to nobody.
             if let Err(e) = conn.query_drop(format!("KILL {id}")).await {
                 tracing::debug!("mariadb: connection {id} is not there: {e}");
             }
         }
-        let all: Vec<String> = left.iter().map(u32::to_string).collect();
-        let asked = format!(
-            "SELECT COUNT(*) FROM information_schema.processlist \
-             WHERE id IN ({})",
-            all.join(", ")
-        );
-        while conn.query_first::<u64, _>(&asked).await.map_err(err)? != Some(0)
-        {
+        while !left.is_empty() {
             tokio::task::yield_now().await;
+            left = conn.query(&there).await.map_err(err)?;
         }
-        tracing::warn!(
-            "mariadb: {} connection(s) were still in use as the store closed \
-             and were ended. What they had not committed is undone.",
-            left.len()
-        );
-        conn.disconnect().await.map_err(err)
+        conn.disconnect().await.map_err(err)?;
+        Ok(ended)
     }
 
     fn codec(&self) -> StoreResult<EntryCodec> {
@@ -1023,7 +1228,8 @@ impl MariadbDriver {
 
     /// `recordChanges()`: the transaction's rows in the change log, in
     /// order. No nudge: this engine is polled.
-    async fn record_changes(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn record_changes(
         &self,
         tx: &mut Tx,
         rows: &Changes,
@@ -1271,9 +1477,7 @@ impl MariadbDriver {
         // BOTH TABLES' ROWS BEFORE EITHER IS LOCKED: a fold that holds a
         // count row waits for no connection, so whoever waits for that row
         // on one is let go.
-        let side = self.side.get_conn().await.map_err(err)?;
-        let id = side.id();
-        let mut side = self.in_hand.hold(side, id);
+        let mut side = self.side().await?;
         for (table, columns, rows) in [
             ("sts_ldap_counts", COUNT_WRITE, &counts),
             ("sts_ldap_dek_counts", DEK_COUNT_WRITE, &deks),
@@ -1626,17 +1830,18 @@ impl MariadbDriver {
     /// A transaction this process may write in: begun, and its fence
     /// checked. Dropped before its commit, it is rolled back.
     // Hot path: no span.
-    pub(crate) async fn fenced_transaction(
-        &self,
-    ) -> StoreResult<mysql_async::Transaction<'static>> {
-        let options = TxOpts::default();
-        let mut tx = self.pool.start_transaction(options).await.map_err(err)?;
+    pub(crate) async fn fenced_transaction(&self) -> StoreResult<Held<Tx>> {
+        let mut tx = self.begin().await?;
         self.check_origin_fence(&mut tx).await?;
         Ok(tx)
     }
 
     /// `checkOriginFence()` on this engine (`originFence()`).
-    async fn check_origin_fence(&self, tx: &mut Tx) -> StoreResult<()> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn check_origin_fence(
+        &self,
+        tx: &mut Tx,
+    ) -> StoreResult<()> {
         let Some(held) = self.origin.held() else {
             return Ok(());
         };
@@ -1841,8 +2046,44 @@ fn minted_row(row: &Row) -> MintedRow {
 const WRITTEN_MS: &str =
     "CAST(ROUND(UNIX_TIMESTAMP(written_at) * 1000) AS SIGNED) AS written_ms";
 
+impl Login for MariadbDriver {
+    fn credentials(&self) -> Credentials {
+        self.pool.now().with.clone()
+    }
+
+    fn dial_with(&self, next: Credentials) -> StoreResult<()> {
+        let pools = self.how.pools(&next)?;
+        // The one before goes with the last connection taken from it, which
+        // `in_hand` knows of. After the close it gives this one's to nobody.
+        self.pool.replace(next, pools, |_| {});
+        Ok(())
+    }
+
+    fn bound_statements(&self, ms: u64) -> StoreResult<()> {
+        self.how.bound.store(ms, Ordering::Release);
+        self.dial_with(self.credentials())
+    }
+
+    fn try_login<'a>(&'a self, with: &'a Credentials) -> StoreFuture<'a, ()> {
+        Box::pin(async move {
+            let opts = Opts::from(self.how.opts(with)?);
+            let mut conn = Conn::new(opts).await.map_err(err)?;
+            conn.query_drop("SELECT 1").await.map_err(err)?;
+            conn.disconnect().await.map_err(err)
+        })
+    }
+
+    fn read_again_with(&self, read: ReadAgain) {
+        self.pool.read_again_with(read);
+    }
+}
+
 impl Driver for MariadbDriver {
     fn sealed_engine(&self) -> Option<&dyn crate::sealed_rows::SealedEngine> {
+        Some(self)
+    }
+
+    fn login(&self) -> Option<&dyn Login> {
         Some(self)
     }
 
@@ -1871,6 +2112,10 @@ impl Driver for MariadbDriver {
     fn report_artifacts(
         &self,
     ) -> Option<&dyn crate::report_artifacts::ReportArtifacts> {
+        Some(self)
+    }
+
+    fn risk(&self) -> Option<&dyn crate::risk::RiskTables> {
         Some(self)
     }
 
@@ -1949,17 +2194,37 @@ impl Driver for MariadbDriver {
 
     fn close(&self) -> StoreFuture<'_, ()> {
         Box::pin(async move {
+            self.in_hand.end();
+            let now = self.pool.close();
             let given_back = async {
-                let (side, pool) = tokio::join!(
-                    self.side.clone().disconnect(),
-                    self.pool.clone().disconnect()
+                let (side, main, ()) = tokio::join!(
+                    now.pool.side.clone().disconnect(),
+                    now.pool.main.clone().disconnect(),
+                    self.in_hand.given_back(),
                 );
-                pool.and(side)
+                main.and(side)
             };
             match tokio::time::timeout(PATIENCE, given_back).await {
-                Ok(done) => done.map_err(err),
-                Err(_) => self.end_in_hand().await,
+                Ok(done) => {
+                    done.map_err(err)?;
+                    // Somebody who was dropped in the middle of a statement.
+                    let ends = self.end_in_hand();
+                    match tokio::time::timeout(PATIENCE, ends).await {
+                        Ok(Ok(0)) => {}
+                        Ok(Ok(n)) => told_of_ended(n),
+                        Ok(Err(e)) => tracing::warn!(
+                            "mariadb: nobody looked for statements that were \
+                             left at the close: {e}"
+                        ),
+                        Err(_) => tracing::warn!(
+                            "mariadb: the server did not answer in time \
+                             which statements were left at the close"
+                        ),
+                    }
+                }
+                Err(_) => told_of_ended(self.end_in_hand().await?),
             }
+            Ok(())
         })
     }
 
@@ -2160,60 +2425,6 @@ impl Driver for MariadbDriver {
         delta: &'a AppconfigDelta,
     ) -> StoreFuture<'a, ()> {
         Box::pin(async move { self.write_overrides(delta.clone()).await })
-    }
-
-    fn risk_models<'a>(
-        &'a self,
-        dataset: &'a str,
-        kind: &'a str,
-        keys: &'a [String],
-    ) -> StoreFuture<'a, Option<RiskModels>> {
-        Box::pin(async move {
-            // No key still asks for the version: '' is never listed.
-            let marks = vec!["?"; keys.len().max(1)].join(", ");
-            let sql = RISK_MODELS.replace(
-                "{keys}",
-                &format!("f.key_kind = ? AND f.authenticator_key IN ({marks})"),
-            ) + "d.dataset = ?";
-            let mut asked = vec![kind.to_string()];
-            asked.extend(keys.iter().cloned());
-            if keys.is_empty() {
-                asked.push(String::new());
-            }
-            asked.push(dataset.to_string());
-            let rows: Vec<Row> =
-                self.conn().await?.exec(sql, asked).await.map_err(err)?;
-            let Some(first) = rows.first() else {
-                return Ok(None);
-            };
-            let said = |r: &Row, name: &str| text(r, name).unwrap_or_default();
-            let model = |r: &Row| {
-                text(r, "key_kind").map(|kind| {
-                    risk_model(
-                        [
-                            kind,
-                            said(r, "authenticator_key"),
-                            said(r, "description"),
-                            said(r, "protocol_family"),
-                            said(r, "certification_level"),
-                            said(r, "latest_status"),
-                        ],
-                        (
-                            int(r, "latest_status_at").unwrap_or(0),
-                            int(r, "compromised").unwrap_or(0) != 0,
-                        ),
-                        json_of(r, "status_reports"),
-                        json_of(r, "metadata_statement"),
-                    )
-                })
-            };
-            Ok(Some(RiskModels {
-                version: said(first, "active_version"),
-                next_update_at: int(first, "due_at").unwrap_or(0),
-                published_at: int(first, "published_at").unwrap_or(0),
-                rows: rows.iter().filter_map(model).collect(),
-            }))
-        })
     }
 
     fn follow_realms(&self, of: crate::realm_rows::RealmsOf) {
