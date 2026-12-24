@@ -50,6 +50,12 @@ function booked(engine, store) {
   log.debug('Leaving booked().');
   return new Approvals(Object.assign({
     approvers: {
+      agents: function () {
+        return ['urn:uuid:one'];
+      },
+      nameOf: function () {
+        return '';
+      },
       of: function () {
         return { person: 'alice', group: '' };
       },

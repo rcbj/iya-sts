@@ -5753,6 +5753,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0741` | The reason given with a suspension, a resumption or a revocation of a delegation was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
 | `STS-AGENT-0742` | The reason given with the placing or the restoring of a restriction hold was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
 | `STS-AGENT-0743` | The restriction holds of an agent or a delegation were not listed: the credentials, the hosts or the chain that say where the agent runs could not be read (#3028). | — |
+| `STS-AGENT-0770` | A person was refused a delegation in the user portal because it would let more agents act one after another than agents.personDelegationDepth allows (#3028). | — |
 
 ## STS-HWTOKEN
 

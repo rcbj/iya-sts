@@ -1655,8 +1655,11 @@ Scope: `account:manage`.
 | `paging.total` | integer |  |  |
 | `rows` | list |  |  |
 | `rows[]` | object |  | One transaction an agent asks this person to approve. |
-| `rows[].agentId` | string |  |  |
+| `rows[].agentId` | string |  | The agent that asks, which may be a gateway the acting agent went through. |
 | `rows[].agentName` | string |  |  |
+| `rows[].agents` | list |  | The agents the request came through, from the register: the one that acts for the person first, and the one that asks last. |
+| `rows[].agents[].id` | string | yes |  |
+| `rows[].agents[].name` | string | yes | The name it is registered under, or empty. |
 | `rows[].amount` | string |  | A decimal number as text, exactly as it is approved. |
 | `rows[].answeredBy` | string |  |  |
 | `rows[].approval` | one of `ciba`, `webauthn` |  | `webauthn` needs a passkey or a security key. |
@@ -1893,6 +1896,7 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `depthLimit` | integer | yes | The most agents in a row this realm lets a person allow in one delegation (`agents.personDelegationDepth`). |
 | `kind` | one of `delegations` | yes |  |
 | `paging` | object | yes | One page of a portal list. |
 | `paging.page` | integer |  |  |
@@ -2034,8 +2038,9 @@ Scope: `account:manage`.
 | `audiences` | list | yes | The audiences it may use them at. Any other is refused. |
 | `audiences[]` | string |  |  |
 | `backupApproverGroup` | string |  | A group whose members with an email address are asked when you are not available, or have not answered in half of the time. A name or a distinguished name. Left out, nobody else is asked. |
-| `delegates` | list |  | Agents it may pass this to, by id, one hop. One may be named before it is registered, and nothing can be passed to it until it is. Left out or empty, nobody. |
+| `delegates` | list |  | Agents it may pass this to, by id. One may be named before it is registered, and nothing can be passed to it until it is. Left out or empty, nobody. |
 | `delegates[]` | string |  |  |
+| `depth` | integer |  | How many agents may act one after another, the first one included. Left out, 1, or 2 when `delegates` names any. More than the list's `depthLimit` is refused with 403. |
 | `expiresInDays` | integer | yes | Days until it expires. A delegation always expires. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
 | `operationClasses[]` | string |  |  |
@@ -2054,6 +2059,7 @@ Scope: `account:manage`.
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 | `view` | object |  |  |
+| `view.depthLimit` | integer | yes | The most agents in a row this realm lets a person allow in one delegation (`agents.personDelegationDepth`). |
 | `view.kind` | one of `delegations` | yes |  |
 | `view.paging` | object | yes | One page of a portal list. |
 | `view.paging.page` | integer |  |  |

@@ -289,6 +289,10 @@ A PEP that sends `"context": { "supported_obligations": ["step-up"] }` gets:
       "properties": { "acr_value": "phr" } } ] } }
 ```
 
+A `false` has an obligation beside it in one case: an AI agent was denied
+something that a person can approve. The access stays denied. See
+[Why it was decided](agents.md#why-it-was-decided).
+
 The metadata lists the types as `supported_obligations`.
 `authzen.obligationsProfile` turns the profile off.
 

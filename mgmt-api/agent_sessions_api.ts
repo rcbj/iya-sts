@@ -50,6 +50,8 @@ interface AgentSessionsApiDeps {
   door: { admit(req: Json, res: Json, asked: Json): Json | null };
   closedSets: typeof ClosedSets;
   loadSessions(): Json;
+  // The agents of a delegation's chain, the first one first.
+  agentsOf(delegationId: string): string[];
   loadCorrelation(): Json;
   loadDecisions(): Json;
 }
@@ -111,6 +113,9 @@ class AgentSessionsApi {
       closedSets: ClosedSets,
       loadSessions: function (): Json {
         return require('../common/agent_sessions');
+      },
+      agentsOf: function (delegationId: string): string[] {
+        return require('../common/agent_approvers').agents(delegationId);
       },
       loadCorrelation: function (): Json {
         return require('../common/agent_correlation');
@@ -197,7 +202,8 @@ class AgentSessionsApi {
           sessionId: String(row.id || ''),
           agentId: String(row.agentId || ''),
           delegationId: String(row.delegationId || ''),
-          audience: String(row.audience || '')
+          audience: String(row.audience || ''),
+          agents: this.actingIn(row).agents.join(', ')
         }
       });
     } catch (e) {
@@ -207,6 +213,21 @@ class AgentSessionsApi {
         ((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentSessionsApi.recorded().");
+  }
+
+  /**
+   * A session with the agents it came through. A gateway's session alone
+   * names the gateway, and not the agent that acts for the person.
+   *
+   * @param session - the stored session
+   * @returns the session, with `agents`
+   */
+  actingIn(session: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentSessionsApi.actingIn().");
+    log.debug("Leaving AgentSessionsApi.actingIn().");
+    return Object.assign({}, session, {
+      agents: this.deps.agentsOf(String(session.delegationId || '')) });
   }
 
   /**
@@ -439,7 +460,7 @@ class AgentSessionsApi {
         }
         this.sendJson(res, HttpStatus.OK, {
           ok: true,
-          session: result.session,
+          session: this.actingIn(result.session),
           correlation: this.correlationOf(result.session.id)
         });
         log.debug("Leaving AgentSessionsApi.list(). One.");
@@ -448,7 +469,10 @@ class AgentSessionsApi {
       const listed = store.list();
       this.sendJson(res, HttpStatus.OK, {
         ok: true,
-        sessions: (listed && listed.sessions) || []
+        sessions: ((listed && listed.sessions) || []).map(
+          (one: Json): Json => {
+            return this.actingIn(one);
+          })
       });
       log.debug("Leaving AgentSessionsApi.list().");
     } catch (e) {
@@ -504,7 +528,7 @@ class AgentSessionsApi {
         result.session);
       this.sendJson(res, HttpStatus.OK, {
         ok: true,
-        session: result.session
+        session: this.actingIn(result.session)
       });
       log.debug("Leaving AgentSessionsApi.open().");
     } catch (e) {
@@ -557,7 +581,7 @@ class AgentSessionsApi {
         result.session);
       this.sendJson(res, HttpStatus.OK, {
         ok: true,
-        session: result.session
+        session: this.actingIn(result.session)
       });
       log.debug("Leaving AgentSessionsApi.terminate().");
     } catch (e) {

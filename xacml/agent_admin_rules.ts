@@ -85,6 +85,10 @@ const ATTRIBUTE = {
   SIGN_IN_AGE: NS + 'sign-in-age',
   SIGN_IN_AGE_LIMIT: NS + 'sign-in-age-limit',
   SIGN_IN_CLASS: NS + 'sign-in-class',
+  // How many agents in a row a new delegation would allow, and the most the
+  // realm lets a person allow.
+  DEPTH: NS + 'delegation-depth',
+  DEPTH_LIMIT: NS + 'delegation-depth-limit',
   // In the advice of a refusal.
   REASON: NS + 'reason'
 };
@@ -457,6 +461,10 @@ class AgentAdminRules {
         and(portal, kind('agent-delegation'), act('resume'),
           state('suspended'), or(not(state('suspended-in-portal')),
             not(state('sponsor-stands'))))],
+      ['depth', 'In the portal a person lets no more agents act one after ' +
+        'another than the realm allows.',
+        and(portal, kind('agent-delegation'), act('grant'),
+          not(atLeast(ATTRIBUTE.DEPTH_LIMIT, ATTRIBUTE.DEPTH)))],
       ['sign-in', 'An approval needs a recent sign-in, and one with a ' +
         'passkey or a security key where the delegation asks for it.',
         and(act('approve', 'sign'), or(

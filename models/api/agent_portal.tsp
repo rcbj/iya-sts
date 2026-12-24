@@ -66,11 +66,20 @@ model AgentPortalStanding {
   `endsAt`: string;
 }
 
+model AgentPortalActor {
+  `id`: string;
+  @js(#{`description`:"The name it is registered under, or empty."})
+  `name`: string;
+}
+
 @js(#{`description`:"One transaction an agent asks this person to approve."})
 model AgentPortalApprovalRow {
   `id`?: string;
   @js(#{`description`:"`approved` is an approval the agent has not used yet, which can be withdrawn."})
   `state`?: "pending" | "approved";
+  @js(#{`description`:"The agents the request came through, from the register: the one that acts for the person first, and the one that asks last."})
+  `agents`?: AgentPortalActor[];
+  @js(#{`description`:"The agent that asks, which may be a gateway the acting agent went through."})
   `agentId`?: string;
   `agentName`?: string;
   @js(#{`description`:"The delegation the agent acts on."})
@@ -214,6 +223,8 @@ model AgentPortalDelegation {
 model AgentPortalDelegationList {
   `kind`: "delegations";
   `rows`: AgentPortalDelegation[];
+  @js(#{`description`:"The most agents in a row this realm lets a person allow in one delegation (`agents.personDelegationDepth`)."})
+  `depthLimit`: integer;
   `paging`: AgentPortalPaging;
 }
 
@@ -846,8 +857,10 @@ op grantOwnAgentDelegation(
     `resources`?: AgentPortalDelegationWord[];
     @js(#{`description`:"The operations it may ask for, at least one.",`maxItems`:64})
     `operations`?: AgentPortalDelegationWord[];
-    @js(#{`description`:"Agents it may pass this to, by id, one hop. One may be named before it is registered, and nothing can be passed to it until it is. Left out or empty, nobody.",`maxItems`:64})
+    @js(#{`description`:"Agents it may pass this to, by id. One may be named before it is registered, and nothing can be passed to it until it is. Left out or empty, nobody.",`maxItems`:64})
     `delegates`?: AgentPortalDelegationWord[];
+    @js(#{`description`:"How many agents may act one after another, the first one included. Left out, 1, or 2 when `delegates` names any. More than the list's `depthLimit` is refused with 403.",`minimum`:1,`maximum`:64})
+    `depth`?: integer;
     @js(#{`description`:"Days until it expires. A delegation always expires."})
     `expiresInDays`: AgentPortalDelegationDays;
     @js(#{`description`:"Whether you are asked at each use: `none`, `ciba` or `webauthn`. Left out, none."})

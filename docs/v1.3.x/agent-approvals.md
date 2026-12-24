@@ -28,10 +28,16 @@ exchange, waits while a person decides, and then gets one token for it.
    [Approving one transaction](agents.md#approving-one-transaction).
 2. The answer is `authorization_pending`, and a person is asked.
 3. The person signs in to the user portal and opens **Agent approvals**. The
-   page shows the agent, whom it acts for, the operation, the resource, every
-   detail as the agent sent it, the permissions, the risk and the time left.
-   A payment also shows its payee, amount and currency.
+   page has two parts. *Checked by this service* is what the service knows
+   itself: the agent that acts for the person, the agents the request came
+   through, such as a gateway, the operation and the resource, the
+   permissions, the risk and the time left. *What the agent says* is what
+   the agent wrote: the transaction's id, every detail as it was sent and,
+   for a payment, its payee, amount and currency.
 4. The agent repeats its request. Once approved, it is issued one short token.
+
+The email that says something waits names the same agents, by the names they
+are registered under. What they want to do is only on the page.
 
 The agent never handles the person's credential, and the realm's
 [CIBA](oauth-oidc.md#backchannel-sign-in-openid-connect-ciba-core-10) setting

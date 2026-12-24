@@ -104,6 +104,14 @@ A person makes, reads, suspends, resumes and revokes their own delegations at
 signed in is always the delegator and the sponsor. No form or request names
 somebody else. A person has at most 100 delegations active or suspended at once.
 
+**Agents in a row** on the form is the `depth`. Left empty, it is 1, or 2 when
+the person names agents the delegation may be passed on to.
+`agents.personDelegationDepth` is the most a realm lets a person allow, 2 unless
+it is changed. An agent that asks another agent, which then calls a tool through a
+gateway that exchanges tokens, is three in a row: the first agent, the second and
+the gateway. The access-control policy refuses a deeper grant in the portal, and
+an administrator can still make one.
+
 ## A delegator passes on what they hold
 
 This service reads what the delegator holds from its own records, when the

@@ -25,6 +25,7 @@
 //     the relationship and on every one under it. No other session ends.
 //  5. A person who is not in the directory, a missing scope, something that
 //     is not an agent, and one too many are refused.
+//  6. How many agents in a row is at most what the realm allows a person.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -33,6 +34,7 @@ const nodeCrypto = require('crypto');
 const ldap = require('../ldap/ldap_server');
 const agents = require('../common/agents');
 const audit = require('../common/audit');
+const config = require('../common/config');
 const delegations = require('../common/agent_delegations');
 const sessions = require('../common/agent_sessions');
 const signals = require('../ssf/agent_signals');
@@ -341,6 +343,53 @@ function refusing(t, ask, alice) {
   log.debug('Leaving refusing().');
 }
 
+// How many agents in a row a person may allow: the realm's to say, and the
+// policy's to hold (#3028).
+function depth(t, ask, alice) {
+  log.debug('Entering depth().');
+  t.log.info('=== 6. how many agents in a row ===');
+  const next = agentOf(alice, 'next ' + RUN);
+  const grant = function (extra) {
+    log.debug('Entering grant().');
+    const r = ask(alice, 'POST', LIST, terms(agentOf(alice, 'depth ' +
+      nodeCrypto.randomUUID()), extra));
+    log.debug('Leaving grant(). ' + r.status);
+    return r;
+  };
+  const depthOf = function (r) {
+    log.debug('Entering depthOf().');
+    log.debug('Leaving depthOf().');
+    return r.status === HttpStatus.OK
+      ? delegations.read(r.body.id).relationship.depth : r.code;
+  };
+  t.equal(ask(alice, 'GET', LIST).body.depthLimit, 2,
+    '6. the list says two, the default');
+  t.equal(depthOf(grant({ delegates: [next] })), 2,
+    '6. an agent it may be passed to is one more');
+  t.equal(depthOf(grant({ delegates: [next], depth: 1 })), 1,
+    '6. fewer may be asked for');
+  t.equal(depthOf(grant({ delegates: [next], depth: 3 })),
+    'STS-AGENT-0770', '6. and three are refused');
+  config.setOverride('agents.personDelegationDepth', 3);
+  try {
+    t.equal(ask(alice, 'GET', LIST).body.depthLimit, 3,
+      '6. a realm that allows three says so');
+    t.equal(depthOf(grant({ delegates: [next], depth: 3 })), 3,
+      '6. and three are granted');
+    t.equal(depthOf(grant({ delegates: [next] })), 2,
+      '6. and one who does not ask still gets two');
+    t.equal(depthOf(grant({ delegates: [next], depth: 4 })),
+      'STS-AGENT-0770', '6. and four are refused');
+    config.setOverride('agents.personDelegationDepth', 1);
+    t.equal(depthOf(grant({ delegates: [next] })), 'STS-AGENT-0770',
+      '6. where it allows one, nothing is passed on');
+    t.equal(depthOf(grant({})), 1, '6. and the agent alone is granted');
+  } finally {
+    config.clearOverride('agents.personDelegationDepth');
+  }
+  log.debug('Leaving depth().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   const alice = person('alice');
@@ -352,6 +401,7 @@ function run(t) {
   changing(t, ask, alice, id);
   ending(t, ask, alice);
   refusing(t, ask, alice);
+  depth(t, ask, alice);
   log.debug('Leaving run().');
 }
 

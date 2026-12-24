@@ -165,6 +165,8 @@ interface ApprovalRow extends Bound {
   approval: string;
   subject: string;
   risk: string;
+  /** The agents it came through, the one that acts for the person first. */
+  agents: string[];
   person: string;
   group: string;
   asked: string[];
@@ -229,7 +231,8 @@ interface ApprovalDeps {
   claims: { claim(opts: Json): Promise<Json>;
             release(handle: Json): Promise<Json> };
   approvers: Pick<typeof AgentApprovers,
-                  'of' | 'available' | 'memberOf' | 'members'>;
+                  'of' | 'available' | 'memberOf' | 'members' | 'agents' |
+                  'nameOf'>;
   now(): number;
   setting(key: string): number;
   /** Why a waiting request can no longer be used, or null. */
@@ -635,6 +638,7 @@ class AgentApprovals {
   }
 
   // One audit row about a request: what it was, and never a credential.
+  // An audit row keeps twelve facts and drops the rest: this has them all.
   private record(row: ApprovalRow, action: string, actor: string,
       outcome: string, summary: string, code?: string): void {
     const { log } = this.deps;
@@ -644,29 +648,36 @@ class AgentApprovals {
       target: row.agentId, outcome: outcome, summary: summary,
       detail: { approvalId: row.id, relationshipId: row.relationshipId,
                 sessionId: row.sessionId, transactionHash: row.hash,
+                agents: row.agents.join(', '),
                 transactionId: row.transaction.transaction_id,
                 operation: row.transaction.actions[0],
                 resource: row.transaction.identifier,
                 standingId: row.standingId,
                 asked: row.asked.join(', '), answeredBy: row.answeredBy,
-                ...(row.transaction.payee ? { payee: row.transaction.payee,
-                  amount: row.transaction.amount,
-                  currency: row.transaction.currency } : {}) }
+                payment: row.transaction.payee ? row.transaction.amount + ' ' +
+                  row.transaction.currency + ' to ' + row.transaction.payee
+                  : '' }
     }, code ? { errorCode: code } : {}));
     require('./agent_correlation').append(row.sessionId, 'approval', row.id);
     log.debug("Leaving AgentApprovals.record().");
   }
 
-  // Tells people that something waits. The message does not say what: the
-  // transaction is shown only to somebody who signed in.
+  // Tells people that something waits, and which agents ask, by the names
+  // they are registered under. The message does not say what: the transaction
+  // is shown only to somebody who signed in.
   private notify(row: ApprovalRow, people: string[]): void {
     const { log } = this.deps;
     const mail = this.deps.mail();
+    const approvers = this.deps.approvers;
     log.debug("Entering AgentApprovals.notify(). " + people.length);
+    const agents = row.agents.map(function (one) {
+      return approvers.nameOf(one) || one;
+    }).join(' > ');
     people.forEach(function (username) {
       // It never throws, and a person with no address still has the queue.
       mail.send({ username: username, template: 'agent-approval-waiting',
-                  values: { user: username }, dedupKey: 'agent-approval:' +
+                  values: { user: username, agents: agents },
+                  dedupKey: 'agent-approval:' +
                   row.id, via: 'agent-approval', actor: '' });
     });
     log.debug("Leaving AgentApprovals.notify().");
@@ -865,6 +876,7 @@ class AgentApprovals {
       audiences: asked.audiences.slice(),
       transaction: Object.assign({}, asked.transaction),
       approval: asked.approval, subject: asked.subject, risk: asked.risk,
+      agents: approvers.agents(asked.relationshipId),
       person: who.person, group: who.group, asked: people.slice().sort(),
       widened: !first.length, askedAt: at,
       widenAt: at + Math.floor(lifetime / 2), expiresAt: at + lifetime,
@@ -1024,6 +1036,7 @@ class AgentApprovals {
       audiences: asked.audiences.slice(),
       transaction: Object.assign({}, asked.transaction),
       approval: asked.approval, subject: asked.subject, risk: asked.risk,
+      agents: this.deps.approvers.agents(asked.relationshipId),
       person: '', group: '', asked: [], widened: true, askedAt: at,
       widenAt: at,
       expiresAt: at + setting('agents.approvalLifetimeS') * 1000,
@@ -1326,6 +1339,7 @@ class AgentApprovals {
     return {
       id: row.id, state: row.state, agentId: row.agentId,
       relationshipId: row.relationshipId, sessionId: row.sessionId,
+      agents: row.agents.slice(),
       subject: row.subject, approval: row.approval,
       transactionId: t.transaction_id, operation: t.actions[0],
       resource: t.identifier,

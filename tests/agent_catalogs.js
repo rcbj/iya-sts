@@ -107,6 +107,7 @@ const PLATFORM = { id: '1', name: '2', profile: 'wag', issuer: '3',
 const LISTED = { kind: 'tasks', rows: [{ id: '1', at: '2', summary: '3' }],
                  paging: PAGING };
 const TASK = { id: '1', state: 'pending', agentId: '2', relationshipId: '3',
+  agents: ['2'],
   sessionId: '4', subject: '5', approval: 'webauthn', transactionId: '6',
   operation: '6', resource: '6', details: [{ name: '6', value: '6' }],
   payee: '7', amount: '8', currency: '13', scopes: ['9'],
@@ -156,8 +157,9 @@ const VIEWS = {
     { kind: 'host', host: HOST, role: 'operator' },
     { kind: 'host', host: { id: '1' }, role: 'both' }],
   '/portal/agent-delegations': [
-    { kind: 'delegations', rows: [DELEGATION], paging: PAGING },
-    { kind: 'delegations', rows: [] }],
+    { kind: 'delegations', rows: [DELEGATION], depthLimit: 2,
+      paging: PAGING },
+    { kind: 'delegations', rows: [], depthLimit: 2 }],
   '/portal/agent-delegations/delegation': [
     { kind: 'delegation', delegation: DELEGATION, onward: [DELEGATION],
       onwardMore: true },

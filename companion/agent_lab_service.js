@@ -24,6 +24,7 @@
 const crypto = require("crypto");
 const util = require("./companion_util.js");
 const { PepAppIdentity } = require("./pep_app_identity.js");
+const { ProofCheck } = require("./agent_key.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
 const HttpStatus = { OK: 200 };
@@ -63,6 +64,7 @@ class AgentLabService extends PepAppIdentity {
     this.pep = "";
     this.keys = new Map();
     this.held = { token: "", until: 0 };
+    this.proofs = new ProofCheck();
     log.debug("Leaving AgentLabService.constructor().");
   }
 
@@ -153,10 +155,11 @@ class AgentLabService extends PepAppIdentity {
    *
    * @param {string} client - the client id
    * @param {object} form - the grant's parameters
+   * @param {AgentKey} [key] - a key to bind the token to
    * @returns {Promise<object>} `{ token, expiresIn }`, or `{ error }`: the
    *   OAuth error, `no-key`, or `no-answer`
    */
-  async token(client, form) {
+  async token(client, form, key) {
     log.debug("Entering AgentLabService.token(). " + client);
     if (!this.keys.has(client)) {
       log.debug("Leaving AgentLabService.token(). No key.");
@@ -164,10 +167,13 @@ class AgentLabService extends PepAppIdentity {
     }
     let out = { error: "no-answer" };
     try {
-      const r = await this.send(this.base + "/oauth2/token", {
+      const url = this.base + "/oauth2/token";
+      const r = await this.send(url, {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded",
-                   Accept: "application/json" },
+        headers: Object.assign({
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json" }, key ? {
+          DPoP: key.proof("POST", url) } : {}),
         body: new URLSearchParams(Object.assign({ client_id: client,
           client_assertion_type: ASSERTION,
           client_assertion: this.assertion(client) }, form)).toString() });
@@ -241,11 +247,11 @@ class AgentLabService extends PepAppIdentity {
    *
    * @param {object} question - the evaluation request
    * @param {string} requestId - the id the realm records the decision under
-   * @returns {Promise<object>} `{ permit, context }`
+   * @returns {Promise<object>} `{ permit, context, obligations }`
    */
   async evaluate(question, requestId) {
     log.debug("Entering AgentLabService.evaluate().");
-    let out = { permit: false, context: {} };
+    let out = { permit: false, context: {}, obligations: [] };
     try {
       if (this.held.until <= Date.now()) {
         const got = await this.token(this.pep, { scope: EVALUATE,
@@ -266,7 +272,8 @@ class AgentLabService extends PepAppIdentity {
       } else {
         const json = JSON.parse(r.text);
         out = { permit: json.decision === true,
-                context: (json.context || {}).sts_agent || {} };
+                context: (json.context || {}).sts_agent || {},
+                obligations: (json.context || {}).obligations || [] };
       }
     } catch (e) {
       log.debug("Caught in AgentLabService.evaluate(): " +
@@ -311,14 +318,29 @@ class AgentLabService extends PepAppIdentity {
    * As `bearer()`, for a token an AGENT holds on a delegation. A person's own
    * token names no delegation and no actor, and is refused.
    *
+   * A TOKEN BOUND TO A KEY is let in only with a proof of that key for this
+   * one request (RFC 9449), and never as a plain bearer. Where a caller says
+   * nothing about the request there can be no proof.
+   *
    * @param {string} authorization - the header
    * @param {string} audience - whose token it has to be
+   * @param {object} [shown] - `{ proof, method, url }`: the `DPoP` header and
+   *   what it has to be for
    * @returns {Promise<object>} `{ claims, token, caller }`, or `{ why }`;
    *   `caller` is `{ subject, agent, chain, delegation, session }`
    */
-  async agentBearer(authorization, audience) {
+  async agentBearer(authorization, audience, shown) {
     log.debug("Entering AgentLabService.agentBearer().");
-    const read = await this.bearer(authorization, audience);
+    const proven = /^DPoP\s+/i.test(String(authorization || ""));
+    const read = await this.bearer(proven ? String(authorization)
+      .replace(/^DPoP/i, "Bearer") : authorization, audience);
+    const jkt = read.why ? "" : (read.claims.cnf || {}).jkt;
+    const why = !jkt ? "" : (proven
+      ? this.proofs.refusal(read.token, jkt, shown) : "no-proof");
+    if (why) {
+      log.debug("Leaving AgentLabService.agentBearer(). " + why);
+      return { why: why };
+    }
     if (read.why) {
       log.debug("Leaving AgentLabService.agentBearer(). " + read.why);
       return read;

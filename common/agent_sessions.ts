@@ -548,7 +548,9 @@ class AgentSessions {
         protocol: 'Agents', channel: 'internal', target: row.id,
         summary: summary,
         detail: { sessionId: row.id, agentId: row.agentId,
-                  delegationId: row.delegationId, audience: row.audience }
+                  delegationId: row.delegationId, audience: row.audience,
+                  agents: require('./agent_approvers')
+                    .agents(row.delegationId).join(', ') }
       });
     } catch (e) {
       // The session is already stored. Losing the row changes nothing.

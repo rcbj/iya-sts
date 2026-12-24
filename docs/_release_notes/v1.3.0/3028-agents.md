@@ -63,6 +63,15 @@ an invoice, and waits. The person sees it on the
 portal's **Agent approvals** page, with a passkey where the delegation says
 so, and the approval is good for one token for exactly that action.
 
+**The person sees which agent acts for them.** A request that came through a
+gateway names the agent behind it and every agent between, on the page, in the
+email, in the audit log and on the session list. What the agent wrote is apart
+from what the service checked.
+
+**A gateway can tell "ask a person" from "never".** An AuthZEN denial that an
+approval would lift carries an obligation that says so, for a caller that
+declares `custom` obligations. No other denial gives a reason.
+
 **A person can let one approved action repeat**, up to a date and a number of
 runs. It is off until a Security Administrator creates the realm's
 `agent-approval` policy. Admin Write cannot create, change or delete that
@@ -115,7 +124,9 @@ An audience and a resource follow the same rule: a delegator passes on only
 one whose application they may use themselves, and in product mode only one
 that an application registers. **A person delegates to an agent on the
 portal**, at `/portal/agent-delegations`, and suspends, resumes and revokes
-what they granted; `portalPages.agentDelegations` hides the page. Every change
+what they granted; `portalPages.agentDelegations` hides the page.
+`agents.personDelegationDepth` (2) is the most agents in a row a person may
+allow there. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
 

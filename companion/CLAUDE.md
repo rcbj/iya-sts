@@ -27,7 +27,7 @@ is why it is shaped the way it is.
 | `pep_app.js` | The application the remote XACML PEP protects as a reverse proxy (#1760), at `/pep-app`: every page echoes what reached it as JSON |
 | `pep_app_identity.js` | What `/pep-app` reads of the identity the proxy forwards (#1760, D11): a Bearer JWT decoded and checked, and the application's SAML ACS |
 | `agent_lab.js` | The agent lab (#3028), at `/agent-lab`: its setup, its call log and its paths |
-| `agent_services.js`, `agent_model.js`, `agent_assistant.js`, `agent_a2a.js`, `agent_issuers.js`, `agent_arrivals.js`, `agent_mcp.js` | The parties of a whole agent scenario, and what reached each (#3028) |
+| `agent_services.js`, `agent_model.js`, `agent_assistant.js`, `agent_a2a.js`, `agent_issuers.js`, `agent_key.js`, `agent_outbound.js`, `agent_arrivals.js`, `agent_mcp.js` | The parties of a whole agent scenario, and what reached each (#3028) |
 | `agent_runner.js`, `agent_gateway.js`, `agent_tool.js` | The lab's three parties: agents that play a script, the MCP gateway, and the tools |
 | `agent_lab_service.js` | What the lab asks of the realm: its JWKS, its token endpoint with `private_key_jwt`, its AuthZEN endpoint |
 | `agent_lab_txn.js` | A gateway and a tool for a Transaction Token (#3028, section 22): `forward()` is the gateway's two headers, `TransactionTool.decide()` is what a tool checks before it acts. It mounts nothing and binds nothing; `tests/protocol/sts_agent_txn_token.js` runs both on sockets. `toolCheck()` is the same for the lab's own tools, added with `AgentTool.check()`. |
@@ -324,6 +324,11 @@ declares a permission of the tool's name where one is to go through to it.
 
 What must stay true:
 
+* **A no that a person can lift says so** (use case 14.2), in the obligation
+  the gateway declares (`custom`). With `_meta.authorization_details` in the
+  call it exchanges, which asks the person, and asks AuthZEN about the token it
+  gets back before it calls the tool. Without them it answers
+  `approval-needed`. Any other no is final.
 * **The gateway enforces and never decides.** `tools/list` asks about each
   tool, `tools/call` asks again, and an answer is used once. A rule about who
   may use a tool belongs in the realm's `agent-authorization` policy.
@@ -357,7 +362,17 @@ the lab's own. `agent_lab.js`'s header lists their paths:
   or a token it asks for. `header` puts that token in another header, and
   `gate` is a second token for a gateway in front of a peer that has its own.
   `agent_a2a.js`: an agent that others ask, over A2A 1.0.
-* `agent_issuers.js`: another organization's issuer.
+* `agent_issuers.js`: another organization's issuer. A person signs in there
+  on a page with a button for each of its people and no password, and its
+  token endpoint makes an Identity Assertion Authorization Grant of that
+  sign-in. The service consumes such a grant and issues none, so the issuer
+  has to be here.
+* `agent_key.js`: the key an agent's tokens are bound to, and its proofs (RFC
+  9449). **The lab's own gateway takes a bound token only with a fresh proof
+  for that request**, and a service, where nobody can check one, takes none.
+  A task's `proof` has it go wrong on purpose.
+* `agent_outbound.js`: the gateway another organization's requests leave by.
+  It forwards to the address its route names and reads nothing.
 * `agent_signals.js`: the lab's end of a Shared Signals push stream (RFC 8935).
   A verified event stops every token issued up to then for the agent, the
   delegation or the session it names, before the realm is asked anything. Each
@@ -367,14 +382,14 @@ the lab's own. `agent_lab.js`'s header lists their paths:
   `signature-only`** on `gateway` or `service:{name}` turns all of that off: it
   is the party that never asks, and shows that a withdrawn agent goes on until
   its token expires. The gateway still needs a decision for each tool call.
-
-**A tool that is not there and one that is not permitted are refused in the
-same words**, by the gateway and the service. Two answers would tell a caller
-what discovery hid from it.
 * `agent_arrivals.js`: what reached each of them. **A job asserts on this,
   never on what an agent said it sent.** A row has a token's claims and never
   the token. A job names the secrets it knows, and each row answers which of
   them were in it.
+
+**A tool that is not there and one that is not permitted are refused in the
+same words**, by the gateway and the service. Two answers would tell a caller
+what discovery hid from it.
 
 An agent's own token requests go to the realm; everything else it dials is an
 origin in `COMPANION_AGENT_ORIGINS` or the companion itself. **People are not
