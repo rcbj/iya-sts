@@ -423,12 +423,6 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
     let (status, no) = w.act(path, set(KNOWN)).await;
     assert_eq!(status, 400, "{no}");
     assert!(no.to_string().contains("appeared in a data breach"), "{no}");
-    // The one a keytab is made from is typed too.
-    let reset = json!({ "username": "dora", "password": KNOWN });
-    let path = "kerberos/principals/reset-person-keytab";
-    let (status, no) = w.act(path, reset).await;
-    assert_eq!(status, 400, "{no}");
-    assert!(no.to_string().contains("appeared in a data breach"), "{no}");
     // Both prefixes were asked once and are kept.
     assert_eq!(w.peer.asked().len(), 2);
 
@@ -459,6 +453,13 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
     assert!(no.to_string().contains("appeared in a data breach"), "{no}");
     let (status, yes, _) = takes("Correct-Horse-Battery-7!").await;
     assert_eq!(status, 200, "{yes}");
+    // The one a keytab is made from is typed too. It is made for somebody who
+    // chose their own password.
+    let reset = json!({ "username": "emil", "password": KNOWN });
+    let path = "kerberos/principals/reset-person-keytab";
+    let (status, no) = w.act(path, reset).await;
+    assert_eq!(status, 400, "{no}");
+    assert!(no.to_string().contains("appeared in a data breach"), "{no}");
 
     // Each screened, and how it was answered, is counted.
     let (status, seen) = w.sees("risk/metrics").await;
