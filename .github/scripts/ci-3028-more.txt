@@ -1,0 +1,12 @@
+sts_sign_in_interrupted.js
+sts_setting_entries_console.js
+sts_admin_console.js
+sts_admin_api_operations
+sts_ciba.js
+sts_fapi_ciba.js
+sts_broadcast_announcement.js
+sts_account_api.js
+sts_mail.js
+sts_portal_rules.js
+sts_ssf_allowed_events.js
+sts_ssf_conformance.js
