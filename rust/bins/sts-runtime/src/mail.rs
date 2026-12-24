@@ -115,7 +115,7 @@ fn newer(mine: &Json, theirs: &Json) -> Json {
 struct Entries(Arc<sts_authn_api::wiring::DirectoryPorts>);
 
 /// What the channel reads of an entry, as it names them.
-const READ: [&str; 7] = [
+const READ: [&str; 8] = [
     "mail",
     "stsMailVerified",
     "displayName",
@@ -124,6 +124,8 @@ const READ: [&str; 7] = [
     "stsMailEncryption",
     // Where the link of a sign-in name goes, and nothing else.
     "stsPseudonymVerifyAddress",
+    // Where the link of a changed address goes, and nothing else.
+    "stsMailVerifyAddress",
 ];
 
 impl Directory for Entries {
