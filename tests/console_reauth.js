@@ -338,6 +338,26 @@ async function run(t) {
   c.rt.submitting = { label: 'Save', unsent: true };
   await c.rt.leaveToSignIn();
   const savedText = c.store['sts-console-restore'] || '';
+  const w = onAPage('urn:uuid:alice', kept).rt;
+  w.submitting = { label: 'Save', unsent: true };
+  const marks = [];
+  w.sendOnce = async function () {
+    marks.push(w.submitting.unsent);
+    return { status: HttpStatus.OK, headers: { get: function () {
+      return '';
+    } }, json: async function () {
+      return {};
+    } };
+  };
+  await w.api('GET', '/admin-api/openapi.json');
+  marks.push(w.submitting.unsent);
+  await w.api('POST', '/admin-api/anything', {});
+  marks.push(w.submitting.unsent);
+  await w.api('GET', '/admin-api/anything');
+  marks.push(w.submitting.unsent);
+  t.check(marks.join() === 'true,true,true,false,false,false',
+          '5. an act is unsent until its write is answered, whatever the ' +
+          'page reads before it', marks.join());
   const signin = JSON.parse(c.store['sts-console-signin'] || '{}');
   t.check(/"checked":true/.test(savedText) &&
           !/hunter2|s3cret|rcbj0002|oauthClient|present/.test(savedText

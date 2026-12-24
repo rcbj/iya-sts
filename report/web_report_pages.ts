@@ -2003,10 +2003,25 @@ class ReportRuntime extends SpaClient {
    */
   async call(method: string, path: string, body?: any,
              options?: any): Promise<any> {
-    const identity = this.identity;
-    // A read after the act was done is not the act (#3028).
-    this.unsent = method !== 'GET';
+    if (method === 'GET') {
+      return this.exchange(method, path, body, options);
+    }
+    // The act is not sent until it is answered, whatever is read meanwhile,
+    // and a read after that is not the act (#3028).
+    this.unsent = true;
     this.part = String((options && options.part) || '');
+    try {
+      return await this.exchange(method, path, body, options);
+    } finally {
+      this.unsent = false;
+      this.part = '';
+    }
+  }
+
+  // One call and the sign-in it may need.
+  private async exchange(method: string, path: string, body?: any,
+                         options?: any): Promise<any> {
+    const identity = this.identity;
     let res = await this.sendOnce(method, this.url(path), body);
     // A WRITE THE READ TOKEN CANNOT MAKE (#2168): the report API names
     // `report:use report:admin`, the second authorization gets what the
@@ -2026,7 +2041,7 @@ class ReportRuntime extends SpaClient {
     }
     if (res === NEEDS_SIGN_IN) {
       await this.beginSignIn(this.here(),
-        { kept: method !== 'GET' && await this.savePageState() });
+        { kept: this.unsent && await this.savePageState() });
       return null;
     }
     const type = String((res.headers && res.headers.get &&

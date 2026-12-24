@@ -99,7 +99,8 @@ function note(who) {
   log.debug('Entering note().');
   log.debug('Leaving note().');
   return who.script('const said = function (kind) { return Array.from(' +
-    'document.querySelectorAll(".shell .flash ." + kind)).map(function (e) {' +
+    'document.querySelectorAll(".shell .flash ." + kind + ' +
+    '", #report .flash ." + kind)).map(function (e) {' +
     ' return e.innerText; }).join(" "); };' +
     ' return { ok: said("ok"), error: said("err") };');
 }

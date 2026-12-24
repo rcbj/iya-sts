@@ -44,15 +44,16 @@ const MARK = '__agentE2e';
 const PORTAL = '/portal/agent-delegations';
 const CONSOLE = '/admin/agents';
 
-// The frame of either surface, once it is drawn and is not the one marked
+// The frame of any surface, once it is drawn and is not the one marked
 // `arguments[1]`. Runs in the browser.
 const DRAWN = `
-  const frame = document.querySelector('.shell');
+  const frame = document.querySelector('.shell, #report');
   if (document.readyState !== 'complete' || !frame) { return ''; }
   if (arguments[1] && frame[arguments[0]] === arguments[1]) { return ''; }
   const lede = document.querySelector('p.lede');
   if (lede && /^Signing in/.test(lede.textContent)) { return ''; }
-  return document.querySelector('.pagehead, .side nav') ? 'drawn' : '';
+  return document.querySelector(
+    '.pagehead, .side nav, #report nav') ? 'drawn' : '';
 `;
 
 const TEXT = `

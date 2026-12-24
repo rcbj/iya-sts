@@ -310,6 +310,37 @@ const SURFACES = [
       }
     } }];
 
+// A read that meets the end of the session while a save is under way.
+async function readMeanwhile(t) {
+  log.debug('Entering readMeanwhile().');
+  const store = storage();
+  const page = '/report/definitions/one';
+  let written = null;
+  const rt = surface(ReportRuntime, page, store, function (method) {
+    return method === 'GET' ? 'signin' : HttpStatus.OK;
+  });
+  const send = rt.sendOnce;
+  rt.sendOnce = function (method, target) {
+    return method === 'GET' ? send(method, target)
+      : new Promise(function (resolve) {
+        written = resolve;
+      }).then(function () {
+        return send(method, target);
+      });
+  };
+  rt.pressed = 'Save';
+  const save = rt.call('POST', '/report-api/definitions', {});
+  await rt.call('GET', '/report-api/groups');
+  const back = await comesBack(ReportRuntime, page, store);
+  t.equal(back.said, words.notSentAct.replace('{act}', 'Save'),
+          'D. the reports application: an act is unsent while it waits, ' +
+          'whatever the page reads meanwhile');
+  written();
+  await save;
+  t.equal(rt.unsent, false, 'D. and is not once it is answered');
+  log.debug('Leaving readMeanwhile().');
+}
+
 async function checkSurface(t, one) {
   log.debug('Entering checkSurface(). ' + one.what);
   const act = async function (api) {
@@ -450,6 +481,7 @@ async function run(t) {
   for (const one of SURFACES) {
     await checkSurface(t, one);
   }
+  await readMeanwhile(t);
   await checkShare(t);
   log.debug('Leaving run().');
 }
