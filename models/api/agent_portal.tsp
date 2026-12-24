@@ -184,6 +184,10 @@ model AgentPortalDelegationChange {
 
 @js(#{`description`:"One of your delegations to an agent, or one the agent passed on."})
 model AgentPortalDelegation {
+  @js(#{`description`:"What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is."})
+  `allows`: string[];
+  @js(#{`description`:"The names of the applications the audiences are of. An audience that is none's is there as it is."})
+  `places`: string[];
   `id`: string;
   @js(#{`description`:"The agent that receives it, as `urn:uuid:` and its id."})
   `agent`: string;
@@ -229,7 +233,38 @@ model AgentPortalDelegationList {
   `rows`: AgentPortalDelegation[];
   @js(#{`description`:"The most agents in a row this realm lets a person allow in one delegation (`agents.personDelegationDepth`)."})
   `depthLimit`: integer;
+  @js(#{`description`:"The active agents you can pick by name: those you own, stand in for or operate, and those you delegated to."})
+  `agents`: { `id`: string; `name`: string; `purpose`: string }[];
+  @js(#{`description`:"What you can let the agent named by `agent` do, from what the administrators of this realm set up. Null when none is named, or no active agent has that id."})
+  `offer`: AgentPortalDelegationOffer | null;
   `paging`: AgentPortalPaging;
+}
+
+@js(#{`description`:"What a person can let one agent do. It decides nothing: a grant is checked again."})
+model AgentPortalDelegationOffer {
+  `agent`: string;
+  `name`: string;
+  `purpose`: string;
+  @js(#{`description`:"Whether you are the agent's sponsor, who alone may let it run with nobody present."})
+  `sponsored`: boolean;
+  @js(#{`description`:"The permissions its client may ask for, one for each name. `scopes` is what a grant names, one at each application of `at`; `held` is whether you may do it yourself."})
+  `permissions`: {
+    `name`: string;
+    `description`: string;
+    @js(#{`description`:"The description in other languages."})
+    `descriptions`: { `tag`: string; `text`: string }[];
+    `scopes`: string[];
+    `at`: string[];
+    `held`: boolean;
+  }[];
+  @js(#{`description`:"The applications it passes through that define no permission."})
+  `through`: string[];
+  @js(#{`description`:"The agents it works through, from `appAllowedToDelegateTo` of its client. A grant names them in `delegates`."})
+  `agents`: { `id`: string; `name`: string; `purpose`: string }[];
+  @js(#{`description`:"The realm's operations. `asks` is whether its rules have you approve each use, or null when that could not be learned."})
+  `operations`: { `name`: string; `class`: "read" | "reversible" | "consequential"; `asks`: boolean | null }[];
+  @js(#{`description`:"Groups you are in, which can be asked in your place."})
+  `groups`: string[];
 }
 
 model AgentPortalDelegationPage {
@@ -748,6 +783,14 @@ op updateAgentHost(
         `schema`:null,
         `description`:"The page, from 1.",
         `example`:"1"
+      },
+      #{
+        `name`:"agent",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"An agent's id, for what you can let it do.",
+        `example`:"00000000-0000-4000-8000-000000000000"
       }
     ],
     `responses`:#{
@@ -782,6 +825,7 @@ op updateAgentHost(
   })
 op getOwnAgentDelegations(
   @js(#{`maxLength`:32}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:64}) `parameters/1/schema`: string,
   `responses/200/content/application~1json/schema`: AgentPortalDelegationList,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
@@ -857,8 +901,8 @@ op grantOwnAgentDelegation(
     `agent`: string;
     @js(#{`description`:"The scopes it may use. Each is one you hold now.",`maxItems`:64})
     `scopes`: AgentPortalDelegationWord[];
-    @js(#{`description`:"The audiences it may use them at. Any other is refused.",`maxItems`:64})
-    `audiences`: AgentPortalDelegationWord[];
+    @js(#{`description`:"The audiences it may use them at. Any other is refused. Left out or empty, those of the applications that define the scopes, and of the ones its client passes through.",`maxItems`:64})
+    `audiences`?: AgentPortalDelegationWord[];
     @js(#{`description`:"The resources it may name. Left out or empty, the audiences.",`maxItems`:64})
     `resources`?: AgentPortalDelegationWord[];
     @js(#{`description`:"The operations it may ask for, at least one.",`maxItems`:64})

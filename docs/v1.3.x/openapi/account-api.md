@@ -1890,6 +1890,7 @@ Scope: `account:manage`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `page` | query | string |  | The page, from 1. |
+| `agent` | query | string |  | An agent's id, for what you can let it do. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1897,8 +1898,40 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `agents` | list | yes | The active agents you can pick by name: those you own, stand in for or operate, and those you delegated to. |
+| `agents[].id` | string | yes |  |
+| `agents[].name` | string | yes |  |
+| `agents[].purpose` | string | yes |  |
 | `depthLimit` | integer | yes | The most agents in a row this realm lets a person allow in one delegation (`agents.personDelegationDepth`). |
 | `kind` | one of `delegations` | yes |  |
+| `offer` | object, or null | yes | What a person can let one agent do. It decides nothing: a grant is checked again. |
+| `offer.agent` | string | yes |  |
+| `offer.agents` | list | yes | The agents it works through, from `appAllowedToDelegateTo` of its client. A grant names them in `delegates`. |
+| `offer.agents[].id` | string | yes |  |
+| `offer.agents[].name` | string | yes |  |
+| `offer.agents[].purpose` | string | yes |  |
+| `offer.groups` | list | yes | Groups you are in, which can be asked in your place. |
+| `offer.groups[]` | string |  |  |
+| `offer.name` | string | yes |  |
+| `offer.operations` | list | yes | The realm's operations. `asks` is whether its rules have you approve each use, or null when that could not be learned. |
+| `offer.operations[].asks` | boolean, or null | yes |  |
+| `offer.operations[].class` | one of `read`, `reversible`, `consequential` | yes |  |
+| `offer.operations[].name` | string | yes |  |
+| `offer.permissions` | list | yes | The permissions its client may ask for, one for each name. `scopes` is what a grant names, one at each application of `at`; `held` is whether you may do it yourself. |
+| `offer.permissions[].at` | list | yes |  |
+| `offer.permissions[].at[]` | string |  |  |
+| `offer.permissions[].description` | string | yes |  |
+| `offer.permissions[].descriptions` | list | yes | The description in other languages. |
+| `offer.permissions[].descriptions[].tag` | string | yes |  |
+| `offer.permissions[].descriptions[].text` | string | yes |  |
+| `offer.permissions[].held` | boolean | yes |  |
+| `offer.permissions[].name` | string | yes |  |
+| `offer.permissions[].scopes` | list | yes |  |
+| `offer.permissions[].scopes[]` | string |  |  |
+| `offer.purpose` | string | yes |  |
+| `offer.sponsored` | boolean | yes | Whether you are the agent's sponsor, who alone may let it run with nobody present. |
+| `offer.through` | list | yes | The applications it passes through that define no permission. |
+| `offer.through[]` | string |  |  |
 | `paging` | object | yes | One page of a portal list. |
 | `paging.page` | integer |  |  |
 | `paging.pages` | integer |  |  |
@@ -1908,6 +1941,8 @@ Scope: `account:manage`.
 | `rows[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
 | `rows[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `rows[].agentName` | string | yes | The agent's registered name, or empty. |
+| `rows[].allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `rows[].allows[]` | string |  |  |
 | `rows[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
 | `rows[].audiences` | list | yes |  |
 | `rows[].audiences[]` | string |  |  |
@@ -1932,6 +1967,8 @@ Scope: `account:manage`.
 | `rows[].operationClasses[]` | string |  |  |
 | `rows[].operations` | list | yes |  |
 | `rows[].operations[]` | string |  |  |
+| `rows[].places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `rows[].places[]` | string |  |  |
 | `rows[].resources` | list | yes |  |
 | `rows[].resources[]` | string |  |  |
 | `rows[].scopes` | list | yes |  |
@@ -2037,7 +2074,7 @@ Scope: `account:manage`.
 |---|---|---|---|
 | `agent` | string | yes | The agent, by its id, with or without `urn:uuid:`. |
 | `approval` | one of `none`, `ciba`, `webauthn` |  | Whether you are asked at each use: `none`, `ciba` or `webauthn`. Left out, none. |
-| `audiences` | list | yes | The audiences it may use them at. Any other is refused. |
+| `audiences` | list |  | The audiences it may use them at. Any other is refused. Left out or empty, those of the applications that define the scopes, and of the ones its client passes through. |
 | `audiences[]` | string |  |  |
 | `backupApproverGroup` | string |  | A group whose members with an email address are asked when you are not available, or have not answered in half of the time. A name or a distinguished name. Left out, nobody else is asked. |
 | `delegates` | list |  | Agents it may pass this to, by id. One may be named before it is registered, and nothing can be passed to it until it is. Left out or empty, nobody. |
@@ -2062,8 +2099,40 @@ Scope: `account:manage`.
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 | `view` | object |  |  |
+| `view.agents` | list | yes | The active agents you can pick by name: those you own, stand in for or operate, and those you delegated to. |
+| `view.agents[].id` | string | yes |  |
+| `view.agents[].name` | string | yes |  |
+| `view.agents[].purpose` | string | yes |  |
 | `view.depthLimit` | integer | yes | The most agents in a row this realm lets a person allow in one delegation (`agents.personDelegationDepth`). |
 | `view.kind` | one of `delegations` | yes |  |
+| `view.offer` | object, or null | yes | What a person can let one agent do. It decides nothing: a grant is checked again. |
+| `view.offer.agent` | string | yes |  |
+| `view.offer.agents` | list | yes | The agents it works through, from `appAllowedToDelegateTo` of its client. A grant names them in `delegates`. |
+| `view.offer.agents[].id` | string | yes |  |
+| `view.offer.agents[].name` | string | yes |  |
+| `view.offer.agents[].purpose` | string | yes |  |
+| `view.offer.groups` | list | yes | Groups you are in, which can be asked in your place. |
+| `view.offer.groups[]` | string |  |  |
+| `view.offer.name` | string | yes |  |
+| `view.offer.operations` | list | yes | The realm's operations. `asks` is whether its rules have you approve each use, or null when that could not be learned. |
+| `view.offer.operations[].asks` | boolean, or null | yes |  |
+| `view.offer.operations[].class` | one of `read`, `reversible`, `consequential` | yes |  |
+| `view.offer.operations[].name` | string | yes |  |
+| `view.offer.permissions` | list | yes | The permissions its client may ask for, one for each name. `scopes` is what a grant names, one at each application of `at`; `held` is whether you may do it yourself. |
+| `view.offer.permissions[].at` | list | yes |  |
+| `view.offer.permissions[].at[]` | string |  |  |
+| `view.offer.permissions[].description` | string | yes |  |
+| `view.offer.permissions[].descriptions` | list | yes | The description in other languages. |
+| `view.offer.permissions[].descriptions[].tag` | string | yes |  |
+| `view.offer.permissions[].descriptions[].text` | string | yes |  |
+| `view.offer.permissions[].held` | boolean | yes |  |
+| `view.offer.permissions[].name` | string | yes |  |
+| `view.offer.permissions[].scopes` | list | yes |  |
+| `view.offer.permissions[].scopes[]` | string |  |  |
+| `view.offer.purpose` | string | yes |  |
+| `view.offer.sponsored` | boolean | yes | Whether you are the agent's sponsor, who alone may let it run with nobody present. |
+| `view.offer.through` | list | yes | The applications it passes through that define no permission. |
+| `view.offer.through[]` | string |  |  |
 | `view.paging` | object | yes | One page of a portal list. |
 | `view.paging.page` | integer |  |  |
 | `view.paging.pages` | integer |  |  |
@@ -2073,6 +2142,8 @@ Scope: `account:manage`.
 | `view.rows[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
 | `view.rows[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `view.rows[].agentName` | string | yes | The agent's registered name, or empty. |
+| `view.rows[].allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `view.rows[].allows[]` | string |  |  |
 | `view.rows[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
 | `view.rows[].audiences` | list | yes |  |
 | `view.rows[].audiences[]` | string |  |  |
@@ -2097,6 +2168,8 @@ Scope: `account:manage`.
 | `view.rows[].operationClasses[]` | string |  |  |
 | `view.rows[].operations` | list | yes |  |
 | `view.rows[].operations[]` | string |  |  |
+| `view.rows[].places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `view.rows[].places[]` | string |  |  |
 | `view.rows[].resources` | list | yes |  |
 | `view.rows[].resources[]` | string |  |  |
 | `view.rows[].scopes` | list | yes |  |
@@ -2205,6 +2278,8 @@ Scope: `account:manage`.
 | `delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
 | `delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `delegation.agentName` | string | yes | The agent's registered name, or empty. |
+| `delegation.allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `delegation.allows[]` | string |  |  |
 | `delegation.approval` | one of `none`, `ciba`, `webauthn` | yes |  |
 | `delegation.audiences` | list | yes |  |
 | `delegation.audiences[]` | string |  |  |
@@ -2229,6 +2304,8 @@ Scope: `account:manage`.
 | `delegation.operationClasses[]` | string |  |  |
 | `delegation.operations` | list | yes |  |
 | `delegation.operations[]` | string |  |  |
+| `delegation.places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `delegation.places[]` | string |  |  |
 | `delegation.resources` | list | yes |  |
 | `delegation.resources[]` | string |  |  |
 | `delegation.scopes` | list | yes |  |
@@ -2240,6 +2317,8 @@ Scope: `account:manage`.
 | `onward[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
 | `onward[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `onward[].agentName` | string | yes | The agent's registered name, or empty. |
+| `onward[].allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `onward[].allows[]` | string |  |  |
 | `onward[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
 | `onward[].audiences` | list | yes |  |
 | `onward[].audiences[]` | string |  |  |
@@ -2264,6 +2343,8 @@ Scope: `account:manage`.
 | `onward[].operationClasses[]` | string |  |  |
 | `onward[].operations` | list | yes |  |
 | `onward[].operations[]` | string |  |  |
+| `onward[].places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `onward[].places[]` | string |  |  |
 | `onward[].resources` | list | yes |  |
 | `onward[].resources[]` | string |  |  |
 | `onward[].scopes` | list | yes |  |
@@ -2401,6 +2482,8 @@ Scope: `account:manage`.
 | `view.delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
 | `view.delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `view.delegation.agentName` | string | yes | The agent's registered name, or empty. |
+| `view.delegation.allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `view.delegation.allows[]` | string |  |  |
 | `view.delegation.approval` | one of `none`, `ciba`, `webauthn` | yes |  |
 | `view.delegation.audiences` | list | yes |  |
 | `view.delegation.audiences[]` | string |  |  |
@@ -2425,6 +2508,8 @@ Scope: `account:manage`.
 | `view.delegation.operationClasses[]` | string |  |  |
 | `view.delegation.operations` | list | yes |  |
 | `view.delegation.operations[]` | string |  |  |
+| `view.delegation.places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `view.delegation.places[]` | string |  |  |
 | `view.delegation.resources` | list | yes |  |
 | `view.delegation.resources[]` | string |  |  |
 | `view.delegation.scopes` | list | yes |  |
@@ -2436,6 +2521,8 @@ Scope: `account:manage`.
 | `view.onward[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
 | `view.onward[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `view.onward[].agentName` | string | yes | The agent's registered name, or empty. |
+| `view.onward[].allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `view.onward[].allows[]` | string |  |  |
 | `view.onward[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
 | `view.onward[].audiences` | list | yes |  |
 | `view.onward[].audiences[]` | string |  |  |
@@ -2460,6 +2547,8 @@ Scope: `account:manage`.
 | `view.onward[].operationClasses[]` | string |  |  |
 | `view.onward[].operations` | list | yes |  |
 | `view.onward[].operations[]` | string |  |  |
+| `view.onward[].places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `view.onward[].places[]` | string |  |  |
 | `view.onward[].resources` | list | yes |  |
 | `view.onward[].resources[]` | string |  |  |
 | `view.onward[].scopes` | list | yes |  |
