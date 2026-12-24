@@ -12,6 +12,10 @@ to it. The list of those settings lacked `admin.securityGroup` and, from 1.2.0
 on, `roles.pivKeyRecoveryGroup`. It is now taken from the roles themselves, so
 no setting of that kind can be missing.
 
+Members of the Security Administrator's group are never acted for, as members
+of the other two console groups are not. A delegation that acts for one of them
+stops working.
+
 **After upgrading:** look at the members and the owners of the two groups,
 `security-admin` and `piv-key-recovery` unless the settings name others, in
 every realm, and take out whoever does not belong there. An audit record
