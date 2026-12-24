@@ -510,8 +510,7 @@ class Krb5Fast {
       return this.refuse(32, 'STS-KRB-0137', 'the armor ticket expired at ' +
                          ticketPart.endtime.toISOString());
     }
-    if (ticketPart.starttime &&
-        ticketPart.starttime.getTime() > at.getTime() + this.skewMs()) {
+    if (msgs.ticketNotYetValid(ticketPart, at.getTime(), this.skewMs())) {
       log.debug('Leaving Krb5Fast.armorFromApReq(). Armor not yet valid.');
       return this.refuse(33, 'STS-KRB-0137', 'the armor ticket is not yet ' +
                          'valid');

@@ -570,6 +570,15 @@ async function acceptInRealm(tokenBytes, opts) {
   }
   check('clock skew within tolerance', true, Math.round(skew) + 's');
 
+  if (msgs.ticketNotYetValid(ticketPart, nowDate.getTime(),
+                             clockSkewSeconds() * 1000)) {
+    check('ticket is inside its validity window', false,
+          'it is not valid yet');
+    log.debug("Leaving acceptInRealm(). Not yet valid.");
+    return { errorCode: 'STS-KRB-0279',
+             reply: errorReply(33, 'the ticket is not yet valid'),
+             checks: checks, ok: false };
+  }
   if (ticketPart.endtime <= nowDate) {
     check('ticket is inside its validity window', false, 'it expired at ' +
       ticketPart.endtime.toISOString());
@@ -582,6 +591,31 @@ async function acceptInRealm(tokenBytes, opts) {
   }
   check('ticket is inside its validity window', true,
         'until ' + ticketPart.endtime.toISOString());
+
+  // HAS THIS CLIENT SIGNED OUT SINCE IT AUTHENTICATED FOR THIS TICKET? A
+  // service ticket outlives a sign-out at every OTHER service, which never
+  // asks the KDC. This acceptor and the KDC are one service, and it reads the
+  // same stamp: without this, a ticket fetched before a sign-out signed its
+  // person straight back in until it expired. The KDC's own test and code
+  // (krb5_kdc.js, answerTgsReq()): on `authtime`, against the stamp's whole
+  // second, and behind `logout.kerberosSignOut`. Before the replay cache, so
+  // a refused ticket takes no place in it.
+  if (config.value('logout.kerberosSignOut')) {
+    const boundary = principals.signOutBoundary(
+      principals.signedOutAt(ticketPart.cname.name, ticketPart.crealm));
+    if (boundary && ticketPart.authtime && ticketPart.authtime < boundary) {
+      check('the client has not signed out since', false, 'the ticket was ' +
+            'authenticated at ' + ticketPart.authtime.toISOString() +
+            ', before a sign-out');
+      log.debug("Leaving acceptInRealm(). Signed out since.");
+      return { errorCode: 'STS-KRB-0280',
+               reply: errorReply(20, 'the client signed out after this ' +
+                                     'ticket was authenticated; ' +
+                                     'authenticate again to get a new one'),
+               checks: checks, ok: false };
+    }
+    check('the client has not signed out since', true);
+  }
 
   // 7. The replay cache. The check a mock is most tempted to skip, and the only
   // thing between a captured AP-REQ and a free impersonation.

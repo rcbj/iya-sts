@@ -18043,6 +18043,14 @@ const CODES = [
     summary: 'A PKINIT client certificate was refused because whose it is ' +
       'could not be looked up.',
     spec: 'KDC_ERR_CLIENT_NAME_MISMATCH (75)' },
+  { code: 'STS-KRB-0279',
+    summary: 'A Kerberos ticket was presented before its start time, or ' +
+      'carries the INVALID flag.',
+    spec: 'RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33)' },
+  { code: 'STS-KRB-0280',
+    summary: 'A Kerberos service ticket was refused because its client ' +
+      'signed out after it was authenticated.',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20)' },
   { code: 'STS-KRB-0282',
     summary: 'A ticket sign-in was refused: the ticket is a trusted ' +
       'Kerberos realm\'s and nobody here is called by its whole principal ' +

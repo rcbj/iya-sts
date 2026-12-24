@@ -2219,10 +2219,9 @@ async function resolveS4u(ctx) {
   // however long ago the user's ticket had ended.
   const evidenceAt = now();
   const evidenceEnded = evidencePart.endtime <= evidenceAt;
-  if (evidenceEnded || (evidencePart.starttime &&
-      evidencePart.starttime > new Date(evidenceAt.getTime() +
-                                        clockSkewSeconds() * 1000)) ||
-      (evidencePart.flags || []).indexOf(msgs.TICKET_FLAG.INVALID) !== -1) {
+  if (evidenceEnded ||
+      msgs.ticketNotYetValid(evidencePart, evidenceAt.getTime(),
+                             clockSkewSeconds() * 1000)) {
     log.info('krb5: REFUSING S4U2Proxy — the evidence ticket is outside its ' +
              'own validity');
     log.debug("Leaving resolveS4u(). The evidence is not valid now.");
@@ -4364,6 +4363,11 @@ async function userToUserKey(body, answeringRealm) {
     return refuse(32, 'the additional ticket expired at ' +
                       part.endtime.toISOString());
   }
+  if (msgs.ticketNotYetValid(part, now().getTime(),
+                             clockSkewSeconds() * 1000)) {
+    log.debug('Leaving userToUserKey(). Not yet valid.');
+    return refuse(33, 'the additional ticket is not yet valid');
+  }
   const asked = ((body.sname || {}).name || []).join('/');
   if (asked !== part.cname.name.join('/') || part.crealm !== answeringRealm) {
     log.debug('Leaving userToUserKey(). Another server.');
@@ -4692,9 +4696,8 @@ async function answerTgsReq(request, state) {
       realm: ourRealm(), sname: body.sname,
       eText: 'the ticket expired at ' + ticketPart.endtime.toISOString() });
   }
-  if (ticketPart.starttime &&
-      ticketPart.starttime > new Date(at.getTime() +
-                                      clockSkewSeconds() * 1000)) {
+  if (msgs.ticketNotYetValid(ticketPart, at.getTime(),
+                             clockSkewSeconds() * 1000)) {
     log.debug("Leaving answerTgsReq().");
     return errorReply(33, { errorCode: 'STS-KRB-0033',
       realm: ourRealm(), sname: body.sname,
@@ -4761,7 +4764,8 @@ async function answerTgsReq(request, state) {
                                                            'cleared') +
                '. A fresh AS-REQ works and its ticket is accepted; this one ' +
                'stays refused. A service ticket already in the cache is ' +
-               'untouched, because accepting one never reaches this KDC.');
+               'untouched at any service but this one, because accepting ' +
+               'one never reaches this KDC.');
       log.debug("Leaving answerTgsReq().");
       return errorReply(20, {
         errorCode: 'STS-KRB-0034',
