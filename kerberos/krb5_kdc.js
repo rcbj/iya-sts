@@ -1035,8 +1035,11 @@ async function issueReferral(ctx) {
 
   const useSubkey = !!ctx.authenticator.subkey;
   let replyKey = useSubkey ? ctx.authenticator.subkey.key : ctx.sessionKey;
+  // The SESSION KEY's enctype, not the presented ticket's (2026-12-22): the
+  // two differ whenever a ticket is sealed in one and carries a key of
+  // another, and the reply then named a key it was not sealed with.
   let replyEtype = useSubkey ? ctx.authenticator.subkey.etype :
-                   ctx.apReq.ticket.encPart.etype;
+                   ctx.ticketPart.key.etype;
   const replyUsage = useSubkey
     ? kcrypto.KEY_USAGE.TGS_REP_ENCPART_SUBKEY
     : kcrypto.KEY_USAGE.TGS_REP_ENCPART_SESSKEY;
@@ -2114,6 +2117,30 @@ async function resolveS4u(ctx) {
     });
   }
 
+  // EVIDENCE IS A TICKET, WITH A TICKET'S LIFETIME (2026-12-22): held to its
+  // own times exactly as the TGT is (answerTgsReq()). Without this a front
+  // end acted for a user for as long as it could get a TGT of its own,
+  // however long ago the user's ticket had ended.
+  const evidenceAt = now();
+  const evidenceEnded = evidencePart.endtime <= evidenceAt;
+  if (evidenceEnded || (evidencePart.starttime &&
+      evidencePart.starttime > new Date(evidenceAt.getTime() +
+                                        clockSkewSeconds() * 1000)) ||
+      (evidencePart.flags || []).indexOf(msgs.TICKET_FLAG.INVALID) !== -1) {
+    log.info('krb5: REFUSING S4U2Proxy — the evidence ticket is outside its ' +
+             'own validity');
+    log.debug("Leaving resolveS4u(). The evidence is not valid now.");
+    return refuseS4u(intent, evidenceEnded ? 32 : 33, {
+      errorCode: 'STS-KRB-0277',
+      crealm: ticketPart.crealm, cname: ticketPart.cname,
+      realm: ctx.answeringRealm,
+      sname: body.sname,
+      eText: evidenceEnded
+        ? 'the evidence ticket expired at ' + evidencePart.endtime.toISOString()
+        : 'the evidence ticket is not yet valid'
+    });
+  }
+
   // Who the evidence says this is about. It is the ticket's cname and NOT
   // anything the request stated, which is the whole of what makes S4U2Proxy
   // different from S4U2Self: the front end cannot name a user here, it can only
@@ -2416,8 +2443,11 @@ async function resolveS4u(ctx) {
   // target realm decides on it ([MS-SFU] 3.2.5.2.3). The front end then
   // presents it there beside its own cross-realm TGT.
   if (targetAcross) {
-    const evidenceBytes = (kpac.findPacs(evidencePart.authorizationData ||
-                                         [])[0] || {}).bytes;
+    // Evidence that itself came across a trust goes on SID-filtered, as a
+    // ticket for a service here would carry it (2026-12-22): what is signed
+    // for the next realm is what this one accepted.
+    const evidenceBytes = evidencePac ? evidencePac.bytes
+      : (kpac.findPacs(evidencePart.authorizationData || [])[0] || {}).bytes;
     log.info('krb5: S4U2Proxy across realms — ' + requesterName + ' asked ' +
              'for ' + targetName + ', which ' + targetRoute + ' holds; the ' +
              'evidence for ' + intent.initial.presented + ' is referred ' +
@@ -5655,7 +5685,10 @@ async function answerTgsReq(request, state) {
         ticketBytes: placeholder
         // The person lives in the other realm: named whole, so an attribute
         // row of the service's can never read a local entry of the same name.
-      }, resignedClaims(carried[0].bytes, clientName.name.join('/') +
+        // The claims merged with a service's own rows are the FILTERED PAC's
+        // (2026-12-22): read from the one that arrived, a partner's claims
+        // came back into a ticket the trust drops them from.
+      }, resignedClaims(filtered.bytes, clientName.name.join('/') +
                                         '@' + clientRealm)));
     // WHAT SID FILTERING REMOVED is the audit log's (`krb5.trust.sid-filtered`,
     // rcbj 2026-10-19), one row per ticket; here, a debug line at most.
@@ -5708,8 +5741,9 @@ async function answerTgsReq(request, state) {
   // tries one fails whenever the other applies, so which was used is logged.
   const useSubkey = !!authenticator.subkey;
   let replyKey = useSubkey ? authenticator.subkey.key : sessionKey;
+  // The session key's enctype, as issueReferral() says.
   let replyEtype = useSubkey ? authenticator.subkey.etype :
-                   apReq.ticket.encPart.etype;
+                   ticketPart.key.etype;
   const replyUsage = useSubkey
     ? kcrypto.KEY_USAGE.TGS_REP_ENCPART_SUBKEY
     : kcrypto.KEY_USAGE.TGS_REP_ENCPART_SESSKEY;

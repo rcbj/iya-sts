@@ -13340,6 +13340,11 @@ const CODES = [
       'built: the model describes the wire and does not reshape it, so ' +
       'this is a model gap to close.',
     spec: 'none (recorded only; the document is unchanged)' },
+  { code: 'STS-WSFED-0043',
+    summary: 'A WS-Federation sign-out named a wreply that is not an http(s) ' +
+      'address registered for its relying party, so the page offered no link ' +
+      'back.',
+    spec: 'none (logged)' },
   { code: 'STS-FED-0001',
     summary: 'A federation endpoint (login or assertion consumer service) ' +
       'was reached while federation.enabled is off.',
@@ -15987,6 +15992,14 @@ const CODES = [
       'be read from the directory, so the KDC refused it as it refuses a ' +
       'disabled account, until the directory answers (#2865).',
     spec: 'RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18)' },
+  { code: 'STS-KRB-0277',
+    summary: 'An S4U2Proxy request was refused: its evidence ticket has ' +
+      'expired, is not yet valid or is flagged INVALID.',
+    spec: 'KRB_AP_ERR_TKT_EXPIRED (32) or KRB_AP_ERR_TKT_NYV (33)' },
+  { code: 'STS-KRB-0278',
+    summary: 'A PKINIT client certificate was refused because whose it is ' +
+      'could not be looked up.',
+    spec: 'KDC_ERR_CLIENT_NAME_MISMATCH (75)' },
   { code: 'STS-KRB-0282',
     summary: 'A ticket sign-in was refused: the ticket is a trusted ' +
       'Kerberos realm\'s and nobody here is called by its whole principal ' +
@@ -19018,8 +19031,8 @@ const CODES = [
       'belongs to a different pending authentication.',
     spec: 'HTTP 400 refusal at /authn-api/wallet' },
   { code: 'STS-VC-0057',
-    summary: 'A second OpenID4VP response arrived for a sign-in\'s ' +
-      'transaction, which is answered once.',
+    summary: 'A second OpenID4VP response arrived for a transaction that ' +
+      'is answered once: a sign-in\'s, or one already accepted.',
     spec: 'invalid_request (HTTP 400)' },
   { code: 'STS-VC-0058',
     summary: 'A presentation verified and signed nobody in: the credential ' +
@@ -19713,6 +19726,22 @@ const CODES = [
       'for both until the revoked one expires. It happens when cells or ' +
       'builds allocated indexes apart; revoke and issue the other again.',
     spec: 'none (logged)' },
+  { code: 'STS-VC-0200',
+    summary: 'The cluster claim store could not be asked whether an OpenID4VP ' +
+      'transaction was already answered, so the answer was refused.',
+    spec: 'server_error (HTTP 503)' },
+  { code: 'STS-VC-0201',
+    summary: 'A proof of possession carried private key material in its ' +
+      'header\'s jwk.',
+    spec: 'invalid_proof (HTTP 400)' },
+  { code: 'STS-VC-0202',
+    summary: 'A Deferred Credential Request named a transaction that belongs ' +
+      'to another access token\'s person or client.',
+    spec: 'invalid_transaction_id (HTTP 400)' },
+  { code: 'STS-VC-0203',
+    summary: 'The cluster claim store could not be asked whether a deferred ' +
+      'credential was already collected, so it was not issued.',
+    spec: 'server_error (HTTP 503)' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',
