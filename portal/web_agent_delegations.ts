@@ -418,7 +418,7 @@ class AgentDelegationPages {
       '</th><th>' + t.html('portalAgents.delegation.change') +
       '</th><th>' + t.html('portalAgents.delegation.by') + '</th></tr>' +
       list.slice().reverse().map(function (one: Json): string {
-        return '<tr><td>' + kit.esc(one.at) + '</td><td>' +
+        return '<tr><td>' + AgentDelegationPages.day(one.at, t) + '</td><td>' +
           t.html('portalAgents.delegation.actValue',
             { value: String(one.act || '') }) + '</td><td>' +
           (one.yours ? t.html('portalAgents.delegation.byYou') :
@@ -450,6 +450,10 @@ class AgentDelegationPages {
     const values = function (list: unknown): string {
       return AgentDelegationPages.values(list, t);
     };
+    // An agent by its name, and by its id only where it has none.
+    const named = function (name: unknown, id: unknown): string {
+      return name ? kit.esc(String(name)) : AgentDelegationPages.agent('', id);
+    };
     let acts = '';
     if (row.status === 'active') {
       acts += AgentDelegationPages.button(id, 'suspend', label('suspend'));
@@ -464,9 +468,8 @@ class AgentDelegationPages {
     }
     const onward: Json[] = (view && view.onward) || [];
     return '<div class="card"><h2>' + label('oneHeading') + '</h2><table>' +
-      AgentDelegationPages.row(label('agent'), row.agentName
-        ? kit.esc(row.agentName)
-        : AgentDelegationPages.agent('', row.agent)) +
+      AgentDelegationPages.row(label('agent'),
+        named(row.agentName, row.agent)) +
       AgentDelegationPages.row(label('status'),
         AgentDelegationPages.status(row.status, t)) +
       AgentDelegationPages.row(t.html('portalAgents.offer.may'),
@@ -501,13 +504,13 @@ class AgentDelegationPages {
       AgentDelegationPages.history(row.history, t) + '<h3>' +
       label('onward') + '</h3>' +
       (onward.length ? '<table><tr><th>' + label('from') + '</th><th>' +
-        label('agent') + '</th><th>' + label('scopes') + '</th><th>' +
-        label('status') + '</th></tr>' +
+        label('agent') + '</th><th>' + t.html('portalAgents.offer.may') +
+        '</th><th>' + label('status') + '</th></tr>' +
         onward.map(function (one: Json): string {
           return '<tr><td>' +
-            AgentDelegationPages.agent(one.byName, one.by) + '</td><td>' +
-            AgentDelegationPages.agent(one.agentName, one.agent) +
-            '</td><td>' + values(one.scopes) + '</td><td>' +
+            named(one.byName, one.by) + '</td><td>' +
+            named(one.agentName, one.agent) + '</td><td>' +
+            kit.esc((one.allows || one.scopes).join(', ')) + '</td><td>' +
             AgentDelegationPages.status(one.status, t) + '</td></tr>';
         }).join('') + '</table>' + (view.onwardMore ?
           '<p class="sub">' + label('onwardMore') + '</p>' : '')

@@ -487,6 +487,20 @@ function offering(t, ask, alice, bob) {
       ask(alice, 'GET', ONE, { id: made.body.id }).body.delegation : {};
     t.equal([shown.allows, shown.places && shown.places.length].join('/'),
       'Read payroll entries/2', '7. and is read back in words');
+    const passed = { agent: 'urn:uuid:to', agentName: 'The second',
+      by: 'urn:uuid:from', byName: 'The first', status: 'active',
+      scopes: ['urn:scope'], allows: ['Read payroll entries'] };
+    const drawn = pages.render({ kind: 'delegation', onward: [passed,
+      Object.assign({}, passed, { agentName: '', agent: 'urn:uuid:none' })],
+    delegation: Object.assign({}, shown, { agentName: 'The first' }) },
+    { t: { html: (key, values) => key + ' ' +
+      Object.values(values || {}).join(' ') }, query: {} });
+    const table = drawn.slice(drawn.lastIndexOf('<table>'));
+    t.check(/The first.*The second.*Read payroll entries/.test(table) &&
+      !/urn:(scope|uuid:(to|from))/.test(table) &&
+      table.indexOf('urn:uuid:none') > 0,
+    '7. what was passed on is in names and words, and an agent with no ' +
+      'name by its id', table);
     t.equal(ask(alice, 'POST', LIST, { agent: urn, scopes: [],
       operations: ['read'], expiresInDays: 1 }).code, 'STS-AGENT-0412',
     '7. a form with no box checked is refused');
