@@ -359,11 +359,7 @@ impl AttributeSources {
         let not = |code: ErrorCode, why: &str| {
             (code, format!("The refresh could not be queued: {why}."))
         };
-        let scheduler =
-            self.shared.deps.scheduler.upgrade().ok_or_else(|| {
-                let why = "there is no scheduler in this process";
-                not(codes::STS_ATTR_0013, why)
-            })?;
+        let scheduler = &self.shared.deps.scheduler;
         let by = By {
             actor: ACTOR,
             via: VIA,

@@ -2,13 +2,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! THE CLAIM SETS' OPERATIONS: `GET /admin-api/claims` and
-//! `/admin-api/userinfo-claims` and `/admin-api/saml-attributes`
-//! (`admin_views.ts`'s `claimsJson()`, `userinfoClaimsJson()` and
-//! `samlAttributesJson()`), and the eight actions of each
+//! `/admin-api/userinfo-claims`, `/admin-api/saml-attributes` and
+//! `/admin-api/kerberos/claims` (`admin_views.ts`'s `claimsJson()`,
+//! `userinfoClaimsJson()`, `samlAttributesJson()` and
+//! `kerberosClaimsJson()`), and the eight actions of each
 //! (`admin_actions.ts`'s `claimsAction()`, #444). What they show and change
 //! is `claim_sets.rs`'s, which the tokens are issued from.
-//!
-//! NOT HERE: `/admin-api/kerberos/claims`, the same store's other door.
 
 use std::sync::Arc;
 
@@ -16,6 +15,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_attribute_sources::Source;
 use sts_authn::ports::People;
 use sts_core::errors::codes;
+use sts_core::settings::Settings;
 use sts_mgmt_api::families::Asked;
 use sts_oauth::requested_claims::{
     Answered as Requested, RequestedClaims, MAX_REQUESTED_CLAIMS, MEMBERS,
@@ -28,6 +28,8 @@ use sts_registers::outcome::Outcome;
 use super::views::text_of;
 use crate::claim_sets::Resolver;
 
+/// Whether the KDC writes claims at all.
+const PAC_CLAIMS: &str = "krb5.pacClaims";
 const MOST_USER_UNITS: usize = 64;
 const MOST_REQUEST_UNITS: usize = 2048;
 
@@ -36,6 +38,7 @@ pub struct ConsoleClaims {
     pub resolver: Arc<Resolver>,
     pub requested: RequestedClaims,
     pub people: Arc<dyn People>,
+    pub settings: Arc<Settings>,
 }
 
 /// The sets a door carries.
@@ -44,6 +47,7 @@ pub enum Door {
     Tokens,
     UserInfo,
     Saml,
+    Kerberos,
 }
 
 impl Door {
@@ -52,6 +56,7 @@ impl Door {
             Door::Tokens => &["jwt"],
             Door::UserInfo => &["userinfo"],
             Door::Saml => &["saml2", "saml11"],
+            Door::Kerberos => &["kerberos"],
         })
     }
 }
@@ -139,6 +144,9 @@ impl ConsoleClaims {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn view(&self, asked: &Asked<'_>, door: Door) -> Json {
         let user = self.preview_user(asked);
+        if door == Door::Kerberos {
+            return self.kerberos(&user);
+        }
         // A SAML attribute has no reserved name: `exp` collides with nothing.
         let mut out = match door {
             Door::Saml => json!({ "defaultSaml11Namespace":
@@ -157,6 +165,62 @@ impl ConsoleClaims {
         }
         self.sets_json(&mut out, door, &user);
         out
+    }
+
+    /// `kerberosClaimsJson(previewUser)`: no groups claim and no release
+    /// list, for a ticket has neither, and the claims themselves as the KDC
+    /// would write them.
+    fn kerberos(&self, user: &str) -> Json {
+        let r = &self.resolver;
+        let sets: Vec<Json> = Door::Kerberos
+            .sets()
+            .into_iter()
+            .map(|id| {
+                let claims = r.sets.typed(id).into_iter().map(|mut row| {
+                    let name = js::unless_null(row.get("name"));
+                    row["claimId"] = json!(rows::pac_claim_id(&name));
+                    row
+                });
+                json!({ "id": id, "label": label_of(id),
+                        "claims": claims.collect::<Vec<_>>(),
+                        "attributes": r.selected_names(id) })
+            })
+            .collect();
+        let mut catalogue = r.catalogue();
+        for row in catalogue.as_array_mut().into_iter().flatten() {
+            let name = js::unless_null(row.get("ldap"));
+            row["pacClaimId"] = json!(rows::pac_claim_id(&name));
+        }
+        let claims = r.pac_claims(user);
+        let claims: Vec<Json> = claims.iter().map(|c| c.shown()).collect();
+        let mut preview = r.pac_attribute_values(user);
+        preview["user"] = json!(user);
+        preview["claims"] = json!(claims);
+        json!({
+            "enabled": self.settings.value_of(PAC_CLAIMS).as_bool(),
+            "setting": PAC_CLAIMS,
+            "types": rows::PAC_CLAIM_TYPES,
+            "placeholders": rows::PLACEHOLDERS,
+            "idFormat": "ad://ext/<name>:<hex>, the hex the first 16 \
+                hexadecimal digits (64 bits) of SHA-256 over the UTF-8 name; \
+                a name that is already a whole ad://ext/<name>:<hex> id is \
+                used as written.",
+            "precedence": "The person's realm-wide roles are a string claim \
+                under the rows (roles.claimName); a row of the same name \
+                wins. A ticked directory attribute is a string claim with \
+                every value on the person's entry, under both: a row or the \
+                roles claim with the same claim id wins. A service ticket \
+                carries what its TGT carried, with the application's own \
+                rows (krb5ClaimsPac on the application of the service \
+                principal name) added and winning by name.",
+            "sets": sets,
+            "attributeCatalogue": catalogue,
+            "attributeChoices": choices(
+                &r.attribute_sources(),
+                &r.relationships(),
+            ),
+            "preview": preview,
+        })
     }
 
     /// `claimsPreviewUser(query)`.

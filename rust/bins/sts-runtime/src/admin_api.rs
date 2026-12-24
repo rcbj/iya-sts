@@ -2611,13 +2611,17 @@ impl SetupPorts for Setup {
     }
     fn application_points(&self, row: &Json) -> Option<Json> {
         let identifier = row["identifier"].as_str()?;
-        self.views
-            .xacml
-            .of_application(identifier)
-            .inspect_err(|e| {
-                tracing::warn!("an application's points are not read: {}", e.0)
-            })
-            .ok()
+        let points = self.views.xacml.of_application(identifier);
+        let mut page = points.unwrap_or_else(|e| {
+            tracing::warn!("an application's points are not read: {}", e.0);
+            json!({})
+        });
+        // Null for an application that is not declared for Kerberos.
+        page["krb5Across"] = Json::Null;
+        for (name, value) in self.families.application_page(row) {
+            page[name] = value;
+        }
+        Some(page)
     }
     fn view(
         &self,
@@ -2928,6 +2932,10 @@ impl Registers {
         if effects.kept.set(judge).is_err() {
             tracing::warn!("the scope policy was given twice");
         }
+        let accepts = crate::family_kerberos::accepts_realm(parts);
+        if effects.kerberos.set(accepts).is_err() {
+            tracing::warn!("the Kerberos trusts were given twice");
+        }
         let reg_mode = Arc::new(RegMode {
             mode: mode.clone(),
             registry: parts.registry.clone(),
@@ -3186,6 +3194,7 @@ impl AdminStack {
             },
             resolver,
             people: parts.directory_ports.clone(),
+            settings: settings.clone(),
         };
         let engines = crate::family_gate::Engines::over(
             &settings,
@@ -3574,6 +3583,7 @@ impl AdminStack {
                     register: identity_register,
                     audit: parts.audit.clone(),
                     persistence: parts.persistence.clone(),
+                    artifacts: parts.artifacts.clone(),
                     gnap: parts.oauth.gnap.clone(),
                     uma: parts.oauth.uma.clone(),
                 }),

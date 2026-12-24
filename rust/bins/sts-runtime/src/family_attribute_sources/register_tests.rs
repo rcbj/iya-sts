@@ -97,7 +97,9 @@ async fn a_run_that_is_no_longer_its_own_writes_nobody() {
         write(&there, Turns::Taken, &asked, &|| true)
     });
     let written = written.await.unwrap().unwrap();
-    assert!(written.iter().all(|one| one.as_ref().unwrap() == &["costCenter"]));
+    assert!(written
+        .iter()
+        .all(|one| one.as_ref().unwrap() == &["costCenter"]));
     let both = [Some("R7".to_string()), Some("R7".to_string())];
     assert_eq!(PEOPLE.map(|one| cost_centre(&door, one)), both);
 }

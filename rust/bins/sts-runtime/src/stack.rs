@@ -1363,7 +1363,6 @@ impl Stack {
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
                 watch: watch.clone(),
-                artifacts: artifacts.clone(),
                 devices: devices.clone(),
                 trust: trust.clone(),
                 branding: surfaces.branding.clone(),
@@ -1393,6 +1392,7 @@ impl Stack {
                 ),
                 version: version_info,
                 logout: logout.logout.clone(),
+                artifacts: artifacts.clone(),
                 identities,
                 audit: audit.clone(),
                 threads: threads.clone(),
@@ -1467,7 +1467,6 @@ impl Stack {
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
-            scheduler: Arc::downgrade(&scheduler),
             watch: watch.clone(),
             signals: signals.clone(),
             issuing: custom.clone(),
@@ -1487,11 +1486,13 @@ impl Stack {
             surfaces: surfaces.clone(),
             audit: audit.clone(),
             claims: enroll_claims.clone(),
+            scheduler: scheduler.clone(),
             oauth: oauth.clone(),
             certifier: certifier.clone(),
             sessions: signin.sessions.clone(),
             signin: signin.signin.clone(),
             credentials: signin.signin.credentials.clone(),
+            passwords: signin.passwords.clone(),
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),

@@ -242,11 +242,8 @@ fn what_is_past_its_life_is_removed_and_nothing_else() {
         // Past the seconds a ticket lives.
         tokio::time::sleep(std::time::Duration::from_secs(6)).await;
         let before = held();
-        let ran = world.at.on.run_job("uma.sweep").await;
-        assert!(
-            ran["summary"].as_str().unwrap().contains("removed"),
-            "{ran}"
-        );
+        // The scheduler may have come first, with nothing left for this one.
+        world.at.on.run_job("uma.sweep").await;
         // The RPT and the claims token that came with it are left.
         assert_eq!(held(), 2, "of {before}");
         world.at.stop().await;

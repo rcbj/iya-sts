@@ -10,9 +10,9 @@
 
 use serde_json::Value as Json;
 use sts_core::errors::{codes, ErrorCode};
+pub use sts_core::issuance::Kind;
 pub use sts_pdp::ca::evaluate::Restrictions;
 use sts_pdp::ca::service::{cap_lifetime, constrain_scopes, tighter};
-pub use sts_pdp::issuance::kind;
 
 use crate::authorize::IssuanceSubject;
 
@@ -42,7 +42,7 @@ pub fn constrained(scope: &str, caps: &Caps) -> String {
 
 /// One question.
 pub struct Question<'a> {
-    pub kind: &'static str,
+    pub kind: Kind,
     pub application: &'a str,
     pub subject: &'a IssuanceSubject,
     /// What the request carries (#304).
@@ -178,9 +178,9 @@ pub fn check_tokens(
 ) -> Result<Caps, Refused> {
     let openid = asked.scope.split_whitespace().any(|w| w == "openid");
     let kinds = [
-        Some(kind::ACCESS_TOKEN),
-        with_refresh.then_some(kind::REFRESH_TOKEN),
-        openid.then_some(kind::ID_TOKEN),
+        Some(Kind::AccessToken),
+        with_refresh.then_some(Kind::RefreshToken),
+        openid.then_some(Kind::IdToken),
     ];
     let mut caps = None;
     for kind in kinds.into_iter().flatten() {

@@ -247,7 +247,8 @@ impl rp::IdentityKeys for Keys {
 }
 
 /// `identityKeyOf()`: a subject is its person's name.
-fn named(dir: &LiveDir, name: &str) -> String {
+/// A hot path, asked for every claim: no span.
+pub(crate) fn named(dir: &LiveDir, name: &str) -> String {
     let text = name.trim();
     if text.to_lowercase().starts_with("urn:uuid:") {
         let found =
@@ -1746,6 +1747,8 @@ impl Catalogue for Issuing {
     }
 }
 
+#[path = "claim_sets_pac.rs"]
+pub mod pac;
 #[cfg(test)]
 #[path = "claim_sets_tests.rs"]
 mod tests;
