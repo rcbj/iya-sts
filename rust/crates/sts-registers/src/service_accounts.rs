@@ -100,8 +100,8 @@ pub trait ServiceAccountDirectory: Send + Sync {
     /// The person or the group a DN, a username, a subject or a group's
     /// name is.
     fn resolve_owner(&self, value: &str) -> Owner;
-    /// Whether any of these DNs owns a service account.
-    fn owned_by_any(&self, dns: &[String]) -> bool;
+    /// The service accounts any of these DNs owns, by username.
+    fn owned_by(&self, dns: &[String]) -> Vec<String>;
 }
 
 /// The realm's service-account policy, as far as a write asks it.
@@ -790,7 +790,13 @@ impl ServiceAccounts for ServiceAccountRegister {
     }
 
     fn owned_by_any(&self, dns: &[String]) -> bool {
-        self.deps.directory.owned_by_any(dns)
+        !self.deps.directory.owned_by(dns).is_empty()
+    }
+
+    fn owned_by(&self, dns: &[String]) -> Vec<Value> {
+        let names = self.deps.directory.owned_by(dns);
+        let all = names.iter().map(|name| self.of(name));
+        all.filter(|facts| !facts.is_null()).collect()
     }
 
     fn is_service_account_name(&self, name: &str) -> bool {

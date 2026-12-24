@@ -111,8 +111,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_account.rs|AccountPorts for Account",
-        "photo_path custom_attributes",
-        "A photo and custom attributes, drawn as none.",
+        "photo_path",
+        "A photo, drawn as none.",
     ),
     (
         "bins/sts-runtime/src/conditional_access.rs|Rows for Rows",
