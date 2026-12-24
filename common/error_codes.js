@@ -14647,8 +14647,10 @@ const CODES = [
       '11' },
   { code: 'STS-WSTRUST-0032',
     summary: 'Product mode: a SAML assertion or JWT presented as the ' +
-      'requester\'s credential is addressed neither to its holder (an ' +
-      'audience the holder\'s application registers) nor to this IdP (its ' +
+      'requester\'s credential is addressed neither to its holder (a ' +
+      'wstrustAppliesTo value, the samlEntityId or the identifier of the ' +
+      'application that presents it; no other audience registered on that ' +
+      'application counts) nor to this IdP (its ' +
       'WS-Trust issuer name, SAML entityID, OAuth issuer or /sts address) ' +
       '(#519).',
     spec: 'SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 ' +
@@ -27458,6 +27460,11 @@ const CODES = [
       'permission of the API it is for (oauthPermissionBaseUri and ' +
       'oauthPermission on that application) and delegate its full ' +
       'identifier. The log line under this code names the scope (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0741',
+    summary: 'The reason given with a suspension, a resumption or a ' +
+      'revocation of a delegation was not one line of text of at most 1024 ' +
+      'characters, so nothing changed (#3028).',
     spec: '' },
   // How many agents a person may let act in a row: 0770 to 0789.
   { code: 'STS-AGENT-0770',

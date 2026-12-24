@@ -1655,8 +1655,11 @@ Scope: `account:manage`.
 | `paging.total` | integer |  |  |
 | `rows` | list |  |  |
 | `rows[]` | object |  | One transaction an agent asks this person to approve. |
-| `rows[].agentId` | string |  |  |
+| `rows[].agentId` | string |  | The agent that asks, which may be a gateway the acting agent went through. |
 | `rows[].agentName` | string |  |  |
+| `rows[].agents` | list |  | The agents the request came through, from the register: the one that acts for the person first, and the one that asks last. |
+| `rows[].agents[].id` | string | yes |  |
+| `rows[].agents[].name` | string | yes | The name it is registered under, or empty. |
 | `rows[].amount` | string |  | A decimal number as text, exactly as it is approved. |
 | `rows[].answeredBy` | string |  |  |
 | `rows[].approval` | one of `ciba`, `webauthn` |  | `webauthn` needs a passkey or a security key. |

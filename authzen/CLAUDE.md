@@ -1412,6 +1412,19 @@ agent may do what BOTH allow.
 * **The decision is kept once, when its outcome is known** (`keepAgent()`),
   and a permit that cannot be kept is a 500 (0447). A search candidate is not
   kept: it is a list being filtered, not an action.
+* **"ASK A PERSON" IS NOT "NEVER", AND ONLY THE FIRST IS SAID** (use case
+  14.2). The obligation is the POLICY's (`AgentClassRule.approval()`, on the
+  boundary's approval rule and on the class rule); `agent_decision.ts` adds who
+  is asked and how. It is handed only when the approval would be ENOUGH, which
+  is asked rather than reasoned out: the agent policies once more as if this
+  action were approved, and the realm's own policy, uncounted. The boundary is
+  first-applicable, so without the second question a denial by a later rule
+  would be reported as one a person can lift. It is an Obligations Profile
+  `custom` obligation, so a PEP that did not declare it is told nothing. **Not
+  the Access Request and Approval Profile's `context.access_request`**, which
+  may only be sent where an access-request endpoint takes the submission: an
+  agent's approval starts at the token exchange. A token-exchange tuple does
+  not have it either, for the same reason. `tests/agent_authzen_obligation.js`.
 * **`max_age` is 0 in every answer about an agent** (section 16): this
   service keeps no decision, and tells an enforcement point to keep none.
   A Shared Signals event may be lost, so it is not what makes one forget.

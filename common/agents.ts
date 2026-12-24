@@ -6027,6 +6027,7 @@ export = {
   approvalPolicyOf: slot.forward('approvalPolicyOf'),
   anyClient: slot.forward('anyClient'),
   person: slot.forward('person'),
+  pageOf: slot.forward('pageOf'),
   applicationDn: slot.forward('applicationDn'),
   actorIsAgent: slot.forward('actorIsAgent'),
   principal: slot.forward('principal'),

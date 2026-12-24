@@ -188,6 +188,10 @@ function surround() {
     },
     approvers: { of: function () {
       return { person: 'alice', group: '' };
+    }, agents: function () {
+      return ['urn:uuid:one'];
+    }, nameOf: function () {
+      return '';
     }, available: function () {
       return true;
     } },

@@ -221,9 +221,11 @@ class AgentsPage {
    * @param agent - the agent
    * @param c - the render context
    * @param live - its live delegations
+   * @param sessions - its newest sessions
    * @returns the HTML
    */
-  static detail(t: Json, agent: Json, c: Json, live: Json[] = []): string {
+  static detail(t: Json, agent: Json, c: Json, live: Json[] = [],
+                sessions: Json[] = []): string {
     const esc = WebKit.esc;
     const change = agent.lifecycleChange;
     const changeCell = change
@@ -261,6 +263,10 @@ class AgentsPage {
         '<a href="/admin/agent-risk?agent=' +
         esc(encodeURIComponent(String(agent.id || ''))) + '">' +
         t.html('consoleAgents.showRisk') + '</a>') +
+      AgentsPage.row(t.html('console.nav.agent-delegations'),
+        '<a href="/admin/agent-delegations?agent=' +
+        esc(encodeURIComponent(String(agent.id || ''))) + '">' +
+        t.html('consoleAgents.showDelegations') + '</a>') +
       AgentsPage.row(t.html('consoleAgents.createdBy'),
         esc(agent.createdBy || '—') +
         (agent.createdAt ? ' <code>' + esc(agent.createdAt) + '</code>' :
@@ -272,7 +278,8 @@ class AgentsPage {
     const records = GovernancePage.table(t, agent) +
       GovernancePage.trail(t, String(agent.id || '')) +
       AgentsPage.credentialTable(t, agent) +
-      AgentsPage.attestationTable(t, agent);
+      AgentsPage.attestationTable(t, agent) +
+      AgentsPage.sessionTable(t, sessions);
     return WebKit.frame(back + table + records) +
       (c.write ? AgentsPage.updateForm(t, agent) +
         AgentsPage.acts(t, agent) +
@@ -453,6 +460,34 @@ class AgentsPage {
   }
 
   /**
+   * The agent's newest execution sessions, the ended ones included.
+   *
+   * @param t - the translator
+   * @param sessions - the sessions
+   * @returns the HTML
+   */
+  static sessionTable(t: Json, sessions: Json[]): string {
+    const esc = WebKit.esc;
+    const rows = sessions.map(function (one: Json): string {
+      return '<tr><td><code>' + esc(one.id) + '</code></td><td>' +
+        '<a href="/admin/agent-delegations?relationship=' +
+        esc(encodeURIComponent(String(one.delegationId || ''))) +
+        '"><code>' + esc(one.delegationId) + '</code></a></td><td>' +
+        esc(one.audience) + '</td><td>' + esc(one.openedAt) + '</td><td>' +
+        esc(one.endedAt || one.expiresAt) + '</td><td>' +
+        AgentsPage.yesNo(t, one.live) + '</td></tr>';
+    }).join('');
+    return '<table class="grid" id="agent-sessions"><caption>' +
+      t.html('consoleAgents.sessions') + '</caption><thead><tr>' +
+      ['id', 'sessionDelegation', 'sessionFor', 'sessionOpened',
+       'sessionEnds', 'usable'].map(function (name: string): string {
+        return '<th>' + t.html('consoleAgents.' + name) + '</th>';
+      }).join('') + '</tr></thead><tbody>' + (rows ||
+        '<tr><td colspan="6">' + t.html('consoleAgents.noSessions') +
+        '</td></tr>') + '</tbody></table>';
+  }
+
+  /**
    * The fields that name an outside platform's workload.
    *
    * @param t - the translator
@@ -537,7 +572,8 @@ class AgentsPage {
     const v = view || {};
     const lead = WebKit.note(t.html('consoleAgents.lead'));
     if (v.agent) {
-      return lead + AgentsPage.detail(t, v.agent, c, v.liveDelegations || []);
+      return lead + AgentsPage.detail(t, v.agent, c, v.liveDelegations || [],
+                                      v.sessions || []);
     }
     if (v.found === false) {
       return lead + WebKit.note(t.html('consoleAgents.notFound'));

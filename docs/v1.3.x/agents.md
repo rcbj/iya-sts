@@ -652,7 +652,39 @@ The answer names the decision, permitted or denied:
 enforcement point that keeps a Permit could go on allowing an agent whose
 delegation was revoked, so it asks for each action.
 
-The reason is for an administrator and is not in the answer.
+**The answer says when a person can approve the action, and nothing else about
+why.** An enforcement point that sends
+`"supported_obligations": ["custom"]` in its `context` gets an
+[obligation](authzen.md#obligations) beside such a `false`:
+
+```json
+{ "decision": false,
+  "context": { "sts_agent": { "decision_id": "0c6a..." },
+    "obligations": [ { "id": "obligation-1", "type": "custom",
+      "properties": {
+        "xacml_obligation": "urn:sts:xacml:obligation:agent-approval",
+        "authorization_details_type": "agent_transaction",
+        "approval": "webauthn",
+        "approver": "urn:uuid:7f0e..." } } ] } }
+```
+
+| Member | What it says |
+|---|---|
+| `approval` | How the person approves: `ciba`, or `webauthn` for a passkey or a security key |
+| `approver` | Who is asked, as the `sub` of their tokens. Absent when a group is asked |
+| `authorization_details_type` | What the token exchange must name for the person to be asked. See [Approving one transaction](#approving-one-transaction) |
+
+The answer is still `false`, and the obligation is not a permission. It is
+there only when the approval is all that is missing: the agent's policies and
+the realm's own would permit the same question once it is approved, and there
+is somebody to ask. It comes from the two rules that ask for an approval: a
+delegation that [requires one](#approving-one-transaction), and an operation
+whose [class](agent-governance.md#what-an-agent-may-do-alone) an agent may not
+run alone. A denial by a rule of your own is final. Each answer of a batch has
+its own obligation. A search leaves the result out.
+
+**Every other denial has no reason in it**: there is nothing to do but stop.
+The reason is for an administrator.
 `GET /admin-api/agent-decisions` reads it: `?id=` is one decision, `?agent=`
 and `?session=` are the newest of one agent or one session. A decision holds
 the question, the facts, the policy with its revision and the digest of its
@@ -1024,10 +1056,11 @@ either of them added is kept. Resuming the agent afterwards works as usual.
 **Directory → Agents** draws the list and, with `?agent=<id>`, one agent.
 The filter is a GET. Register, update, each lifecycle act, and the
 credential acts are posted on the page. One agent shows its governance, its
-credentials and its attestation digests, with the forms for what binds it, a
-request for a new sponsor, the quarantine, a review and a shutdown drill. **The
-drill stops a live agent**, and the page says so before the button. **Agent
-accountability**, linked from the list, is the
+credentials, its attestation digests and its newest sessions, with a link to
+its [delegations](agent-delegation.md#in-the-console) and the forms for what
+binds it, a request for a new sponsor, the quarantine, a review and a shutdown
+drill. **The drill stops a live agent**, and the page says so before the button.
+**Agent accountability**, linked from the list, is the
 [accountability record](agent-governance.md#the-accountability-record). A reader who may not write sees the list
 and the agent, and no form.
 

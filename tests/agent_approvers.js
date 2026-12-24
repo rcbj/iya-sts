@@ -19,6 +19,8 @@
 //   E  a disabled or unknown person is not available
 //   F  a member without an address, or disabled, is not asked
 //   G  what a delegation covers: its own lists, or those above it
+//   H  the agents of a chain, the one that acts for the person first, for as
+//      long as the register has it, and on the session list and its log row
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -28,6 +30,9 @@ process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 const AgentApprovers = require('../common/agent_approvers');
 const accountState = require('../common/account_state');
 const agents = require('../common/agents');
+const audit = require('../common/audit');
+const sessions = require('../common/agent_sessions');
+const { AgentSessionsApi } = require('../mgmt-api/agent_sessions_api');
 const applications = require('../common/applications');
 const approvals = require('../common/agent_approvals');
 const delegations = require('../common/agent_delegations');
@@ -80,6 +85,33 @@ function same(t, id, who, group, what) {
   t.check(got.person === who && ldap.normalizeDn(got.group || '') ===
     ldap.normalizeDn(group || ''), what, JSON.stringify(got));
   log.debug('Leaving same().');
+}
+
+// `chain` is `[first link, second link, upper agent, lower agent]`.
+function through(t, chain) {
+  log.debug('Entering through().');
+  const [first, below, upper, lower] = chain;
+  t.equal(AgentApprovers.agents(below).join(), [upper, lower].join(),
+    'H. the one that acts for her first, and the gateway last');
+  t.equal(AgentApprovers.agents(first).join(), upper, 'H. one link, one agent');
+  t.equal(AgentApprovers.agents('no-such').length, 0, 'H. none, none');
+  t.equal(AgentApprovers.nameOf(upper), 'Helper ' + STAMP,
+    'H. by the name it is registered under');
+  t.check(AgentApprovers.nameOf(lower) === '' &&
+    AgentApprovers.nameOf('urn:uuid:none') === '', 'H. or by none');
+  const opened = sessions.resolve({ agentId: lower, delegationId: below,
+                                    audience: AUDIENCE });
+  t.check(opened.ok === true, 'fixture: a session', JSON.stringify(opened));
+  const said = audit.list().filter(function (row) {
+    return row.action === 'agent.session.opened' &&
+      row.target === opened.session.id;
+  })[0] || { detail: {} };
+  t.equal(said.detail.agents, upper + ', ' + lower,
+    'H. the log row of the session names both');
+  const api = new AgentSessionsApi(AgentSessionsApi.defaultDeps());
+  t.equal(api.actingIn(opened.session).agents.join(),
+    [upper, lower].join(), 'H. and so does the session itself');
+  log.debug('Leaving through().');
 }
 
 // What `agent_approvals.ts` asks before it asks anybody.
@@ -148,6 +180,9 @@ async function cases(t) {
   const below = delegate(t, upper, lower, bob.dn, { parent: first });
   same(t, below, alice.name, groupDn,
     'A. below an agent, the person and the group the chain begins with');
+  agents.act('update', { id: upper.replace('urn:uuid:', ''),
+    displayName: 'Helper ' + STAMP }, 'the-admin');
+  through(t, [first, below, upper, lower]);
   const child = delegations.grant({ delegator: upper, delegate: next(),
     sponsor: bob.dn, parent: first, backupApproverGroup: otherDn });
   t.equal(errorCodes.codeOf(child), 'STS-AGENT-0707',
@@ -177,6 +212,8 @@ async function cases(t) {
   t.check(revoked && revoked.ok === true, 'fixture: the first is revoked',
           JSON.stringify(revoked));
   same(t, below, '', '', 'D. an ended chain: nobody');
+  t.equal(AgentApprovers.agents(below).join(), [upper, lower].join(),
+    'H. and once it has ended, whose it was');
 
   t.equal(AgentApprovers.available(alice.name), true, 'E. she can answer');
   t.equal(AgentApprovers.available('nobody-' + STAMP), false,

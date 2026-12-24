@@ -45,7 +45,11 @@ async function realm(root, tag, scopes) {
     const identifier = id + '-' + name;
     secrets[identifier] = 'Secret-' + kit.stamp() + kit.stamp();
     await kit.admin(base, '/applications/create', { identifier: identifier,
-      kind: 'oauth2-client', name: identifier, protocols: ['oauth2'],
+      kind: 'oauth2-client', name: identifier,
+      // A client a person signs in at asks for `openid`, which product mode
+      // answers only where OpenID Connect is one of its protocols.
+      protocols: fields && fields.oauthRedirectUri ? ['oauth2', 'oidc']
+        : ['oauth2'],
       fields: Object.assign({ oauthClientId: [identifier],
         oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
         oauthTokenEndpointAuthMethod: 'client_secret_post',
