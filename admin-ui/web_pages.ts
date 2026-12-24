@@ -459,8 +459,9 @@ const PROTOCOL_TABS: Record<string, string[]> = {
   '/admin/realms': ['realms', 'define', 'settings'],
   // A tab per settings group `SETTING_HOMES` puts on the page (#3256), as
   // `SettingsForms.tabOf()` names it.
-  '/admin/config': ['index', 'global', 'key-material', 'web-security',
-                    'signing-algorithms', 'reporting', 'transactions'],
+  '/admin/config': ['index', 'agents', 'global', 'key-material',
+                    'web-security', 'signing-algorithms', 'reporting',
+                    'transactions'],
   '/admin/mode': ['requirements', 'development', 'notyet', 'dualcontrol'],
   '/admin/persistence': ['settings'],
   '/admin/cluster': ['settings'],
