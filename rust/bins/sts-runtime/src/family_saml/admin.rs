@@ -128,7 +128,7 @@ const BOTH: &[&str] = &["GET", "POST"];
 /// `protocolEndpoints`, added to an answer that mirrors the SAML page as
 /// `sendJson()` adds it.
 #[tracing::instrument(level = "debug", skip_all)]
-pub(super) fn with_endpoints(mut body: Json, asked: &Asked<'_>) -> Json {
+pub(crate) fn with_endpoints(mut body: Json, asked: &Asked<'_>) -> Json {
     let rows: Vec<Json> = ENDPOINTS
         .iter()
         .map(|(name, route, methods)| {
@@ -157,19 +157,31 @@ pub(crate) fn paged(
     noun: &str,
     rows: &[Json],
 ) -> (Vec<Json>, Json) {
+    let (rows, mut said, offset) = page_of(asked, name, noun, rows);
+    // The register's own pages say where the page starts; the page of
+    // sign-in links does not.
+    if !name.starts_with("idpInitiated") {
+        said["offset"] = json!(offset);
+    }
+    (rows, said)
+}
+
+/// One page of `rows` and its paging, as `pagingJson()` writes it, with
+/// where the page starts.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn page_of(
+    asked: &Asked<'_>,
+    name: &str,
+    noun: &str,
+    rows: &[Json],
+) -> (Vec<Json>, Json, i64) {
     let options = Options {
         name,
         noun,
         ..Options::default()
     };
     let paging = Paging::of(asked.query, rows.len(), options);
-    let mut said = paging.to_json();
-    // The register's own pages say where the page starts; the page of
-    // sign-in links does not.
-    if !name.starts_with("idpInitiated") {
-        said["offset"] = json!(paging.offset);
-    }
-    (paging.slice(rows).to_vec(), said)
+    (paging.slice(rows).to_vec(), paging.to_json(), paging.offset)
 }
 
 /// The act's answer as `/admin-api` gives it.
@@ -184,7 +196,7 @@ pub(crate) fn acted(made: Marked, otherwise: ErrorCode) -> Answered {
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-pub(super) fn shown(body: Json) -> Answered {
+pub(crate) fn shown(body: Json) -> Answered {
     Answered {
         status: 200,
         body,

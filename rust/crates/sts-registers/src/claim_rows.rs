@@ -102,7 +102,8 @@ pub const DEFAULT_SAML11_NAMESPACE: &str =
 
 const ATTRIBUTE_CLAIM_TYPES: [&str; 4] =
     ["string", "number", "boolean", "json"];
-const PAC_CLAIM_TYPES: [&str; 4] = ["string", "int64", "uint64", "boolean"];
+/// `PAC_CLAIM_TYPES`.
+pub const PAC_CLAIM_TYPES: [&str; 4] = ["string", "int64", "uint64", "boolean"];
 
 fn pattern(text: &str) -> Option<Regex> {
     match Regex::new(text) {
@@ -252,6 +253,30 @@ pub fn release_refusal(name: &str) -> String {
         ),
         None => String::new(),
     }
+}
+
+/// Whether a name can be a PAC claim's.
+/// Asked once per claim of a ticket, a hot path, so it carries no span.
+pub fn is_pac_claim_name(name: &str) -> bool {
+    is(&PAC_CLAIM_NAME, name)
+}
+
+/// Whether a name is a whole claim id already.
+/// Asked once per claim of a ticket, a hot path, so it carries no span.
+pub fn is_pac_claim_id(name: &str) -> bool {
+    is(&PAC_CLAIM_ID, name)
+}
+
+/// `pacClaimId()`: `ad://ext/<name>:<hex>`, the hex the first 64 bits of the
+/// name's SHA-256; a name that is an id already is itself.
+/// Asked once per claim of a ticket, a hot path, so it carries no span.
+pub fn pac_claim_id(name: &str) -> String {
+    if is_pac_claim_id(name) {
+        return name.to_string();
+    }
+    let digest = sts_crypto::content_hash::sha256_hex(name.as_bytes());
+    let short: String = digest.chars().take(16).collect();
+    format!("ad://ext/{name}:{short}")
 }
 
 /// `pacClaimValue()`: a value as a PAC claim of a type, or `None` when it is

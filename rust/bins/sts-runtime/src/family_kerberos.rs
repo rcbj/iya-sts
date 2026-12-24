@@ -12,28 +12,38 @@
 //! serves sockets does any of it.
 //!
 //! WHERE THE SERVICE HAS NOTHING TO ANSWER A PORT WITH YET, THE PORT
-//! REFUSES: no risk is assessed, no
-//! certificate is judged for S4U and PKINIT is not offered. The claim-mapping
-//! table's PAC rows are not read, and a ticket goes without them.
+//! REFUSES: no risk is assessed, no certificate is judged for S4U and PKINIT
+//! is not offered.
 //!
 //! NODE SERVES NO KPASSWD (RFC 3244), and so neither does this.
 
+mod across;
+mod admin;
 pub(crate) mod basics;
 #[cfg(test)]
 mod kerberos_tests;
 mod keys;
+mod keytab;
+mod krbtgt;
+#[cfg(test)]
+mod person_key_tests;
+mod person_keys;
 pub(crate) mod policy;
 mod principals;
 mod realm;
 pub(crate) mod register;
+mod service_keys;
 mod sign_out;
 mod sockets;
 mod spnego;
 pub(crate) mod tokens;
+mod trust_record;
+mod trusts_admin;
 
+pub(crate) use admin::with_endpoints;
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use axum::body::Bytes;
@@ -49,7 +59,7 @@ use sts_core::log::tag;
 use sts_core::realm::{self as ambient, Realm, DEFAULT_ID};
 use sts_core::realm_store::{RealmMap, StoreSpec};
 use sts_credentials::limits::RateLimiter;
-use sts_kdc::claims::ClaimSpec;
+use sts_kdc::claims::{claim_type, ClaimInput, ClaimSpec};
 use sts_kdc::kdc::events::{ActKind, KdcEvent};
 use sts_kdc::kdc::ports::{
     Database, KdcFuture, KdcRecords, PacClaims, SecondFactor, Unusable,
@@ -65,10 +75,13 @@ use sts_kdc::trusts::{StoredTrust, TrustRecords, Trusts};
 use sts_kerberos::crypto::Enctype;
 use sts_kerberos::kkdcp;
 use sts_kerberos::Krb5Result;
+use sts_mgmt_api::families::Asked as AskedOperation;
+use sts_mgmt_api::setup::Answered;
 use sts_oauth::delegation_acts::Act;
 use sts_store::windows::StoreWindows;
 use sts_threads::crypto::CryptoPool;
 
+use crate::claim_sets::{pac::PacClaim, Issuing};
 use crate::family::{Family, FamilyListener, Opened, Shared};
 
 use self::basics::{
@@ -100,6 +113,8 @@ pub enum Via {
 /// The Kerberos family.
 pub struct KerberosFamily {
     shared: Arc<Shared>,
+    /// For what outlives a call and must not keep the family.
+    itself: Weak<KerberosFamily>,
     /// The read barrier and the commit gate, once the store is open.
     opened: OnceLock<(Arc<ReadBarrier>, Arc<CommitGate>)>,
     /// What serves its two sockets.
@@ -107,6 +122,8 @@ pub struct KerberosFamily {
     register: Arc<Register>,
     principals: Arc<Principals>,
     keys: Arc<Keys>,
+    /// Where people's keys are derived, once the store is open.
+    lanes: OnceLock<Arc<person_keys::Lanes>>,
     policies: Arc<Policies>,
     grace: RealmMap<Json>,
     counted: S2kGrace,
@@ -178,13 +195,15 @@ impl KerberosFamily {
         };
         let spnego = spnego::Stores::declare(parts);
         let lifecycle = parts.lifecycle.clone();
-        let family = Arc::new(KerberosFamily {
+        let family = Arc::new_cyclic(|itself| KerberosFamily {
             shared,
+            itself: itself.clone(),
             opened: OnceLock::new(),
             serving: Mutex::default(),
             register,
             principals,
             keys,
+            lanes: OnceLock::new(),
             policies,
             grace,
             counted: S2kGrace::new(),
@@ -194,8 +213,10 @@ impl KerberosFamily {
             ready: Mutex::default(),
             preparing: tokio::sync::Mutex::new(()),
         });
+        let hearing = person_keys::Hearing(Arc::downgrade(&family));
+        family.shared.deps.passwords.fill(Arc::new(hearing));
         let ends: Arc<dyn sts_logout::ports::Krb5Port> =
-            Arc::new(sign_out::SignedOut(Arc::downgrade(&family)));
+            Arc::new(sign_out::Tickets(Arc::downgrade(&family)));
         family.shared.deps.logout_kerberos.set(&ends);
         if family.ends.set(ends).is_err() {
             tracing::debug!("krb5: the sign-out had its port already.");
@@ -597,7 +618,7 @@ impl KerberosFamily {
             people: &database,
             policy: self.policies.as_ref(),
             failures: &self.failures,
-            claims: &NoClaimRows,
+            claims: &TicketRows(&p.oauth.custom),
             records: &database,
             preauth: Some(&fast),
             pkinit: None,
@@ -693,7 +714,9 @@ impl Family for KerberosFamily {
     }
 
     fn jobs(self: Arc<Self>) -> Vec<JobSpec> {
-        vec![self.grace_job()]
+        let mut jobs = self.rotation_jobs();
+        jobs.push(self.grace_job());
+        jobs
     }
 
     fn listeners(self: Arc<Self>) -> Vec<Arc<dyn FamilyListener>> {
@@ -705,6 +728,10 @@ impl Family for KerberosFamily {
         if self.opened.set(held).is_err() {
             tracing::debug!("krb5: the store was already opened.");
         }
+        let lanes = Arc::new(person_keys::Lanes::start(&self.itself));
+        if self.lanes.set(lanes).is_err() {
+            tracing::debug!("krb5: the lanes were already started.");
+        }
     }
 
     fn stop(&self) {
@@ -714,6 +741,45 @@ impl Family for KerberosFamily {
             task.abort();
         }
     }
+
+    fn administers(&self, family: &str) -> bool {
+        family == "kerberos"
+    }
+
+    fn admin(&self, asked: &AskedOperation<'_>) -> Option<Answered> {
+        self.administer(asked)
+    }
+
+    fn application_page(&self, row: &Json) -> Option<(&'static str, Json)> {
+        Some(("krb5Across", self.application_across(row)?))
+    }
+}
+
+/// `krb5_trusts.acceptsRealm()` of the ambient realm: read from the live
+/// directory at each question, so a trust made a moment before counts.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn accepts_realm(
+    parts: &crate::admin_api::RegisterParts,
+) -> crate::solo::AcceptsRealm {
+    let (directory, persistence) =
+        (parts.live.clone(), parts.persistence.clone());
+    let registry = parts.registry.clone();
+    let settings = KdcConfig(parts.settings.clone());
+    let mode = KdcRules(parts.mode.clone());
+    Arc::new(move |name| {
+        let id = ambient::current_id();
+        let Some(base) = registry.get(&id).map(|r| registry.base_dn_of(&r))
+        else {
+            return false;
+        };
+        let stored = StoredTrusts {
+            directory: directory.clone(),
+            persistence: persistence.clone(),
+            realm: id.clone(),
+            base,
+        };
+        Trusts::read(&id, &stored, &settings, &mode).accepts_realm(name)
+    })
 }
 
 fn said(status: StatusCode, body: String, code: ErrorCode) -> Response {
@@ -779,6 +845,19 @@ fn seed_service(view: &View, identifier: &str, fields: &[(&str, Json)]) {
     }
 }
 
+// What the other nodes stored has been read; an `Err` where it has not, and
+// nothing may be decided from this process's copy.
+async fn caught_up(
+    persistence: &sts_store::persistence::Persistence,
+) -> Result<(), String> {
+    persistence
+        .caught_up(sts_core::unit::time())
+        .await
+        .map_err(|behind| {
+            format!("what other nodes stored has not been read: {behind:?}")
+        })
+}
+
 /// No trust at all, for an answer that reads none.
 struct NoTrusts;
 
@@ -828,19 +907,43 @@ pub(crate) async fn on_pool<T: Send + 'static>(
     }
 }
 
-/// The realm's claim-mapping rows are not evaluated in this runtime yet.
-struct NoClaimRows;
+/// The realm's claim rows for a ticket, and an application's.
+struct TicketRows<'a>(&'a Issuing);
 
-impl PacClaims for NoClaimRows {
-    fn person(&self, _username: &str) -> Result<Vec<ClaimSpec>, String> {
-        Err("the claim-mapping table is not read yet".to_string())
+// `codecClaimsOf()`.
+fn specs(claims: Vec<PacClaim>) -> Vec<ClaimSpec> {
+    let spec = |claim: PacClaim| ClaimSpec {
+        id: claim.id,
+        r#type: match claim.kind.as_str() {
+            "int64" => claim_type::INT64,
+            "uint64" => claim_type::UINT64,
+            "boolean" => claim_type::BOOLEAN,
+            _ => claim_type::STRING,
+        },
+        values: claim
+            .values
+            .into_iter()
+            .map(|value| match value {
+                Json::Bool(on) => ClaimInput::Bool(on),
+                Json::String(text) => ClaimInput::Text(text),
+                other => ClaimInput::Text(other.to_string()),
+            })
+            .collect(),
+    };
+    claims.into_iter().map(spec).collect()
+}
+
+impl PacClaims for TicketRows<'_> {
+    fn person(&self, username: &str) -> Result<Vec<ClaimSpec>, String> {
+        Ok(specs(self.0.ask(|r| r.pac_claims(username))))
     }
     fn application(
         &self,
-        _spn: &str,
-        _username: &str,
+        spn: &str,
+        username: &str,
     ) -> Result<Vec<ClaimSpec>, String> {
-        Err("the claim-mapping table is not read yet".to_string())
+        let own = self.0.ask(|r| r.application_pac_claims(spn, username));
+        Ok(specs(own))
     }
 }
 
@@ -1242,14 +1345,11 @@ impl OtpCodes for Codes {
     ) -> KdcFuture<'a, CodeVerdict> {
         Box::pin(async move {
             let p = &self.0.shared.deps;
-            // Several nodes spend a code through one counter, which this
-            // runtime does not have yet, so none of them accepts one.
-            if p.persistence.coordinates() {
-                return CodeVerdict::Unproved;
-            }
+            // The step is taken in the counter that every node shares.
             match p
                 .credentials
-                .verify_totp(username, &json!(code), None, None)
+                .verify_totp_counted(username, &json!(code))
+                .await
             {
                 Ok(verdict) if verdict.ok() => CodeVerdict::Accepted,
                 Ok(verdict) => match verdict.reason() {
@@ -1274,7 +1374,6 @@ struct Grace {
     family: Arc<KerberosFamily>,
     ctx: Arc<Context>,
 }
-
 impl KerberosFamily {
     // `wantedIterations()`: the count a key made now gets. A cluster's
     // nodes must all read a raised count first, and this runtime does not
@@ -1303,6 +1402,17 @@ impl KerberosFamily {
         let had = had.unwrap_or_else(|| i64::from(found.default_iterations));
         had < self.wanted(found)
     }
+
+    /// `infoBelowCount()`: whether any key was derived below the count
+    /// asked for. A hot path of the people's list, so it carries no span.
+    fn info_below_count(&self, info: &Json) -> bool {
+        let etypes = info["etypes"].as_array().into_iter().flatten();
+        !info["kvno"].is_null()
+            && etypes.filter_map(Json::as_i64).any(|etype| {
+                let had = &info["iterations"][etype.to_string()];
+                self.below_count(had.as_i64(), etype)
+            })
+    }
 }
 
 impl GraceRealm for Grace {
@@ -1327,9 +1437,7 @@ impl GraceRealm for Grace {
     }
     fn catch_up(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
-            let synced = self.family.shared.deps.persistence.sync_now().await;
-            tracing::debug!("krb5: the store was read again: {synced:?}");
-            Ok(())
+            caught_up(&self.family.shared.deps.persistence).await
         })
     }
     fn outdated(&self) -> Result<Vec<String>, String> {
@@ -1337,16 +1445,7 @@ impl GraceRealm for Grace {
         Ok(infos
             .into_iter()
             .filter(|(_, info)| {
-                let info: Json =
-                    serde_json::from_str(info).unwrap_or(Json::Null);
-                let etypes = info["etypes"].as_array();
-                !info["kvno"].is_null()
-                    && etypes.into_iter().flatten().any(|etype| {
-                        etype.as_i64().is_some_and(|etype| {
-                            let had = &info["iterations"][etype.to_string()];
-                            self.family.below_count(had.as_i64(), etype)
-                        })
-                    })
+                self.family.info_below_count(&person_keys::info_of(info))
             })
             .map(|(name, _)| name)
             .collect())

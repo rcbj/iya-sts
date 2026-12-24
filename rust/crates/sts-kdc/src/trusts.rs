@@ -319,7 +319,8 @@ impl Trust {
 
     /// `inNamespace()`: is this realm the partner, or below what the trust
     /// routes?
-    fn in_namespace(&self, realm: &str) -> bool {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn in_namespace(&self, realm: &str) -> bool {
         realm == self.partner_realm
             || self
                 .suffixes

@@ -1506,6 +1506,7 @@ impl OAuthStack {
             now_s: Arc::new(|| chrono::Utc::now().timestamp()),
         };
         Arc::new(OAuthStack {
+            custom: parts.custom,
             registration,
             registrations,
             trust: parts.trust,
@@ -1517,7 +1518,6 @@ impl OAuthStack {
             pairwise,
             gnap,
             uma,
-            custom: parts.custom,
             used,
             pushed,
             federation: Default::default(),

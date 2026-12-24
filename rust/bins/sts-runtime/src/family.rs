@@ -108,6 +108,16 @@ pub trait Family: Send + Sync {
         let _ = (operation, base);
         None
     }
+
+    /// A member of an application's page that only this family can fill.
+    /// Asked in the application's realm; it reads and writes nothing.
+    fn application_page(
+        &self,
+        row: &serde_json::Value,
+    ) -> Option<(&'static str, serde_json::Value)> {
+        let _ = row;
+        None
+    }
 }
 
 /// What exists once the certificate authority has started
@@ -170,6 +180,8 @@ pub struct FamilyDeps {
     /// The sign-in screen's logic, for a door that answers one.
     pub signin: Arc<sts_authn_api::flow::SignIn>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
+    /// Where the KDC hears a password that is in hand.
+    pub passwords: Arc<sts_authn_api::wiring::PasswordSlot>,
     /// The limit on guesses (`common/websecurity`'s doors).
     pub limits: Arc<sts_credentials::limits::RateLimiter>,
     /// The identity register an authentication is recorded in.
@@ -729,6 +741,18 @@ impl Families {
         base: &'a str,
     ) -> Option<Retiring<'a>> {
         self.0.iter().find_map(|f| f.waits(operation, base))
+    }
+
+    /// What the families add to an application's page.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn application_page(
+        &self,
+        row: &serde_json::Value,
+    ) -> Vec<(&'static str, serde_json::Value)> {
+        self.0
+            .iter()
+            .filter_map(|f| f.application_page(row))
+            .collect()
     }
 }
 

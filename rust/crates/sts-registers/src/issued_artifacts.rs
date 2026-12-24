@@ -15,6 +15,7 @@
 //! ticket or an assertion that is presented elsewhere; a credential's status
 //! list does publish it.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -50,6 +51,8 @@ pub struct IssuedArtifacts {
     made: AtomicU64,
     /// One mark made at a time, so that one caller here is told it made it.
     marking: Mutex<()>,
+    /// Rows this process dropped at the cap, by realm.
+    forgotten: Mutex<HashMap<String, u64>>,
 }
 
 fn text(row: &Json, key: &str) -> String {
@@ -91,6 +94,7 @@ impl IssuedArtifacts {
             tag,
             made: AtomicU64::new(0),
             marking: Mutex::new(()),
+            forgotten: Mutex::new(HashMap::new()),
         })
     }
 
@@ -109,7 +113,15 @@ impl IssuedArtifacts {
         }
         self.rows.push(row);
         while self.rows.len() > MAX_ROWS {
-            self.rows.shift();
+            if self.rows.shift().is_none() {
+                break;
+            }
+            *self
+                .forgotten
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(sts_core::realm::current_id())
+                .or_default() += 1;
         }
         key
     }
@@ -184,6 +196,46 @@ impl IssuedArtifacts {
         let theirs = (self.others)(ROWS);
         let theirs = theirs.iter().filter_map(Json::as_array);
         self.rows.len() + theirs.map(Vec::len).sum::<usize>()
+    }
+
+    /// `snapshot()`'s part of it: how many there are, how many this process
+    /// dropped at the cap, and each kind's, whatever is revoked.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn counts(&self) -> Json {
+        let (all, at) = (self.all(), (self.now_ms)());
+        let mut kinds: Vec<(String, [u64; 4])> = Vec::new();
+        for row in &all {
+            let kind = text(row, "kind");
+            let place = kinds.iter().position(|(name, _)| *name == kind);
+            let place = place.unwrap_or_else(|| {
+                kinds.push((kind, [0; 4]));
+                kinds.len() - 1
+            });
+            let of = &mut kinds[place].1;
+            of[0] += 1;
+            of[match row["expiresAt"].as_i64().unwrap_or(0) {
+                0 => 3,
+                until if until > at => 1,
+                _ => 2,
+            }] += 1;
+        }
+        let forgotten = self
+            .forgotten
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&sts_core::realm::current_id())
+            .copied()
+            .unwrap_or(0);
+        json!({
+            "held": all.len(), "forgotten": forgotten, "cap": MAX_ROWS,
+            "byKind": kinds
+                .into_iter()
+                .map(|(kind, [issued, valid, expired, none])| json!({
+                    "kind": kind, "issued": issued, "valid": valid,
+                    "expired": expired, "noExpiry": none,
+                }))
+                .collect::<Vec<Json>>(),
+        })
     }
 
     /// `artifactByKey()`, its state and its mark on it.
@@ -326,6 +378,10 @@ mod tests {
             b.artifacts.record("SVID (JWT)", json!({}));
         }
         assert_eq!(b.artifacts.list().len(), MAX_ROWS);
+        let counts = b.artifacts.counts();
+        assert_eq!(counts["held"], MAX_ROWS);
+        assert_eq!(counts["forgotten"], 1);
+        assert_eq!(counts["byKind"][0]["noExpiry"], MAX_ROWS);
         assert!(b.artifacts.by_key(&first).is_none());
         assert!(b.artifacts.revoked(&first).is_some());
     }

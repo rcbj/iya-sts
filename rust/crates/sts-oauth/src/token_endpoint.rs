@@ -3108,7 +3108,7 @@ impl TokenEndpoint {
         opts.caps = crate::issuance::check_tokens(
             self.issuance.as_ref(),
             &crate::issuance::Question {
-                kind: crate::issuance::kind::ACCESS_TOKEN,
+                kind: crate::issuance::Kind::AccessToken,
                 application: &opts.client_id,
                 subject: &subject,
                 scope: &opts.scope,

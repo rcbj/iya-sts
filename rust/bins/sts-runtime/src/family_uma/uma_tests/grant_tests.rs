@@ -374,7 +374,7 @@ async fn two_nodes(which: Database, atomic: bool) {
     two.token(&one.realm, "client", &form).await.is(200);
     two.stop().await;
     // The database is one for many runs, and holds so many realms.
-    let gone = json!({ "id": id, "confirm": id });
+    let gone = json!({ "id": id });
     one.at.manage("", "realms/remove", gone).await;
     one.at.on.stack.persistence.flush().await.unwrap();
     one.at.stop().await;

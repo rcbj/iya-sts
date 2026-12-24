@@ -240,6 +240,12 @@ pub fn prepare(
 }
 
 impl Prepared {
+    /// The assertion's identifier and its instants.
+    /// A hot path, a read of one field: no span.
+    pub fn instants(&self) -> &Instants {
+        &self.at
+    }
+
     /// The second step, and the only one with a key in it: the assertion
     /// signed with the realm's XML key. CPU WORK: run it on the crypto
     /// threads. `Err` is what [`Refusal::not_signed`] answers.

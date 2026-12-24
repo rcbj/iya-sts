@@ -21,7 +21,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_crypto::signer::{InPlace, SoftwareKey};
 use sts_crypto::xmldsig::{verify_xml_signature, VerifyOptions};
-use sts_saml::assertion::AttributeRow;
+use sts_saml::assertion::{AttributeRow, Instants};
 use sts_saml::binding::node_base64;
 use sts_saml::saml11::Attribute11;
 use sts_ws_trust::credential::DelegationElement;
@@ -223,6 +223,7 @@ impl Claims for Facts<'_> {
         format!("{} {} wstrust", held.join(" "), s(&app["clientId"]))
     }
 
+    fn issued(&self, _: &str, _: &Instants, _: &str, _: &str) {}
     fn may_act(&self, sub: &str) -> Option<Json> {
         Some(self.of("mayAct")[sub].clone()).filter(|v| !v.is_null())
     }
