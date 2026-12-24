@@ -81,6 +81,9 @@
 //   * A PERSON is a stick figure. Anything with an entry under `ou=users`.
 //   * AN APPLICATION is a rectangle. Anything with an entry under
 //     `ou=applications`.
+//   * AN AI AGENT is a rectangle with a robot's head in it (#3028): an agent
+//     acts through its client, so it is that application's box, and a reader
+//     has to see that nobody is sitting at it.
 //   * THIS SERVICE is a hexagon, and it carries the TRUST REALM, because a
 //     realm is a whole logical copy of this service and the picture of one
 //     realm is not the picture of another.
@@ -248,6 +251,8 @@ const EDGE_SIZE = 10;       // a line's label
 const LINE_HEIGHT = 13;
 const FIGURE_W = 26;        // a stick figure's bounding box
 const FIGURE_H = 34;
+// The height of an agent's figure, a robot's head.
+const AGENT_H = 24;
 const BOX_PAD_X = 14;
 const BOX_PAD_Y = 8;
 const MIN_BOX_W = 88;
@@ -670,14 +675,44 @@ class DelegationDrawing {
     }
     // `application` and `both`. The second is the first with a figure inside
     // it, so it is the same rectangle with room made on the left.
-    const inset = look.shape === 'both' ? FIGURE_W + 8 : 0;
+    // An agent's is the same, with its own figure.
+    const figured = look.shape === 'both' || look.shape === 'agent';
+    const inset = figured ? FIGURE_W + 8 : 0;
     return {
-      shape: look.shape === 'both' ? 'both' : 'application',
+      shape: figured ? look.shape : 'application',
       width: Math.min(MAX_BOX_W,
                       Math.max(MIN_BOX_W, textW + BOX_PAD_X * 2 + inset)),
       height: Math.max(36, textH + BOX_PAD_Y * 2),
       lines: lines, subLines: subLines
     };
+  }
+
+  /**
+   * Draws a robot's head, the mark of an AI agent, at its own top left.
+   *
+   * @param x - the left edge
+   * @param y - the top edge
+   * @param colour - the stroke colour
+   * @param dashed - whether the strokes are dashed
+   * @returns the SVG group
+   */
+  agentGlyph(x, y, colour, dashed) {
+    const self = this;
+    const at = function (dx, dy) {
+      return self.round(x + dx) + ' ' + self.round(y + dy);
+    };
+    const w = FIGURE_W;
+    const eye = function (dx) {
+      return '<circle cx="' + self.round(x + dx) + '" cy="' +
+        self.round(y + 13) + '" r="1.6" fill="' + colour + '"/>';
+    };
+    return '<g fill="none" stroke="' + colour + '" stroke-width="1.6" ' +
+      'stroke-linecap="round"' + (dashed ? ' stroke-dasharray="3 2"' : '') +
+      '><rect x="' + self.round(x + 1) + '" y="' + self.round(y + 6) +
+      '" width="' + self.round(w - 2) + '" height="' + (AGENT_H - 7) +
+      '" rx="4"/><path d="M' + at(w / 2, 6) + 'V' + self.round(y + 2) + 'M' +
+      at(w / 2 - 3, 19) + 'H' + self.round(x + w / 2 + 3) + '"/>' +
+      eye(w / 2 - 4) + eye(w / 2 + 4) + '</g>';
   }
 
   // A STICK FIGURE. Head, spine, arms, legs, drawn around (0,0) at its own top
@@ -2339,7 +2374,11 @@ class DelegationDrawing {
         '" ' +
             'stroke="' +
         stroke + '" stroke-width="1.5"' + dash + '/>';
-      if (size.shape === 'both') {
+      if (size.shape === 'agent') {
+        shape += self.agentGlyph(x + 6, at.y - AGENT_H / 2, stroke, dashed);
+        textX = x + 6 + FIGURE_W + 6;
+        anchor = 'start';
+      } else if (size.shape === 'both') {
         // The person INSIDE the application's rectangle — see the header.
         // Scaled to fit the box's height rather than the figure's own, so a
         // one-line label and a two-line label do not get different-sized
@@ -2464,6 +2503,12 @@ export = {
    */
   personGlyph: function (x, y, colour, dashed, scale): string {
     return SHARED.personGlyph(x, y, colour, dashed, scale);
+  },
+  /**
+   * The robot's head, an AI agent's mark.
+   */
+  agentGlyph: function (x, y, colour, dashed): string {
+    return SHARED.agentGlyph(x, y, colour, dashed);
   },
   /**
    * The hexagon's path.

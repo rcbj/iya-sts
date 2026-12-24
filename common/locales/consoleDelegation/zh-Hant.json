@@ -26,6 +26,7 @@
   "shapeBoth": "人員<strong>兼</strong>應用程式",
   "shapePerson": "人員",
   "shapeApplication": "應用程式",
+  "shapeAgent": "AI 代理程式",
   "shapeDashedTitle": "ou=users 與 ou=applications 都沒有它的項目。其形狀是其角色所暗示的形狀。",
   "shapeDashed": "依其角色繪製 &mdash; 兩個儲存區都不認識它",
   "selfTargetTitle": "S4U2Self 是為自己請求票證，因此中介者與目標是同一個參與者。圖中沒有為它畫線，因為從一個方框出發又回到原處的箭頭什麼也沒畫出來。",
