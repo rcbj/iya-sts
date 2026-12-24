@@ -358,15 +358,17 @@ async function main() {
   const everybody = Object.values(mine.people)
     .concat(Object.values(theirs.people));
   try {
-    const alice = mine.people.alice.username;
-    const bob = mine.people.bob.username;
     const at = mine.base;
+    const owner = mine.people.alice.username;
+    const alice = await kit.personDn(at, owner);
+    const bob = mine.people.bob.username;
+    const bobDn = await kit.personDn(at, bob);
     await kit.admin(at, '/applications/create', { identifier: AUDIENCE,
       kind: 'oauth2-resource-server', name: 'Ledger', protocols: ['oauth2'],
       fields: { oauthAudience: [AUDIENCE] } });
-    const clerk = await agent(at, alice, 'Ledger clerk');
-    const helper = await agent(at, alice, 'Ledger helper');
-    const second = await agent(at, alice, 'Second clerk');
+    const clerk = await agent(at, owner, 'Ledger clerk');
+    const helper = await agent(at, owner, 'Ledger helper');
+    const second = await agent(at, owner, 'Second clerk');
     const grant = async function (from, to, sponsor, more) {
       return (await kit.delegate(at, from, to.urn, sponsor, Object.assign({
         audiences: [AUDIENCE], operations: ['ledger.read'] }, more))).id;
@@ -376,13 +378,14 @@ async function main() {
       delegates: [helper.urn, second.urn] });
     w.child = await grant(clerk.urn, helper, alice, { parent: w.root });
     w.held = await grant(clerk.urn, second, alice, { parent: w.root });
-    w.bobs = await grant(bob, clerk, bob);
+    w.bobs = await grant(bobDn, clerk, bobDn);
     w.all = [w.root, w.child, w.held, w.bobs];
     await kit.admin(at, '/agent-delegations/suspend', { id: w.held });
     w.session = (await kit.openSession(at, clerk.urn, w.root, AUDIENCE)).id;
     const carol = theirs.people.carol.username;
+    const carolDn = await kit.personDn(theirs.base, carol);
     const other = await agent(theirs.base, carol, 'Another clerk');
-    const own = (await kit.delegate(theirs.base, carol, other.urn, carol,
+    const own = (await kit.delegate(theirs.base, carolDn, other.urn, carolDn,
       { audiences: [], operations: ['ledger.read'] })).id;
 
     await theList(mine.people.admin, w);
