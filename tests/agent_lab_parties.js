@@ -28,11 +28,14 @@
 // 9. An issuer signs as itself, and its private key is never answered.
 // 10. What the realm tells the gateway stops a token issued before, at each of
 //    its doors and without a question; what is not the realm's stops nobody.
+// 11. A tool with a back end is done there, through the bus, with a ticket the
+//    realm gave for the token the call came with, and with nothing else.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const crypto = require('crypto');
+const fs = require('fs');
 const HttpStatus = require('../common/http_status');
 const base = require('./agent_lab');
 const { AgentAssistant } = require('../companion/agent_assistant.js');
@@ -352,6 +355,20 @@ async function waiting(t, w) {
     '7b. another agent does not go on with it');
   const next = await w.at('/agents/worker/task',
     task(w, { pauseAt: 'call' }));
+  const again = [];
+  w.realm.forms.length = 0;
+  for (const one of [['worker', next.json.run, GATEWAY],
+    ['helper', next.json.run, GATEWAY], ['worker', 'other', GATEWAY],
+    ['worker', next.json.run, 'https://other.example']]) {
+    const r = await w.at('/agents/' + one[0] + '/call', { run: one[1],
+      url: w.origin + '/agent-lab/ai/v1/chat/completions',
+      access: { audience: one[2] }, body: { model: 'small',
+        messages: [{ role: 'user', content: 'hi' }] } });
+    again.push(r.json.status + r.json.error);
+  }
+  t.equal(again.join() + w.realm.forms.length,
+          '200,0no-such-token,0no-such-token,0no-such-token0',
+          '7d. meanwhile it can use the token it has, and no other');
   w.realm.live = false;
   const on = await w.at('/agents/worker/task', { run: next.json.run });
   w.realm.live = true;
@@ -551,6 +568,8 @@ async function signals(t, w) {
     'another session': goes, 'a hold': stops }),
   '10d. each event stops whom it is about at the three doors, and nobody is ' +
     'asked');
+  await listen();
+  await push(w, status);
   const later = w.realm.agent(GATEWAY, { iat: Math.floor(Date.now() / 1000) +
     2 });
   const again = await w.mcp(later, 'tools/list');
@@ -585,6 +604,100 @@ async function signals(t, w) {
   log.debug('Leaving signals().');
 }
 
+// A GSS Kerberos token in shape alone: its third field is the ticket.
+function apReq(ticket) {
+  log.debug('Entering apReq().');
+  const der = function (tag, body) {
+    return Buffer.concat([Buffer.from([tag, body.length]), body]);
+  };
+  log.debug('Leaving apReq().');
+  return der(0x60, Buffer.concat([Buffer.from('06092a864886f712010202' +
+    '0100', 'hex'), der(0x6e, der(0x30, Buffer.concat([
+    der(0xa0, Buffer.from('020105', 'hex')),
+    der(0xa3, Buffer.from(ticket)), der(0xa4, Buffer.from('proof'))])))]));
+}
+
+async function legacy(t, w) {
+  log.debug('Entering legacy().');
+  const own = w.origin + '/agent-lab/services/files/mcp';
+  const principal = 'HTTP/old.example.com@EXAMPLE.NET';
+  const backend = { name: 'old', kind: 'kerberos', principal: principal,
+    audience: 'https://old.example', keytab: Buffer.from('keys')
+      .toString('base64'), records: { all: [{ id: '7', text: 'an old one' }] }
+  };
+  const services = [{ name: 'files', client: 'files', tools: [
+    { name: 'find', scope: 'lab.read', operation: 'read', collection: 'all',
+      backend: 'old' }] }];
+  const bad = await setup(w, { services: services });
+  const half = await setup(w, { services: services,
+    backends: [Object.assign({}, backend, { keytab: '' })] });
+  t.equal([bad.status, half.status].join(), '400,400', '11a. a back end ' +
+    'there is not, and one of Kerberos with no key');
+  await setup(w, { services: services, backends: [backend] });
+  w.gss.files.length = 0;
+  w.realm.issue = function (form) {
+    w.realm.asked = form;
+    return { raw: apReq('sealed').toString('base64url') };
+  };
+  const good = w.realm.agent(own);
+  const from = (await arrived(w)).last;
+  const done = await call(w, good, 'find');
+  const rows = (await arrived(w, { after: from,
+    secrets: { token: good } })).rows;
+  const seen = rows.filter(function (row) {
+    return row.party === 'backend:old';
+  })[0] || {};
+  const bus = rows.filter(function (row) {
+    return row.party === 'bus';
+  })[0] || {};
+  const read = await fs.promises.readFile(w.gss.files[0], 'utf8');
+  t.check(done.json.result.structuredContent.records[0].id === '7' &&
+    seen.ok && seen.claims.sub === 'alice@EXAMPLE.NET' && bus.ok &&
+    !seen.holds.length && !bus.holds.length && read === 'keys' &&
+    Buffer.from(seen.ticket, 'base64').toString() === 'sealed' &&
+    w.realm.asked.get('subject_token') === good &&
+    w.realm.asked.get('resource') === 'https://old.example' &&
+    /GSS_Kerberosv5_AP_REQ$/.test(w.realm.asked.get('requested_token_type')),
+  '11b. the bridge asks for a ticket, and the back end sees who it is of',
+  done.text + JSON.stringify(rows));
+  const said = {};
+  const why = async function (name) {
+    log.debug('Entering why(). ' + name);
+    const at = (await arrived(w)).last;
+    const r = await call(w, good, 'find');
+    const last = (await arrived(w, { after: at, party: 'backend:old' }))
+      .rows[0];
+    said[name] = [r.json.error.data.reason, (last || {}).why].join(' ');
+    log.debug('Leaving why().');
+  };
+  w.gss.target = 'HTTP@other.example.com';
+  await why('for another');
+  w.gss.target = undefined;
+  w.gss.refuses = true;
+  await why('refused');
+  w.gss.refuses = false;
+  for (const party of ['bus', 'backend:old']) {
+    await w.at('/_fault', { party: party, fault: 'down' });
+    await why(party);
+    await w.at('/_fault', { party: party, fault: '' });
+  }
+  w.realm.issue = function () {
+    return { error: 'invalid_target' };
+  };
+  await why('not issued');
+  t.equal(JSON.stringify(said), JSON.stringify({
+    'for another': 'back-end-refused another-principal',
+    refused: 'back-end-refused ticket-refused', bus: 'back-end-gone ',
+    'backend:old': 'back-end-gone down', 'not issued': 'no-credential ' }),
+  '11c. and what goes wrong is no answer');
+  w.realm.reset();
+  const straight = await w.at('/backends/old', '<x/>',
+                              { authorization: 'Bearer ' + good });
+  t.equal(straight.status + straight.headers.get('www-authenticate'),
+          '401Negotiate', '11d. it takes no token');
+  log.debug('Leaving legacy().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const w = await base.world();
@@ -592,7 +705,7 @@ async function run(t) {
     await setup(w);
     for (const part of [aTask, once, refusals, records, through, model,
       protocol, peers, waiting, approving, dialling, issuers,
-      signals]) {
+      signals, legacy]) {
       t.log.info('=== ' + part.name + ' ===');
       await part(t, w);
     }

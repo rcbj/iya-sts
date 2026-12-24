@@ -43,6 +43,11 @@
 //   POST signals                        what the realm tells the gateway
 //                                       (agent_signals.js), and `_signals`,
 //                                       the stream it comes on
+//   POST bus/{name}, backends/{name}    a back end that knows no token of
+//                                       this kind, and the bus in front
+//                                       (agent_backends.js). A service's tool
+//                                       that names one reaches it through
+//                                       agent_bridge.js
 //   GET  landed                         where a sign-in for an application
 //                                       of the lab ends
 //   POST _peers                         names the peers, once a caller knows
@@ -88,6 +93,8 @@ const { AgentIssuers } = require("./agent_issuers.js");
 const { AgentModel } = require("./agent_model.js");
 const { AgentPeers } = require("./agent_a2a.js");
 const { AgentSignals } = require("./agent_signals.js");
+const agentBackends = require("./agent_backends.js");
+const { AgentBridge } = require("./agent_bridge.js");
 const agentServices = require("./agent_services.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
@@ -182,6 +189,8 @@ class Lab {
     this.origin = String((opts || {}).publicUrl || "") + this.path;
     this.arrivals = new AgentArrivals();
     this.signals = new AgentSignals(this);
+    this.backends = new agentBackends.AgentBackends(this, (opts || {}).gss);
+    this.bridge = new AgentBridge(this);
     this.faults = new Map();
     this.services = new agentServices.AgentServices(this);
     this.model = new AgentModel(this);
@@ -218,6 +227,7 @@ class Lab {
     });
     const mode = String(b.mode || MODES[0]);
     const services = agentServices.read(rows(b.services), origin);
+    const legacy = agentBackends.read(rows(b.backends));
     const model = b.model && typeof b.model === "object" ? {
       name: String(b.model.name || "agent-lab"),
       key: String(b.model.key || ""), rules: rows(b.model.rules) } : null;
@@ -247,8 +257,16 @@ class Lab {
       why = "each tool, and the gateway, has an audience of its own";
     } else if (MODES.indexOf(mode) < 0) {
       why = "mode is " + MODES.join(" or ");
-    } else if (services.why || (model && !model.key)) {
-      why = services.why || "a model provider has a key";
+    } else if (services.why || legacy.why || (model && !model.key)) {
+      why = services.why || legacy.why || "a model provider has a key";
+    } else if (services.services.some(function (service) {
+      return service.tools.some(function (tool) {
+        return tool.backend && !legacy.backends.some(function (one) {
+          return one.name === tool.backend;
+        });
+      });
+    })) {
+      why = "a tool names a back end there is not";
     }
     log.debug("Leaving Lab.read(). " + (why || "Read."));
     // The lab's own gateway offers a service's tools beside its own.
@@ -260,7 +278,7 @@ class Lab {
     });
     return why ? { why: why } : { config: { mode: mode, tools: tools,
       agents: agents, discovery: String(b.discovery || "list"),
-      services: services.services, model: model,
+      services: services.services, backends: legacy.backends, model: model,
       gateway: { audience: String(gateway.audience),
                  client: String(gateway.client) } } };
   }
@@ -283,6 +301,8 @@ class Lab {
     }
     this.config = read.config;
     this.services.setup(read.config.services);
+    this.backends.setup(read.config.backends);
+    delete this.config.backends;
     this.faults.clear();
     const issuers = this.issuers.setup(rows(b.issuers));
     const keys = {};
@@ -361,11 +381,12 @@ class Lab {
   async party(path, request) {
     log.debug("Entering Lab.party(). " + path);
     const found = new RegExp("^/(services|model|peers|issuers|a2a|" +
-      "signals)(?:/([^/]*)(.*))?$").exec(path) || [];
+      "signals|bus|backends)(?:/([^/]*)(.*))?$").exec(path) || [];
     const name = decodeURIComponent(found[2] || "");
     const rest = found[3] || "";
     const party = { services: "service:" + name, model: "model",
-                    peers: "peer:" + name, signals: "signals" }[found[1]];
+                    peers: "peer:" + name, signals: "signals", bus: "bus",
+                    backends: "backend:" + name }[found[1]];
     let out = null;
     if (party && this.faultOf(party) === "down") {
       this.arrivals.add(party, request).why = "down";
@@ -376,6 +397,11 @@ class Lab {
       out = this.model.handle("/" + name + rest, request);
     } else if (found[1] === "peers") {
       out = await this.peers.handle(name, rest, request);
+    } else if (found[1] === "bus") {
+      out = await this.backends.carry(name, request);
+    } else if (found[1] === "backends") {
+      out = await this.backends.handle(name, request,
+                                       agentServices.AgentServices.effect);
     } else if (path === "/signals" && request.method === "POST") {
       out = await this.signals.receive(request);
     } else if (found[1] === "issuers" && rest === "/jwks") {
@@ -447,15 +473,38 @@ class Lab {
    * @param {object|null} body - the JSON body; null is a GET
    * @returns {Promise<object>} `{ status, json }`
    */
-  post(path, headers, body) {
+  async post(path, headers, body) {
     log.debug("Entering Lab.post(). " + path);
-    const text = body === null ? "" : JSON.stringify(body);
+    const r = await this.send(path, body === null ? null
+      : JSON.stringify(body), Object.assign({
+      "Content-Type": "application/json" }, headers));
+    let json = {};
+    try {
+      json = JSON.parse(r.text);
+    } catch (e) {
+      // Not JSON, so nothing the caller can use: it reads a refusal.
+      log.debug("Caught in Lab.post(): " + ((e && e.message) || e));
+    }
+    log.debug("Leaving Lab.post(). " + r.status);
+    return { status: r.status, json: json };
+  }
+
+  /**
+   * As `post()`, for a body and an answer that are text.
+   *
+   * @param {string} path - the path under the lab
+   * @param {string|null} body - the body; null is a GET
+   * @param {object} headers - the headers
+   * @returns {Promise<object>} `{ status, text }`
+   */
+  send(path, body, headers) {
+    log.debug("Entering Lab.send(). " + path);
     const options = { host: "127.0.0.1", port: this.port,
       method: body === null ? "GET" : "POST",
       path: this.path + path, timeout: CompanionProperties.FETCH_TIMEOUT_MS,
-      headers: Object.assign({ "Content-Type": "application/json",
-        "Content-Length": Buffer.byteLength(text) }, headers) };
-    log.debug("Leaving Lab.post().");
+      headers: Object.assign({
+        "Content-Length": Buffer.byteLength(body || "") }, headers) };
+    log.debug("Leaving Lab.send().");
     return new Promise(function (resolve, reject) {
       const request = http.request(options, function (res) {
         const chunks = [];
@@ -463,21 +512,15 @@ class Lab {
           chunks.push(chunk);
         });
         res.on("end", function () {
-          let json = {};
-          try {
-            json = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-          } catch (e) {
-            // Not JSON, so nothing the caller can use: it reads a refusal.
-            log.debug("Caught in Lab.post(): " + ((e && e.message) || e));
-          }
-          resolve({ status: res.statusCode, json: json });
+          resolve({ status: res.statusCode,
+                    text: Buffer.concat(chunks).toString("utf8") });
         });
       });
       request.on("timeout", function () {
         request.destroy(new Error("the lab did not answer itself in time"));
       });
       request.on("error", reject);
-      request.end(text);
+      request.end(body || "");
     });
   }
 
@@ -732,6 +775,9 @@ class AgentLab {
         return "data: " + (typeof one === "string" ? one
           : JSON.stringify(one)) + "\n\n";
       }).join(""));
+    } else if (out.xml !== undefined) {
+      res.writeHead(out.status, { "Content-Type": "application/soap+xml" });
+      res.end(out.xml);
     } else if (out.body === null) {
       res.writeHead(out.status);
       res.end();

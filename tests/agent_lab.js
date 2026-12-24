@@ -169,7 +169,8 @@ async function realm() {
         : { error: 'invalid_client' };
       status = got.error ? HttpStatus.BAD_REQUEST : HttpStatus.OK;
       out = got.error ? { error: got.error }
-        : { access_token: it.sign(got.claims), expires_in: 300 };
+        : { access_token: got.raw || it.sign(got.claims),
+            expires_in: 300 };
     } else if (/introspect$/.test(req.url)) {
       const form = new URLSearchParams(text);
       it.introspected.push(form.get('client_id'));
@@ -199,8 +200,18 @@ async function world() {
     });
   });
   it.origin = 'http://127.0.0.1:' + it.server.address().port;
+  // In MIT Kerberos's place.
+  it.gss = { files: [], accept: async function (token, keytab) {
+    log.debug('Entering accept().');
+    it.gss.files.push(keytab);
+    log.debug('Leaving accept().');
+    return it.gss.refuses ? { ok: false, client: '', target: '',
+      response: null, error: 'refused' } : { ok: true, response: null,
+      client: 'alice@EXAMPLE.NET', error: '',
+      target: it.gss.target || 'HTTP@old.example.com' };
+  } };
   it.lab = new AgentLab({ origins: [it.realm.base], publicUrl: it.origin,
-                          agentOrigins: [it.origin] });
+                          agentOrigins: [it.origin], gss: it.gss });
   it.at = async function (path, body, headers) {
     log.debug('Entering at(). ' + path);
     const r = await fetch(it.origin + '/agent-lab' + path, body === undefined ? {} : { method: 'POST',
