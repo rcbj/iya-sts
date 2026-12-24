@@ -132,6 +132,11 @@ async function works(s, what, lifted) {
   for (const one of s.gateway.can.hearsSignals ? lifted || [] : []) {
     await heard(s, '', one);
   }
+  if (lifted && !s.gateway.can.keepsGrant) {
+    s.resumed = { said: await ask(s), rows: await s.reached(AT) };
+    await s.can('keepsGrant');
+    await s.connect('alice', 'assistant');
+  }
   const said = await ask(s);
   s.check(what, function () {
     assert.strictEqual(said.status, 'done', told(said));
