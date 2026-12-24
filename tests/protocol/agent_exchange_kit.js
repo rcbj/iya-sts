@@ -47,6 +47,8 @@ async function world(base, more, resource) {
   const username = 'agw-p-' + stamp;
   const password = 'Agent-' + kit.stamp() + '-9a!B';
 
+  await kit.classify(base);
+
   async function application(identifier, fields) {
     log.debug('Entering application(). ' + identifier);
     secrets[identifier] = 'Secret-' + kit.stamp() + kit.stamp();
@@ -134,7 +136,8 @@ async function world(base, more, resource) {
     log.debug('Entering delegation().');
     log.debug('Leaving delegation().');
     return kit.delegate(base, dn, agent.urn, dn, { scopes: scopes,
-      heldScopes: scopes, audiences: [audience] });
+      heldScopes: scopes, audiences: [audience],
+      operations: ['read', 'list'] });
   }
 
   // Tries to delegate with no operation listed, runs `use`, and answers what

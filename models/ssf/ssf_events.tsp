@@ -625,10 +625,10 @@ model AccessRequestFinishedEvent {
 })
 model AgentStatusChangedEvent {
   @eventMember(#{ what: "The agent's lifecycle now." })
-  current_status: "active" | "suspended" | "restricted" | "expired" | "revoked" | "terminated";
+  current_status: "active" | "suspended" | "restricted" | "quarantined" | "expired" | "revoked" | "terminated";
 
   @eventMember(#{ what: "The agent's lifecycle before." })
-  previous_status?: "inactive" | "active" | "suspended" | "restricted" | "expired" | "revoked" | "terminated";
+  previous_status?: "inactive" | "active" | "suspended" | "restricted" | "quarantined" | "expired" | "revoked" | "terminated";
 
   @eventMember(#{ what: "When it happened, in seconds since the epoch." })
   event_timestamp?: numeric;

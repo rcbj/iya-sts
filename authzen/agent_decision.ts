@@ -392,8 +392,10 @@ class AgentDecision {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.approvalOf().");
     const approvals = this.deps.approvals();
-    if (!approvals.requiresApproval(relationship)) {
-      log.debug("Leaving AgentDecision.approvalOf(). Not required.");
+    // An operation's class can ask for one where the delegation does not, so
+    // a transaction that is named is always looked up.
+    if (!approvals.requiresApproval(relationship) && !named.transaction) {
+      log.debug("Leaving AgentDecision.approvalOf(). None named.");
       return null;
     }
     const read = approvals.readTransaction(named.transaction);

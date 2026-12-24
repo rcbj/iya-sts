@@ -41,6 +41,8 @@ function environment(out) {
   });
   log.debug('Leaving environment().');
   return Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
+    // `read` is the operation these agents run with nobody asked.
+    STS_AGENTS_OPERATION_CLASSES: 'read=read',
     AGK_ROOT: ROOT, AGK_OUT: out });
 }
 

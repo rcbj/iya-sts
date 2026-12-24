@@ -62,6 +62,9 @@ function childMain() {
     const k = kit.registers();
     require(ROOT_DIR + '/common/config')
       .setOverride('ldap.maxEntries', '100000');
+    // An operation with no class needs an approval.
+    require(ROOT_DIR + '/common/config')
+      .setOverride('agents.operationClasses', 'read=read,openid=read');
     const server = http.createServer(require(ROOT_DIR + '/common/app'));
     await new Promise(function (r) {
       server.listen(0, '127.0.0.1', r);
@@ -183,7 +186,7 @@ function childMain() {
     note(!!held.refresh, 'fixture: a refresh token');
 
     let made = 1;
-    const another = function () {
+    const another = async function () {
       made += 1;
       const it = kit.agent(k, w.owner, { client: false });
       kit.must(k.agents.act('issueCredential', { id: it.id,
@@ -196,20 +199,20 @@ function childMain() {
         const at = kit.must(k.hosts.create({ administrator: true,
           name: 'the-admin' }, { displayName: 'host ' + made,
           owners: [w.owner.dn] }), 'a host').host.id;
-        kit.must(k.holds.place({ hostId: at, hosts: [{ id: at }],
+        kit.must(await k.holds.place({ hostId: at, hosts: [{ id: at }],
           userId: w.owner.name }, 'the-admin'), 'a hold');
       }
       k.facts.record({ subject: it.urn, score: 1, realm: '' });
       return it;
     };
-    const fill = function (to) {
+    const fill = async function (to) {
       while (made < to) {
-        another();
+        await another();
       }
     };
     // The writes a realm sees all day, none of them this agent's.
     let stirred = 0;
-    const stir = function () {
+    const stir = async function () {
       stirred += 1;
       const name = 'group-' + stirred + '-' + web;
       kit.must(k.ldap.createGroup(name, { members: [w.owner.name] }),
@@ -217,7 +220,7 @@ function childMain() {
       if (!k.ldap.deleteGroupEntry(k.ldap.groupDnFor(name))) {
         throw new Error('fixture: the group was not deleted');
       }
-      another();
+      await another();
     };
 
     const round = async function (stirring) {
@@ -227,7 +230,7 @@ function childMain() {
         // the writes that filled it.
         await doors[name]();
         if (stirring) {
-          stir();
+          await stir();
         }
         out[name] = await whole.measure(doors[name]);
       }
@@ -238,9 +241,9 @@ function childMain() {
         return one + '=' + counts[one];
       }));
     };
-    fill(FEW);
+    await fill(FEW);
     const small = { still: await round(false), stirred: await round(true) };
-    fill(MANY);
+    await fill(MANY);
     note(k.agents.presentCount() >= MANY, 'fixture: ' + MANY + ' agents',
       k.agents.presentCount());
     const large = { still: await round(false), stirred: await round(true) };
@@ -260,7 +263,8 @@ function childMain() {
             whole.added(few, many).join(' | '));
           note(told(few.reads) === told(many.reads),
             one[1] + name + ': as many reads with ' + MANY + ' agents as ' +
-            'with ' + FEW, whole.more(few, many).join(' | '));
+            'with ' + FEW, whole.more(few, many).join(' | ') + ' and ' +
+              whole.more(many, few).join(' | '));
         });
       });
     note(large.still['a token exchange at the token endpoint']
@@ -337,12 +341,15 @@ function childMain() {
       },
       'explanations': function () {
         const store = AgentStore.local(Explanations.ROWS);
-        const cap = 5000;
+        const cap = 3000;
         for (let i = 0; i < cap; i += 1) {
           store.put('r' + i, { id: 'r' + i, at: at(i, cap), agentId: 'a',
                                delegator: '', sessionId: '' });
         }
-        const one = new Explanations({ store: store, now: clock, cap: cap });
+        const one = new Explanations({ store: store, now: clock,
+          cap: function () {
+            return cap;
+          } });
         return { store: store, first: 'r0', last: 'r' + (cap - 1), cap: cap,
                  write: function () {
                    one.record('new', {}, { policy: {} }, 'deny', '');
@@ -371,7 +378,7 @@ function childMain() {
       });
       note(got.answer === true && !it.store.get(it.first) &&
         !!it.store.get(it.last) && it.store.size() <= it.cap &&
-        it.store.size() >= it.cap - AgentStore.BATCH,
+        it.store.size() >= it.cap * 0.9 - 1,
       '3. ' + name + ' at the cap: the oldest go, and few of them',
       got.answer + ' ' + it.store.size());
       note(told(got.whole) === '[]' &&

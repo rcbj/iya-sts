@@ -36,6 +36,7 @@ import errorCodes = require('../common/error_codes');
 import model = require('./xacml_model');
 import templates = require('./xacml_templates');
 import xacmlRequest = require('./xacml_request');
+import AgentClassRule = require('./agent_class_rule');
 
 const { AuthorizationRequest } = xacmlRequest;
 
@@ -72,6 +73,12 @@ interface Facts {
   grant?: string;
   principalKind?: string;
   approvalKind?: string;
+  // The classes of the operation, what is asked for and what was approved.
+  // Not `approvedFor`: a caller that passes `AgentFacts` whole has one, of
+  // another shape.
+  operationClasses?: string[];
+  asksFor?: string[];
+  approvedActs?: string[];
   // The schedule or the run of a standing approval that is asked about.
   repeat?: Repeat | null;
 }
@@ -109,6 +116,8 @@ interface Loaded {
 interface Verdict {
   permit: boolean;
   code: string;
+  // `class-approval` where a person could approve it, else `policy`.
+  reason: string;
   why: string;
   policy: PolicyRef;
   // What came with the decision. Nothing is permitted by it.
@@ -296,7 +305,10 @@ class AgentToolPolicy {
       .environment(AGENT.DOOR, one(facts.door || ''))
       .environment(AGENT.GRANT, one(facts.grant || ''))
       .environment(AGENT.PRINCIPAL_KIND, one(facts.principalKind || ''))
-      .environment(AGENT.APPROVAL_KIND, one(facts.approvalKind || ''));
+      .environment(AGENT.APPROVAL_KIND, one(facts.approvalKind || ''))
+      .action(AGENT.OPERATION_CLASS, facts.operationClasses || [])
+      .environment(AGENT.ASKS_FOR, facts.asksFor || [])
+      .environment(AGENT.APPROVED_FOR, facts.approvedActs || []);
     if (facts.repeat) {
       const { days, runs, chosenBy, newError } = facts.repeat;
       request.environment(AGENT.REPEAT_DAYS, [days], model.TYPE.INTEGER)
@@ -331,29 +343,53 @@ class AgentToolPolicy {
     return out;
   }
 
+  // Whether a Deny says that a person could approve this. Another rule that
+  // denied as well has attached nothing or something else; then it is a no.
+  private asksPerson(obligations: Json[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentToolPolicy.asksPerson().");
+    const yes = obligations.length === 1 &&
+      obligations[0].id === AgentClassRule.OBLIGATION &&
+      (obligations[0].assignments || []).some(function (one: Json) {
+        return String(one.lexical !== undefined ? one.lexical : one.value) ===
+          AgentClassRule.REASON;
+      });
+    log.debug("Leaving AgentToolPolicy.asksPerson(). " + yes);
+    return yes;
+  }
+
   /**
    * What the engine's answer means here.
    *
    * @param answer - the engine's result, or null when it threw
    * @returns the code and the administrator's sentence; no code permits
    */
-  private read(answer: Json): { code: string, why: string } {
+  private read(answer: Json): { code: string, why: string,
+                               reason: string } {
     const { log } = this.deps;
     log.debug("Entering AgentToolPolicy.read().");
     const decision = answer && answer.decision;
     const obligations = (answer && answer.obligations) || [];
-    let out = { code: '', why: 'the policy permitted it' };
+    let out = { code: '', why: 'the policy permitted it', reason: '' };
     if (decision === model.DECISION.DENY) {
-      out = { code: 'STS-AGENT-0122', why: 'the policy denied it' };
+      out = this.asksPerson(obligations)
+        ? { code: 'STS-AGENT-0711', reason: AgentClassRule.REASON,
+            why: 'the policy asks for an approval of an operation of this ' +
+              'class' }
+        : { code: 'STS-AGENT-0122', why: 'the policy denied it',
+            reason: 'policy' };
     } else if (decision === model.DECISION.NOT_APPLICABLE) {
-      out = { code: 'STS-AGENT-0433', why: 'no rule of the policy applies' };
+      out = { code: 'STS-AGENT-0433', why: 'no rule of the policy applies',
+              reason: 'policy' };
     } else if (decision !== model.DECISION.PERMIT) {
       const status = (answer && answer.status) || {};
-      out = { code: 'STS-AGENT-0434', why: 'the policy could not be ' +
+      out = { code: 'STS-AGENT-0434', reason: 'policy',
+        why: 'the policy could not be ' +
         'evaluated: ' + String(status.message || status.code ||
           'the engine gave no reason') };
     } else if (obligations.length) {
-      out = { code: 'STS-AGENT-0435', why: 'the policy permitted it with an ' +
+      out = { code: 'STS-AGENT-0435', reason: 'policy',
+        why: 'the policy permitted it with an ' +
         'obligation, which nothing here can carry out' };
     }
     log.debug("Leaving AgentToolPolicy.read(). " + (out.code || 'Permit.'));
@@ -387,14 +423,23 @@ class AgentToolPolicy {
     if (!loaded.policy) {
       log.debug("Leaving AgentToolPolicy.judgeWith(). No policy.");
       return { permit: false, code: loaded.code, why: loaded.why,
-               policy: loaded.ref, advice: [] };
+               reason: 'policy', policy: loaded.ref, advice: [] };
     }
     let answer: Json = null;
     try {
       const request = this.buildRequest(facts);
-      answer = this.deps.pdp().evaluate(loaded.policy, request, {
-        repository: this.deps.store().repository(),
-        resolver: this.deps.pip().resolverFor(request) });
+      // One stored before the rule about the classes of operations does not
+      // have it, so it is asked by itself first.
+      if (loaded.ref.name === POLICY_NAME &&
+          !AgentClassRule.heldBy(loaded.policy)) {
+        answer = this.deps.pdp().evaluate(
+          AgentClassRule.policy(templates.PolicyBuilders), request, {});
+      }
+      if (!answer || answer.decision === model.DECISION.PERMIT) {
+        answer = this.deps.pdp().evaluate(loaded.policy, request, {
+          repository: this.deps.store().repository(),
+          resolver: this.deps.pip().resolverFor(request) });
+      }
     } catch (e) {
       log.debug("Caught in AgentToolPolicy.judgeWith(): " +
         ((e && (e as Error).message) || e));
@@ -405,6 +450,7 @@ class AgentToolPolicy {
     log.debug("Leaving AgentToolPolicy.judgeWith(). " +
               (read.code || 'Permitted.'));
     return { permit: !read.code, code: read.code, why: read.why,
+             reason: read.reason,
              policy: loaded.ref, advice: this.advised(answer) };
   }
 }

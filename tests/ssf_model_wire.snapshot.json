@@ -16222,6 +16222,7 @@
       "active",
       "suspended",
       "restricted",
+      "quarantined",
       "expired",
       "revoked",
       "terminated"
@@ -16237,6 +16238,7 @@
       "active",
       "suspended",
       "restricted",
+      "quarantined",
       "expired",
       "revoked",
       "terminated"

@@ -97,6 +97,7 @@ more than one family needs it, not because it felt general.
 | `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `token_party.ts` | **WHO A TOKEN IS ABOUT, A PERSON OR AN APPLICATION (#3028)**, and their entry: whose delegation an agent is acting on. `oauth-oidc/CLAUDE.md`, *An agent's grants*. |
 | `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. |
+| `agent_governance.ts`, `agent_handover.ts`, `agent_operations.ts`, `agent_pause_rules.ts`, `agent_refusals.ts`, `agent_watch.ts`, `agent_reviews.ts`, `agent_drills.ts`, `agent_inventory.ts`, `agent_accountability.ts`, `agent_audit_trail.ts` | **WHO ANSWERS FOR AN AGENT, WHAT STOPS IT, AND WHAT CAN BE SHOWN AFTERWARDS (#3028, section 23).** *agent_governance.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
 | `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy; an audience or a resource by the issuance gate's dry run for the application it names. Fails closed. The exchange policy reads the target's roles only for an impersonation or a self exchange, so this is their one reading for a delegation. |
 | `crypto_impl/` | The crypto engines `crypto.js` rests on; copies of the parent project's files until #1280, this service's own since — see `common/crypto_impl/CLAUDE.md`. |
@@ -20236,6 +20237,51 @@ of the subject token, and nobody was ever asked. Three rules follow:
 
 `agent_approvers.ts` reads who may answer from the register and the directory,
 at the ask and again at the answer. A stored name is only who was told.
+
+## `agent_governance.ts` AND ITS NEIGHBOURS: WHO ANSWERS FOR AN AGENT (#3028, section 23, 2026-12-23)
+
+`docs/v1.3.x/agent-governance.md` says what an administrator sees. Each file's
+header has its own argument. What holds across them:
+
+* **Everything is on the agent's own entry**, in one attribute each
+  (`models/directory/agent.tsp`), so it is there after a restart, on every
+  node and in a backup. All but the note a person writes are protected fields.
+  `agent_governance.ts` reads and shapes them; it decides nothing.
+* **A STORED LIST THAT CANNOT BE READ REFUSES.** The never list, the classes
+  and the pause rules each take something away, so reading a damaged one as
+  empty would give. `agent_operations.ts` and `agent_pause_rules.ts` throw,
+  and `agent_question.ts` answers `ok: false`.
+* **The autonomy level reaches no policy.** It is a sentence for a person; a
+  rule that read it would let whoever writes it decide.
+* **Quarantine freezes the entry**, for an administrator too, until it is
+  released, and it is released to SUSPENDED: starting again is a second act.
+* **A sponsor is one enabled person** at every door that sets one, and is read
+  again at each use. When one leaves, `agent_handover.ts` asks the `manager`.
+  Accepting moves the sponsorship and resumes nothing.
+* **NO JOB WALKS THE AGENTS.** `ldap.agent-index` files an agent under the day
+  something is next to be said about its review, and under `pause` while it
+  runs with a rule (`filedUnder()`, `Agents.filed()`).
+  `tests/agent_watch.js` counts the reads. A refusal is COUNTED, in one
+  bounded row per process that expires (`agent_refusals.ts`), never listed.
+* **A drill stops a live agent** (`agent_drills.ts`). Its record is written
+  as `running` before the agent is touched, so a node that stops halfway
+  leaves it suspended and saying so. It is claimed across nodes, and it gives
+  back only what it took.
+* **`agent_inventory.ts` makes the one row** that the reports, the
+  accountability record and its signature are made of.
+* **The accountability record** (`agent_accountability.ts`) is signed over a
+  digest of each row, and the row is compared again whenever it is shown. The
+  person who signs is a setting's (`agents.accountablePerson`), and the policy
+  permits the act. The statement is no token: its `typ` is its own.
+* **The audit trail** (`agent_audit_trail.ts`) follows an individual draft, so
+  it is off and the setting names the revision. The chain is made at the
+  EXPORT and says so. `tests/protocol/agent_trail_verifier.js` is a second
+  implementation on purpose: it shares no code with the one that signs.
+
+**A new thing an agent carries** is an attribute in the model, a member of
+`Governance`, a line in `viewOf()`, a decision whether an operator may change
+it (`operatorProtectedAttributes`), and, where it limits the agent, a fact and
+a rule (`xacml/CLAUDE.md`).
 
 ## `agent_metrics.ts` AND `agent_host_sessions.ts`: WHAT AGENTS DID (#3028, 2026-12-23)
 

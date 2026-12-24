@@ -97,6 +97,9 @@ function childMain() {
       '/tests/protocol/token_exchange_chain_kit.js');
     const soap = require(ROOT_DIR + '/tests/protocol/wstrust_chain_kit.js');
 
+    // An operation with no class needs an approval.
+    require(ROOT_DIR + '/common/config')
+      .setOverride('agents.operationClasses', 'read=read,adk.read=read');
     const server = http.createServer(app);
     await new Promise(function (r) {
       server.listen(0, '127.0.0.1', r);

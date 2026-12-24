@@ -644,6 +644,8 @@ interface AdminApiDeps {
   };
   // Directory → why an agent was permitted or refused (#3028).
   loadAgentDecisionsApi(): typeof import('./agent_decisions_api');
+  loadAgentAccountabilityApi():
+    typeof import('./agent_accountability_api');
   // Directory → standing approval (#3028).
   loadAgentStandingApi(): typeof import('./agent_standing_api');
   // Directory → agent hosts, their holds, and the workload-evidence
@@ -997,6 +999,9 @@ class AdminApi {
       },
       loadAgentDecisionsApi: function () {
         return require('./agent_decisions_api');
+      },
+      loadAgentAccountabilityApi: function () {
+        return require('./agent_accountability_api');
       },
       loadAgentStandingApi: function () {
         return require('./agent_standing_api');
@@ -3408,6 +3413,7 @@ class AdminApi {
             loadAgentsApi,
             loadAgentDelegationsApi, loadAgentPlatformsApi,
             loadAgentSessionsApi, loadAgentDecisionsApi,
+            loadAgentAccountabilityApi,
             loadAgentStandingApi, loadAgentHostsApi,
             loadAgentHoldsApi, loadAgentEvidenceApi,
             loadAuditExportApi, loadBrandingApi,
@@ -11936,6 +11942,10 @@ class AdminApi {
       // DIRECTORY → AGENT DECISIONS (#3028): why an agent was permitted or
       // refused, read only (`mgmt-api/agent_decisions_api.ts`).
       ...loadAgentDecisionsApi().ROUTES,
+      // DIRECTORY → AGENT ACCOUNTABILITY (#3028): the signed record, and
+      // one agent's audit trail for somebody else to check, read only
+      // (`mgmt-api/agent_accountability_api.ts`).
+      ...loadAgentAccountabilityApi().ROUTES,
       // DIRECTORY → STANDING APPROVALS (#3028): the list, revoking,
       // restoring and shortening one (`mgmt-api/agent_standing_api.ts`).
       ...(loadAgentStandingApi().ROUTES || []),
@@ -12790,7 +12800,9 @@ class AdminApi {
       act: owned.action, caller: caller, relations: facts.relations,
       state: facts.state });
     log.debug("Leaving AdminApi.agentOwnerDecision(). " + !refused);
-    return { allowed: !refused, decision: refused ? 'Deny' : 'Permit',
+    // error-code: none — carries the refusal's own to the gate
+    return { code: refused ? this.deps.errorCodes.codeOf(refused) : '',
+             allowed: !refused, decision: refused ? 'Deny' : 'Permit',
              why: refused ? refused.errors.join(' ') : '', policy: null };
   }
 
@@ -14341,6 +14353,13 @@ class AdminApi {
                      sessionId: null },
           context: { method: req.method, path: req.originalUrl || req.url }
         });
+        if (!policy.allowed && ownedObject &&
+            policy.code === 'STS-AGENT-0700') {
+          // It is theirs, and its quarantine is what refuses them.
+          errorCodes.mark(res, 'STS-AGENT-0700');
+          return self.sendJson(res, 403, { error: 'forbidden',
+                                           errors: [policy.why] });
+        }
         if (!policy.allowed && ownedObject) {
           log.info('admin-api: the access policy\'s owner rule refused ' +
                    req.method + ' ' + (req.originalUrl || req.url) + ' for ' +

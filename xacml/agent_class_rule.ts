@@ -1,0 +1,168 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_class_rule.ts
+//
+// ---------------------------------------------------------------------------
+// WHICH OPERATIONS AN AGENT RUNS ALONE, AS A RULE (#3028, section 23).
+//
+// One Deny rule of the `agent-authorization` policy. An operation runs with
+// nobody asked when every class it was given is one of `runsAlone`; any other
+// needs an approval of exactly that operation, on that resource where one is
+// named. An operation the realm gave no class is `unclassified`, which is
+// outside the default, so it asks.
+//
+// The refusal carries a reason in an obligation, which is how the enforcement
+// point (`agent_tool_policy.ts`) tells "ask a person" from "no".
+//
+// A STORED POLICY FROM BEFORE THIS RULE does not have it, and would let an
+// agent do alone what nobody classified. `heldBy()` finds the rule by its
+// id, as `agent_admin_rules.ts` does for its own, and where it is not there
+// the enforcement point asks `policy()` first. Both have to permit.
+//
+// A LIBRARY: it registers no route and reads no register.
+// ---------------------------------------------------------------------------
+
+import helpers = require('../common/helpers');
+import model = require('./xacml_model');
+
+type Json = any;
+
+const { log } = helpers;
+const TYPE = model.TYPE;
+const F1 = 'urn:oasis:names:tc:xacml:1.0:function:';
+const NS = 'urn:sts:xacml:agent:';
+
+/** How the id of the rule ends. */
+const RULE = ':rule:class-approval';
+
+/** What the refusal says, and the obligation that carries it. */
+const REASON = 'class-approval';
+const OBLIGATION = 'urn:sts:xacml:obligation:agent-refusal';
+
+/** The classes that run alone when nobody changed the policy. */
+const RUNS_ALONE = 'read, reversible';
+
+/** The facts the rule reads. */
+const ATTRIBUTE = Object.freeze({
+  // The action's: the classes of the operation asked about. Empty for a
+  // question that names none.
+  CLASS: NS + 'operation-class',
+  // The environment's: "operation <name>" and "resource <value>" of this
+  // question, and of what a person approved.
+  ASKS_FOR: NS + 'asks-for',
+  APPROVED: NS + 'approved-for'
+});
+
+/**
+ * Builds the rule about the classes of operations.
+ */
+class AgentClassRule {
+  static readonly REASON = REASON;
+  static readonly OBLIGATION = OBLIGATION;
+  static readonly ATTRIBUTE = ATTRIBUTE;
+
+  /** The template's parameter this rule reads. */
+  static readonly PARAMETER = {
+    name: 'runsAlone', label: 'Classes an agent runs alone',
+    dflt: RUNS_ALONE, type: 'string',
+    help: 'Comma separated: read, reversible, consequential, unclassified. ' +
+          'An operation of any other class needs a person\'s approval of ' +
+          'that one action. The realm says what class an operation has; ' +
+          'one it gave none is unclassified. "none" lets nothing run alone.'
+  };
+
+  /**
+   * Whether a policy has the rule.
+   *
+   * @param policy - the parsed policy or policy set
+   * @returns true when it does, at any depth
+   */
+  static heldBy(policy: Json): boolean {
+    log.debug("Entering AgentClassRule.heldBy().");
+    const node = policy || {};
+    const yes = (node.rules || []).some(function (rule: Json): boolean {
+      return String((rule && rule.id) || '').endsWith(RULE);
+    }) || (node.children || []).some(function (one: Json): boolean {
+      return AgentClassRule.heldBy(one);
+    });
+    log.debug("Leaving AgentClassRule.heldBy(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The rule.
+   *
+   * @param B - the template module's node builders
+   * @param alone - the classes that run alone
+   * @param idBase - the policy's id
+   * @returns the Deny rule
+   */
+  static rule(B: Json, alone: string[], idBase: string): Json {
+    log.debug("Entering AgentClassRule.rule().");
+    const env = model.CATEGORY.ENVIRONMENT;
+    const within = (some: Json, all: Json): Json =>
+      B.apply(F1 + 'string-subset', [some, all]);
+    const words = B.apply(F1 + 'string-bag', alone.filter((one) =>
+      one !== 'none').map((one) => B.value(TYPE.STRING, one)));
+    const out = {
+      id: idBase + RULE, effect: model.EFFECT.DENY,
+      description: 'An operation that is not ' + alone.join(' or ') +
+        ' needs a person\'s approval of it.',
+      target: null,
+      // A use is of a token whose issue was asked this, and a session is
+      // opened to ask for the approval in.
+      condition: B.apply(F1 + 'and', [
+        B.apply(F1 + 'not', [B.apply(F1 + 'string-at-least-one-member-of', [
+          B.designator(model.CATEGORY.ACTION, NS + 'action', TYPE.STRING),
+          B.apply(F1 + 'string-bag', ['open-session', 'use'].map((one) =>
+            B.value(TYPE.STRING, one)))])]),
+        B.apply(F1 + 'not', [within(B.designator(model.CATEGORY.ACTION,
+          ATTRIBUTE.CLASS, TYPE.STRING), words)]),
+        B.apply(F1 + 'not', [within(
+          B.requiredDesignator(env, ATTRIBUTE.ASKS_FOR, TYPE.STRING),
+          B.designator(env, ATTRIBUTE.APPROVED, TYPE.STRING))])]),
+      obligations: [{ id: OBLIGATION, on: model.EFFECT.DENY,
+        assignments: [{ attributeId: NS + 'reason', category: null,
+          issuer: null, expression: B.value(TYPE.STRING, REASON) }] }],
+      advice: []
+    };
+    log.debug("Leaving AgentClassRule.rule().");
+    return out;
+  }
+
+  /**
+   * The rule by itself, with the default classes, for a stored policy that
+   * does not have it.
+   *
+   * @param B - the template module's node builders
+   * @returns the policy: the rule, then a Permit
+   */
+  static policy(B: Json): Json {
+    log.debug("Entering AgentClassRule.policy().");
+    const id = 'urn:sts:xacml:policy:agent-operation-classes';
+    log.debug("Leaving AgentClassRule.policy().");
+    return {
+      kind: 'Policy', id: id, version: '1.0',
+      description: 'WHICH OPERATIONS AN AGENT RUNS ALONE. This service\'s ' +
+                   'own, asked before a stored policy that has no such rule.',
+      combiningAlgId: model.RULE_ALG.FIRST_APPLICABLE,
+      target: null, variables: {},
+      rules: [AgentClassRule.rule(B, B.listOf(RUNS_ALONE), id),
+              { id: id + ':rule:other', effect: model.EFFECT.PERMIT,
+                description: 'Permit what the rule above does not deny.',
+                target: null, condition: null, obligations: [],
+                advice: [] }],
+      obligations: [], advice: []
+    };
+  }
+}
+
+/**
+ * The rule about the classes of operations (#3028).
+ *
+ * @namespace
+ */
+export = AgentClassRule;

@@ -104,6 +104,8 @@ const CONSOLE: Record<string, string> = {
   '/admin/registration': 'self-registration.html',
   '/admin/devices': 'devices.html',
   '/admin/agents': 'agents.html',
+  '/admin/agent-accountability':
+    'agent-governance.html#the-accountability-record',
   '/admin/agent-platforms': 'agents.html#agent-platforms',
   '/admin/agent-standing': 'agent-approvals.html#a-recurring-activity',
   '/admin/devices/new':
@@ -454,6 +456,9 @@ const PORTAL: Record<string, string> = {
   '/portal/agent-hosts': 'user-facing-pages.html#agent-hosts',
   '/portal/agent-hosts/host': 'user-facing-pages.html#one-agent-host',
   '/portal/agent-delegations': 'user-facing-pages.html#agent-delegations',
+  '/portal/agent-sponsorships':
+    'user-facing-pages.html#agent-sponsorships',
+  '/portal/agent-sponsorships/record': 'agent-governance.html',
   '/portal/agent-delegations/delegation':
     'user-facing-pages.html#agent-delegations',
   '/portal/agent-evidence':

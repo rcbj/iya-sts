@@ -25,6 +25,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const nodeCrypto = require('crypto');
 const ldap = require('../ldap/ldap_server');
@@ -484,5 +486,6 @@ module.exports = {
   name: 'agent_own_client_exchange',
   describe: 'An agent authenticating as its own OAuth client, with ' +
     'or without an actor token, still needs a live relationship (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

@@ -28,6 +28,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const delegations = require('../common/agent_delegations');
 const credentials = require('../common/credentials');
@@ -70,6 +72,7 @@ const PARTY = 'That party is not a person, a group, an application, ' +
   'or an agent.';
 const SPONSOR_SENTENCE = 'The sponsor is not a person, a group, or ' +
   'an application.';
+const DELEGATE = 'The delegate is not an agent registered in this realm.';
 const DIRECTION = 'There is no delegation in that direction.';
 const ALREADY = 'There is already a delegation in that direction.';
 const NOT_LIVE = 'That delegation is not live.';
@@ -87,6 +90,7 @@ const EMPTY = 'Those scopes, audiences, resources, and operations do ' +
   'not overlap the delegation.';
 
 const MISSING_CODE = 'STS-AGENT-0081';
+const DELEGATE_CODE = 'STS-AGENT-0717';
 const DIRECTION_CODE = 'STS-AGENT-0072';
 const WIDEN_CODE = 'STS-AGENT-0073';
 const DEPTH_CODE = 'STS-AGENT-0074';
@@ -156,6 +160,8 @@ function engine() {
   const eng = new delegations.AgentDelegations({
     log: log,
     errorCodes: errorCodes,
+    // This file's agents are names only.
+    registered: () => true,
     store: store.api
   });
   log.debug('Leaving engine().');
@@ -170,7 +176,7 @@ function grant(eng, extra, omit) {
     sponsor: SPONSOR,
     scopes: ['payroll.read'],
     heldScopes: ['payroll.read'],
-    expiresAt: FUTURE
+    expiresAt: FUTURE, operations: ['read']
   }, extra || {});
   const drop = omit || [];
   for (let i = 0; i < drop.length; i++) {
@@ -241,7 +247,7 @@ function oneWay(t) {
     delegate: AGENT_A,
     expiresAt: FUTURE,
     scopes: ['payroll.read'],
-    heldScopes: ['payroll.read']
+    heldScopes: ['payroll.read'], operations: ['read']
   }), MISSING_CODE, NAME, '1. a grant without a sponsor names the parties');
   expect(t, grant(eng, { delegator: CLIENT }), MISSING_CODE, PARTY,
     '1. a client id is not resolved to an agent');
@@ -282,7 +288,7 @@ function oneWay(t) {
   expect(t, backHop, DIRECTION_CODE, DIRECTION,
     '1. directHop refuses the reverse direction');
   expect(t, grant(eng, { delegator: AGENT_A, delegate: PERSON }),
-    DIRECTION_CODE, DIRECTION,
+    DELEGATE_CODE, DELEGATE,
     '1. nor may one be granted that way, or be told of the other');
   const grouped = grant(eng, { delegator: GROUP, delegate: AGENT_B });
   const app = grant(eng, { delegator: APP, delegate: AGENT_C });
@@ -691,6 +697,8 @@ function capped(t) {
   log.debug('Entering capped().');
   const eng = new delegations.AgentDelegations({
     log: log,
+    // This file's agents are names only.
+    registered: () => true,
     errorCodes: errorCodes
   });
   const first = grant(eng, { delegate: urnOf(0), scopes: ['read'],
@@ -915,7 +923,7 @@ function policyHook(t) {
       depth: 2,
       delegates: [urnB],
       expiresAt: FUTURE,
-      approval: 'none'
+      approval: 'none', operations: ['read']
     });
     t.check(parent.ok === true && parent.authority === false,
       '11. the person-to-agent hop is granted on the engine',
@@ -986,7 +994,7 @@ function policyHook(t) {
       scopes: ['payroll.read'],
       heldScopes: ['payroll.read'],
       depth: 1,
-      expiresAt: SOONER
+      expiresAt: SOONER, operations: ['read']
     });
     t.check(child.ok === true && child.authority === false,
       '11. the child hop is granted', JSON.stringify(child));
@@ -1161,5 +1169,7 @@ module.exports = {
   describe: 'Delegation relationships (#3028): one direction, no ' +
     'widening, depth, cycles, cascade revoke, intersection, and the ' +
     'issuance hook',
-  run: require('./tools/delegators_hold_all').during(run)
+  run: require('./tools/operation_classes').during('read=read',
+    require('./tools/delegators_hold_all').during(
+      require('./tools/agents_all_registered').during(run)))
 };

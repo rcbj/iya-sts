@@ -515,6 +515,10 @@ model CustomAttributes {
     #{
       schema: "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent",
       required: false
+    },
+    #{
+      schema: "urn:ietf:params:scim:schemas:extension:agent:2.0:Governance",
+      required: false
     }
   ]
 })
@@ -602,6 +606,66 @@ model IyaStsAgent {
     direction: "out"
   })
   `lifecycleState`?: string;
+}
+
+// draft-kushwaha-scim-agent-governance-00's extension (#3028, section 23), an
+// individual submission; no conformance is claimed. Two differences:
+// `credentialDiscoveryUri` is not kept, and `transitionedBy` is the id alone,
+// because RFC 7643 section 2.3.8 gives a complex attribute no complex member.
+@scimSchema(#{
+  id: "urn:ietf:params:scim:schemas:extension:agent:2.0:Governance",
+  name: "AgentGovernance",
+  description: "Governance metadata for Agent resources. A PUT that leaves a member out leaves it as it is; a PATCH removes one.",
+  register: true
+})
+model AgentGovernance {
+  @scimAttribute(#{
+    description: "The lifecycle state of the agent. Writing another state makes the act of the agent register that reaches it, or is refused."
+  })
+  `lifecycleState`?: AgentLifecycleState;
+
+  @scimAttribute(#{
+    description: "Degree of human oversight: autonomous, semiAutonomous or supervised. A statement, which no decision reads.",
+    caseExact: true
+  })
+  `autonomyLevel`?: string;
+
+  @scimAttribute(#{
+    description: "Start of the operational validity window."
+  })
+  `validFrom`?: utcDateTime;
+
+  @scimAttribute(#{
+    description: "End of the operational validity window. It is when the agent expires."
+  })
+  `validTo`?: utcDateTime;
+}
+
+model AgentLifecycleState {
+  @scimAttribute(#{
+    description: "established, active, suspended, quarantined or archived.",
+    caseExact: true
+  })
+  `state`?: string;
+
+  @scimAttribute(#{
+    description: "Why the agent is in this state. restricted, expired, revoked and terminated name a lifecycle of the register that the state does not tell apart: restricted restricts an active agent, and an archived agent is terminated with terminated and revoked with any other."
+  })
+  `reason`?: string;
+
+  @scimAttribute(#{
+    description: "When the current state was entered.",
+    mutability: "readOnly",
+    direction: "out"
+  })
+  `transitionedAt`?: utcDateTime;
+
+  @scimAttribute(#{
+    description: "Who changed the state: the id of the User, or the name of an application or of this service.",
+    mutability: "readOnly",
+    direction: "out"
+  })
+  `transitionedBy`?: string;
 }
 
 model ResourceMeta {

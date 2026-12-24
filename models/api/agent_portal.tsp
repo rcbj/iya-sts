@@ -107,8 +107,8 @@ model AgentPortalApprovalRow {
 model AgentPortalNoticeRow {
   `id`: string;
   @js(#{`description`:"What happened."})
-  `kind`: "hold-placed" | "hold-restored";
-  @js(#{`description`:"What it is about: for a hold, the hold's id."})
+  `kind`: "hold-placed" | "hold-restored" | "agent-state" | "sponsor-asked" | "sponsor-missing" | "review-due";
+  @js(#{`description`:"What it is about: the hold's id, the sponsorship request's, or the agent's."})
   `ref`: string;
   @js(#{`description`:"The notice, in the person's language."})
   `summary`: string;
@@ -189,6 +189,10 @@ model AgentPortalDelegation {
   @js(#{`description`:"How many hops it covers, including itself."})
   `depth`: integer;
   `approval`: "none" | "ciba" | "webauthn";
+  @js(#{`description`:"The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty."})
+  `backupApproverGroup`: string;
+  @js(#{`description`:"What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does."})
+  `operationClasses`: string[];
   `expiresAt`: string;
   @js(#{`description`:"When it may first be used, or empty."})
   `notBefore`: string;
@@ -235,6 +239,58 @@ model AgentPortalDelegationChanged {
   `ok`: boolean;
   `message`: string;
   `view`: AgentPortalDelegationPage;
+}
+
+@js(#{`description`:"One request to take over as an agent's sponsor."})
+model AgentPortalSponsorship {
+  @js(#{`description`:"The request's id."})
+  `id`: string;
+  @js(#{`description`:"The agent's id."})
+  `agent`: string;
+  `agentName`: string;
+  `purpose`: string;
+  @js(#{`description`:"The username of the sponsor who left."})
+  `from`: string;
+  `at`: string;
+}
+
+@js(#{`description`:"One agent the person is the deputy of."})
+model AgentPortalDeputyship {
+  `agent`: string;
+  `agentName`: string;
+  `lifecycle`: string;
+  @js(#{`description`:"The owner's name in the directory."})
+  `owner`: string;
+  @js(#{`description`:"What the directory says of the owner. It is not an answer to what the deputy may do."})
+  `ownerState`: "active" | "disabled" | "gone" | "unknown";
+}
+
+model AgentPortalSponsorshipList {
+  `kind`: "sponsorships";
+  @js(#{`description`:"Whether you are the person who signs the accountability record of the realm's agents."})
+  `accountable`: boolean;
+  `rows`: AgentPortalSponsorship[];
+  `paging`: AgentPortalPaging;
+  `deputies`: AgentPortalDeputyship[];
+  `deputyPaging`: AgentPortalPaging;
+}
+
+model AgentPortalAccountability {
+  `kind`: "accountability";
+  ...AgentAccountabilityBody;
+  `paging`: AgentPortalPaging;
+}
+
+model AgentPortalAccountabilitySigned {
+  `ok`: boolean;
+  `message`: string;
+  `view`: AgentPortalAccountability;
+}
+
+model AgentPortalSponsorshipAnswered {
+  `ok`: boolean;
+  `message`: string;
+  `view`: AgentPortalSponsorshipList;
 }
 
 model AgentPortalAnswered {
@@ -788,14 +844,18 @@ op grantOwnAgentDelegation(
     `audiences`: AgentPortalDelegationWord[];
     @js(#{`description`:"The resources it may name. Left out or empty, the audiences.",`maxItems`:64})
     `resources`?: AgentPortalDelegationWord[];
-    @js(#{`description`:"The operations it may ask for.",`maxItems`:64})
+    @js(#{`description`:"The operations it may ask for, at least one.",`maxItems`:64})
     `operations`?: AgentPortalDelegationWord[];
-    @js(#{`description`:"Agents it may pass this to, by id, one hop. Left out or empty, nobody.",`maxItems`:64})
+    @js(#{`description`:"Agents it may pass this to, by id, one hop. One may be named before it is registered, and nothing can be passed to it until it is. Left out or empty, nobody.",`maxItems`:64})
     `delegates`?: AgentPortalDelegationWord[];
     @js(#{`description`:"Days until it expires. A delegation always expires."})
     `expiresInDays`: AgentPortalDelegationDays;
     @js(#{`description`:"Whether you are asked at each use: `none`, `ciba` or `webauthn`. Left out, none."})
     `approval`?: "none" | "ciba" | "webauthn";
+    @js(#{`description`:"A group whose members with an email address are asked when you are not available, or have not answered in half of the time. A name or a distinguished name. Left out, nobody else is asked.",`maxLength`:1024})
+    `backupApproverGroup`?: string;
+    @js(#{`description`:"What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does.",`maxItems`:64})
+    `operationClasses`?: AgentPortalDelegationWord[];
   },
   `responses/200/content/application~1json/schema`: AgentPortalDelegationGranted,
   @js(#{
@@ -963,6 +1023,301 @@ op actOnOwnAgentDelegation(
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@endpoint("/account-api/agent-sponsorships",
+  "get",
+  #{
+    `operationId`:"getOwnAgentSponsorships",
+    `tags`:#["Agent sponsorships"],
+    `summary`:"Agents you are asked to sponsor, and those you are the deputy of",
+    `description`:"The open requests to take over from a sponsor who left (`rows`, moved by `page`), and the agents whose owner the access token's subject stands in for (`deputies`, moved by `deputyPage`). Twenty of each. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-sponsorships`.",
+    `parameters`:#[
+      #{
+        `name`:"page",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"The page, from 1.",
+        `example`:"1"
+      },
+      #{
+        `name`:"deputyPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"The page of `deputies`, from 1.",
+        `example`:"1"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/agent-sponsorships"
+  })
+op getOwnAgentSponsorships(
+  @js(#{`maxLength`:32}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:32}) `parameters/1/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentPortalSponsorshipList,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/agent-sponsorships",
+  "post",
+  #{
+    `operationId`:"answerAgentSponsorship",
+    `tags`:#["Agent sponsorships"],
+    `summary`:"Accept or decline to sponsor an agent",
+    `description`:"Answers the request `id` names, when it was made to you and is open. `accept` makes you the sponsor of the agent, and of each of its delegations that names the sponsor who left. It resumes nothing. A request is answered once.\n\nThe door of the portal's `POST /portal/agent-sponsorships`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"Answered.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No open request of yours has that id.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The answer could not be stored. The request is still open.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/agent-sponsorships",
+    `requestBody`:#{
+      `required`:true,
+      `content`:#{`application/json`:#{`schema`:null,`example`:#{`id`:"no-such-request",`action`:"decline"}}}
+    }
+  })
+op answerAgentSponsorship(
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The request's id.",`maxLength`:128})
+    `id`: string;
+    `action`: "accept" | "decline";
+  },
+  `responses/200/content/application~1json/schema`: AgentPortalSponsorshipAnswered,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@endpoint("/account-api/agent-sponsorships/record",
+  "get",
+  #{
+    `operationId`:"getAgentAccountabilityRecord",
+    `tags`:#["Agent sponsorships"],
+    `summary`:"The accountability record of the realm's agents",
+    `description`:"For the person `agents.accountablePerson` names, and nobody else: one page of the agents with who answers for each, what it reaches and how it is stopped, whether each row is still what was signed, and the comparison of the whole. Twenty-five agents.\n\nThe door of the portal's `GET /portal/agent-sponsorships/record`.",
+    `parameters`:#[
+      #{
+        `name`:"page",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"The page, from 1.",
+        `example`:"1"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, or the person is not the one the realm names.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/agent-sponsorships/record"
+  })
+op getAgentAccountabilityRecord(
+  @js(#{`maxLength`:32}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentPortalAccountability,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/agent-sponsorships/record",
+  "post",
+  #{
+    `operationId`:"signAgentAccountabilityRecord",
+    `tags`:#["Agent sponsorships"],
+    `summary`:"Sign the accountability record",
+    `description`:"Signs the record whose digest you were shown (`check.digest`). It needs a recent sign-in with a passkey or a security key; otherwise the answer is 403 with `stepUp`. The realm signs a statement of the digest, of you and of the time. A later change of any row shows as unsigned.\n\nThe door of the portal's `POST /portal/agent-sponsorships/record`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"Signed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, or the person is not the one the realm names, or the sign-in is too old or too weak, which `stepUp` says.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The record changed since you were shown it, or somebody is signing it.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The agents could not be read, or the record was not signed or stored.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/agent-sponsorships/record",
+    `requestBody`:#{
+      `required`:true,
+      `content`:#{`application/json`:#{`schema`:null,`example`:#{`digest`:"not-the-digest-shown"}}}
+    }
+  })
+op signAgentAccountabilityRecord(
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"`check.digest`, as you were shown it.",`maxLength`:128})
+    `digest`: string;
+  },
+  `responses/200/content/application~1json/schema`: AgentPortalAccountabilitySigned,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: {
+    `ok`: boolean;
+    `errors`: (string)[];
+    `error`?: string;
+    `stepUp`?: WithAcrValuesPromptMaxAge
+  },
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,

@@ -243,7 +243,9 @@ function revokedElsewhere(name, m, t) {
 //   * AN AGENT THAT ENDED OR IS SUSPENDED HOLDS NO ACTIVE CREDENTIAL, so one
 //     recorded or activated while the other process suspended the agent
 //     follows it, as the act's own cascade would have had it.
-//   * The histories are both kept, in time order, up to the cap.
+//   * The histories are both kept, in time order, up to the cap. They are how
+//     a stopped agent is known to have been restricted
+//     (`Agents.wasRestricted()`), whichever act the record is of.
 //
 // A value that does not parse is taken from the store: every credential act
 // refuses an agent whose records it cannot read, so that is the closed side.
@@ -253,8 +255,8 @@ const AGENT_STATE = 'stsagentlifecycle';
 const AGENT_CHANGE = 'stsagentlifecyclechange';
 const AGENT_RECORDS = 'stsagentcredential';
 // Least severe first. A state not listed (pending) is below them all.
-const AGENT_SEVERITY = ['active', 'restricted', 'suspended', 'expired',
-                        'revoked', 'terminated'];
+const AGENT_SEVERITY = ['active', 'restricted', 'suspended', 'quarantined',
+                        'expired', 'revoked', 'terminated'];
 const CREDENTIAL_SEVERITY = ['inactive', 'active', 'suspended', 'revoked'];
 // The most recent events a history keeps: `CommonProperties`'
 // AGENT_HISTORY_MAX, which this library may not require.
@@ -264,6 +266,7 @@ const AGENT_HISTORY_MAX = 16;
 // `Agents.cascade()` records it under.
 const AGENT_CASCADE = {
   suspended: { act: 'suspend', to: 'suspended', from: ['active'] },
+  quarantined: { act: 'suspend', to: 'suspended', from: ['active'] },
   expired: { act: 'expire', to: 'suspended', from: ['inactive', 'active'] },
   revoked: { act: 'revoke', to: 'revoked',
              from: ['inactive', 'active', 'suspended'] },

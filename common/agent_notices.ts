@@ -69,7 +69,16 @@ const KINDS: { [kind: string]: Kind } = {
   'hold-placed': { message: 'portalAgents.notices.holdPlaced',
     values: ['user', 'actor', 'host'], template: 'agent-hold-placed' },
   'hold-restored': { message: 'portalAgents.notices.holdRestored',
-    values: ['user', 'actor', 'host'], template: 'agent-hold-restored' }
+    values: ['user', 'actor', 'host'], template: 'agent-hold-restored' },
+  // Section 23: what became of an agent, and who is to do something.
+  'agent-state': { message: 'portalAgents.notices.agentState',
+    values: ['agent', 'state', 'reason'], template: 'agent-state' },
+  'sponsor-asked': { message: 'portalAgents.notices.sponsorAsked',
+    values: ['agent'], template: 'agent-sponsor-asked' },
+  'sponsor-missing': { message: 'portalAgents.notices.sponsorMissing',
+    values: ['agent'], template: 'agent-sponsor-missing' },
+  'review-due': { message: 'portalAgents.notices.reviewDue',
+    values: ['agent', 'due'], template: 'agent-review-due' }
 };
 
 interface NoticeRow {
@@ -89,6 +98,15 @@ interface NoticeInput {
   ref: string;
   /** The names the kind's sentence needs. */
   values?: { [name: string]: string };
+}
+
+/** A notice for several people, or for the administrators alone. */
+interface AnnounceInput extends Omit<NoticeInput, 'person'> {
+  person?: string;
+  /** Instead of `person`; [] is the administrators alone. */
+  people?: string[];
+  /** Whether the administrators are left out. */
+  only?: boolean;
 }
 
 interface NoticeOk {
@@ -355,21 +373,23 @@ class AgentNotices {
   }
 
   /**
-   * Tells the person and every administrator of the ambient realm: a
-   * notice each, and a message each. Somebody who is both is told once.
+   * Tells the person, or each of `people`, and every administrator of the
+   * ambient realm: a notice each, and a message each. Somebody who is two of
+   * them is told once.
    * It does not throw. What failed is audited once, under the first code.
    *
    * @param input - the notice, whose `values.actor` is who acted
    * @returns who a notice was stored for, and who a message was queued for
    */
-  announce(input: NoticeInput): { told: number, mailed: number,
+  announce(input: AnnounceInput): { told: number, mailed: number,
                                   failed: string[] } {
     const { log } = this.deps;
     log.debug("Entering AgentNotices.announce().");
     const self = this;
     const failed: string[] = [];
     const out = { told: 0, mailed: 0, failed: failed };
-    const names = this.audience(String(input.person || ''), failed);
+    const names = this.audience(input.people ||
+      [String(input.person || '')], input.only === true, failed);
     names.forEach(function (name) {
       const kept = self.record(Object.assign({}, input, { person: name }));
       if (kept.ok) {
@@ -392,13 +412,15 @@ class AgentNotices {
   }
 
   /**
-   * The person and the administrators, each once.
+   * The people and the administrators, each once.
    *
-   * @param person - whom the act is about
+   * @param people - whom the act is about
+   * @param only - whether the administrators are left out
    * @param failed - where a roster that names nobody is recorded
    * @returns the names
    */
-  private audience(person: string, failed: string[]): string[] {
+  private audience(people: string[], only: boolean,
+      failed: string[]): string[] {
     const { log } = this.deps;
     log.debug("Entering AgentNotices.audience().");
     const self = this;
@@ -415,6 +437,14 @@ class AgentNotices {
       log.debug("Leaving dnOf().");
       return dn;
     };
+    const first = people.filter(function (one, i) {
+      const dn = dnOf(one);
+      return !dn || people.slice(0, i).every((had) => dnOf(had) !== dn);
+    });
+    if (only) {
+      log.debug("Leaving AgentNotices.audience(). Nobody else.");
+      return first;
+    }
     let roster: string[] = [];
     try {
       roster = this.deps.administrators();
@@ -425,15 +455,15 @@ class AgentNotices {
     if (!roster.length) {
       failed.push('STS-AGENT-0464');
     }
-    const own = dnOf(person);
+    const own = first.map(dnOf).filter(Boolean);
     const rest = Array.from(new Set(roster)).filter(function (name) {
-      return !own || dnOf(name) !== own;
+      return own.indexOf(dnOf(name)) < 0;
     });
     if (rest.length > AgentNotices.ADMINISTRATOR_CAP) {
       failed.push('STS-AGENT-0465');
     }
     log.debug("Leaving AgentNotices.audience(). " + rest.length);
-    return [person].concat(rest.slice(0, AgentNotices.ADMINISTRATOR_CAP));
+    return first.concat(rest.slice(0, AgentNotices.ADMINISTRATOR_CAP));
   }
 
   /**
@@ -444,7 +474,7 @@ class AgentNotices {
    * @param input - the notice
    * @returns whether the message was queued
    */
-  private mailed(name: string, input: NoticeInput): boolean {
+  private mailed(name: string, input: AnnounceInput): boolean {
     const { log } = this.deps;
     log.debug("Entering AgentNotices.mailed().");
     const kind = Object.prototype.hasOwnProperty.call(KINDS,
@@ -476,7 +506,7 @@ class AgentNotices {
    * @param wanted - how many people were to be told
    * @param failed - the codes, one per failure
    */
-  private recordFailure(input: NoticeInput, told: number, mailed: number,
+  private recordFailure(input: AnnounceInput, told: number, mailed: number,
       wanted: number, failed: string[]): void {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering AgentNotices.recordFailure().");

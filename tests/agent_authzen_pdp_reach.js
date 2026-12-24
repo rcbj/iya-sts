@@ -117,7 +117,7 @@ async function run(t) {
     const last = world.ready(k);
     const shown = { named: { client: second } };
     says(t, world.ask(k, last.agent.urn, shown), '', '7. with no hold');
-    const at = hold(k, last.owner.dn, host);
+    const at = await hold(k, last.owner.dn, host);
     says(t, world.ask(k, last.agent.urn), '', '7. held where nobody said');
     says(t, world.ask(k, last.agent.urn, shown), 'STS-AGENT-0223',
       '7. and at the named client\'s host');
