@@ -53,7 +53,10 @@
 //    the person's delegation and naming that person too. An agent from
 //    outside is known by a workload authorization grant
 //    (`sts_agent_platform.js`).
-// 20. A person and an application of one name are two parties: the
+// 20. A client that held tokens for a person and for itself is recorded on an
+//    agent. From then on none of them is active, refreshed, exchanged or
+//    answered by UserInfo, and a code from before is not redeemed.
+// 21. A person and an application of one name are two parties: the
 //    delegation of one is not used for a token about the other, and the
 //    application's own token is served on its own delegation.
 //
@@ -873,12 +876,12 @@ async function namesakes() {
   await kit.refusedAs(BASE, 'STS-AGENT-0105', function () {
     return exchange(its.client, person);
   }, refused);
-  job.check('20. a delegation is not used for its maker\'s namesake',
+  job.check('21. a delegation is not used for its maker\'s namesake',
     function () {});
   issued(await exchange(hers.client, person), 'the person\'s own');
   const seen = await introspect(issued(await exchange(its.client, service),
     'the application\'s own'));
-  job.check('20. and each is served on its own', function () {
+  job.check('21. and each is served on its own', function () {
     assert.strictEqual(seen.relationshipId, own.id);
   });
   log.debug('Leaving namesakes().');
@@ -1186,6 +1189,83 @@ async function atOnce() {
   log.debug('Leaving atOnce().');
 }
 
+// A client with every kind of token it can hold, and then an agent's.
+async function formerly() {
+  log.debug('Entering formerly().');
+  const client = 'agx-former-' + STAMP;
+  const redirectUri = 'https://' + client + '.example.com/callback';
+  await application(client, { oauthRedirectUri: [redirectUri],
+    oauthResponseType: ['code'], oauthAudience: ['https://' + client +
+      '.example.com'], appAllowedToDelegateTo: [TOOL],
+    appDelegationSemantics: ['delegation', 'impersonation'],
+    oauthGrantType: ['authorization_code', 'refresh_token', EXCHANGE,
+      'client_credentials'] });
+  const authorize = function (extra) {
+    return chain.authorizationCode(BASE, { clientId: client,
+      redirectUri: redirectUri, username: ALICE, password: PASSWORD,
+      scope: 'openid ' + READ, extra: extra });
+  };
+  const redeem = function (granted) {
+    return token(client, { grant_type: 'authorization_code',
+      code: granted.code, redirect_uri: redirectUri,
+      code_verifier: granted.verifier });
+  };
+  const signedIn = await redeem(await authorize({ resource: AUDIENCE }));
+  const held = { 'the person\'s access token':
+    issued(signedIn, 'the code of an ordinary client'),
+  'the person\'s token for UserInfo': issued(await redeem(
+    await authorize({})), 'a second code'),
+  'the refresh token': signedIn.json.refresh_token,
+  'the client\'s own token': issued(await token(client, {
+    grant_type: 'client_credentials', scope: READ, resource: AUDIENCE }),
+  'its own token') };
+  const unspent = await authorize({ resource: AUDIENCE });
+  const userinfo = function () {
+    return kit.call('GET', BASE + '/oauth2/userinfo', undefined, {
+      Authorization: 'Bearer ' +
+        held['the person\'s token for UserInfo'] });
+  };
+  for (const what of Object.keys(held)) {
+    await introspect(held[what]);
+  }
+  assert.strictEqual((await userinfo()).status, HttpStatus.OK);
+  await kit.agent(BASE, ALICE, client, 'former ' + STAMP);
+  for (const what of Object.keys(held)) {
+    await introspect(held[what], true);
+    job.check('20. ' + what + ' is inactive once its client is an agent\'s',
+      function () {});
+  }
+  const answers = {
+    'UserInfo': [await userinfo(), HttpStatus.UNAUTHORIZED],
+    'a refresh': [await token(client, { grant_type: 'refresh_token',
+      refresh_token: held['the refresh token'] }), HttpStatus.BAD_REQUEST],
+    'a code from before': [await redeem(unspent), HttpStatus.BAD_REQUEST],
+    'an exchange': [await exchange(client,
+      held['the person\'s access token']), HttpStatus.BAD_REQUEST],
+    'another client\'s exchange': [await exchange(world.a.client,
+      held['the client\'s own token']), HttpStatus.BAD_REQUEST]
+  };
+  Object.keys(answers).forEach(function (what) {
+    job.check('20. ' + what + ' is refused', function () {
+      const r = answers[what][0];
+      assert.ok(r.status === answers[what][1] &&
+        !(r.json && r.json.access_token), r.status + ' ' +
+        r.text.slice(0, 300));
+    });
+  });
+  const audited = await kit.call('GET', BASE + '/admin-api/audit?per=500&' +
+    'action=oauth2.authorization-change-revoked');
+  job.check('20. the audit log counts them and names none', function () {
+    assert.ok(/\b5 token\(s\) revoked/.test(audited.text),
+      audited.text.slice(0, 600));
+    ['the person\'s access token', 'the client\'s own token'].forEach(
+      function (what) {
+        assert.ok(audited.text.indexOf(payload(held[what]).jti) < 0, what);
+      });
+  });
+  log.debug('Leaving formerly().');
+}
+
 async function stopped() {
   log.debug('Entering stopped().');
   const denied = refusal(HttpStatus.UNAUTHORIZED, 'invalid_client');
@@ -1247,8 +1327,9 @@ async function main() {
   await expired();
   await atOnce();
   await many();
+  await formerly();
   await stopped();
-  assert.ok(job.checks >= 71, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 80, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

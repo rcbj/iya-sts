@@ -202,6 +202,15 @@
 //   `change` naming it (`policy-changed`, `attribute-changed`), and revoke
 //   with `initiatingEntity: 'policy'`.
 //
+// **A CLIENT THAT BECOMES AN AGENT'S LOSES ITS TOKENS (#3028)**, whatever that
+// setting says: `clientBound()`. What it holds was issued to an ordinary
+// client and names no agent, so nothing that reads it could tell. The
+// directory asks it before it stores the binding (`common/agents.ts`,
+// `clientsBound()`), in the same turn, and an entry whose clients' tokens
+// cannot be revoked is not stored. The tokens are the register's `c:<client>`
+// rows. One this process has not heard of yet, minted elsewhere in the same
+// moment, is refused where it is presented (`agent_renewal.ts`).
+//
 // **OFF IN DEVELOPMENT BY DEFAULT.** `oauth2.revokeOnAuthorizationChange`,
 // per realm: `auto` is `mode.revokesTokensOnAuthorizationChange()` (product
 // yes, development no), and `on` and `off` force it.
@@ -388,6 +397,7 @@ interface AuthorizationRevocationDeps {
     carriedKey(kind: string, client: string, value: string): string;
     applicationOfToken(record: Json): string;
     revoke(jti: string, via: string, how: Json, exp?: number): boolean;
+    restore(jti: string): boolean;
     tokensPage(after: string): { rows: Array<{ key: string; value: Json }>;
                                  next: string };
     tokenLive(record: Json): boolean;
@@ -595,6 +605,55 @@ class AuthorizationRevocation {
     log.debug("Leaving AuthorizationRevocation.clientTokensNarrowed(). " +
               count + " token(s) now.");
     return count;
+  }
+
+  /**
+   * OAuth clients that are about to become an agent's (#3028): every live
+   * access and refresh token they hold is revoked. All or none: where one
+   * cannot be, those already revoked are taken back, and the caller refuses
+   * the binding.
+   *
+   * @param clients - every name the clients' tokens are filed under
+   * @param agentId - the agent
+   * @returns true when none of them has a live token left
+   */
+  clientBound(clients: string[], agentId: string): boolean {
+    const { log, errorCodes: codes, stats: register } = this.deps;
+    log.debug("Entering AuthorizationRevocation.clientBound(). " +
+              clients.length);
+    const why = 'the client became an agent\'s';
+    const taken: string[] = [];
+    let failed = '';
+    let count = 0;
+    try {
+      count = register.revokeFiledUnder(
+        clients.map((name) => 'c:' + name), function (record: Json) {
+          const picked = KINDS.indexOf(String(record.kind)) >= 0 &&
+            clients.indexOf(String(record.client_id || '')) >= 0;
+          if (picked) {
+            taken.push(String(record.jti));
+          }
+          return picked;
+        }, why, { initiatingEntity: 'admin' });
+    } catch (e: any) {
+      failed = String((e && e.message) || e);
+      log.debug("Caught in AuthorizationRevocation.clientBound(): " + failed);
+      log.error(codes.tag('STS-AGENT-0694') + 'oauth2: a client was not ' +
+                'made the agent\'s, because its tokens could not be ' +
+                'revoked: ' + failed);
+      taken.forEach(function (jti) {
+        try {
+          register.restore(jti);
+        } catch (e2: any) {
+          log.debug("Caught in AuthorizationRevocation.clientBound(): " +
+                    ((e2 && e2.message) || e2));
+        }
+      });
+    }
+    this.record('client-bound-to-agent', 'urn:uuid:' + agentId, '', why,
+                clients.length, count, failed ? 'STS-AGENT-0694' : '');
+    log.debug("Leaving AuthorizationRevocation.clientBound(). " + count);
+    return !failed;
   }
 
   /**
@@ -1524,6 +1583,7 @@ export = {
   enabledIn: slot.forward('enabledIn'),
   authorizationNarrowed: slot.forward('authorizationNarrowed'),
   clientTokensNarrowed: slot.forward('clientTokensNarrowed'),
+  clientBound: slot.forward('clientBound'),
   redecisionStarted: slot.forward('redecisionStarted'),
   scanStarted: slot.forward('scanStarted'),
   pendingIn: slot.forward('pendingIn'),

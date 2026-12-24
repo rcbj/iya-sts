@@ -4151,7 +4151,8 @@ class WsTrust {
                 ((e && e.message) || e));
     }
     if (!claims || (!claims.relationshipId && !claims.sessionId &&
-        !claims.sts_agent)) {
+        !claims.sts_agent &&
+        !require('../oauth-oidc/agent_renewal').former(claims))) {
       log.debug("Leaving WsTrust.agentTokenProblem(). No agent's.");
       return null;
     }
