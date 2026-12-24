@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -341,10 +341,17 @@ async fn against(engine: Engine) {
     // A FINISHED ROW COMES DOWN TO ITS HASH, which is still used.
     let (id, _) = one.issued(&alice).await;
     assert_eq!(two.asked(&id, &alice).await.0, 200);
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(rows.purge_bodies(1).await.unwrap() >= 27);
-    let stone = rows.by_id(&hash(&id)).await.unwrap().unwrap();
+    // However long the last of them takes to be old enough.
+    let until = Instant::now() + Duration::from_secs(20);
+    let mut purged = rows.purge_bodies(1).await.unwrap();
+    let mut stone = rows.by_id(&hash(&id)).await.unwrap().unwrap();
+    while stone.redemption != "TOMBSTONE" && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        purged += rows.purge_bodies(1).await.unwrap();
+        stone = rows.by_id(&hash(&id)).await.unwrap().unwrap();
+    }
     assert_eq!(stone.redemption, "TOMBSTONE");
+    assert!(purged >= 27, "{purged}");
     assert_eq!(stone.bound, Bound::default());
     let refused = two.asked(&id, &alice).await;
     assert_eq!(refused, (409, "transaction_replay".into()));
