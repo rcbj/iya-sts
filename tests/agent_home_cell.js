@@ -36,6 +36,7 @@ const kit = require('./agent_grant_kit.js');
 function main() {
   const root = process.env.AGK_ROOT;
   require(root + '/tests/agent_grant_kit.js').inChild(async function (w) {
+    const HttpStatus = require(root + '/common/http_status');
     const note = w.note;
     const people = w.load('common/cell_people');
     const ldap = w.load('ldap/ldap_server');
@@ -302,7 +303,7 @@ function main() {
 
     // --- 7.
     const response = function () {
-      const sent = { status: 200, body: '', type: 'application/json',
+      const sent = { status: HttpStatus.OK, body: '', type: 'application/json',
                      headers: {} };
       const res = {
         sent: sent,
@@ -312,7 +313,7 @@ function main() {
           res.statusCode = code;
           return res;
         },
-        statusCode: 200,
+        statusCode: HttpStatus.OK,
         set: function (name, value) {
           sent.headers[name] = value;
           return res;
@@ -349,28 +350,35 @@ function main() {
                code: codes.codeOf(res) };
     };
     const show = function (res) {
-      res.status(200).send(JSON.stringify({
+      res.status(HttpStatus.OK).send(JSON.stringify({
         kind: w.agents.person(olga.dn).kind }));
     };
     const refuse = function (res) {
       const found = w.agents.person(olga.dn).kind;
-      codes.mark(res, found === 'person' ? '' : 'STS-AGENT-0063');
-      res.status(found === 'person' ? 200 : 400).send(JSON.stringify({
+      if (found !== 'person') {
+        codes.mark(res, 'STS-AGENT-0063');
+      }
+      res.status(found === 'person' ? HttpStatus.OK
+        : HttpStatus.BAD_REQUEST).send(JSON.stringify({
         kind: found }));
     };
     const drawn = await operation('GET', '/admin-api/agents', show);
     note(drawn.runs === 2 && /person/.test(drawn.body),
       '7. a read that missed somebody runs again', JSON.stringify(drawn));
     const wrote = await operation('POST', '/admin-api/agents/create', refuse);
-    note(wrote.runs === 2 && wrote.status === 200 && !wrote.code,
+    note(wrote.runs === 2 && wrote.status === HttpStatus.OK && !wrote.code,
       '7. and so does a refusal, whose code is not kept',
       JSON.stringify(wrote));
     const once = await operation('POST', '/admin-api/agents/create', show);
     note(once.runs === 1, '7. and not what was done', JSON.stringify(once));
     net.up = false;
     const closed = function (res) {
-      const ok = threw(() => w.agents.person(olga.dn)) === '';
-      res.status(ok ? 200 : 400).send(JSON.stringify({ ok: ok }));
+      let ok = false;
+      threw(function () {
+        ok = w.agents.person(olga.dn).kind === 'person';
+      });
+      res.status(ok ? HttpStatus.OK : HttpStatus.BAD_REQUEST)
+        .send(JSON.stringify({ ok: ok }));
     };
     const shapes = [['/admin-api/agents/create', /^\{"ok":false,"errors":/],
       ['/account-api/agent-delegations', /^\{"ok":false,"errors":/],
@@ -378,19 +386,22 @@ function main() {
       ['/scim/v2/Agents', /"status":"503"/]];
     for (const [path, shape] of shapes) {
       const got = await operation('POST', path, closed);
-      note(got.status === 503 && shape.test(got.body) &&
+      note(got.status === HttpStatus.SERVICE_UNAVAILABLE &&
+        shape.test(got.body) &&
         got.code === 'STS-CELL-0219' && got.body.indexOf('STS-') < 0,
       '7. ' + path + ' says that it is unavailable', JSON.stringify(got));
     }
-    for (const [body, status] of [['{"active":false}', 503],
-      ['{"decision":false}', 503], ['{"active":true}', 200]]) {
+    for (const [body, status] of [
+      ['{"active":false}', HttpStatus.SERVICE_UNAVAILABLE],
+      ['{"decision":false}', HttpStatus.SERVICE_UNAVAILABLE],
+      ['{"active":true}', HttpStatus.OK]]) {
       const res = response();
       people.run(async function () {
         await people.prepare(all);
         threw(() => w.agents.person(olga.dn));
         people.guard({ method: 'POST', path: '/oauth2/introspect' }, res,
           function () {
-            res.status(200).send(body);
+            res.status(HttpStatus.OK).send(body);
           }, false);
       });
       const got = await res.done;

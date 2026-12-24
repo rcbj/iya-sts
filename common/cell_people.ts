@@ -467,7 +467,8 @@ class CellPeople {
       attributes.uid = [said.name];
     }
     if (said.enabled !== true) {
-      // RFC-less: the draft's "locked for good" (`pwdAccountLockedTime`).
+      // The draft's "locked for good". By its stored name, and a write: this
+      // builds an entry (`tests/model_entry_reads.js`, its exceptions).
       attributes.pwdaccountlockedtime = ['000001010000Z'];
     }
     Object.keys(attributes).forEach((name) =>

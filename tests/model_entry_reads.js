@@ -83,6 +83,11 @@ const EXCEPTIONS = {
     why: 'writes memberOf onto a projection and refuses both back-links on ' +
       'a write (#1622); neither is a read'
   },
+  'common/cell_people.ts': {
+    names: ['pwdAccountLockedTime'],
+    why: 'builds the entry a home cell\'s answer stands for (#3259), so it ' +
+      'writes the lock and reads nothing'
+  },
   'ldap/back_links.ts': {
     names: '*',
     why: 'the store\'s own back-links (#1622): handed entries and member ' +
