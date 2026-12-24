@@ -1529,7 +1529,7 @@ token has a setting of its own choosing between them:
 
 | Value | The header carries |
 |---|---|
-| `x5u` *(default)* | `https://<host>/pki/chain/<realm or default>/<sha256>.pem` — the chain in PEM, leaf first, the service Root last. About a hundred bytes. |
+| `x5u` *(default, except for credentials)* | `https://<host>/pki/chain/<realm or default>/<sha256>.pem` — the chain in PEM, leaf first, the service Root last. About a hundred bytes. |
 | `x5c` | The same chain inline, base64 DER. Four certificates, several kilobytes on every token. |
 | `both` | Both. |
 | `none` | Neither — the header is exactly what it was before this existed. |
@@ -1542,7 +1542,7 @@ token has a setting of its own choosing between them:
 | `oauth2.userinfoCertificateHeader` | OAuth 2.0 / OIDC | signed UserInfo responses |
 | `oauth2.introspectionCertificateHeader` | OAuth 2.0 / OIDC | RFC 9701 JWT introspection responses |
 | `oauth2.signedMetadataCertificateHeader` | OAuth 2.0 / OIDC | `signed_metadata` of both discovery documents |
-| `oid4vci.credentialCertificateHeader` | OID4VCI | dc+sd-jwt and jwt_vc_json credentials |
+| `oid4vci.credentialCertificateHeader` | OID4VCI | dc+sd-jwt and jwt_vc_json credentials, and their status lists. **`x5c` by default**, unlike the others: HAIP 1.0 requires it |
 | `oid4vci.signedMetadataCertificateHeader` | OID4VCI | the credential issuer's `signed_metadata` |
 | `oid4vp.requestObjectCertificateHeader` | OID4VP | the Verifier's Request Object |
 | `ssf.setCertificateHeader` | SSF | Security Event Tokens, CAEP and RISC included |

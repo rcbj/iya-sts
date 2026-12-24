@@ -320,6 +320,12 @@ const ENTRIES = {
     purpose: 'The console\'s and the portal\'s sign-in, in the browser ' +
       '(common/web_spa_client.ts)'
   },
+  'browser-page-state': {
+    family: 'digest, random',
+    algorithms: ['SHA-256', 'getRandomValues'],
+    purpose: 'Telling a page\'s forms apart across a sign-in that leaves it: ' +
+      'a salted digest of each, in the browser (common/web_page_state.ts)'
+  },
   'spiffe-workload-agent': {
     family: 'signature, key generation',
     algorithms: ['ECDSA P-256', 'RS256/PS256/ES256/384 (JWT-SVID)'],
@@ -917,6 +923,10 @@ const SITES = {
   'common/pq_native.js#signAsync': ['post-quantum-primitives', { sign: 2 }],
   'common/pq_native.js#verify': ['post-quantum-primitives', { verify: 2 }],
   'common/pq_native.js#verifyAsync': ['post-quantum-primitives', { verify: 2 }],
+  'common/web_page_state.ts#WebPageState.identityOf':
+    ['browser-page-state', { 'subtle.digest': 1 }],
+  'common/web_page_state.ts#WebPageState.save':
+    ['browser-page-state', { 'webcrypto.getRandomValues': 1 }],
   'common/web_spa_client.ts#SpaClient.ensureKey':
     ['browser-sign-in', { 'subtle.exportKey': 1, 'subtle.generateKey': 1 }],
   'common/web_spa_client.ts#SpaClient.openAuthorizationResponse':
@@ -1418,6 +1428,9 @@ const OUTSIDE = {
   'common/revocation_status.js': ['tables',
     'parses OCSP responses and CRLs with pkijs; their signatures are ' +
     'checked through crypto.js'],
+  'common/web_page_state.ts': ['browser',
+    'runs in the browser: a salted SHA-256 of a form, kept over a sign-in, ' +
+    'uses Web Crypto'],
   'common/web_spa_client.ts': ['browser',
     'runs in the browser: PKCE, the DPoP key and proofs, and the JARM ' +
     'signature check use Web Crypto'],

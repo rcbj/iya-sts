@@ -48,15 +48,19 @@ const MARK = '__agentE2e';
 const PORTAL = '/portal/agent-delegations';
 const CONSOLE = '/admin/agents';
 
-// The frame of either surface, once it is drawn and is not the one marked
+// What a page draws anew each time, in any surface.
+const FRAME = '.shell, #report nav';
+
+// The frame of any surface, once it is drawn and is not the one marked
 // `arguments[1]`. Runs in the browser.
 const DRAWN = `
-  const frame = document.querySelector('.shell');
+  const frame = document.querySelector('${FRAME}');
   if (document.readyState !== 'complete' || !frame) { return ''; }
   if (arguments[1] && frame[arguments[0]] === arguments[1]) { return ''; }
   const lede = document.querySelector('p.lede');
   if (lede && /^Signing in/.test(lede.textContent)) { return ''; }
-  return document.querySelector('.pagehead, .side nav') ? 'drawn' : '';
+  return document.querySelector(
+    '.pagehead, .side nav, #report nav') ? 'drawn' : '';
 `;
 
 const TEXT = `
@@ -177,7 +181,11 @@ function person(who) {
       return await present('#username') || await seen();
     });
     if (await present('#username')) {
-      await driver.findElement(By.css('#username')).sendKeys(who.username);
+      // The screen holds the name already where the page asked for this person
+      // again, and another name typed after it is another person.
+      const name = await driver.findElement(By.css('#username'));
+      await name.clear();
+      await name.sendKeys(who.username);
       await driver.findElement(By.css('input[name=password]'))
         .sendKeys(who.password);
       await driver.findElement(By.id('kc-login')).click();
@@ -361,7 +369,7 @@ function person(who) {
         if (!button) { return 'the form has no button'; }
         if (button.disabled) { return 'the button is off'; }
         if (!form.checkValidity()) { return 'the form is not complete'; }
-        const frame = document.querySelector('.shell');
+        const frame = document.querySelector('${FRAME}');
         frame[arguments[1]] = arguments[2];
         button.click();
         return '';
@@ -510,18 +518,30 @@ function person(who) {
   }
 
   /**
+   * Runs a script in each page this person opens, before the page's own.
+   *
+   * @param {string} source - the script
+   * @returns {Promise<string>} its id, to take it away by
+   */
+  async function everyPage(source) {
+    log.debug('Entering everyPage().');
+    await begin();
+    await driver.sendDevToolsCommand('Page.enable', {});
+    const added = await driver.sendAndGetDevToolsCommand(
+      'Page.addScriptToEvaluateOnNewDocument', { source: source });
+    log.debug('Leaving everyPage().');
+    return added.identifier;
+  }
+
+  /**
    * Takes `window.open` away from this person's browser, or gives it back.
    *
    * @param {boolean} gone - whether it is gone from the next page on
    */
   async function noWindows(gone) {
     log.debug('Entering noWindows(). ' + gone);
-    await begin();
     if (gone) {
-      await driver.sendDevToolsCommand('Page.enable', {});
-      windowless = (await driver.sendAndGetDevToolsCommand(
-        'Page.addScriptToEvaluateOnNewDocument',
-        { source: 'window.open = undefined;' })).identifier;
+      windowless = await everyPage('window.open = undefined;');
     } else {
       await driver.sendDevToolsCommand(
         'Page.removeScriptToEvaluateOnNewDocument',
@@ -720,7 +740,7 @@ function person(who) {
     unsent: function () {
       return unsent.slice();
     },
-    noWindows: noWindows,
+    noWindows: noWindows, everyPage: everyPage, signsIn: signInHere,
     // Each press: the page's word before it, and the boxes ticked in the
     // form before this person ticked any.
     declineOnce: declineOnce,
