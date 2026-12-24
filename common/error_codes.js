@@ -34373,8 +34373,9 @@ const CODES = [
     spec: 'HTTP 400' },
   { code: 'STS-API-0130',
     summary: 'An unknown action was asked at a management API address ' +
-      'whose form helpers moved to /admin-api/console (#454); the ' +
-      'refusal names the actions the address still declares.',
+      'whose form helpers moved to /admin-api/console (#454), or whose ' +
+      'actions are each a path of their own (#3028); the refusal names ' +
+      'the actions the address declares.',
     spec: 'HTTP 400' },
   { code: 'STS-API-0131',
     summary: 'A management API request to change the Kerberos PAC claim ' +

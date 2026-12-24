@@ -15127,7 +15127,81 @@ class AdminApi {
         typeof sessionApi.registerRoutes === 'function') {
       sessionApi.registerRoutes(app);
     }
+    this.registerUnknownActions(app);
     log.debug("Leaving AdminApi.registerRoutes().");
+  }
+
+  // -------------------------------------------------------------------------
+  // AN UNKNOWN ACTION OF A RESOURCE WHOSE ACTIONS ARE EACH A ROUTE (#3028).
+  // `/users/:action` reaches one handler, which refuses an action it does
+  // not know by naming those it does. `/agent-hosts/create` and its siblings
+  // are a row each, so an unknown one matched nothing and was Express's 404,
+  // which tells a caller nothing. The same refusal is made here from the
+  // table, so a resource added later has it with nothing to remember.
+  //
+  // Middleware and not a route: it adds no operation, so there is nothing
+  // for the document or `sts_metadata.ts` to describe. It is behind the gate
+  // like every row, and passes on what is not its own.
+  // -------------------------------------------------------------------------
+  /**
+   * The actions of each resource whose POST operations have fixed paths.
+   *
+   * @returns the action names, by the resource's path
+   */
+  fixedActions(): Map<string, string[]> {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.fixedActions().");
+    const out = new Map<string, string[]>();
+    const patterns = new Set<string>();
+    ROUTES.forEach(function (entry) {
+      if (entry.method !== 'POST') {
+        return;
+      }
+      const path = String(entry.route || entry.path);
+      const at = path.lastIndexOf('/');
+      const resource = path.slice(0, at);
+      if (path.slice(at + 1).indexOf(':') === 0) {
+        patterns.add(resource);
+      } else if (resource.length > BASE.length) {
+        out.set(resource, (out.get(resource) || []).concat(
+          path.slice(at + 1)));
+      }
+    });
+    // A pattern's own handler already answers for its resource.
+    patterns.forEach(function (resource) {
+      out.delete(resource);
+    });
+    log.debug("Leaving AdminApi.fixedActions(). " + out.size);
+    return out;
+  }
+
+  /**
+   * Refuses an unknown action of a resource with fixed paths, naming the
+   * actions it has.
+   *
+   * @param app - the express app
+   */
+  registerUnknownActions(app: RouteApp): void {
+    const { log, errorCodes } = this.deps;
+    const self = this;
+    log.debug("Entering AdminApi.registerUnknownActions().");
+    const fixed = this.fixedActions();
+    app.use(function (req, res, next) {
+      const path = String(req.path || '');
+      const at = path.lastIndexOf('/');
+      const known = req.method === 'POST' && at > 0
+        ? fixed.get(path.slice(0, at)) : undefined;
+      const asked = path.slice(at + 1);
+      if (!known || !asked || known.indexOf(asked) >= 0) {
+        next();
+        return;
+      }
+      errorCodes.mark(res, 'STS-API-0130');
+      self.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: [
+        'Unknown action "' + asked.slice(0, 64) + '". The actions are: ' +
+        known.join(', ') + '.'] });
+    });
+    log.debug("Leaving AdminApi.registerUnknownActions(). " + fixed.size);
   }
 }
 
