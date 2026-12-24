@@ -49,6 +49,14 @@ impl SignaturePolicy for PerThread {
     fn sign_cause(&self, surface: Surface, alg: &str) -> Option<Cause> {
         self.ask(|p| p.sign_cause(surface, alg))
     }
+    fn sign_cause_chosen(
+        &self,
+        surface: Surface,
+        alg: &str,
+        chosen_by: Option<&str>,
+    ) -> Option<Cause> {
+        self.ask(|p| p.sign_cause_chosen(surface, alg, chosen_by))
+    }
     fn sign_list_names(&self, surface: Surface, alg: &str) -> bool {
         self.ask(|p| p.sign_list_names(surface, alg))
     }

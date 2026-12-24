@@ -1221,6 +1221,42 @@ function signaturePolicyVectors() {
   }) };
 }
 
+// WHAT signCause() SAYS OF AN ALGORITHM ANOTHER SETTING CHOSE (#2686):
+// `chosenBy`, for every spelling of every surface, with and without a list
+// of the realm's own.
+function signaturePolicyChosen() {
+  const policy = require(path.join(ROOT, 'common', 'signature_policy.js'));
+  const registry = require(path.join(ROOT, 'common', 'crypto_impl',
+                                     'algorithm_registry.js'));
+  const chosenBy = 'oid4vci.mdocSigningAlgorithm';
+  const SCENARIOS = [
+    ['the defaults', []],
+    ['product', [['global.mode', 'product']]],
+    ['post-quantum off', [['keys.postQuantumSigning', false]]],
+    ['pqcOnly', [['keys.pqcOnly', true]]],
+    ['a list without the hybrids', [['cose.algorithms', 'ES256']]],
+    ['a list with one hybrid',
+     [['cose.algorithms', 'ES256,ML-DSA-65-ES384']]],
+    ['a list with one hybrid, post-quantum off',
+     [['cose.algorithms', 'ES256,ML-DSA-65-ES384'],
+      ['keys.postQuantumSigning', false]]]
+  ];
+  return { chosenBy: chosenBy, scenarios: SCENARIOS.map(function (scenario) {
+    return underSettings(scenario[1], function () {
+      const causes = [];
+      ['jose', 'cose', 'httpsig', 'xml', 'di'].forEach(function (surface) {
+        registry.on(surface).forEach(function (row) {
+          const name = String(row[surface]);
+          causes.push({ surface: surface, alg: name,
+                        sign: policy.signCause(surface, name,
+                                               { chosenBy: chosenBy }) });
+        });
+      });
+      return { name: scenario[0], settings: scenario[1], causes: causes };
+    });
+  }) };
+}
+
 // The XML rows of the one algorithm registry (#1368), as crypto.js reads
 // them: each SignatureMethod with its row id, and the DigestMethods. Rust's
 // tables are held to these, row for row and in order.
@@ -6615,6 +6651,8 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'jws-refusals-node.json', build: jwsRefusals },
                  { file: 'signature-policy-node.json',
                    build: signaturePolicyVectors },
+                 { file: 'signature-policy-chosen-node.json',
+                   build: signaturePolicyChosen },
                  { file: 'xmlenc-node.json', build: xmlenc },
                  { file: 'wss-keys-node.json', build: wssKeys },
                  { file: 'xml-documents-node.json', build: xmlDocuments },

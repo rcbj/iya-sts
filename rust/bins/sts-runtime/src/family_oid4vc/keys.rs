@@ -200,6 +200,25 @@ impl HeldKey for Signing {
     }
 }
 
+/// A key signing COSE in the algorithm a setting of this realm names.
+pub struct ChosenIn<'a> {
+    key: &'a Signing,
+    setting: &'static str,
+}
+
+#[async_trait]
+impl CoseSigner for ChosenIn<'_> {
+    async fn sign(
+        &self,
+        cose_alg: i64,
+        protected: &[u8],
+        payload: &[u8],
+    ) -> VcResult<Vec<u8>> {
+        let chosen_by = Some(self.setting);
+        self.key.cose(cose_alg, protected, payload, chosen_by).await
+    }
+}
+
 #[async_trait]
 impl CoseSigner for Signing {
     async fn sign(
@@ -207,6 +226,24 @@ impl CoseSigner for Signing {
         cose_alg: i64,
         protected: &[u8],
         payload: &[u8],
+    ) -> VcResult<Vec<u8>> {
+        self.cose(cose_alg, protected, payload, None).await
+    }
+}
+
+impl Signing {
+    /// This key, for a COSE signature in the algorithm `setting` names.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn chosen_in(&self, setting: &'static str) -> ChosenIn<'_> {
+        ChosenIn { key: self, setting }
+    }
+
+    async fn cose(
+        &self,
+        cose_alg: i64,
+        protected: &[u8],
+        payload: &[u8],
+        chosen_by: Option<&'static str>,
     ) -> VcResult<Vec<u8>> {
         let key = self.key.clone();
         let (protected, payload) = (protected.to_vec(), payload.to_vec());
@@ -228,7 +265,7 @@ impl CoseSigner for Signing {
                 external: &[],
             };
             let policy = sts_crypto::signature_policy::installed();
-            cose_sign1_sign(cose_alg, key, &message, &*policy)
+            cose_sign1_sign(cose_alg, key, &message, &*policy, chosen_by)
         };
         Ok(self
             .threads
@@ -1565,7 +1602,12 @@ impl Authorship {
             .decode(text(above, "privateKey"))
             .map_err(|e| mdoc_fail(&e.to_string()))?;
         let ca = sts_crypto::pq_x509::private_pem(PQ_IACA_PKI, &raw, None)?;
-        let key = pair(&alg.to_lowercase())?;
+        // A composite's X.509 name is not the one JOSE has for it.
+        let kind = Registry::get()
+            .by_id(alg)
+            .and_then(|row| row.spelled(Surface::X509))
+            .ok_or_else(|| mdoc_fail(&format!("no key kind {alg}")))?;
+        let key = pair(&kind)?;
         let what = format!("document signer ({alg})");
         let above = Some((text(above, "certPem"), &*ca, PQ_IACA_PKI));
         let pem = self.issue(&what, &key, above, PQ_IACA_PKI)?;
@@ -1585,6 +1627,22 @@ mod tests {
         assert!(kid.starts_with("sts-vc-eddsa-ed25519-2-"), "{kid}");
         assert_eq!(family_slot("RSA~3"), "RSA");
         assert_eq!((generation("RSA~3"), generation("RSA")), (3, 0));
+    }
+
+    #[test]
+    fn a_document_signer_is_made_in_every_algorithm_an_mdoc_takes() {
+        let about = Authorship {
+            country: "US".to_string(),
+            name: "Example".to_string(),
+            issuer: "https://issuer.example".to_string(),
+        };
+        let iaca = about.quantum_iaca().unwrap();
+        for (alg, _) in sts_oid4vc::mdoc_issue::post_quantum_algs() {
+            let row = about.quantum_signer(&iaca, alg).unwrap();
+            let key = key_of_row(&row).unwrap();
+            let signed = sts_crypto::jws::sign_input(alg, &key, b"input");
+            assert!(signed.is_ok(), "{alg}: {:?}", signed.err());
+        }
     }
 
     #[test]

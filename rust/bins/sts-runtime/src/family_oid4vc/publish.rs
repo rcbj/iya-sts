@@ -37,6 +37,8 @@ use super::{
     NO_STORE,
 };
 
+/// The setting the credentials' algorithm is chosen in.
+const CREDENTIAL_ALG: &str = "oid4vci.credentialSigningAlgorithm";
 const DID_JSON: &str = "application/did+json";
 const VC_JWT_TYPE: &str = "application/vc+jwt";
 const LINKAGE_CONTEXT: &str =
@@ -410,7 +412,8 @@ impl Vc {
             if cwt {
                 self.cwt_refusal(&alg).map_err(NoList::NotAcceptable)?;
                 let kid = key.kid().to_string();
-                let made = token.sign_cwt(&alg, None, &kid, &key).await?;
+                let signer = key.chosen_in(CREDENTIAL_ALG);
+                let made = token.sign_cwt(&alg, None, &kid, &signer).await?;
                 return Ok(Bytes::from(made));
             }
             let mut header =
@@ -434,7 +437,8 @@ impl Vc {
             ));
         }
         let policy = sts_crypto::signature_policy::installed();
-        match policy.sign_cause(Surface::Cose, alg) {
+        match policy.sign_cause_chosen(Surface::Cose, alg, Some(CREDENTIAL_ALG))
+        {
             Some(cause) => Err(VcError::coded(cause.message, cause.code)),
             None => Ok(()),
         }
@@ -503,7 +507,9 @@ impl Vc {
                 },
             };
             let chain = Some(&pair.signer_der[..]);
-            let signed = token.sign_cwt(&pair.alg, chain, "", &pair.signer);
+            let signer =
+                pair.signer.chosen_in(sts_oid4vc::mdoc_issue::CHOSEN_BY);
+            let signed = token.sign_cwt(&pair.alg, chain, "", &signer);
             Ok(Bytes::from(signed.await?))
         };
         let kind = format!("tsl-mdoc-cwt|{alg}");

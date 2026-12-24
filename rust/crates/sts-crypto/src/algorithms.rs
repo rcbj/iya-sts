@@ -68,6 +68,19 @@ pub trait SignaturePolicy: Send + Sync {
         None
     }
 
+    /// The same where an administrator chose the algorithm in a setting that
+    /// is not the surface's own list (`SignContext.chosenBy`, #2686): the
+    /// setting's name.
+    fn sign_cause_chosen(
+        &self,
+        surface: Surface,
+        alg: &str,
+        chosen_by: Option<&str>,
+    ) -> Option<Cause> {
+        let _ = chosen_by;
+        self.sign_cause(surface, alg)
+    }
+
     /// `signListNames(surface, alg)`: whether the realm's sign list says
     /// this algorithm by name. A realm with no list names none.
     fn sign_list_names(&self, surface: Surface, alg: &str) -> bool {
