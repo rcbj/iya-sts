@@ -290,6 +290,35 @@ pub struct NewSignIn {
     pub enrol: String,
     /// The act on a published DID the enrolment is for, or empty.
     pub did_act: String,
+    pub wallet: Wallet,
+}
+
+/// The wallet a sign-in's request is handed to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Wallet {
+    pub url: String,
+    /// The person's own choice of a registered one.
+    pub named: bool,
+    /// Whether the page draws a code for a wallet on another device.
+    pub cross_device: bool,
+}
+
+/// `dcApiRequestFor()`: what the page hands `navigator.credentials.get()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn dc_api_request(tx: &Transaction) -> Option<Json> {
+    let dc = tx.sign_in.as_ref()?.dc_api.as_ref()?;
+    Some(json!({ "protocol": DC_API_PROTOCOL,
+                 "data": { "request": dc.request } }))
+}
+
+/// Who fetched a sign-in's Request Object first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FetchedBy {
+    /// Through the web wallet's address, rather than a link.
+    pub web: bool,
+    /// What it called itself.
+    pub agent: String,
 }
 
 /// What a request is made for.
@@ -346,6 +375,9 @@ pub struct DcApi {
     pub encrypted: bool,
     /// The kids of the keys it offered.
     pub kids: Vec<String>,
+    /// The signed request, which the caller writes here.
+    #[serde(default)]
+    pub request: String,
 }
 
 /// A transaction's sign-in.
@@ -367,6 +399,33 @@ pub struct SignIn {
     pub response_code_digest: String,
     pub outcome: Option<Outcome>,
     pub completed: bool,
+    #[serde(default)]
+    pub wallet: Wallet,
+    #[serde(default)]
+    pub fetched_by: Option<FetchedBy>,
+    /// Whether the answer came through the Digital Credentials API.
+    #[serde(default)]
+    pub via_dc_api: bool,
+}
+
+impl SignIn {
+    /// `VcSignin.locationOf()`: where the wallet was, by what it did.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn location(&self) -> Json {
+        if self.via_dc_api {
+            let origin = self.dc_api.as_ref().map(|one| &one.origin);
+            return json!({ "kind": "dc_api", "value": origin });
+        }
+        match &self.fetched_by {
+            Some(one) if one.web && !self.wallet.url.is_empty() => {
+                json!({ "kind": "web", "value": self.wallet.url })
+            }
+            one => {
+                let agent = one.as_ref().map_or("", |one| &one.agent);
+                json!({ "kind": "app", "value": agent })
+            }
+        }
+    }
 }
 
 /// A request this Verifier waits on the answer to.
@@ -559,6 +618,9 @@ impl Requests<'_> {
                 response_code_digest: String::new(),
                 outcome: None,
                 completed: false,
+                wallet: one.wallet,
+                fetched_by: None,
+                via_dc_api: false,
             }),
             completion_uri: String::new(),
         };
@@ -633,6 +695,7 @@ impl Requests<'_> {
             origin: origin.to_string(),
             encrypted: mode == "dc_api.jwt",
             kids,
+            request: String::new(),
         });
         let payload = json!({
             "iss": transaction.client_id,

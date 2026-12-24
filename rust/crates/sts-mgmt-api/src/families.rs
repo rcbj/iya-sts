@@ -86,9 +86,10 @@ impl FamilyPorts for NoFamilies {}
 /// Signals' do not: an act there signs on the crypto pool itself and waits
 /// for a push, and would hold the thread its own signature needs. Nor do
 /// SAML's, which wait for a service provider's metadata, and what writes as
-/// they do, or federation's or the attribute sources', which dial a partner or a
-/// database; or a decision of an access request, which signs the approval on
-/// that pool.
+/// they do, or federation's or the attribute sources', which dial a partner
+/// or a database; or those on a person's DIDs, which fetch the document of
+/// one; or a decision of an access request, which signs the approval on that
+/// pool.
 #[tracing::instrument(level = "debug")]
 pub fn acts_on_crypto(family: &str) -> bool {
     !matches!(
@@ -105,6 +106,7 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "devices"
             | "device-compliance"
             | "federation"
+            | "oid4vc/person-dids"
             | "risk"
             | "authzen-requests"
             | "uma"
@@ -163,6 +165,13 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/remove-certificate" => {
             return "stored-certificates";
         }
+        // A person's own DIDs and the subjects their wallets proved.
+        "users/self-issued-subjects"
+        | "users/published-dids"
+        | "users/enrol-self-issued-subject"
+        | "users/remove-self-issued-subject"
+        | "users/set-preferred-self-issued-subject"
+        | "users/deactivate-published-did" => return "oid4vc/person-dids",
         "ldap/peps" => return "xacml",
         // Where people signed in from is counted by risk scoring.
         "geolocation" => return "risk",

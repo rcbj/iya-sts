@@ -308,6 +308,19 @@ impl SignaturePolicy for RealmSignaturePolicy {
         None
     }
 
+    /// `signListNames(surface, alg)`.
+    fn sign_list_names(&self, surface: Surface, alg: &str) -> bool {
+        let Some((setting, _)) = lists_of(surface).and_then(|l| l.sign) else {
+            return false;
+        };
+        let registry = Registry::get();
+        let row = registry
+            .by_spelling(surface, alg)
+            .or_else(|| registry.by_id(alg));
+        let id = row.map_or(alg, |row| row.id.as_str());
+        self.list(setting).iter().any(|one| one == id)
+    }
+
     /// `mode.usesBrokenAlgorithms()`, for both size floors.
     fn key_policy(&self) -> Option<KeyPolicy> {
         Some(if self.mode.uses_broken_algorithms() {
@@ -339,10 +352,19 @@ impl SignaturePolicy for RealmSignaturePolicy {
         (reader.0)(&crate::xmldsig::rsa_thumbprint(key), bits)
     }
 
-    /// `signCause(surface, alg)`, with no context: neither an ID Token's
-    /// RS256 under `keys.pqcOnly` nor a CWT whose algorithm another setting
-    /// chose (#2686) is said here.
+    /// `signCause(surface, alg)`, with no context: an ID Token's RS256 under
+    /// `keys.pqcOnly` is not said here.
     fn sign_cause(&self, surface: Surface, alg: &str) -> Option<Cause> {
+        self.sign_cause_chosen(surface, alg, None)
+    }
+
+    /// `signCause(surface, alg, { chosenBy })`.
+    fn sign_cause_chosen(
+        &self,
+        surface: Surface,
+        alg: &str,
+        chosen_by: Option<&str>,
+    ) -> Option<Cause> {
         if alg == "none" {
             return None;
         }
@@ -384,7 +406,9 @@ impl SignaturePolicy for RealmSignaturePolicy {
             }
         }
         // A hybrid COSE signature's identifier is provisional (#2635), so
-        // only a list that names it signs with one.
+        // only a list that names it signs with one, or another setting an
+        // administrator chose it in (#2686). A list that names other
+        // algorithms still refuses it, above.
         if surface == Surface::Cose && row.is_some_and(is_composite) {
             if !self.post_quantum_on() {
                 return refuse(
@@ -392,7 +416,7 @@ impl SignaturePolicy for RealmSignaturePolicy {
                     "keys.postQuantumSigning is off.".to_string(),
                 );
             }
-            if ids.is_none() {
+            if ids.is_none() && chosen_by.is_none() {
                 return refuse(
                     codes::STS_KEYS_0186,
                     "its COSE identifier is provisional, so it is signed \

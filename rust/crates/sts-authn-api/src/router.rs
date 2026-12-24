@@ -214,6 +214,9 @@ const SHELLS: &[&str] = &[
     "/authn/password-change",
 ];
 
+/// The wallet sign-in's two pages (`vc_signin.ts`).
+const WALLET_SHELLS: &[&str] = &["/authn/wallet", "/authn/wallet/wait"];
+
 fn query_value(query: &str, name: &str) -> Json {
     let parsed = sts_mgmt_api::request::parse_query(query);
     parsed.get(name).cloned().unwrap_or(Json::Null)
@@ -282,7 +285,49 @@ impl SignInShells {
         sts_http::shell::serve(headers, html, &options)
     }
 
+    /// `VcSignin.shell()`: drawn whatever the query is, for the application
+    /// that is waiting where it names one.
+    fn wallet_shell(&self, ask: &Ask<'_>) -> Response {
+        let opaque = json!({ "anyOf": [{ "type": "string", "const": "" },
+            { "type": "string", "minLength": 1, "maxLength": 4096 }] });
+        let one = json!({ "anyOf": [{ "type": "string", "const": "" },
+                                    { "type": "string", "enum": ["1"] }] });
+        let mut properties = serde_json::Map::new();
+        for name in [
+            "authn",
+            "mfa",
+            "state",
+            "response_code",
+            "login_hint",
+            "did_act",
+        ] {
+            properties.insert(name.to_string(), opaque.clone());
+        }
+        for name in ["qr", "siop", "enrol"] {
+            properties.insert(name.to_string(), one.clone());
+        }
+        let asked = sts_mgmt_api::request::parse_query(ask.query);
+        let asked = Json::Object(asked.into_iter().collect());
+        let schema = json!({ "type": "object", "properties": properties });
+        let fits = body::check_parsed(&asked, "query", &schema).is_ok();
+        let named = |name: &str| asked[name].as_str().unwrap_or("");
+        let record = if !fits || named("enrol") == "1" {
+            None
+        } else if named("mfa").is_empty() {
+            self.signin.pending_for(named("authn"))
+        } else {
+            let step = self.signin.mfa_step_for(named("mfa"), "");
+            step.map(|mut one| one["authn"].take())
+        };
+        let record = record.unwrap_or(Json::Null);
+        let application = record["application"].as_str().unwrap_or("");
+        self.shell(ask.headers, application, "")
+    }
+
     fn answer_shell(&self, ask: &Ask<'_>, path: &str) -> Response {
+        if WALLET_SHELLS.contains(&path) {
+            return self.wallet_shell(ask);
+        }
         let hides = self.signin.facts.predicate("hidesStepIds");
         let named = ["authn", "mfa", "change"].iter().any(|n| {
             let v = query_value(ask.query, n);
@@ -413,6 +458,7 @@ impl Routes for SignInShells {
         }
         let path = SHELLS
             .iter()
+            .chain(WALLET_SHELLS)
             .chain(STEP_PAGES.iter().map(|(_, p)| p))
             .find(|p| express_match(p, ask.path).is_some())?;
         let cookies = self.arrival(ask);

@@ -99,6 +99,9 @@ pub enum Field {
     /// A certificate sign-in binding (`stsCertificateBinding`), in its
     /// canonical form.
     CertificateBinding,
+    /// A self-issued subject a person has (`stsSelfIssuedSubject`), as
+    /// written: a DID or a key's thumbprint. The value is JSON.
+    SelfIssued,
     /// A value an application is found by, as written, behind the lower-case
     /// name of its attribute and a colon ([`APPLICATION_VALUES`]); a
     /// permission base in its canonical form ([`permission_base_key`]).
@@ -112,7 +115,7 @@ pub enum Field {
     RedirectOrigin,
 }
 
-const FIELDS: usize = 25;
+const FIELDS: usize = Field::RedirectOrigin as usize + 1;
 
 /// The attributes [`Field::ApplicationValue`] files. An application is
 /// looked for by each at a request, so none may cost the number of them.
@@ -442,6 +445,12 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     let bindings = entry.values("stscertificatebinding").iter();
     for one in bindings.filter_map(|v| binding_value_of(v)) {
         put(Field::CertificateBinding, one);
+    }
+    for v in entry.values("stsselfissuedsubject") {
+        let held: Option<serde_json::Value> = serde_json::from_str(v).ok();
+        if let Some(one) = held.as_ref().and_then(|v| v["subject"].as_str()) {
+            put(Field::SelfIssued, one.to_string());
+        }
     }
     put(Field::CommonName, Directory::group_name(entry));
     let key = normalize_dn(Some(&entry.dn));
