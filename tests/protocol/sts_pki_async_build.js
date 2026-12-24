@@ -56,8 +56,9 @@ function runOf(realm, runId) {
 
 // Polls the address the answer named, as a caller does.
 async function finished(asked) {
+  log.debug("Entering finished().");
   const at = new URL(asked.location, K.base + "/").toString();
-  log.debug("Entering finished(). " + at);
+  log.debug("finished(): polling " + at);
   const until = Date.now() + WAIT_MS;
   let last = null;
   while (Date.now() < until) {
@@ -186,13 +187,14 @@ async function heldThenQueued() {
   });
 
   // Off again, which is an act it holds, so the realm can be removed.
-  const off = await K.send(K.base + "/admin-api/realms/set", { json: {
+  let off = await K.send(K.base + "/admin-api/realms/set", { json: {
     id: realm, key: "admin.dualControl", value: "false" } });
   if (off.status === HttpStatus.ACCEPTED) {
-    const done = await approve(off);
-    assert.strictEqual(done.status, HttpStatus.OK,
-                       JSON.stringify(done.json).slice(0, 400));
+    off = await approve(off);
   }
+  assert.ok(off.status === HttpStatus.OK && off.json && off.json.ok !== false,
+            "two-person approval is still on in " + realm + ": " + off.status +
+            " " + JSON.stringify(off.json).slice(0, 400));
   log.debug("Leaving heldThenQueued().");
 }
 
