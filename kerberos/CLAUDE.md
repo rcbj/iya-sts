@@ -649,6 +649,29 @@ wrong:**
   accepts one decrypts it with its own key and never contacts the KDC. That is a
   fact about Kerberos rather than a gap here, and `/logout` says so on the row
   rather than implying a completeness it has not got.
+* **EXCEPT AT THIS SERVICE'S OWN ACCEPTOR** (`krb5_service.js`,
+  STS-KRB-0280), which is one service with the KDC and reads the same stamp.
+  Until this, a service ticket fetched before a sign-out signed
+  its person straight back in at `/authn/spnego`. The WS-Trust and RFC 8693
+  Kerberos tokens go through the same `accept()`. It is asked before the replay
+  cache, and what a refused person needs is a new AS exchange.
+  `tests/kerberos_ticket_presented.js` holds it.
+* **AND AT S4U2PROXY**, of the user its evidence ticket names (STS-KRB-0281):
+  the TGS held only the REQUESTER to a sign-out, so a front end went on acting
+  for somebody who had signed out.
+* **These two hold a service ticket to when it was ISSUED**
+  (`signedOutSinceIssue()`, `starttime`), where the TGS holds a TGT to
+  `authtime`. A ticket a service got in somebody's name carries the service's
+  own authtime, so that rule would refuse every one of them until the service
+  signed in again. Nothing older gets through: the KDC issues and renews
+  nothing from a sign-in a sign-out ended.
+
+**A ticket that has not started is refused wherever one is presented** (RFC
+4120 section 3.2.3, KRB_AP_ERR_TKT_NYV): `krb5_messages.js`'s
+`ticketNotYetValid()` reads `starttime`, or `authtime` where there is none, and
+the INVALID flag, for the acceptor, the TGS, the FAST armor, user-to-user and
+the S4U2Proxy evidence. This KDC issues no postdated ticket; a partner realm's
+may, and its referral ticket is a TGT here.
 
 `logout.kerberosSignOut` turns the whole thing off, and then this KDC behaves
 exactly as it did before the feature existed — the same switchability most
@@ -1346,6 +1369,34 @@ topLevelNames: [{ name, enabled }] }`, cross-forest only, `STS-KRB-0237`),
 attribute bit `pim-trust` (with `treat-as-external` and `forest-transitive`,
 `STS-KRB-0217`). Phase 4's form carries all three.
 
+### What a realm passes on is what it accepted (2026-12-22)
+
+* **Evidence is held to its own times** in `resolveS4u()`, as the TGT is:
+  ended, not yet valid or INVALID is refused (`STS-KRB-0277`). Without it a
+  front end acted for a user long after that user's ticket had ended.
+* **A PAC with NO logon information crosses without the buffers rows 18 and
+  19 drop.** MIT's KDC writes one, so it is not refused; it used to be handed
+  on whole. Logon information that does not DECODE is refused
+  (`STS-KRB-0239`), because its SIDs cannot be filtered.
+* **The claims merged with a service's own rows, and the evidence relayed to
+  a third realm, are read from the FILTERED PAC.** Both read the one that
+  arrived, which put back what the trust had dropped.
+* **A TGS reply names the enctype of the SESSION KEY** it is sealed with. It
+  named the presented ticket's, and a client whose TGT held a key of another
+  enctype could not open the reply.
+
+`tests/kerberos_cross_realm_delegation.js` E7, E8, SF-R19b to d, SF-R1-RELAY
+and RE. **There is still no replay cache at the KDC**, as MIT has none: a
+replayed request buys a reply sealed to a key the replayer does not hold.
+**Guesses at one principal are checked one at a time** (`oneGuess()` in
+`krb5_kdc.js`, 2026-12-23), each asking the `krb5-preauth` limit after the one
+before it was counted: guesses in flight together were all admitted before any
+had failed. Asking the limit again before a right one is answered was tried
+and does not hold it, because the right one is checked sooner than the wrong
+ones are. Counting before the check would lock out a client whose clock is
+wrong. The order is one process's; workers serving MS-KKDCP each keep their
+own, so the budget is at most one guess over for each of them.
+
 ## THE TRUSTS IN THE CONSOLE AND `/admin-api` (#430 Phase 4, 2026-10-20)
 
 **The library decides, the two doors share one function each.** Protocols →
@@ -1992,6 +2043,10 @@ at a full stack WILL see is one more entry, PA-FX-FAST (136), in every
 `admin-ui/admin.ts`) — whether a password alone is refused here, FAST, the second
 factor it takes, the indicator — which `GET /admin-api/kerberos` carries as
 `status` (rule 7).
+
+**A ONE-TIME CODE IS ASKED OF THIS REALM'S PERSON ONLY (2026-12-22).** A
+principal of the development partner realm may share a bare name with a
+person here, whose code was then asked for and spent.
 
 **NOT BUILT**: RFC 6113 authentication sets, OTP PIN change and hashed OTP
 values. (PKINIT and anonymous PKINIT armor were on this list until #179 — the
@@ -2961,3 +3016,12 @@ history now.)
 `tests/kerberos_tokens.js` holds it in process (W, D, O, X, S, R), and
 `tests/protocol/sts_kerberos_tokens.js` over TCP 88. The interop jobs (MIT
 `kvno`, Samba) were not extended to present a token to WS-Trust.
+
+## WHOSE A PKINIT CERTIFICATE IS (2026-12-22)
+
+`krb5_pkinit.ts`'s `binding()` compares an id-pkinit-san component by
+component: joined with a slash, the two components `a`, `b` and the one
+component `a/b` read the same. **A lookup that FAILS refuses**
+(`STS-KRB-0278`) rather than falling back on the SAN, since what it would have
+answered may be another person. A SignedData with certificates and no
+signature is refused `STS-KRB-0181` instead of throwing.

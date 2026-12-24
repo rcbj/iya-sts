@@ -12870,7 +12870,8 @@ class Authn {
     // the person holds HERE — an authenticator app or a security key — and
     // never with a password, which a consumer provider's newcomer does not
     // have and which would prove nothing about the partner's sign-in.
-    // Holding neither is a refusal, never an enrolment.
+    // Holding neither is a refusal, never an enrolment (below, where it was
+    // conditional access or an administrator that asked, and not the risk).
     if (firstIsFederation && riskFactor &&
         !(enrolled.totp || enrolled.mfaKeys + enrolled.primaryKeys > 0)) {
       this.settleRisk(risk, { decision: 'step-up', errorCode: 'STS-RISK-0018',
@@ -12880,14 +12881,19 @@ class Authn {
       return { handled: false, refused: 'Authentication failed.',
                onRisk: true, errorCode: 'STS-RISK-0018' };
     }
-    const needed = !!riskFactor ||
+    // A federation step is only ever begun because one is needed.
+    const needed = !!riskFactor || firstIsFederation ||
       (!already && (!!record.forceMfa || requirement.required ||
                     !!enrolled.mfaRequired));
     if (!needed) {
       log.debug("Leaving Authn.beginSecondFactorAfterWallet(). Not needed.");
       return { handled: false };
     }
-    const roleAnswer = gate.check({
+    // NOT AFTER A FEDERATION PARTNER: the federated session's start has just
+    // asked, with every fact of the sign-in, and its answer is this step.
+    // Asked again here with none of them, a policy that names the factor
+    // refused the step it had asked for. Both sessions that follow ask.
+    const roleAnswer = firstIsFederation ? null : gate.check({
       application: String(record.application || ''),
       kind: gate.ISSUANCE.SESSION,
       subject: { kind: 'user', name: username, authenticated: true },
@@ -12897,7 +12903,7 @@ class Authn {
       risk: null,
       deviceDeferred: true
     });
-    if (!roleAnswer.allowed) {
+    if (roleAnswer && !roleAnswer.allowed) {
       log.debug("Leaving Authn.beginSecondFactorAfterWallet(). Refused.");
       return { handled: false, refused: roleAnswer.why };
     }
@@ -12954,7 +12960,10 @@ class Authn {
         thenEnrol = narrowed.thenEnrol;
       }
     }
-    if (requirement.required && !configured && !riskFactor && !narrowedAway) {
+    // Never after a partner: whoever has the partner's account would enrol a
+    // factor of their own, and it would answer the step that suspects them.
+    if (requirement.required && !configured && !riskFactor && !narrowedAway &&
+        !firstIsFederation) {
       const offered = this.enrolmentOfferedFor(mfaAllowed);
       if (offered.totp || offered.webauthn) {
         const setupId = randomId(24);
@@ -13143,7 +13152,12 @@ class Authn {
       return { step: step };
     }
     if (page === 'password') {
-      if (!step || this.firstAmrOf(step).indexOf('pwd') >= 0) {
+      // ONLY WHERE THE STEP OFFERED IT: a link that is not drawn is still a
+      // URL. A step after a federation partner never does, nor one whose
+      // risk demands a security key, nor one where the authentication
+      // policy takes no password as a second factor.
+      if (!step || this.firstAmrOf(step).indexOf('pwd') >= 0 ||
+          !(step.factor === 'password' || step.passwordAlternate)) {
         log.debug("Leaving Authn.stepProblem(). No password step.");
         return { problem: { code: 'STS-AUTHN-0019',
           why: 'There is no sign-in waiting for a password as its second ' +

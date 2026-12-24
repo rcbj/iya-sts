@@ -221,6 +221,11 @@ function vocabulary(t) {
           'A27. an amount may be added, an interval may not');
   // Periods.
   const start = Date.parse('2026-10-01T00:00:00Z') / 1000;
+  t.check(AccessLimits.timeOf('2028-02-29T10:00:00Z') !== null &&
+          ['2026-02-29T10:00:00Z', '2026-02-31T10:00:00+02:00',
+           '2026-04-31T00:00:00Z'].every(function (text) {
+            return AccessLimits.timeOf(text) === null;
+          }), 'a day no calendar has is no time, and a leap day is one');
   let p = AccessLimits.periodAt('R/2026-10-01T00:00:00Z/P1D', start + 86400 * 3 +
                                 5);
   t.check(p.index === 3 && p.start === start + 86400 * 3 &&

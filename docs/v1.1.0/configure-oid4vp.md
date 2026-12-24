@@ -262,6 +262,17 @@ refused in product mode (`STS-CORE-0103`). A foreign issuer's status list is
 fetched, verified against the certificate that verified the credential, and
 kept no longer than `oid4vp.statusListMaxCacheS` (3600 s).
 
+### What a presented credential may be
+
+A JSON-LD credential or presentation is refused before its signature is checked
+when it holds more than 4,096 values, is nested more than 64 deep, or holds more
+than 1,048,576 characters. A BBS proof about more than 256 statements is refused
+too. These limits are fixed. The log names the reason under `STS-VC-0204` or
+`STS-VC-0206`.
+
+A credential with a member that names nothing under its `@context` is refused
+as well (`STS-VC-0205`), because its signature would not cover that member.
+
 ## Accept an ISO mdoc
 
 The Verifier verifies an ISO/IEC 18013-5 mdoc presented through OpenID4VP

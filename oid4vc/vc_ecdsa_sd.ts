@@ -50,6 +50,7 @@
 
 import helpers = require('../common/helpers');
 import stsCrypto = require('../common/crypto');
+import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
 import vcJsonLd = require('./vc_jsonld');
 import codec = require('./vc_status_codec');
@@ -71,6 +72,16 @@ const BASE_HEADER = Buffer.from([0xd9, 0x5d, 0x00]);
 const DERIVED_HEADER = Buffer.from([0xd9, 0x5d, 0x01]);
 // The skolem scheme blank nodes carry through selection (3.4.7).
 const SKOLEM_PREFIX = 'urn:bnid:';
+
+// THE TERMS OF ONE N-QUAD, so that a label is replaced where a label can stand
+// and nowhere else (2026-12-22). Sections 3.4.1, 3.4.9 and 3.4.14 replace blank
+// node identifiers; until then this file replaced every `_:` in the LINE,
+// text included, so a claim of "code _:alpha" was signed as
+// "code _:undefined" and a holder could disclose "code _:beta" under the same
+// signature. A literal is matched first and handed back as it is, and an IRI
+// likewise. In canonical N-Quads a quote inside a literal is always escaped.
+const LABELS = /"(?:[^"\\]|\\.)*"|<[^>]*>|_:([^\s]+)/g;
+const SKOLEMS = /"(?:[^"\\]|\\.)*"|<urn:bnid:([^>]+)>/g;
 
 // A label map factory: canonical id map (input label -> c14n label) in,
 // input label -> new label out.
@@ -245,6 +256,26 @@ class VcEcdsaSd {
     return out;
   }
 
+  // One N-Quad with its blank nodes relabelled. A label the map does not name
+  // is an error: written out as "undefined" it made two different nodes one.
+  // Called per statement: no Entering/Leaving pair — the hot-path exception,
+  // stated as the style requires.
+  private static relabelLine(line: string,
+                             labels: Map<string, string>): string {
+    return line.replace(LABELS, function (term: string,
+                                          label?: string): string {
+      if (label === undefined) {
+        return term;
+      }
+      const wanted = labels.get(label);
+      if (wanted === undefined) {
+        throw new Error('PROOF_VERIFICATION_ERROR: the label map does not ' +
+                        'name every blank node of the document.');
+      }
+      return '_:' + wanted;
+    });
+  }
+
   // Canonical N-Quads relabelled through a factory, one string per quad
   // (each ending in a newline) and sorted — 3.4.1's output.
   private relabelCanonical(canonical: string,
@@ -261,10 +292,7 @@ class VcEcdsaSd {
     const nquads = canonical.split('\n').filter(function (line) {
       return line.length > 0;
     }).map(function (line) {
-      return line.replace(/(_:([^\s]+))/g, function (m: string, s1: string,
-                                                    label: string): string {
-        return '_:' + c14nToNew.get(label);
-      }) + '\n';
+      return VcEcdsaSd.relabelLine(line, c14nToNew) + '\n';
     });
     nquads.sort(this.compareCodePoints);
     log.debug("Leaving VcEcdsaSd.relabelCanonical(). " + nquads.length +
@@ -417,7 +445,10 @@ class VcEcdsaSd {
     const out = rdf.split('\n').filter(function (line) {
       return line.length > 0;
     }).map(function (line) {
-      return line.replace(/(<urn:bnid:([^>]+)>)/g, '_:$2') + '\n';
+      return line.replace(SKOLEMS, function (term: string,
+                                             label?: string): string {
+        return label === undefined ? term : '_:' + label;
+      }) + '\n';
     });
     log.debug("Leaving VcEcdsaSd.toDeskolemizedNQuads().");
     return out;
@@ -565,10 +596,7 @@ class VcEcdsaSd {
     const { log } = this.deps;
     log.debug("Entering VcEcdsaSd.relabelBlankNodes().");
     const out = nquads.map(function (nq) {
-      return nq.replace(/(_:([^\s]+))/g, function (m: string, s1: string,
-                                                   label: string): string {
-        return '_:' + labelMap.get(label);
-      });
+      return VcEcdsaSd.relabelLine(nq, labelMap);
     });
     log.debug("Leaving VcEcdsaSd.relabelBlankNodes().");
     return out;
@@ -688,6 +716,14 @@ class VcEcdsaSd {
       log.debug("Leaving VcEcdsaSd.createBaseProof(). Not P-256.");
       throw new Error('ecdsa-sd-2023 signs with a P-256 key (see ' +
                       'oid4vc/vc_ecdsa_sd.ts).');
+    }
+    // THE REALM'S DATA INTEGRITY ALGORITHMS (#1368), which
+    // `vc_data_integrity.ts` asks for every suite whose bytes it signs. This
+    // one signs for itself, so it asks for itself.
+    const unsignable = stsCrypto.signaturePolicy.signCause('di', CRYPTOSUITE);
+    if (unsignable) {
+      log.debug("Leaving VcEcdsaSd.createBaseProof(). Not signed here.");
+      throw errorCodes.mark(new Error(unsignable.message), unsignable.code);
     }
     const mandatoryPointers: string[] = Array.isArray(o.mandatoryPointers)
       ? o.mandatoryPointers : [];
@@ -918,6 +954,15 @@ class VcEcdsaSd {
     const { log, stsCrypto } = this.deps;
     log.debug("Entering VcEcdsaSd.verifyDerivedProof().");
     try {
+      // And to be accepted, before any key operation, as at signing.
+      const unaccepted = stsCrypto.signaturePolicy.acceptCause('di',
+                                                               CRYPTOSUITE);
+      if (unaccepted) {
+        log.warn(errorCodes.tag(unaccepted.code) + unaccepted.message);
+        log.debug("Leaving VcEcdsaSd.verifyDerivedProof(). Not accepted " +
+                  "here.");
+        return { ok: false, detail: unaccepted.message };
+      }
       if (!issuerJwk || issuerJwk.kty !== 'EC' || issuerJwk.crv !== 'P-256') {
         log.debug("Leaving VcEcdsaSd.verifyDerivedProof(). Not P-256.");
         return { ok: false, detail: 'the verification method is not a ' +
@@ -932,8 +977,10 @@ class VcEcdsaSd {
         document, this.labelMapFactory(parsed.labelMap));
       const mandatory: string[] = [];
       const nonMandatory: string[] = [];
+      // A Set: the array is the presenter's, and as long as they like.
+      const mandatoryAt = new Set(parsed.mandatoryIndexes);
       canonical.nquads.forEach(function (nq: string, i: number) {
-        if (parsed.mandatoryIndexes.indexOf(i) >= 0) {
+        if (mandatoryAt.has(i)) {
           mandatory.push(nq);
         } else {
           nonMandatory.push(nq);

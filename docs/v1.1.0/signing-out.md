@@ -136,8 +136,9 @@ which is the most misleading thing this endpoint could do.
 
 Three more limits, all honest rather than missing:
 
-* **A Kerberos service ticket keeps working against the service that accepts
-  it.** The sign-out instant is checked at the *KDC*, and accepting a service
+* **A Kerberos service ticket keeps working against any other service that
+  accepts it.** This service's own Kerberos sign-in refuses one from before
+  the sign-out. The sign-out instant is checked at the *KDC*, and accepting a service
   ticket never contacts the KDC. A fresh `AS-REQ` also succeeds — signing out
   is not being locked out — but does not lift the instant (#111): its new
   ticket is accepted, and every ticket-granting ticket from before the
@@ -364,7 +365,7 @@ the button is pressed: a browser session ends with its relying parties notified
 and its refresh tokens revoked; an LDAP row closes a socket; a Kerberos row
 stamps a sign-out instant on the **principal**, refusing every ticket that
 principal authenticated before now, and still reaches no service ticket already
-in a cache.
+in a cache, except at this service's own sign-in.
 
 ## A partner ending the session
 

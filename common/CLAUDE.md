@@ -10,6 +10,7 @@ more than one family needs it, not because it felt general.
 | `xml_model.ts` | **AN XML FAMILY'S MODEL, AS THE CODE READS IT (#1579).** The one reader of the facts `models/lib/saml_lib.mjs` writes — a vocabulary's terms, a message's attributes and children in their order, a parameter set — over one or more generated files merged (`saml.json`; `ws.json` with `saml.json`, so an RSTR's assertion is held to SAML's own model). `term()`, `terms()`, `read()`, the writers' order (`attributes()`, `children()`, which throw on a part the model does not name) and `hold()`, which logs a gap under the family's code and answers the document unchanged; a fragment whose prefixes its document declares is held with them (`declarations`). `saml/saml_model.ts` and `ws-trust/ws_model.ts` are its instances. A leaf. |
 | `xml_format.ts` | **A DOCUMENT THIS SERVICE BUILT, INDENTED FOR A PERSON (rcbj, 2026-11-13).** `XmlFormat.indent(xml, log)`: one element a line, two spaces deeper than its parent, an element holding only text kept on its line and the text untouched. For documents this service writes with `Html.esc()`'d values and no comments, CDATA or mixed content (the WSDL); a caller's XML is parsed with xmldom instead. A static utility class. |
 | `subject_urn.ts` | **THE NAMES A LEAF GIVES ITS HOLDER, DEFINED ONCE (#1827, 2026-11-16).** `SubjectUrn`: the one table of `urn:sts:<form>:` prefixes (person, sa, application, federation, cell, device), `forPerson()`, `forHolder()`, `parse()` (bare or `URI:`), `namesIn()`, `namesPerson()`, `isServiceAccountForm()`, `sameHolder()`. A static utility class and a leaf (`bunyan`, `config`). See *3df*. |
+| `calendar_date.ts` | **`CalendarDate.exists()`: whether the day a written date names exists (2026-12-23).** `Date.parse('2027-02-31')` answers 3 March, so a date a caller or a person writes that decides something is asked about here before it is parsed: a UMA share's expiry, an access limit's window and interval, a verification's times and its document's dates. A static utility class. |
 | `html.ts` | **`Html.esc()`, THE FIRST STATIC UTILITY CLASS (#50).** The HTML escaper converted modules use; unconverted ones keep their own until they are converted. |
 | `heap_collector.ts` | **A FULL GARBAGE COLLECTION OF THE ISOLATE THAT ASKS (#611, 2026-10-13)** — `HeapCollector.collect(log)`, run by Monitoring → Node Health in the front process and, asked over the pool's channel, in each worker thread. `gc` is obtained WITHOUT `--expose-gc` (rcbj: the command line, `process_memory.ts`'s re-exec and the pool's `Worker` flags are untouched): the flag is set for the one `vm.runInNewContext('gc')` that hands it back and CLEARED at once, or every context and worker thread made later would carry a global `gc`; a process started with the flag keeps its own. The figures are `v8.getHeapStatistics()`'s, the isolate's own, and the pause is the call's time. A static utility class over node's `v8` and `vm` only, its logger an argument; it never throws. `tests/heap_collector.js`. |
 | `config_file.js` | The one place that decides what `CONFIG_FILE` means. Requires nothing at all. |
@@ -16337,3 +16338,47 @@ compatible, NAT64's well-known prefix, 6to4) and the IPv4 shorthands.
 `internalAddressProblem()` judges the IPv4 inside a compatible, SIIT or 6to4
 address against the private ranges too. A leaf and a static utility class:
 `net` and `bunyan`, no state.
+
+## NOTHING INSIDE A ds:Signature IS READ AS ANYTHING ELSE (2026-12-22)
+
+**An enveloped signature does not cover itself**, so whatever a document
+puts inside its `ds:Signature` is unsigned while the document still
+verifies. A reader that then looks an element up by name can find that one
+first. `crypto.js`'s `verifyXmlSignature()` refuses a signature carrying any
+element that is not a signature's own (`foreignSignatureContent()`,
+`STS-KEYS-0301`): the parts XML Signature defines, and inside `KeyInfo` the
+names listed in `KEY_INFO_ELEMENTS`. A new KeyInfo form owes a name there.
+
+**The other half is the reader's**: take what is acted on from the element
+the verifier returned, never from the document again.
+`tests/xml_signed_element_reads.js` holds both.
+`verifyWsSecuritySignature()` and `verifyWsSecurityHmac()` need no such
+refusal: they check each part by its POSITION in the envelope, and what sits
+in the signature is at none of them.
+
+## A PRIVATE KEY PASTED WITH ITS CERTIFICATE GOES NOWHERE (2026-12-22)
+
+`encryptElement()` named the recipient by its certificate's PEM with the
+armour taken off, so a private key pasted beside the certificate went out in
+`ds:X509Certificate` of every encrypted SAML, WS-Trust and WS-Federation
+token. It writes the certificate it READ, re-encoded. **A certificate that
+leaves this service is re-encoded from the parsed one, never cut out of the
+text somebody gave.** `applications.js` refuses a private key on any attribute
+that is not sealed or withheld (`privateKeyPasteProblem()`, `STS-REG-0382`),
+at a create and an edit. A write over the LDAP socket is not checked there,
+and a value stored earlier stays on its entry until somebody replaces it: the
+key in it was exposed and needs replacing. `tests/recipient_private_key.js`.
+
+## One device per key, on every node (2026-12-23)
+
+`devices.create()` and `addKey()` look for a key and then write the entry, and
+another node may do the same in between. A door calls `createAsync()` or
+`addKeyAsync()`, which take a lock of the owner, the device and each key, in one
+order (`underLock()`, `STS-DEVICE-0055` to `0057`). The lock is
+`holder_lock.js`'s, whose `create()` takes the scope, times, codes and sentences
+of another kind of lock. `tests/shared_register_locks.js`.
+
+The `device-vendors` truststore holds only the roots of the platform whose
+statement is checked (`context.variant`). `registrationText()` in
+`applications.js` leaves a registered client's secret and registration access
+token out of the stored document, which is withheld as well.

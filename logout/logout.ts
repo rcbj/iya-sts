@@ -1928,14 +1928,15 @@ class Logout {
               'the whole revocation model Kerberos has. What a KDC does see ' +
               'is the next TGS-REQ, so a sign-out records an INSTANT on the ' +
               'principal and a request presenting a ticket authenticated ' +
-              'before it is refused KDC_ERR_TGT_REVOKED. IT DOES NOT REACH ' +
-              'A SERVICE TICKET ALREADY IN A CACHE: accepting one never ' +
-              'contacts this KDC, which is a fact about Kerberos rather ' +
-              'than a gap here. A fresh AS-REQ succeeds, because signing ' +
-              'out is not being locked out — and its ticket is accepted ' +
-              'while every ticket from before the sign-out, renewed or ' +
-              'not, stays refused until the latest one could still be ' +
-              'valid.',
+              'before it is refused KDC_ERR_TGT_REVOKED. This service\'s own ' +
+              'sign-in refuses such a service ticket too. AT ANY OTHER ' +
+              'SERVICE IT DOES NOT REACH A SERVICE TICKET ALREADY IN A ' +
+              'CACHE: accepting one never contacts this KDC, which is a ' +
+              'fact about Kerberos rather than a gap here. A fresh AS-REQ ' +
+              'succeeds, because signing out is not being locked out — and ' +
+              'its ticket is accepted while every ticket from before the ' +
+              'sign-out, renewed or not, stays refused until the latest ' +
+              'one could still be valid.',
         collect: (ctx) => {
           log.debug("Entering krb5.collect().");
           if (!ctx.key) {
@@ -2035,9 +2036,10 @@ class Logout {
                        ' ' + 'signed out at ' +
                             principal.signedOutAt.toISOString() + '; a ' +
                             'TGS-REQ presenting an older ticket is now ' +
-                            'refused KDC_ERR_TGT_REVOKED. A service ticket ' +
-                            'already in a cache still works against the ' +
-                            'service that accepts it.' };
+                            'refused KDC_ERR_TGT_REVOKED, and so is an ' +
+                            'older service ticket at this service\'s own ' +
+                            'sign-in. One already in a cache still works ' +
+                            'against any other service that accepts it.' };
         } },
 
       // -----------------------------------------------------------------------
@@ -2338,7 +2340,8 @@ class Logout {
   // rows can therefore share one. That is Kerberos rather than an
   // approximation: this KDC can stamp a sign-out instant on a principal and
   // nothing finer exists, so ending "this TGT" refuses every TGT that principal
-  // authenticated before now and reaches no service ticket already in a cache.
+  // authenticated before now and reaches no service ticket already in a cache
+  // but at this service's own door.
   // `why` says so on every one of those rows, because a button that quietly did
   // more than it said would be worse than no button.
   // ---------------------------------------------------------------------------
@@ -2751,9 +2754,10 @@ class Logout {
           ? 'Ending this stamps a sign-out instant on ' + key + '@' + realm +
             ' — every ticket-granting ticket authenticated before now is ' +
             'then refused KDC_ERR_TGT_REVOKED, not just this one, because ' +
-            'Kerberos has no per-ticket revocation. A service ticket ' +
-            'already in a cache goes on working: accepting one never ' +
-            'contacts this KDC.'
+            'Kerberos has no per-ticket revocation. This service\'s own ' +
+            'sign-in refuses an older service ticket too. At any other ' +
+            'service one already in a cache goes on working: accepting it ' +
+            'never contacts this KDC.'
           : 'logout.kerberosSignOut is off, so this service leaves the KDC ' +
             'alone and a ticket already issued goes on working. Turn it on ' +
             'to have older tickets refused.'
@@ -3005,13 +3009,19 @@ class Logout {
    * Returns the ids of everything an identity holds now that a sign-out can
    * end, so a later terminate() can end those and nothing issued after.
    *
+   * With `before`, only what began earlier: a row that does not say when it
+   * began is counted as earlier. A session's beginning is kept to the
+   * second, so one begun within the second of `before` is earlier too.
+   *
    * @param key - the identity key
+   * @param before - the instant, in milliseconds, or absent for everything
    * @returns the row ids of the terminable rows
    */
-  heldIds(key?) {
+  heldIds(key?, before?: number) {
     const { log } = this.deps;
     log.debug("Entering Logout.heldIds(). key=" + key);
-    const ids = this.heldIdsFor([String(key || '')]).get(String(key || ''));
+    const ids = this.heldIdsFor([String(key || '')], before)
+      .get(String(key || ''));
     log.debug("Leaving Logout.heldIds(). " + ids.length + ".");
     return ids;
   }
@@ -3021,9 +3031,10 @@ class Logout {
    * for the whole set (#351).
    *
    * @param keys - the identity keys
+   * @param before - heldIds()' instant, or absent for everything
    * @returns a Map from each key to the ids of the terminable rows it holds
    */
-  heldIdsFor(keys?: string[]): Map<string, string[]> {
+  heldIdsFor(keys?: string[], before?: number): Map<string, string[]> {
     const { log } = this.deps;
     const wanted = (keys || []).map((key) => { return String(key || ''); });
     log.debug("Entering Logout.heldIdsFor(). " + wanted.length + " key(s).");
@@ -3032,7 +3043,9 @@ class Logout {
       wanted.forEach((key) => {
         out.set(key, this.allRows(this.contextFor(key)).filter((r) => {
           return r.terminable &&
-                 typeof this.familyById[r.family].terminate === 'function';
+                 typeof this.familyById[r.family].terminate === 'function' &&
+                 (before === undefined ||
+                  (Number(r.startedAt) || 0) < before);
         }).map((r) => {
           return String(r.id);
         }));
@@ -3097,8 +3110,8 @@ class Logout {
    * nothing else they hold — as a selective sign-out of those families.
    *
    * @param key - the identity key
-   * @param opts - terminate()'s options, and `sessionIds` to narrow it to
-   *   what was issued on those sessions
+   * @param opts - terminate()'s options, `sessionIds` to narrow it to what
+   *   was issued on those sessions, and `before`, heldIds()' instant
    * @returns terminate()'s result, or an empty one when nothing was held
    */
   revokeGrantsOf(key?: string, opts?: Loose): Loose {
@@ -3115,6 +3128,8 @@ class Logout {
                               : ['oauth-grant', 'token', 'code', 'gnap'];
     const ids = wanted ? this.allRows(this.contextFor(wanted)).filter((r) => {
       return families.indexOf(r.family) >= 0 && r.terminable &&
+        (options.before === undefined ||
+         (Number(r.startedAt) || 0) < options.before) &&
         (!narrowed || (!!r.sessionId && !!sessions[r.sessionId]));
     }).map((r) => {
       return String(r.id);

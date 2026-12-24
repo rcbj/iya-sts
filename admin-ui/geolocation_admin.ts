@@ -227,12 +227,14 @@ class GeolocationAdmin {
       live: scope.window === 'live', windowMs: WINDOWS[scope.window],
       continents: geo.continentTable() });
     const byIso = geo.countries().byIso;
+    // WHEN is held back with how many: the last sign-in of a place where one
+    // person signed in is that person's.
     const shown = function (row: Json): Json {
       const suppressed = !row || row.people < k;
       return { people: suppressed ? null : row.people,
                signIns: suppressed ? null : row.signIns,
                suppressed: suppressed && !!row && row.people > 0,
-               lastAt: row ? row.lastAt : 0 };
+               lastAt: suppressed ? 0 : row.lastAt };
     };
     const rows: Json[] = counted.rows;
     const at = function (level: string): Json[] {

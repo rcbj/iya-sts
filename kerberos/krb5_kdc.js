@@ -1035,8 +1035,11 @@ async function issueReferral(ctx) {
 
   const useSubkey = !!ctx.authenticator.subkey;
   let replyKey = useSubkey ? ctx.authenticator.subkey.key : ctx.sessionKey;
+  // The SESSION KEY's enctype, not the presented ticket's (2026-12-22): the
+  // two differ whenever a ticket is sealed in one and carries a key of
+  // another, and the reply then named a key it was not sealed with.
   let replyEtype = useSubkey ? ctx.authenticator.subkey.etype :
-                   ctx.apReq.ticket.encPart.etype;
+                   ctx.ticketPart.key.etype;
   const replyUsage = useSubkey
     ? kcrypto.KEY_USAGE.TGS_REP_ENCPART_SUBKEY
     : kcrypto.KEY_USAGE.TGS_REP_ENCPART_SESSKEY;
@@ -2114,6 +2117,29 @@ async function resolveS4u(ctx) {
     });
   }
 
+  // EVIDENCE IS A TICKET, WITH A TICKET'S LIFETIME (2026-12-22): held to its
+  // own times exactly as the TGT is (answerTgsReq()). Without this a front
+  // end acted for a user for as long as it could get a TGT of its own,
+  // however long ago the user's ticket had ended.
+  const evidenceAt = now();
+  const evidenceEnded = evidencePart.endtime <= evidenceAt;
+  if (evidenceEnded ||
+      msgs.ticketNotYetValid(evidencePart, evidenceAt.getTime(),
+                             clockSkewSeconds() * 1000)) {
+    log.info('krb5: REFUSING S4U2Proxy — the evidence ticket is outside its ' +
+             'own validity');
+    log.debug("Leaving resolveS4u(). The evidence is not valid now.");
+    return refuseS4u(intent, evidenceEnded ? 32 : 33, {
+      errorCode: 'STS-KRB-0277',
+      crealm: ticketPart.crealm, cname: ticketPart.cname,
+      realm: ctx.answeringRealm,
+      sname: body.sname,
+      eText: evidenceEnded
+        ? 'the evidence ticket expired at ' + evidencePart.endtime.toISOString()
+        : 'the evidence ticket is not yet valid'
+    });
+  }
+
   // Who the evidence says this is about. It is the ticket's cname and NOT
   // anything the request stated, which is the whole of what makes S4U2Proxy
   // different from S4U2Self: the front end cannot name a user here, it can only
@@ -2185,6 +2211,25 @@ async function resolveS4u(ctx) {
       crealm: ticketPart.crealm, cname: ticketPart.cname,
       realm: ctx.answeringRealm, sname: body.sname,
       eText: 'the evidence ticket was not accepted: ' + evidenceCheck.why
+    });
+  }
+
+  // NOR DOES IT OUTLIVE A SIGN-OUT. The requester's own TGT is held to the
+  // requester's sign-outs and never to the user's, so a front end went on
+  // acting for somebody who had signed out until the evidence expired. After
+  // the evidence verified, so nobody learns of a sign-out by forging a name.
+  const evidenceSignedOut = principals.signedOutSinceIssue(evidencePart);
+  if (evidenceSignedOut) {
+    log.info('krb5: REFUSING S4U2Proxy — ' + intent.initial.presented +
+             ' signed out at ' + evidenceSignedOut.toISOString() +
+             ', after the evidence ticket was issued');
+    log.debug("Leaving resolveS4u(). The user signed out since.");
+    return refuseS4u(intent, 20, {
+      errorCode: 'STS-KRB-0281',
+      crealm: ticketPart.crealm, cname: ticketPart.cname,
+      realm: ctx.answeringRealm, sname: body.sname,
+      eText: 'the user signed out after the evidence ticket was issued; a ' +
+             'new evidence ticket is needed'
     });
   }
 
@@ -2416,8 +2461,11 @@ async function resolveS4u(ctx) {
   // target realm decides on it ([MS-SFU] 3.2.5.2.3). The front end then
   // presents it there beside its own cross-realm TGT.
   if (targetAcross) {
-    const evidenceBytes = (kpac.findPacs(evidencePart.authorizationData ||
-                                         [])[0] || {}).bytes;
+    // Evidence that itself came across a trust goes on SID-filtered, as a
+    // ticket for a service here would carry it (2026-12-22): what is signed
+    // for the next realm is what this one accepted.
+    const evidenceBytes = evidencePac ? evidencePac.bytes
+      : (kpac.findPacs(evidencePart.authorizationData || [])[0] || {}).bytes;
     log.info('krb5: S4U2Proxy across realms — ' + requesterName + ' asked ' +
              'for ' + targetName + ', which ' + targetRoute + ' holds; the ' +
              'evidence for ' + intent.initial.presented + ' is referred ' +
@@ -3253,6 +3301,11 @@ async function answerAnonymousAsReq(request, fast, pkinit) {
   });
 }
 
+// Who is being checked now, by principal and realm: the promise the next
+// guess at that principal waits for (`oneGuess()` in answerAsReq()). A row is
+// gone when its last guess is answered.
+const PREAUTH_TURNS = new Map();
+
 // The AS exchange proper. `fast` is null for an ordinary AS-REQ and the
 // provider's state for an armored one, whose INNER request `request` then is.
 async function answerAsReq(request, fast) {
@@ -3542,13 +3595,43 @@ async function answerAsReq(request, fast) {
   // PA-ENCRYPTED-CHALLENGE and PA-OTP-REQUEST.
   const websecurity = require('../common/websecurity');
   const preauthPrincipal = client.name.join('/') + '@' + asRealm;
-  const preauthLimit = {
-    failed: function () {
-      websecurity.doorFailed('krb5-preauth', null, preauthPrincipal);
-    },
-    succeeded: function () {
-      websecurity.doorSucceeded('krb5-preauth', null, preauthPrincipal);
-    }
+  // ONE GUESS AT A PRINCIPAL IS CHECKED AT A TIME, each asking the limit after
+  // the one before it was counted. A check waits for its key, so requests in
+  // flight together were all admitted before any of them had failed, and the
+  // right one is answered sooner than the wrong ones are: counting at the end
+  // does not hold it. Past the budget a waiting guess is refused unchecked.
+  const oneGuess = function (check, failedOn) {
+    log.debug("Entering oneGuess().");
+    const before = PREAUTH_TURNS.get(preauthPrincipal) || Promise.resolve();
+    const mine = before.then(async function () {
+      if (websecurity.doorBlocked('krb5-preauth', null, preauthPrincipal)) {
+        return { ok: false, code: 24, errorCode: 'STS-KRB-0255',
+                 eText: 'PREAUTH_FAILED' };
+      }
+      const result = await check();
+      if (result && !result.ok) {
+        if (failedOn(result)) {
+          websecurity.doorFailed('krb5-preauth', null, preauthPrincipal);
+        }
+      } else {
+        websecurity.doorSucceeded('krb5-preauth', null, preauthPrincipal);
+      }
+      return result;
+    });
+    // What the next one waits for never rejects; this one's caller is told.
+    const done = mine.then(function () {}, function (e) {
+      log.debug("Caught in oneGuess(): " + ((e && e.message) || e));
+    }).then(function () {
+      if (PREAUTH_TURNS.get(preauthPrincipal) === done) {
+        PREAUTH_TURNS.delete(preauthPrincipal);
+      }
+    });
+    PREAUTH_TURNS.set(preauthPrincipal, done);
+    log.debug("Leaving oneGuess().");
+    return mine;
+  };
+  const isPreauthFailed = function (result) {
+    return result.code === 24;
   };
   if ((encTimestamp || encChallenge || otpRequest) &&
       websecurity.doorBlocked('krb5-preauth', null, preauthPrincipal)) {
@@ -3580,44 +3663,39 @@ async function answerAsReq(request, fast) {
                 replyKey: result.replyKey, kdcPadata: result.kdcPadata,
                 pkinit: result };
   } else if (otpRequest) {
-    const result = await provider.checkOtpRequest(client, etype, otpRequest,
-                                                  fast);
+    const result = await oneGuess(function () {
+      return provider.checkOtpRequest(client, etype, otpRequest, fast);
+    }, isPreauthFailed);
     if (!result.ok) {
-      if (result.code === 24) {
-        preauthLimit.failed();
-      }
       log.debug("Leaving answerAsReq().");
       return preauthFailed(result);
     }
-    preauthLimit.succeeded();
     preauth = { method: 'PA-OTP-REQUEST inside FAST (password and an ' +
                         'authenticator code)',
                 indicators: result.indicators || [],
                 replyKey: result.replyKey, kdcPadata: [] };
   } else if (encChallenge) {
-    const result = await provider.checkEncryptedChallenge(client, etype,
-                                                          encChallenge, fast);
+    const result = await oneGuess(function () {
+      return provider.checkEncryptedChallenge(client, etype, encChallenge,
+                                              fast);
+    }, isPreauthFailed);
     if (!result.ok) {
-      if (result.code === 24) {
-        preauthLimit.failed();
-      }
       log.debug("Leaving answerAsReq().");
       return preauthFailed(result);
     }
-    preauthLimit.succeeded();
     preauth = { method: 'PA-ENCRYPTED-CHALLENGE inside FAST',
                 indicators: [], replyEtype: result.etype,
                 replyKey: null, kdcPadata: result.kdcPadata || [] };
   } else if (encTimestamp) {
-    const failure = await checkEncTimestamp(client, etype, encTimestamp);
+    const failure = await oneGuess(function () {
+      return checkEncTimestamp(client, etype, encTimestamp);
+    }, function (one) {
+      return one.errorCode === 'STS-KRB-0016';
+    });
     if (failure) {
-      if (failure.errorCode === 'STS-KRB-0016') {
-        preauthLimit.failed();
-      }
       log.debug("Leaving answerAsReq().");
       return preauthFailed(failure);
     }
-    preauthLimit.succeeded();
     preauth = { method: 'PA-ENC-TIMESTAMP' + (fast ? ' inside FAST' : ''),
                 indicators: [], replyKey: null, kdcPadata: [] };
   }
@@ -4131,6 +4209,11 @@ async function userToUserKey(body, answeringRealm) {
     return refuse(32, 'the additional ticket expired at ' +
                       part.endtime.toISOString());
   }
+  if (msgs.ticketNotYetValid(part, now().getTime(),
+                             clockSkewSeconds() * 1000)) {
+    log.debug('Leaving userToUserKey(). Not yet valid.');
+    return refuse(33, 'the additional ticket is not yet valid');
+  }
   const asked = ((body.sname || {}).name || []).join('/');
   if (asked !== part.cname.name.join('/') || part.crealm !== answeringRealm) {
     log.debug('Leaving userToUserKey(). Another server.');
@@ -4455,9 +4538,8 @@ async function answerTgsReq(request, state) {
       realm: ourRealm(), sname: body.sname,
       eText: 'the ticket expired at ' + ticketPart.endtime.toISOString() });
   }
-  if (ticketPart.starttime &&
-      ticketPart.starttime > new Date(at.getTime() +
-                                      clockSkewSeconds() * 1000)) {
+  if (msgs.ticketNotYetValid(ticketPart, at.getTime(),
+                             clockSkewSeconds() * 1000)) {
     log.debug("Leaving answerTgsReq().");
     return errorReply(33, { errorCode: 'STS-KRB-0033',
       realm: ourRealm(), sname: body.sname,
@@ -4524,7 +4606,8 @@ async function answerTgsReq(request, state) {
                                                            'cleared') +
                '. A fresh AS-REQ works and its ticket is accepted; this one ' +
                'stays refused. A service ticket already in the cache is ' +
-               'untouched, because accepting one never reaches this KDC.');
+               'untouched at any service but this one, because accepting ' +
+               'one never reaches this KDC.');
       log.debug("Leaving answerTgsReq().");
       return errorReply(20, {
         errorCode: 'STS-KRB-0034',
@@ -5655,7 +5738,10 @@ async function answerTgsReq(request, state) {
         ticketBytes: placeholder
         // The person lives in the other realm: named whole, so an attribute
         // row of the service's can never read a local entry of the same name.
-      }, resignedClaims(carried[0].bytes, clientName.name.join('/') +
+        // The claims merged with a service's own rows are the FILTERED PAC's
+        // (2026-12-22): read from the one that arrived, a partner's claims
+        // came back into a ticket the trust drops them from.
+      }, resignedClaims(filtered.bytes, clientName.name.join('/') +
                                         '@' + clientRealm)));
     // WHAT SID FILTERING REMOVED is the audit log's (`krb5.trust.sid-filtered`,
     // rcbj 2026-10-19), one row per ticket; here, a debug line at most.
@@ -5708,8 +5794,9 @@ async function answerTgsReq(request, state) {
   // tries one fails whenever the other applies, so which was used is logged.
   const useSubkey = !!authenticator.subkey;
   let replyKey = useSubkey ? authenticator.subkey.key : sessionKey;
+  // The session key's enctype, as issueReferral() says.
   let replyEtype = useSubkey ? authenticator.subkey.etype :
-                   apReq.ticket.encPart.etype;
+                   ticketPart.key.etype;
   const replyUsage = useSubkey
     ? kcrypto.KEY_USAGE.TGS_REP_ENCPART_SUBKEY
     : kcrypto.KEY_USAGE.TGS_REP_ENCPART_SESSKEY;

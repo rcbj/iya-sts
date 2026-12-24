@@ -644,8 +644,10 @@ class SpMetadata {
   }
 
   // The earliest of some xs:dateTime values, '' for none, and an unparseable
-  // one is kept as written rather than dropped — the page shows it and says it
-  // could not be read.
+  // one is kept as written rather than dropped, as EARLIER than any: nothing
+  // compares below NaN, so one read first used to hide a later value that
+  // had passed, and one read second was lost (2026-12-22). consume() refuses
+  // it.
   private earliest(values) {
     const { log } = this.deps.helpers;
     log.debug("Entering SpMetadata.earliest().");
@@ -655,7 +657,8 @@ class SpMetadata {
       if (!text) {
         return;
       }
-      if (!best || (Date.parse(text) < Date.parse(best))) {
+      if (!best || (Number.isFinite(Date.parse(best)) &&
+                    !(Date.parse(text) >= Date.parse(best)))) {
         best = text;
       }
     });
@@ -1225,6 +1228,16 @@ class SpMetadata {
                identifier + '"). Consuming it would register another ' +
                'service provider\'s keys and endpoints here. Nothing on the ' +
                'entry was changed.'] };
+    }
+    if (parsed.validUntil &&
+        !Number.isFinite(Date.parse(parsed.validUntil))) {
+      this.refreshRefused('STS-SAML-0068', identifier, 'the document\'s ' +
+                          'validUntil is not a date', family);
+      log.debug("Leaving SpMetadata.consume(). Unreadable expiry.");
+      return { ok: false, errors: ['The document\'s validUntil ("' +
+               parsed.validUntil + '") is not an xs:dateTime, so whether it ' +
+               'has expired cannot be told (saml-metadata-2.0-os section ' +
+               '2.2.1). Nothing on the entry was changed.'] };
     }
     if (parsed.validUntil && Date.parse(parsed.validUntil) <= Date.now()) {
       this.refreshRefused('STS-SAML-0068', identifier, 'the document ' +

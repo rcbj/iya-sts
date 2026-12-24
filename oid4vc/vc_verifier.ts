@@ -122,6 +122,8 @@ import mode = require('../common/mode');
 // The error codes (common/error_codes.js). A LEAF that requires nothing; a code
 // is marked on the response object and never written into a response.
 import errorCodes = require('../common/error_codes');
+// One answer to a transaction, across every request and every node.
+import clusterClaims = require('../cluster/cluster_claims');
 // A library (rule 3) that registers no route: the revocation check a configured
 // trusted issuer certificate gets once it has verified a credential.
 import revocationStatus = require('../common/revocation_status');
@@ -223,6 +225,7 @@ interface VcVerifierDeps {
   config: { value(key: string): any };
   mode: typeof mode;
   errorCodes: typeof errorCodes;
+  clusterClaims: typeof clusterClaims;
   revocationStatus: typeof revocationStatus;
   stats: typeof stats;
   vpConfig: typeof vpConfig;
@@ -261,6 +264,7 @@ import vpConfig = require('./vc_verifier_config');
 // default. Read once per request BUILT, and the transaction carries the expiry
 // it was given.
 const VP_TTL_MS = 10 * 60 * 1000;
+const CLAIM_SKEW_MS = 60 * 1000;
 // WHERE A PERSON GETS A CREDENTIAL ISSUED AGAIN (#653): the portal's wallet
 // page (`portal/portal_wallet.ts`), under the realm's prefix.
 const REISSUE_PATH = '/portal/wallet';
@@ -646,6 +650,7 @@ class VcVerifier {
       config: config,
       mode: mode,
       errorCodes: errorCodes,
+      clusterClaims: clusterClaims,
       revocationStatus: revocationStatus,
       stats: stats,
       vpConfig: vpConfig,
@@ -4664,7 +4669,8 @@ class VcVerifier {
       coseReference: mdoc ? verified.statusReference : null,
       cwtKeyFor: mdoc ? (cwt: Buffer): Promise<any> => {
         return this.mdoc().statusListKey(cwt, anchorsPem);
-      } : undefined
+      } : undefined,
+      cwtAnchorsPem: mdoc ? anchorsPem : undefined
     });
     // WHY THIS REALM'S OWN CREDENTIAL IS NO LONGER GOOD (#653). The list
     // says only INVALID; the issued register says what made it so — a
@@ -4817,6 +4823,10 @@ class VcVerifier {
       return refuse(400, 'STS-VC-0073', 'the answer is not a ' + dc.protocol +
                     ' DigitalCredential ({ protocol, data })');
     }
+    const taken = await this.takeAnswer(record);
+    if (taken) {
+      return refuse(taken.status, taken.errorCode, taken.why);
+    }
     let data = credential.data;
     if (data.error) {
       record.verdict = { ok: false, refused: true, error: String(data.error),
@@ -4927,8 +4937,17 @@ class VcVerifier {
       log.debug("Leaving VcVerifier.openEncryptedResponse(). Opened.");
       // The kid too (#935): an mdoc's session transcript binds the key the
       // response was encrypted to.
+      // The transaction is the one whose key opened it (2026-12-22): an
+      // inner `state` naming another would have this answer verified
+      // against a request it was not encrypted for.
+      if (body.state !== undefined && String(body.state) !==
+          String(record.state)) {
+        return { ok: false, why: 'the encrypted response carries the state ' +
+                 'of another Authorization Request than the one whose key ' +
+                 'it is encrypted to.' };
+      }
       return { ok: true, encrypted: true, kid: kid,
-               body: Object.assign({ state: record.state }, body) };
+               body: Object.assign({}, body, { state: record.state }) };
     } catch (e) {
       log.debug("Caught in VcVerifier.openEncryptedResponse(): " +
                 ((e && e.message) || e));
@@ -4950,6 +4969,68 @@ class VcVerifier {
       return /audience|Domain/i.test(c.name) &&
              String(c.detail).indexOf(aud) >= 0;
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // THE ONE ANSWER TO A TRANSACTION, TAKEN (2026-12-22). `record.verdict`
+  // says a transaction was answered only once the verification that is
+  // awaited has finished, so two answers arriving together both passed that
+  // check and the later one was recorded. This is the check that holds:
+  // exactly one request wins the state, on any node.
+  //
+  // A SIGN-IN'S is taken BEFORE its answer is verified, as its verdict —
+  // good or bad — has always been final. Any other verification's is taken
+  // when an answer has VERIFIED: a refused one may be tried again, and what
+  // was accepted is not replaced. A store that cannot be asked refuses.
+  //
+  // Answers null, or `{ status, errorCode, error, why }`.
+  // -------------------------------------------------------------------------
+  private async takeAnswer(record: any): Promise<any> {
+    const { log, clusterClaims, errorCodes } = this.deps;
+    log.debug("Entering VcVerifier.takeAnswer().");
+    const claimed = await clusterClaims.claim({
+      scope: 'oid4vp.answer', value: String(record.state),
+      ttlMs: Math.max(0, Number(record.expires) - Date.now()) +
+             CLAIM_SKEW_MS });
+    if (claimed.ok) {
+      log.debug("Leaving VcVerifier.takeAnswer(). Taken.");
+      return null;
+    }
+    if (claimed.reason === 'used') {
+      log.debug("Leaving VcVerifier.takeAnswer(). Already answered.");
+      return VcVerifier.answeredAlready();
+    }
+    log.error(errorCodes.tag('STS-VC-0200') + 'oid4vp: the claim store ' +
+              'could not be asked whether a transaction was already ' +
+              'answered (' + (claimed.why || 'no reason given') + '); the ' +
+              'answer is refused.');
+    log.debug("Leaving VcVerifier.takeAnswer(). Store unavailable.");
+    return { status: 503,
+             errorCode: 'STS-VC-0200', error: 'server_error',
+             why: 'This Verifier could not confirm that the Authorization ' +
+                  'Request is unanswered. Try again shortly.' };
+  }
+
+  // The refusal of an answer to a transaction that has one.
+  private static answeredAlready(): any {
+    helpers.log.debug("Entering VcVerifier.answeredAlready().");
+    helpers.log.debug("Leaving VcVerifier.answeredAlready().");
+    return { status: 400, errorCode: 'STS-VC-0057',
+             error: 'invalid_request',
+             why: 'This Authorization Request has already been answered. ' +
+                  'Start again for a new one.' };
+  }
+
+  // Was this transaction, which is no sign-in, ACCEPTED already? Read from
+  // the store and not off the record in hand, which an awaited verification
+  // may have made old.
+  private acceptedAlready(record: any): boolean {
+    const { log, vpTransactions } = this.deps;
+    log.debug("Entering VcVerifier.acceptedAlready().");
+    const now = vpTransactions.get(String(record.state));
+    const yes = !record.signIn && !!(now && now.verdict && now.verdict.ok);
+    log.debug("Leaving VcVerifier.acceptedAlready(). " + yes);
+    return yes;
   }
 
   // Writes a verified answer onto a SIGN-IN transaction — the verdict, the
@@ -5014,7 +5095,7 @@ class VcVerifier {
   // ---------------------------------------------------------------------------
   private async answerSelfIssued(req: any, res: any, record: any,
                                  body: any): Promise<void> {
-    const { log, errorCodes, siop, vpTransactions, stats,
+    const { log, errorCodes, siop, vpTransactions, stats, oauthError,
             logArtifact } = this.deps;
     log.debug("Entering VcVerifier.answerSelfIssued().");
     const types = String(record.responseType).split(' ');
@@ -5062,6 +5143,18 @@ class VcVerifier {
                         : 'the ID Token and the presentation were signed ' +
                           'by different keys' });
         ok = ok && answer.verified.ok && same;
+      }
+    }
+    if (!record.signIn) {
+      const refused = this.acceptedAlready(record)
+        ? VcVerifier.answeredAlready()
+        : (ok ? await this.takeAnswer(record) : null);
+      if (refused) {
+        errorCodes.mark(res, refused.errorCode);
+        log.debug("Leaving VcVerifier.answerSelfIssued(). Answered already.");
+        // error-code: none — marked above, with the refusal's own.
+        oauthError(res, refused.status, refused.error, refused.why);
+        return;
       }
     }
     record.verdict = {
@@ -5476,12 +5569,10 @@ class VcVerifier {
           (opened.encrypted ? 'is' : 'is not') + ' encrypted (OpenID4VP ' +
           'section 8.3.1).');
       }
-      // A SIGN-IN'S TRANSACTION EXPIRES WHEN IT SAYS (#38). The bar door's
-      // are swept only when the next one is built, so a late answer to one
-      // is still verified as it always was; a sign-in's lifetime is a
-      // setting a deployment chose to bound a relay, and an answer after it
-      // is one the setting said not to take.
-      if (record && record.signIn && record.expires < Date.now()) {
+      // A TRANSACTION EXPIRES WHEN IT SAYS: a sign-in's since #38, every
+      // other's since 2026-12-22. The sweep runs when the next one is
+      // built, so until then a late answer to one was still verified.
+      if (record && record.expires < Date.now()) {
         record = null;
       }
       if (!record) {
@@ -5491,12 +5582,13 @@ class VcVerifier {
           'Unknown or expired state: this Verifier has no such Authorization ' +
           'Request outstanding.');
       }
-      // A SIGN-IN'S TRANSACTION IS ANSWERED ONCE (2026-09-17, #38). The bar
-      // door lets a second `direct_post` overwrite the verdict, which costs
-      // nothing there; here the verdict decides WHO a waiting browser is about
-      // to be signed in as, and a second presentation replacing the first
-      // after the page has shown it would be exactly the swap a sign-in must
-      // not allow.
+      // A SIGN-IN'S TRANSACTION IS ANSWERED ONCE (2026-09-17, #38): the
+      // verdict decides WHO a waiting browser is about to be signed in as,
+      // and a second presentation replacing the first after the page has
+      // shown it would be exactly the swap a sign-in must not allow. Any
+      // other verification keeps the answer it ACCEPTED (2026-12-22), and
+      // may be tried again after a refusal. This reads what is recorded;
+      // takeAnswer() is what holds against two at once.
       if (record.signIn && record.verdict) {
         log.debug("Leaving the OID4VP response endpoint. A sign-in's " +
                   "transaction was answered twice.");
@@ -5504,6 +5596,15 @@ class VcVerifier {
         return oauthError(res, 400, 'invalid_request',
           'This Authorization Request is a sign-in and has already been ' +
           'answered. Start the sign-in again for a new one.');
+      }
+      const already = this.acceptedAlready(record)
+        ? VcVerifier.answeredAlready()
+        : (record.signIn ? await this.takeAnswer(record) : null);
+      if (already) {
+        errorCodes.mark(res, already.errorCode);
+        log.debug("Leaving the OID4VP response endpoint. Answered already.");
+        // error-code: none — marked above, with the refusal's own.
+        return oauthError(res, already.status, already.error, already.why);
       }
       if (body.error) {
         // The wallet refused, which is a legitimate answer (section 8.4).
@@ -5569,6 +5670,18 @@ class VcVerifier {
         return;
       }
       const verified = answer.verified;
+      if (!record.signIn) {
+        const lost = this.acceptedAlready(record)
+          ? VcVerifier.answeredAlready()
+          : (verified.ok ? await this.takeAnswer(record) : null);
+        if (lost) {
+          errorCodes.mark(res, lost.errorCode);
+          log.debug("Leaving the OID4VP response endpoint. Answered while " +
+                    "this one was verified.");
+          // error-code: none — marked above, with the refusal's own.
+          return oauthError(res, lost.status, lost.error, lost.why);
+        }
+      }
       // A SIGN-IN'S SECOND VERDICT (#38): whom, if anybody, this signs in.
       // The browser that started the sign-in reads it; a same-device wallet
       // is handed a one-time `response_code` to take that browser back with

@@ -237,6 +237,7 @@ class PortalShared {
   act(ctx: AccountContext, req: Json, res: AccountAnswering<'actShared'>,
       caller: AccountCaller,
       body: Json): unknown {
+    const self = this;
     const { log } = this.deps;
     log.debug("Entering PortalShared.act(). " + body.action);
     const who = caller.username;
@@ -249,62 +250,84 @@ class PortalShared {
     }
     const policy = this.deps.loadOwnerPolicy();
     const t = ctx.translatorFor(who);
-    let result: Json;
     let message = '';
     let kind = '';
-    if (body.action === 'share') {
-      result = policy.share(owner, {
-        resource: body.resource, scopes: body.scope,
-        recipientKind: body.recipientKind, recipient: body.recipient,
-        claim: body.claim, expires: body.expires, acr: body.acr,
-        askMe: body.askMe });
-      message = t.text('portalShared.doneShared');
-      kind = 'uma.share.add';
-    } else if (body.action === 'unshare') {
-      result = policy.unshare(owner, String(body.share || ''));
-      message = t.text('portalShared.doneRemoved',
-                       { revoked: (result && result.revoked) || 0 });
-      kind = 'uma.share.remove';
-    } else if (body.action === 'approve' || body.action === 'refuse') {
-      result = this.deps.loadClaims().answer(owner, String(body.pending || ''),
-                                             body.action === 'approve');
-      message = t.text(body.action === 'approve' ? 'portalShared.doneApproved'
-                                                 : 'portalShared.doneRefused');
-      kind = 'uma.approval.answer';
-    } else {
-      result = policy.setAlfa(owner, String(body.alfa || ''));
-      message = t.text('portalShared.doneAlfa',
-                       { revoked: (result && result.revoked) || 0 });
-      kind = 'uma.policy.alfa';
-    }
-    if (!result || !result.ok) {
-      const code = String((result && result.code) || 'STS-UMA-0309');
-      const status = code === 'STS-UMA-0306' ? 403
-        : (code === 'STS-UMA-0309' ? 500 : 400);
-      log.debug("Leaving PortalShared.act(). " + code);
-      // error-code: none — the owner policy's own code, marked by refuse().
-      return ctx.refuse(res, status, code,
-                        String((result && result.why) || 'Refused.'),
-                        { view: this.view(who, at) });
-    }
-    // WHAT THE ROW CARRIES: the act, the share's id and resource, never a
-    // resource's name nor a recipient's claim value (the owner's data).
-    ctx.audit.audit({
-      action: kind, actor: String(who), protocol: 'UMA 2.0',
-      target: String((result.share && result.share.resourceId) || owner),
-      summary: String(who) + ' ' + (kind === 'uma.share.add'
-        ? 'shared a resource' : (kind === 'uma.share.remove'
-          ? 'removed a share' : (kind === 'uma.approval.answer'
-            ? body.action + 'd a waiting request'
-            : 'rewrote their sharing policy as ALFA'))) +
-        (result.revoked ? '; ' + result.revoked + ' RPT(s) revoked' : '') +
-        '.',
-      detail: { owner: owner, share: String((result.share &&
-                                             result.share.id) || ''),
-                revoked: Number(result.revoked || 0) } });
-    log.debug("Leaving PortalShared.act(). Done.");
-    return ctx.json(res, 200, { ok: true, message: message,
-                                view: this.view(who, at) });
+    const change = function (): Json {
+      log.debug("Entering change().");
+      let result: Json;
+      switch (body.action) {
+        case 'share':
+          result = policy.share(owner, {
+            resource: body.resource, scopes: body.scope,
+            recipientKind: body.recipientKind, recipient: body.recipient,
+            claim: body.claim, expires: body.expires, acr: body.acr,
+            askMe: body.askMe });
+          message = t.text('portalShared.doneShared');
+          kind = 'uma.share.add';
+          break;
+        case 'unshare':
+          result = policy.unshare(owner, String(body.share || ''));
+          message = t.text('portalShared.doneRemoved',
+                           { revoked: (result && result.revoked) || 0 });
+          kind = 'uma.share.remove';
+          break;
+        case 'approve':
+        case 'refuse':
+          result = self.deps.loadClaims().answer(owner,
+            String(body.pending || ''), body.action === 'approve');
+          message = t.text(body.action === 'approve'
+            ? 'portalShared.doneApproved' : 'portalShared.doneRefused');
+          kind = 'uma.approval.answer';
+          break;
+        default:
+          result = policy.setAlfa(owner, String(body.alfa || ''));
+          message = t.text('portalShared.doneAlfa',
+                           { revoked: (result && result.revoked) || 0 });
+          kind = 'uma.policy.alfa';
+          break;
+      }
+      log.debug("Leaving change().");
+      return result;
+    };
+    const told = function (result: Json): unknown {
+      log.debug("Entering told().");
+      if (!result || !result.ok) {
+        const code = String((result && result.code) || 'STS-UMA-0309');
+        // aloneFor() says its own status (STS-UMA-0005, STS-UMA-0006).
+        const status = (result && result.status) ||
+          (code === 'STS-UMA-0306' ? 403
+            : (code === 'STS-UMA-0309' ? 500
+               : 400));
+        log.debug("Leaving told(). " + code);
+        // error-code: none — the owner policy's own code, marked by refuse().
+        return ctx.refuse(res, status, code,
+                          String((result && result.why) || 'Refused.'),
+                          { view: self.view(who, at) });
+      }
+      // WHAT THE ROW CARRIES: the act, the share's id and resource, never a
+      // resource's name nor a recipient's claim value (the owner's data).
+      ctx.audit.audit({
+        action: kind, actor: String(who), protocol: 'UMA 2.0',
+        target: String((result.share && result.share.resourceId) || owner),
+        summary: String(who) + ' ' + (kind === 'uma.share.add'
+          ? 'shared a resource' : (kind === 'uma.share.remove'
+            ? 'removed a share' : (kind === 'uma.approval.answer'
+              ? body.action + 'd a waiting request'
+              : 'rewrote their sharing policy as ALFA'))) +
+          (result.revoked ? '; ' + result.revoked + ' RPT(s) revoked' : '') +
+          '.',
+        detail: { owner: owner, share: String((result.share &&
+                                               result.share.id) || ''),
+                  revoked: Number(result.revoked || 0) } });
+      log.debug("Leaving told(). Done.");
+      return ctx.json(res, 200, { ok: true, message: message,
+                                  view: self.view(who, at) });
+    };
+    // One change to this owner's rows at a time, on every node.
+    const done = this.deps.loadStore().aloneFor(owner, change);
+    log.debug("Leaving PortalShared.act().");
+    return done && typeof done.then === 'function' ? done.then(told)
+                                                   : told(done);
   }
 
   /**

@@ -8748,8 +8748,8 @@
     "text": "SET de partenaires conservés"
   },
   "ssf.foreignInboxMax|description": {
-    "en": "7587eccccb3cf813",
-    "text": "Le nombre maximal de Security Event Tokens provenant de partenaires de fédération conservés par domaine, les plus anciens étant abandonnés en premier. Ce qui est conservé est aussi ce qui permet de reconnaître un jti rejoué."
+    "en": "00b3078e9fcebe97",
+    "text": "Le nombre maximal de Security Event Tokens provenant de partenaires de fédération conservés par domaine, les plus anciens étant abandonnés en premier."
   },
   "ssf.foreignTimeoutMs|label": {
     "en": "e44d029ff1277c96",
@@ -9676,8 +9676,8 @@
     "text": "Une déconnexion arrête les tickets Kerberos antérieurs au KDC"
   },
   "logout.kerberosSignOut|description": {
-    "en": "d05c2f61dde1a95b",
-    "text": "Indique si la déconnexion de quelqu’un appose un INSTANT DE DÉCONNEXION sur son principal Kerberos, après quoi un TGS-REQ portant un ticket dont l’authtime est ANTÉRIEUR est refusé avec KDC_ERR_TGT_REVOKED (20). C’est la seule chose qu’un KDC puisse honnêtement faire au sujet d’un identifiant qu’il a remis et ne peut pas rappeler. KDC_ERR_TGT_REVOKED est un code ENREGISTRÉ dont le texte dit ce qu’il signifie (RFC 4120 section 7.5.9) — mais la spécification ne définit aucun mécanisme qui l’émette, et Kerberos n’a ni déconnexion, ni session, ni révocation ; cet instant est donc une invention plutôt qu’un comportement spécifié. C’est le même levier que possède un véritable KDC : l’échange TGS est le seul moment où le KDC revient dans la boucle. Ce qu’il NE fait PAS, c’est empêcher un ticket de service déjà en cache de fonctionner auprès du service qui l’accepte — rien ne contacte le KDC lors de cet échange — ce qui est un fait de Kerberos plutôt qu’une lacune ici, et /logout l’indique sur la ligne. Un AS-REQ réussit toujours : se déconnecter n’est pas désactiver un compte. Il ne lève PAS l’instant (#111) : son nouveau ticket est accepté, tandis que chaque ticket antérieur à la déconnexion, renouvellement compris, reste refusé jusqu’à ce que le plus récent d’entre eux ne puisse plus être valide. Le DÉSACTIVER laisse le KDC se comporter exactement comme avant l’existence de cette fonctionnalité."
+    "en": "199ad326549118b6",
+    "text": "Indique si la déconnexion de quelqu’un appose un INSTANT DE DÉCONNEXION sur son principal Kerberos, après quoi un TGS-REQ portant un ticket dont l’authtime est ANTÉRIEUR est refusé avec KDC_ERR_TGT_REVOKED (20). C’est la seule chose qu’un KDC puisse honnêtement faire au sujet d’un identifiant qu’il a remis et ne peut pas rappeler. KDC_ERR_TGT_REVOKED est un code ENREGISTRÉ dont le texte dit ce qu’il signifie (RFC 4120 section 7.5.9) — mais la spécification ne définit aucun mécanisme qui l’émette, et Kerberos n’a ni déconnexion, ni session, ni révocation ; cet instant est donc une invention plutôt qu’un comportement spécifié. C’est le même levier que possède un véritable KDC : l’échange TGS est le seul moment où le KDC revient dans la boucle. Ce qu’il NE fait PAS, c’est empêcher un ticket de service déjà en cache de fonctionner auprès du service qui l’accepte — rien ne contacte le KDC lors de cet échange — ce qui est un fait de Kerberos plutôt qu’une lacune ici, et /logout l’indique sur la ligne. Un AS-REQ réussit toujours : se déconnecter n’est pas désactiver un compte. Il ne lève PAS l’instant (#111) : son nouveau ticket est accepté, tandis que chaque ticket antérieur à la déconnexion, renouvellement compris, reste refusé jusqu’à ce que le plus récent d’entre eux ne puisse plus être valide. Le DÉSACTIVER laisse le KDC se comporter exactement comme avant l’existence de cette fonctionnalité. Tant qu’il est activé, la connexion Kerberos de ce service refuse elle aussi un ticket de service antérieur à la déconnexion."
   },
   "logout.ldapDisconnect|label": {
     "en": "9a948003c9516549",

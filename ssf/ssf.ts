@@ -290,6 +290,9 @@ const OPT_OUT_JOB = 'risc.opt-out-effective';
 // This service's own console and portal collecting their streams by RFC 8936
 // poll (#771). See scheduleInternalPoll().
 const INTERNAL_POLL_JOB = 'ssf.internal-poll';
+// Received signals nobody could decide on, decided again.
+const OWED_SIGNALS_JOB = 'ssf.owed-signals';
+const FEDERATION = 'federation:';
 
 /**
  * The Shared Signals Framework transmitter (OpenID SSF 1.0) and its CAEP and
@@ -737,13 +740,14 @@ class SharedSignals {
    * Rewrites an event's subject as a stream's owning client knows the person:
    * an `iss_sub` user (or a complex subject's `user` and `device`) becomes that
    * client's pairwise or ephemeral value. A public client, and a stream no
-   * client owns, get the subject unchanged.
+   * client owns, get the subject unchanged. Null when the client's value
+   * cannot be worked out, and the event is then not for sending.
    *
    * @param record - the stream
    * @param subject - the event's subject
    * @returns the subject for this receiver
    */
-  subjectForReceiver(record: Json, subject: Json): Json {
+  subjectForReceiver(record: Json, subject: Json): Json | null {
     const { log } = this.deps;
     log.debug('Entering SharedSignals.subjectForReceiver().');
     const owner = String((record && record.createdBy) || '');
@@ -778,12 +782,15 @@ class SharedSignals {
         }
       }
     } catch (e: any) {
-      // A pairwise client with no sector: the event goes with the subject
-      // it was built with, and the log says why.
+      // A pairwise client with no sector (OIDC Core section 8.1), or one
+      // whose value could not be derived. It went with the subject it was
+      // built with, which is the public `sub` that client registered not to
+      // be told; no event is the lesser loss, and the caller records it.
       log.debug('Caught in SharedSignals.subjectForReceiver(): ' +
                 ((e && e.message) || e));
       log.warn('ssf: ' + ((e && e.message) || e));
-      return subject;
+      log.debug('Leaving SharedSignals.subjectForReceiver(). Not known.');
+      return null;
     }
     log.debug('Leaving SharedSignals.subjectForReceiver().');
     return copy;
@@ -969,7 +976,22 @@ class SharedSignals {
     // 2026-09-22. It is added here, after the subject-list check above,
     // because "the subject that identifies a stream itself is always
     // implicitly added to the stream".
-    const subject = this.subjectForReceiver(record, asked.subject) ||
+    const told = this.subjectForReceiver(record, asked.subject);
+    if (asked.subject && !told) {
+      log.debug('Leaving SharedSignals.transmitNow(). No subject this ' +
+                'receiver may be told.');
+      return Promise.resolve(this.transmitRefused('STS-SSF-0172', record, uri,
+        {
+          ok: false, delivered: false, jti: '',
+          why: 'The client that owns this stream is told a pairwise or ' +
+               'ephemeral subject, and the one for this person could not be ' +
+               'worked out — usually because it has no redirect URI, or ' +
+               'several hosts of them, and names no sector_identifier_uri. ' +
+               'The event is ' +
+               'not sent with the public subject. Give the client a ' +
+               'sector_identifier_uri on /admin/applications.' }));
+    }
+    const subject = told ||
       (pipeEvent ? { format: 'opaque', id: String(record.stream_id) } : null);
     const claims: Json = events.buildSet({
       issuer: record.iss,
@@ -2075,6 +2097,67 @@ class SharedSignals {
     });
     log.debug('Leaving SharedSignals.scheduleInternalPoll(). On the ' +
               'scheduler.');
+  }
+
+  /**
+   * Registers the `ssf.owed-signals` cluster scheduler job, once.
+   */
+  scheduleOwedSignals(): void {
+    const { log } = this.deps;
+    log.debug('Entering SharedSignals.scheduleOwedSignals().');
+    const scheduler = require('../cluster/scheduler');
+    if (!scheduler.job(OWED_SIGNALS_JOB)) {
+      scheduler.register({
+        id: OWED_SIGNALS_JOB,
+        title: 'Received signals that are still to be decided on',
+        describe: 'Decides again on every Security Event Token this ' +
+                  'service received, from itself or from a federation ' +
+                  'partner, that the signal-response policy could not ' +
+                  'answer when it arrived, and takes each reaction once.',
+        owner: 'ssf/ssf.ts',
+        kind: 'cluster',
+        everyMs: function () {
+          return 60 * 1000;
+        },
+        run: () => {
+          return this.answerOwedSignals();
+        }
+      });
+    }
+    log.debug('Leaving SharedSignals.scheduleOwedSignals().');
+  }
+
+  /**
+   * The `ssf.owed-signals` job's body: every receiver something waits for,
+   * in every realm.
+   *
+   * @returns a promise of the totals
+   */
+  async answerOwedSignals(): Promise<Json> {
+    const { log, realms, errorCodes, receivers } = this.deps;
+    log.debug('Entering SharedSignals.answerOwedSignals().');
+    const total = { answered: 0, owed: 0 };
+    for (const realm of realms.list()) {
+      await realms.run(realm, async function () {
+        for (const receiver of require('./owed_signals').receivers()) {
+          try {
+            const one = receiver.indexOf(FEDERATION) === 0
+              ? await require('./ssf_transmitters')
+                .answerOwed(receiver.slice(FEDERATION.length))
+              : await receivers.answerOwed(receiver);
+            total.answered += one.answered;
+            total.owed += one.owed;
+          } catch (e) {
+            log.error(errorCodes.tag('STS-SSF-0173') + 'ssf: what waits ' +
+                      'for ' + receiver + ' could not be decided on: ' +
+                      ((e && e.message) || e));
+          }
+        }
+      });
+    }
+    log.debug('Leaving SharedSignals.answerOwedSignals(). ' +
+              JSON.stringify(total));
+    return total;
   }
 
   // The job's body: one opt-out-effective per account that is due.
@@ -6411,6 +6494,7 @@ class SharedSignals {
     instance.scheduleMaintenance();
     instance.scheduleOptOuts();
     instance.scheduleInternalPoll();
+    instance.scheduleOwedSignals();
     instance.provideCapability();
     instance.installHooks();
     instance.seedOwnReceivers();
@@ -6472,6 +6556,8 @@ export = {
   maintainStreams: slot.forward('maintainStreams'),
   transmitterVerification: slot.forward('transmitterVerification'),
   sweepSignals: slot.forward('sweepSignals'),
+  // The `ssf.owed-signals` job's body.
+  answerOwedSignals: slot.forward('answerOwedSignals'),
   consoleReport: slot.forward('consoleReport'),
   consoleAction: slot.forward('consoleAction'),
   CONSOLE_ACTIONS: SharedSignals.CONSOLE_ACTIONS,

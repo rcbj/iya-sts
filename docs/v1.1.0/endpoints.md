@@ -177,7 +177,7 @@ them can drift from what the service does:
 | `GET /oauth2/fapi` | The FAPI profile in force (`oauth2.fapi`, or a named authorization server's own at `/{id}/oauth2/fapi`) and every FAPI 1.0 Baseline requirement with how it is enforced |
 | `GET /admin-api/openapi.json` | The Management API OpenAPI document, generated from its model in `models/api/` |
 | `GET /admin/api-explorer` | The same, in a small explorer that also shows the `curl` line. A page of the **admin console**, behind its session and roles — not under `/admin-api`, which requires an access token a browser cannot carry |
-| `GET /spiffe` | The trust domain, every socket this process has bound — the default realm's four and two more for each realm whose SPIFFE is turned on, each row naming its realm — and all 42 SPIRE methods with a reason for each of the six that are unimplemented. Reached under a realm prefix it is that realm's answer |
+| `GET /spiffe` | The trust domain, every socket this process has bound for the realm asked, and all 42 SPIRE methods with a reason for each of the six that are unimplemented. Reached under a realm prefix it is that realm's answer |
 | `GET /admin/ldap/service` | The directory's state, both listeners separately, and the fact that it is schemaless |
 | `GET /federation` | Every configured federation relationship in both directions, and the URL to give each partner |
 | `GET /admin/ldap/federations` | The federation register as the directory holds it, with its schema — and the one container here where an `ldapmodify` is a security change |

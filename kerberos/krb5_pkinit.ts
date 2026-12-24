@@ -585,9 +585,10 @@ class Krb5Pkinit {
       Promise<Json> {
     const { log, cryptoLib, pki, realms, codec } = this.deps;
     log.debug('Entering Krb5Pkinit.checkCertificate().');
+    // Certificates and no signature: nothing says which of them signed.
     const signer = signed.signerInfos[0];
     const leaf = signed.certificates.filter(function (one: Buffer) {
-      return cryptoLib.pkinitSignerIdentifies(signer.sid, one);
+      return !!signer && cryptoLib.pkinitSignerIdentifies(signer.sid, one);
     })[0];
     const realmId = String(realms.currentId() || '');
     const anchorsPem: string[] = pki.trustAnchorsFor(realmId);
@@ -758,24 +759,28 @@ class Krb5Pkinit {
     log.debug('Entering Krb5Pkinit.binding().');
     const names = (cname && cname.name) || [];
     const asked = names.join('/') + '@' + realm;
+    // COMPARED COMPONENT BY COMPONENT (2026-12-22): joined, the two
+    // components `a`, `b` and the one component `a/b` read the same.
+    const exactly = JSON.stringify([names, realm]);
+    let foreignSan = false;
     const sans: string[] = [];
     for (const der of facts.pkinitSans) {
       try {
         const one = codec.readKrb5PrincipalName(new Uint8Array(der));
         sans.push(one.name.name.join('/') + '@' + one.realm);
+        foreignSan = foreignSan ||
+          JSON.stringify([one.name.name, one.realm]) !== exactly;
       } catch (e) {
         log.debug('Caught in Krb5Pkinit.binding(): ' + ((e && e.message) || e));
         sans.push('(an id-pkinit-san that does not decode)');
+        foreignSan = true;
       }
     }
-    const foreign = sans.filter(function (one) {
-      return one !== asked;
-    });
-    if (foreign.length) {
+    if (foreignSan) {
       log.debug('Leaving Krb5Pkinit.binding(). The SAN names another.');
       return this.refuse(codec.ERROR.CLIENT_NAME_MISMATCH, 'STS-KRB-0188',
                          'the client certificate\'s id-pkinit-san names ' +
-                         foreign.join(', ') + ', not ' + asked);
+                         sans.join(', ') + ', not ' + asked);
     }
     if (names.length !== 1) {
       log.debug('Leaving Krb5Pkinit.binding(). Not a person\'s name.');
@@ -804,8 +809,14 @@ class Krb5Pkinit {
           ? String(found.record.keySource || '') : '';
       }
     } catch (e) {
+      // WHOSE IT IS COULD NOT BE ASKED (2026-12-22). An id-pkinit-san may
+      // bind a certificate the directory knows nothing of, never one it
+      // could not be asked about: the answer may have been another person.
       log.debug('Caught in Krb5Pkinit.binding(): ' + ((e && e.message) || e));
-      held = false;
+      log.debug('Leaving Krb5Pkinit.binding(). The lookup failed.');
+      return this.refuse(codec.ERROR.CLIENT_NAME_MISMATCH, 'STS-KRB-0278',
+                         'whose the client certificate is could not be ' +
+                         'looked up just now');
     }
     if (held) {
       log.debug('Leaving Krb5Pkinit.binding(). On the entry.');

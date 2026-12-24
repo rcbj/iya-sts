@@ -321,6 +321,19 @@ async function run(t) {
                                             authnRequest(spX, '_x5'))),
             'a newer document ends the refusal');
 
+    // One that is not a date says nothing about expiry, and hides none.
+    const spVague = newSp('vague');
+    ['next week', ''].forEach(function (own) {
+      const vague = spMetadata.upload(spVague, aggregate(
+        entity(spVague, { validUntil: own || '2001-01-01T00:00:00Z' }),
+        { validUntil: own ? inSeconds(600) : 'next week' }));
+      t.check(!vague.ok && /not an xs:dateTime/.test(
+                String((vague.errors || [])[0])),
+              'a validUntil that is not a date is refused, ' +
+              (own ? 'on the entity' : 'around an expired one'),
+              JSON.stringify(vague));
+    });
+
     // The effective validUntil is the earliest in the chain.
     const spChain = newSp('chain');
     const chained = spMetadata.upload(spChain, aggregate(

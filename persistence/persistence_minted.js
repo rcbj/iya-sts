@@ -1750,6 +1750,7 @@ function applyLocally(store, realmId, key, value, remove) {
       if (typeof store.remove === 'function') {
         store.remove(realmId, key);
       }
+      noteEnded(store, realmId, key);
       log.debug("Leaving applyLocally().");
       return true;
     }
@@ -1815,6 +1816,54 @@ function mergedWithHeld(store, realmId, key, value) {
              'it replaces it.');
     return value;
   }
+}
+
+// ---------------------------------------------------------------------------
+// A KEY ENDED HERE (2026-12-24). Its row is in the store until the delete
+// commits, and a read begun before that is applied after it, so a store that
+// reads rows of its own (`authn/session_window.ts`) asks before it holds one.
+// A delete no save has taken yet is in the journal, with nothing held under
+// its key; the ones taken are remembered, the latest ENDED_KEYS_MAX of them.
+// Hot paths, once per row: no Entering/Leaving pairs.
+// ---------------------------------------------------------------------------
+const ENDED_KEYS_MAX = 20000;
+const endedKeys = new Set();
+
+function noteEnded(store, realmId, key) {
+  if (!store || store.tombstone !== true) {
+    return;
+  }
+  if (endedKeys.size >= ENDED_KEYS_MAX) {
+    endedKeys.delete(endedKeys.values().next().value);
+  }
+  endedKeys.add(demandId(store.handle, realmId, key));
+}
+
+/**
+ * Whether a key was deleted by this process, so that a row the store still
+ * has under it, or a read of it begun earlier, is not to be served.
+ *
+ * @param handle - the store's handle
+ * @param realmId - the realm
+ * @param key - the row's name
+ * @returns true when this process ended it
+ */
+function endedHere(handle, realmId, key) {
+  const store = realms.handleFor(handle);
+  if (!store || store.tombstone !== true ||
+      typeof store.read !== 'function') {
+    return false;
+  }
+  const held = store.read(realmId, key);
+  if (held && held.present) {
+    return false;
+  }
+  if (endedKeys.has(demandId(store.handle, realmId, key))) {
+    return true;
+  }
+  const byRealm = journal.get(store.handle);
+  const keys = byRealm && byRealm.get(String(realmId));
+  return !!keys && keys.has(String(key));
 }
 
 // Hot path: note() runs inside every sessions.set. No Entering/Leaving
@@ -2163,6 +2212,7 @@ function rowsFrom(entries) {
     const present = row.read(realmId, key);
     if (!present || !present.present) {
       const gone = columnsFor(handle, realmId, storedKey(row, key));
+      noteEnded(row, realmId, key);
       deletes.push({ handle: handle, realm: realmId,
                      key: gone.key, keySealed: gone.keySealed,
                      // The key as the STORE knows it, for the retry — see
@@ -5593,6 +5643,7 @@ function reset() {
   reserving = null;
   inFlightDemand.clear();
   journal.clear();
+  endedKeys.clear();
   scheduler = null;
   flushAsked = false;
   requeuing = false;
@@ -5855,6 +5906,7 @@ module.exports = {
     log.debug("Leaving setDemandBridge().");
   },
   journalled: journalled,
+  endedHere: endedHere,
   // A batch of rows by key, and the newest window by sort value (#883):
   // the scheduler's tick and its page, which do not hold the run history.
   readMany: onDemandReadMany,

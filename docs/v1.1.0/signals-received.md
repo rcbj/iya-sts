@@ -184,6 +184,14 @@ they are:
 You can change the list in the policy without a new release (see
 [XACML](xacml.md)).
 
+If the policy can't be read or can't give an answer when an event arrives, the
+event is accepted and stays owed: its row says *not decided yet*, the log
+carries `STS-SSF-0110`, and the `ssf.owed-signals` scheduler job asks again
+every minute. Each reaction is taken once, and only on what was there when the
+event arrived. `STS-SSF-0173` says what is still waiting. A disabled policy is
+an answer: nothing is done. An event is given up after 29 days
+(`STS-SSF-0175`).
+
 These rules can't be relaxed by any policy:
 
 - **An event is acted on only if its signature verified**, whatever

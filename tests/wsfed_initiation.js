@@ -404,6 +404,30 @@ function childMain() {
       note(config.value('global.mode') === 'product',
            'g0 (product). (the process is in product mode)',
            config.value('global.mode'));
+      // THE SIGN-OUT PAGE'S WAY BACK (2026-12-22): a registered address
+      // of the relying party named, and nothing else the request says.
+      const backTo = async function (wreply, rp) {
+        const page = await browser(port).go('GET', '/wsfed?' +
+          new URLSearchParams(Object.assign({ wa: 'wsignout1.0',
+            wreply: wreply }, rp ? { wtrealm: rp } : {})).toString());
+        return page.status === 200 &&
+          page.text.indexOf('href="' + wreply + '"') >= 0;
+      };
+      const ELSEWHERE = 'https://elsewhere.wsfed-initiation.example/x';
+      note(await backTo(REPLY_OPEN, RP_OPEN),
+           'h1 (product). a sign-out page links back to the wreply its ' +
+           'relying party registered');
+      note(!(await backTo(ELSEWHERE, RP_OPEN)) &&
+           !(await backTo(REPLY_OPEN, RP_PLAIN)) &&
+           !(await backTo(REPLY_OPEN, '')) &&
+           await refusedWith('STS-WSFED-0043') === false,
+           'h2 (product). and to no other address: one nobody registered, ' +
+           'another relying party\'s, or one with no relying party named');
+      config.clearOverride('global.mode');
+      note(await backTo(ELSEWHERE, RP_OPEN) &&
+           !(await backTo('javascript:alert(1)', RP_OPEN)),
+           'h3. development takes any http(s) address, and only those');
+      config.setOverride('global.mode', 'product');
       const wrongly = browser(port);
       const wrongAt = String((await wrongly.go('GET', link(RP_OPEN, {
         wctx: 'product' }))).headers.location || '');

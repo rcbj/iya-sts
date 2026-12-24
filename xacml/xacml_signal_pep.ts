@@ -33,7 +33,9 @@
 // received SET unless it verified — is enforced by the receiver before it
 // asks, so no policy an operator writes can relax it.
 //
-// **IT NEVER THROWS.** A reaction that could not be decided is not taken.
+// **IT NEVER THROWS.** A reaction that could not be decided is not taken, and
+// is named in `undecided`, so that the receiver can ask again
+// (`ssf/owed_signals.ts`). A DISABLED policy has decided: nothing.
 //
 // A LIBRARY (rule 3): it registers no route. The receivers reach it LAZILY,
 // when a push arrives, and a process without the XACML family ends nothing.
@@ -69,6 +71,8 @@ interface LoadedPolicy {
   name?: string;
   builtIn?: boolean;
   why?: string;
+  // Turned off by an administrator, which is an answer: no reaction.
+  disabled?: boolean;
 }
 
 interface XacmlSignalPepDeps {
@@ -141,8 +145,8 @@ class XacmlSignalPep {
    * built-in template when there is none.
    *
    * A disabled entry does not fall back to the built-in one.
-   * @returns `{ policy, name, builtIn }`, or `{ why }` when no policy can
-   * decide
+   * @returns `{ policy, name, builtIn }`, or `{ why, disabled }` when no
+   * policy can decide
    */
   responsePolicy(): LoadedPolicy {
     const { log, store, templates } = this.deps;
@@ -160,7 +164,8 @@ class XacmlSignalPep {
       log.debug("Leaving XacmlSignalPep.responsePolicy(). Disabled.");
       return { why: 'the policy "' + name + '" is DISABLED, so no received ' +
                     'signal is acted on — and it does not fall back to the ' +
-                    'built-in one, because disabling it is a deliberate act' };
+                    'built-in one, because disabling it is a deliberate act',
+               disabled: true };
     }
     try {
       const policy = store.parseDocument(row.document);
@@ -220,43 +225,75 @@ class XacmlSignalPep {
    * logged (STS-SSF-0110), and an evaluation that throws permits nothing.
    * Whether the event verified is the receiver's check, made before this.
    * @param signal - what arrived, as the receiver states it
-   * @returns `{ reactions, policy, builtIn, why }`, `reactions` the permitted
-   * `RESPONSE` values
+   * @param quiet - true to log nothing, for a caller that says it once for
+   * many
+   * @returns `{ reactions, policy, builtIn, why, undecided }`, `reactions`
+   * the permitted `RESPONSE` values and `undecided` those that could be
+   * neither permitted nor refused, `why` saying why not
    */
-  decide(signal: ReceivedSignal): Json {
+  decide(signal: ReceivedSignal, quiet?: boolean): Json {
     const { log, pdp, pip, store, model, errorCodes } = this.deps;
     log.debug("Entering XacmlSignalPep.decide(). " + signal.event);
-    const loaded = this.responsePolicy();
+    const say = function (why: string): void {
+      log.debug("Entering say().");
+      if (!quiet) {
+        log.warn(errorCodes.tag('STS-SSF-0110') + 'ssf: no reaction to a ' +
+                 signal.event + ' received by the ' + signal.surface +
+                 ' could be decided: ' + why + '.');
+      }
+      log.debug("Leaving say().");
+    };
+    let loaded: LoadedPolicy;
+    try {
+      loaded = this.responsePolicy();
+    } catch (e) {
+      log.debug("Caught in XacmlSignalPep.decide(): " +
+                ((e && e.message) || e));
+      loaded = { why: 'the policy could not be read: ' +
+                      ((e && e.message) || e) };
+    }
     if (!loaded.policy) {
-      log.warn(errorCodes.tag('STS-SSF-0110') + 'ssf: no reaction to a ' +
-               signal.event + ' received by the ' + signal.surface +
-               ' could be decided: ' + loaded.why + '.');
+      say(String(loaded.why));
       log.debug("Leaving XacmlSignalPep.decide(). No policy.");
-      return { reactions: [], policy: this.policyName(), why: loaded.why };
+      return { reactions: [], policy: this.policyName(), why: loaded.why,
+               undecided: loaded.disabled ? [] : Object.values(RESPONSE) };
     }
     const reactions: string[] = [];
+    const undecided: string[] = [];
     Object.keys(RESPONSE).forEach(function (key: string): void {
       const action = RESPONSE[key];
       const request = this.buildRequest(signal, action);
       let answer: Json = null;
       try {
         answer = pdp.evaluate(loaded.policy, request, {
-          repository: store.repository(),
+          repository: store.repository(), extended: true,
           resolver: pip.resolverFor(request) });
       } catch (e) {
         log.debug("Caught in XacmlSignalPep.decide(): " +
                   ((e && e.message) || e));
         // An evaluation that threw decides nothing: the reaction is not
-        // taken, as an Indeterminate under deny-unless-permit would say.
+        // taken now, and is still owed.
         answer = null;
       }
       if (answer && answer.decision === model.DECISION.PERMIT) {
         reactions.push(action);
+        return;
+      }
+      // An Indeterminate{D} could not have been a Permit, so it refuses as
+      // a Deny does. Any other Indeterminate is no answer.
+      if (!answer || (answer.decision === model.DECISION.INDETERMINATE &&
+          answer.extendedDecision !== model.DECISION.INDETERMINATE_D)) {
+        undecided.push(action);
       }
     }, this);
+    const why = undecided.length ? 'the policy could not be evaluated for ' +
+      undecided.join(', ') : '';
+    if (why) {
+      say(why);
+    }
     log.debug("Leaving XacmlSignalPep.decide(). " + reactions.join(', '));
     return { reactions: reactions, policy: loaded.name || this.policyName(),
-             builtIn: !!loaded.builtIn, why: '' };
+             builtIn: !!loaded.builtIn, why: why, undecided: undecided };
   }
 }
 

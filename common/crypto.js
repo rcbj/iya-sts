@@ -80,6 +80,7 @@
 // ---------------------------------------------------------------------------
 
 const nodeCrypto = require('crypto');
+const jsonldBounds = require('./crypto_impl/jsonld_bounds');
 const zlib = require('zlib');
 const forge = require('node-forge');
 // FORGE'S GENERATOR IS NODE'S (#65, section 13). forge keeps a Fortuna DRBG
@@ -2593,7 +2594,12 @@ function encryptElement(xml, certPem, opts) {
   const body = cipher.tagBytes
     ? iv + c.output.getBytes() + c.mode.tag.getBytes()
     : iv + c.output.getBytes();
-  const certB64 = certPem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  // THE CERTIFICATE THAT WAS READ, RE-ENCODED, AND NOTHING ELSE OF WHAT WAS
+  // PASTED (2026-12-22). Taking the PEM armour off the text kept whatever
+  // stood beside the certificate: a private key pasted with it was sent, in
+  // every token, to whoever could see the message.
+  const certB64 = new nodeCrypto.X509Certificate(certPem).raw
+    .toString('base64');
   const contentKey = Buffer.from(key, 'binary');
   const recipientInfo = '<ds:X509Data><ds:X509Certificate>' + certB64 +
     '</ds:X509Certificate></ds:X509Data>';
@@ -4399,6 +4405,46 @@ function jwsSignatureValid(alg, key, signingInput, signature) {
   const ok = checkPreparedSignature(prepared, key);
   log.debug('Leaving jwsSignatureValid(). ' + ok);
   return ok;
+}
+
+// ---------------------------------------------------------------------------
+// WHICH SIGNATURE THIS IS, for a memory of the ones already used. The text of
+// a JWS is no name for it, because one signature has several:
+//
+//   * its base64url may be respelled (a padding `=`, an octet the decoder
+//     skips, unused low bits of the last character) and decode alike;
+//   * an ECDSA signature (r, s) verifies as (r, n - s) too, and anybody can
+//     compute the one from the other without the key.
+//
+// So a signature is named by its octets, an ECDSA one by its r alone, and a
+// composite, whose traditional half may be ECDSA, by the 32 octets its ML-DSA
+// half opens with (the commitment). Each of those is one signing's and no
+// other's, and none can be changed without the signature failing. The rest
+// (RSA, EdDSA, HMAC, ML-DSA, SLH-DSA) have one form that verifies. Called only
+// for a signature that DID verify.
+// ---------------------------------------------------------------------------
+const COMPOSITE_NAME_OCTETS = 32;
+
+/**
+ * Names a verified JWS signature for a memory of used ones: the same string
+ * for every way the one signature can be written.
+ *
+ * @param alg - the JWS algorithm
+ * @param signature - the signature's octets
+ * @returns the name
+ */
+function jwsSignatureName(alg, signature) {
+  log.debug('Entering jwsSignatureName(). alg=' + alg);
+  const spec = jwsSpec(alg);
+  const octets = Buffer.from(signature);
+  let kept = octets.length;
+  if (spec.family === 'ec') {
+    kept = octets.length / 2;
+  } else if (spec.family === 'pq' && /-(?:ES|Ed)\d+$/.test(alg)) {
+    kept = COMPOSITE_NAME_OCTETS;
+  }
+  log.debug('Leaving jwsSignatureName().');
+  return octets.subarray(0, kept).toString('base64url');
 }
 
 // ---------------------------------------------------------------------------
@@ -16509,6 +16555,11 @@ async function zcapVerifyDelegation(doc, options) {
   log.debug("Entering zcapVerifyDelegation(). " + o.cryptosuite);
   let result;
   try {
+    // Before the library reads it: the capability is the presenter's.
+    const tooLarge = jsonldBounds.problemWith(doc);
+    if (tooLarge) {
+      throw new Error(tooLarge);
+    }
     const lib = await zcapLibraries();
     let verifyOptions;
     if (o.cryptosuite === ZCAP_LEGACY_SUITE) {
@@ -18987,6 +19038,10 @@ function certificateNameMatches(cert, expected) {
  * @namespace
  */
 module.exports = {
+  // How large a JSON-LD document may be, and what of it nothing would sign:
+  // `common/crypto_impl/jsonld_bounds.js`.
+  jsonldProblem: jsonldBounds.problemWith,
+  jsonldDropped: jsonldBounds.droppedReference,
   // --- section 18: certificate field checks (#1360) ---
   CERTIFICATE_ROLES: CERTIFICATE_ROLES,
   KEY_USAGE_BITS: KEY_USAGE_BITS,
@@ -19198,6 +19253,7 @@ module.exports = {
   isPqJwsAlg: isPqJwsAlg,
   // The byte-level halves of the JOSE doors (#202): what external test
   // vectors are held to. See each function's head.
+  jwsSignatureName: jwsSignatureName,
   jwsSignatureValid: jwsSignatureValid,
   jwsSignatureOver: jwsSignatureOver,
   sealJweContent: sealJweContent,

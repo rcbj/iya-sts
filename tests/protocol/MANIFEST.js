@@ -1720,6 +1720,17 @@ const JOBS = [
   // modes (a skip ignored in product, a CA file honoured), the RFC 9728
   // import under federation's policy, and XACML's in-force view.
   { file: 'sts_outbound_tls.js',         browser: false },
+  // A partner's genuine answer in the wrong place: used twice, at another
+  // relationship, in another browser, past its window, or addressed
+  // elsewhere, in SAML 1.1, SAML 2.0 and WS-Federation and in both modes.
+  // Its product realm needs a key-encryption key and a store, as every
+  // product and store stack has.
+  { file: 'sts_federation_answer_binding.js', browser: false, local: true },
+  // What the registers keep, take and answer: a registered client's
+  // credentials in no stored document, one policy root under ten promotions
+  // at once, ALFA that would lose a rule refused, one device per key, and a
+  // declared wtrealm. Its product realm needs what the job above needs.
+  { file: 'sts_register_rules.js',       browser: false, local: true },
   // #104 (2026-09-23): the deliberate defects and the loosening SPIFFE
   // switches — refused on write in a product realm, and ignored where they
   // are read once a realm holding them is switched to product (the ID
@@ -2799,6 +2810,13 @@ const JOBS = [
   // the identity-provider-initiated doors of WS-Federation, SAML 2.0 and
   // SAML 1.1: stepped up once, refused when still unmet (wsfed_initiation
   // g, saml_initiation D).
+  // A rise of risk its policy could not decide on, answered at the person's
+  // next sign-in or by the risk.owed-reactions job, once.
+  { file: 'sts_risk_owed_reactions.js', browser: false, local: true },
+  // Received signals the signal-response policy could not decide on, from a
+  // partner by push and by poll and at the portal, answered by the
+  // ssf.owed-signals job, once and in order.
+  { file: 'sts_ssf_owed_signals.js', browser: false, local: true },
   { file: 'sts_risk_initiation.js', browser: false, local: true,
     optIn: '444' },
   // ---------------------------------------------------------------------
@@ -2933,6 +2951,16 @@ const JOBS = [
     optIn: '444' },
   // D12 (#444): UMA's PAT refusals and the claims interaction endpoint by
   // code (uma_protection 0103, 0105-0107; uma_claims 0400, 0407).
+  // Who an RPT is issued to and what it is upgraded from. Its own realm.
+  { file: 'sts_uma_party.js', browser: false, local: true,
+    optIn: '444' },
+  // The mail to an owner whose approval a request waits for, from the
+  // `capture` transport's outbox. Its own realm.
+  { file: 'sts_uma_owner_mail.js', browser: false, local: true },
+  // Whom a declared issuer's `<name>@partner.example` names: nobody, at both
+  // assertion grants, the token exchange and a UMA claim_token. Its own
+  // product realm.
+  { file: 'sts_assertion_outside_names.js', browser: false, local: true },
   { file: 'sts_uma_pat_codes.js', browser: false, local: true,
     optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through

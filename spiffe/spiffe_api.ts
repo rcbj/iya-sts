@@ -1574,19 +1574,35 @@ class SpiffeApi {
         }
         const svid = await ca.signCsr(Buffer.from(csr), caller.spiffeId,
                                       { ttl: self.agentSvidTtl() });
+        // READ AGAIN, BECAUSE SIGNING WAITED (2026-12-22): the agent may have
+        // been deleted or banned meanwhile. A deleted one is not made again
+        // by recording the renewal, and a banned one gets no SVID —
+        // `recordAttestation()` reads the ban itself and answers it.
+        const still = registry.agentById(caller.spiffeId);
+        if (!still) {
+          errorCodes.mark(call, 'STS-SPIFFE-0050');
+          throw rpc.notFound('The agent ' + caller.spiffeId + ' was deleted ' +
+                             'while its renewal was being signed. Call ' +
+                             'AttestAgent to come back.');
+        }
         // The renewal is recorded as an attestation of the SAME kind the agent
         // already had. It is not a new attestation — nothing was attested here,
         // the agent proved possession of an SVID this server issued — so the
         // attestation type is carried over rather than invented, and the
         // selectors are left exactly as they were.
-        registry.recordAttestation(caller.spiffeId, {
-          attestationType: agent.attestationType,
-          selectors: agent.selectors,
-          canReattest: agent.canReattest,
+        const recorded = registry.recordAttestation(caller.spiffeId, {
+          attestationType: still.attestationType,
+          selectors: still.selectors,
+          canReattest: still.canReattest,
           svidHash: crypto.digest('sha256', svid.certificateDer, 'hex')
             .slice(0, 32),
           expiresAt: svid.expiresAt
         });
+        if (recorded && recorded.banned) {
+          errorCodes.mark(call, 'STS-SPIFFE-0052');
+          throw rpc.permissionDenied('The agent ' + caller.spiffeId +
+                                     ' is banned.');
+        }
         stats.recordSvid('X.509', {
           subject: caller.spiffeId, entryId: '', serial: svid.serialHex,
           expiresAt: svid.expiresAt, certificate: svid.certificate

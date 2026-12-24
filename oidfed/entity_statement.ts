@@ -293,21 +293,23 @@ class EntityStatement {
     if (!jwks || typeof jwks !== 'object' || !Array.isArray(jwks.keys) ||
         !jwks.keys.length) {
       problem = 'is not a JWK Set with at least one key';
+    } else if (jwks.keys.length > 256) {
+      problem = 'holds more than ' + 256 + ' keys';
     } else {
-      const kids: string[] = [];
+      const kids = new Set<string>();
       for (let i = 0; i < jwks.keys.length && !problem; i++) {
         const key = jwks.keys[i];
         if (!key || typeof key !== 'object' || typeof key.kty !== 'string') {
           problem = 'holds a member that is not a JWK';
         } else if (typeof key.kid !== 'string' || !key.kid) {
           problem = 'holds a key without a kid';
-        } else if (kids.indexOf(key.kid) >= 0) {
+        } else if (kids.has(key.kid)) {
           problem = 'holds two keys with the kid "' + key.kid + '"';
         } else if (key.d !== undefined || key.p !== undefined ||
                    key.priv !== undefined || key.k !== undefined) {
           problem = 'holds private or symmetric key material';
         } else {
-          kids.push(key.kid);
+          kids.add(key.kid);
         }
       }
     }

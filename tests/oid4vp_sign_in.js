@@ -753,6 +753,27 @@ function childMain() {
     note(r.status === 400 && r.code === 'STS-VC-0057',
          '4b. a second response to a sign-in is refused, STS-VC-0057',
          r.status + ' ' + r.code);
+    // TWO ANSWERS AT ONCE (2026-12-22): both used to pass the check that
+    // reads the verdict, which is written once a verification has finished.
+    const raced = await start(browser(), pendingSignIn());
+    const twice = await Promise.all([0, 1, 2].map(function () {
+      return respond(raced, present(alice.credential, aliceKey,
+                                    raced.requestObject.nonce, aud));
+    }));
+    note(twice.filter(function (one) {
+      return one.status === 200;
+    }).length === 1 && twice.filter(function (one) {
+      return one.status === 400 &&
+             /already been answered/.test(one.text);
+    }).length === 2,
+         '4b-ii. and of three sent at once one is accepted',
+         twice.map(function (one) {
+           return one.status + ' ' + one.text.slice(0, 90);
+         }).join(' | '));
+    // Collected, so section 3g finds no other answered sign-in waiting.
+    await collect(raced.who, raced, twice.map(function (one) {
+      return one.json && one.json.redirect_uri;
+    }).filter(Boolean)[0]);
     r = await collect(browser2, s, redirect);
     note(r.status === 403 && r.code === 'STS-VC-0055' && !sessionCookie(r),
          '4c. the response_code does not let another browser finish it',
@@ -1409,6 +1430,79 @@ function childMain() {
            'accepted', JSON.stringify(decided && decided.verdict &&
                                       decided.verdict.ok));
     }
+    // WHAT WAS ACCEPTED IS NOT REPLACED, AND A LATE ANSWER IS NOT TAKEN
+    // (2026-12-22): both held for a sign-in only.
+    const outcomeOf = function (state) {
+      return realms.run(DEFAULT, function () {
+        return verifier.verificationOutcome(state);
+      });
+    };
+    r = await request(port, 'POST', '/oid4vp/response', {
+      form: { state: barRo.state, error: 'access_denied' } });
+    let kept7 = await outcomeOf(barRo.state);
+    note(r.status === 400 && r.code === 'STS-VC-0057' &&
+         kept7.verdict.ok === true,
+         '7b-ii. an answer after the accepted one is refused, STS-VC-0057, ' +
+         'and the outcome stands', r.status + ' ' + r.code);
+    const plainStart = async function () {
+      return realms.run(DEFAULT, function () {
+        return verifier.startVerification(
+          { protocol: 'http', originalUrl: '/',
+            headers: { host: '127.0.0.1:' + port },
+            get: function (n) {
+              return String(n).toLowerCase() === 'host'
+                ? '127.0.0.1:' + port : undefined;
+            } },
+          {}, 'body');
+      });
+    };
+    const answered7 = async function (started) {
+      return request(port, 'POST', '/oid4vp/response', {
+        form: { state: started.record.state, vp_token: JSON.stringify({
+          [DCQL_ID]: [present(barCred.credential, barKey,
+                              started.record.nonce,
+                              started.record.clientId)] }) } });
+    };
+    const racing = await plainStart();
+    await realms.run(DEFAULT, function () {
+      racing.record.requested = [];
+      verifier.saveTransaction(racing.record);
+    });
+    const both = await Promise.all([answered7(racing), answered7(racing)]);
+    kept7 = await outcomeOf(racing.record.state);
+    note(both.filter(function (one) {
+      return one.status === 200;
+    }).length === 1 && kept7.verdict.ok === true,
+         '7b-iii. of two sent at once one is accepted',
+         both.map(function (one) {
+           return one.status + ' ' + one.text.slice(0, 160);
+         }).join(' | '));
+    const lateOne = await plainStart();
+    await realms.run(DEFAULT, function () {
+      lateOne.record.requested = [];
+      lateOne.record.expires = Date.now() - 1000;
+      verifier.saveTransaction(lateOne.record);
+    });
+    r = await answered7(lateOne);
+    note(r.status === 400 && r.code === 'STS-VC-0036',
+         '7b-iv. one after the request expired is refused, STS-VC-0036',
+         r.status + ' ' + r.code);
+    // AN ENCRYPTED ANSWER IS THE TRANSACTION'S WHOSE KEY IT USES.
+    const sealed = await start(browser(), pendingSignIn());
+    const other = await start(browser(), pendingSignIn());
+    const sealTo = ((sealed.requestObject.client_metadata || {}).jwks ||
+      { keys: [] }).keys.filter(function (k) {
+      return k.alg === 'ECDH-ES';
+    })[0];
+    r = await request(port, 'POST', '/oid4vp/response', { form: {
+      response: require(ROOT + '/common/crypto').encryptJweCompact(
+        JSON.stringify({ state: other.requestObject.state, vp_token: {
+          [DCQL_ID]: [present(barCred.credential, barKey,
+                              other.requestObject.nonce, aud)] } }),
+        { alg: 'ECDH-ES', enc: 'A128GCM', jwk: sealTo }) } });
+    note(r.status === 400 && r.code === 'STS-VC-0096',
+         '7b-v. an encrypted answer naming another request\'s state is ' +
+         'refused, STS-VC-0096', r.status + ' ' + r.code);
     // A START THAT NAMED NO PAGE (#594): the Response Endpoint answers an
     // empty object — OpenID4VP 1.0 section 8.2's MAY — where it named the
     // service's own demonstration page until then.

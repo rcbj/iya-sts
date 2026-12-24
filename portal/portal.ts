@@ -334,22 +334,25 @@ class Portal {
     // arrived either way. **DELIBERATELY NOT RATE LIMITED**: a limiter would
     // silently drop somebody's account-disabled notice under load.
     // -----------------------------------------------------------------------
-    target.post(BASE + '/signals/receive', function (req: Json, res: Json) {
+    target.post(BASE + '/signals/receive', function (req: Json, res: Json,
+                                                    next: Json) {
       log.debug('Entering POST ' + BASE + '/signals/receive.');
-      const taken = signals.accept(signals.PORTAL, req);
-      if (taken.status >= 400) {
-        errorCodes.mark(res, errorCodes.codeOf(taken) ||
-                             String(taken.errorCode || '') ||
-                             'STS-PORTAL-0038');
-      }
-      res.status(taken.status).set('Cache-Control', 'no-store');
-      if (taken.body) {
-        res.type('application/json').send(JSON.stringify(taken.body, null, 2));
-      } else {
-        // 202 with an EMPTY body, which is what RFC 8935 section 2.3 says.
-        res.end();
-      }
-      log.debug('Leaving POST ' + BASE + '/signals/receive. ' + taken.status);
+      signals.acceptPush(signals.PORTAL, req).then(function (taken) {
+        if (taken.status >= 400) {
+          errorCodes.mark(res, errorCodes.codeOf(taken) ||
+                               String(taken.errorCode || '') ||
+                               'STS-PORTAL-0038');
+        }
+        res.status(taken.status).set('Cache-Control', 'no-store');
+        if (taken.body) {
+          res.type('application/json')
+            .send(JSON.stringify(taken.body, null, 2));
+        } else {
+          // 202 with an EMPTY body, which is what RFC 8935 section 2.3 says.
+          res.end();
+        }
+        log.debug('Leaving POST ' + BASE + '/signals/receive. ' + taken.status);
+      }).catch(next);
     });
     target.get(BASE + '/portal.js', function (req: Json, res: Json) {
       log.debug("Entering the portal's script.");

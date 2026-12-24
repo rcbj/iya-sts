@@ -288,6 +288,23 @@ class AwsIidAttestor {
                          parsed, { orgAccountMapTtl: ttl });
   }
 
+  /**
+   * The key a set read from AWS is cached under: what it was asked about, and
+   * the partition and the endpoint it was asked of. A realm overrides both,
+   * and the attestor is one object for every realm.
+   *
+   * @param parts - what the set was asked about
+   * @returns the key
+   */
+  private cacheKey(parts: any[]): string {
+    const { log, config } = this.deps;
+    log.debug("Entering AwsIidAttestor.cacheKey().");
+    log.debug("Leaving AwsIidAttestor.cacheKey().");
+    return JSON.stringify([
+      String(config.value('spiffe.awsIidPartition') || ''),
+      String(config.value('spiffe.awsIidEndpoint') || '')].concat(parts));
+  }
+
   // A cached set that is reloaded when stale and, on a miss, refreshed up to
   // REFRESH_RETRIES times per TTL — SPIRE's orgValidator and eksValidator.
   /**
@@ -448,6 +465,11 @@ class AwsIidAttestor {
     const disparity = Math.abs(
       Math.floor(new Date(iface.Attachment.AttachTime).getTime() / 1000) -
       Math.floor(new Date(root.Ebs.AttachTime).getTime() / 1000));
+    if (!Number.isFinite(disparity)) {
+      log.debug("Leaving AwsIidAttestor.blockDeviceProblem(). No times.");
+      return 'the attach time of the root device or of network interface 0 ' +
+             'is missing or is no time';
+    }
     if (disparity > MAX_ATTACH_SECONDS) {
       log.debug("Leaving AwsIidAttestor.blockDeviceProblem(). Disparity.");
       return 'failed checking the disparity device attach times, root ' +
@@ -550,9 +572,18 @@ class AwsIidAttestor {
       const result = await stsCrypto.verifyPkcs7SignedData(
         Buffer.from(signature.replace(/\s+/g, ''), 'base64'),
         { certificates: [certificate.der] });
-      verified = result.ok && result.content.equals(document);
+      // THE SIGNER IS THE PINNED CERTIFICATE (2026-12-22). The verifier
+      // finds the signer among the message's own certificates as well, and
+      // leaves whether to believe it to its caller: without this comparison
+      // a document signed with any key at all, carrying that key's
+      // certificate, was AWS's.
+      const pinned = result.ok && !!result.signerDer &&
+        Buffer.from(result.signerDer).equals(Buffer.from(certificate.der));
+      verified = pinned && result.content.equals(document);
       why = !result.ok ? 'failed verification of instance identity ' +
         'cryptographic signature: ' + result.why
+        : !pinned ? 'the instance identity document is not signed by the ' +
+          'AWS certificate for region "' + doc.region + '"'
         : 'instance identity document does not match the verified PKCS7 ' +
           'content';
     } else {
@@ -575,7 +606,8 @@ class AwsIidAttestor {
     if (org) {
       let member = false;
       try {
-        member = await this.cachedMember(this.orgCache, JSON.stringify(org),
+        member = await this.cachedMember(this.orgCache,
+          this.cacheKey([org]),
           accountId, org.orgAccountMapTtl, function () {
             return self.organizationAccounts(modules, org);
           });
@@ -599,7 +631,7 @@ class AwsIidAttestor {
       let member = false;
       try {
         member = await this.cachedMember(this.eksCache,
-          accountId + '@' + region + '|' + clusters.join(','), instanceId,
+          this.cacheKey([accountId, region, roleArn, clusters]), instanceId,
           EKS_TTL_SECONDS, function () {
             return self.eksInstances(modules, region, roleArn, clusters);
           });

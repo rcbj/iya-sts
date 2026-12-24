@@ -412,7 +412,19 @@ class GnapKeys {
         return this.refusal(heldCert.code, 'the key\'s "cert" member is ' +
                             'refused: ' + heldCert.why, 'invalid_client');
       }
-      const publicKey = certificate.publicKey;
+      let publicKey: any = null;
+      try {
+        publicKey = certificate.publicKey;
+      } catch (e) {
+        log.debug("Caught in GnapKeys.describe(): " +
+                  ((e && e.message) || e));
+        // Node reads the key when it is asked for, and throws for one it does
+        // not implement.
+        log.debug("Leaving GnapKeys.describe(). Unreadable key.");
+        return this.refusal('STS-GNAP-0008', 'the public key of the key\'s ' +
+                            '"cert" member cannot be read.',
+                            'invalid_client');
+      }
       log.debug("Leaving GnapKeys.describe(). Certificate.");
       return { ok: true, proof: proof, format: 'cert', jwk: null,
                certificate: certificate,

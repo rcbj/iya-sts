@@ -8777,23 +8777,25 @@ class AdminConsole {
     // bearer token on the console's own stream, which `accept()` checks in
     // constant time with the audience and the signature. Registered above the
     // shell, which would answer a POST here 404 (STS-ADMIN-0843).
-    app.post('/admin/signals/receive', function (req, res) {
+    app.post('/admin/signals/receive', function (req, res, next) {
       log.debug("Entering the admin console's Shared Signals receive " +
                 "endpoint.");
-      const taken = signals.accept(signals.ADMIN, req);
-      if (taken.status >= 400) {
-        errorCodes.mark(res, taken.errorCode || errorCodes.codeOf(taken) ||
-                        'STS-ADMIN-0019');
-      }
-      res.status(taken.status).set('Cache-Control', 'no-store');
-      if (taken.body) {
-        res.type('application/json').send(JSON.stringify(taken.body, null, 2));
-      } else {
-        // 202 with an EMPTY body, which is what RFC 8935 section 2.3 says.
-        res.end();
-      }
-      log.debug("Leaving the admin console's Shared Signals receive " +
-                "endpoint. " + taken.status + ".");
+      signals.acceptPush(signals.ADMIN, req).then(function (taken) {
+        if (taken.status >= 400) {
+          errorCodes.mark(res, taken.errorCode || errorCodes.codeOf(taken) ||
+                          'STS-ADMIN-0019');
+        }
+        res.status(taken.status).set('Cache-Control', 'no-store');
+        if (taken.body) {
+          res.type('application/json')
+            .send(JSON.stringify(taken.body, null, 2));
+        } else {
+          // 202 with an EMPTY body, which is what RFC 8935 section 2.3 says.
+          res.end();
+        }
+        log.debug("Leaving the admin console's Shared Signals receive " +
+                  "endpoint. " + taken.status + ".");
+      }).catch(next);
     });
     app.get('/admin/console.js', function (req, res) {
       log.debug("Entering the static console's script.");
