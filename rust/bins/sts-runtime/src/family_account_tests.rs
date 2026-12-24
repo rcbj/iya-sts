@@ -5,8 +5,6 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::HashMap;
-
 use axum::body::Body;
 use sts_core::settings::Settings;
 use sts_store::shadow::EntryLookup as _;
@@ -247,7 +245,10 @@ async fn a_names_link_is_spent_once() {
     let operator = json!({ "persistence": { "mode": "memory" },
                            "adminApi": { "authRequired": false },
                            "security": { "rateLimitPerIdentity": 100 } });
-    let settings = Arc::new(Settings::new(operator, HashMap::new()));
+    let settings = Arc::new(Settings::new(
+        operator,
+        crate::test_environment::dials_nobody(),
+    ));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();
     let router = stack.router();
@@ -353,7 +354,10 @@ async fn a_name_another_node_is_making_is_not_given() {
         let operator = json!({
             "persistence": { "mode": "memory", "atomicUnits": units },
             "adminApi": { "authRequired": false } });
-        let settings = Arc::new(Settings::new(operator, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            operator,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         let router = stack.router();
