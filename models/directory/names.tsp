@@ -695,6 +695,9 @@ namespace IyaSts.Directory;
   "wstrustdecryptionprivatekey",
   "stsassertionprivatekey", "stssamlassertionprivatekey",
   "ststotpcredential", "stsbackupcodes", "stsactivationtoken",
+  // The HOTP and the YubiKey OTP credential (#1955 P4, P5): a shared secret
+  // each, like the authenticator app's above.
+  "stshotpcredential", "stsyubiotpcredential",
   // A person's app passwords (#101): scrypt hashes, a verifier like
   // userPassword and withheld like it.
   "stsapppassword",

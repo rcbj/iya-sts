@@ -971,6 +971,10 @@
     "en": "22e0c653af6cd6b9",
     "text": "更改命名信任库或用例所信任的内容"
   },
+  "endpoints.route./admin-api/pki/run.name": {
+    "en": "2e2676fa28075766",
+    "text": "在应答之后运行的层次结构操作"
+  },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
     "text": "构建层次结构、签发密钥对、编写证书"

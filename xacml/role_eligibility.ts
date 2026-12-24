@@ -267,28 +267,62 @@ class RoleEligibility {
     return out;
   }
 
+  // THE SWITCH ITSELF: `roles.dynamicSelection`, with the application's
+  // `appDynamicRoleSelection` overriding it (rcbj's decision 2). Null when it
+  // cannot be read, which its two readers below answer differently.
+  private switchOf(application: unknown): boolean | null {
+    const { log, applications, config } = this.deps;
+    log.debug("Entering RoleEligibility.switchOf().");
+    let on: boolean | null = null;
+    try {
+      on = applications.settingFor(this.applicationOf(application),
+                                   'roles.dynamicSelection', config) === true;
+    } catch (e) {
+      log.debug("Caught in RoleEligibility.switchOf(): " +
+                ((e && e.message) || e));
+      const more = require('../common/log_interval').due('STS-XACML-0365');
+      if (more !== null) {
+        log.error(this.deps.errorCodes.tag('STS-XACML-0365') + 'roles: ' +
+                  'whether dynamic roles are on could not be read: ' +
+                  ((e && e.message) || e) + more);
+      }
+    }
+    log.debug("Leaving RoleEligibility.switchOf(). " + on);
+    return on;
+  }
+
   /**
-   * Whether dynamic roles are offered and carried for an application:
-   * `roles.dynamicSelection`, with the application's
-   * `appDynamicRoleSelection` overriding it (rcbj's decision 2). With no
-   * application, the realm's setting.
+   * Whether dynamic roles are asked for at a sign-in to an application. With
+   * no application, the realm's setting. A switch that cannot be read is on
+   * in product, so that a required role is still asked for: off would let a
+   * sign-in pass without it.
    *
    * @param application - the application, in any of its names
    * @returns true when on
    */
   selectionOn(application: unknown): boolean {
-    const { log, applications, config } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering RoleEligibility.selectionOn().");
-    let on = false;
-    try {
-      on = applications.settingFor(this.applicationOf(application),
-                                   'roles.dynamicSelection', config) === true;
-    } catch (e) {
-      log.debug("Caught in RoleEligibility.selectionOn(): " +
-                ((e && e.message) || e));
-      on = false;
-    }
+    const read = this.switchOf(application);
+    const on = read === null
+      ? !require('../common/mode').failsOpenOnPolicyFault() : read;
     log.debug("Leaving RoleEligibility.selectionOn(). " + on);
+    return on;
+  }
+
+  /**
+   * Whether a stored choice is carried into what an application is issued.
+   * A switch that cannot be read carries nothing, in either mode: a role is
+   * a grant, and an administrator may have turned the feature off.
+   *
+   * @param application - the application, in any of its names
+   * @returns true when the switch was read and is on
+   */
+  carriesFor(application: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering RoleEligibility.carriesFor().");
+    const on = this.switchOf(application) === true;
+    log.debug("Leaving RoleEligibility.carriesFor(). " + on);
     return on;
   }
 
@@ -854,6 +888,7 @@ export = {
   nameFor: slot.forward('nameFor'),
   applicationOf: slot.forward('applicationOf'),
   selectionOn: slot.forward('selectionOn'),
+  carriesFor: slot.forward('carriesFor'),
   requiredFor: slot.forward('requiredFor'),
   setPolicy: slot.forward('setPolicy'),
   removePolicy: slot.forward('removePolicy'),
