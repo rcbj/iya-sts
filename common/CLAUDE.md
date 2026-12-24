@@ -20035,3 +20035,16 @@ the verifier returned, never from the document again.
 `verifyWsSecuritySignature()` and `verifyWsSecurityHmac()` need no such
 refusal: they check each part by its POSITION in the envelope, and what sits
 in the signature is at none of them.
+
+## A PRIVATE KEY PASTED WITH ITS CERTIFICATE GOES NOWHERE (2026-12-22)
+
+`encryptElement()` named the recipient by its certificate's PEM with the
+armour taken off, so a private key pasted beside the certificate went out in
+`ds:X509Certificate` of every encrypted SAML, WS-Trust and WS-Federation
+token. It writes the certificate it READ, re-encoded. **A certificate that
+leaves this service is re-encoded from the parsed one, never cut out of the
+text somebody gave.** `applications.js` refuses a private key on any attribute
+that is not sealed or withheld (`privateKeyPasteProblem()`, `STS-REG-0382`),
+at a create and an edit. A write over the LDAP socket is not checked there,
+and a value stored earlier stays on its entry until somebody replaces it: the
+key in it was exposed and needs replacing. `tests/recipient_private_key.js`.
