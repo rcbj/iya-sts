@@ -9204,8 +9204,8 @@
     "text": "Los miembros pueden leer la lista de miembros de su grupo"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "En modo PRODUCTO, si una persona enlazada por LDAP puede leer member, uniqueMember y memberUid en un grupo del que es miembro. Una persona ve un grupo solo si pertenece a él, y entonces solo su cn, description y objectClass; activarlo habilita también la lista de miembros. ADVERTENCIA — en los grupos de roles de la consola (admin.readGroup, admin.writeGroup) esa lista nombra a todos los administradores, y en cualquier grupo nombra a personas que ldap.directoryReadableAttributes podría ocultar de otro modo. Los administradores leen todos los grupos completos. El desarrollo no autoriza ninguna lectura LDAP."
+    "en": "f8b91737c1352542",
+    "text": "En modo PRODUCTO, si una persona enlazada por LDAP puede leer member, uniqueMember y memberUid en un grupo del que es miembro. Una persona ve un grupo solo si pertenece a él, y entonces solo su cn, description y objectClass; activarlo habilita también la lista de miembros. ADVERTENCIA — en los grupos de roles de la consola (admin.readGroup, admin.writeGroup, admin.securityGroup) esa lista nombra a todos los administradores, y en cualquier grupo nombra a personas que ldap.directoryReadableAttributes podría ocultar de otro modo. Los administradores leen todos los grupos completos. El desarrollo no autoriza ninguna lectura LDAP."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -11600,8 +11600,8 @@
     "text": "Grupos en cuyo nombre nunca se actúa"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Grupos del directorio, por cn o DN, cuyos miembros nunca son objeto de delegación ni de suplantación, en ningún protocolo — la forma habitual de los Protected Users de Active Directory. Las listas de Admin Read y Admin Write de la consola están siempre protegidas además. Una persona o aplicación también puede protegerse en su propia entrada (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Grupos del directorio, por cn o DN, cuyos miembros nunca son objeto de delegación ni de suplantación, en ningún protocolo — la forma habitual de los Protected Users de Active Directory. Las listas de Admin Read, Admin Write y Security Administrator de la consola están siempre protegidas además. Una persona o aplicación también puede protegerse en su propia entrada (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",

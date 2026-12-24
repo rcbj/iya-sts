@@ -2640,7 +2640,7 @@ class AdminApi {
    * @returns `{ status, body }`
    */
   replayHeld(row, approver): Promise<any> {
-    const { log } = this.deps;
+    const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering AdminApi.replayHeld(). " + row.operationId);
     const entry = (ROUTES || []).filter(function (one) {
@@ -2667,6 +2667,25 @@ class AdminApi {
       log.debug("Leaving AdminApi.replayHeld(). The body no longer passes.");
       return Promise.resolve({ status: HttpStatus.BAD_REQUEST,
                                body: { ok: false, errors: checked.errors } });
+    }
+    // THE AUTHORITY IT NEEDS NOW (#3279): an act held as Admin Write's that
+    // has since become a Security Administrator's is not run on Admin Write.
+    let security: any = null;
+    try {
+      security = self.securityChangeOf(req);
+    } catch (e) {
+      log.debug("Caught in AdminApi.replayHeld(): " +
+                ((e && e.message) || e));
+      security = { kind: 'unknown' };
+    }
+    if (security && row.authority !== 'SECURITY_ADMIN') {
+      // Not logged: the audit row of the approval carries the code.
+      log.debug("Leaving AdminApi.replayHeld(). Another authority now.");
+      return Promise.resolve({ status: HttpStatus.CONFLICT,
+                               errorCode: 'STS-ADMIN-1140', body: {
+        ok: false, errors: ['The act now needs a Security Administrator, ' +
+                            'and was asked for without one. Ask for it ' +
+                            'again.'] } });
     }
     const requester = row.requester || {};
     const caller = {
@@ -5278,8 +5297,8 @@ class AdminApi {
       // THE EMBEDDED PROTOCOL DEBUGGER (2026-09-13).
       // `debuggerAdmin.debuggerView()` and nothing else — rule 7 — and
       // read-only: the debugger's settings are `config/set` like every other
-      // row, and who may USE it is the two console roles, granted at
-      // `rbac/grant`. Pinned to the front process, which is the only one
+      // row, and who may USE it is whoever holds Admin Read or Admin Write,
+      // granted at `rbac/grant`. Pinned to the front process, which is the only one
       // holding the listener and the api child.
       // ---------------------------------------------------------------------
       { method: 'GET', path: BASE + '/debugger', tag: 'Service',
@@ -12917,7 +12936,11 @@ class AdminApi {
     // A CONSOLE OPERATION (#454) mirrors the page it draws as its
     // management twin does: `/admin-api/console/delegation/map` is
     // `/admin/delegation/map`, and the frame is `/admin`.
+    // THE PATH BELOW `/admin-api`, wherever it is asked (#3279): express
+    // takes the prefix off for the gate, which is mounted on it, and leaves
+    // it on for a route's own handler.
     const path = BASE + String(req.path || '')
+      .replace(/^\/admin-api(?=\/|$)/, '')
       .replace(/^\/console(?=\/|$)/, '');
     let action = '';
     let resource = path;
