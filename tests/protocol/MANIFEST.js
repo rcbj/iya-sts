@@ -2200,6 +2200,10 @@ const JOBS = [
   // claim's setting; what sts_did_claim.js does not ask.
   { file: 'sts_did_holder_binding.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): the risk of a sign-in with a wallet: only observed, stepped
+  // up with no factor held, and HIGH.
+  { file: 'sts_wallet_risk.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): a did:web an administrator enrols by value, its key pinned;
   // what sts_siop_did_web.js, whose is enrolled by proof, does not ask.
   { file: 'sts_did_web_by_value.js', browser: false, local: true,
