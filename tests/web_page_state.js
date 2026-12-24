@@ -328,11 +328,11 @@ async function readMeanwhile(t) {
         return send(method, target);
       });
   };
-  rt.pressed = 'Save';
+  rt.pressed = 'Send it';
   const save = rt.call('POST', '/report-api/definitions', {});
   await rt.call('GET', '/report-api/groups');
   const back = await comesBack(ReportRuntime, page, store);
-  t.equal(back.said, words.notSentAct.replace('{act}', 'Save'),
+  t.equal(back.said, words.notSentAct.replace('{act}', 'Send it'),
           'D. the reports application: an act is unsent while it waits, ' +
           'whatever the page reads meanwhile');
   written();
