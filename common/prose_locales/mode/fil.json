@@ -23,6 +23,18 @@
     "en": "b0da5c4d2cc617e2",
     "text": "Vine-verify laban sa naka-hash na `userPassword` sa directory entry ng tao, sa bawat isa sa mga pintong iyon. Ang taong walang naitakdang `userPassword` ay hindi makakapag-sign in. Hindi umiiral ang OAuth 2.0 password grant sa product mode, na nagpapahiwatig ng RFC 9700 mode (section 2.4). Nangangailangan ng credential ang WS-Trust, at tumatanggap lang ng assertion kapag ang realm na ito ang nag-sign nito at nasa loob ito ng Conditions nito."
   },
+  "mode.requirements.outside-names.what": {
+    "en": "26a6d1192c4fff87",
+    "text": "Ang pangalang ibinigay ng panlabas na partido ay tumutukoy lang sa isang tao rito kapag buo"
+  },
+  "mode.requirements.outside-names.development": {
+    "en": "54f17a2cecf54745",
+    "text": "Ang bob@partner.example ng idineklarang issuer ng assertion o ng pinagkakatiwalaang Kerberos realm ay itinutugma ayon sa bahaging nasa unahan ng @, kaya ito ang bob ng realm na ito."
+  },
+  "mode.requirements.outside-names.product": {
+    "en": "08b6dd6642afa106",
+    "text": "Tinutukoy nito ang taong ang pangalan ay ang buong string na iyon, o ang bob@ ng issuer na may sariling domain ng realm na ito, at kung hindi ay walang sinuman: tinatanggihan ang assertion o ang ticket."
+  },
   "mode.requirements.credential-issuer-tokens.what": {
     "en": "44c70d0922c9471b",
     "text": "Tumatanggap lang ang isang OpenID4VCI endpoint ng access token na kayang i-verify ng realm na ito"

@@ -23,6 +23,18 @@
     "en": "b0da5c4d2cc617e2",
     "text": "在上述每一个入口，都根据此人目录条目上经过哈希的 `userPassword` 进行验证。未设置 `userPassword` 的人根本无法登录。OAuth 2.0 密码授权在产品模式下不存在，产品模式隐含 RFC 9700 模式（第 2.4 节）。WS-Trust 要求凭据，并且只接受由本领域签名且处于其 Conditions 范围内的断言。"
   },
+  "mode.requirements.outside-names.what": {
+    "en": "26a6d1192c4fff87",
+    "text": "外部方给出的名称只有作为整体才指向此处的人员"
+  },
+  "mode.requirements.outside-names.development": {
+    "en": "54f17a2cecf54745",
+    "text": "已声明的断言签发者或受信任的 Kerberos 领域给出的 bob@partner.example 按 @ 之前的部分匹配，因此就是本领域的 bob。"
+  },
+  "mode.requirements.outside-names.product": {
+    "en": "08b6dd6642afa106",
+    "text": "它指向名称恰为该完整字符串的人员，或者在来自签发者时指向 bob@ 加上本领域自己的域名；否则不指向任何人：断言或票据会被拒绝。"
+  },
   "mode.requirements.credential-issuer-tokens.what": {
     "en": "44c70d0922c9471b",
     "text": "OpenID4VCI 端点只接受本领域能够验证的访问令牌"

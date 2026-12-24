@@ -23,6 +23,18 @@
     "en": "b0da5c4d2cc617e2",
     "text": "Vérifié par rapport au `userPassword` haché de l’entrée d’annuaire de la personne, à chacune de ces portes. Une personne sans `userPassword` défini ne peut pas se connecter du tout. L’octroi par mot de passe OAuth 2.0 n’existe pas en mode produit, qui implique le mode RFC 9700 (section 2.4). WS-Trust exige un identifiant, et n’accepte une assertion que si ce domaine l’a signée et qu’elle se trouve dans ses Conditions."
   },
+  "mode.requirements.outside-names.what": {
+    "en": "26a6d1192c4fff87",
+    "text": "Un nom donné par une partie externe ne désigne une personne d’ici que pris en entier"
+  },
+  "mode.requirements.outside-names.development": {
+    "en": "54f17a2cecf54745",
+    "text": "Le nom bob@partner.example d’un émetteur d’assertions déclaré ou d’un domaine Kerberos approuvé est comparé par la partie qui précède le @ : c’est donc le bob de ce domaine."
+  },
+  "mode.requirements.outside-names.product": {
+    "en": "08b6dd6642afa106",
+    "text": "Il désigne la personne dont le nom est cette chaîne entière, ou, venant d’un émetteur, bob@ suivi du nom de domaine de ce domaine de confiance lui-même, et sinon personne : l’assertion ou le ticket est refusé."
+  },
   "mode.requirements.credential-issuer-tokens.what": {
     "en": "44c70d0922c9471b",
     "text": "Un point de terminaison OpenID4VCI n’accepte qu’un jeton d’accès que ce domaine peut vérifier"
