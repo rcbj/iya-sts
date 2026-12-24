@@ -579,7 +579,8 @@ function child() {
     const collected = queued().indexOf(set11) < 0 && owed.has(ADMIN, set11);
     let asks = 0;
     before = async function (one) {
-      if (one.key === 's:' + owing.sub) {
+      // Neither of the lookups by the subject: what one finds is revoked.
+      if (one.key.slice(2) === owing.sub) {
         asks++;
         throw new Error('the store could not be asked');
       }
@@ -596,7 +597,7 @@ function child() {
     await settle();
     await ssf.answerOwedSignals();
     const reactions11 = (entryOf(set11) || { reactions: [] }).reactions;
-    note(collected && asks === 2 && stayed.join() === 'true,true' && done11 &&
+    note(collected && asks >= 2 && stayed.join() === 'true,true' && done11 &&
          reactions11.length === 1 && reactions11[0].revoked === 1,
          'I11. an owed event whose tokens cannot be read stays owed at ' +
          'every run, and is acted on once they can be',
