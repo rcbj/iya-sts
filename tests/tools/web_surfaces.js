@@ -119,7 +119,7 @@ function homeCases(root) {
       { id: 'report', href: '/report', external: false }
     ];
   };
-  const development = { name: 'IYA STS', version: '0.9.20261012',
+  const development = { name: 'Iya-STS', version: '0.9.20261012',
     build: 'built 2026-10-12T00:00:00Z from "abc" & <def>',
     mode: { verifiesCredentials: false, gatesConsole: true },
     logo: { src: '/logo.png', width: 906, height: 269 },
