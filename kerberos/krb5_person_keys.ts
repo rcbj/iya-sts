@@ -2181,7 +2181,8 @@ class Krb5PersonKeys {
       log.error(errorCodes.tag('STS-KRB-0108') + 'krb5-keys: the Kerberos ' +
                 'keys for ' + name + ' could not be sealed again after its ' +
                 'password hash was upgraded, so they were NOT re-stamped; ' +
-                'the next verified sign-in derives them.');
+                'the next verified sign-in derives them. The cause: ' +
+                this.deps.keystore.sealProblem() + '.');
       log.debug('Leaving Krb5PersonKeys.restamp(). Not sealed.');
       return { derived: false, why: 'seal' };
     }
@@ -2359,12 +2360,13 @@ class Krb5PersonKeys {
       log.error(errorCodes.tag('STS-KRB-0108') + 'krb5-keys: the Kerberos ' +
                 'keys for ' + name + ' could not be sealed, so they were NOT ' +
                 'stored. Storing them in the clear would put a ' +
-                'password-equivalent key in every directory dump.');
+                'password-equivalent key in every directory dump. The ' +
+                'cause: ' + this.deps.keystore.sealProblem() + '.');
       audit.failure('STS-KRB-0108', {
         action: 'service.failure', protocol: 'Kerberos', channel: 'internal',
         target: name + '@' + principals.REALM, outcome: 'error',
         summary: 'Kerberos keys for ' + name + ' could not be sealed and ' +
-                 'were not stored'
+                 'were not stored: ' + this.deps.keystore.sealProblem()
       });
       log.debug('Leaving Krb5PersonKeys.derive(). Not sealed.');
       return { derived: false, why: 'seal' };
@@ -2682,13 +2684,14 @@ class Krb5PersonKeys {
                                      keys: keys,
                                      previous: kept });
     if (!sealed) {
+      const why = this.deps.keystore.sealProblem();
       log.error(errorCodes.tag('STS-KRB-0108') + 'krb5-keys: the key for ' +
-                spn.spn + ' could not be sealed, so nothing was stored.');
+                spn.spn + ' could not be sealed, so nothing was stored: ' +
+                why + '.');
       log.debug('Leaving Krb5PersonKeys.mintServiceKeys(). Not sealed.');
       return this.refusal('STS-ADMIN-0607', 'The new key for ' + spn.spn +
-                          ' could not be encrypted under the key-encryption ' +
-                          'key, so nothing was stored and no keytab was ' +
-                          'made.');
+                          ' could not be encrypted, so nothing was stored ' +
+                          'and no keytab was made: ' + why + '.');
     }
     // A KEY THIS SERVICE MADE FOR ITS OWN ACCEPTOR stays one across a
     // rotation (2026-10-12): `generated` is read where the KDC asks for the
@@ -3326,7 +3329,8 @@ class Krb5PersonKeys {
       log.debug('Leaving Krb5PersonKeys.dropPrevious(). Not written.');
       return this.refusal('STS-ADMIN-0607', 'The previous Kerberos key ' +
                           'versions of ' + label + ' could not be removed ' +
-                          'from its entry.');
+                          'from its entry' + (sealed ? ''
+                            : ': ' + this.deps.keystore.sealProblem()) + '.');
     }
     const kvnos = live.map(function (one) {
       return Number(one.kvno);
@@ -4306,6 +4310,7 @@ class Krb5PersonKeys {
                                      realm: principals.REALM, kvno: kvno,
                                      createdAt: now.toISOString(),
                                      keys: keys, previous: kept });
+    const why = sealed ? '' : this.deps.keystore.sealProblem();
     const prior = priorInfo || {};
     const info = {
       kvno: kvno, etypes: etypes, sealed: !!(sealed && sealed.sealed),
@@ -4322,13 +4327,15 @@ class Krb5PersonKeys {
                                            JSON.stringify(info))) {
       log.error(errorCodes.tag('STS-KRB-0160') + 'krb5-keys: the krbtgt key ' +
                 'of ' + principals.REALM + ' could not be ' +
-                (sealed ? 'written' : 'sealed') + '; nothing changed.');
+                (sealed ? 'written' : 'sealed (' + why + ')') +
+                '; nothing changed.');
       log.debug("Leaving Krb5PersonKeys.writeKrbtgt(). Not stored.");
       return this.refusal('STS-KRB-0160', 'The new krbtgt key of ' +
                           principals.REALM + ' could not be ' +
                           (sealed ? 'written to its directory entry'
-                                  : 'encrypted under the key-encryption key') +
-                          ', so nothing changed.');
+                                  : 'encrypted') +
+                          ', so nothing changed' +
+                          (sealed ? '' : ': ' + why) + '.');
     }
     krbtgtUnreadableSaid.delete(this.deps.realms.currentId());
     const retainedKvnos = kept.map(function (one) {
