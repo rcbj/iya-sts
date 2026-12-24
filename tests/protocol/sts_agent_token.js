@@ -910,8 +910,10 @@ async function ownClient() {
 
 async function namesakes() {
   log.debug('Entering namesakes().');
-  await application(ALICE, { oauthAudience: ['https://' + ALICE +
-    '.example.com'], oauthGrantType: ['client_credentials'] });
+  const itself = 'https://' + ALICE + '.example.com';
+  await application(ALICE, { oauthAudience: [itself],
+    appAllowedToDelegateTo: [TOOL],
+    oauthGrantType: ['client_credentials'] });
   const dn = 'cn=' + ALICE + ',ou=applications,' +
     world.alice.replace(/^[^,]+,[^,]+,/, '');
   const terms = { scopes: [READ], heldScopes: [READ],
@@ -924,7 +926,7 @@ async function namesakes() {
   const own = await kit.delegate(BASE, dn, its.urn, world.alice, terms);
   const about = async function () {
     return issued(await token(ALICE, { grant_type: 'client_credentials',
-      scope: READ, resource: AUDIENCE }), 'the application\'s own token');
+      scope: 'openid', resource: itself }), 'the application\'s own token');
   };
   const refused = refusal(HttpStatus.BAD_REQUEST, 'invalid_request');
   const person = await signIn();
@@ -1306,38 +1308,41 @@ async function formerly() {
     appDelegationSemantics: ['delegation', 'impersonation'],
     oauthGrantType: ['authorization_code', 'refresh_token', EXCHANGE,
       'client_credentials'] });
-  const authorize = function (extra) {
+  const authorize = function (scope, extra) {
     return chain.authorizationCode(BASE, { clientId: client,
       redirectUri: redirectUri, username: ALICE, password: PASSWORD,
-      scope: 'openid ' + READ, extra: extra });
+      scope: scope, extra: extra });
   };
   const redeem = function (granted) {
     return token(client, { grant_type: 'authorization_code',
       code: granted.code, redirect_uri: redirectUri,
       code_verifier: granted.verifier });
   };
-  const signedIn = await redeem(await authorize({ resource: AUDIENCE }));
+  const read = 'openid ' + READ;
+  const signedIn = await redeem(await authorize(read,
+    { resource: AUDIENCE }));
   const held = { 'the person\'s access token':
     issued(signedIn, 'the code of an ordinary client'),
   'the person\'s token for UserInfo': issued(await redeem(
-    await authorize({})), 'a second code'),
+    await authorize('openid', {})), 'a second code'),
   'the refresh token': signedIn.json.refresh_token,
   'the client\'s own token': issued(await token(client, {
     grant_type: 'client_credentials', scope: READ, resource: AUDIENCE }),
   'its own token') };
-  const unspent = await authorize({ resource: AUDIENCE });
+  const unspent = await authorize(read, { resource: AUDIENCE });
   const userinfo = function () {
     return kit.call('GET', BASE + '/oauth2/userinfo', undefined, {
       Authorization: 'Bearer ' +
         held['the person\'s token for UserInfo'] });
   };
   for (const what of Object.keys(held)) {
-    await introspect(held[what]);
+    // Its own client asks: no API is told of a token that is not for it.
+    await introspect(held[what], false, client);
   }
   assert.strictEqual((await userinfo()).status, HttpStatus.OK);
   await kit.agent(BASE, ALICE, client, 'former ' + STAMP);
   for (const what of Object.keys(held)) {
-    await introspect(held[what], true);
+    await introspect(held[what], true, client);
     job.check('20. ' + what + ' is inactive once its client is an agent\'s',
       function () {});
   }

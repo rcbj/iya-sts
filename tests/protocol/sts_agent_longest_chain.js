@@ -11,7 +11,9 @@
 // `sts_agent_delegation.js` makes a chain of the most delegations and reads
 // it. This one uses it: a person delegates to the first of 64 agents, each
 // delegates to the next, and each exchanges the token of the one before it at
-// the token endpoint (RFC 8693).
+// the token endpoint (RFC 8693). An agent asks for a token addressed to the
+// next agent, which is the one that will exchange it, and the last asks for
+// the tool's.
 //
 // 1. Every exchange is issued, on the delegation of that agent, and the last
 //    too.
@@ -78,13 +80,38 @@ async function agentsOf(world) {
   return out;
 }
 
+// Where an agent is handed the token of the one before it.
+function addressOf(agent) {
+  log.debug('Entering addressOf().');
+  log.debug('Leaving addressOf().');
+  return 'https://' + agent.client + '.example.com';
+}
+
+// Each agent's client accepts the one before it, and the first token comes
+// from the web application.
+async function accepting(world, agents) {
+  log.debug('Entering accepting().');
+  for (let i = 1; i < agents.length; i += AT_ONCE) {
+    await Promise.all(agents.slice(i, i + AT_ONCE).map(function (one, j) {
+      return kit.admin(BASE, '/applications/add', {
+        application: one.client, attribute: 'appAllowedToActOnBehalfOf',
+        value: agents[i + j - 1].client });
+    }));
+  }
+  await kit.admin(BASE, '/applications/add', { application: world.web,
+    attribute: 'appAllowedToDelegateTo', value: agents[1].client });
+  log.debug('Leaving accepting().');
+}
+
 async function delegations(world, agents) {
   log.debug('Entering delegations().');
   const rows = [];
   for (let i = 0; i < LONGEST; i += 1) {
     rows.push(await kit.delegate(BASE, i ? agents[i - 1].urn : world.dn,
-      agents[i].urn, world.dn, Object.assign({ scopes: [exchangeKit.SCOPE],
-        heldScopes: [exchangeKit.SCOPE], audiences: [world.audience],
+      agents[i].urn, world.dn, Object.assign({ scopes: [world.scope, 'openid'],
+        heldScopes: [world.scope, 'openid'],
+        audiences: [world.audience].concat(
+          agents.slice(i + 1).map(addressOf)),
         depth: LONGEST - i,
         delegates: agents.slice(i + 1).map(function (one) {
           return one.urn;
@@ -102,10 +129,13 @@ async function main() {
     overrides: { 'mail.transport': 'off' } });
   const world = await exchangeKit.world(BASE);
   const agents = await agentsOf(world);
+  await accepting(world, agents);
   const rows = await delegations(world, agents);
   const tokens = [await world.signIn()];
   for (let i = 0; i < LONGEST; i += 1) {
-    const got = await world.exchange(agents[i].client, tokens[i]);
+    const got = await world.exchange(agents[i].client, tokens[i],
+      i + 1 < LONGEST ? { resource: addressOf(agents[i + 1]),
+                          scope: 'openid' } : {});
     assert.ok(exchangeKit.issued(got), 'hop ' + (i + 1) + ': ' + got.status +
       ' ' + got.text.slice(0, 300));
     tokens.push(got.json.access_token);
