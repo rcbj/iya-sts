@@ -735,6 +735,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RefreshAttributeSource
         | Operation::RefreshAttributeSourcePerson
         | Operation::GetNewAttributeSourceForm
+        | Operation::ApproveAuthzenAccessRequest
+        | Operation::DenyAuthzenAccessRequest
+        | Operation::RevokeAuthzenAccessRequest
+        | Operation::CancelAuthzenAccessRequest
         | Operation::GetNewDeviceForm => Some(Handler::Family),
         Operation::PostAdminTransactions
         | Operation::PostAdminTransactionsStatus

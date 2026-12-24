@@ -3245,6 +3245,13 @@ const JOBS = [
   // the client truststore and removes it.
   { file: 'sts_authzen_search_access.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): the access requests' own rules — one decision and one
+  // request of several at once, the hosted form, the approver's page, the
+  // catalogs, the actor, bundles, callbacks and expiry
+  // (authzen_access_request, authzen_access_request_nodes). Posts three
+  // outside test Roots to the client truststore; waits for a scheduler run.
+  { file: 'sts_authzen_access_request_rules.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the AuthZEN tab's view and its acts' effects
   // (authzen_admin).
   { file: 'sts_authzen_admin_view.js', browser: false, local: true,

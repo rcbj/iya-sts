@@ -12,6 +12,9 @@
 //! * [`caller`] is what a caller may ask about;
 //! * [`service`] answers an evaluation, a batch and a search;
 //! * [`search`] names a search's candidates;
+//! * [`access_request`] is how a denial becomes a request and a request an
+//!   approval: every rule of the Access Request and Approval Profile that
+//!   needs no store and no signature;
 //! * [`exchange`] is the token-exchange binding, and [`external`] the same
 //!   question asked of somebody else's PDP.
 //!
@@ -20,6 +23,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod access_request;
 pub mod caller;
 pub mod catalogue;
 pub mod exchange;
