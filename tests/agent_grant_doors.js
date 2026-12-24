@@ -1068,7 +1068,7 @@ function childMain() {
       '7. asked for twice, it is one approval', brief(again7));
     const other7 = await ask7(ciba7.client, detail7('t1',
       { details: { note: 'other' } }));
-    note(other7.status >= 400 && !other7.json.auth_req_id,
+    note(other7.status >= HttpStatus.BAD_REQUEST && !other7.json.auth_req_id,
       '7. the same id for something else is refused', brief(other7));
     const early7 = await poll7(asked7);
     note(refusedAs(early7, 400, 'authorization_pending'),
@@ -1117,7 +1117,7 @@ function childMain() {
         .concat({ type: 'other' }))),
       await ask7(ciba7.client, detail7('t7', { unknown: 'x' }))];
     note(bad7.every(function (one) {
-      return one.status >= 400 && !one.json.auth_req_id &&
+      return one.status >= HttpStatus.BAD_REQUEST && !one.json.auth_req_id &&
         one.text.indexOf('STS-') < 0;
     }), '7. an ordinary client, a revoked delegation, a second detail and ' +
       'an unknown member are refused', bad7.map(brief).join(' | '));
@@ -1169,7 +1169,7 @@ function childMain() {
             'urn:openid:params:grant-type:ciba',
           auth_req_id: made.json.auth_req_id });
           note(end === 'approved' ? !!got.json.access_token
-            : refusedAs(got, 400, end === 'denied' ? 'access_denied'
+            : refusedAs(got, HttpStatus.BAD_REQUEST, end === 'denied' ? 'access_denied'
               : 'expired_token'),
           '7. ping, ' + end + ': and what it then asks for is answered so',
           brief(got));
