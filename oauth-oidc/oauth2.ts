@@ -26270,8 +26270,12 @@ class OAuth2Server {
       registration_access_token: record.registration_access_token,
       registration_client_uri: record.registration_client_uri
     });
-    applications.updateRegistration(record.client_id, updated,
-                                    { softwareStatement: resolved.statement });
+    if (!applications.updateRegistration(record.client_id, updated,
+      { softwareStatement: resolved.statement })) {
+      this.registrationNotStored(res);
+      log.debug("Leaving OAuth2Server.updateClient(). It was not stored.");
+      return;
+    }
     res.status(HttpStatus.OK)
        .type('application/json')
        .set('Cache-Control', 'no-store')
@@ -26295,6 +26299,17 @@ class OAuth2Server {
          .send(JSON.stringify(record, null, 2));
     });
     log.debug("Leaving the client read endpoint.");
+  }
+
+  // A registration's change that was not stored is not answered as made.
+  private registrationNotStored(res: Res): void {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.registrationNotStored().");
+    errorCodes.mark(res, 'STS-REG-0020');
+    this.oauthError(res, HttpStatus.INTERNAL_SERVER_ERROR, 'server_error',
+                    'The registration could not be stored. Nothing was ' +
+                    'changed.');
+    log.debug("Leaving OAuth2Server.registrationNotStored().");
   }
 
   // AN AGENT DOES NOT CHANGE ITS OWN CLIENT (#3028, rcbj 2026-12-23). The
@@ -26356,7 +26371,10 @@ class OAuth2Server {
       // seen, and losing that an application was ever here because its
       // registration was withdrawn would be losing the fact rather than the
       // configuration.
-      applications.forgetRegistration(record.client_id);
+      if (!applications.forgetRegistration(record.client_id)) {
+        self.registrationNotStored(res);
+        return;
+      }
       res.status(HttpStatus.NO_CONTENT).end();
     });
     log.debug("Leaving the client delete endpoint.");
