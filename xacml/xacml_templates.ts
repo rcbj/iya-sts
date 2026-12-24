@@ -5179,9 +5179,10 @@ const TEMPLATES: TemplateRow[] = [
         dflt: AgentAdminRules.DEFAULTS.host, type: 'list',
         help: 'Comma- or newline-separated: `read`, the actions of POST ' +
               '/admin-api/agent-holds/{action} (#3028) — hold every agent ' +
-              'acting for one person on that host, and restore them — and ' +
-              '`update`, which changes the host in the user portal. The ' +
-              'person held cannot restore the hold, whatever is listed ' +
+              'acting for one person on that host, and lift that ' +
+              'hold (`restore`) — and `update`, which changes the host ' +
+              'in the user portal. The person held cannot lift the hold, ' +
+              'whatever is listed ' +
               'here.' },
       { name: 'ownerApplicationAttributes',
         label: 'The application attributes an owner may write',

@@ -282,7 +282,7 @@ async function restored(w) {
     });
   check('6. one that is too late is refused, and the page says so',
     function () {
-      assert.ok(late.error.indexOf('already restored') >= 0,
+      assert.ok(late.error.indexOf('already lifted') >= 0,
                 JSON.stringify(late));
     });
   for (const wrong of ['x'.repeat(1025), 'one\ntwo', { a: 1 }]) {

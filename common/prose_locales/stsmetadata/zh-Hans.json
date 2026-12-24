@@ -2560,8 +2560,8 @@
     "text": "结束一个执行会话"
   },
   "stsmetadata.endpoints./admin-api/agent-decisions.what": {
-    "en": "4c921ae59ebc7b6d",
-    "text": "NON-SPEC (#3028)。按 ID 查找的一项决定，或某个代理、某个会话或该领域的最新决定：所问的问题、委托、会话、事实、策略及其修订版本和摘要，以及原因。保留 30 天。对应 GET /admin/agent-decisions。"
+    "en": "d220b6189e5c3279",
+    "text": "NON-SPEC (#3028)。按 ID 查找的一项决定，或某个代理、某个会话或该领域的最新决定：所问的问题、委托、会话、事实、策略及其修订版本和摘要，以及原因。每项决定保留 agents.decisionRetentionDays 天，未设置时为 30 天。对应 GET /admin/agent-decisions。"
   },
   "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
     "en": "439ee77e85f2649d",
@@ -2652,8 +2652,8 @@
     "text": "删除一个代理主机"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
-    "en": "67c06c80afafb724",
-    "text": "NON-SPEC (#3028)。已结束的 ID 仍计入唯一计数。对应 POST /admin/agent-hosts/end-session。"
+    "en": "20ffb6ec9b42b0f9",
+    "text": "NON-SPEC (#3028)。已结束的会话仍计入唯一会话数。对应 POST /admin/agent-hosts/end-session。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
     "en": "4c86241f9f0d9b72",
@@ -2672,11 +2672,11 @@
     "text": "设置一项限制保留"
   },
   "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
-    "en": "f3f4120de2aeba95",
+    "en": "05047c9791bb689d",
     "text": "NON-SPEC (#3028)。一次性解除一项限制保留，并保留其下的长期批准。对应 POST /admin/agent-holds。"
   },
   "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
-    "en": "51b9668d71fe3ad4",
+    "en": "d6db07fc2dee78d4",
     "text": "解除一项限制保留"
   },
   "stsmetadata.endpoints./admin-api/agent-holds/check.what": {

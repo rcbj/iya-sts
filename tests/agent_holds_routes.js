@@ -494,7 +494,7 @@ async function roundTrip(t) {
     })
   });
   refused(t, wiped, HttpStatus.BAD_REQUEST, 'STS-AGENT-0466',
-    'That hold is already restored.', 'a second restore is refused');
+    'That hold is already lifted.', 'a second restore is refused');
   t.check(built.notices.length === 2 && built.rows.length === 2,
     'and tells nobody', JSON.stringify(built.notices));
   log.debug('Leaving roundTrip().');

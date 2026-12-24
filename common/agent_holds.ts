@@ -114,15 +114,15 @@ const NO_HOLD = 'No such hold.';
 
 const HELD = 'That agent is held on this host.';
 
-const FULL = 'This realm has no room for another hold. Restore one ' +
+const FULL = 'This realm has no room for another hold. Lift one ' +
   'first.';
 
-const NOT_HELD = 'That hold is already restored.';
+const NOT_HELD = 'That hold is already lifted.';
 
-const AGAIN = 'The hold was placed again or restored while this was ' +
+const AGAIN = 'The hold was placed again or lifted while this was ' +
   'asked. Read it again.';
 
-const UNCONFIRMED = 'The restore could not be confirmed, so the hold ' +
+const UNCONFIRMED = 'The lifting could not be confirmed, so the hold ' +
   'stays.';
 
 interface HoldLog {

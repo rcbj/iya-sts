@@ -2560,8 +2560,8 @@
     "text": "avslutar en körningssession"
   },
   "stsmetadata.endpoints./admin-api/agent-decisions.what": {
-    "en": "4c921ae59ebc7b6d",
-    "text": "NON-SPEC (#3028). Ett beslut efter dess id, eller de nyaste för en agent, en session eller sfären: frågan, delegeringen, sessionen, fakta, policyn med dess revision och hashsumma, och skälet. Behålls i 30 dagar. Speglar GET /admin/agent-decisions."
+    "en": "d220b6189e5c3279",
+    "text": "NON-SPEC (#3028). Ett beslut efter dess id, eller de nyaste för en agent, en session eller sfären: frågan, delegeringen, sessionen, fakta, policyn med dess revision och hashsumma, och skälet. Varje beslut behålls i agents.decisionRetentionDays dagar, 30 om inget annat är inställt. Speglar GET /admin/agent-decisions."
   },
   "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
     "en": "439ee77e85f2649d",
@@ -2652,8 +2652,8 @@
     "text": "tar bort en agentvärd"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
-    "en": "67c06c80afafb724",
-    "text": "NON-SPEC (#3028). Det avslutade id:t ligger kvar i antalet unika. Speglar POST /admin/agent-hosts/end-session."
+    "en": "20ffb6ec9b42b0f9",
+    "text": "NON-SPEC (#3028). Den avslutade sessionen räknas fortfarande bland de unika sessionerna. Speglar POST /admin/agent-hosts/end-session."
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
     "en": "4c86241f9f0d9b72",
@@ -2672,11 +2672,11 @@
     "text": "sätter en begränsningsspärr"
   },
   "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
-    "en": "f3f4120de2aeba95",
+    "en": "05047c9791bb689d",
     "text": "NON-SPEC (#3028). Häver en spärr en gång och behåller de stående godkännandena under den. Speglar POST /admin/agent-holds."
   },
   "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
-    "en": "51b9668d71fe3ad4",
+    "en": "d6db07fc2dee78d4",
     "text": "häver en begränsningsspärr"
   },
   "stsmetadata.endpoints./admin-api/agent-holds/check.what": {

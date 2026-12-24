@@ -1524,8 +1524,8 @@
     "text": "होस्ट पर एजेंटों पर होल्ड लगाएँ"
   },
   "endpoints.route./admin-api/agent-holds/restore.name": {
-    "en": "67ecf99b9ccad8a3",
-    "text": "होल्ड किए गए एजेंट बहाल करें"
+    "en": "c311c374dc5a12d5",
+    "text": "एजेंटों से होल्ड हटाएँ"
   },
   "endpoints.route./admin-api/agent-holds/check.name": {
     "en": "53a7eaa03f36d5b3",

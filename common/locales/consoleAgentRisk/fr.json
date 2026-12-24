@@ -11,7 +11,7 @@
   "source": "Source",
   "signals": "Ce qui a été observé",
   "reason": "Motif",
-  "counts": "Compte actuellement",
+  "counts": "Compte toujours",
   "none": "Aucun.",
   "assess": "Consigner ce score",
   "compromise": "Marquer comme compromis et suspendre",

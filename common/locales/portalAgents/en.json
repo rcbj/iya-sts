@@ -1,6 +1,6 @@
 {
   "approvals.heading": "Approval tasks",
-  "approvals.lead": "A transaction an agent asks for happens only if you approve it. Check every line. Twenty at a time. This service does not know whether what an agent says about it is true. It lets the agent do only what is written there.",
+  "approvals.lead": "A transaction an agent asks for happens only if you approve it. Check every line. Twenty at a time. This service does not know whether what an agent says about it is true. It lets the agent do only what the request shows here.",
   "approvals.empty": "Nothing is waiting.",
   "approvals.unread": "This list could not be read, so something may be waiting for you. Load the page again.",
   "approvals.when": "When",

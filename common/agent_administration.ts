@@ -193,9 +193,9 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'last-owner': ['STS-AGENT-0253', 'The last owner cannot be removed.']
   },
   'agent-hold': {
-    'agent': ['STS-AGENT-0470', 'An agent does not place or restore a hold.'],
+    'agent': ['STS-AGENT-0470', 'An agent does not place or lift a hold.'],
     'own-hold': ['STS-AGENT-0471',
-      'Somebody else has to restore a hold on you.']
+      'Somebody else has to lift a hold on you.']
   },
   'agent-risk': {
     'agent': ['STS-AGENT-0540', 'An agent does not assess an agent.']

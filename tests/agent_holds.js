@@ -37,7 +37,7 @@ const NAME_USER = 'Name the user.';
 const NAME_AGENT = 'Name the agent.';
 const NAME_HOLD = 'Name the hold.';
 const NO_HOLD = 'No such hold.';
-const FULL = 'This realm has no room for another hold. Restore one ' +
+const FULL = 'This realm has no room for another hold. Lift one ' +
   'first.';
 const HELD = 'That agent is held on this host.';
 const CODE_HOST = 'STS-AGENT-0215';
@@ -54,10 +54,10 @@ const CODE_HELD = 'STS-AGENT-0223';
 const CODE_CLEARED = 'STS-AGENT-0466';
 const CODE_AGAIN = 'STS-AGENT-0467';
 const CODE_UNCONFIRMED = 'STS-AGENT-0468';
-const CLEARED = 'That hold is already restored.';
-const AGAIN = 'The hold was placed again or restored while this was ' +
+const CLEARED = 'That hold is already lifted.';
+const AGAIN = 'The hold was placed again or lifted while this was ' +
   'asked. Read it again.';
-const UNCONFIRMED = 'The restore could not be confirmed, so the hold ' +
+const UNCONFIRMED = 'The lifting could not be confirmed, so the hold ' +
   'stays.';
 const NOW = 1700000000000;
 const HOLD_CAP = 10000;
