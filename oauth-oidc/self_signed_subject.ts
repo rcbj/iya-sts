@@ -281,7 +281,9 @@ class SelfSignedSubject {
       return { ok: false, refused: opens.refused };
     }
     const session = this.deps.sessions().resolve({ agentId: asked.agentId,
-      delegationId: row.relationshipId, audience: row.audiences[0] });
+      delegationId: row.relationshipId, audience: row.audiences[0],
+      awaited: approvals.sessionOf(row.relationshipId,
+        transaction.transaction_id) });
     if (session.ok !== true) {
       log.debug("Leaving SelfSignedSubject.take(). The session's store.");
       return session;

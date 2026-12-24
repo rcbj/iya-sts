@@ -154,6 +154,8 @@ interface Asked extends Bound {
   risk: string;
   /** Where the agent runs, which a standing approval remembers. */
   hostId?: string;
+  /** The request named no session, so this service chose the one it has. */
+  sessionChosen?: boolean;
   /** Says why nobody may be asked for this, or null. */
   mayAsk?(): Json;
   /** Says why the agent may not act now, or null. Read, never awaited. */
@@ -637,6 +639,51 @@ class AgentApprovals {
       transaction: Object.assign({}, row.transaction) } : null;
   }
 
+  /**
+   * The session a person was asked in about a transaction. An agent whose
+   * first calls arrive together opens one in each process, and is asked for
+   * in one of them: the next call about that transaction belongs there.
+   *
+   * @param relationshipId - the delegation
+   * @param transactionId - the transaction, as the agent names it
+   * @returns the session's id, or ''
+   */
+  sessionOf(relationshipId: string, transactionId: string): string {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentApprovals.sessionOf().");
+    const row = transactionId ? store.get(stsCrypto.digest('sha256',
+      JSON.stringify([relationshipId, transactionId]), 'base64url')) : null;
+    log.debug("Leaving AgentApprovals.sessionOf(). " + !!row);
+    return row && row.expiresAt + RETAIN_MS > now() ? row.sessionId : '';
+  }
+
+  // Whether the only thing that is not as it was asked is the session, and
+  // this service chose it: another process asked at the same moment, in a
+  // session of its own. The next call finds that one (`sessionOf()`).
+  private elsewhere(row: ApprovalRow, asked: Asked): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.elsewhere().");
+    const out = asked.sessionChosen === true &&
+      this.transactionHash(Object.assign({}, asked, {
+        sessionId: row.sessionId })) === row.hash &&
+      require('./agent_sessions').alike(row.sessionId, asked.sessionId);
+    log.debug("Leaving AgentApprovals.elsewhere(). " + out);
+    return out;
+  }
+
+  // The refusal of a request whose row was written for other facts.
+  private otherwise(row: ApprovalRow, asked: Asked): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.otherwise().");
+    const out = this.elsewhere(row, asked)
+      ? (this.stateRefusal(row) ||
+         this.refuse(AgentApprovals.CODE_PENDING, PENDING,
+                     'authorization_pending'))
+      : this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+    log.debug("Leaving AgentApprovals.otherwise().");
+    return out;
+  }
+
   // A refusal. `error` is the token endpoint's, where it is not
   // `invalid_request`. The code is marked and is not a member.
   private refuse(code: string, sentence: string, error?: string): Json {
@@ -743,7 +790,7 @@ class AgentApprovals {
       out = await this.repeat(key, hash, asked) ||
         await this.ask(key, hash, asked);
     } else if (row.hash !== hash) {
-      out = this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+      out = this.otherwise(row, asked);
     } else if (row.state === 'pending' && row.expiresAt > now()) {
       await this.widen(key);
       out = this.stateRefusal(row);
@@ -761,8 +808,9 @@ class AgentApprovals {
    *
    * @param issue - `agentId`, the live `relationship`, `sessionId`,
    *   `actions`, which of the scopes are operations, `scopes`,
-   *   `audiences`, `transaction`, `risk`, `hostId`, `door` and
-   *   `grant`; and `lastRefusal`, whatever else can still refuse the token,
+   *   `audiences`, `transaction`, `risk`, `hostId`, `door`, `grant` and
+   *   `sessionChosen`; and `lastRefusal`, whatever else can still refuse
+   *   the token,
    *   asked before the approval is spent
    * @returns a promise of `{ ok: true }`, or `{ ok: false, code, error,
    *   sentence }`
@@ -795,6 +843,7 @@ class AgentApprovals {
           ? issue.relationship.approval : 'ciba',
         subject: renewal.root(relationshipId),
         risk: String(issue.risk || ''), hostId: hostId,
+        sessionChosen: issue.sessionChosen === true,
         mayAsk: function (): Json {
           return require('./agent_issuance').mayAsk(
             Object.assign({ transaction: named }, wanted));
@@ -870,7 +919,7 @@ class AgentApprovals {
       return this.refuse(AgentApprovals.CODE_NOBODY, NOBODY);
     }
     // The wait above let another request for the same transaction write it.
-    const before = this.askedAlready(key, hash, at);
+    const before = this.askedAlready(key, hash, at, asked);
     if (before) {
       log.debug("Leaving AgentApprovals.ask(). Asked meanwhile.");
       return before;
@@ -885,7 +934,7 @@ class AgentApprovals {
                       'authorization_pending')
         : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
     }
-    const meanwhile = this.askedAlready(key, hash, at);
+    const meanwhile = this.askedAlready(key, hash, at, asked);
     if (meanwhile) {
       await this.deps.claims.release(claimed.handle);
       log.debug("Leaving AgentApprovals.ask(). Asked during the claim.");
@@ -918,7 +967,8 @@ class AgentApprovals {
   }
 
   // What a request already made for this key answers, or null for none.
-  private askedAlready(key: string, hash: string, at: number): Json {
+  private askedAlready(key: string, hash: string, at: number,
+      asked: Asked): Json {
     const { log, store } = this.deps;
     log.debug("Entering AgentApprovals.askedAlready().");
     const row = store.get(key);
@@ -928,7 +978,7 @@ class AgentApprovals {
         ? (this.stateRefusal(row) ||
            this.refuse(AgentApprovals.CODE_PENDING, PENDING,
                        'authorization_pending'))
-        : this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+        : this.otherwise(row, asked);
     }
     log.debug("Leaving AgentApprovals.askedAlready(). " + !!out);
     return out;

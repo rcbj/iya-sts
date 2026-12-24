@@ -20590,8 +20590,7 @@ const SETTINGS = [
     env: 'STS_SSF_FOREIGN_INBOX_MAX', type: 'int', dflt: 500,
     min: 10, max: 100000, runtime: true,
     description: 'The most Security Event Tokens from federation partners ' +
-                 'kept per realm, the oldest dropped first. What is kept is ' +
-                 'also what a replayed jti is recognised by.' },
+                 'kept per realm, the oldest dropped first.' },
   { key: 'ssf.foreignTimeoutMs', group: 'SSF',
     label: 'Partner signals timeout (ms)',
     env: 'STS_SSF_FOREIGN_TIMEOUT_MS', type: 'int', dflt: 10000,
@@ -22455,7 +22454,9 @@ const SETTINGS = [
                  'from before the sign-out, a renewal included, stays ' +
                  'refused until the latest one could still be valid. ' +
                  'Turning it OFF leaves the KDC behaving ' +
-                 'exactly as it did before this feature existed.' },
+                 'exactly as it did before this feature existed. While it ' +
+                 'is on, this service\'s own Kerberos sign-in refuses a ' +
+                 'service ticket from before the sign-out too.' },
 
   { key: 'logout.ldapDisconnect', group: 'Logout',
     label: 'A logout drops LDAP connections bound as that person',

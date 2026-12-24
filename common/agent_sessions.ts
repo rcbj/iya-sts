@@ -1098,6 +1098,28 @@ class AgentSessions {
   }
 
   /**
+   * Whether a request that named no session could have had either of two:
+   * both live, and alike in everything `resolve()` chooses by.
+   *
+   * @param one - a session's id
+   * @param other - another's
+   * @returns true when it could
+   */
+  alike(one: string, other: string): boolean {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.alike().");
+    const by = (id: string): string => {
+      const row = store.get(id);
+      return row && this.view(row).live ? JSON.stringify([row.agentId,
+        row.delegationId, row.audience, row.unattended === true,
+        row.from || '', row.workload || '']) : '';
+    };
+    const first = by(one);
+    log.debug("Leaving AgentSessions.alike(). " + !!first);
+    return !!first && first === by(other);
+  }
+
+  /**
    * The session an issuance runs in. OAuth token exchange, GNAP and
    * WS-Trust all ask here, so one request gets one answer from each.
    *
@@ -1109,7 +1131,9 @@ class AgentSessions {
    * @param input - `agentId`, `delegationId`, `audience`, `unattended`,
    *   whether nobody is present, `from`, the session of another agent's
    *   token it was asked with, `workload`, the credential the agent presented
-   *   beside it, and the optional `named` and `prior` session ids
+   *   beside it, the optional `named` and `prior` session ids, and `awaited`,
+   *   the session a person was asked in about this same transaction, taken
+   *   before the newest where it is one this request could have had
    * @returns the session, or a refusal
    */
   resolve(input: Json): SessionOk | Refused {
@@ -1158,10 +1182,16 @@ class AgentSessions {
       // and one that does lends nothing to a run that had none.
       (row.workload || '') === (body.workload
         ? body.workload.spiffeId : ''));
+    // Two processes asked at once open two: what a person was asked in one
+    // of them is not answered in the other.
+    const awaited = this.text(body.awaited);
+    rows.sort(function (a: SessionRow, b: SessionRow): number {
+      return Number(a.id === awaited) - Number(b.id === awaited);
+    });
     for (let i = rows.length - 1; i >= 0; i -= 1) {
       const one = this.view(rows[i]);
       if (one.live) {
-        log.debug("Leaving AgentSessions.resolve(). The newest.");
+        log.debug("Leaving AgentSessions.resolve(). An open one.");
         return joined(one);
       }
     }

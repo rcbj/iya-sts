@@ -884,7 +884,7 @@ class UmaSurface {
     // ---------------------------------------------------------------------
     // POST /uma/rreg — register a resource (section 3.2.1).
     // ---------------------------------------------------------------------
-    app.post(RREG_PATH, function (req, res) {
+    app.post(RREG_PATH, async function (req, res) {
       log.debug('Entering POST ' + RREG_PATH + '.');
       const caller = self.admit(req, res);
       if (!caller) {
@@ -899,7 +899,23 @@ class UmaSurface {
         return;
       }
       const most = Number(config.value('uma.maxResourcesPerOwner'));
-      if (store.resourcesOf(caller.owner).length >= most) {
+      // Counted and written as one step: two at once would pass the limit.
+      const row = await store.aloneFor(caller.owner, function (): Json {
+        if (store.resourcesOf(caller.owner).length >= most) {
+          return null;
+        }
+        return store.saveResource(Object.assign({}, read.description, {
+          resourceServer: caller.resourceServer, owner: caller.owner,
+          ownerKind: caller.ownerKind, clientId: caller.clientId }));
+      });
+      if (row && row.ok === false) {
+        // error-code: none — aloneFor()'s, STS-UMA-0005 or STS-UMA-0006.
+        self.fail(res, HttpStatus.SERVICE_UNAVAILABLE, row.code,
+                  'temporarily_unavailable', row.why);
+        log.debug('Leaving POST ' + RREG_PATH + '. ' + row.code);
+        return;
+      }
+      if (!row) {
         self.fail(res, 400, 'STS-UMA-0116', 'invalid_request',
                   'This resource owner already has ' + most + ' resources ' +
                   'registered, the most this realm takes ' +
@@ -907,9 +923,6 @@ class UmaSurface {
         log.debug('Leaving POST ' + RREG_PATH + '. Too many.');
         return;
       }
-      const row = store.saveResource(Object.assign({}, read.description, {
-        resourceServer: caller.resourceServer, owner: caller.owner,
-        ownerKind: caller.ownerKind, clientId: caller.clientId }));
       self.record('uma.resource.register', caller, row._id,
                   'Resource server "' + caller.resourceServer + '" ' +
                   'registered the resource ' + row._id + ' with ' +

@@ -409,8 +409,8 @@ const SITES = {
   'common/crypto.js#ecdhSecret': ['cms', { diffieHellman: 1 }],
   'common/crypto.js#encryptElement':
     ['xml-encryption', {
-      createCipheriv: 1, diffieHellman: 1, encapsulate: 1,
-      generateKeyPairSync: 1, publicEncrypt: 2
+      X509Certificate: 1, createCipheriv: 1, diffieHellman: 1,
+      encapsulate: 1, generateKeyPairSync: 1, publicEncrypt: 2
     }],
   'common/crypto.js#encryptJweCompact': ['jose-encryption', { randomBytes: 2 }],
   'common/crypto.js#encryptJweCompactAsync':

@@ -403,7 +403,7 @@ class GnapSubject {
         out.push({ format: 'aliases', identifiers: identifiers });
         return;
       }
-      if (made[format]) {
+      if (Object.prototype.hasOwnProperty.call(made, format)) {
         const one = made[format]();
         if (one) {
           out.push(one);
@@ -447,7 +447,9 @@ class GnapSubject {
           username: this.normaliseName(username),
           client_id: context.instanceId,
           auth_time: context.authTime, amr: context.amr, acr: context.acr,
-          session_id: context.sessionId, grant: 'gnap', set_id: context.setId
+          session_id: context.sessionId, grant: 'gnap', set_id: context.setId,
+          // Conditional access's cap on the `exp` (`releaseSubject()`).
+          caRestrictions: context.idTokenRestrictions || null
         });
         out.push({ format: 'id_token', value: value });
       } else if (format === 'saml2') {

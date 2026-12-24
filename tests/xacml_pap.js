@@ -83,6 +83,14 @@ function checkWriter(t) {
           'the policy <Description> survives', second.description.slice(0, 40));
   t.check(second.rules[0].description.length > 0,
           'and so does a rule\'s');
+  let deep = '';
+  try {
+    xml.parsePolicy('<Policy>'.repeat(20000) + '</Policy>'.repeat(20000));
+  } catch (error) {
+    deep = error.message;
+  }
+  t.check(/deep/.test(deep), 'a document nested past the bound is refused ' +
+          'for its depth, not when the stack runs out', deep);
   log.debug("Leaving checkWriter().");
 }
 
@@ -666,6 +674,55 @@ function checkPapActions(t) {
 
 
 // ---------------------------------------------------------------------------
+// ONE ROOT, WHATEVER STATE THE FLAGS ARE IN. The incumbent is whoever carries
+// the flag, disabled or not, and a promotion that is refused leaves the root
+// where it was.
+// ---------------------------------------------------------------------------
+function checkSetRoot(t) {
+  log.debug("Entering checkSetRoot().");
+  const before = store.all().map(function (row) {
+    return { name: row.name, document: row.document, isRoot: row.isRoot,
+             enabled: row.enabled, description: row.description };
+  });
+  const flagged = function () {
+    log.debug("Entering flagged().");
+    log.debug("Leaving flagged().");
+    return store.all().filter(function (row) {
+      return row.isRoot;
+    }).map(function (row) {
+      return row.name;
+    });
+  };
+  ['root-one', 'root-two'].forEach(function (name) {
+    pap.combinedAction({ action: 'create-from-template', template: 'abac',
+                         name: name, p_subjectAttribute: 'employeeType',
+                         p_subjectValue: 'staff' });
+  });
+  pap.combinedAction({ action: 'set-root', name: 'root-one' });
+  t.equal(flagged().join(), 'root-one', 'set-root moves the one flag');
+  const refused = pap.combinedAction({ action: 'set-root',
+                                       name: 'no-such-policy' });
+  t.check(!refused.ok && flagged().join() === 'root-one',
+          'a promotion that is refused leaves the root where it was',
+          JSON.stringify([refused.why, flagged()]));
+  pap.combinedAction({ action: 'disable', name: 'root-one' });
+  const over = pap.combinedAction({ action: 'set-root', name: 'root-two' });
+  t.check(over.ok && flagged().join() === 'root-two',
+          'a disabled policy carrying the flag gives it up to the next root',
+          JSON.stringify([over.why, flagged()]));
+  ['root-two', 'root-one'].forEach(function (name) {
+    store.write(name, store.read(name).document,
+                { isRoot: false, enabled: true });
+    pap.combinedAction({ action: 'delete', name: name });
+  });
+  before.forEach(function (row) {
+    store.write(row.name, row.document, { isRoot: row.isRoot,
+      enabled: row.enabled, description: row.description });
+  });
+  log.debug("Leaving checkSetRoot().");
+}
+
+// ---------------------------------------------------------------------------
 // A PATH NAMES THE POLICY'S OWN MEMBERS, AND NOTHING THEY INHERIT (2026-11-12).
 //
 // The fuzz stage of a full run sent `add-rule` a path that walked to
@@ -1209,6 +1266,7 @@ function run(t) {
   checkOptionalSyntax(t);
   checkCombinerParameters(t);
   checkPapActions(t);
+  checkSetRoot(t);
   checkPathsStayOwn(t);
   log.debug("Leaving run().");
 }

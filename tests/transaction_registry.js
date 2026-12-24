@@ -575,7 +575,105 @@ async function run(t) {
   await checkTheMarkedOperation(t);
   await checkTheIssuingRealm(t);
   await checkTheProgramToken(t);
+  await checkTheActingRealm(t);
+  await checkTheSessionsHandle(t);
+  await checkTheMemorySweeps(t);
   log.debug("Leaving run().");
+}
+
+// 24. AN IDENTIFIER IS GOOD IN THE REALM IT WAS MADE FOR: a service
+// administrator's one token acts in every realm.
+async function checkTheActingRealm(t) {
+  log.debug("Entering checkTheActingRealm().");
+  const deps = memoryDeps();
+  const realms = deps.realms();
+  let acting = 'acme';
+  realms.currentId = function () {
+    return acting;
+  };
+  deps.realms = function () {
+    return realms;
+  };
+  const reg = new Transactions(deps);
+  const sub = 'urn:uuid:txn-acting';
+  const made = await reg.create(createInput(sub));
+  acting = 'beta';
+  const box = capture();
+  t.equal(await redeem(reg, sub, made.body.transactionId, response(), box),
+    false, '24a. one made in a realm does not redeem in another');
+  t.equal(box.code, 'STS-TXN-0012', '24b. a context refusal');
+  acting = 'acme';
+  const seen = await reg.statusOf({ caller: caller(sub),
+    body: { statusHandle: made.body.statusHandle } });
+  t.equal(seen.body && seen.body.operation, PROBE,
+    '24c. the status names the operation as the caller did');
+  t.equal(await redeem(reg, sub, made.body.transactionId, response(),
+    capture()), true, '24d. and it redeems where it was made');
+  log.debug("Leaving checkTheActingRealm().");
+}
+
+// 25. A STATUS HANDLE IS ITS BROWSER'S: before sign-in every browser has the
+// one arrival subject.
+async function checkTheSessionsHandle(t) {
+  log.debug("Entering checkTheSessionsHandle().");
+  const reg = new Transactions(memoryDeps());
+  const sub = 'urn:iya:sts:arrival';
+  const made = await reg.create({
+    document: 'authn', caller: cookieCaller(sub, 'sid-one'),
+    body: { operation: 'postAuthnTransactionsProbe', type: 'api' },
+    req: request()
+  });
+  const body = { statusHandle: made.body.statusHandle };
+  const read = await reg.statusOf({ caller: cookieCaller(sub, 'sid-two'),
+                                    body: body });
+  t.equal(read.ok, false, '25a. another browser cannot read it');
+  const revoked = await reg.revoke({ caller: cookieCaller(sub, 'sid-two'),
+                                     body: body });
+  t.equal(revoked.ok, false, '25b. or revoke it');
+  const own = await reg.revoke({ caller: cookieCaller(sub, 'sid-one'),
+                                 body: body });
+  t.equal(own.ok, true, '25c. its own browser can');
+  log.debug("Leaving checkTheSessionsHandle().");
+}
+
+// 26. THE REGISTRY IN MEMORY IS SWEPT, so it does not grow for ever.
+async function checkTheMemorySweeps(t) {
+  log.debug("Entering checkTheMemorySweeps().");
+  const specs = {};
+  const deps = memoryDeps();
+  deps.scheduler = function () {
+    return {
+      job: function (id) {
+        return specs[id] || null;
+      },
+      register: function (spec) {
+        specs[spec.id] = spec;
+      }
+    };
+  };
+  const reg = new Transactions(deps);
+  reg.registerJobs();
+  await reg.create(createInput('urn:uuid:txn-sweep'));
+  const realNow = Date.now;
+  let removed = null;
+  try {
+    const days = 24 * 3600 * 1000;
+    const order = ['transactions.expire', 'transactions.purge-body',
+                   'transactions.purge-tombstone'];
+    for (let i = 0; i < order.length; i += 1) {
+      Date.now = function () {
+        return realNow() + (i + 1) * 400 * days;
+      };
+      t.equal(specs[order[i]].off(), '', '26a. ' + order[i] + ' is on');
+      removed = await specs[order[i]].run();
+    }
+  } finally {
+    Date.now = realNow;
+  }
+  t.equal(removed && removed.removed, 1,
+    '26b. an identifier nobody used leaves in the end',
+    JSON.stringify(removed));
+  log.debug("Leaving checkTheMemorySweeps().");
 }
 
 // 13. THE LIVE CAP IS A REALM'S, AND A SETTLED ROW IS NOT LIVE (#2482).
