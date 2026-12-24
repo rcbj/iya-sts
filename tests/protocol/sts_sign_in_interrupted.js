@@ -310,7 +310,10 @@ async function shares(who, definition) {
       return who.script('return !!window.shareHeld;');
     });
   await endSessions();
-  await who.script('window.shareGo = true;');
+  // The first save's bubble goes, so that what is read next is said after it.
+  await who.script('document.querySelectorAll("#report .flash .ok, ' +
+    '.shell .flash .ok").forEach(function (e) { e.remove(); });' +
+    ' window.shareGo = true;');
   const said = await comesBack(who, at);
   const name = await who.script(FORM +
     'return f ? f.elements.name.value : "";');
