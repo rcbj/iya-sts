@@ -610,10 +610,7 @@ class DevicesAdmin {
     }
     let result: Json;
     if (action === 'create') {
-      const keys: Json[] = Array.isArray(b.keys)
-        ? b.keys.map((k: Json) => this.keySpecOf(k || {}))
-        : (String(b.keyKind || '').trim() && b.key !== undefined &&
-           String(b.key).trim() !== '' ? [this.keySpecOf(b)] : []);
+      const keys: Json[] = this.keysOf(b);
       result = devices.create({
         label: b.label, ownerKind: b.ownerKind, owner: b.owner,
         platform: b.platform, model: b.model, os: b.os,

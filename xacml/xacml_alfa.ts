@@ -1065,6 +1065,23 @@ class AlfaLanguage {
     const tokens = self.tokenize(text);
     let at = 0;
     const attributes = {};
+    let depth = 0;
+
+    // Each block, parenthesis, negation and call is read by a function that
+    // calls itself for what is inside, so how deep one may go is a bound.
+    function deeper<T>(read: () => T): T {
+      log.debug("Entering deeper().");
+      depth += 1;
+      if (depth > 100) {
+        throw model.syntaxError(
+          'The document nests more than ' + 100 +
+          ' deep at line ' + ((peek() || {}) as Token).line + '.');
+      }
+      const out = read();
+      depth -= 1;
+      log.debug("Leaving deeper().");
+      return out;
+    }
 
     function peek(offset?: number): Token {
       log.debug("Entering peek().");
@@ -1284,14 +1301,15 @@ class AlfaLanguage {
                  lexical: token.value };
       }
       if (token.kind === 'punct' && token.value === '(') {
-        const inner = expression();
+        const inner = deeper(expression);
         expect(')');
         log.debug("Leaving primary().");
         return inner;
       }
       if (token.kind === 'punct' && token.value === '!') {
         log.debug("Leaving primary().");
-        return { kind: 'apply', functionId: F1 + 'not', args: [primary()] };
+        return { kind: 'apply', functionId: F1 + 'not',
+                 args: [deeper(primary)] };
       }
       if (token.kind === 'punct' && token.value === '$') {
         log.debug("Leaving primary().");
@@ -1319,10 +1337,10 @@ class AlfaLanguage {
           }
           const args = [];
           if (!is(')')) {
-            args.push(expression());
+            args.push(deeper(expression));
             while (is(',')) {
               next();
-              args.push(expression());
+              args.push(deeper(expression));
             }
           }
           expect(')');
@@ -1687,11 +1705,21 @@ class AlfaLanguage {
           continue;
         }
         if (is('rule')) {
+          if (isSet) {
+            throw model.syntaxError(
+              'A policyset holds policies and not rules: the rule at line ' +
+              peek().line + ' belongs inside a policy.');
+          }
           policy.rules.push(ruleBlock());
           continue;
         }
         if (is('policy') || is('policyset')) {
-          policy.children.push(policyBlock());
+          if (!isSet) {
+            throw model.syntaxError(
+              'A policy holds rules and not policies: the ' + peek().value +
+              ' at line ' + peek().line + ' belongs inside a policyset.');
+          }
+          policy.children.push(deeper(policyBlock));
           continue;
         }
         if (is('on')) {
