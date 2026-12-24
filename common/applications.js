@@ -9820,6 +9820,28 @@ function seen(detail) {
 // have attributes are written to them as well, because those attributes are
 // what the checks read and what an operator edits.
 // ---------------------------------------------------------------------------
+/**
+ * The registration document as it is kept: without the two credentials it was
+ * answered with. Each has an attribute of its own, sealed and withheld, and
+ * `registrationOf()` puts both back from there; a copy in the document was in
+ * neither state. A null keeps the member's place, so RFC 7592's read answers
+ * the members in the order the registration was answered in.
+ *
+ * @param meta - the registration
+ * @returns the document's JSON text
+ */
+function registrationText(meta) {
+  log.debug("Entering registrationText().");
+  const kept = Object.assign({}, meta);
+  ['client_secret', 'registration_access_token'].forEach(function (member) {
+    if (kept[member] !== undefined) {
+      kept[member] = null;
+    }
+  });
+  log.debug("Leaving registrationText().");
+  return JSON.stringify(kept);
+}
+
 function applyRegistrationFields(record, registration, statement) {
   log.debug("Entering applyRegistrationFields().");
   const meta = registration || {};
@@ -9837,7 +9859,7 @@ function applyRegistrationFields(record, registration, statement) {
              statement.trusted ? 'TRUE' : 'FALSE');
     setField(record, 'appSoftwareStatementPublisher', statement.publisher);
   }
-  setField(record, 'appRegistrationJson', JSON.stringify(meta));
+  setField(record, 'appRegistrationJson', registrationText(meta));
   setField(record, 'appRegistrationAccessToken',
            meta.registration_access_token);
   setField(record, 'oauthClientId', record.identifier);
@@ -10459,6 +10481,12 @@ function registrationOf(clientId) {
   if (fields.appRegistrationAccessToken !== undefined) {
     document.registration_access_token = registrationAccessTokenOf(fields);
   }
+  // A place kept for a credential the entry no longer has.
+  ['client_secret', 'registration_access_token'].forEach(function (member) {
+    if (document[member] === null) {
+      delete document[member];
+    }
+  });
   if (fields.oauthRedirectUri) document.redirect_uris =
       fields.oauthRedirectUri.slice(0);
   if (fields.oauthPostLogoutRedirectUri) {
@@ -13298,7 +13326,7 @@ function finishClientSecretWrite(identifier, record, opts, detail, summary) {
       if (methodSet) {
         document.token_endpoint_auth_method = 'client_secret_basic';
       }
-      setField(record, 'appRegistrationJson', JSON.stringify(document));
+      setField(record, 'appRegistrationJson', registrationText(document));
     } catch (e) {
       log.debug("Caught in finishClientSecretWrite(): " +
                 ((e && e.message) || e));
@@ -15234,6 +15262,7 @@ function buildListing(backing) {
     byClientId: new Map(),
     byAudience: new Map(),
     byAppliesTo: { wstrustAppliesTo: new Map(), samlEntityId: new Map() },
+    byWsfedRealm: new Map(),
     // #493: the KDC finds the application a service ticket is for by SPN.
     byServicePrincipal: new Map(),
     // #1668: a WS-Trust request's EncryptedKey names the application whose
@@ -15267,6 +15296,9 @@ function buildListing(backing) {
     });
     valuesOf(fields.krb5ServicePrincipalName).forEach(function (value) {
       indexInto(listing.byServicePrincipal, String(value), item);
+    });
+    valuesOf(fields.wsfedRealm).forEach(function (value) {
+      indexInto(listing.byWsfedRealm, String(value), item);
     });
     const decryptionCertificate =
       String(valuesOf(fields.wstrustDecryptionCertificate)[0] || '');
@@ -17110,6 +17142,39 @@ function everyForClientId(clientId) {
 // character is a different service), and not a fallback to the IDENTIFIER,
 // which `get()` already answers.
 // ---------------------------------------------------------------------------
+/**
+ * Returns the application a WS-Federation `wtrealm` names: the one registered
+ * under it, else the one declaring it in `wsfedRealm`, else the entry of that
+ * identifier. An entry that only turned up never stands in for the registered
+ * application that declares the realm: its certificate and its registered
+ * addresses are the ones that count.
+ *
+ * @param wtrealm - the realm a request names
+ * @returns the application's view, or null
+ */
+function forWsfedRealm(wtrealm) {
+  log.debug("Entering forWsfedRealm().");
+  const wanted = String(wtrealm == null ? '' : wtrealm).trim();
+  const direct = wanted ? get(wanted) : null;
+  if (!wanted || (direct && String(direct.registeredBy || ''))) {
+    log.debug("Leaving forWsfedRealm(). " + (direct ? 'Itself.' : 'None.'));
+    return direct;
+  }
+  const declared = lookedUp('byWsfedRealm', wanted).filter(function (row) {
+    return row.identifier !== wanted && !!String(row.registeredBy || '');
+  });
+  if (declared.length > 1) {
+    log.warn(errorCodes.tag('STS-REG-0383') + 'applications: ' +
+             declared.length + ' applications declare the wtrealm "' + wanted +
+             '" (' + declared.map(function (row) {
+      return row.identifier;
+    }).join(', ') + '); none of them is taken for it. Remove it from the ' +
+             'others.');
+  }
+  log.debug("Leaving forWsfedRealm(). " + declared.length + " declare it.");
+  return declared.length === 1 ? declared[0] : direct;
+}
+
 /**
  * Returns the application a WS-Trust or SAML AppliesTo names, by
  * `wstrustAppliesTo` and then `samlEntityId`, matched exactly.
@@ -19273,6 +19338,8 @@ module.exports = {
   // wstrust.js's delegation act. Its header says why it reads two attributes
   // where the other two read one.
   forAppliesTo: forAppliesTo,
+  forWsfedRealm: forWsfedRealm,
+  privateKeyPasteProblem: privateKeyPasteProblem,
   forServicePrincipal: forServicePrincipal,
   // ---------------------------------------------------------------------------
   // THE DELEGATED PERMISSION HALF. Everything a reader of ONE entry needs; what

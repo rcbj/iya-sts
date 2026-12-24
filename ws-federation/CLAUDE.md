@@ -488,3 +488,15 @@ session, `wfresh`'s age, `wauth`'s step-up and the EAP classes
 (`../common/phishing_resistance.ts`), the registered `wreply`, the
 issuance policy — and the prose of the pages, which names the actions and
 parameters as words.
+
+## The wtrealm on the wire, and the application it is (2026-12-23)
+
+An application may be registered under another name and list the realm in
+`wsfedRealm`. `applications.forWsfedRealm()` finds it: one registered under the
+realm itself first, then the one that declares it, and nobody where two do
+(`STS-REG-0383`). **The realm is what goes on the wire; the application is what
+decides.** `applicationNamed()` gives its identifier to the registration gate,
+the role gate, consent, the sign-in screen and every setting. Read by the realm,
+its required role was not asked for. `tests/wsfed_realm_names.js`,
+`tests/protocol/sts_register_rules.js` section 5. A sign-in started here still
+names an application by its identifier or slug.
