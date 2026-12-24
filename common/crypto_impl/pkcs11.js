@@ -215,8 +215,10 @@ const RECONNECT_ON = new Set([
   0xb3,   // CKR_SESSION_HANDLE_INVALID
   0xe0,   // CKR_TOKEN_NOT_PRESENT
   0x101,  // CKR_USER_NOT_LOGGED_IN
-  0x190   // CKR_CRYPTOKI_NOT_INITIALIZED
+  0x190,  // CKR_CRYPTOKI_NOT_INITIALIZED
+  0x3     // CKR_SLOT_ID_INVALID: the slot is found again (#2794)
 ]);
+const CKR_SLOT_ID_INVALID = 0x3;
 // Of those, the ones that say every session of this token went with it, so
 // the idle ones are dropped too; the others (a general failure) cost only the
 // session that met them.
@@ -655,6 +657,10 @@ const CONTROL_OPS = Object.freeze({
       } catch (e) {
         log.debug('Caught in CONTROL_OPS.attributes(): ' +
                   ((e && e.message) || e));
+        // A lost session is an outage, not an attribute that is absent.
+        if (DEVICE_LOST.has(ckrOf(e))) {
+          throw e;
+        }
       }
     }
     log.debug('Leaving CONTROL_OPS.attributes().');
@@ -782,6 +788,28 @@ const CONTROL_OPS = Object.freeze({
                  serial: String((info && info.serialNumber) || '').trim() });
     }
     log.debug('Leaving CONTROL_OPS.slots(). ' + out.length + '.');
+    return out;
+  },
+  // What the token in a slot offers, as `[mechanism, flags]` rows.
+  mechanisms: function (lib, slot) {
+    log.debug('Entering CONTROL_OPS.mechanisms().');
+    const out = [];
+    for (const m of lib.C_GetMechanismList(slot) || []) {
+      let flags = 0;
+      try {
+        flags = Number(lib.C_GetMechanismInfo(slot, m).flags) || 0;
+      } catch (e) {
+        // Listed and not described: counted as offered with no flags, which
+        // no choice accepts.
+        log.debug('Caught in CONTROL_OPS.mechanisms(): ' +
+                  ((e && e.message) || e));
+        if (DEVICE_LOST.has(ckrOf(e))) {
+          throw e;
+        }
+      }
+      out.push([Number(m), flags]);
+    }
+    log.debug('Leaving CONTROL_OPS.mechanisms(). ' + out.length + '.');
     return out;
   }
 });
@@ -990,7 +1018,8 @@ function newEntry(binding, lib, modulePath) {
   const entry = { binding: binding, lib: lib, initialized: false,
                   modulePath: String(modulePath || ''), tokens: new Set(),
                   inflight: 0, drainWaiters: [], recovering: null, epoch: 0,
-                  control: null };
+                  control: null, holds: 0 };
+  entry.adoptedGeneration = sharedGeneration(entry);
   entry.control = new Pkcs11Control(entry, bindingPathOf(binding));
   entry.channel = outageChannel(entry);
   log.debug('Leaving newEntry().');
@@ -1019,8 +1048,15 @@ function libraryFor(binding, modulePath) {
   return entry;
 }
 
+// Two threads inside C_Initialize at once are as fatal as one inside it while
+// another uses the module (#2794), so it is made under the process's lock.
 function initialize(entry) {
   log.debug('Entering initialize().');
+  if (!takeReinitLockSync(entry, REINIT_LOCK_WAIT_MS)) {
+    throw refusal('STS-KEYS-0202', 'the PKCS#11 module could not be ' +
+                  'initialized: another thread of this process has been ' +
+                  'initialising it for ' + REINIT_LOCK_WAIT_MS + ' ms');
+  }
   try {
     entry.lib.C_Initialize({ flags: CK.CKF_OS_LOCKING_OK });
   } catch (e) {
@@ -1032,6 +1068,9 @@ function initialize(entry) {
     // C_Initialize is process-wide.
     log.debug('Caught in initialize(): already initialized by another ' +
               'thread: ' + ((e && e.message) || e));
+  } finally {
+    entry.adoptedGeneration = sharedGeneration(entry);
+    giveReinitLock(entry);
   }
   entry.initialized = true;
   log.debug('Leaving initialize().');
@@ -1092,12 +1131,12 @@ function drained(entry) {
 // the thread that made it (a request worker from the front, a control
 // thread from its owner); a structured clone of a SharedArrayBuffer shares
 // its memory, so nothing is plumbed through the pool. It holds a SLOT of
-// three int32s per module path: the path's hash, the lock (0 free, else the
-// holder's threadId + 1) and the module's GENERATION, the number of times
-// any thread of the process has initialised it again. A session remembers
-// the generation it was opened under (`gen`). A thread that must
-// re-initialise takes the lock (`Atomics.compareExchange`, waiting with
-// `Atomics.waitAsync`, which arms no timer of ours), and holding it looks at
+// four int32s per module path: the path's hash, the lock (0 free, else the
+// holder's threadId + 1), the module's GENERATION, the number of times
+// any thread of the process has initialised it again, and the HOLDS (below).
+// A session remembers the generation it was opened under (`gen`). A thread
+// that must re-initialise takes the lock (`Atomics.compareExchange`, waiting
+// with `Atomics.waitAsync`, which arms no timer of ours), and holding it looks at
 // the generation: MOVED since its session was opened (or since it noticed
 // the outage) means another thread re-initialised in between, so it does
 // not finalize — it ADOPTS that result (its sessions from before are
@@ -1114,13 +1153,33 @@ function drained(entry) {
 // periodic: a wait ends when the holder lets go. A runtime with no
 // SharedArrayBuffer (none this service runs on) gets a private table, a lock
 // for its own thread only; the outage channel still tells the others.
+//
+// AND NO CALL OF ANOTHER THREAD IS INSIDE THE MODULE MEANWHILE (#2794). The
+// lock kept two re-initialisations apart and nothing else: a thread waited
+// for its OWN operations and finalized the module under everybody else's.
+// PKCS#11 leaves that undefined; SoftHSM2 crashes the process on it (measured
+// with two threads: 46 of 60 runs with C_CloseSession inside C_Finalize, 44 of
+// 60 with C_Initialize inside C_Initialize), and where it does not, the late
+// call meets the module half made. So the slot's fourth int32 counts the
+// HOLDS: every use of the module by any thread is inside one
+// (`enterModule()`), which waits while the lock is held, and the thread that
+// re-initialises takes the lock and then waits for the holds to be given back
+// (`moduleQuiet()`). A hold covers one operation, from the session it is lent
+// to its answer, and is never asked for by code that has one.
+//
+// A hold that is not given back within REINIT_QUIET_WAIT_MS (a call the
+// module never answers, or a worker terminated inside one) is counted out,
+// under STS-KEYS-0213: a module nobody can re-initialise would be an outage
+// with no end. A thread that exits gives its holds back.
 // ---------------------------------------------------------------------------
-const REINIT_ENV_KEY = 'iya-sts-pkcs11-reinit:v1';
+const REINIT_ENV_KEY = 'iya-sts-pkcs11-reinit:v2';
 const REINIT_SLOTS = CryptoImplProperties.REINIT_SLOTS;
 const REINIT_SLOT_INTS = CryptoImplProperties.REINIT_SLOT_INTS;
 const REINIT_LOCK_WAIT_MS = CryptoImplProperties.REINIT_LOCK_WAIT_MS;
 const REINIT_LOCK_WAIT_SYNC_MS = CryptoImplProperties.REINIT_LOCK_WAIT_SYNC_MS;
+const REINIT_QUIET_WAIT_MS = CryptoImplProperties.REINIT_QUIET_WAIT_MS;
 
+/** @type {Int32Array} */
 const REINIT_TABLE = (function () {
   let table = null;
   let problem = null;
@@ -1144,6 +1203,31 @@ const REINIT_TABLE = (function () {
   }
   return table;
 })();
+
+// Waits, off the event loop, until an int of the table is no longer `was`, or
+// `ms` have passed.
+async function tableMoved(at, was, ms) {
+  log.debug('Entering tableMoved().');
+  // ES2024's `Atomics.waitAsync`, which node has had since 16; the cast is
+  // for the type-check's library, which predates it.
+  const waited = /** @type {any} */ (Atomics).waitAsync(REINIT_TABLE, at, was,
+                                                        ms);
+  if (waited.async) {
+    // A pending `Atomics.waitAsync()` does not keep a thread's event loop
+    // alive (measured: a worker with nothing else to do exited mid-wait), so
+    // a message port with a listener holds it open for the wait.
+    const hold = new (require('worker_threads').MessageChannel)();
+    hold.port1.on('message', function () {
+      log.debug('tableMoved(): nothing is ever sent here.');
+    });
+    try {
+      await waited.value;
+    } finally {
+      hold.port1.close();
+    }
+  }
+  log.debug('Leaving tableMoved().');
+}
 
 // This thread's name in the lock: its threadId plus one, so 0 is free.
 function reinitHolder() {
@@ -1231,33 +1315,16 @@ async function takeReinitLock(entry) {
       }
       continue;
     }
-    // ES2024's `Atomics.waitAsync`, which node has had since 16; the cast
-    // is for the type-check's library, which predates it.
-    const waited = /** @type {any} */ (Atomics).waitAsync(REINIT_TABLE, at,
-                                                          was, left);
-    if (waited.async) {
-      // A pending `Atomics.waitAsync()` does not keep a thread's event loop
-      // alive (measured: a worker with nothing else to do exited mid-wait),
-      // so a message port with a listener holds it open for the wait.
-      const hold = new (require('worker_threads').MessageChannel)();
-      hold.port1.on('message', function () {
-        log.debug('takeReinitLock(): nothing is ever sent here.');
-      });
-      try {
-        await waited.value;
-      } finally {
-        hold.port1.close();
-      }
-    }
+    await tableMoved(at, was, left);
   }
 }
 
 // The same, for the blocking door: true once held, false when the holder
-// did not let go within REINIT_LOCK_WAIT_SYNC_MS.
-function takeReinitLockSync(entry) {
+// did not let go within `ms`.
+function takeReinitLockSync(entry, ms) {
   log.debug('Entering takeReinitLockSync().');
   const at = reinitSlotOf(entry) + 1;
-  const deadline = Date.now() + REINIT_LOCK_WAIT_SYNC_MS;
+  const deadline = Date.now() + ms;
   for (;;) {
     const was = tryReinitLock(entry);
     if (was === 0) {
@@ -1280,6 +1347,188 @@ function giveReinitLock(entry) {
   Atomics.compareExchange(REINIT_TABLE, at, reinitHolder(), 0);
   Atomics.notify(REINIT_TABLE, at);
   log.debug('Leaving giveReinitLock().');
+}
+
+// ---------------------------------------------------------------------------
+// THE HOLDS. `tryEnterModule()` answers the generation the hold was taken
+// under, or -1 while somebody has the lock; the hold is counted BEFORE the
+// lock is looked at again, and the holder of the lock takes it before it
+// looks at the holds, so one of the two always sees the other.
+// ---------------------------------------------------------------------------
+const HOLDING = new Set();
+let exitHeard = false;
+
+function tryEnterModule(entry) {
+  log.debug('Entering tryEnterModule().');
+  const slot = reinitSlotOf(entry);
+  if (Atomics.load(REINIT_TABLE, slot + 1) === 0) {
+    Atomics.add(REINIT_TABLE, slot + 3, 1);
+    if (Atomics.load(REINIT_TABLE, slot + 1) === 0) {
+      entry.holds++;
+      HOLDING.add(entry);
+      if (!exitHeard) {
+        exitHeard = true;
+        process.once('exit', function () {
+          // A worker that exits inside an operation gives its holds back.
+          HOLDING.forEach(function (one) {
+            dropHolds(one, one.holds);
+          });
+        });
+      }
+      const gen = sharedGeneration(entry);
+      log.debug('Leaving tryEnterModule(). ' + gen);
+      return gen;
+    }
+    dropHolds(entry, 1);
+  }
+  log.debug('Leaving tryEnterModule(). Locked.');
+  return -1;
+}
+
+// Takes holds off the count, never below zero: the ones counted out by
+// `moduleQuiet()` may still be given back.
+function dropHolds(entry, count) {
+  log.debug('Entering dropHolds(). ' + count);
+  const at = reinitSlotOf(entry) + 3;
+  for (;;) {
+    const was = Atomics.load(REINIT_TABLE, at);
+    const next = Math.max(0, was - count);
+    if (Atomics.compareExchange(REINIT_TABLE, at, was, next) === was) {
+      break;
+    }
+  }
+  Atomics.notify(REINIT_TABLE, at);
+  log.debug('Leaving dropHolds().');
+}
+
+/**
+ * Takes a hold on the module, waiting while a thread of the process is
+ * initialising it. A thread that has kept the lock for REINIT_LOCK_WAIT_MS is
+ * taken to be gone, and the lock is freed (STS-KEYS-0213).
+ *
+ * @param entry - the module
+ * @returns a promise of the generation the hold was taken under
+ */
+async function enterModule(entry) {
+  log.debug('Entering enterModule().');
+  const at = reinitSlotOf(entry) + 1;
+  let holder = 0;
+  let deadline = 0;
+  for (;;) {
+    const gen = tryEnterModule(entry);
+    if (gen >= 0) {
+      log.debug('Leaving enterModule(). ' + gen);
+      return gen;
+    }
+    const was = Atomics.load(REINIT_TABLE, at);
+    if (was === 0) {
+      continue;
+    }
+    if (was !== holder) {
+      holder = was;
+      deadline = Date.now() + REINIT_LOCK_WAIT_MS;
+    }
+    const left = deadline - Date.now();
+    if (left <= 0) {
+      if (Atomics.compareExchange(REINIT_TABLE, at, was, 0) === was) {
+        Atomics.notify(REINIT_TABLE, at);
+        log.warn(errorCodes.tag('STS-KEYS-0213') + 'pkcs11: the ' +
+                 'process-wide lock on re-initialising "' + entry.modulePath +
+                 '" was held by thread ' + (was - 1) + ' for more than ' +
+                 REINIT_LOCK_WAIT_MS + ' ms; it is freed.');
+      }
+      continue;
+    }
+    await tableMoved(at, was, left);
+  }
+}
+
+// The same, for the blocking door: -1 when the module is still being
+// initialised after `ms`. A thread that has a hold already is let in whoever
+// has the lock: they are waiting for that hold, and this thread could not give
+// it back while it blocked.
+function enterModuleSync(entry, ms) {
+  log.debug('Entering enterModuleSync().');
+  const at = reinitSlotOf(entry) + 1;
+  let held = entry.holds > 0 ? Atomics.load(REINIT_TABLE, at + 2) : 0;
+  while (held > 0) {
+    const was = Atomics.compareExchange(REINIT_TABLE, at + 2, held, held + 1);
+    if (was === held) {
+      entry.holds++;
+      const gen = sharedGeneration(entry);
+      log.debug('Leaving enterModuleSync(). Beside its own. ' + gen);
+      return gen;
+    }
+    held = was;
+  }
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const gen = tryEnterModule(entry);
+    const left = deadline - Date.now();
+    if (gen >= 0 || left <= 0) {
+      log.debug('Leaving enterModuleSync(). ' + gen);
+      return gen;
+    }
+    const was = Atomics.load(REINIT_TABLE, at);
+    if (was !== 0) {
+      Atomics.wait(REINIT_TABLE, at, was, left);
+    }
+  }
+}
+
+function leaveModule(entry) {
+  log.debug('Entering leaveModule().');
+  entry.holds = Math.max(0, entry.holds - 1);
+  if (!entry.holds) {
+    HOLDING.delete(entry);
+  }
+  dropHolds(entry, 1);
+  log.debug('Leaving leaveModule().');
+}
+
+/**
+ * Waits, with the lock taken, until no thread of the process has a hold on
+ * the module.
+ *
+ * @param entry - the module
+ * @returns a promise settled once it is quiet, or its holds are counted out
+ */
+async function moduleQuiet(entry) {
+  log.debug('Entering moduleQuiet().');
+  const at = reinitSlotOf(entry) + 3;
+  const deadline = Date.now() + REINIT_QUIET_WAIT_MS;
+  for (;;) {
+    const was = Atomics.load(REINIT_TABLE, at);
+    const left = deadline - Date.now();
+    if (was > 0 && left <= 0) {
+      Atomics.store(REINIT_TABLE, at, 0);
+      log.warn(errorCodes.tag('STS-KEYS-0213') + 'pkcs11: ' + was + ' ' +
+               'call(s) of other threads have been inside "' +
+               entry.modulePath + '" for more than ' + REINIT_QUIET_WAIT_MS +
+               ' ms; the module is initialised again without them.');
+    }
+    if (was === 0 || left <= 0) {
+      log.debug('Leaving moduleQuiet().');
+      return;
+    }
+    await tableMoved(at, was, left);
+  }
+}
+
+// The same, for the blocking door: false when a hold is still out after `ms`.
+function moduleQuietSync(entry, ms) {
+  log.debug('Entering moduleQuietSync().');
+  const at = reinitSlotOf(entry) + 3;
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const was = Atomics.load(REINIT_TABLE, at);
+    const left = deadline - Date.now();
+    if (was === 0 || left <= 0) {
+      log.debug('Leaving moduleQuietSync(). ' + was);
+      return was === 0;
+    }
+    Atomics.wait(REINIT_TABLE, at, was, left);
+  }
 }
 
 // This thread initialised the module again: the generation moves, and this
@@ -1311,7 +1560,8 @@ function adoptSharedGeneration(entry, gen) {
  * outage — and, through the lock above, once for every THREAD of the
  * process that met it at the same moment. The operations of this thread
  * holding its sessions drain first (they complete or meet the outage and
- * join this); then the process-wide lock is taken, and either another
+ * join this); then the process-wide lock is taken and the other threads'
+ * calls are waited for (`moduleQuiet()`), and either another
  * thread has initialised the module again since `seenGeneration` (it is
  * adopted, nothing is finalized) or C_Finalize and C_Initialize are made off
  * the event loop and the generation moves. Either way the epoch moves — so
@@ -1366,6 +1616,7 @@ function reinitializeEntry(entry, finalizeFirst, seenEpoch, seenGeneration) {
         adoptSharedGeneration(entry, now);
         return true;
       }
+      await moduleQuiet(entry);
       await entry.control.call('reinitialize', [!!finalizeFirst]);
       moveSharedGeneration(entry);
       entry.epoch++;
@@ -1469,18 +1720,13 @@ function foreignReinitialized(entry, generation) {
     entry.epoch++;
   }
   const tokens = Array.from(entry.tokens);
-  for (const t of tokens) {
-    t.generation++;
-    t.dropIdle();
-  }
+  forgetSessions(entry);
   if (!entry.recovering) {
     const done = function () {
       entry.recovering = null;
     };
     entry.recovering = Promise.all(tokens.map(function (t) {
-      return t.findSlotAsync().then(function (slot) {
-        t.slot = slot;
-      }, function (e) {
+      return t.refindSlot().catch(function (e) {
         // The next operation meets the module as it is.
         log.debug('Caught in foreignReinitialized(): ' +
                   ((e && e.message) || e));
@@ -1488,6 +1734,28 @@ function foreignReinitialized(entry, generation) {
     })).then(done, done);
   }
   log.debug('Leaving foreignReinitialized().');
+}
+
+// Every token of this thread on the module lets go of what the module ended.
+function forgetSessions(entry) {
+  log.debug('Entering forgetSessions().');
+  for (const t of Array.from(entry.tokens)) {
+    t.generation++;
+    t.dropIdle();
+  }
+  log.debug('Leaving forgetSessions().');
+}
+
+// Inside a hold: what another thread did to the module is taken in before the
+// module is used, whether or not its message has arrived. A session from
+// before may have the number of one that thread has open now, and two
+// operations on one session answer each other's caller.
+function catchUp(entry, gen) {
+  log.debug('Entering catchUp(). ' + gen);
+  if (adoptSharedGeneration(entry, gen)) {
+    forgetSessions(entry);
+  }
+  log.debug('Leaving catchUp().');
 }
 
 // ---------------------------------------------------------------------------
@@ -1554,6 +1822,10 @@ class Pkcs11Token {
     // whenever this counter has moved since — off the event loop, on the
     // session the operation holds, by the control thread (`keyed()`).
     this.generation = 0;
+    // The module's generation `slot` was found under; null until it is known,
+    // and -1 when the module said there is no such slot.
+    /** @type {number|null} */
+    this.slotGen = null;
     log.debug('Leaving Pkcs11Token.constructor().');
   }
 
@@ -1571,15 +1843,23 @@ class Pkcs11Token {
     log.debug('Entering Pkcs11Token.connect().');
     this.entry = libraryFor(this.binding, this.modulePath);
     this.entry.tokens.add(this);
-    this.slot = this.findSlot();
-    const session = this.openSessionSync();
-    this.idle.push(session);
+    const gen = this.enterSync('connecting', REINIT_LOCK_WAIT_MS);
     try {
-      this.mechanismFlags();
-    } catch (e) {
-      // Read again by the first caller that needs it, which refuses with
-      // the module's answer (STS-KEYS-0204).
-      log.debug('Caught in Pkcs11Token.connect(): ' + ((e && e.message) || e));
+      catchUp(this.entry, gen);
+      this.slot = this.findSlot();
+      this.slotGen = gen;
+      this.idle.push(this.openSessionSync());
+      try {
+        this.mechanisms = new Map(CONTROL_OPS.mechanisms(this.entry.lib,
+                                                         this.slot));
+      } catch (e) {
+        // Read again by the first caller that needs it, which refuses with
+        // the module's answer (STS-KEYS-0204).
+        log.debug('Caught in Pkcs11Token.connect(): ' +
+                  ((e && e.message) || e));
+      }
+    } finally {
+      leaveModule(this.entry);
     }
     log.debug('Leaving Pkcs11Token.connect().');
     return this;
@@ -1627,16 +1907,60 @@ class Pkcs11Token {
     return this.chooseSlot(listed);
   }
 
-  async findSlotAsync() {
-    log.debug('Entering Pkcs11Token.findSlotAsync().');
-    let listed;
-    try {
-      listed = await this.entry.control.call('slots', []);
-    } catch (e) {
-      throw refusal('STS-KEYS-0202', 'the PKCS#11 module listed no slots', e);
+  // Inside a hold: the slot found again where the module was initialised
+  // since it was found, or said there is no such slot.
+  async slotNow(gen) {
+    log.debug('Entering Pkcs11Token.slotNow().');
+    if (this.slotGen !== null && this.slotGen !== gen) {
+      let listed;
+      try {
+        listed = await this.entry.control.call('slots', []);
+      } catch (e) {
+        throw refusal('STS-KEYS-0202', 'the PKCS#11 module listed no slots',
+                      e);
+      }
+      this.slot = this.chooseSlot(listed);
     }
-    log.debug('Leaving Pkcs11Token.findSlotAsync().');
-    return this.chooseSlot(listed);
+    this.slotGen = gen;
+    log.debug('Leaving Pkcs11Token.slotNow().');
+  }
+
+  // The same, for the blocking door.
+  slotNowSync(gen) {
+    log.debug('Entering Pkcs11Token.slotNowSync().');
+    if (this.slotGen !== null && this.slotGen !== gen) {
+      this.slot = this.findSlot();
+    }
+    this.slotGen = gen;
+    log.debug('Leaving Pkcs11Token.slotNowSync().');
+  }
+
+  // The slot found again after the module was initialised again, in a hold of
+  // its own.
+  async refindSlot() {
+    log.debug('Entering Pkcs11Token.refindSlot().');
+    this.slotGen = -1;
+    const gen = await enterModule(this.entry);
+    try {
+      await this.slotNow(gen);
+    } finally {
+      leaveModule(this.entry);
+    }
+    log.debug('Leaving Pkcs11Token.refindSlot().');
+  }
+
+  // A hold for the blocking door, or its refusal.
+  enterSync(what, ms) {
+    log.debug('Entering Pkcs11Token.enterSync().');
+    // This thread's own re-initialisation cannot end while it blocks.
+    const gen = enterModuleSync(this.entry, this.entry.recovering ? 0 : ms);
+    if (gen < 0) {
+      throw refusal('STS-KEYS-0212', what + ' on ' + this.describe() +
+        ' was asked while another thread of this process is initialising ' +
+        'the module again');
+    }
+    log.debug('Leaving Pkcs11Token.enterSync().');
+    return gen;
   }
 
   /**
@@ -1735,14 +2059,37 @@ class Pkcs11Token {
     const live = this.current(session);
     this.forgetSession(session);
     if (live) {
-      this.entry.control.call('close', [session.h]).catch(function (e) {
-        // A session the device already lost cannot be closed, and does not
-        // need to be.
-        log.debug('Caught in Pkcs11Token.closeSession(): ' +
-                  ((e && e.message) || e));
-      });
+      this.closeInModule(session);
     }
     log.debug('Leaving Pkcs11Token.closeSession().');
+  }
+
+  // C_CloseSession, in a hold of its own, and only while the module is still
+  // the one the session was opened on.
+  closeInModule(session) {
+    log.debug('Entering Pkcs11Token.closeInModule().');
+    const entry = this.entry;
+    const close = function (gen) {
+      log.debug('Entering close().');
+      const asked = session.gen === gen
+        ? entry.control.call('close', [session.h]) : Promise.resolve();
+      log.debug('Leaving close().');
+      return asked.catch(function (e) {
+        // A session the device already lost cannot be closed, and does not
+        // need to be.
+        log.debug('Caught in Pkcs11Token.closeInModule(): ' +
+                  ((e && e.message) || e));
+      }).then(function () {
+        leaveModule(entry);
+      });
+    };
+    const gen = tryEnterModule(entry);
+    if (gen >= 0) {
+      close(gen);
+    } else {
+      enterModule(entry).then(close);
+    }
+    log.debug('Leaving Pkcs11Token.closeInModule().');
   }
 
   /**
@@ -1792,6 +2139,8 @@ class Pkcs11Token {
     return this.open - (this.blocking ? 1 : 0);
   }
 
+  // A session is lent inside a hold on the module, which goes with it — to
+  // the next operation too, where it is handed on — until `unlend()`.
   lend(_session) {
     log.debug('Entering Pkcs11Token.lend().');
     this.lent++;
@@ -1803,6 +2152,7 @@ class Pkcs11Token {
     log.debug('Entering Pkcs11Token.unlend().');
     this.lent = Math.max(0, this.lent - 1);
     inflightMoved(this.entry, -1);
+    leaveModule(this.entry);
     log.debug('Leaving Pkcs11Token.unlend().');
   }
 
@@ -1833,23 +2183,38 @@ class Pkcs11Token {
         }
         continue;
       }
-      const idle = this.takeIdle();
-      if (idle) {
-        this.lend(idle);
-        log.debug('Leaving Pkcs11Token.acquire(). Idle.');
-        return idle;
-      }
-      if (this.pooled() < this.maxSessions) {
-        const opened = await this.openSessionAsync();
-        if (!this.current(opened)) {
-          // The module was initialised again while it opened.
-          this.forgetSession(opened);
+      // The hold the operation has on the module, from here to `unlend()`.
+      let gen = tryEnterModule(this.entry);
+      if (gen < 0) {
+        gen = await enterModule(this.entry);
+        if (this.entry.recovering) {
+          leaveModule(this.entry);
           continue;
         }
-        this.lend(opened);
-        log.debug('Leaving Pkcs11Token.acquire(). Opened.');
-        return opened;
       }
+      let session = null;
+      try {
+        catchUp(this.entry, gen);
+        if (this.slotGen !== gen) {
+          await this.slotNow(gen);
+        }
+        session = this.takeIdle();
+        if (!session && this.pooled() < this.maxSessions) {
+          session = await this.openSessionAsync();
+        }
+      } catch (e) {
+        leaveModule(this.entry);
+        // What it was refused under, so that an outage somebody has already
+        // mended is not mended again.
+        /** @type {any} */ (e).stsGen = gen;
+        throw e;
+      }
+      if (session) {
+        this.lend(session);
+        log.debug('Leaving Pkcs11Token.acquire(). Idle or opened.');
+        return session;
+      }
+      leaveModule(this.entry);
       const waiters = this.waiters;
       if (waiters.length >= this.queueLimit) {
         log.warn(errorCodes.tag('STS-KEYS-0215') + 'pkcs11: ' +
@@ -1896,8 +2261,8 @@ class Pkcs11Token {
 
   release(session) {
     log.debug('Entering Pkcs11Token.release().');
-    this.unlend(session);
     if (!this.current(session)) {
+      this.unlend(session);
       this.forgetSession(session);
       this.wakeOne();
       log.debug('Leaving Pkcs11Token.release(). From before.');
@@ -1905,9 +2270,12 @@ class Pkcs11Token {
     }
     const next = this.waiters.shift();
     if (next) {
-      this.lend(session);
       next(session);
-    } else if (this.pooled() > this.maxSessions) {
+      log.debug('Leaving Pkcs11Token.release(). Handed on.');
+      return;
+    }
+    this.unlend(session);
+    if (this.pooled() > this.maxSessions) {
       this.closeSession(session);
     } else {
       this.idle.push(session);
@@ -1925,17 +2293,21 @@ class Pkcs11Token {
   }
 
   // Every idle session of this token, closed (or forgotten): they were lost
-  // with the one that failed.
-  dropIdle() {
+  // with the one that failed. `ended`: the module is about to be initialised
+  // again, which ends them, so none is closed.
+  dropIdle(ended) {
     log.debug('Entering Pkcs11Token.dropIdle().');
     const idle = this.idle.splice(0);
-    for (const s of idle) {
-      this.closeSession(s);
-    }
     if (this.blocking) {
-      const b = this.blocking;
+      idle.push(this.blocking);
       this.blocking = null;
-      this.closeSession(b);
+    }
+    for (const s of idle) {
+      if (ended) {
+        this.forgetSession(s);
+      } else {
+        this.closeSession(s);
+      }
     }
     log.debug('Leaving Pkcs11Token.dropIdle().');
   }
@@ -1951,7 +2323,7 @@ class Pkcs11Token {
     log.debug('Entering Pkcs11Token.afterReinitialize().');
     this.generation++;
     this.dropIdle();
-    this.slot = await this.findSlotAsync();
+    await this.refindSlot();
     log.debug('Leaving Pkcs11Token.afterReinitialize().');
   }
 
@@ -1963,11 +2335,14 @@ class Pkcs11Token {
     this.reconnects++;
     this.generation++;
     const ckr = ckrOf(err);
+    if (ckr === CKR_SLOT_ID_INVALID) {
+      this.slotGen = -1;
+    }
     if (!DEVICE_LOST.has(ckr)) {
       log.debug('Leaving Pkcs11Token.recover(). Only that session.');
       return;
     }
-    this.dropIdle();
+    this.dropIdle(REINITIALIZE_ON.has(ckr));
     if (REINITIALIZE_ON.has(ckr)) {
       await reinitializeEntry(this.entry,
                               ckr !== CK.CKR_CRYPTOKI_NOT_INITIALIZED,
@@ -1990,16 +2365,19 @@ class Pkcs11Token {
     this.reconnects++;
     this.generation++;
     const ckr = ckrOf(err);
+    if (ckr === CKR_SLOT_ID_INVALID) {
+      this.slotGen = -1;
+    }
     if (!DEVICE_LOST.has(ckr)) {
       log.debug('Leaving Pkcs11Token.recoverSync(). Only that session.');
       return;
     }
-    this.dropIdle();
+    this.dropIdle(REINITIALIZE_ON.has(ckr));
     // Initialised again by another thread since that session was opened:
     // nothing to finalize (`reinitializeEntry()`).
     const since = seenEpoch !== undefined && seenEpoch !== this.entry.epoch;
     if (REINITIALIZE_ON.has(ckr) && !since) {
-      if (this.entry.inflight > 0 || this.entry.recovering) {
+      if (this.entry.holds > 0 || this.entry.recovering) {
         reinitializeEntry(this.entry, ckr !== CK.CKR_CRYPTOKI_NOT_INITIALIZED,
                           seenEpoch, seenGen)
           .catch(function (e) {
@@ -2017,7 +2395,7 @@ class Pkcs11Token {
       // The process-wide lock (`takeReinitLock()`), waited for in place —
       // this is the door where the event loop waits for the module — and
       // at most REINIT_LOCK_WAIT_SYNC_MS.
-      if (!takeReinitLockSync(this.entry)) {
+      if (!takeReinitLockSync(this.entry, REINIT_LOCK_WAIT_SYNC_MS)) {
         log.debug('Leaving Pkcs11Token.recoverSync(). Locked elsewhere.');
         throw refusal('STS-KEYS-0212', what + ' on ' + this.describe() +
           ' met a lost device while another thread of this process is ' +
@@ -2028,6 +2406,11 @@ class Pkcs11Token {
         if (now !== seenGen) {
           // Another thread reconnected it: this thread takes that in.
           adoptSharedGeneration(this.entry, now);
+        } else if (!moduleQuietSync(this.entry, REINIT_LOCK_WAIT_SYNC_MS)) {
+          log.debug('Leaving Pkcs11Token.recoverSync(). In use elsewhere.');
+          throw refusal('STS-KEYS-0212', what + ' on ' + this.describe() +
+            ' met a lost device while other threads of this process are ' +
+            'using the module', err);
         } else {
           CONTROL_OPS.reinitialize(this.entry.lib,
                                    ckr !== CK.CKR_CRYPTOKI_NOT_INITIALIZED);
@@ -2035,13 +2418,14 @@ class Pkcs11Token {
           this.entry.epoch++;
           announceReinitialized(this.entry);
         }
+        forgetSessions(this.entry);
+        const gen = sharedGeneration(this.entry);
+        for (const t of Array.from(this.entry.tokens)) {
+          t.slot = t.findSlot();
+          t.slotGen = gen;
+        }
       } finally {
         giveReinitLock(this.entry);
-      }
-      for (const t of Array.from(this.entry.tokens)) {
-        t.generation++;
-        t.dropIdle();
-        t.slot = t.findSlot();
       }
     }
     log.warn(errorCodes.tag('STS-KEYS-0201') + 'pkcs11: ' + this.describe() +
@@ -2073,7 +2457,8 @@ class Pkcs11Token {
         log.debug('Caught in Pkcs11Token.run(): ' + ((e && e.message) || e));
         if (attempt === 0 && RECONNECT_ON.has(ckr)) {
           try {
-            await this.recover({ code: ckr, message: e.message });
+            await this.recover({ code: ckr, message: e.message }, undefined,
+                               /** @type {any} */ (e).stsGen);
           } catch (r) {
             throw refusal('STS-KEYS-0201', what + ' failed on ' +
                           this.describe() + ', and reconnecting failed', r);
@@ -2188,30 +2573,35 @@ class Pkcs11Token {
   }
 
   // A session the blocking door took, given back: the blocking one is kept,
-  // an idle one goes back to the pool (or to a waiter).
+  // an idle one goes back to the pool (or to a waiter, with this door's hold
+  // on the module).
   giveBackSync(session) {
     log.debug('Entering Pkcs11Token.giveBackSync().');
-    if (session === this.blocking) {
-      log.debug('Leaving Pkcs11Token.giveBackSync(). The blocking one.');
-      return;
-    }
-    const next = this.waiters.shift();
+    const next = session === this.blocking ? null : this.waiters.shift();
     if (next) {
       this.lend(session);
       next(session);
-    } else {
+      log.debug('Leaving Pkcs11Token.giveBackSync(). Handed on.');
+      return;
+    }
+    if (session !== this.blocking) {
       this.idle.push(session);
     }
+    leaveModule(this.entry);
     log.debug('Leaving Pkcs11Token.giveBackSync().');
   }
 
-  // A session the blocking door lost.
-  dropSync(session) {
+  // A session the blocking door lost; `ended` as for `dropIdle()`.
+  dropSync(session, ended) {
     log.debug('Entering Pkcs11Token.dropSync().');
     if (session === this.blocking) {
       this.blocking = null;
     }
-    this.closeSession(session);
+    if (ended) {
+      this.forgetSession(session);
+    } else {
+      this.closeSession(session);
+    }
     log.debug('Leaving Pkcs11Token.dropSync().');
   }
 
@@ -2234,7 +2624,16 @@ class Pkcs11Token {
                     this.describe() + ' is being initialised again');
     }
     for (let attempt = 0; attempt < 2; attempt++) {
-      const session = this.takeIdle() || this.blockingSession();
+      const gen = this.enterSync(what, REINIT_LOCK_WAIT_SYNC_MS);
+      let session;
+      try {
+        catchUp(this.entry, gen);
+        this.slotNowSync(gen);
+        session = this.takeIdle() || this.blockingSession();
+      } catch (e) {
+        leaveModule(this.entry);
+        throw e;
+      }
       try {
         const out = fn(this.entry.lib, session.h);
         this.giveBackSync(session);
@@ -2244,7 +2643,8 @@ class Pkcs11Token {
         if (attempt === 0 && RECONNECT_ON.has(ckrOf(e))) {
           log.debug('Caught in Pkcs11Token.runSync(): ' +
                     ((e && e.message) || e) + '; reconnecting once.');
-          this.dropSync(session);
+          this.dropSync(session, REINITIALIZE_ON.has(ckrOf(e)));
+          leaveModule(this.entry);
           try {
             this.recoverSync(e, what, session.epoch, session.gen);
           } catch (r) {
@@ -2278,29 +2678,46 @@ class Pkcs11Token {
       log.debug('Leaving Pkcs11Token.mechanismFlags(). Held.');
       return this.mechanisms;
     }
-    const lib = this.entry.lib;
-    const out = new Map();
-    let list = [];
+    const self = this;
     try {
-      list = lib.C_GetMechanismList(this.slot) || [];
+      this.mechanisms = new Map(this.runSync('reading its mechanisms',
+        function (lib) {
+          return CONTROL_OPS.mechanisms(lib, self.slot);
+        }));
     } catch (e) {
-      throw refusal('STS-KEYS-0204', describeMechFailure(this), e);
+      throw this.mechanismsUnread(e);
     }
-    for (const m of list) {
-      let flags = 0;
+    log.debug('Leaving Pkcs11Token.mechanismFlags(). ' +
+              this.mechanisms.size + '.');
+    return this.mechanisms;
+  }
+
+  // Has the mechanisms read, off the event loop and waiting for a recovery,
+  // where `connect()` could not read them.
+  async mechanismsRead() {
+    log.debug('Entering Pkcs11Token.mechanismsRead().');
+    const self = this;
+    if (!this.mechanisms) {
       try {
-        flags = Number(lib.C_GetMechanismInfo(this.slot, m).flags) || 0;
+        this.mechanisms = new Map(await this.run('reading its mechanisms',
+          function () {
+            return self.entry.control.call('mechanisms', [self.slot]);
+          }));
       } catch (e) {
-        // Listed and not described: counted as offered with no flags, which
-        // no choice below accepts.
-        log.debug('Caught in Pkcs11Token.mechanismFlags(): ' +
-                  ((e && e.message) || e));
+        throw this.mechanismsUnread(e);
       }
-      out.set(Number(m), flags);
     }
-    this.mechanisms = out;
-    log.debug('Leaving Pkcs11Token.mechanismFlags(). ' + out.size + '.');
-    return out;
+    log.debug('Leaving Pkcs11Token.mechanismsRead().');
+  }
+
+  // The refusal of a mechanism list that could not be read. One the module's
+  // recovery refused stays that.
+  mechanismsUnread(e) {
+    log.debug('Entering Pkcs11Token.mechanismsUnread().');
+    log.debug('Leaving Pkcs11Token.mechanismsUnread().');
+    return errorCodes.codeOf(e) === 'STS-KEYS-0212' ? e
+      : refusal('STS-KEYS-0204', 'the mechanisms of ' + this.describe() +
+                ' could not be read', e);
   }
 
   offers(mech, flags) {
@@ -2711,10 +3128,16 @@ class Pkcs11Token {
   generateKeyPair(spec, label, id) {
     log.debug('Entering Pkcs11Token.generateKeyPair(). ' + spec.kty);
     const plan = this.keyPairPlan(spec, label, id);
+    const self = this;
+    let asked = false;
     const pair = this.runSync('generating a signing key',
       function (lib, session) {
-        return lib.C_GenerateKeyPair(session, { mechanism: plan.mech },
-                                     plan.pub, plan.priv);
+        const there = asked ? self.halvesOf(id, CONTROL_OPS.find(lib, session,
+          halfTemplate(CK.CKO_PRIVATE_KEY, id)), CONTROL_OPS.find(lib, session,
+          halfTemplate(CK.CKO_PUBLIC_KEY, id))) : null;
+        asked = true;
+        return there || lib.C_GenerateKeyPair(session,
+          { mechanism: plan.mech }, plan.pub, plan.priv);
       });
     const publicKey = this.publicKeyOf(pair.publicKey, spec);
     log.debug('Leaving Pkcs11Token.generateKeyPair().');
@@ -2734,17 +3157,28 @@ class Pkcs11Token {
    */
   async generateKeyPairAsync(spec, label, id) {
     log.debug('Entering Pkcs11Token.generateKeyPairAsync(). ' + spec.kty);
+    await this.mechanismsRead();
     const plan = this.keyPairPlan(spec, label, id);
     const control = this.entry.control;
+    const self = this;
+    let asked = false;
     // The public half's attributes are read by the control thread on the
     // same session, so nothing of the generation waits on the event loop.
     const made = await this.run('generating a signing key',
       async function (lib, session) {
-        const pair = typeof lib.C_GenerateKeyPairAsync === 'function'
-          ? await lib.C_GenerateKeyPairAsync(session,
-            { mechanism: plan.mech }, plan.pub, plan.priv)
-          : lib.C_GenerateKeyPair(session, { mechanism: plan.mech },
-                                  plan.pub, plan.priv);
+        const there = asked ? self.halvesOf(id,
+          await control.call('find',
+                             [session, halfTemplate(CK.CKO_PRIVATE_KEY, id)]),
+          await control.call('find',
+                             [session, halfTemplate(CK.CKO_PUBLIC_KEY, id)]))
+          : null;
+        asked = true;
+        const pair = there ||
+          (typeof lib.C_GenerateKeyPairAsync === 'function'
+            ? await lib.C_GenerateKeyPairAsync(session,
+              { mechanism: plan.mech }, plan.pub, plan.priv)
+            : lib.C_GenerateKeyPair(session, { mechanism: plan.mech },
+                                    plan.pub, plan.priv));
         const attrs = await control.call('attributes',
           [session, pair.publicKey, publicTypes(spec)]);
         return { pair: pair, attrs: new Map(attrs) };
@@ -2754,6 +3188,26 @@ class Pkcs11Token {
     log.debug('Leaving Pkcs11Token.generateKeyPairAsync().');
     return { key: this.privateKeyRef(id, pair.privateKey),
              publicKey: publicKey };
+  }
+
+  // THE SECOND TRY OF A GENERATION LOOKS FIRST (#2794): the token may have
+  // made the pair of the try whose answer was lost, and a second one under
+  // the same id would leave neither usable. The pair that is there, null
+  // where there is none, and a refusal where there is anything else.
+  halvesOf(id, priv, pub) {
+    log.debug('Entering Pkcs11Token.halvesOf().');
+    if (!priv.length && !pub.length) {
+      log.debug('Leaving Pkcs11Token.halvesOf(). None.');
+      return null;
+    }
+    if (priv.length !== 1 || pub.length !== 1) {
+      throw refusal('STS-KEYS-0203', 'the signing key ' +
+        b64u(Buffer.from(id)) + ' was half made on ' + this.describe() +
+        ' (' + priv.length + ' private, ' + pub.length + ' public ' +
+        'half/halves)');
+    }
+    log.debug('Leaving Pkcs11Token.halvesOf(). There already.');
+    return { privateKey: priv[0], publicKey: pub[0] };
   }
 
   // The templates and mechanism a key pair is made with.
@@ -3430,6 +3884,14 @@ function publicTypes(spec) {
   return spec.kty === 'AKP' ? [CK.CKA_VALUE]
     : spec.kty === 'RSA' ? [CK.CKA_MODULUS, CK.CKA_PUBLIC_EXPONENT]
       : [CK.CKA_EC_POINT];
+}
+
+// What finds one half of a signing key pair.
+function halfTemplate(objectClass, id) {
+  log.debug('Entering halfTemplate().');
+  log.debug('Leaving halfTemplate().');
+  return [{ type: CK.CKA_CLASS, value: objectClass },
+          { type: CK.CKA_ID, value: Buffer.from(id) }];
 }
 
 function refText(ref) {

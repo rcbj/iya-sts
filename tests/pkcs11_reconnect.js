@@ -123,11 +123,270 @@ async function workerMain() {
   log.debug('Leaving workerMain().');
 }
 
+// ---------------------------------------------------------------------------
+// ONE THREAD INSIDE THE MODULE WHILE ANOTHER INITIALISES IT (#2794). The order
+// is forced, never waited for by chance: `a` meets the outage only once `b`
+// has said that its call is in the module. With the fake every call of both
+// threads is counted in shared memory (`guarded()`); SoftHSM2 needs no
+// counting, since the process does not survive the overlap.
+//
+// Words: [0] C_Finalize calls, [1] a barrier, [2] a word nobody moves, [3]
+// the calls inside the module, [4] a C_Initialize or C_Finalize inside it,
+// [5] the overlaps, [6] `b`'s call is in the module, [7] `a` is done.
+// ---------------------------------------------------------------------------
+function guarded(PKCS11, shared) {
+  log.debug('Entering guarded().');
+  Object.keys(PKCS11.prototype).filter(function (name) {
+    return /^C_/.test(name);
+  }).forEach(function (name) {
+    const real = PKCS11.prototype[name];
+    const alone = name === 'C_Initialize' || name === 'C_Finalize';
+    PKCS11.prototype[name] = function () {
+      if (alone) {
+        if (Atomics.add(shared, 4, 1) > 0 || Atomics.load(shared, 3) > 0) {
+          Atomics.add(shared, 5, 1);
+        }
+        Atomics.add(shared, 0, name === 'C_Finalize' ? 1 : 0);
+        try {
+          Atomics.wait(shared, 2, 0, SLOW_FINALIZE_MS);
+          return real.apply(this, arguments);
+        } finally {
+          Atomics.sub(shared, 4, 1);
+        }
+      }
+      Atomics.add(shared, 3, 1);
+      if (Atomics.load(shared, 4) > 0) {
+        Atomics.add(shared, 5, 1);
+      }
+      const left = function () {
+        log.debug('Entering left().');
+        Atomics.sub(shared, 3, 1);
+        log.debug('Leaving left().');
+      };
+      let out;
+      try {
+        out = real.apply(this, arguments);
+      } catch (e) {
+        left();
+        throw e;
+      }
+      if (out && typeof out.then === 'function') {
+        out.then(left, left);
+      } else {
+        left();
+      }
+      return out;
+    };
+  });
+  log.debug('Leaving guarded().');
+}
+
+// Both threads at one point: past it together.
+function meet(shared, count) {
+  log.debug('Entering meet(). ' + count);
+  Atomics.add(shared, 1, 1);
+  Atomics.notify(shared, 1);
+  for (;;) {
+    const at = Atomics.load(shared, 1);
+    if (at >= count) {
+      break;
+    }
+    Atomics.wait(shared, 1, at, 5000);
+  }
+  log.debug('Leaving meet().');
+}
+
+// Until a word is no longer 0, with the thread's own loop running.
+async function until(shared, word) {
+  log.debug('Entering until(). ' + word);
+  while (Atomics.load(shared, word) === 0) {
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 2);
+    });
+  }
+  log.debug('Leaving until().');
+}
+
+async function overlapMain() {
+  log.debug('Entering overlapMain().');
+  const wd = workerThreads.workerData;
+  const nodeCrypto = require('crypto');
+  const shared = new Int32Array(wd.shared);
+  if (wd.scene === 'hung') {
+    // The bound itself, made short: nothing here is waited for that long.
+    require(ROOT + '/common/crypto_impl/properties').REINIT_QUIET_WAIT_MS =
+      200;
+  }
+  const pk = require(ROOT + '/common/crypto_impl/pkcs11');
+  const out = { name: wd.name };
+  let fake = null;
+  let binding;
+  if (wd.which === 'fake') {
+    fake = require(ROOT + '/tests/tools/fake-pkcs11.js').fakeBinding({
+      modulePath: wd.modulePath, tokens: [{ label: 'sts', pin: '1234' }] });
+    binding = fake;
+    guarded(binding.PKCS11, shared);
+  } else {
+    binding = require(wd.bindingPath);
+  }
+  const signed = async function (t, k, text) {
+    log.debug('Entering signed(). ' + text);
+    const sig = await t.sign(k.key, 'ES256', Buffer.from(text));
+    log.debug('Leaving signed().');
+    return nodeCrypto.verify('sha256', Buffer.from(text),
+      { key: k.publicKey, dsaEncoding: 'ieee-p1363' }, sig);
+  };
+  // The first C_Initialize of both threads, at once.
+  meet(shared, 2);
+  const t = pk.openToken(binding, {
+    modulePath: wd.modulePath, tokenLabel: fake ? 'sts' : 'reconnect',
+    pin: fake ? '1234' : '4321', maxSessions: 2 });
+  const k = await t.generateKeyPairAsync({ kty: 'EC', crv: 'P-256' },
+    'o-' + wd.name, nodeCrypto.randomBytes(8));
+  meet(shared, 4);
+  out.startOverlaps = Atomics.load(shared, 5);
+  const gen0 = pk.sharedGeneration(t.entry);
+  if (wd.name === 'b') {
+    // The long call, and the word that it is in the module.
+    const lib = t.entry.lib;
+    const long = fake ? 'C_SignAsync' : 'C_GenerateKeyPairAsync';
+    const real = lib[long];
+    lib[long] = function () {
+      const made = real.apply(lib, arguments);
+      Atomics.store(shared, 6, 1);
+      return wd.scene === 'hung' ? new Promise(function () {
+        log.debug('The module never answers.');
+      }) : made;
+    };
+    if (fake) {
+      fake.slowAsyncOnly(400);
+    }
+    const held = fake ? signed(t, k, 'held')
+      : t.generateKeyPairAsync({ kty: 'RSA', bits: 3072 }, 'long',
+                               nodeCrypto.randomBytes(8));
+    held.catch(function (e) {
+      log.debug('Caught in overlapMain(): ' + ((e && e.message) || e));
+    });
+    await until(shared, 6);
+    if (wd.scene === 'hung') {
+      await until(shared, 7);
+    } else {
+      // One asked for while the module is being initialised, too.
+      if (fake) {
+        await Promise.race([until(shared, 4), until(shared, 7)]);
+      }
+      out.late = await signed(t, k, 'late');
+      out.held = !!(await held);
+    }
+  } else {
+    await until(shared, 6);
+    if (fake) {
+      fake.loseDevice();
+    } else {
+      await t.recover({ code: 0x30, message: 'test outage' }, undefined,
+                      gen0);
+    }
+    out.after = await signed(t, k, 'after');
+    Atomics.store(shared, 7, 1);
+  }
+  out.overlaps = Atomics.load(shared, 5);
+  out.moved = pk.sharedGeneration(t.entry) - gen0;
+  workerThreads.parentPort.postMessage(out);
+  log.debug('Leaving overlapMain().');
+}
+
+// WHAT AN OUTAGE DOES TO ONE THREAD'S KEY GENERATION (#2794), each on a fake
+// of its own.
+async function oneThread() {
+  log.debug('Entering oneThread().');
+  const nodeCrypto = require('crypto');
+  const pk = require(ROOT + '/common/crypto_impl/pkcs11');
+  const tools = require(ROOT + '/tests/tools/fake-pkcs11.js');
+  const out = {};
+  // `arrange(proto, fake)` changes the fake before the token is opened.
+  const scene = async function (name, arrange) {
+    log.debug('Entering scene(). ' + name);
+    const made = { generations: 0 };
+    const fake = tools.fakeBinding({ modulePath: '/fake/' + name + '.so',
+      tokens: [{ label: 'sts', pin: '1234' }] });
+    const proto = fake.PKCS11.prototype;
+    const real = proto.C_GenerateKeyPair;
+    proto.C_GenerateKeyPair = function () {
+      made.generations++;
+      return real.apply(this, arguments);
+    };
+    arrange(proto, fake);
+    try {
+      const t = pk.openToken(fake, { modulePath: '/fake/' + name + '.so',
+        tokenLabel: 'sts', pin: '1234', maxSessions: 2 });
+      const k = await t.generateKeyPairAsync({ kty: 'EC', crv: 'P-256' },
+        'one', nodeCrypto.randomBytes(8));
+      const sig = await t.sign(k.key, 'ES256', Buffer.from('x'));
+      made.verifies = nodeCrypto.verify('sha256', Buffer.from('x'),
+        { key: k.publicKey, dsaEncoding: 'ieee-p1363' }, sig);
+    } catch (e) {
+      log.debug('Caught in scene(): ' + ((e && e.message) || e));
+      made.code = require(ROOT + '/common/error_codes').codeOf(e);
+      made.error = String((e && e.message) || e);
+    }
+    made.objects = fake.state.tokens[0].objects.size;
+    out[name] = made;
+    log.debug('Leaving scene().');
+  };
+  const noSlot = function (times) {
+    log.debug('Entering noSlot(). ' + times);
+    log.debug('Leaving noSlot().');
+    return function (proto) {
+      const real = proto.C_GetMechanismList;
+      let left = times;
+      proto.C_GetMechanismList = function () {
+        if (left-- > 0) {
+          throw Object.assign(new Error('CKR_SLOT_ID_INVALID'), { code: 3 });
+        }
+        return real.apply(this, arguments);
+      };
+    };
+  };
+  await scene('slot-twice', noSlot(2));
+  await scene('slot-always', noSlot(1000));
+  await scene('lost-after', function (proto, fake) {
+    const real = proto.C_GenerateKeyPair;
+    let once = true;
+    proto.C_GenerateKeyPair = function () {
+      const pair = real.apply(this, arguments);
+      if (once) {
+        once = false;
+        fake.loseDevice();
+      }
+      return pair;
+    };
+  });
+  await scene('lost-before', function (proto, fake) {
+    const real = proto.C_GenerateKeyPair;
+    let once = true;
+    proto.C_GenerateKeyPair = function () {
+      if (once) {
+        once = false;
+        fake.loseDevice();
+      }
+      return real.apply(this, arguments);
+    };
+  });
+  log.debug('Leaving oneThread().');
+  return out;
+}
+
 // THE CHILD PROCESS: the engine loaded here first, then two threads.
-async function childMain(which) {
-  log.debug('Entering childMain(). ' + which);
+async function childMain(which, scene) {
+  log.debug('Entering childMain(). ' + which + ' ' + scene);
   const pk = require(ROOT + '/common/crypto_impl/pkcs11');
   const out = { which: which };
+  if (scene === 'one') {
+    process.stdout.write('PKCS11-RECONNECT ' +
+                         JSON.stringify(await oneThread()) + '\n');
+    log.debug('Leaving childMain(). One thread.');
+    return;
+  }
   let modulePath = '/fake/libreconnect-' + process.pid + '.so';
   let bindingPath = null;
   if (which === 'softhsm') {
@@ -143,11 +402,12 @@ async function childMain(which) {
     modulePath = process.env.PR_SOFTHSM_MODULE;
     bindingPath = process.env.PR_PKCS11JS;
   }
-  const shared = new SharedArrayBuffer(4 * 4);
+  const shared = new SharedArrayBuffer(4 * 8);
   const genBefore = pk.sharedGeneration({ modulePath: modulePath });
   const started = ['a', 'b'].map(function (name) {
     const w = new workerThreads.Worker(__filename, {
       workerData: { pkcs11Reconnect: true, which: which, name: name,
+                    scene: scene,
                     modulePath: modulePath, bindingPath: bindingPath,
                     shared: shared, slowMs: SLOW_FINALIZE_MS } });
     return new Promise(function (resolve) {
@@ -168,8 +428,8 @@ async function childMain(which) {
   log.debug('Leaving childMain().');
 }
 
-function runChild(which) {
-  log.debug('Entering runChild(). ' + which);
+function runChild(which, scene) {
+  log.debug('Entering runChild(). ' + which + ' ' + scene);
   const clean = {};
   Object.keys(process.env).forEach(function (key) {
     if (!/^(STS_(?!TEST_)|CONFIG_FILE$)/.test(key)) {
@@ -177,7 +437,7 @@ function runChild(which) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    [__filename, '--child', which], {
+    [__filename, '--child', which, scene], {
       env: Object.assign(clean, {
         LOG_LEVEL: 'fatal',
         PR_PKCS11JS: process.env.STS_TEST_PKCS11JS ||
@@ -219,9 +479,85 @@ function softHsmHere() {
   return util && fs.existsSync(module) && fs.existsSync(binding);
 }
 
+// What a child that did not report left behind.
+function leftBy(child) {
+  log.debug('Entering leftBy().');
+  log.debug('Leaving leftBy().');
+  return 'exit ' + child.result.status + ', signal ' + child.result.signal +
+         ' ' + String(child.result.stderr || '').slice(-1500);
+}
+
+function overlapRows(t, which, letter) {
+  log.debug('Entering overlapRows(). ' + which);
+  const child = runChild(which, 'overlap');
+  if (!t.check(!!child.got, which + ': the process survives one thread ' +
+               'initialising the module again while another has a call in it',
+               leftBy(child))) {
+    log.debug('Leaving overlapRows(). No report.');
+    return;
+  }
+  const detail = JSON.stringify(child.got);
+  const a = child.got.threads[0];
+  const b = child.got.threads[1];
+  if (which === 'fake') {
+    t.check(a.startOverlaps === 0, 'O1. two threads opening a token at once ' +
+            'are never both inside C_Initialize', detail);
+    t.check(a.overlaps === 0 && b.overlaps === 0 && child.got.finalizes === 1,
+            'O2. the module is finalized once, with no call of the other ' +
+            'thread inside it: not the one that was running, not the one ' +
+            'asked for meanwhile', detail);
+  }
+  t.check(!a.error && !b.error && a.after && b.held && b.late &&
+          a.moved === 1 && b.moved === 1, letter + '3. the call that was in ' +
+          'the module answers, and the ones that met the recovery waited for ' +
+          'it: none is refused', detail);
+  log.debug('Leaving overlapRows().');
+}
+
+function hungRows(t) {
+  log.debug('Entering hungRows().');
+  const child = runChild('fake', 'hung');
+  const a = child.got ? child.got.threads[0] : {};
+  t.check(!!child.got && !a.error && a.after && a.moved === 1, 'O4. a call ' +
+          'the module never answers does not hold the recovery for ever: ' +
+          'after the bound the module is initialised again and signs',
+          child.got ? JSON.stringify(child.got) : leftBy(child));
+  log.debug('Leaving hungRows().');
+}
+
+function oneThreadRows(t) {
+  log.debug('Entering oneThreadRows().');
+  const child = runChild('fake', 'one');
+  if (!t.check(!!child.got, 'fake: the one-thread child reported',
+               leftBy(child))) {
+    log.debug('Leaving oneThreadRows(). No report.');
+    return;
+  }
+  const g = child.got;
+  t.check(g['slot-twice'].verifies === true, 'G1. a slot the module does ' +
+          'not know when the mechanisms are read is found again and the ' +
+          'generation goes on', JSON.stringify(g['slot-twice']));
+  t.check(g['slot-always'].code === 'STS-KEYS-0204' &&
+          /could not be read/.test(g['slot-always'].error) &&
+          g['slot-always'].generations === 0, 'G2. one it never knows is ' +
+          'refused, and as a list that could not be read',
+          JSON.stringify(g['slot-always']));
+  t.check(g['lost-after'].verifies === true &&
+          g['lost-after'].generations === 1 && g['lost-after'].objects === 2,
+          'G3. a device lost after the pair was made: the second try takes ' +
+          'that pair, and one pair is on the token',
+          JSON.stringify(g['lost-after']));
+  t.check(g['lost-before'].verifies === true &&
+          g['lost-before'].generations === 2 &&
+          g['lost-before'].objects === 2, 'G4. a device lost before it was ' +
+          'made: the second try makes it, once',
+          JSON.stringify(g['lost-before']));
+  log.debug('Leaving oneThreadRows().');
+}
+
 function run(t) {
   log.debug('Entering run().');
-  const fake = runChild('fake');
+  const fake = runChild('fake', 'outage');
   const f = fake.got;
   if (t.check(!!f, 'fake: the child process reported its findings',
               'exit ' + fake.result.status + ' ' +
@@ -243,8 +579,12 @@ function run(t) {
             'R4. the thread that waited took the other\'s re-initialisation ' +
             'in: each thread\'s epoch moved once', detail);
   }
+  overlapRows(t, 'fake', 'O');
+  hungRows(t);
+  oneThreadRows(t);
   if (softHsmHere()) {
-    const soft = runChild('softhsm');
+    overlapRows(t, 'softhsm', 'S');
+    const soft = runChild('softhsm', 'outage');
     const s = soft.got;
     if (t.check(!!s, 'softhsm: the child process reported its findings',
                 'exit ' + soft.result.status + ' ' +
@@ -265,13 +605,14 @@ function run(t) {
 
 if (!workerThreads.isMainThread && workerThreads.workerData &&
     workerThreads.workerData.pkcs11Reconnect) {
-  workerMain().catch(function (e) {
+  (workerThreads.workerData.scene === 'outage' ? workerMain()
+    : overlapMain()).catch(function (e) {
     log.debug('Caught in the worker: ' + ((e && e.message) || e));
     workerThreads.parentPort.postMessage({ error: String((e && e.stack) ||
                                                           e) });
   });
 } else if (require.main === module && process.argv[2] === '--child') {
-  childMain(process.argv[3]).then(function () {
+  childMain(process.argv[3], process.argv[4]).then(function () {
     process.exit(0);
   }, function (e) {
     log.debug('Caught in the child: ' + ((e && e.message) || e));

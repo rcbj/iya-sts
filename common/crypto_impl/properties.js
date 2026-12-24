@@ -36,11 +36,14 @@ class CryptoImplProperties {
   // common/crypto_impl/pkcs11.js
   static REINIT_SLOTS = 32;
   // common/crypto_impl/pkcs11.js
-  static REINIT_SLOT_INTS = 3;
+  static REINIT_SLOT_INTS = 4;
   // common/crypto_impl/pkcs11.js
   static REINIT_LOCK_WAIT_MS = 30000;
   // common/crypto_impl/pkcs11.js
   static REINIT_LOCK_WAIT_SYNC_MS = 2000;
+  // common/crypto_impl/pkcs11.js: below REINIT_LOCK_WAIT_MS, so that the
+  // thread waiting for quiet is not taken to be gone.
+  static REINIT_QUIET_WAIT_MS = 15000;
   // common/crypto_impl/pqc.js
   static XWING_CT_ML = 1088;
 }

@@ -17,15 +17,14 @@
 // PKCS11JS HAS NO ASYNCHRONOUS FORM FOR*).
 //
 // It loads the binding again from the file the other side loaded it from
-// (a binding object cannot cross a thread) and the module by its path;
-// C_Initialize answers CKR_CRYPTOKI_ALREADY_INITIALIZED, which is expected
-// (it is process-wide). Sessions and object handles are the process's, so
-// a session opened here is used there. Each message is `{ id, op, args }`
-// and answered `{ id, value }` or `{ id, error }`, where `op` names one of
-// `pkcs11.js`'s `CONTROL_OPS` — the same functions it runs in place, so the
-// two cannot disagree. Calls are answered in the order they came, one at a
-// time. Every failure, including a binding that will not load, is an
-// answer, never an exception out of the thread.
+// (a binding object cannot cross a thread) and the module by its path; the
+// module is initialised already, process-wide. Sessions and object handles are
+// the process's, so a session opened here is used there. Each message is
+// `{ id, op, args }` and answered `{ id, value }` or `{ id, error }`, where
+// `op` names one of `pkcs11.js`'s `CONTROL_OPS` — the same functions it runs
+// in place, so the two cannot disagree. Calls are answered in the order they
+// came, one at a time. Every failure, including a binding that will not load,
+// is an answer, never an exception out of the thread.
 // ---------------------------------------------------------------------------
 
 'use strict';
@@ -67,8 +66,10 @@ function loaded() {
   }
   const binding = require(String(data.bindingPath));
   const made = new binding.PKCS11();
+  // Loaded and not initialised: the side that started this thread did that,
+  // for the process, and a C_Initialize from here would be outside the lock
+  // it is made under (`pkcs11.js`'s `initialize()`, #2794).
   made.load(String(data.modulePath));
-  engine.CONTROL_OPS.reinitialize(made, false);
   lib = made;
   log.debug('Leaving loaded(). Loaded.');
   return lib;

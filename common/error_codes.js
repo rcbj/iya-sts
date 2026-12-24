@@ -4480,7 +4480,7 @@ const CODES = [
     summary: 'The PKCS#11 token offers no mechanism this service wraps a ' +
       'data key with for this key (CKM_AES_GCM, CKM_AES_KEY_WRAP_PAD, ' +
       'CKM_YUBICO_AES_CCM_WRAP), or not the one keys.pkcs11Mechanism ' +
-      'names (#1955).',
+      'names (#1955), or what it offers could not be read (#2794).',
     spec: '' },
   { code: 'STS-KEYS-0205',
     summary: 'The PKCS#11 location or PIN is wrong: the location is not an ' +
@@ -4545,7 +4545,9 @@ const CODES = [
       'PKCS#11 module for longer than the bound (a worker stopped while it ' +
       'held it, or the module hung in C_Finalize or C_Initialize): the ' +
       'thread waiting for it takes it over and initialises the module ' +
-      'again itself (#1955).',
+      'again itself (#1955). Or a call of another thread stayed inside the ' +
+      'module past its bound while one waited to initialise it again (a ' +
+      'module that never answers): it is no longer waited for (#2794).',
     spec: '' },
   { code: 'STS-KEYS-0214',
     summary: 'A call to the OpenBao or Vault secret store still failed after ' +
