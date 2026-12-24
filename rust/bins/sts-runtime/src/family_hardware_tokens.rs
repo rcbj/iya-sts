@@ -24,8 +24,8 @@ use sts_core::realm;
 use sts_core::realm_store::{RealmMap, StoreSpec};
 use sts_core::unit::Ended;
 use sts_credentials::hardware_tokens::{
-    HardwareTokens, Holders, Loss, LossRecovery, Page, Parts, Recorder, Retire,
-    StillLive, ATTRIBUTE, HANDLE,
+    Attested, Evidence, HardwareTokens, Holders, Loss, LossRecovery, OnToken,
+    Page, Parts, Recorder, Retire, StillLive, ATTRIBUTE, HANDLE,
 };
 use sts_credentials::oath_tokens::{OathTokens, Retirer};
 use sts_credentials::ports::Hook;
@@ -38,6 +38,9 @@ use sts_mgmt_api::setup::Answered;
 use crate::family::{Family, FamilyDeps, Shared};
 use crate::oauth::unrouted;
 
+#[cfg(test)]
+#[path = "family_hardware_tokens/card_tests.rs"]
+mod card_tests;
 mod oath_admin;
 mod ykval;
 mod yubi_admin;
@@ -338,6 +341,42 @@ enum Kept {
     Yubi,
 }
 
+/// The card a certificate was issued to on its attestation, as the register
+/// takes one (`recordToken()`).
+fn on_card(token: &Json) -> Attested {
+    let (on, said) = (&token["credential"], &token["evidence"]);
+    Attested {
+        username: text(token, "username"),
+        vendor: text(token, "vendor"),
+        serial: text(token, "serial"),
+        model: text(token, "model"),
+        firmware: text(token, "firmware"),
+        form_factor: text(token, "formFactor"),
+        fips: token["fips"] == true,
+        credential: OnToken {
+            kind: "x509",
+            reference: text(on, "ref"),
+            family: text(on, "family"),
+            label: text(on, "label"),
+            serial: text(on, "serial"),
+            thumbprint: text(on, "thumbprint"),
+            ..OnToken::default()
+        },
+        evidence: Evidence {
+            source: "piv-attestation",
+            format: text(said, "format"),
+            detail: text(said, "detail"),
+            smart_card: said["smartCard"] == true,
+            pin_policy: text(said, "pinPolicy"),
+            touch_policy: text(said, "touchPolicy"),
+            slot: text(said, "slot"),
+            ..Evidence::default()
+        },
+        actor: text(token, "actor"),
+        via: text(token, "via"),
+    }
+}
+
 pub struct HardwareTokenFamily {
     shared: Arc<Shared>,
     pub(crate) tokens: Arc<HardwareTokens>,
@@ -383,6 +422,11 @@ impl HardwareTokenFamily {
             ),
         }));
         shared.deps.credentials.set_register(&tokens);
+        let register = tokens.clone();
+        shared.deps.attested.fill(Arc::new(move |token: &Json| {
+            let kept = register.record_attested(&on_card(token));
+            kept.map(drop).map_err(|refused| refused.why)
+        }));
         let me = Arc::new(HardwareTokenFamily {
             shared: shared.clone(),
             tokens,

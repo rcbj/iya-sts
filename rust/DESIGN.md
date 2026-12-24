@@ -1443,3 +1443,7 @@ On the cutover release's list (D21) as well.
   the credential opened end. Node's self-service door does neither.
 * **A person who ends one of their sessions there is the one who ended it.**
   The session's end names the user as its initiator; Node names the system.
+* **A certificate on an attested card is given out with the card's token or
+  not at all.** Where the register of hardware tokens cannot take the token,
+  the request is refused with 503 and the certificate is taken back; Node
+  gives the certificate out and logs that it earns no hardware claim.

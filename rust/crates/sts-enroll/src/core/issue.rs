@@ -979,9 +979,6 @@ impl Core {
                         "keySource": record["keySource"], "via": record["via"],
                         "notAfter": record["notAfter"] },
         }));
-        if let Some(facts) = attested.as_ref().filter(|_| kind == "person") {
-            self.piv_token(&resolved.entry, &record, facts, &asked.actor());
-        }
         self.d.signals.certificate_changed(&json!({
             "username": if kind == "person" { resolved.entry.id.clone() } else { String::new() },
             "application": if kind == "application" { resolved.entry.id.clone() } else { String::new() },
@@ -1031,6 +1028,26 @@ impl Core {
                          renewal was taken back; try again.",
                     ),
                 ));
+            }
+        }
+        // LAST, so that no request refused before it leaves a token. With the
+        // store's units the row and the certificate are one commit, and this
+        // refusal undoes both; without them the certificate is revoked.
+        if let Some(facts) = attested.as_ref().filter(|_| kind == "person") {
+            let (entry, by) = (&resolved.entry, asked.actor());
+            if let Err(refusal) = self.piv_token(entry, &record, facts, &by) {
+                let why = "cessationOfOperation";
+                let undone =
+                    self.revoke_enrolled(&serial, why, &by, None, None, true);
+                if let Err(e) = undone {
+                    tracing::error!(
+                        "{}cert_enrollment: certificate {serial} could not be \
+                         revoked after its token was not recorded ({}).",
+                        sts_core::log::tag(codes::STS_ENROLL_0041.as_str()),
+                        e.sentence
+                    );
+                }
+                return Err(self.audit_refusal(family, asked, refusal));
             }
         }
         Ok(Issued {
