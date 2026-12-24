@@ -412,6 +412,44 @@ async fn most_at_two_nodes(mode: &str, url: &str) {
     std::fs::remove_file(kek).unwrap();
 }
 
+/// An act that was not stored is said to have failed, and nobody else
+/// decides over the documents as they were before it: the turn at them is
+/// not given back. On each engine, in a database of this test's own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_whose_writes_are_not_stored_is_not_given_back() {
+    let run = sts_crypto::random::random_uuid().unwrap();
+    let kek = std::env::temp_dir().join(format!("sts-ca-out-{run}"));
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    for (engine, mode) in
+        [(Engine::Postgres, "postgres"), (Engine::Mariadb, "mariadb")]
+    {
+        let Some(own) = Database::new(engine).await else {
+            continue;
+        };
+        let (one, two) = two_nodes(mode, &own.url, &kek, false).await;
+        for on in [&one, &two] {
+            on.persistence.flush().await.unwrap();
+        }
+        own.set_away("sts_minted", true).await;
+        let save = json!({ "policy": policy("a", json!({})) });
+        let (status, _, said) = act(&one, "save", save).await;
+        assert!(status >= 500, "{mode}: {status} {said}");
+        let taken = two.claims.is_claimed(
+            "conditional-access.policies",
+            "all",
+            "default",
+        );
+        // One given back is given back a moment later.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(taken.await.unwrap(), "{mode}");
+        own.set_away("sts_minted", false).await;
+        one.stop().await;
+        two.stop().await;
+        own.gone().await;
+    }
+    std::fs::remove_file(kek).unwrap();
+}
+
 /// A session of ann's, from before anything is asked: its id.
 async fn signed_in(stack: &Arc<Stack>) -> String {
     let sessions = stack.signin.sessions.clone();

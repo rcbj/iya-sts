@@ -759,7 +759,7 @@ impl Families {
         fn any(family: &dyn Family) -> &dyn std::any::Any {
             family
         }
-        let mut each = self.0.iter().map(|f| any(f.as_ref()));
+        let mut each = self.all.iter().map(|f| any(f.as_ref()));
         each.find_map(|f| f.downcast_ref()).unwrap()
     }
 
@@ -833,6 +833,7 @@ impl Families {
         &self,
         row: &serde_json::Value,
     ) -> Vec<(&'static str, serde_json::Value)> {
+        self.door.refresh();
         self.all
             .iter()
             .filter_map(|f| f.application_page(row))

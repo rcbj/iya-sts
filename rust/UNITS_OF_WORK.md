@@ -265,6 +265,15 @@ commit of the two is still refused where the store has no merge.
 flush takes whatever is marked by then, so whoever files a row from an entry
 says first that the entry is owed (`directory_changed()`).
 
+**A write that was not stored is not acted on.** Outside a unit a change is in
+memory before it is in the store, and a flush that fails keeps it for the
+next one. Until then no other node has it. So whoever holds a claim for a
+change waits for the store before the claim is given back, and where the
+store refused, either the memory is put back as it was (the Federation
+Entity Keys, which would sign what nobody can verify) or the act has failed
+and the claim is left to run out (conditional access's documents, a resource
+owner's turn, a device's key).
+
 ### 5.4 What is not in the write set
 
 * **Independent stores** keep Node's declaration, at the store: replay caches,
@@ -309,6 +318,10 @@ gives: nothing changes between two `await`s, and anything may change at one.
 
 A list (a console page, a search) merges the unit's own writes over the shared
 rows. The ordinary request has written nothing, and pays one check.
+
+The directory has two copies that are read as a whole: the administrator's
+and the families'. A request of `/admin-api` brings both up to what is
+committed before it reads, so a page shows what the request before it did.
 
 ### 5.6 Work started by a unit
 

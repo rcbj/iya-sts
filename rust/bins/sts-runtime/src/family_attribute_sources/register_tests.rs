@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! A scheduled run that is another node's by the time the directory is its
-//! own to write, which no client can bring about: it writes nobody.
+//! own to write, which no client can bring about: it writes nobody. And the
+//! page of the sources directly after an act on one of them, with units on.
 
 #![allow(clippy::unwrap_used)] // tests
 

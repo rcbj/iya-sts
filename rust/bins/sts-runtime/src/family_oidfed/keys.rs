@@ -47,7 +47,12 @@ async fn pause() {
 }
 
 #[derive(Default)]
-pub struct Keys;
+pub struct Keys {
+    /// One table is written and stored at a time where each write is stored
+    /// by itself.
+    // realm: held for one write of any realm.
+    storing: tokio::sync::Mutex<()>,
+}
 
 fn now_ms() -> f64 {
     sts_core::time::now_ms_f64().floor()
@@ -62,6 +67,37 @@ fn kept<T>(ended: Ended<Result<T, String>>) -> Result<T, String> {
 }
 
 impl Keys {
+    /// The table as `next` makes it, once it is STORED: a key no other node
+    /// can read would sign what nobody can verify. In a unit of work it is
+    /// stored with the unit; without one it is stored here, and put back
+    /// where the store did not take it.
+    async fn change(
+        &self,
+        family: &Oidfed,
+        id: &str,
+        next: impl FnMut(&[Json]) -> Option<Row>,
+    ) -> Result<bool, String> {
+        let register = &family.register;
+        if unit::inside() {
+            return register.change_keys(id, next);
+        }
+        let _one = self.storing.lock().await;
+        let before = register.keys_entry(id);
+        if !register.change_keys(id, next)? {
+            return Ok(false);
+        }
+        let after = register.keys_entry(id);
+        let stored = family.shared.deps.persistence.settle_writes().await;
+        if let Err(why) = stored {
+            if !register.put_back_keys(id, after.as_deref(), before.as_deref())
+            {
+                tracing::debug!("oidfed: the keys of {id} moved on meanwhile");
+            }
+            return Err(format!("the key table was not stored: {why}"));
+        }
+        Ok(true)
+    }
+
     /// A new key as a row, its private half sealed where this service
     /// holds what to seal it with. In the ambient realm.
     async fn made(
@@ -156,14 +192,15 @@ impl Keys {
     ) -> Result<Table, String> {
         let row = self.made(family, State::Current).await?;
         let mut out = Table::default();
-        let wrote = family.register.change_keys(id, |rows| {
+        let next = |rows: &[Json]| {
             out = Table::of(rows);
             if out.current().is_some() {
                 return None;
             }
             out.add(row.clone());
             Some(Row::keys(out.rows()))
-        })?;
+        };
+        let wrote = self.change(family, id, next).await?;
         if wrote {
             self.told(family, id, &KeyChange::minted(&row));
         }
@@ -264,7 +301,7 @@ impl Keys {
             for _ in 0..held.needs(emergency) {
                 made.push(self.made(family, State::Next).await?);
             }
-            let work = async { self.rotated(here, &id, emergency, why, &made) };
+            let work = self.rotated(here, &id, emergency, why, &made);
             let units = &family.shared.deps.units;
             let _turn = family.turn.clone().lock_owned().await;
             let done = units.run("oidfed.key-rotate", work, Result::is_ok);
@@ -278,7 +315,7 @@ impl Keys {
         Err("the key table went on changing".to_string())
     }
 
-    fn rotated(
+    async fn rotated(
         &self,
         here: &Arc<Here>,
         id: &str,
@@ -288,12 +325,13 @@ impl Keys {
     ) -> Result<Option<Rotated>, String> {
         let days = here.number("oidfed.keyOverlapDays");
         let mut done = None;
-        here.family.register.change_keys(id, |rows| {
+        let next = |rows: &[Json]| {
             let mut table = Table::of(rows);
             let overlap = overlap_ms(days);
             done = table.rotate(emergency, overlap, now_ms(), made);
             done.as_ref().map(|_| Row::keys(table.rows()))
-        })?;
+        };
+        self.change(&here.family, id, next).await?;
         if let Some(done) = &done {
             let change = KeyChange::rotated(done, emergency, why);
             self.told(&here.family, id, &change);
@@ -321,7 +359,7 @@ impl Keys {
             Due::MintNext => {
                 let row = self.made(family, State::Next).await?;
                 let _turn = family.turn.clone().lock_owned().await;
-                let work = async { self.published(here, &id, &row) };
+                let work = self.published(here, &id, &row);
                 let units = &family.shared.deps.units;
                 let done = units.run("oidfed.key-next", work, Result::is_ok);
                 kept(done.await)?;
@@ -330,17 +368,18 @@ impl Keys {
         }
     }
 
-    fn published(
+    async fn published(
         &self,
         here: &Arc<Here>,
         id: &str,
         row: &Json,
     ) -> Result<(), String> {
-        here.family.register.change_keys(id, |rows| {
+        let next = |rows: &[Json]| {
             let mut table = Table::of(rows);
             table.add(row.clone());
             Some(Row::keys(table.rows()))
-        })?;
+        };
+        self.change(&here.family, id, next).await?;
         let kid = row["kid"].as_str().unwrap_or("");
         let what = format!(
             "The key {kid} was published as the next Federation Entity Key."

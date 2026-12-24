@@ -395,6 +395,13 @@ impl Turn {
     pub fn keep(self) {
         unit::hold(self);
     }
+
+    /// Not given back: what was written is not stored yet, and the next to
+    /// have the turn would decide without it. The claim runs out by itself.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn run_out(mut self) {
+        self.release = None;
+    }
 }
 
 impl Drop for Turn {
