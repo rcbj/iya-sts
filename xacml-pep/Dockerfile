@@ -193,7 +193,7 @@ RUN GIT_COMMIT="${GIT_COMMIT}" STS_RELEASE="${STS_RELEASE}" \
 
 LABEL org.opencontainers.image.source="https://github.com/rcbj/iya-sts" \
       org.opencontainers.image.title="iya-sts-xacml-pep" \
-      org.opencontainers.image.description="IYA STS remote XACML policy enforcement point: pulls policy from the STS and decides locally (port 9090)" \
+      org.opencontainers.image.description="Iya-STS remote XACML policy enforcement point: pulls policy from the STS and decides locally (port 9090)" \
       org.opencontainers.image.licenses="BUSL-1.1" \
       org.opencontainers.image.revision="${GIT_COMMIT}" \
       io.artifacthub.package.readme-url="https://raw.githubusercontent.com/rcbj/iya-sts/main/README.md" \

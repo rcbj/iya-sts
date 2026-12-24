@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 // SPDX-License-Identifier: BUSL-1.1
-// load-users.js — bulk-load people into an IYA STS realm's directory over LDAPS.
+// load-users.js — bulk-load people into an Iya-STS realm's directory over LDAPS.
 //
 // Resumable, parallel, and gentle on the service: it uses only management-API
 // calls that stay fast at a million entries (it never lists the directory), and

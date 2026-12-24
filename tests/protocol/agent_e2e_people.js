@@ -43,6 +43,9 @@ const log = require('bunyan').createLogger({ name: 'agent_e2e_people',
 // program, which is a high risk, and product mode signs none in.
 const AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+// Said, and not left to the browser: the suite's launcher gives every browser
+// that names none a person's (`tests/tools/browser-user-agent.js`).
+const PROGRAM = AGENT.replace(' Chrome/', ' HeadlessChrome/');
 const DRAWN_MS = 30000;
 const MARK = '__agentE2e';
 const PORTAL = '/portal/agent-delegations';
@@ -79,8 +82,8 @@ const TEXT = `
  * @param {object} who - `{ base, username, password, name, factor }`; `base`
  *   is the realm's, and `factor` is that the realm wants a second factor of
  *   everybody: this person has a device, and adds its passkey when the
- *   sign-in asks for one. `automated` leaves the browser its own name,
- *   which says that a program drives it
+ *   sign-in asks for one. `automated` gives the browser the name that a
+ *   headless Chrome has by itself, which says that a program drives it
  * @returns {object} the person
  */
 function person(who) {
@@ -147,9 +150,8 @@ function person(who) {
       const options = new chrome.Options();
       options.addArguments('--headless=new', '--no-sandbox',
         '--disable-dev-shm-usage', '--window-size=1400,1300');
-      if (!who.automated) {
-        options.addArguments('--user-agent=' + AGENT);
-      }
+      options.addArguments('--user-agent=' +
+        (who.automated ? PROGRAM : AGENT));
       browserFlags.addBrowserAccessFlags(options, new URL(who.base).origin);
       driver = await new Builder().forBrowser('chrome')
         .setChromeOptions(options).build();

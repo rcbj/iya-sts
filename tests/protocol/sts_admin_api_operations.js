@@ -4,7 +4,7 @@
 // File: sts_admin_api_operations.js
 //
 // ---------------------------------------------------------------------------
-// EVERY OPERATION OF IYA STS'S MANAGEMENT API, DRIVEN FOR REAL.
+// EVERY OPERATION OF Iya-STS'S MANAGEMENT API, DRIVEN FOR REAL.
 //
 // `admin_api.js` next door asserts that the API is SHAPED right: that the
 // OpenAPI document is well formed, that every console page and every console
@@ -5527,6 +5527,7 @@ function agentRows() {
     "sts_agent_standing.js": ["agents/setApprovalPolicy",
       "agent-standing/restore", "agent-standing/schedule"],
     "sts_agent_txn_token.js": ["agent-standing/revoke"],
+    "sts_agent_client_tokens_console.js": ["agents/clientTokens"],
     "sts_agent_risk.js": ["agents/setUnassessedRisk", "agent-risk/assess",
       "agent-risk/compromise", "agent-risk/clearCompromise"],
     "sts_agent_host.js": ["agent-hosts/create", "agent-hosts/update",
@@ -6244,7 +6245,7 @@ async function test() {
 const program = new Command();
 program
   .name("sts_admin_api_operations")
-  .description("Drive every operation of IYA STS's management API at " +
+  .description("Drive every operation of Iya-STS's management API at " +
       "/admin-api for real: replay each documented example, round-trip each " +
       "write through a read, and check that a configuration change reaches " +
       "the persistence store.")

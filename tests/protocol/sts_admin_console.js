@@ -4,7 +4,7 @@
 // File: sts_admin_console.js
 //
 // ---------------------------------------------------------------------------
-// IYA STS'S ADMIN CONSOLE AT /admin, DRIVEN IN A REAL BROWSER: EVERY PAGE,
+// Iya-STS'S ADMIN CONSOLE AT /admin, DRIVEN IN A REAL BROWSER: EVERY PAGE,
 // EVERY LINK, EVERY GET FORM, AND EVERY BUTTON — AND WHAT COMES BACK
 // AFTERWARDS.
 //
@@ -8283,7 +8283,7 @@ async function theAccountApiPageDrawsItsDocument(driver) {
 
 async function test() {
   log.debug("Entering test().");
-  log.info("Driving IYA STS admin console at " + base + "/admin");
+  log.info("Driving Iya-STS admin console at " + base + "/admin");
 
   let status;
   try {
@@ -8396,7 +8396,7 @@ async function test() {
 const program = new Command();
 program
   .name("sts_admin_console")
-  .description("Verify IYA STS admin console in a real browser: the " +
+  .description("Verify Iya-STS admin console in a real browser: the " +
       "gate, every page, every link, every GET form, every button, and the " +
       "values that come back afterwards.")
   .addOption(new Option("-u, --url <url>", "base url of the STS under test")

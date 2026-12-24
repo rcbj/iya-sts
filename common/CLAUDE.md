@@ -8914,6 +8914,13 @@ argument; what a maintainer needs:
 
 `tests/data_key_usage.js` holds it.
 
+**A caller that can wait asks first (#3293).** `holdsEncryptions()` says whether
+this process may seal so many values now, and `reserveEncryptions()` waits for
+the store. `used_assertions.js` does both before it seals a claim: a process
+that did not make the realm's key has only its advance at first, and a burst of
+claims passed it and was refused. **Nothing may be awaited between the question
+and the seal**, or everybody who asked counts the same encryptions as theirs.
+
 ### WHAT THE CONSOLE AND THE API SHOW AND DO (#391 P5)
 
 rcbj's P5 list: the KEK provider (never the key), every DEK's id, scope,
@@ -13699,7 +13706,7 @@ project's own `--sync-manifests` carries `sts` in its manifest list and rewrites
 `sts/package.json` to the PARENT's version. That checkout is this repository, so
 after a parent sync the two say different things — which is correct: they answer
 *which release of the debugger is this submodule pinned into* and *which release
-of IYA STS is this*, and those are different questions. `--check-manifests`
+of Iya-STS is this*, and those are different questions. `--check-manifests`
 here checks this tree only, and `../id-proto-debugger/sts` is read-only forever.
 
 ### The rest of the root file's *Versioning*

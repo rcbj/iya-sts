@@ -2166,7 +2166,7 @@ description of each is in [Configuration → WebAuthn](configuration.md#webauthn
 | Setting | Environment variable | Default |
 |---|---|---|
 | `webauthn.enabled` | `STS_WEBAUTHN_ENABLED` | `true` |
-| `webauthn.rpName` | `STS_WEBAUTHN_RP_NAME` | `IYA STS` |
+| `webauthn.rpName` | `STS_WEBAUTHN_RP_NAME` | `Iya-STS` |
 | `webauthn.rpId` | `STS_WEBAUTHN_RP_ID` | empty (the host) |
 | `webauthn.allowedOrigins` | `STS_WEBAUTHN_ALLOWED_ORIGINS` | empty (derived from the address) |
 | `webauthn.u2fAppIds` | `STS_WEBAUTHN_U2F_APP_IDS` | empty (off) |

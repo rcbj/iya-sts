@@ -77,7 +77,9 @@ if (!global.XMLSerializer) {
 }
 const xmldsig = require("../../common/crypto_impl/xmldsig.js");
 const K = require("./oauth_wire_kit.js").kit("sts_wstrust_rules");
+const ownPassword = require("./own_password.js");
 const W = require("./wstrust_wire_kit.js").wsKit(K);
+const UT = W.usernameToken;
 
 const log = K.log;
 const PASSWORD = "Ws-Rules-Passw0rd!-" + String(Date.now()).slice(-6);
@@ -299,7 +301,6 @@ async function faults(P, D) {
   const badCertificate = '<ds:Signature xmlns:ds="http://www.w3.org/2000/' +
     '09/xmldsig#"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>AAAA' +
     "</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>";
-  const UT = W.usernameToken;
   const cases = [
     [P, "the reserved password, product", { security: UT("wf-alice",
       "invalid"), appliesTo: BACK }, "STS-WSTRUST-0003",
@@ -764,9 +765,16 @@ async function reserved(P, D) {
     const m = product ? "product" : "development";
     const who = "wf-res-" + K.rand(3);
     const made = await api(id, "/users/create", { username: who,
-      invent: false, credential: "password", password: PASSWORD,
+      invent: false, credential: "password",
+      password: ownPassword.temporaryFor(PASSWORD),
       attributes: { cn: "WS " + who, givenName: "WS", sn: who,
                     mail: who + "@ws-rules.test" } });
+    // Their own: product takes a typed one at the screen only (#2160).
+    await ownPassword.ownPassword(K.rb(id), who, PASSWORD,
+      function (one, value) {
+        return K.send(K.rb(id) + "/admin-api/users/set-password",
+                      { json: { user: one, password: value } });
+      });
     const dn = String(made.dn);
     const good = await ldapBind(dn, PASSWORD);
     const other = product ? null : await ldapBind(dn, "anything-else");
@@ -849,13 +857,20 @@ async function jwtShape(id, product) {
     assert.strictEqual(ap.client_id, "wf-front", JSON.stringify(ap));
     assert.strictEqual(ap.sub, clientSub);
   });
-  const nobody = await K.send(K.rb(id) + "/admin-api/users/view?user=" +
-                              "wf-front");
+  // The subject the register gives a person, which is their entry's.
+  const subjectOf = async function (who) {
+    log.debug("Entering subjectOf(). " + who);
+    const r = await K.send(K.rb(id) + "/admin-api/users?user=" + who);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
+    log.debug("Leaving subjectOf().");
+    return String(r.json.subject || "");
+  };
+  const somebody = await subjectOf("wf-alice");
+  const nobody = await subjectOf("wf-front");
   K.check("S4 (" + m + "). no person entry named after the application " +
           "was made", function () {
-    assert.ok(nobody.status === HttpStatus.NOT_FOUND || nobody
-      .status === HttpStatus.BAD_REQUEST,
-              nobody.status + " " + nobody.text.slice(0, 200));
+    assert.ok(/^urn:uuid:/.test(somebody), "a person has one: " + somebody);
+    assert.ok(!/^urn:uuid:/.test(nobody), nobody);
   });
   const wrongSecret = await W.post(id, { security: W.usernameToken(
     "wf-front", "not-" + SECRET), appliesTo: K.rb(id), tokenType: W.JWT });

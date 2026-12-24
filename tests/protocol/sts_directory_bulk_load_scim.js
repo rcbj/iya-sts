@@ -816,7 +816,7 @@ const program = new Command();
 program
   .name("sts_directory_bulk_load_scim")
   .description("Create 5000 people, 50 groups and 5000 memberships in the " +
-      "IYA STS's DEFAULT realm ENTIRELY OVER SCIM 2.0, read them back, and " +
+      "Iya-STS's DEFAULT realm ENTIRELY OVER SCIM 2.0, read them back, and " +
       "report how long each kind of write took on average. Deletes nothing.")
   .addOption(new Option("-u, --url <url>", "base url of the STS under test")
       .default(base))

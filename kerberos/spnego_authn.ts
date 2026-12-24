@@ -566,7 +566,7 @@ class SpnegoAuthn {
     const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
       scripts: shellScripts,
-      title: 'Sign in with Kerberos — IYA STS',
+      title: 'Sign in with Kerberos — Iya-STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-state', JSON.stringify(state)]] as
                    Array<[string, string]>)

@@ -1,5 +1,5 @@
 {
-  "logoAlt": "IYA STS — Dienst für Sicherheitstoken",
+  "logoAlt": "Iya-STS — Dienst für Sicherheitstoken",
   "sub": "Ein Identitätsdienst, der sechzehn Protokollfamilien spricht. Er dient dazu, CLIENTS zu erproben.",
   "warn": "Er prüft kein Passwort, validiert kein Zugriffstoken und attestiert keine Workload. Machen Sie diesen Port nicht über eine öffentliche Adresse erreichbar.",
   "repoLabel": "Das Projekt auf GitHub",
