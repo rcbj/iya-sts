@@ -41,9 +41,9 @@ async fn node(engine: Engine, url: &str) -> Arc<Node> {
     process.persistence.start().await.unwrap();
     let sets = process.persistence.key_sets().unwrap();
     // The slot is empty until the rows are made, and says so.
-    assert!(!sets.holds_authorities());
+    assert!(sets.authorities_holder().is_none());
     let rows = AuthorityRows::new(Some(sets.clone()), Arc::new(Rules));
-    assert!(sets.holds_authorities());
+    assert!(sets.authorities_holder().is_some());
     Arc::new(Node {
         rows,
         process,

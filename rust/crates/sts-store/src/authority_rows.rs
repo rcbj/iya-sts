@@ -549,12 +549,11 @@ impl KeySets {
         }
     }
 
-    /// Whether somebody holds the certificate authorities' rows, and so is
-    /// told of one that another process wrote.
+    /// Who holds the certificate authorities' rows, and so is told of one
+    /// that another process wrote.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn holds_authorities(&self) -> bool {
-        let rows = self.authorities.rows.get();
-        rows.is_some_and(|rows| rows.strong_count() > 0)
+    pub fn authorities_holder(&self) -> Option<Arc<AuthorityRows>> {
+        self.authorities.rows.get().and_then(Weak::upgrade)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

@@ -1713,7 +1713,7 @@ impl Stack {
         }
         // They are made as the stack starts, over a store that keeps keys.
         let sets = self.persistence.key_sets().filter(|s| s.durable());
-        if sets.is_some_and(|sets| !sets.holds_authorities()) {
+        if sets.is_some_and(|sets| sets.authorities_holder().is_none()) {
             out.push("a certificate authority changed at another node");
         }
         out.extend(not_followed(&self.signals));

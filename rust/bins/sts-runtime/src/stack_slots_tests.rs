@@ -32,7 +32,7 @@ async fn every_slot_is_filled_over_a_store_that_keeps_keys() {
     let at = Scratch::new("slots");
     let stack = started(product(&at.0)).await;
     let sets = stack.persistence.key_sets().unwrap();
-    assert!(sets.durable() && sets.holds_authorities());
+    assert!(sets.durable() && sets.authorities_holder().is_some());
     assert_eq!(stack.unfilled(), NOT_HERE_YET);
     stack.stop().await;
 }
