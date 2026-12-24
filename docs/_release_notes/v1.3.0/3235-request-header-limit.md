@@ -1,6 +1,6 @@
 ---
 title: "Requests that carry ML-DSA-87 tokens are accepted, and the header limit is a setting"
-kind: fix
+kind: fixed
 issue: 3235
 backport: "1.2.x"
 ---
