@@ -120,9 +120,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_kerberos/policy.rs|IssuanceFacts for World",
-        "risk mechanisms_of second_factors_of",
-        "UNTIL FILLED: no risk or factor is reported; a policy that needs \
-         one refuses.",
+        "risk",
+        "UNTIL FILLED: no risk is reported; a policy that needs one refuses.",
     ),
     (
         "bins/sts-runtime/src/family_kerberos/policy.rs|KdcDelegation for RealmDelegation",
