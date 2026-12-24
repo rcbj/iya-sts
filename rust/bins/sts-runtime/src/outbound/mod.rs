@@ -53,7 +53,9 @@ use sts_core::mode::Mode;
 use sts_core::settings::Settings;
 use sts_core::unit;
 use sts_trust::door::Door;
-use sts_trust::outbound::hosts::{Exemption, Hosts, NotDialled, Resolver};
+use sts_trust::outbound::hosts::{
+    Exemption, Hosts, Kind, NotDialled, Resolver,
+};
 use sts_trust::outbound::policy::{Anchors, Family, Policy};
 use sts_trust::outbound::profiles::TlsProfiles;
 use sts_trust::ports::{
@@ -127,6 +129,9 @@ pub struct Unanswered {
     /// Where the refusal has a name of its own; a caller gives any other its
     /// own.
     pub code: Option<ErrorCode>,
+    /// Whether the host's name had no address just now, which another time
+    /// it may have.
+    pub unresolved: bool,
     pub why: String,
 }
 
@@ -135,6 +140,7 @@ impl Unanswered {
         Unanswered {
             how,
             code: None,
+            unresolved: false,
             why: why.into(),
         }
     }
@@ -149,7 +155,10 @@ impl Unanswered {
 
 impl From<NotDialled> for Unanswered {
     fn from(refused: NotDialled) -> Unanswered {
-        Unanswered::new(How::Host, refused.why)
+        Unanswered {
+            unresolved: refused.kind == Kind::Unresolved,
+            ..Unanswered::new(How::Host, refused.why)
+        }
     }
 }
 
@@ -397,7 +406,8 @@ enum Socket {
 /// An open connection. Dropped, it is closed and its place given back.
 pub struct Connection {
     socket: Socket,
-    place: Place,
+    /// None for one its caller counts ([`OutboundDoor::connect_kept`]).
+    place: Option<Place>,
 }
 
 impl AsyncRead for Connection {
@@ -635,6 +645,7 @@ impl OutboundDoor {
         if !secure && !ask.signed_artifact {
             self.parts.policy.plain_http(ask.family, &host).map_err(
                 |refused| Unanswered {
+                    unresolved: false,
                     how: How::Url,
                     code: refused.code,
                     why: refused.why,
@@ -720,25 +731,45 @@ impl OutboundDoor {
         effect: Effect,
     ) -> Result<Connection, Unanswered> {
         effect.may_go("connection", &to.host)?;
-        unit::waiting(self.connected(to)).await
+        unit::waiting(async {
+            let place = self.placed(to).await;
+            self.connected(to, Some(place)).await
+        })
+        .await
     }
 
-    async fn connected(
+    /// The same for a connection the caller KEEPS and counts itself, against
+    /// a limit of its own (`attributeSources.poolSize`): it takes no place
+    /// among the family's, which a pool standing idle would use up.
+    #[tracing::instrument(level = "debug", skip_all, fields(host = %to.host))]
+    pub async fn connect_kept(
         &self,
         to: &Destination,
+        effect: Effect,
     ) -> Result<Connection, Unanswered> {
+        effect.may_go("connection", &to.host)?;
+        unit::waiting(self.connected(to, None)).await
+    }
+
+    async fn placed(&self, to: &Destination) -> Place {
         let per_host = self.whole("federation.outboundMaxSockets", 1);
         let in_all = self
             .whole("federation.outboundMaxTotalSockets", 1)
             .max(per_host);
-        let place = self
-            .sockets
+        self.sockets
             .place(
                 (to.host.to_lowercase(), to.port),
                 usize::try_from(per_host).unwrap_or(1),
                 usize::try_from(in_all).unwrap_or(1),
             )
-            .await;
+            .await
+    }
+
+    async fn connected(
+        &self,
+        to: &Destination,
+        place: Option<Place>,
+    ) -> Result<Connection, Unanswered> {
         let bound = self.millis("federation.outboundConnectTimeoutMs", 100);
         let opened = timeout(bound, async {
             let tcp = self.dial(to).await?;

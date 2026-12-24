@@ -2591,6 +2591,10 @@ const JOBS = [
   // characters in a saved bag, a run and a filter (0004, 0030).
   { file: 'sts_report_parameter_names.js', browser: false, local: true,
     optIn: '444' },
+  // Who is written to when a report is ready (#989, #444): the owner, the
+  // groups it is shared with, and nobody where nothing is set up.
+  { file: 'sts_report_notice.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): report_passkey_ceremonies.js and report_post_login.js — the
   // passkeyCeremonies and postLoginProgress sources over real rows.
   { file: 'sts_report_sources.js', browser: false, local: true,
@@ -3031,6 +3035,11 @@ const JOBS = [
   // federation.outboundAllowHttp and outboundSkipTlsVerification on.
   { file: 'sts_federation_oidc_rp.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): a conditional access policy asking a second factor of
+  // whoever that partner signed in, and the sign-in finished with one held
+  // here (conditional_access, federation's step-up).
+  { file: 'sts_federation_step_up.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): this service as a FAPI client of that stand-in — what each
   // profile forces, DPoP and private_key_jwt as the partner sees them,
   // JARM, nonces, registrations, refresh, 1-advanced over mutual TLS
@@ -3103,6 +3112,20 @@ const JOBS = [
   // request object of an automatic RP (oidfed_entity, oidfed_extensions,
   // oidfed_registration, oidcc_conformance_findings 4).
   { file: 'sts_oidfed_codes.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): OpenID Federation as its operator has it — the seven paged
+  // lists of GET /admin-api/oidfed, the Federation Entity Keys apart from the
+  // protocol keys, a Trust Anchor from a key-set truststore, a removed
+  // realm's history, a subordinate's, the listing's filters, who may register
+  // by asking (oidfed_entity 1b, 3b, 6b, 8a-8g; oidfed_extensions 2a-2c, 3a,
+  // 3c, 4b-4d, 5b, 5f; oidfed_registration 1b, 2j).
+  { file: 'sts_oidfed_operator.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): OpenID Federation with entities of the job's own, each
+  // statement fetched: what bounds a resolution, the Entity Collection over a
+  // foreign Intermediate, and this service as a foreign OP's relying party
+  // (oidfed_trust_chain 3-5, oidfed_extensions 5e, oidfed_rp 1-4).
+  { file: 'sts_oidfed_peers.js', browser: false, local: true,
     optIn: '444' },
   // D12 (#444): what both SAML identity providers answer, held to
   // tests/saml_model_wire.snapshot.json's development AND product passes,
@@ -3259,6 +3282,13 @@ const JOBS = [
   // the client truststore and removes it.
   { file: 'sts_authzen_search_access.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): the access requests' own rules — one decision and one
+  // request of several at once, the hosted form, the approver's page, the
+  // catalogs, the actor, bundles, callbacks and expiry
+  // (authzen_access_request, authzen_access_request_nodes). Posts three
+  // outside test Roots to the client truststore; waits for a scheduler run.
+  { file: 'sts_authzen_access_request_rules.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the AuthZEN tab's view and its acts' effects
   // (authzen_admin).
   { file: 'sts_authzen_admin_view.js', browser: false, local: true,
@@ -3279,6 +3309,12 @@ const JOBS = [
   // one, the switch, and a restriction holding what is issued
   // (conditional_access, conditional_access_doors).
   { file: 'sts_conditional_access_wire.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): what a document says — every condition type, missing facts,
+  // modes, windows and networks through simulate, the refusals the job above
+  // has not, and a group, a network and a client's own grant at the doors
+  // (conditional_access, conditional_access_doors).
+  { file: 'sts_conditional_access_rules.js', browser: false, local: true,
     optIn: '444' },
   // The uma.* settings (#444): twelve of the fifteen, each one acting on
   // what a client, a resource owner or an administrator is answered (the
@@ -3365,6 +3401,12 @@ const JOBS = [
   // on failure. A dialect whose URL is unset is skipped; both unset, or no
   // shared directory, skips the job.
   { file: 'sts_attribute_sources.js',    browser: false },
+  // D12 (#444): what a source decides, with a real database behind it
+  // (attribute_sources): a definition's refusals by code, each kind of
+  // column, keep, refuse and a time-out, once, the scheduled pages, the
+  // acts and the CA chain. Skips as the job above does.
+  { file: 'sts_attribute_sources_wire.js', browser: false, local: true,
+    optIn: '444' },
   // Secret push destinations (#221 P3): the register over /admin-api in a
   // realm of its own — the write credential in no answer and refused by
   // reveal-secret, and in development a file destination on the shared

@@ -2509,7 +2509,9 @@ impl OAuthStack {
         fn sendable<T: Send>(t: T) -> T {
             t
         }
-        sendable(self.tokens.answer(&ask)).await.into_response()
+        Box::pin(sendable(self.tokens.answer(&ask)))
+            .await
+            .into_response()
     }
 
     /// `sendAsMetadata()` and `sendOidcMetadata()`: the document of the

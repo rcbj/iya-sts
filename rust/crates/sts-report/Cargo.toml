@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-report"
+version = "0.1.0"
+description = "The reports of a realm (report/): the catalog of sources, the query document, the rows and formats of a result, who may do what, saved definitions, jobs and their results, and the gate of /report-api."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sts-cluster.workspace = true
+sts-core.workspace = true
+sts-credentials.workspace = true
+sts-crypto.workspace = true
+sts-directory.workspace = true
+sts-http.workspace = true
+sts-mgmt-api.workspace = true
+sts-oauth.workspace = true
+sts-registers.workspace = true
+sts-store.workspace = true
+sts-transactions.workspace = true
+sts-xacml.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+jsonschema.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# Where a test's database is (`sts_guards::databases`).
+sts-guards.workspace = true
+mysql_async.workspace = true
+openssl.workspace = true
+postgres-openssl.workspace = true
+tokio-postgres.workspace = true
+
+[lints]
+workspace = true

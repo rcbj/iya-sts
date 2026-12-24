@@ -32,7 +32,9 @@
 //   * taken off both sides (`placeless()`): the subject search's people
 //     other than the conversation's own `az*` (the realm's seeded ones), and
 //     the signed metadata's `x5u` — seen absent on a realm's first metadata
-//     request and present later, in the record and over the wire alike.
+//     request and present later, in the record and over the wire alike;
+//     and, of the approval given here through another door, its approver
+//     and its state's `x5u`.
 //
 // The in-process file's placeholders (`VOLATILE_MEMBERS`, the JWT decoding,
 // `scrub()`, `normalise()`) are its own, copied unchanged.
@@ -724,6 +726,10 @@ async function conversation(mode, realm) {
                endpoint: 'https://pep.example.com/cb' } }));
   await K.ok(realm.api('/xacml/authzen/set-callbacks'), {
     caller: 'azapp', callbacks: CALLBACK }, 'registered the callback');
+  // A person's is honoured too, so the person's events-a-string step is
+  // that refusal, as in process.
+  await K.ok(realm.api('/xacml/authzen/set-callbacks'), {
+    caller: 'azpep', callbacks: CALLBACK }, "registered the person's");
   r = await step('submission: callback events a string', 'POST', SUBMIT,
                  pep, submission(denied, { callback: {
                    endpoint: CALLBACK, events: 'approved' } }));
@@ -878,6 +884,16 @@ function placeless(one) {
     body.signed_metadata.jwt.header;
   if (header) {
     delete header.x5u;
+  }
+  // The approval is given at the API here and at the portal's door, by
+  // azbob and outside a request, in the record: who gave it, and whether
+  // its state names a chain, are the door's.
+  const approval = out.step === "status, approved" && body && body.result &&
+    body.result.approval;
+  const state = approval && approval.state && approval.state.jwt;
+  if (state) {
+    delete state.header.x5u;
+    state.claims.approver = "<approver>";
   }
   log.debug("Leaving placeless().");
   return out;

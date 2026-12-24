@@ -302,6 +302,13 @@ static SOURCED: LazyLock<(Vec<String>, Vec<String>)> = LazyLock::new(|| {
     (texts(&rule["prefixes"]), texts(&rule["names"]))
 });
 
+/// `SourcedAttributes.rule()`: the prefixes and the names no outside source
+/// writes, in lower case.
+// A hot path: no span.
+pub fn sourced_rule() -> &'static (Vec<String>, Vec<String>) {
+    &SOURCED
+}
+
 /// `SourcedAttributes.refusal(name)`: why an outside source may not write
 /// an attribute, or nothing where it may.
 // A hot path: no span.

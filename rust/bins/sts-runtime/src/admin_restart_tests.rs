@@ -304,6 +304,26 @@ fn secrets(stack: &Stack) -> Vec<(String, i64)> {
         .collect()
 }
 
+/// The random Kerberos keys of a product realm, made now. The hourly rotation
+/// makes them on its first run, soon after a start and beside this test: a
+/// start that took long enough held two entries the one before it did not.
+async fn keyed(stack: &Stack) {
+    let id = "krb5.krbtgt-rotate";
+    let job = stack.families.jobs().into_iter().find(|job| job.id == id);
+    let context = sts_cluster::schedule::RunContext {
+        realm: "default".into(),
+        run_id: "one".into(),
+        trigger: "test".into(),
+        params: Json::Null,
+        still_owner: std::sync::Arc::new(|| true),
+        now_ms: std::sync::Arc::new(|| {
+            chrono::Utc::now().timestamp_millis() as f64
+        }),
+    };
+    job.unwrap().run.unwrap()(context).await.unwrap();
+    stack.persistence.flush().await.unwrap();
+}
+
 async fn starts_again(kept: Kept, kind: (&str, bool)) {
     let on = match &kept {
         Kept::Files => "files",
@@ -315,7 +335,17 @@ async fn starts_again(kept: Kept, kind: (&str, bool)) {
     with["adminApi"] = json!({ "clientSecret": "the first secret" });
 
     let first = started(with.clone()).await;
+    if kind.0 == "product" {
+        keyed(&first).await;
+    }
     let made = entries(&first).await;
+    for spn in ["krbtgt/example.com", "http/web.example.com"] {
+        let dn = format!("cn={spn}@example.com,ou=applications,");
+        assert!(
+            kind.0 != "product" || made.contains_key(&dn),
+            "{what}: {spn}"
+        );
+    }
     let trust = made.get("cn=partner.com,ou=kerberostrusts,");
     assert_eq!(trust.is_some(), kind.0 == "development", "{what}");
     if let Some(trust) = trust {
@@ -483,6 +513,34 @@ fn name_of(test: &str) -> String {
     format!("{path}::{test}")
 }
 
+/// Kerberos keys are made once the start is over, so one process may have read
+/// the realm before they were there and the other after. What only one of them
+/// saw is left out; keys that both saw have to be the same.
+fn only_what_both_made(seen: &mut [Entries]) {
+    let [one, two] = seen else {
+        panic!("two processes");
+    };
+    let random = |dn: &String| {
+        dn.starts_with("cn=krbtgt/") || dn.starts_with("cn=http/")
+    };
+    let names: Vec<String> = one.keys().chain(two.keys()).cloned().collect();
+    for dn in names {
+        let (Some(a), Some(b)) = (one.get_mut(&dn), two.get_mut(&dn)) else {
+            if random(&dn) {
+                one.remove(&dn);
+                two.remove(&dn);
+            }
+            continue;
+        };
+        if a.contains_key("stskrb5keys") != b.contains_key("stskrb5keys") {
+            for made in ["stskrb5keys", "stskrb5keyinfo", "modifytimestamp"] {
+                a.remove(made);
+                b.remove(made);
+            }
+        }
+    }
+}
+
 /// TWO PROCESSES ON ONE EMPTY STORE AT ONCE. Whichever builds the realm, what
 /// each holds the moment it has started is the same realm: one secret for
 /// each client, one administrator, one password.
@@ -521,6 +579,7 @@ async fn two_processes(engine: Engine, test: &str) {
             seen.push(of.unwrap());
         }
         assert!(seen[0].len() > 40, "{what}");
+        only_what_both_made(&mut seen);
         let apart = differences(&seen[0], &seen[1]);
         assert_eq!(apart, Vec::<String>::new(), "{what}");
         let files = ["one", "two"].map(|name| {
