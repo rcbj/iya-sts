@@ -82,8 +82,8 @@ interface Named {
   why?: 'none' | 'ambiguous' | 'case';
 }
 
-const MEMBERS = Object.freeze(['path', 'method', 'rpc', 'tool', 'query',
-                               'action', 'type', 'id']);
+const RULE_MEMBERS = Object.freeze(['path', 'method', 'rpc', 'tool',
+                                    'query', 'action', 'type', 'id']);
 
 const METHODS = Object.freeze(['GET', 'HEAD', 'POST', 'PUT', 'PATCH',
                                'DELETE', 'OPTIONS']);
@@ -114,7 +114,7 @@ class ExtAuthzRules {
   static readonly TOOL = TOOL;
   static readonly RPC = RPC;
   static readonly METHODS = METHODS;
-  static readonly MEMBERS = MEMBERS;
+  static readonly MEMBERS = RULE_MEMBERS;
 
   static readonly MOST = AuthzenProperties.EXT_AUTHZ_MAX_RULES;
 
@@ -161,8 +161,8 @@ class ExtAuthzRules {
       rule.query = '';
     }
     const problem = Object.keys(given).some(function (name) {
-      return MEMBERS.indexOf(name) < 0;
-    }) ? 'A gateway rule has the members ' + MEMBERS.join(', ') +
+      return RULE_MEMBERS.indexOf(name) < 0;
+    }) ? 'A gateway rule has the members ' + RULE_MEMBERS.join(', ') +
          ' and no other.'
       : (catalogue.operatorCodeProblem(rule)
         ? 'A gateway rule may not contain an operator error code.'
@@ -267,7 +267,7 @@ class ExtAuthzRules {
   static valueOf(rule: Rule): string {
     log.debug("Entering ExtAuthzRules.valueOf().");
     const out: Record<string, string> = {};
-    MEMBERS.forEach(function (name) {
+    RULE_MEMBERS.forEach(function (name) {
       const value = String((rule as any)[name] || '');
       if (value) {
         out[name] = value;
