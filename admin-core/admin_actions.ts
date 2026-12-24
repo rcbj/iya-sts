@@ -5014,7 +5014,11 @@ class AdminActions {
         'it is hijacking or bulk-account (RISC 1.0 section 2.2), or ' +
         'none.'] });
     }
-    const answer = accountState.setDisabled(who, action === 'disable', {
+    // ONE PERSON, NAMED ONCE (#3215): the lock and the sign-out are for the
+    // same entry, and a principal of this realm's own Kerberos realm is the
+    // person it signs in. A subject names an entry whatever it is called.
+    const person = this.deps.stats.personKeyOf(who, { principal: true });
+    const answer = accountState.setDisabled(person, action === 'disable', {
       actor: ctx.actor, via: ctx.via,
       reason: String(body.reason || ''),
       // RISC account-disabled's `reason` (#146): `hijacking` or
@@ -5029,7 +5033,7 @@ class AdminActions {
     }
     log.debug("Leaving AdminActions.accountDisabledAction(). " + action + "d " +
               who + ".");
-    return { ok: true, username: who, disabled: answer.disabled,
+    return { ok: true, username: person, disabled: answer.disabled,
              changed: answer.changed, ended: answer.ended || null,
              message: answer.message };
   }

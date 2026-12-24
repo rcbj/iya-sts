@@ -174,9 +174,14 @@ class AccountState {
 
   // THE NAME A DOOR HAS IN HAND, as the directory's key. A token's `sub`, a
   // principal of this realm's own Kerberos realm and a plain `alice` are one
-  // person; a name an entry holds whole is that entry's (#3215). The key is
-  // `helpers.personKeyOf()`'s, which is the one every sign-out uses.
-  private keyOf(who: unknown): string {
+  // person (#3215). The key is `helpers.personKeyOf()`'s, which is the one
+  // every sign-out uses.
+  //
+  // `held` is for ENDING what somebody holds. The directory, a policy and
+  // `setDisabled()` name an entry, and an entry's name may be spelt like a
+  // principal of this realm: an entry that answers to the whole name is the
+  // one meant, and only where none does is the name read as a principal.
+  private keyOf(who: unknown, held?: boolean): string {
     const { log, stats } = this.deps;
     log.debug("Entering AccountState.keyOf().");
     const text = String(who == null ? '' : who).trim();
@@ -186,7 +191,8 @@ class AccountState {
     }
     let key = text;
     try {
-      key = String(stats.personKeyOf(text, { principal: true }) || text);
+      key = String(stats.personKeyOf(text, {
+        principal: !(held && helpers.subjectForName(text)) }) || text);
     } catch (e) {
       log.debug("Caught in AccountState.keyOf(): " + ((e && e.message) || e));
       key = text;
@@ -247,6 +253,8 @@ class AccountState {
     }
     let state: 'disabled' | 'enabled' | 'unknown' = 'enabled';
     try {
+      // BOTH READINGS, and either one refuses: a door may hold a username or
+      // a principal, and cannot say which (#3215).
       state = credentials.accountDisabledState(raw);
       const key = this.keyOf(raw);
       if (state !== 'disabled' && key !== raw) {
@@ -289,7 +297,7 @@ class AccountState {
       log.debug("Leaving AccountState.heldBy(). No logout family.");
       return null;
     }
-    const ids = logout.heldIds(this.keyOf(who));
+    const ids = logout.heldIds(this.keyOf(who, true));
     log.debug("Leaving AccountState.heldBy(). " + ids.length + ".");
     return ids;
   }
@@ -322,7 +330,7 @@ class AccountState {
     }
     let result: Json = null;
     try {
-      result = logout.terminate(this.keyOf(who),
+      result = logout.terminate(this.keyOf(who, true),
                                 Array.isArray(o.selection) ? o.selection : [], {
         actor: o.actor || '', channel: o.channel || 'internal',
         by: o.by || 'an administrator disabling the account',
@@ -736,10 +744,10 @@ class AccountState {
     const out = new Map<string, string[]>();
     if (typeof logout.heldIdsFor === 'function') {
       const byKey = logout.heldIdsFor(names.map((name) => {
-        return this.keyOf(name);
+        return this.keyOf(name, true);
       }));
       names.forEach((name) => {
-        out.set(name, byKey.get(this.keyOf(name)) || []);
+        out.set(name, byKey.get(this.keyOf(name, true)) || []);
       });
     } else if (typeof logout.heldIds === 'function') {
       names.forEach((name) => {
@@ -770,7 +778,7 @@ class AccountState {
     let results: Json[] = [];
     try {
       results = logout.terminateEach(list.map((one) => {
-        return { key: this.keyOf(one.who),
+        return { key: this.keyOf(one.who, true),
                  selection: Array.isArray(one.selection) ? one.selection
                    : [] };
       }), {

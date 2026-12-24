@@ -7282,23 +7282,24 @@ function personNamed(text) {
 // WHICH PERSON A NAME IS (#3215): the one resolver, behind
 // `helpers.personKeyOf()`, whose header says who asks it. Handed a name with
 // an '@' in it. The entry that answers to the WHOLE name decides, and the
-// name it is filed under is the key. Only where nobody does, and only for a
-// caller that takes principals, a principal of this realm's own Kerberos
-// realm is read as one. Otherwise the name stands for itself: two people
+// name it is filed under is the key. For a caller that takes principals, and
+// only for one, this realm's own Kerberos realm comes off FIRST, whoever
+// holds the whole text: the authentication funnel reads a principal so, and
+// what an administrator ends has to be what that sign-in began. A caller
+// that holds a name and no principal does not ask for that, so an entry
+// named like a principal keeps its own key there; its subject names it at
+// every door. Otherwise the name stands for itself: two people
 // never share a key, and a name nobody holds is nobody's. An indexed lookup
 // (`existingUserEntry()`), never a walk.
 // ---------------------------------------------------------------------------
 function personKeyFor(name, opts) {
   log.debug('Entering personKeyFor().');
-  const text = withoutLegacyPrefix(name);
+  const whole = withoutLegacyPrefix(name);
+  const text = opts && opts.principal && !DN_SHAPED.test(whole) &&
+    !DID_SHAPED.test(whole) ? helpers.principalNameOf(whole) : whole;
   const stored = personNamed(text);
-  if (stored) {
-    log.debug('Leaving personKeyFor(). An entry.');
-    return personNameOf(stored) || text;
-  }
-  log.debug('Leaving personKeyFor(). No entry.');
-  return opts && opts.principal && !DN_SHAPED.test(text) &&
-         !DID_SHAPED.test(text) ? helpers.principalNameOf(text) : text;
+  log.debug('Leaving personKeyFor(). ' + (stored ? 'An entry.' : 'No entry.'));
+  return stored ? personNameOf(stored) || text : text;
 }
 
 // ---------------------------------------------------------------------------

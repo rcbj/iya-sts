@@ -497,8 +497,8 @@ function principalNameOf(principal) {
  *
  * @param name - a username, or a subject this service issued
  * @param opts - `principal: true` where the caller also takes a Kerberos
- *   principal of this realm, read as one only when nobody holds the whole
- *   name
+ *   principal: this realm's own Kerberos realm then comes off first, as it
+ *   does when that principal signs in
  * @returns the key, or '' for no name
  */
 function personKeyOf(name, opts) {

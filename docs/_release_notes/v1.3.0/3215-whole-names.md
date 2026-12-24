@@ -2,6 +2,7 @@
 title: "A person is read by the whole name the directory holds"
 kind: security
 issue: 3215
+pr: 3216
 backport: "1.2.x, 1.1.x"
 ---
 
@@ -14,6 +15,10 @@ that no entry holds is nobody's.
   where `krb5.realm` is `EXAMPLE.COM`, is still that realm's `alice`. The realm
   is compared exactly. A principal of another Kerberos realm is a person of its
   own, by its whole name.
+* On **Sign-out**, and when an account is disabled or enabled, a name in that
+  form is the person that principal signs in. An account whose own name has
+  that form is named there by its subject, `urn:uuid:…`, which its page under
+  **Users** sends.
 * The subject of an RFC 7523, SAML or WS-Trust assertion is the whole name. In
   product mode a subject that no entry holds is refused.
 * At the sign-in screen, the password grant and a UsernameToken, development
@@ -27,14 +32,7 @@ that no entry holds is nobody's.
 After upgrading:
 
 * If a partner, an assertion issuer or another Kerberos realm names your people
-  as `name@domain` and you relied on that reaching the account `name`, create
-  the account under the whole name, add the whole name as a
-  [sign-in name](people.md#sign-in-names) of the account, or have the issuer
-  send the account's own name.
-* If any of your usernames contain an `@`, look at the account whose name is
-  the part before it. On that account's page, review the consents, the sessions
-  and the audit log's rows, and withdraw a consent the person does not
-  recognize. A person whose consent is not found is asked again. Nothing is
+  as `name@domain`, create the account under the whole name, or add the whole
+  name as a [sign-in name](people.md#sign-in-names) of the account.
+* If any of your usernames contain an `@`, review those accounts. Nothing is
   moved or deleted by the upgrade.
-* If you disabled or signed out an account whose name contains an `@`, check
-  that account and do it again if it is still active.

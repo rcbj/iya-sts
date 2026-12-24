@@ -1271,7 +1271,8 @@ class UsersPage {
               html: UsersPage.userCredentialControlsSection(t, key,
                                                        json.factors,
                                                        gate, back,
-                                                       page.delegation) },
+                                                       page.delegation,
+                                                       json.subject) },
             // Whether they are a SERVICE ACCOUNT (#221), and its rotation.
             { id: 'ucred-service',
               label: t.text('consoleUsers.detail.tabService'),
@@ -5147,10 +5148,11 @@ class UsersPage {
    * @param back - the list to return to after an action
    * @param delegation - who may act for them
    *   (`credentials.delegationFactsFor()`), or {}
+   * @param subject - their subject, when the directory holds them
    * @returns the section as HTML
    */
   static userCredentialControlsSection(t, key, factors, gate, back,
-                                       delegation) {
+                                       delegation, subject?) {
     const heading = '<h2 id="credential-controls">' +
       t.html('consoleUsers.controls.heading') + '</h2>';
     if (!factors) {
@@ -5244,13 +5246,20 @@ class UsersPage {
         kit.note(
           t.html('consoleUsers.controls.needsWrite')));
     }
+    // THE ACCOUNT THIS PAGE IS ABOUT, WHATEVER IT IS CALLED (#3215): disable
+    // and enable read a name spelt like a principal of this Kerberos realm as
+    // that principal's person, so a name with an '@' is sent as its subject.
+    const named = String(key).indexOf('@') > 0 && subject ? String(subject)
+                                                          : key;
     // `extra` is markup for the form's own fields (#146): the reset forms'
     // "compromised" box and the disable form's RISC reason — the console half
     // of what `/admin-api/users` takes, per rule 7.
     const form = function (action, label, title, danger, extra?) {
       return '<form method="post" action="/admin/users">' +
         '<input type="hidden" name="action" value="' + kit.esc(action) + '">' +
-        '<input type="hidden" name="user" value="' + kit.esc(key) + '">' +
+        '<input type="hidden" name="user" value="' +
+        kit.esc(action === 'disable' || action === 'enable' ? named : key) +
+        '">' +
         '<input type="hidden" name="from" value="user">' +
         '<input type="hidden" name="back" value="' + kit.esc(back) + '">' +
         (action === 'disable-mfa' || action === 'disable-primary-keys'

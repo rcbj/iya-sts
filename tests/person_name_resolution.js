@@ -23,9 +23,13 @@
 //      files each apart.
 //   D. NAMES THAT ARRIVE: the authentication funnel, a federated subject, a
 //      GNAP address.
-//   E. THE GUARD: `admin_stats.js`'s `identityOf()` and `identityKeyOf()`
-//      split a name for a page and for counting. Only the files listed here
-//      ask them, and a file that decides may not.
+//   E. AN ACCOUNT NAMED LIKE A PRINCIPAL of this realm's own Kerberos realm:
+//      an administrator who names the principal reaches the person Kerberos
+//      signs in, for a disable and for a sign-out, and the account itself is
+//      reached by its subject, its session and the directory's own events.
+//   F. THE GUARD: `admin_stats.js`'s `identityOf()` and `identityKeyOf()`
+//      split a name for a page and for counting. Only the FUNCTIONS listed
+//      here ask them, and one that decides may not.
 //
 // `tests/protocol/sts_person_name_resolution.js` is the same over HTTP.
 //
@@ -43,14 +47,29 @@ const log = require('bunyan').createLogger({ name: 'person_name_resolution',
 
 const ROOT = path.join(__dirname, '..');
 
-// Who may ask the display helper, and what for. A file added here draws a
-// page or counts; one that decides asks `helpers.personKeyOf()`.
+// Who may ask the display helper: file, function, and what for. A function
+// added here draws a page or counts; one that decides asks
+// `helpers.personKeyOf()`. A row that nothing uses fails too.
 const DISPLAY = {
-  'common/admin_stats.js': 'defines it',
-  'common/delegation.js': 'the register of delegation acts a page draws',
-  'common/user_graph.ts': 'the picture of one person',
-  'common/credential_graph.ts': 'the picture of one credential',
-  'admin-core/admin_views.ts': 'the two pictures\' search boxes'
+  'common/admin_stats.js': {
+    identityKeyOf: 'the key half of identityOf(), defined beside it'
+  },
+  'common/delegation.js': {
+    party: 'the key of a party on a recorded act, which a page draws',
+    nodeIdOf: 'the box a party is drawn in',
+    applicationKeyOf: 'the box an application is drawn in'
+  },
+  'common/user_graph.ts': {
+    exactRow: 'the search box of the picture of one person',
+    graphFor: 'the boxes of a credential\'s holder and its audience'
+  },
+  'common/credential_graph.ts': {
+    graphOf: 'the boxes of the picture of one credential'
+  },
+  'admin-core/admin_views.ts': {
+    delegationUserModel: 'the search box of the picture of one person',
+    credentialLineageModel: 'which box is marked, and the link to a person'
+  }
 };
 
 // The whole of what this file runs in the child, as source: no logger.
@@ -311,6 +330,93 @@ function childMain() {
            [TWO, NOBODY, ONE, ONE],
            'D5. a GNAP address is the person called that, the one holding ' +
            'the mailbox, or a name at this issuer; otherwise nobody');
+
+      // === E. an account named like a principal =============================
+      create(OWN, 'own');
+      const subOwn = helpers.subjectForName(OWN);
+      const principal = { principal: true };
+      note(/^urn:uuid:/.test(subOwn) && subOwn !== subOne,
+           'E1. an account may be named like a principal of this Kerberos ' +
+           'realm', subOwn);
+      same([helpers.personKeyOf(OWN), helpers.personKeyOf(subOwn, principal),
+            helpers.personKeyOf(OWN, principal),
+            helpers.personKeyOf(TWO, principal)], [OWN, OWN, ONE, TWO],
+           'E2. a name and a subject are that account, and a principal is ' +
+           'the person Kerberos signs in');
+      const filed = stats.recordAuthentication({ presented: OWN,
+        protocol: 'Kerberos v5', method: 'a test' });
+      same(filed && filed.key, ONE, 'E3. as the authentication funnel ' +
+           'files it');
+      const actions = q('admin-core/admin_actions');
+      const by = { actor: 'a test', via: 'api' };
+      const locks = function () {
+        return [ONE, OWN].map(function (one) {
+          return credentials.accountDisabledState(one) === 'disabled';
+        });
+      };
+      let own = signIn(OWN);
+      s1 = signIn(ONE);
+      same([own.user.sub, s1.user.sub], [subOwn, subOne],
+           'E4. each signs in as themselves');
+      actions.logoutAction({ action: 'global', user: OWN }, by);
+      same([live(s1), live(own)], [false, true],
+           'E5. an administrator\'s sign-out by the principal ends what the ' +
+           'person Kerberos signs in holds');
+      s1 = signIn(ONE);
+      const off = actions.usersAction({ action: 'disable', user: OWN }, by);
+      same([off.ok, off.username, locks(), live(s1), live(own)],
+           [true, ONE, [true, false], false, true],
+           'E6. and a disable by it locks and signs out the same one');
+      note(accountState.isDisabled(OWN), 'E7. a door handed the principal ' +
+           'refuses it');
+      actions.usersAction({ action: 'enable', user: OWN }, by);
+      s1 = signIn(ONE);
+      const offOwn = actions.usersAction({ action: 'disable', user: subOwn },
+                                         by);
+      same([offOwn.ok, offOwn.username, locks(), live(s1), live(own)],
+           [true, OWN, [false, true], true, false],
+           'E8. by its subject, the account itself, and nobody else');
+      actions.usersAction({ action: 'enable', user: subOwn }, by);
+      own = signIn(OWN);
+      accountState.endEverything(OWN, {});
+      same([live(s1), live(own)], [true, false],
+           'E9. what names an entry ends that entry\'s sessions');
+      own = signIn(OWN);
+      const door = new logout.Logout(Object.assign(
+        logout.Logout.defaultDeps(), {
+          authn: Object.assign({}, authn, {
+            multipleAccounts: function () {
+              return false;
+            },
+            sessionOf: function () {
+              return own;
+            }
+          }),
+          mode: Object.assign({}, mode, {
+            opensTestControls: function () {
+              return false;
+            }
+          })
+        }));
+      const askedFor = [OWN, ONE].map(function (one) {
+        const got = door.subjectOf({ query: {} }, { username: one });
+        return got.refused ? 'refused' : got.key;
+      });
+      same(askedFor, [OWN, 'refused'], 'E10. at the sign-out page an ' +
+           'account may name itself, and not that person');
+      const adminApi = q('mgmt-api/admin_api');
+      const owned = new adminApi.AdminApi(adminApi.AdminApi.defaultDeps());
+      const target = function (action, name) {
+        const got = owned.ownedOperationOf({ method: 'POST',
+          path: '/admin-api/users/' + action, query: {},
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ user: name }) });
+        return got && got.id;
+      };
+      same([target('disable', OWN), target('enable', OWN),
+            target('disable', subOwn), target('rotate-password', OWN)],
+           [ONE, ONE, OWN, OWN], 'E11. and an owner\'s rule is asked about ' +
+           'the account the act is on');
     });
   })().then(function () {
     require('fs').writeFileSync(process.env.PNR_OUT,
@@ -379,25 +485,124 @@ function sources(dir, out) {
   return out;
 }
 
+// The words that open a block and are no function's name.
+const BLOCKS = ['if', 'for', 'while', 'switch', 'catch', 'return', 'function'];
+
+// The named function around a line: the nearest line above it, further left
+// each time, that begins one. A callback belongs to the function it is
+// written in, and code outside every function is `(module)`. One that this
+// cannot name is in nobody's list, so the guard fails rather than passes.
+function functionAround(lines, at) {
+  log.debug("Entering functionAround().");
+  let indent = lines[at].search(/\S/);
+  for (let i = at - 1; i >= 0 && indent > 0; i--) {
+    const depth = lines[i].search(/\S/);
+    if (depth < 0 || depth >= indent) {
+      continue;
+    }
+    indent = depth;
+    const head = lines[i].trim();
+    const found =
+      /^(?:async\s+)?function\s*\*?\s*([\w$]+)/.exec(head) ||
+      /^(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s+)?(?:function\b|\()/
+        .exec(head) ||
+      (/^[^(]*\(.*(?:\bfunction\b|=>)/.test(head) ? null
+        : new RegExp('^(?:(?:private|protected|public|static|async|' +
+                     'readonly)\\s+)*([\\w$]+)\\s*(?:<[^(]*>)?\\(').exec(head));
+    if (found && BLOCKS.indexOf(found[1]) < 0) {
+      log.debug("Leaving functionAround().");
+      return found[1];
+    }
+  }
+  log.debug("Leaving functionAround(). None.");
+  return '(module)';
+}
+
+// Where a source asks the display helper: any `identityKeyOf`, however it is
+// reached, and an `identityOf` of the register (`stats`, `adminStats`,
+// `require('…/admin_stats')`), taken out of it by name included. Other
+// modules have an `identityOf()` of their own, which is not this one. In the
+// register itself a bare call is the display helper's.
+function usesOf(source, own) {
+  log.debug("Entering usesOf().");
+  const lines = source.split('\n').map(function (line) {
+    return /^\s*(\/\/|\*|\/\*)/.test(line) ||
+      /^\s*log\.debug\("(Entering|Leaving) /.test(line) ? '' : line;
+  });
+  // A type names a member of the register without asking it.
+  const code = lines.join('\n').replace(/Pick<typeof stats,[^>]*>/g,
+    function (text) {
+      return text.replace(/[^\n]/g, ' ');
+    });
+  const patterns = own
+    ? [/(?<!function )\bidentity(?:Key)?Of\s*\(/g]
+    : [/\bidentityKeyOf\b/g,
+       /stats\w*(?:['"]\))?(?:\(\))?\s*(?:\?\.|\.)\s*identityOf\b/gi,
+       /stats\w*(?:['"]\))?(?:\(\))?\s*(?:\?\.)?\[\s*['"]identityOf\b/gi,
+       /\bidentityOf\b[^{}=;()]*\}\s*=[^;]*stats/gi];
+  const out = [];
+  patterns.forEach(function (pattern) {
+    Array.from(code.matchAll(pattern)).forEach(function (match) {
+      const at = code.slice(0, match.index + match[0].search(/\S/))
+        .split('\n').length - 1;
+      out.push(functionAround(lines, at));
+    });
+  });
+  log.debug("Leaving usesOf(). " + out.length);
+  return out;
+}
+
 function guard(t) {
   log.debug("Entering guard().");
+  // The guard's own reading, on sources written here.
+  const planted = function (body) {
+    return usesOf('class A {\n  decides(who) {\n    ' + body + '\n  }\n}\n',
+                  false).join();
+  };
+  const seen = ['return stats.identityKeyOf(who);',
+                'return adminStats.identityOf(who).key;',
+                'return this.deps.stats().identityOf(who).key;',
+                'return list.map(function (one) {\n' +
+                  '      return this.register.identityKeyOf(one);\n    });',
+                'return require(\'../common/admin_stats\')\n' +
+                  '      .identityOf(who).key;',
+                'const { identityOf } = this.deps.stats;'].map(planted);
+  t.check(seen.every(function (one) {
+    return one === 'decides';
+  }), 'F1. the guard sees every way of asking the display helper, and names ' +
+      'the function that asks', JSON.stringify(seen));
+  t.check(planted('return ownership.identityOf(who).keys;') === '' &&
+          planted('// stats.identityKeyOf(who)') === '',
+          'F2. and neither another module\'s identityOf() nor a comment', '');
+
   // The image strips the sources; `/usr/src/sts-source` is not read here, so
   // a stripped tree is asked about the compiled files.
-  const askers = sources('', []).filter(function (name) {
-    const code = fs.readFileSync(path.join(ROOT, name), 'utf8')
-      .split('\n').filter(function (line) {
-        return !/^\s*(\/\/|\*|\/\*)/.test(line);
-      }).join('\n');
-    return /\bidentityKeyOf\s*\(|\bstats(\(\))?\.identityOf\s*\(/.test(code);
+  const strangers = [];
+  const unused = [];
+  sources('', []).forEach(function (name) {
+    const source = fs.readFileSync(path.join(ROOT, name), 'utf8');
+    if (!/identity(Key)?Of/.test(source)) {
+      return;
+    }
+    const allowed = DISPLAY[name] ||
+      DISPLAY[name.replace(/\.js$/, '.ts')] || {};
+    const uses = usesOf(source, name === 'common/admin_stats.js');
+    uses.forEach(function (one) {
+      if (!allowed[one]) {
+        strangers.push(name + ' ' + one + '()');
+      }
+    });
+    Object.keys(allowed).forEach(function (one) {
+      if (uses.indexOf(one) < 0) {
+        unused.push(name + ' ' + one + '()');
+      }
+    });
   });
-  t.check(askers.length > 0, 'E1. the scan finds who asks the display helper',
-          'none');
-  const strangers = askers.filter(function (name) {
-    return !DISPLAY[name] && !DISPLAY[name.replace(/\.js$/, '.ts')];
-  });
-  t.check(strangers.length === 0, 'E2. and nobody else does: a module that ' +
+  t.check(strangers.length === 0, 'F3. nobody else asks it: a function that ' +
           'decides, or reads or writes a person\'s entry, asks ' +
           'helpers.personKeyOf()', strangers.join(', '));
+  t.check(unused.length === 0, 'F4. and every function allowed to does',
+          unused.join(', '));
   log.debug("Leaving guard().");
 }
 

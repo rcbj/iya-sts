@@ -4214,13 +4214,14 @@ class Logout {
         // whether the account is disabled, so that it can be ended.
         const own = authn.sessionOf(req, false, true);
         const ownName = own && own.user ? own.user.username : '';
-        if (ownName &&
-            stats.personKeyOf(ownName) ===
-              stats.personKeyOf(asked, { principal: true })) {
+        const ownKey = ownName ? stats.personKeyOf(ownName) : '';
+        // By either reading (#3215): the page posts the name whole, and it
+        // may be spelt like a principal of this Kerberos realm.
+        if (ownKey && (ownKey === stats.personKeyOf(asked) ||
+            ownKey === stats.personKeyOf(asked, { principal: true }))) {
           log.debug("Leaving Logout.subjectOf(). A name was given and it is " +
                     "the caller's own.");
-          return { username: ownName, key: stats.personKeyOf(ownName),
-                   session: own };
+          return { username: ownName, key: ownKey, session: own };
         }
         log.debug("Leaving Logout.subjectOf(). A name was given and naming " +
                   "somebody else is closed (" + (mode.opensTestControls()

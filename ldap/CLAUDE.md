@@ -1688,7 +1688,7 @@ are told apart, by a function each, so that the exception is read at the call:
 | Asked through `common/helpers.js` | Who asks it | An `@` nobody holds |
 |---|---|---|
 | `personKeyOf(name)` | everything that decides, or reads or writes an entry | the whole name |
-| `personKeyOf(name, { principal: true })`, `principalNameOf(text)` | an administrator naming somebody, and whatever was handed a Kerberos principal | this realm's own `krb5.realm` comes off, compared exactly; anything else is the whole name |
+| `personKeyOf(name, { principal: true })`, `principalNameOf(text)` | an administrator naming somebody, and whatever was handed a Kerberos principal | this realm's own `krb5.realm` comes off FIRST, compared exactly, even where an entry holds the whole text: that is the person Kerberos signs in. Such an entry is named there by its subject. Anything else is the whole name |
 | `signInNameOf(typed)` | the sign-in screen, the password grant, a UsernameToken and a reset request, ONCE and before anything is checked | product: as typed. Development, which checks no password: the part before the last `@`, as it always was |
 
 `keyFor` and `signInFor` are their halves of the slot above. An indexed
