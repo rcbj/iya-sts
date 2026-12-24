@@ -830,8 +830,8 @@ impl CaService {
 
     /// `reevaluate()`: a person whose standing changed, asked about with
     /// nothing of a session; whether their sessions were ended. **One that
-    /// cannot be decided ends nothing**, and is an error where Node answers
-    /// that none were: whoever asked has it to ask again.
+    /// cannot be decided ends nothing**, and is an error, so that whoever
+    /// asked has it to ask again.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reevaluate(
         &self,

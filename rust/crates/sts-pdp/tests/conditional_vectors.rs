@@ -280,9 +280,8 @@ fn run(
     if let Some(person) = step["reevaluate"].as_array() {
         let (name, why) = (text(&person[0]), text(&person[1]));
         let said = service.reevaluate(REALM, &name, &why);
-        // Node answers that no session was ended where the risk was not
-        // read or the end failed. Here that is an error, so that it is
-        // asked again; that nothing was ended is true of both.
+        // An error where the risk was not read or the end failed, so that it
+        // is asked again: nothing was ended.
         if step["risk"] == "fails" || step["ends"] == "fails" {
             assert!(said.is_err(), "{step}");
             return Ok(json!(false));
