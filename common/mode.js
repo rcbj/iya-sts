@@ -862,6 +862,19 @@ function refusesTokenForGoneSubject() {
   return isProduct();
 }
 
+// Is a name an OUTSIDE party gives us — a declared assertion issuer, a trusted
+// Kerberos realm — matched here without its domain? `bob@partner.example` is
+// the partner's bob, and a `sub` is a directory entry's, so a match by the
+// part before the '@' issues tokens about OUR bob on a stranger's sign-in.
+/**
+ * @returns true when an outside party's name is matched without its domain
+ */
+function foldsOutsideNames() {
+  log.debug("Entering foldsOutsideNames().");
+  log.debug("Leaving foldsOutsideNames().");
+  return isDevelopment();
+}
+
 /**
  * @returns the least scrypt parallelism a new password is hashed with
  */
@@ -3245,6 +3258,16 @@ const REQUIREMENTS = [
              'WS-Trust requires a credential, and accepts an assertion only ' +
              'when this realm signed it and it is inside its Conditions.',
     where: 'common/credentials.ts, ws-trust/wstrust.ts, oauth-oidc/oauth2.ts' },
+  { id: 'outside-names',
+    what: 'A name an outside party gives names a person here only whole',
+    development: 'A declared assertion issuer\'s or a trusted Kerberos ' +
+                 'realm\'s bob@partner.example is matched by the part ' +
+                 'before the @, so it is this realm\'s bob.',
+    product: 'It names the person whose name is that whole string, or an ' +
+             'issuer\'s bob@ this realm\'s own domain, and otherwise ' +
+             'nobody: the assertion or the ticket is refused.',
+    where: 'common/helpers.js, oauth-oidc/oauth2.ts, uma/uma_claims.ts, ' +
+           'kerberos/spnego_authn.ts' },
   { id: 'credential-issuer-tokens',
     what: 'An OpenID4VCI endpoint accepts only an access token this realm ' +
           'can verify',
@@ -5880,6 +5903,7 @@ module.exports = {
   requiresTlsToMalwareScanner: requiresTlsToMalwareScanner,
   minScryptParallelism: minScryptParallelism,
   refusesTokenForGoneSubject: refusesTokenForGoneSubject,
+  foldsOutsideNames: foldsOutsideNames,
   refusesAssertionWithoutAudience: refusesAssertionWithoutAudience,
   countsLocalAuditDatabase: countsLocalAuditDatabase,
   warnsWithoutAuditDestination: warnsWithoutAuditDestination,

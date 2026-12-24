@@ -7277,7 +7277,7 @@ persistence.setDirectory(directoryHooks);
 // Both answer in the AMBIENT realm, like every other lookup here: a realm's
 // people have that realm's subjects and no other realm's.
 // ---------------------------------------------------------------------------
-function subjectForName(name) {
+function subjectForName(name, wholeOnly) {
   log.debug('Entering subjectForName(). name=' + name);
   // The whole typed string is tried first (#644). A live pseudonym that
   // is an email must resolve to its owner, not to whoever holds the local
@@ -7294,7 +7294,9 @@ function subjectForName(name) {
       located = whole;
     }
   }
-  if (!located) {
+  // `wholeOnly` is `helpers.namesOutsider()`'s question: is the string itself
+  // somebody's name?
+  if (!located && wholeOnly !== true) {
     const key = stats.identityKeyOf(name);
     located = key ? locateEntry(key) : null;
   }
