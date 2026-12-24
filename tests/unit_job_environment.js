@@ -151,6 +151,10 @@ function run(t) {
           'run-report.js reads --only as it did');
   t.equal(parsed.modeOnly.join(','), 'schemathesis',
           'and --mode-only into a list of its own');
+  const apart = runner.parseArgs(['--not-only=sts_agent_']);
+  t.check(apart.notOnly.join(',') === 'sts_agent_' && !apart.only.length &&
+          !apart.unknown.length,
+          'and --not-only, what a run leaves out, into another (#3028)');
   const reportSource = fs.readFileSync(RUN_REPORT, 'utf8');
   t.check(/testFiles\(opts\.only\)\.filter\(keptByMode\)/
             .test(reportSource) &&
