@@ -1486,7 +1486,7 @@ lock and ends nothing.
 | A phishing-resistant hardware factor | Asked only where `requireAttestedHardware` is `always` | Asked only where `requireAttestedHardware` is `always`, unless `authn.allowOptionalAttestedHardware` (on by default) is off: then required of a browser sign-in, federation is not asked, and plain Kerberos and SPNEGO are refused |
 | A TOTP code | Accepted one step either side of now (`totp.window` 1) | Accepted in the current time step only (`totp.window` 0) |
 | An unused session | Lasts its lifetime | Ends after 30 idle minutes (`authn.sessionIdleTimeoutS`) |
-| Changing a factor on the portal, an administrator changing a person's credentials, granting or removing a role, changing a trust realm, the PKI, the keys or any setting | Not asked | Needs a sign-in within `account.recentAuthMinutes` (15) |
+| Changing a factor on the portal, an administrator changing a person's credentials, granting or removing a role, changing a trust realm, the PKI, the keys or any setting, running a scheduler job by hand | Not asked | Needs a sign-in within `account.recentAuthMinutes` (15) |
 | An administrator clearing a person's second factor or passkeys | No reason asked | Must say how the person was verified (`evidence`) |
 
 A second factor is asked for only at the sign-in screen. `GET /tls/sign-in`
