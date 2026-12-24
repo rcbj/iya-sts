@@ -399,7 +399,8 @@ async function childBody() {
         return {};
       },
       now: Date.now
-    }, { scope: 'uma.owner-change', waitMs: waitMs, status: 409,
+    }, { scope: 'uma.owner-change', waitMs: waitMs,
+         status: HttpStatus.CONFLICT,
          codes: { busy: 'STS-UMA-0005', store: 'STS-UMA-0006',
                   commit: 'STS-UMA-0007' } });
     deps.ownerLock = function () {
@@ -433,7 +434,8 @@ async function childBody() {
   const otherOwner = await nodeOf(0).aloneFor('bo', slowly('e'));
   await first1;
   t.check(!refusedOne.ok && refusedOne.code === 'STS-UMA-0005' &&
-          refusedOne.status === 409 && !!refusedOne.why && otherOwner.ok &&
+          refusedOne.status === HttpStatus.CONFLICT &&
+          !!refusedOne.why && otherOwner.ok &&
           order.indexOf('in d') < 0,
           'S3. one that may not wait is refused and changes nothing, and ' +
           'another owner is not kept waiting', JSON.stringify(refusedOne));
