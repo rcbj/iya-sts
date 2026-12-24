@@ -24,6 +24,7 @@
 
 const assert = require('assert');
 const e2e = require('./agent_e2e_kit.js');
+const modes = require('./agent_e2e_modes.js');
 
 const log = require('bunyan').createLogger({ name: 'sts_agent_e2e_read_only',
   level: process.env.LOG_LEVEL || 'info' });
@@ -164,6 +165,7 @@ async function scenario(s) {
     });
   }
   await refusals(s, grant, facts);
+  await modes.differences(s);
   log.debug('Leaving scenario().');
 }
 
@@ -196,7 +198,8 @@ async function refusals(s, grant, facts) {
     });
     const other = await s.at('/agents/assistant/call', {
       url: s.lab + '/mcp', subjectToken: await s.signIn('alice'),
-      access: { audience: s.agents.gateway.client, scope: 'payroll.read' } });
+      access: { audience: s.agents.gateway.client,
+        scope: s.permissions(s.audience, ['payroll.read'])[0] } });
     s.check('and another audience', function () {
       assert.strictEqual(other.json.ok, false, other.text.slice(0, 400));
       assert.strictEqual(other.json.claims, null);

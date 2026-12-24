@@ -46,7 +46,9 @@
 //   approves          it has a call wait until a person approved it: it asks
 //                     the realm for that, and goes on with the call after
 //
-// AN ADAPTER is how the kit uses one: `setUp()` configures it for a world,
+// AN ADAPTER is how the kit uses one: `signsIn()` is the plain address of a
+// product that people sign in at, which gets https in front of it
+// (`agent_e2e_front.js`), `setUp()` configures it for a world,
 // `connect()` does what it needs of a person after they delegated, `place()`,
 // `modelPlace()` and `peerPlace()` are where an agent finds it, `version()`
 // is what the running product says it is, and `limits` is what a report says
@@ -68,6 +70,7 @@ const serviceTrust = require('../tools/service_trust.js');
 const kit = require('./agent_job_kit.js');
 const gateways = require('./agent_gateway_kit.js');
 const ssfRoles = require('./ssf_roles.js');
+const testCa = require('./outbound_test_ca.js');
 const worlds = require('./agent_e2e_world.js');
 
 const log = require('bunyan').createLogger({ name: 'agent_e2e_gateways',
@@ -179,12 +182,13 @@ function services(w) {
   });
 }
 
-function scopesOf(service) {
+// What the gateway asks for at a service: all its tools' permissions.
+function scopesOf(w, service) {
   log.debug('Entering scopesOf().');
   log.debug('Leaving scopesOf().');
-  return Array.from(new Set(service.tools.map(function (tool) {
+  return w.permissions(service.audience, service.tools.map(function (tool) {
     return tool.scope;
-  })));
+  }));
 }
 
 // PROOFS SEVERAL PRODUCTS SHARE. Each is given the scenario's side of the
@@ -233,7 +237,7 @@ async function asksNobody(s) {
 async function doorShut(s) {
   log.debug('Entering doorShut().');
   const who = Object.keys(s.people)[0];
-  const token = await s.signIn(who);
+  const token = await s.signIn(who, s.audience);
   const service = services(s)[0];
   const mcp = gateways.mcp(s.gateway.place(s, service).url,
                            { Authorization: 'Bearer ' + token });
@@ -269,7 +273,7 @@ async function neverExchanged(s) {
 async function modelDoorShut(s) {
   log.debug('Entering modelDoorShut().');
   const at = s.gateway.modelPlace(s);
-  const token = await s.signIn(Object.keys(s.people)[0]);
+  const token = await s.signIn(Object.keys(s.people)[0], s.audience);
   const r = await kit.call('POST', at.url + '/chat/completions', {
     model: at.name || s.model.name,
     messages: [{ role: 'user', content: 'Hello' }] },
@@ -307,7 +311,8 @@ async function stranger(s, name) {
     const r = await s.at('/agents/' + agent + '/call', { url: url,
       method: method, body: body,
       access: at.gate ? { audience: s.audience, header: s.gateway.gateHeader,
-        scope: s.grants[agent].scopes.join(' '), headers: headers }
+        scope: s.permissions(s.audience, s.grants[agent].scopes).join(' '),
+        headers: headers }
         : { headers: headers },
       subjectToken: at.gate ? await s.signIn(s.grants[agent].person)
         : undefined });
@@ -586,12 +591,12 @@ const OWN = 'urn:iya:sts:secevent:event-type:';
  * The gateway's stream at the realm, pushed to the companion. It is its API's
  * application that asks, because that is what a delegation names.
  *
- * @param {object} s - the scenario's side of the world. Its realm needs
- *   `ssf.pushAllowHttp`, where the companion has no TLS
+ * @param {object} s - the scenario's side of the world
  * @returns {Promise<string>} the stream's id
  */
 async function subscribe(s) {
   log.debug('Entering subscribe().');
+  assert.ok(s.front.caFile, testCa.skipReason());
   const wanted = 'ssf.read ssf.manage';
   for (const one of wanted.split(' ').map(function (scope) {
     return { attribute: 'oauthAllowedScope', value: scope };
@@ -608,8 +613,8 @@ async function subscribe(s) {
   const authorization = 'Bearer ' + secret();
   s.secrets['the realm\'s word to the gateway'] = authorization;
   const made = await kit.call('POST', s.base + '/ssf/stream', {
-    delivery: { method: 'urn:ietf:rfc:8935', endpoint_url: s.lab +
-      '/signals', authorization_header: authorization },
+    delivery: { method: 'urn:ietf:rfc:8935', endpoint_url:
+      s.front.at(s.lab + '/signals'), authorization_header: authorization },
     events_requested: [CAEP + 'session-revoked', RISC + 'account-disabled',
       OWN + 'agent-status-changed', OWN + 'agent-delegation-changed',
       OWN + 'agent-hold-changed', OWN + 'agent-runtime-compromised'] },
@@ -765,7 +770,7 @@ function agentgatewayConfiguration(w) {
                 clientId: w.gatewayClient,
                 clientSecret: { file: '/gateway/client-secret' } },
               audiences: [service.audience],
-              scopes: w.exchangeScopes || scopesOf(service),
+              scopes: scopesOf(w, service),
               cache: { maxEntries: 0 } } } } }] };
       }) } };
   if (w.model) {
@@ -961,7 +966,7 @@ const contextforge = {
             token_url: w.metadata.token_endpoint,
             token_endpoint_auth_method: 'client_secret_post',
             target_audience: service.audience,
-            scopes: w.exchangeScopes || scopesOf(service),
+            scopes: scopesOf(w, service),
             subject_token_type:
               'urn:ietf:params:oauth:token-type:access_token' }, client)
         })).id;
@@ -991,7 +996,8 @@ const contextforge = {
     log.debug('Entering connect(). ' + who);
     const state = w.product;
     const person = w.people[who];
-    const wanted = (w.grants[agent] || {}).scopes || w.scopes;
+    const wanted = w.permissions(w.audience, (w.grants[agent] || {}).scopes ||
+      w.scopes);
     const said = {};
     const refresh = async function (name) {
       log.debug('Entering refresh(). ' + name);
@@ -1097,10 +1103,15 @@ const bifrost = {
   'It asks nobody whether a tool may be called; the service asks AuthZEN.',
   'Where it stands in front of a model it offers the model every tool its ' +
     'key may call, whether or not the agent did.'],
-  clientFields: function () {
+  signsIn: function () {
+    log.debug('Entering signsIn().');
+    log.debug('Leaving signsIn().');
+    return gateways.gatewayUrl(BF);
+  },
+  clientFields: function (w) {
     log.debug('Entering clientFields().');
     log.debug('Leaving clientFields().');
-    return { oauthRedirectUri: [gateways.gatewayUrl(BF) +
+    return { oauthRedirectUri: [w.front.at(gateways.gatewayUrl(BF)) +
       '/api/oauth/callback'],
     oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] };
   },
@@ -1112,15 +1123,17 @@ const bifrost = {
   configuration: function (w) {
     log.debug('Entering configuration().');
     const url = gateways.gatewayUrl(BF);
+    // Where a person's browser finds it.
+    const outside = w.front.at(url);
     const list = services(w);
     const out = {
       encryption_key: 'env.BIFROST_ENCRYPTION_KEY',
       client: { enforce_auth_on_inference: true,
-        mcp_server_auth_mode: 'headers', mcp_external_client_url: url,
+        mcp_server_auth_mode: 'headers', mcp_external_client_url: outside,
         mcp_oauth_private_allowlist: [hostOf(w.companion), hostOf(w.root)],
         a2a_external_client_url: url,
         a2a_private_allowlist: [hostOf(w.companion)],
-        allowed_origins: [url] },
+        allowed_origins: [url, outside] },
       governance: { auth_config: { is_enabled: true,
         admin_username: 'env.BIFROST_ADMIN_USERNAME',
         admin_password: 'env.BIFROST_ADMIN_PASSWORD' },
@@ -1137,7 +1150,7 @@ const bifrost = {
           auth_type: 'per_user_oauth', per_user_discovery: true,
           oauth_config: { client_id: w.gatewayClient,
             client_secret: 'env.BIFROST_CLIENT_SECRET',
-            scopes: w.exchangeScopes || scopesOf(service) },
+            scopes: scopesOf(w, service) },
           tools_to_execute: ['*'] };
       }) } };
     if (Object.keys(w.peers).length) {
@@ -1202,7 +1215,7 @@ const bifrost = {
   connect: async function (w, who, agent, names) {
     log.debug('Entering connect(). ' + who);
     const state = w.product;
-    const back = gateways.gatewayUrl(BF);
+    const back = w.front.at(gateways.gatewayUrl(BF));
     for (const name of names.filter(function (one) {
       return state.checked.indexOf(one) < 0;
     })) {
@@ -1337,10 +1350,15 @@ const obot = {
     'sees the agent: the delegation is to the gateway, and the person signs ' +
     'in for it.',
   'It asks nobody whether a tool may be called; the service asks AuthZEN.'],
-  clientFields: function () {
+  signsIn: function () {
+    log.debug('Entering signsIn().');
+    log.debug('Leaving signsIn().');
+    return gateways.gatewayUrl(OBOT);
+  },
+  clientFields: function (w) {
     log.debug('Entering clientFields().');
     log.debug('Leaving clientFields().');
-    return { oauthRedirectUri: [gateways.gatewayUrl(OBOT) +
+    return { oauthRedirectUri: [w.front.at(gateways.gatewayUrl(OBOT)) +
       '/oauth/mcp/callback'],
     oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] };
   },
@@ -1357,7 +1375,7 @@ const obot = {
     gateways.place(OBOT, 'ca.pem', await serviceTrust.serviceRoot(w.root));
     gateways.start(OBOT, { SSL_CERT_FILE: '/gateway/ca.pem',
       GATEWAY_STATE: '/data',
-      OBOT_SERVER_HOSTNAME: gateways.gatewayUrl(OBOT),
+      OBOT_SERVER_HOSTNAME: w.front.at(gateways.gatewayUrl(OBOT)),
       OBOT_SERVER_ENABLE_AUTHENTICATION: 'true',
       OBOT_BOOTSTRAP_TOKEN: state.token, OBOT_SERVER_AIRGAP: 'true',
       OBOT_SERVER_DISALLOW_PRIVATE_IPMCP: 'false',
@@ -1441,7 +1459,8 @@ const obot = {
     log.debug('Entering connect(). ' + who);
     const state = w.product;
     const person = w.people[who];
-    await person.at(gateways.gatewayUrl(OBOT) + '/api/version');
+    const back = w.front.at(gateways.gatewayUrl(OBOT));
+    await person.at(back + '/api/version');
     const inside = await person.script('return fetch(' +
       '"/api/bootstrap/login", { method: "POST", headers: ' +
       '{ Authorization: "Bearer " + arguments[0] } }).then(function (r) ' +
@@ -1449,7 +1468,7 @@ const obot = {
     assert.strictEqual(inside, HttpStatus.OK, 'a session at the gateway');
     for (const name of names) {
       const begun = await state.managed('POST', state.components[name], {});
-      await person.visit(begun.authURL, gateways.gatewayUrl(OBOT));
+      await person.visit(begun.authURL, back);
       await gateways.until('obot holds what the realm issued for ' + name,
         30, async function () {
           return (await state.managed('GET', state.components[name]))

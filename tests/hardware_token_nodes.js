@@ -26,6 +26,12 @@
 //   F  CONCURRENCY: twenty tokens written at both nodes at once
 //   G  a device another person registered at the other node a moment ago is
 //      refused here (#3168), and one this person holds is not
+//   H  whether a device has two records (#3195) is answered once, the store
+//      holding the question when the answer is written
+//   I  a record reported lost here while the other node merges it into
+//      another: the report reaches that one, though it was not to be seen
+//      when the report began; and the other order, where the merge is the
+//      one that finds the report
 //
 // What one process does is `hardware_tokens.js`'s.
 // ===========================================================================
@@ -36,7 +42,7 @@ const log = require('bunyan').createLogger({ name: 'hardware_token_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'hardware_tokens.register';
-const ASSERTIONS = 17;
+const ASSERTIONS = 24;
 const RUN = Date.now().toString(36);
 const WHO = 'htn-carol-' + RUN;
 
@@ -103,6 +109,11 @@ function sectionA(t, merge) {
       { sinceLoss: '' })] }),
     // Made at two nodes at once, each its first write.
     row({ registeredAt: at(1), holder: 'u2', credentials: [cred('e', 1)] }),
+    // Whether its device has another record, asked and answered.
+    row({ twins: { n: 1, state: 'check' } }),
+    row({ rev: 2, twins: { n: 2, state: 'yes' } }),
+    row({ rev: 2, twins: { n: 2, state: '' } }),
+    row({ twins: { n: 3, state: 'check' } }),
     // A row written before the merge.
     row({ rev: undefined, credentials: [cred('f', 0)] })].map(copy);
   const bad = [];
@@ -377,6 +388,97 @@ async function body(t, node) {
   t.equal(refs(node.stored(HANDLE, 'example-keys/g2-' + RUN)),
           ['daves', 'g-' + RUN + '-1'].join(','),
           'G. the store holds what that person has on it, and no more');
+
+  // H.
+  const mark = function (key) {
+    log.debug("Entering mark().");
+    log.debug("Leaving mark().");
+    return JSON.stringify(node.stored(HANDLE, key).twins);
+  };
+  const pair = await make('h-' + RUN);
+  const nameless = seed('h-' + RUN, 'nameless', 'unknown');
+  const alone = await make('h2-' + RUN);
+  await node.minted.flush();
+  const asked = copy(node.stored(HANDLE, pair));
+  await tokens.syncEntries();
+  await node.minted.flush();
+  t.equal([pair, nameless.token.key, alone].map(mark).join(' '),
+          '{"n":2,"state":"yes"} {"n":2,"state":"yes"} {"n":2,"state":""}',
+          'H. THE STORE HOLDS THE ANSWER, not the question it held before');
+  const listed = (await tokens.list({ status: 'duplicate' })).tokens
+    .map(function (r) {
+      return r.key;
+    });
+  t.check(listed.indexOf(pair) >= 0 &&
+          listed.indexOf(nameless.token.key) >= 0 &&
+          listed.indexOf(alone) < 0, 'H. and the two are listed',
+          listed.join(' '));
+  add('theirs')(asked);
+  asked.rev += 1;
+  node.write(HANDLE, pair, asked);
+  seed('h-' + RUN, 'mine');
+  await node.minted.flush();
+  t.equal(mark(pair), '{"n":2,"state":"yes"}', 'H. an older copy written by ' +
+          'the other node does not ask again');
+
+  // I.
+  const kept = await make('i-' + RUN);
+  const other = seed('i-' + RUN, 'moved', 'unknown').token.key;
+  await node.minted.flush();
+  let merged = false;
+  const reporting = register({ committed: async function () {
+    if (!merged) {
+      merged = true;
+      there(kept, function (row) {
+        row.mergedKeys = [other];
+        row.mergedVendors = ['unknown'];
+        row.credentials = row.credentials.concat(
+          copy(node.stored(HANDLE, other)).credentials);
+      });
+      await node.arrives(HANDLE, kept);
+    }
+    await node.minted.flush();
+  } });
+  gone.splice(0);
+  const report = await reporting.markLost({ key: other, reason: 'stolen',
+    actor: 'admin', via: 'test' });
+  await node.minted.flush();
+  t.equal(node.stored(HANDLE, kept).status + ' ' +
+          node.stored(HANDLE, other).status, 'lost lost', 'I. A RECORD ' +
+          'MERGED AT THE OTHER NODE AS IT IS REPORTED LOST HERE: the one it ' +
+          'went into is lost too');
+  t.check(report.ok && gone.indexOf('i-' + RUN + '-1') >= 0 &&
+          gone.indexOf('moved') >= 0, 'I. and what is on it is retired',
+          gone.join(',') + ' ' + JSON.stringify(report));
+
+  // The other order: the report looked before the merge was in the store.
+  const stays = await make('i2-' + RUN);
+  const goes = seed('i2-' + RUN, 'moved2', 'unknown').token.key;
+  await node.minted.flush();
+  let lost = false;
+  const merging = register({ committed: async function () {
+    if (!lost) {
+      lost = true;
+      there(goes, function (row) {
+        row.status = 'lost';
+        row.lost = { reason: 'stolen', at: new Date().toISOString(),
+                     by: 'admin', via: 'test',
+                     retired: [{ kind: 'hotp', ref: 'moved2', ok: true }] };
+      });
+    }
+    await node.minted.flush();
+  } });
+  gone.splice(0);
+  const halfway = await merging.merge({ key: stays, duplicate: goes,
+    actor: 'admin', via: 'test' });
+  await node.minted.flush();
+  t.equal(node.stored(HANDLE, stays).status + ' ' +
+          node.stored(HANDLE, goes).status, 'lost lost', 'I. A RECORD ' +
+          'REPORTED LOST AT THE OTHER NODE AS IT IS MERGED HERE: the one ' +
+          'that stays is lost too');
+  t.check(!halfway.ok && gone.indexOf('i2-' + RUN + '-1') >= 0, 'I. and its ' +
+          'own credential is retired', gone.join(',') + ' ' +
+          JSON.stringify(halfway));
   log.debug("Leaving body().");
 }
 

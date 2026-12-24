@@ -335,6 +335,9 @@ What must stay true:
 * **No answer is said as no answer.** Where the realm did not answer, the
   gateway lists nothing, calls nothing and says `not-asked`, and the assistant
   tells the person that. A list with the tool left out reads as "no such tool".
+  **The realm's keys are such a question too**: a token nobody could look at
+  is `not-asked`, or a 503 at a door that speaks plain HTTP, and never a 401,
+  which says that the token is bad (`bearerJwt()`'s `unread`, #3251).
 * **A tool trusts nobody**, the gateway included. Its `CHECKS` hold the token
   it got against the call it got. Another check is added with `check()`, in a
   file of its own.

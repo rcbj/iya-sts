@@ -3992,11 +3992,15 @@ const LOCAL_HELPERS = [
   // THE USE CASES' KIT (#3028): one scenario over every gateway and the check
   // that page, token, tool and audit log agree; the gateways and what each
   // cannot do; the realm with its people, agents and services; a person on
-  // the pages; and the run as one readable page.
+  // the pages; what the two modes answer differently; and the run as one
+  // readable page.
   'agent_e2e_kit.js',
   'agent_e2e_gateways.js',
   'agent_e2e_world.js',
   'agent_e2e_people.js',
+  'agent_e2e_front.js',
+  'agent_e2e_program.js',
+  'agent_e2e_modes.js',
   'agent_e2e_report.js',
   // A workload's JWT-SVID from the Workload API, as a workload asks.
   'agent_svid_kit.js',

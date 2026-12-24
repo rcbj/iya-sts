@@ -14994,6 +14994,29 @@ this directory has to know beside it:
   and one person's passkey joined another's token, where either could
   report the other's lost. It only compares: a record keeps its key,
   because keys are stored, answered and named in access policies.
+* **One device on two records (#3195; rcbj, 2026-12-24).** A serial is compared
+  through `serialKey()`, without its case and with its leading zeros, here, in
+  `device_blocks.ts` and in `oath_tokens.ts`; ask for a serial's rows through
+  `rowsOfSerial()`, never `register.lookup*('s:' + …)`, because a row an
+  earlier release wrote is indexed as written until the `serials` pass has
+  read it. `unknown` is the maker of an import that named none and joins
+  nothing: `mayBeOne()` says it may be another record's device, which lists it
+  (`twins`) and never merges it, and refuses either to a new person while the
+  other is held or lost (`unnamedRefusal()`, both ways round; `nameMaker()` is
+  the way out, on the inventory's row or the device's record). **`twins` is
+  settled by the entries job, not at the write**: two nodes writing at once
+  would each see no other. **It carries a count, because every flush merges
+  with the stored row**: a mark that only said `check` came back from the store
+  after every answer, and the list stayed empty on postgres while the
+  in-memory tests passed. Anything a merge must let go of needs the same.
+  `merge()` takes the device's lock and **a loss report does not, since it must
+  never wait**, so a merge reads both records again after its commit,
+  and a report looks for a merge after its own: one of the two sees the
+  other. **That holds only while a read sees every other node's commit**: a
+  read sent to a replica that lags would break it. The merge keeps `mergedKeys`, so a session or a certificate naming the old key still
+  finds the record (`byKey()`), and `mergedVendors`, which a block and an
+  unblock cover too. Both are on the entry's value, or a rebuild would lose
+  them.
 * **The same serial under another maker (#3182)** is named by a loss report
   and never blocked: `sameSerialAs()` answers the records in use that
   `oneDevice()` does not join, on the answer, on each blocked row `list()`

@@ -14,6 +14,7 @@
 // ---------------------------------------------------------------------------
 
 const assert = require('assert');
+const net = require('net');
 const grpc = require('@grpc/grpc-js');
 const protoLoader = require('@grpc/proto-loader');
 const path = require('path');
@@ -78,4 +79,27 @@ async function svid(at, id, audience) {
     (last.error && last.error.details));
 }
 
-module.exports = { place: place, svid: svid };
+/**
+ * The address this process calls a place from, which is what tells one
+ * workload from another over TCP.
+ *
+ * @param {object} at - `place()`'s
+ * @returns {Promise<string>} the address
+ */
+function from(at) {
+  log.debug('Entering from().');
+  const split = at.target.lastIndexOf(':');
+  log.debug('Leaving from().');
+  return new Promise(function (resolve, reject) {
+    const socket = net.connect({ host: at.target.slice(0, split),
+                                 port: Number(at.target.slice(split + 1)) });
+    socket.once('error', reject);
+    socket.once('connect', function () {
+      const address = socket.localAddress;
+      socket.destroy();
+      resolve(address);
+    });
+  });
+}
+
+module.exports = { place: place, svid: svid, from: from };

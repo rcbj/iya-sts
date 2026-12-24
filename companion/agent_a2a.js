@@ -26,6 +26,7 @@
 
 const crypto = require("crypto");
 const util = require("./companion_util.js");
+const { NOT_ASKED, refusalStatus } = require("./agent_lab_service.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
 const HttpStatus = { OK: 200, UNAUTHORIZED: 401, BAD_REQUEST: 400 };
@@ -74,8 +75,10 @@ class AgentPeers {
    * Takes the peers a caller names.
    *
    * @param {object[]} given - `[{ name, agent, audience, description,
-   *   skills, task }]`: `agent` is the lab's agent that does the work and
-   *   `task` what it does it with, as `agent_assistant.js` takes it
+   *   skills, task, api }]`: `agent` is the lab's agent that does the work,
+   *   `task` what it does it with, as `agent_assistant.js` takes it, and
+   *   `api` (`{ client, secret }`) the application a token for it names,
+   *   which is who a realm in product mode answers about that token
    * @param {string} origin - the companion's address, with the lab's path
    * @returns {string} why they were refused, or ''
    */
@@ -87,9 +90,18 @@ class AgentPeers {
     if (whole) {
       this.peers = new Map(given.map(function (one) {
         const url = origin + "/peers/" + one.name;
-        return [String(one.name), Object.assign({}, one, { url: url,
-          audience: String(one.audience || url) })];
+        const row = Object.assign({}, one, { url: url,
+          audience: String(one.audience || url),
+          asksAs: String((one.api || {}).client || "") });
+        delete row.api;
+        return [String(one.name), row];
       }));
+      given.forEach((one) => {
+        if (one.api) {
+          this.lab.service.secrets.set(String(one.api.client),
+                                       String(one.api.secret || ""));
+        }
+      });
     }
     log.debug("Leaving AgentPeers.setup(). " + whole);
     return whole ? "" : "a peer is { name, agent, task }";
@@ -150,6 +162,10 @@ class AgentPeers {
     row.why = read.why || "";
     if (row.why) {
       log.debug("Leaving AgentPeers.handle(). " + row.why);
+      if (row.why === NOT_ASKED) {
+        return { status: refusalStatus(row.why), headers: {},
+                 body: { error: "temporarily_unavailable" } };
+      }
       return { status: HttpStatus.UNAUTHORIZED,
         body: { error: "invalid_token" },
         headers: { "WWW-Authenticate": "Bearer error=\"invalid_token\"" } };

@@ -118,9 +118,121 @@ async function itself(t, w) {
   const after = await w.alone(agent);
   t.check(after.status === 200 && after.claims.relationshipId === undefined,
     '1. and an ordinary delegation changes nothing', after.text);
+  // Who the token is about, as the delegation policy reads it when a gateway
+  // exchanges it: product mode refuses a subject without the roles that the
+  // applications require.
+  const party = require('../common/delegation_policy').partyFacts;
+  const own = party(agent.client);
+  const asAgent = party(agent.urn, agent.client);
+  t.check(asAgent.id === agent.urn && asAgent.registered === true &&
+    asAgent.roles.indexOf('EVERYBODY') >= 0 &&
+    JSON.stringify(asAgent.roles) === JSON.stringify(own.roles),
+  '1. the delegation policy knows an agent by the roles of its client',
+  JSON.stringify([asAgent, own]));
+  const stranger = party('urn:uuid:' + nodeCrypto.randomUUID());
+  t.check(stranger.registered === false && !stranger.roles.length,
+    '1. and nobody by none', JSON.stringify(stranger));
   await w.refused(t, '1. one that does not have it cannot be named for it',
     'STS-AGENT-0790', () => w.alone(agent, { agent_delegation: plain.id }));
   log.debug('Leaving itself().');
+}
+
+// What a gateway's exchange of an agent's own token is decided on in product
+// mode, and that nobody is let through by it who was stopped.
+async function known(t, w) {
+  log.debug('Entering known().');
+  const policy = require('../common/delegation_policy');
+  const config = require('../common/config');
+  const { agents, applications } = w.k;
+  const tag = nodeCrypto.randomBytes(3).toString('hex');
+  const ROLE = 'needed-' + tag;
+  const app = function (name, fields) {
+    return kit.must(applications.createApplication({ identifier: name,
+      protocols: ['oauth2'], fields: Object.assign({ oauthClientId: name },
+        fields || {}) }), name);
+  };
+  const back = 'back-' + tag;
+  const front = 'front-' + tag;
+  app(back, { oauthAudience: ['https://' + back + '.example/'] });
+  app(front, { appAllowedToDelegateTo: [back] });
+  const ask = function (urn, client, from) {
+    return policy.decide({ protocol: 'OAuth 2.0', targetKind: 'audience',
+      requested: 'delegation', actor: from || front,
+      source: [from || front], subject: urn, subjectClient: client,
+      targets: ['https://' + back + '.example/'] });
+  };
+  const allowed = function (got, what) {
+    t.check(got.allowed === true, what, JSON.stringify(got));
+  };
+  const refused = function (got, what) {
+    t.check(got.allowed === false && got.enforced === true &&
+      got.refusal === 'authority', what, JSON.stringify(got));
+  };
+  config.setOverride('global.mode', 'product');
+  try {
+    for (const act of ['suspend', 'quarantine', 'revoke', 'terminate',
+                       'expire', 'compromised', 'suspendCredential',
+                       'revokeCredential', 'client deleted']) {
+      const agent = kit.agent(w.k, w.owner);
+      allowed(ask(agent.urn, agent.client), '9. ' + act + ': before it, ' +
+        'the exchange is allowed');
+      if (act === 'compromised') {
+        kit.must(agents.compromised(agent.id, { actor: 'a report' }), act);
+      } else if (act === 'client deleted') {
+        kit.must(applications.deleteApplication(agent.client), act);
+      } else {
+        kit.must(agents.act(act, { id: agent.id, reason: 'policy-violation',
+          credential: /Credential$/.test(act)
+            ? agents.views().filter((one) => one.id === agent.id)[0]
+              .credentials[0].id : undefined }, 'the-admin'), act);
+      }
+      refused(ask(agent.urn, agent.client), '9. ' + act + ': and refused ' +
+        'after it');
+      refused(ask(agent.urn, ''), '9. ' + act + ': also where the token ' +
+        'names no client');
+    }
+    // Two clients, of which one holds the role a gateway requires.
+    const strict = 'strict-' + tag;
+    app(strict, { appAllowedToDelegateTo: [back],
+                  appRequiredRole: [ROLE] });
+    const two = kit.agent(w.k, w.owner);
+    const second = 'second-' + tag;
+    app(second);
+    allowed(ask(two.urn, ''), '9. one client: it is the only one, so a ' +
+      'token that names none is known');
+    allowed(ask(two.urn, front), '9. and so is one that somebody exchanged');
+    kit.must(agents.act('issueCredential', { id: two.id,
+      kind: 'oauth-client', ref: second }, 'the-admin'), second);
+    const roles = require('../common/roles');
+    const real = roles.rolesOf;
+    const seen = [];
+    const spy = new policy.DelegationPolicy(Object.assign(
+      policy.DelegationPolicy.defaultDeps(), { roles: Object.assign(
+        Object.create(roles), { rolesOf: function (who) {
+          seen.push(who.name);
+          return real(who).concat(who.name === second ? [ROLE] : []);
+        } }) }));
+    const rolesBy = function (client) {
+      return spy.partyFacts(two.urn, client).roles.indexOf(ROLE) >= 0;
+    };
+    t.check(rolesBy(second) === true && rolesBy(two.client) === false &&
+      seen.indexOf(two.client) >= 0,
+    '9. two clients: the roles are those of the one the token was issued to',
+    JSON.stringify(seen));
+    refused(ask(two.urn, ''), '9. and with nothing to say which, nobody\'s');
+    refused(ask(two.urn, front), '9. nor where it names somebody else\'s');
+    refused(ask(two.urn, two.client, strict),
+      '9. a gateway that requires a role the client has not may not');
+    kit.must(agents.act('suspendCredential', { id: two.id, credential:
+      agents.views().filter((one) => one.id === two.id)[0].credentials
+        .filter((one) => one.ref === second)[0].id }, 'the-admin'), second);
+    refused(ask(two.urn, second), '9. the one that was stopped is not ' +
+      'replaced by the other');
+    allowed(ask(two.urn, two.client), '9. which still works');
+  } finally {
+    config.clearOverride('global.mode');
+  }
+  log.debug('Leaving known().');
 }
 
 async function decided(t, w) {
@@ -457,8 +569,8 @@ async function inside(t) {
           identifier: 'api-' + nodeCrypto.randomBytes(4).toString('hex'),
           protocols: ['oauth2'], fields: { oauthAudience: [at] } }), at);
       }
-      for (const part of [itself, decided, over, several, granting, approved,
-                          policy, told, doors]) {
+      for (const part of [itself, known, decided, over, several, granting,
+                          approved, policy, told, doors]) {
         try {
           await part(t, w);
         } catch (e) {
