@@ -217,6 +217,10 @@ pub struct Views {
     pub claims: super::claims::ConsoleClaims,
     /// The policy repository and its editor (`admin_xacml.rs`).
     pub xacml: super::xacml::ConsoleXacml,
+    /// The AuthZEN API's catalogue and callers (`admin_authzen.rs`).
+    pub authzen: super::authzen::ConsoleAuthzen,
+    /// An application's own fine-grained policy (`admin_fga.rs`).
+    pub fga: super::fga::FgaSwitch,
     /// Directory > Policies (`admin_policies.rs`).
     pub policies: super::policies::ConsolePolicies,
     /// The service accounts (`admin_service_accounts.rs`).
@@ -242,6 +246,7 @@ pub struct Views {
     pub persistence: Arc<sts_store::persistence::Persistence>,
     /// A person's GNAP grants, from that family.
     pub gnap: crate::family_gnap::Seam,
+    pub uma: crate::family_uma::Seam,
 }
 
 /// What `auditView()` reads from outside the log, for one request: the
@@ -387,6 +392,13 @@ impl Views {
                 return Some(
                     self.sessions.logout_act(&self.with_action(asked)),
                 );
+            }
+            _ if asked.family == "authzen" => {
+                return self.authzen.answer(asked, setup, asked.body)
+            }
+            _ if asked.family == "application-fga" => {
+                let actor = actor_of(asked);
+                return self.fga.act(asked.action, asked.body, &actor);
             }
             _ if asked.family == "xacml" => {
                 return self.xacml.answer(
@@ -1804,6 +1816,7 @@ impl Views {
             out["gnapGrantsPaging"] = gnap["paging"].clone();
             out["gnapGrantsCells"] = gnap["cells"].clone();
         }
+        out["uma"] = json!(self.uma.person_view(&key));
         let sessions = self.session_rows_for(&key)?;
         let tokens = self.tokens_held_by(&key);
         person_sessions::put_activity(&mut out, asked.query, &sessions, tokens);

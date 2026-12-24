@@ -6739,6 +6739,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                      return require('./passkey-policy-vectors.js')
                        .build(ROOT);
                    } },
+                 // User-Managed Access without a socket (#444):
+                 // tests/tools/uma-vectors.js.
+                 { file: 'uma-node.json',
+                   build: function () {
+                     return require('./uma-vectors.js')
+                       .build(ROOT);
+                   } },
                  // A person's identity verifications (#444):
                  // tests/tools/identity-verification-vectors.js.
                  { file: 'identity-verifications-node.json',
@@ -6842,6 +6849,18 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'xacml-admin-node.json',
                    build: function () {
                      return require('./xacml-admin-vectors.js').build(ROOT);
+                   } },
+                 // AuthZEN's reading of a request (#444, the `authzen`
+                 // slice): tests/tools/authzen-vectors.js.
+                 { file: 'authzen-node.json',
+                   build: function () {
+                     return require('./authzen-vectors.js').build(ROOT);
+                   } },
+                 // Fine-grained authorization's mapping (#444, the `authzen`
+                 // slice): tests/tools/fga-vectors.js.
+                 { file: 'fga-node.json',
+                   build: function () {
+                     return require('./fga-vectors.js').build(ROOT);
                    } },
                  // Bilateral federation's register and rules (#444, the
                  // `federation` slice): tests/tools/federation-vectors.js.

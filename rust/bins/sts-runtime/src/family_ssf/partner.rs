@@ -697,10 +697,21 @@ impl PartnerRealm for Here {
         }
         Ok(())
     }
-    // Conditional access is not in this runtime, so nothing here reads a
-    // signal kept for it.
-    fn note_signal(&self, _: &str, event: &str) -> Result<(), StoreError> {
-        tracing::debug!("ssf: no conditional access to tell of {event}.");
+    // One that is not recorded does not fail the delivery.
+    fn note_signal(
+        &self,
+        username: &str,
+        event: &str,
+    ) -> Result<(), StoreError> {
+        let service = &self.shared.deps.conditional.service;
+        let noted = service.note_signal(&realm::current_id(), username, event);
+        if let Err(why) = noted {
+            tracing::error!(
+                "{}ssf: the conditional-access signal for {username} was \
+                 not recorded: {why}",
+                tag(codes::STS_CA_0002)
+            );
+        }
         Ok(())
     }
 }

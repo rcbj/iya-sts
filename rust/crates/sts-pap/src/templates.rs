@@ -12,7 +12,7 @@
 //! document.
 
 mod access;
-mod build;
+pub mod build;
 mod issuance;
 mod small;
 
@@ -25,6 +25,8 @@ use sts_pdp::js;
 use sts_xacml::policy::PolicyNode;
 
 use crate::{surface, tree};
+
+pub use small::uma_owner_policy_id;
 
 /// What the form answered, each parameter filled in.
 type Answers = HashMap<String, String>;

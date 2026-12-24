@@ -35,9 +35,6 @@ pub const FAMILY_CLAIM: &str = "refresh_family";
 /// `AUTH_CODE_TTL_MS`.
 pub const AUTH_CODE_TTL_MS: f64 = 5.0 * 60.0 * 1000.0;
 
-/// `FAPI2_MAX_CODE_LIFETIME_S`, in milliseconds.
-const FAPI2_MAX_CODE_LIFETIME_MS: f64 = 60.0 * 1000.0;
-
 /// `TRANSACTION_TTL_MS` and `MAX_TRANSACTIONS`.
 const TRANSACTION_TTL_MS: f64 = 10.0 * 60.0 * 1000.0;
 const MAX_TRANSACTIONS: usize = 500;
@@ -169,13 +166,8 @@ impl GrantStores {
         } else {
             AUTH_CODE_TTL_MS
         };
-        if crate::authorization_servers::fapi_profile(&self.settings)
-            .starts_with("2-")
-        {
-            wanted.min(FAPI2_MAX_CODE_LIFETIME_MS)
-        } else {
-            wanted
-        }
+        crate::fapi::Fapi::of(&self.settings).code_lifetime_ms(wanted as i64)
+            as f64
     }
 
     // -------------------------------------------------------------------

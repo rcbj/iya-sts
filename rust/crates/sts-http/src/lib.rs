@@ -846,10 +846,16 @@ impl HttpLayer {
                 .value_of("authn.cookieDomain")
                 .as_str()
                 .is_empty(),
+            // `corsForbidden()`: all that puts RFC 9700 mode in force.
             authorization_endpoint_withheld: settings
                 .value_of("oauth2.rfc9700")
                 .as_bool()
-                || settings.value_of("oauth2.oauth21").as_bool(),
+                || settings.value_of("oauth2.oauth21").as_bool()
+                || !settings.value_of("oauth2.fapi").as_str().trim().is_empty()
+                || self
+                    .mode
+                    .as_ref()
+                    .is_some_and(|m| m.enforces_oauth_security_bcp()),
             applications,
         }
     }

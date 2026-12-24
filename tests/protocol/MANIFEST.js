@@ -3210,6 +3210,11 @@ const JOBS = [
   // Posts an outside test Root to the client truststore and removes it.
   { file: 'sts_authzen_token_exchange.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): the external AuthZEN PDP asked before a token exchange
+  // issues: a listener of this job's is the decision point. Its own realm
+  // (authzen_external_pdp).
+  { file: 'sts_authzen_external_pdp.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the access-control policy as a request reaches it — the
   // portal's own account, a realm's override refusing it, disabled and
   // deleted, xacml.enforceAccess off, and /admin-api/mode's row
@@ -3250,6 +3255,22 @@ const JOBS = [
   // D12 (#444): UMA's PAT refusals and the claims interaction endpoint by
   // code (uma_protection 0103, 0105-0107; uma_claims 0400, 0407).
   { file: 'sts_uma_pat_codes.js', browser: false, local: true,
+    optIn: '444' },
+  // The uma.* settings (#444): twelve of the fifteen, each one acting on
+  // what a client, a resource owner or an administrator is answered (the
+  // other three are sts_uma_codes.js's).
+  { file: 'sts_uma_settings.js', browser: false, local: true,
+    optIn: '444' },
+  // What else decides a UMA permission (#444): the fine-grained and the
+  // issuance policy, an obligation nobody can discharge, a withdrawal
+  // (uma_grant F, I, X2, R1, N4).
+  { file: 'sts_uma_layers.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): conditional access over the wire — its operations and their
+  // refusals, a document refusing one application and no other, a report-only
+  // one, the switch, and a restriction holding what is issued
+  // (conditional_access, conditional_access_doors).
+  { file: 'sts_conditional_access_wire.js', browser: false, local: true,
     optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through
   // /admin-api, in a development and a product realm — the device grant

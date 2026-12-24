@@ -554,6 +554,11 @@ impl SignIn {
         record: &Json,
         problem: &str,
     ) -> Json {
+        // The profile the application names, where no act has chosen one for a
+        // person: the screen offers what its rules say.
+        if !self.webauthn.has_selection() {
+            self.webauthn.select("", &text(record.get("application")));
+        }
         let key_policy = self.facts.key_policy();
         let locked = text(record.get("lockedUsername"));
         let restricted: Vec<String> = record

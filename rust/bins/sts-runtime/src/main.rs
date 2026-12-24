@@ -43,10 +43,9 @@
 //! history over minted persistence and the read barrier a `syncNow()` pull:
 //! `store.rs`), the cluster, the scheduler (with this module's
 //! `tls.listener-renew` job), the caches, the HTTP layer and the settings
-//! are the phase-3 crates as merged on `feature/444`. `Settings` offers no change notification
-//! (`config.onOverridesChanged()`): whoever writes a setting through
-//! `set_override()` — the management API, phase 4 — calls
-//! `Listeners::reapply(true)` after it; the truststore doors (`/admin-api/tls/trust`,
+//! are the phase-3 crates as merged on `feature/444`. A setting that is written,
+//! here or at another node, moves `Settings::changes()`, which
+//! `Listeners::follow_settings()` waits on; the truststore doors (`/admin-api/tls/trust`,
 //! phase 4) call `Truststore::add`/`remove` and then `reapply(false)`; a
 //! rebuilt hierarchy (`build-root`, phase 6) replaces `Listeners::material`
 //! and calls `reapply(false)` — the front-process reconcile, with no worker
@@ -71,11 +70,15 @@ mod certificates;
 mod check_session;
 mod claim_sets;
 mod client_registration;
+mod conditional_access;
 #[cfg(test)]
 mod decision_count_tests;
 mod devices;
+mod external_pdp;
 mod family;
 mod family_account;
+mod family_authzen;
+mod family_conditional_access;
 mod family_delegation;
 mod family_device_bound;
 mod family_devices;
@@ -95,10 +98,12 @@ mod family_spiffe;
 mod family_ssf;
 #[cfg(test)]
 mod family_tests;
+mod family_uma;
 mod family_verifications;
 mod family_ws_federation;
 mod family_ws_trust;
 mod family_xacml;
+mod fine_grained;
 mod identity_funnel;
 mod issuance;
 mod key_certification;
@@ -542,6 +547,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn(listeners.clone().follow_authorities());
     tasks.spawn(listeners.clone().follow_directory());
+    tasks.spawn(listeners.clone().follow_settings());
     let label = format!("the main port ({})", port);
     if https {
         let applied =
@@ -551,8 +557,8 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
             &label,
             u16::try_from(port).unwrap_or(0),
             applied,
-            listeners::http2_for(&settings, &ListenerKind::Main),
         );
+        main.hold_clients_by(stack.trust.clone());
         let tcp = match main.bind(&bind).await {
             Ok(tcp) => tcp,
             Err(why) => {
@@ -651,13 +657,8 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
                     continue;
                 }
             };
-        let l = TlsListener::new(
-            &one.id,
-            &label,
-            one.port,
-            applied,
-            listeners::http2_for(&settings, &kind),
-        );
+        let l = TlsListener::new(&one.id, &label, one.port, applied);
+        l.hold_clients_by(stack.trust.clone());
         listeners.register(l.clone(), kind, Some(certificate));
         match l.bind(&format!("{}:{}", host, one.port)).await {
             Ok(tcp) => {

@@ -12,7 +12,7 @@
 //! serves sockets does any of it.
 //!
 //! WHERE THE SERVICE HAS NOTHING TO ANSWER A PORT WITH YET, THE PORT
-//! REFUSES: no risk is assessed, conditional access is not decided, no
+//! REFUSES: no risk is assessed, no
 //! certificate is judged for S4U and PKINIT is not offered. The claim-mapping
 //! table's PAC rows are not read, and a ticket goes without them.
 //!

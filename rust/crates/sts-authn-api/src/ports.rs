@@ -27,6 +27,9 @@ use sts_credentials::ports::AccountSignals;
 /// session core, which is every door's. It has no answer of its own: the
 /// composition root says who answers, and one that cannot answer refuses.
 pub trait SignInGate: sts_authn::ports::Gate {
+    /// `checkPasskey(question)`: `{ verdict, code, reason }`, of a passkey
+    /// that is registered or used, or an account recovered.
+    fn check_passkey(&self, question: &Json) -> Json;
     /// `roleBoxOffered(application)`: whether the screen draws "Choose
     /// roles for this sign-in". It says nothing about any person.
     fn role_box_offered(&self, application: &str) -> bool;

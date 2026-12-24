@@ -409,6 +409,12 @@ pub(crate) struct Engines {
 }
 
 impl Engines {
+    /// The enforcement point of an application's own policy.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn fga(&self) -> sts_pdp::fga::FgaPep {
+        sts_pdp::fga::FgaPep::new(self.engine.clone(), self.journal.clone())
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn over(
         settings: &Arc<Settings>,

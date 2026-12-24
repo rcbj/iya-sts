@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-uma"
+version = "0.1.0"
+description = "User-Managed Access 2.0 (uma/): what a resource server registers, what a ticket and a policy's answer come to, and the document a resource owner shares by. A library; the routes are the runtime's."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sts-core.workspace = true
+sts-pap.workspace = true
+sts-xacml.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true
