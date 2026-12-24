@@ -63,7 +63,7 @@ const REQUESTS = 'stsAgentRequestSchema';
 const NO_ACCESS = 50;
 const AT_ONCE = 8;
 const MANY = 30;
-const CHECKS = 24;
+const CHECKS = 23;
 const TOOL = { type: 'object', properties: {
   count: { type: 'integer', minimum: 1, maximum: 50 },
   table: { type: 'string', enum: ['orders', 'carts'] } },
