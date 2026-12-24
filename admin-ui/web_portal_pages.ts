@@ -165,13 +165,13 @@ class PortalPagesPage {
     if (!rows || !rows.length) {
       return '';
     }
-    return '<table><tr><th>' +
+    return '<div class="wide"><table><tr><th>' +
       t.html('consoleSettings.section.setting') + '</th><th>' +
       t.html('consoleSettings.section.value') + '</th><th>' +
       t.html('consoleSettings.section.source') + '</th><th></th></tr>' +
       rows.map(function (setting: Json): string {
         return SettingsForms.row(setting, PAGE, context, t);
-      }).join('') + '</table>';
+      }).join('') + '</table></div>';
   }
 
   /**

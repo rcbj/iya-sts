@@ -641,11 +641,12 @@ class SettingsForms {
       kit.esc(from || '/admin/config') +
       '">' + (anyEditable ? SettingsForms.defaultButton(
         t.html('consoleSettings.section.save', { group: group.group })) : '') +
-      '<table><tr><th>' + t.html('consoleSettings.section.setting') +
+      '<div class="wide"><table><tr><th>' +
+      t.html('consoleSettings.section.setting') +
       '</th><th>' + t.html('consoleSettings.section.value') + '</th><th>' +
       t.html('consoleSettings.section.source') + '</th><th></th>' +
       '</tr>' +
-      rows + '</table>' + save + '</form>';
+      rows + '</table></div>' + save + '</form>';
   }
 
   // The other pages a group of these settings is also drawn on, as a sentence,

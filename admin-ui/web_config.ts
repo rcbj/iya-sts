@@ -128,7 +128,8 @@ class ConfigPage {
       '<h2 data-tab="index">' + t.html('consoleConfig.whereEdited') +
       '</h2>' +
       kit.frame(kit.note(t.html('consoleConfig.wholeTable')) +
-      '<table><thead><tr><th>' + t.html('consoleConfig.thGroup') +
+      '<div class="wide"><table><thead><tr><th>' +
+      t.html('consoleConfig.thGroup') +
       '</th><th class="num">' + t.html('consoleConfig.thSettings') +
       '</th>' +
       '<th class="num">' + t.html('consoleConfig.thRestartOnly') +
@@ -138,7 +139,7 @@ class ConfigPage {
       snapshot.groups.map(function (group) {
         return ConfigPage.configHomeRow(group, json.homes, t, stored);
       }).join('') +
-      '</tbody></table>') +
+      '</tbody></table></div>') +
 
       // EACH GROUP IS A TAB (#3256, rcbj, 2026-12-24): two hundred settings
       // in one column was the page nobody found anything on. The tab that
