@@ -41,6 +41,14 @@ const PATIENCE: Duration = Duration::from_secs(2);
 const BETWEEN: Duration = Duration::from_millis(50);
 const MAX_KEY: usize = 256;
 
+/// What a bundle is filed with.
+struct Filed<'a> {
+    tasks: Vec<Json>,
+    checked: &'a [Checked],
+    key: &'a str,
+    fingerprint: &'a str,
+}
+
 /// A refusal in the profile's shape: a refusal, and the problem type it has.
 #[derive(Debug)]
 pub(super) struct Problem {
@@ -554,8 +562,10 @@ impl Requests {
             filed["until"] = task["keepUntil"].clone();
             stores.file(of.key, filed.clone());
         }
-        filed["until"] = json!(whole(&bound["exp"]) + SKEW_S);
-        stores.file(&By::Denial.key(&text(&bound["jti"])), filed);
+        // A bundle's are filed by file_bundle(), when it can be found.
+        if of.bundle.is_none() {
+            self.file_denial(bound, filed);
+        }
         self.say_submitted(by, &task, !of.key.is_empty());
         if !asked.emergency {
             return task;
@@ -569,6 +579,13 @@ impl Requests {
             js_slice(&asked.justification, 200)
         );
         self.approve(&task, &nobody, why, false).unwrap_or(task)
+    }
+
+    // Notes that a denial was requested, for as long as it could be again.
+    fn file_denial(&self, bound: &Json, mut row: Json) {
+        row["until"] = json!(whole(&bound["exp"]) + SKEW_S);
+        let key = By::Denial.key(&text(&bound["jti"]));
+        self.stores().file(&key, row);
     }
 
     // What the application of the requester subscribed to, where the
@@ -803,7 +820,13 @@ impl Requests {
         if let Some(bundle) = by_key()? {
             return Ok(Made::Bundle(bundle));
         }
-        let checked = self.check_items(sent, given, items)?;
+        // A denial is seen as requested after the key it was requested with
+        // is there, so the same request looks for that once more.
+        let or_earlier = |no: Problem| by_key()?.ok_or(no);
+        let checked = match self.check_items(sent, given, items) {
+            Ok(checked) => checked,
+            Err(no) => return or_earlier(no).map(Made::Bundle),
+        };
         let acting = Acting::read(given.get("client"), vouched, &on)?;
         self.is_room(checked.len())?;
         let mut wants: Vec<(String, i64)> = checked
@@ -821,7 +844,9 @@ impl Requests {
                 return Ok(Some(bundle));
             }
             for (i, one) in checked.iter().enumerate() {
-                self.is_new(i, &one.bound)?;
+                if let Err(no) = self.is_new(i, &one.bound) {
+                    return or_earlier(no).map(Some);
+                }
             }
             Ok(None)
         };
@@ -849,19 +874,26 @@ impl Requests {
                     self.open(opening)
                 })
                 .collect();
-            Ok(self.file_bundle(sent, &id, tasks, &key, &fingerprint))
+            let of = Filed {
+                tasks,
+                checked: &checked,
+                key: &key,
+                fingerprint: &fingerprint,
+            };
+            Ok(self.file_bundle(sent, &id, of))
         })?;
         Ok(Made::Bundle(bundle))
     }
 
-    fn file_bundle(
-        &self,
-        sent: &Sent<'_>,
-        id: &str,
-        tasks: Vec<Json>,
-        key: &str,
-        fingerprint: &str,
-    ) -> Bundle {
+    // The bundle, the key it is found by, and last the denials it is made
+    // of: who finds one of those requested finds the rest.
+    fn file_bundle(&self, sent: &Sent<'_>, id: &str, of: Filed<'_>) -> Bundle {
+        let Filed {
+            tasks,
+            checked,
+            key,
+            fingerprint,
+        } = of;
         let now = self.now();
         let until = now
             + self.number("accessRequestLifetimeS")
@@ -877,6 +909,10 @@ impl Requests {
             let row = json!({ "task": id, "until": until,
                               "fingerprint": fingerprint });
             self.stores().file(key, row);
+        }
+        for (one, task) in checked.iter().zip(&ids) {
+            let row = json!({ "task": task, "fingerprint": fingerprint });
+            self.file_denial(&one.bound, row);
         }
         let detail = format!(
             "The bulk access request {id} was submitted with {} item(s): {}.",

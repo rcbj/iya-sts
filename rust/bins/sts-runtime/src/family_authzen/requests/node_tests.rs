@@ -164,18 +164,17 @@ async fn at_two_nodes(database: Database, units: bool) {
         two.hears().await;
         two.sweeps().await;
     }
+    let count = || {
+        let tried = one.row(&id)["callbackDelivery"]["attempts"].clone();
+        tried.as_array().map_or(0, Vec::len)
+    };
+    // Each turn is a round trip to the database for both.
     let tried = async {
-        loop {
+        while count() == 0 || one.row(&id) != two.row(&id) {
             one.hears().await;
             two.hears().await;
-            let row = one.row(&id);
-            let tried = row["callbackDelivery"]["attempts"].as_array();
-            let tried = tried.map_or(0, Vec::len);
-            if tried > 0 && row == two.row(&id) {
-                return tried;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
+        count()
     };
     let patience = std::time::Duration::from_secs(60);
     let tried = tokio::time::timeout(patience, tried).await;

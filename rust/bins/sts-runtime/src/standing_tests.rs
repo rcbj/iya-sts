@@ -64,6 +64,7 @@ async fn world(atomic: bool) -> World {
 }
 
 /// A service over a store of these `persistence` settings.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) async fn started(store: Json) -> Arc<Stack> {
     let mut set = json!({
         "persistence": store,
@@ -87,6 +88,7 @@ pub(crate) async fn started(store: Json) -> Arc<Stack> {
     stack
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn world_of(stack: Arc<Stack>) -> World {
     let base = stack.registry.base_dn_of(&stack.registry.default_realm());
     let world = World {
@@ -166,6 +168,7 @@ impl World {
         done.await.unwrap();
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn send(&self, request: Request<Body>) -> Answer {
         let answer = self.router.clone().oneshot(request).await.unwrap();
         let status = answer.status().as_u16();
@@ -258,6 +261,7 @@ impl World {
     }
 
     /// An access token for the management API, as the realm signs one.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn admin_token(&self, name: &str) -> String {
         let keys = self.stack.persistence.key_sets().unwrap();
         let set = keys.open_or_make(REALM).await.unwrap();
@@ -518,6 +522,7 @@ async fn an_operation_is_not_refused_over_anything_else() {
 
 const CHILD: &str = "STANDING_STORE";
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn store(database: Database, kek: &str) -> Option<Json> {
     let mode = if database == Database::ServicesMariadb {
         "mariadb"

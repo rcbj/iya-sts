@@ -728,11 +728,11 @@ async function bulk() {
                                action: body.items[1].action }] }));
   }, refused(HttpStatus.BAD_REQUEST));
   const headers = { "Idempotency-Key": "arr-bulk-" + K.STAMP };
-  const all = await Promise.all([1, 2, 3].map(function () {
+  const all = await Promise.all(new Array(8).fill(0).map(function () {
     return pep(creds.pep, "POST", AR, body, headers);
   }));
   const id = all[0].json && all[0].json.task && all[0].json.task.id;
-  check("B5. two items are one pending bundle, sent three times at once",
+  check("B5. two items are one pending bundle, sent eight times at once",
         function () {
     all.forEach(function (r) {
       assert.strictEqual(r.status, HttpStatus.ACCEPTED, r.text.slice(0, 400));
