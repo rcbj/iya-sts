@@ -465,6 +465,29 @@ class AgentFacts {
   }
 
   /**
+   * After an agent's entry was given another word for what it counts as
+   * while nobody has assessed it: what follows where its level moved. The
+   * change is stored, and nothing here undoes it.
+   *
+   * @param subject - the agent
+   * @param was - what the entry said before
+   */
+  restated(subject: unknown, was: string): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering AgentFacts.restated().");
+    try {
+      this.deps.response().restated(AgentFacts.keyOf(subject),
+        this.standing(subject, was), this.standing(subject));
+    } catch (e) {
+      log.debug("Caught in AgentFacts.restated(): " +
+        ((e && (e as Error).message) || e));
+      log.error(codes.tag('STS-AGENT-0536') + 'agent risk: what follows ' +
+        'from another level failed: ' + ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentFacts.restated().");
+  }
+
+  /**
    * Room for one more row of an agent at its cap. What no longer counts goes
    * first, oldest first; then the lowest scores. A row a request may still be
    * committing is left, up to twice the cap.

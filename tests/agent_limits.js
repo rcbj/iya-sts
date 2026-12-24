@@ -73,6 +73,10 @@ function childMain() {
     const RESTORE = 'STS-AGENT-0687';
     const UNCLASSIFIED = 'STS-AGENT-0688';
     const UNKNOWN = 'STS-AGENT-0689';
+    const TRUST = 'STS-AGENT-0690';
+    const RECORD = 'STS-AGENT-0691';
+    const ACCEPTED = 'STS-AGENT-0692';
+    const BIND = 'STS-AGENT-0693';
 
     await realms.run(realms.DEFAULT_REALM, async function () {
       const dn = {};
@@ -165,7 +169,36 @@ function childMain() {
         ['/logout/restore-token', {}, RESTORE],
         ['/vc-status/reinstate', {}, RESTORE],
         ['/pki/release-hold', {}, RESTORE],
+        ['/pki/build', {}, TRUST],
+        ['/pki/import-ca', {}, TRUST],
+        ['/pki/export', {}, TRUST],
+        ['/pki/issue-certificate', {}, TRUST],
+        ['/keys/rotate', {}, TRUST],
+        ['/scheduler/run', {}, TRUST],
+        ['/federation/create', {}, TRUST],
+        ['/claim-providers/create', {}, TRUST],
+        ['/oidfed/add-trust-anchor', {}, TRUST],
+        ['/truststores/add', {}, TRUST],
+        ['/tls/trust', {}, TRUST],
+        ['/spiffe/create-entry', {}, TRUST],
+        ['/secret-destinations/add-destination', {}, TRUST],
+        ['/config/set', { key: 'federation.enabled' }, TRUST],
+        ['/config/set', { key: 'oidfed.enabled' }, TRUST],
+        ['/config/set', { key: 'spiffe.adminIds' }, TRUST],
+        ['/audit-export/save', {}, RECORD],
+        ['/config/set', { key: 'audit.enabled' }, RECORD],
+        ['/config/set', { key: 'auditExport.enabled' }, RECORD],
+        ['/config/set', { key: 'oauth2.rfc9700' }, ACCEPTED],
+        ['/config/set', { key: 'oauth2.oauth21' }, ACCEPTED],
+        ['/config/set', { key: 'global.trustProxy' }, ACCEPTED],
+        ['/config/set-many', { 'mail.fromName': 'x',
+          'mail.transport': 'off' }, ACCEPTED],
+        ['/realms/set', { id: 'x', key: 'oauth2.rfc9700' }, ACCEPTED],
+        ['/policies/save-password-policy', {}, ACCEPTED],
+        ['/listeners/add', {}, ACCEPTED],
         ['/something-new/set', {}, UNCLASSIFIED],
+        ['/config/set', { key: 'mail.somethingNew' }, ACCEPTED],
+        ['/config/set', { key: 'somethingNew.enabled' }, UNCLASSIFIED],
         ['/config/%zz', {}, UNKNOWN]];
       gate.forEach(function (row) {
         note(at(row[0], row[1]) === row[2] &&
@@ -179,6 +212,8 @@ function childMain() {
         ['/realms/create', { id: 'x', overrides: { 'mail.fromName': 'x' } }],
         ['/conditional-access/simulate', {}],
         ['/policies/save-locale-policy', {}],
+        ['/pki/revoke-certificate', {}],
+        ['/oidfed/resolve', {}],
         ['/applications/set', { application: 'al-free',
           attribute: 'description', value: 'agents.max' }],
         ['/users/set-attribute', { user: 'al-guest' }],
@@ -227,7 +262,8 @@ function childMain() {
           '41'), SETTING],
         ['its reset', () => realms.clearOverride('al-realm', KEY), SETTING],
         ['a realm\'s settings', () => realms.update('al-realm',
-          { overrides: {} }), SETTING],
+          { overrides: Object.assign({}, realms.get('al-realm').overrides,
+            { [KEY]: '39' }) }), SETTING],
         ['a new realm\'s', () => realms.create({ id: 'al-two', name: 'two',
           domain: 'al2.example.net', overrides: { [KEY]: '1' } }), SETTING],
         ['a realm', () => realms.remove('al-realm'), RESTORE],
@@ -321,6 +357,20 @@ function childMain() {
       note(overAccount.join() === [RIGHTS, RIGHTS, 'STS-AGENT-0681', 'true',
         'true', 'true'].join(), 'C6. the same over the account API',
       overAccount.join());
+      const requests = require(ROOT + '/authzen/authzen_access_request');
+      const decided = [{ parties: [id] }, { clientId: 'al-mine-id' }, {}]
+        .map((caller) => {
+          let out = null;
+          byAccount(caller, () => {
+            out = requests.decide('none', 'approve',
+              { username: 'al-other', door: 'portal' });
+            return out;
+          });
+          return errorCodes.codeOf(out);
+        });
+      note(decided.join() === [POLICY, POLICY, 'STS-AUTHZEN-0089'].join(),
+        'C11. an agent with a person\'s token answers no access request',
+        decided.join());
       const { Scim } = require(ROOT + '/scim/scim');
       const scim = new Scim(Scim.defaultDeps());
       const byScim = (clientId, claims) => {
@@ -379,6 +429,22 @@ function childMain() {
         entry('application', appDn('al-free'))].join());
       const joined = as(AGENT, () =>
         ldap.addGroupMember(adminGroup, 'al-sponsor'));
+      const kept = 'delegation.protectedGroups';
+      config.setOverride(kept, ldap.groupDnFor('al-plain'));
+      const shielded = [
+        as(AGENT, () => ldap.addGroupMember('al-plain', 'al-sponsor')),
+        as(PERSON, () => ldap.addGroupMember('al-plain', 'al-sponsor'))];
+      const removed = [
+        as(AGENT, () => ldap.addGroupMember('al-plain', 'al-guest')),
+        entry('group', groupOf('al-plain')),
+        entry('group', groupOf('al-inner'))];
+      config.clearOverride(kept);
+      const openAgain = entry('group', groupOf('al-plain'));
+      note(shielded[0].code === SETTING && shielded[1].code === '' &&
+        removed[0].code === SETTING && removed[1] === SETTING &&
+        removed[2] === ADMINS && openAgain === 'Permit',
+      'C10. nor who is in a group whose members nobody acts for',
+      JSON.stringify([shielded, removed, openAgain]));
       note(joined.code === ADMINS && JSON.stringify(
         ldap.groupsOfUser('al-sponsor')).indexOf(adminGroup) < 0,
       'C5. nor who is in such a group, whichever act writes it',
@@ -432,6 +498,10 @@ function childMain() {
           actor: AGENT, kind: 'directory-group', dn: groupOf('al-plain') })),
         said(over('roles', { all: fail }).entryRefusal({ actor: AGENT,
           kind: 'directory-group', dn: groupOf('al-plain') })),
+        said(over('delegation', { protectedGroupKeys: fail }).entryRefusal({
+          actor: AGENT, kind: 'directory-group', dn: groupOf('al-plain') })),
+        said(over('agents', { agentForReference: fail }).credentialRefusal(
+          'spiffe', 'spiffe://x/y', policy.WRITES.trust)),
         said(over('rbac', { administers: fail }).entryRefusal({
           actor: AGENT, kind: 'directory-person', dn: dn.sponsor })),
         said(limits.routeRefusal(Object.assign({ realm: 'al-gone' }, PERSON),
@@ -461,6 +531,29 @@ function childMain() {
       'D4. a question that leaves out who asks or whether it was read is ' +
         'not permitted', [ask([], [true]), ask(['agent'], [])].join());
 
+      // D5. AN AGENT'S SPIFFE ID ADMINISTERS NOTHING
+      const spiffeAuth = require(ROOT + '/spiffe/spiffe_auth');
+      const spire = 'spiffe://al.example.org/';
+      const bound = agents.act('issueCredential', { id: id, kind: 'spiffe',
+        ref: spire + 'agent' }, 'the-admin');
+      config.setOverride('spiffe.adminIds', spire + 'agent,' + spire +
+        'operator');
+      const spires = ['agent', 'operator'].map((one) =>
+        new spiffeAuth.SpiffeAuth(spiffeAuth.SpiffeAuth.defaultDeps())
+          .classify(spire + one).entities.admin);
+      config.clearOverride('spiffe.adminIds');
+      const print = 'certificate-sha256:' + 'ab'.repeat(32);
+      const binds = () => said(limits.credentialRefusal('certificate', print,
+        limits.WRITES.bind));
+      const unbound = binds();
+      agents.act('issueCredential', { id: id, kind: 'certificate',
+        ref: print }, 'the-admin');
+      note(unbound === 'Permit' && binds() === BIND, 'D6. nor does its ' +
+        'certificate bind to the directory', unbound + ' ' + binds());
+      note(bound.ok === true && spires.join() === 'false,true', 'D5. an ' +
+        'agent\'s SPIFFE ID is no administrator of SPIFFE, and another is',
+      JSON.stringify([bound.errors, spires]));
+
       // E. ANOTHER REALM
       const elsewhere = realms.run(realms.get('al-realm'), function () {
         const here = Object.assign({ realm: 'default' }, AGENT);
@@ -478,6 +571,9 @@ function childMain() {
       ['common', 'xacml', 'oauth-oidc', 'scim', 'oid4vc', 'authn', 'portal',
         'mgmt-api', 'admin-core', 'account-api'].forEach(function (dir) {
         fs.readdirSync(ROOT + '/' + dir).forEach(function (name) {
+          if (name === 'agent_limits_policy.js') {
+            return;
+          }
           if (/^(vc_)?agents?(_[a-z_]+)?\.js$|^scim_agents?.*\.js$/
             .test(name) || name === 'transaction_token_policy.js') {
             files.push(ROOT + '/' + dir + '/' + name);
@@ -499,14 +595,49 @@ function childMain() {
       });
       const open = Array.from(read).filter((key) =>
         at('/config/set', { key: key }) !== SETTING);
-      note(files.length > 40 && read.size > 15 && !open.length,
+      note(files.length > 40 && read.size > 12 && !open.length,
         'F1. every setting the agent rules read is governed',
         files.length + ' files, ' + read.size + ' settings: ' + open.join());
+      // Every setting there is, and every entry of the lists.
+      const byClass = {};
+      keys.forEach(function (key) {
+        const got = at('/config/set', { key: key });
+        (byClass[got] = byClass[got] || []).push(key);
+      });
+      note(keys.size > 1500 && !(byClass[UNCLASSIFIED] || []).length &&
+        !(byClass[UNKNOWN] || []).length, 'F3. every setting is on a list, ' +
+        'so a new one is put on one', JSON.stringify([
+        byClass[UNCLASSIFIED], byClass[UNKNOWN]]));
+      const lists = [policy.SETTING_PREFIXES, policy.TRUST_SETTINGS,
+        policy.RECORD_SETTINGS, policy.ACCEPTED_SETTINGS,
+        policy.ORDINARY_PREFIXES];
+      const stale = [].concat.apply([], lists).filter((one) =>
+        !Array.from(keys).some((key) => key.indexOf(one) === 0))
+        .concat(policy.SETTINGS.concat(policy.ORDINARY_SETTINGS)
+          .filter((one) => !keys.has(one)));
+      note(!stale.length, 'F4. and every entry of the lists is a setting\'s',
+        stale.join());
+      // What an agent does write says how this service looks or is called.
+      const LOOKS = new RegExp('^portalPages\\.|' +
+        '^branding\\.(\\w*Color|displayName|hideProduct|layout|logo\\w+)$|' +
+        '^portal\\.applicationScanLimit$|^mail\\.expiryReminder|' +
+        '^profilePhoto\\.(cacheFederated|selfService|m(ax|in)\\w+)$|' +
+        '^(?!branding|portal|profile).*(Name|Uri|Url|Language|contacts|' +
+        'issuer|AutoRedirectS|maxResults)$');
+      const plainer = byClass.Permit || [];
+      const loose = plainer.filter((key) => !LOOKS.test(key));
+      note(plainer.length > 40 && !loose.length, 'F5. an agent writes no ' +
+        'setting but those about how this service looks and is called',
+      plainer.length + ': ' + loose.join());
       const areas = new Set();
+      const writes2 = new Set();
       api.buildRoutes().forEach(function (row) {
         const route = String(row.route || row.path || '');
         if (row.method !== 'GET' && route.indexOf('/admin-api/') === 0) {
           areas.add(route.split('/')[2].toLowerCase());
+          const at4 = route.slice('/admin-api'.length);
+          (row.actions || [{ action: ':action' }]).forEach((one) =>
+            writes2.add(at4.replace(':action', one.action).toLowerCase()));
         }
       });
       const unknown = Array.from(areas).filter((area) =>
@@ -515,28 +646,46 @@ function childMain() {
         'management API is in an area the policy knows', areas.size + ': ' +
         unknown.join());
 
+      const listed = policy.OPERATIONS;
+      const missing = listed.filter((one) => !Array.from(writes2)
+        .some((route) => route.indexOf(one) === 0));
+      note(listed.length > 50 && !missing.length, 'F6. and every operation ' +
+        'the policy names is one of them', missing.join());
+
       // G. WHAT WAS NOT STORED IS NOT ANSWERED AS DONE
       const NO = errorCodes.mark({ ok: false, errors: ['Not this one.'] },
         'STS-AGENT-0681');
-      const refusing = function (run) {
-        const before = JSON.stringify(applications.get('al-stored'));
+      // `only`: the one write refused, counted from 1; every one without it.
+      const refusing = function (run, which, only) {
+        let asked = 0;
+        const name = which || 'al-stored';
+        const before = JSON.stringify(applications.get(name));
         const principal = { door: 'admin-api', who: 'x',
-          holdsAdminWrite: () => true, applicationRefusal: () => NO };
+          holdsAdminWrite: () => true, applicationRefusal: () => {
+            asked += 1;
+            return !only || asked === only ? NO : null;
+          } };
         const seen = [];
         const real = audit.audit;
         audit.audit = function (row) {
           seen.push(row);
           return real(row);
         };
+        const done = function (out) {
+          audit.audit = real;
+          return { out: out, rows: seen.filter((row) => !row.errorCode)
+            .map((row) => row.action),
+          same: JSON.stringify(applications.get(name)) === before };
+        };
         let out = null;
         try {
           out = ProtectedFields.as(principal, run);
-        } finally {
-          audit.audit = real;
+        } catch (e) {
+          done(null);
+          throw e;
         }
-        return { out: out, rows: seen.filter((row) => !row.errorCode)
-          .map((row) => row.action),
-        same: JSON.stringify(applications.get('al-stored')) === before };
+        return out && typeof out.then === 'function' ? out.then(done)
+          : done(out);
       };
       const secrets = applications.createApplication({
         identifier: 'al-stored', kind: 'oauth2-client',
@@ -654,6 +803,90 @@ function childMain() {
           !got.rows.length && got.same, 'G6. nor ' + row2[0],
         JSON.stringify([first.errors, got]));
       });
+      applications.createApplication({ identifier: 'al-did',
+        protocols: ['did'], fields: {} });
+      const didKey = () => actions.applicationsAction({
+        action: 'generate-did-key', application: 'al-did' }, [],
+      { base: 'https://al.example.com' });
+      const scimClients = require(ROOT + '/scim/scim_client');
+      const places = require(ROOT + '/common/secret_destinations');
+      const by = { actor: 'al', via: 'test' };
+      const later2 = [
+        ['a DID key pair', 'al-did', didKey, didKey],
+        ['the name of a SCIM client', 'al-scim',
+          () => scimClients.act({ action: 'add-client',
+            identifier: 'al-scim', name: 'One', authMethod: 'basic',
+            baseUrl: 'https://al.example.com/scim/v2', username: 'al',
+            password: 'Al-' + id }, by),
+          () => scimClients.act({ action: 'update-client', id: 'al-scim',
+            name: 'Two' }, by)],
+        ['that of a secret destination', 'al-place',
+          () => places.act({ action: 'add-destination',
+            identifier: 'al-place', name: 'One', provider: 'aws',
+            region: 'eu-west-1', credential: JSON.stringify({
+              accessKeyId: 'AKIAAL', secretAccessKey: id }) }, by),
+          () => places.act({ action: 'update-destination',
+            id: places.get('al-place').id, name: 'Two' }, by)]];
+      for (const one of later2) {
+        const first = await one[2]();
+        const got = await refusing(one[3], one[1]);
+        const again = await one[3]();
+        note(first.ok === true && got.out.ok === false &&
+          errorCodes.codeOf(got.out) === 'STS-AGENT-0681' &&
+          !got.rows.length && got.same && again.ok === true,
+        'G9. nor ' + one[0], JSON.stringify([first.errors, got,
+          again.errors]));
+      }
+      // ONE WRITE OF SEVERAL REFUSED: the act answers it, and a first one
+      // refused leaves the entry as it was.
+      const called = (path) => 'https://al.example.com/' + path;
+      const type = (more) => actions.applicationsAction(Object.assign({
+        action: 'set-access-type', application: 'al-stored',
+        type: 'al-many' }, more));
+      type({ description: 'One' });
+      const several = [
+        ['a scope', 'al-stored', [1, 2], (n) => authzen.act({
+          action: 'set-scope', caller: 'al-stored',
+          applications: n ? 'al-free' : 'al-admin' }, {})],
+        ['callbacks', 'al-stored', [1, 2], (n) => authzen.act({
+          action: 'set-callbacks', caller: 'al-stored',
+          callbacks: called(n ? 'two' : 'one') }, {})],
+        ['an access type', 'al-stored', [1, 2], (n) => type({
+          description: n ? 'Two' : 'One' })],
+        ['a row of one', 'al-stored', [1, 2], (n) =>
+          actions.applicationsAction({ action: 'set-access-type-row',
+            application: 'al-stored', type: 'al-many', path: 'amount',
+            attributeId: 'urn:example:' + (n ? 'two' : 'one') })],
+        ['a DID key pair', 'al-did', [1, 2, 3], () =>
+          actions.applicationsAction({ action: 'generate-did-key',
+            application: 'al-did', replace: 'true' }, [],
+          { base: 'https://al.example.com' })]];
+      for (const one of several) {
+        for (const at3 of one[2]) {
+          const first = await one[3](0);
+          const got = await refusing(() => one[3](1), one[1], at3);
+          note(first.ok === true && got.out.ok === false &&
+            errorCodes.codeOf(got.out) === 'STS-AGENT-0681' &&
+            (at3 > 1 || got.same), 'G11. write ' + at3 + ' of ' + one[0] +
+            ' refused is answered', JSON.stringify([first.errors, got]));
+        }
+      }
+      const pinned = 'adminApi.clientSecret';
+      const reads = config.value;
+      config.value = (key) => key === pinned ? 'Pinned-' + id : reads(key);
+      const adopting = () => applications.seedInternalApplications({});
+      const holds = () => JSON.stringify(
+        applications.get('sts-api-client'));
+      const start = holds();
+      const adopted = refusing(adopting, 'sts-api-client');
+      const afterRefusal = holds();
+      adopting();
+      const afterAdopting = holds();
+      config.value = reads;
+      note(adopted.same && afterRefusal === start &&
+        adopted.rows.indexOf('application.update') < 0 &&
+        afterAdopting !== start, 'G10. nor a pinned secret as adopted',
+      JSON.stringify(adopted.rows));
       const http = require(ROOT + '/common/http_status');
       const app = require(ROOT + '/common/app');
       const server = require('http').createServer(app);

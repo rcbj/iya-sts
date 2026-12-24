@@ -27249,6 +27249,27 @@ const CODES = [
       'policy about what limits agents gave no answer. Nothing was ' +
       'written (#3028).',
     spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0690',
+    summary: 'An agent asked over the management API to change what this ' +
+      'service trusts, one of its keys or authorities, a federation, a ' +
+      'truststore, SPIFFE, or where secrets are kept, or presented its ' +
+      'SVID to administer SPIFFE. Nothing was written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0691',
+    summary: 'An agent asked over the management API to change what is ' +
+      'recorded, or where the records and the signals are sent. Nothing ' +
+      'was written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0692',
+    summary: 'An agent asked over the management API to change which ' +
+      'credentials, clients, connections or proxies this service accepts. ' +
+      'Nothing was written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0693',
+    summary: 'A SASL EXTERNAL bind presented a certificate that is a ' +
+      'credential of an agent, or whose agent could not be read, and was ' +
+      'refused (#3028).',
+    spec: 'LDAP 49 invalidCredentials' },
   { code: 'STS-AGENT-0694',
     summary: 'An OAuth client was not recorded on an agent, because the ' +
       'tokens it already held could not be revoked. Nothing was changed ' +

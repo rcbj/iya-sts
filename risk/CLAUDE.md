@@ -1468,7 +1468,7 @@ hit the same trap through `request_pool.js` in P0.
 **`agent_facts.ts` decides nothing.** `common/agent_question.ts` reads
 `evaluate()` once for each question, the level goes into the request as
 `urn:sts:xacml:agent:risk-level`, and the boundary and the realm's
-`agent-authorization` policy decide. Five things to keep:
+`agent-authorization` policy decide. Six things to keep:
 
 1. **The rows are append-only, with a random key**, so two writers never meet
    on one. The order is `sequence`, `max(now, newest + 1)`, kept in the row: a
@@ -1491,6 +1491,15 @@ hit the same trap through `request_pool.js` in P0.
    policy alone with the action `continue`. Only a rule that reads that action
    or no action answers it, which is why the template's other rules exclude it.
 
+6. **The level that is sent is the one the policy is told**
+   (`agent_risk_response.ts`, `tell()`), so what one agent counts as while
+   nobody has assessed it is a level too, and a first score equal to it sends
+   nothing. `restated()` is called by the register when that agent's own answer
+   changes. **A change of the realm's setting is not sent**: it would be an
+   event for each such agent, found by a walk of the register, and a stream
+   keeps `ssf.maxQueuedEvents` and drops the oldest, so a realm with more
+   agents than that would lose its other events to it.
+
 `compromise()` only marks. Suspending the agent as well is
 `Agents.compromised()`'s, which the API and the received signal both call.
 `clearCompromise` is a Security Administrator's (`SECURITY_ACTS`). **The mark is also on
@@ -1502,7 +1511,9 @@ development. The assessments are minted state and come back in product only.
 
 `agent_risk.js`, `agent_facts_retention.js`, `agent_risk_nodes.js` (two nodes),
 `agent_risk_policy.js` (the real PDP) and `agent_risk_events.js` are the
-agents'; over HTTP, `protocol/sts_agent_risk.js`.
+agents'; over HTTP, `protocol/sts_agent_risk.js`, the console page in a browser
+in `protocol/sts_agent_risk_console.js`, and a restart in product mode in
+`protocol/sts_persistence_postgres.js`.
 
 * `tests/risk_datasets.js` — in process, on the memory store: the address
   arithmetic, every format, the refusals, activation, rollback, deletion,
