@@ -224,7 +224,7 @@ The defaults, from each product's own documentation in December, 2026:
 | [Apache HTTP Server](https://httpd.apache.org/docs/2.4/mod/core.html#limitrequestfieldsize) | 8,190 bytes for one header (`LimitRequestFieldSize`) |
 | [Apache Tomcat](https://tomcat.apache.org/tomcat-10.1-doc/config/http.html) | 8 KB for all of them (`maxHttpRequestHeaderSize`) |
 | [HAProxy](https://docs.haproxy.org/3.0/configuration.html) | 16 KB buffer (`tune.bufsize`) |
-| [Node.js](https://nodejs.org/docs/latest-v24.x/api/cli.html) | 16 KB for all of them (`--max-http-header-size`) |
+| [Node.js](https://nodejs.org/docs/latest-v24.x/api/cli.html) | 16 KB for all of them over HTTP/1.1 (`--max-http-header-size`), 64 KB over HTTP/2 |
 | [AWS Application Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-limits.html) | 16 KB for one header, 64 KB for all; not adjustable |
 | [ASP.NET Core Kestrel](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.server.kestrel.core.kestrelserverlimits.maxrequestheaderstotalsize) | 32 KB for all of them (`MaxRequestHeadersTotalSize`) |
 | [Envoy](https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/filters/network/http_connection_manager/v3/http_connection_manager.proto) | 60 KB for all of them (`max_request_headers_kb`) |

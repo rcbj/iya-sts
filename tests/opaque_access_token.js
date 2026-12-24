@@ -123,6 +123,9 @@ function libraryChecks(t, held) {
   config.setOverride('oauth2.accessTokenFormat', 'opaque');
   t.check(opaque.issuesOpaque() === true,
           'oauth2.accessTokenFormat=opaque issues opaque tokens');
+  t.check(opaque.issuesOpaqueTo('no-such-client',
+                                'https://no-such-rs.example.net/') === true,
+          'a client and an audience nobody registered follow the realm');
 
   const jti = freshJti();
   const handle = opaque.mint(claimsFor(jti, now, now + 3600), {});
@@ -197,6 +200,8 @@ function libraryChecks(t, held) {
   config.clearOverride('oauth2.accessTokenFormat');
   t.check(opaque.issuesOpaque() === false,
           'clearing the setting stops new opaque tokens');
+  t.check(opaque.issuesOpaqueTo('no-such-client', undefined) === false,
+          'and with the setting cleared they get a JWT, audience or none');
   t.equal(opaque.lookup(text).kind, 'active',
           'a handle minted while it was on still resolves');
   t.equal(opaque.noteMiss(FAKE_REQ), null,

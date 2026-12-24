@@ -51,7 +51,7 @@ const ID = "opq-client";
 const SECRET = "opq-secret-" + K.rand(16) + "-0123456789abcdef";
 const PERSON = "opq-ada-" + K.STAMP;
 const PASSWORD = "Opq-" + K.rand(9) + "-pw!";
-const FLOOR = 21;
+const FLOOR = 23;
 
 function check(what, fn) {
   K.check(what, fn);
@@ -239,12 +239,15 @@ async function test() {
   const RS2 = "https://jwt-rs.example.net/";
   await K.app(A, "opaque-rs", { oauthAudience: [RS] });
   await K.app(A, "jwt-rs", { oauthAudience: [RS2] });
-  // The format of a token for each resource, or for none: "opaque" or "jwt".
+  // The format of a token for a resource, for several, or for none:
+  // "opaque" or "jwt".
   const formatFor = async function (resource) {
     const r = await K.send(K.rb(A) + "/oauth2/token", {
       headers: { Authorization: K.basic(ID, SECRET) },
-      form: Object.assign({ grant_type: "client_credentials" },
-                          resource ? { resource: resource } : {}) });
+      form: new URLSearchParams([["grant_type", "client_credentials"]]
+        .concat([].concat(resource || []).map(function (one) {
+          return ["resource", one];
+        }))).toString() });
     assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     const value = String(r.json.access_token);
     return { value: value, format: K.decode(value) ? "jwt"
@@ -286,6 +289,20 @@ async function test() {
     assert.strictEqual(forRs.format, "opaque");
     assert.strictEqual(elsewhere.format, "jwt");
   });
+  const both = await formatFor([RS, RS2]);
+  check("7h. one token for both resource servers, which disagree: opaque",
+        function () {
+    assert.strictEqual(both.format, "opaque");
+  });
+  await setFormat("opaque-rs", "");
+  const after = await introspect(A, mine.value);
+  const missAfter = await userinfo(A, mutate(mine.value));
+  check("7i. with no application or realm asking for opaque tokens any " +
+        "more, a handle already issued still introspects active", function () {
+    assert.strictEqual(after.json.active, true, after.text);
+    assert.strictEqual(missAfter.status, HttpStatus.UNAUTHORIZED,
+                       K.shown(missAfter));
+  });
   await setFormat(ID, "jwt");
   await K.set(A, "oauth2.accessTokenFormat", "opaque");
   const kept = await formatFor(null);
@@ -293,10 +310,12 @@ async function test() {
     assert.strictEqual(kept.format, "jwt");
   });
   const wrong = await K.appSet(A, ID, "oauthAccessTokenFormat", "macaroon");
+  const unchanged = await formatFor(null);
   check("7g. a format that is neither is refused, and changes nothing",
         function () {
     assert.ok(wrong.status >= HttpStatus.BAD_REQUEST ||
               (wrong.json && wrong.json.ok === false), K.shown(wrong));
+    assert.strictEqual(unchanged.format, "jwt");
   });
   log.debug("Leaving test().");
 }
