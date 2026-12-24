@@ -37,6 +37,7 @@ use tokio::sync::watch;
 
 use crate::cells::{Cells, Kind, LaterStands, Opening, Place, Reason};
 use crate::errors::{codes, ErrorCode};
+use crate::order::Rank;
 use crate::unit;
 
 /// A setting's name. Made only by the generated constants in [`keys`].
@@ -868,6 +869,7 @@ pub struct Settings {
     mtls_door: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
     /// The values delivered as files at start (#254), by key, raw: the
     /// environment layer, just above the variable.
+    // realm: holds nothing of a realm.
     delivered: RwLock<HashMap<String, String>>,
     gate: OnceLock<std::sync::Weak<dyn WriteGate>>,
     shaped: OnceLock<ClaimsShaped>,
@@ -903,7 +905,7 @@ impl Settings {
         Settings {
             operator,
             env,
-            overrides: Arc::default(),
+            overrides: Arc::new(Cells::placed(Rank::Settings)),
             realm: OnceLock::new(),
             rules: RwLock::new(Vec::new()),
             mtls_door: OnceLock::new(),

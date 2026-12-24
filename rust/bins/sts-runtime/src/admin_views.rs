@@ -43,11 +43,13 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
+use sts_core::mode::Mode;
 use sts_core::realm;
 use sts_core::realm_store::RealmMap;
 use sts_core::settings::Settings;
 use sts_directory::EntryExt;
 use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::operations::Kind;
 use sts_mgmt_api::paging::{Options, Paging};
 use sts_mgmt_api::setup::Answered;
 use sts_store::persistence::Persistence;
@@ -205,9 +207,29 @@ const MAX_USERS: i64 = 2000;
 /// `holdingAttributes()`: whose credential facts the tiles read.
 const CREDENTIALS: [&str; 2] = ["stswebauthncredential", "ststotpcredential"];
 
+/// How many paths a document has, and how many operations.
+fn counted(document: &Json) -> (usize, usize) {
+    let paths = document["paths"].as_object();
+    let each = paths.into_iter().flat_map(|all| all.values());
+    let operations = each.map(|p| p.as_object().map_or(0, |p| p.len())).sum();
+    (paths.map_or(0, |all| all.len()), operations)
+}
+
+/// `GET /admin-api/account-api`: the account API's own document.
+fn account_api(asked: &Asked<'_>, mode: &Mode, version: &str) -> Json {
+    let base = asked.base;
+    let document = sts_mgmt_api::account::document(mode, version, base);
+    let (paths, operations) = counted(&document);
+    json!({
+        "url": format!("{base}/account-api/openapi.json"),
+        "paths": paths, "operations": operations, "document": document,
+    })
+}
+
 /// The views.
 pub struct Views {
-    pub mode: Arc<sts_core::mode::Mode>,
+    pub mode: Arc<Mode>,
+    pub registry: Arc<sts_core::realm::RealmRegistry>,
     pub roster: Arc<super::RosterRoles>,
     /// `adminActions.rolesAction()`, over the role register.
     pub role_actions: Arc<sts_registers::role_actions::RoleActions>,
@@ -235,6 +257,15 @@ pub struct Views {
     pub consents: super::consents::ConsoleConsents,
     /// This build's version, as a configuration dump names it.
     pub version: String,
+    /// Sign-in appearance (`admin_branding.rs`).
+    pub appearance: Arc<super::branding::Appearance>,
+    pub(super) person_acts: Arc<super::person_delete::PersonActs>,
+    /// The mail channel (`mail.rs`).
+    pub mail: Arc<crate::mail::MailChannel>,
+    /// The dormant and the disabled accounts.
+    pub review: Arc<crate::account_review::AccountReview>,
+    /// The pushed authorization requests, which the monitor withdraws.
+    pub pushed: Arc<sts_oauth::par::PushedRequests>,
     /// `adminActions.permissionsAction()`, over the application register.
     pub app_permissions: Arc<sts_registers::app_permissions::AppPermissions>,
     pub apps: Arc<sts_registers::applications::ApplicationRegistry>,
@@ -284,7 +315,7 @@ fn dn_key(dn: &str) -> String {
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-pub(super) fn text_of(
+pub(crate) fn text_of(
     query: &sts_mgmt_api::request::Query,
     key: &str,
 ) -> String {
@@ -299,6 +330,25 @@ pub(super) fn text_of(
 }
 
 impl Views {
+    // `GET /admin-api/account-review`: one page of a list, and the page's
+    // settings.
+    fn account_review(&self, asked: &Asked<'_>) -> Answered {
+        let of = |name: &str| text_of(asked.query, name);
+        match self.review.view(&of("list"), &of("per"), &of("after")) {
+            Ok(mut view) => {
+                let mut rows = asked.setup.map_or(Json::Null, |setup| {
+                    setup.page_settings("/admin/account-review")
+                });
+                crate::account_review::say_what_is_not_here(&mut rows);
+                view["settings"] = rows;
+                Answered::ok(view)
+            }
+            Err(why) => {
+                Answered::refused(codes::STS_RETAIN_0008, vec![why.to_string()])
+            }
+        }
+    }
+
     /// The view an operation names, or None.
     #[tracing::instrument(level = "debug", skip_all, fields(op = asked.operation_id))]
     pub fn answer(&self, asked: &Asked<'_>) -> Option<Answered> {
@@ -337,6 +387,11 @@ impl Views {
                 self.factors.roster(&self.users_list_json(asked))
             }
             "getDirectoryEntries" => self.directory_entries_json(asked),
+            "getDirectoryApplications" => {
+                self.directory_page("applications", asked)?
+            }
+            "getDirectoryRoles" => self.directory_page("roles", asked)?,
+            "getDirectoryPolicies" => self.directory_page("policies", asked)?,
             "getDirectoryDevices" => self.directory_devices_json(asked),
             "getDirectoryService" => self.directory_service_json(asked),
             "getAudit" => self.audit_json(asked, setup),
@@ -366,6 +421,40 @@ impl Views {
             "getNewRoleForm" => self.roles.new_form(),
             "getConfigDump" => self.config_dump(asked, setup),
             "getPolicies" => self.policies.view(asked),
+            "getNewPolicyForm" => self.policies.new_form(asked),
+            "getPortalPages" => json!({
+                "settings": setup.page_settings("/admin/portal-pages"),
+                "tree": sts_mgmt_api::tables::tables().portal_tree,
+            }),
+            "getNewGroupForm" => self.new_group_json(),
+            "getPermissions" => self.permissions_json(),
+            "getPermissionGroups" => self.permission_groups_json(asked),
+            "deletePushedRequest" => return Some(self.withdraw_pushed(asked)),
+            "getAccountApi" => account_api(asked, &self.mode, &self.version),
+            "getApiExplorer" => self.api_explorer(asked),
+            "getAccountReview" => return Some(self.account_review(asked)),
+            "getMalwareScanning" => json!({
+                "enabled": self.settings
+                    .value_of("malwareScan.enabled").as_bool(),
+                "url": self.settings.value_of("malwareScan.url").as_str(),
+                "scanning": self.appearance.malware.enabled(),
+                "settings": asked.setup.map_or(Json::Null, |setup| {
+                    setup.page_settings("/admin/malware-scanning")
+                }),
+            }),
+            "getTlsKeyExchange" => sts_tls::key_exchange::COUNTS.report(),
+            "getMail" => return Some(self.mail.view(asked)),
+            "getMailOutbox" => self.mail.outbox(asked),
+            "retryMailDeadLetter" => return Some(self.mail.outbox_act(asked)),
+            "sendMailTestMessage"
+            | "sendMailVerificationLink"
+            | "saveMailTemplate"
+            | "resetMailTemplate" => return Some(self.mail.act(asked)),
+            "getBranding" => self.appearance.view(asked),
+            "saveBranding" => return Some(self.appearance.save(asked)),
+            "removeBrandingLogo" => {
+                return Some(self.appearance.remove_logo(&actor_of(asked)))
+            }
             "getSessions" => return Some(self.sessions.view(asked)),
             "getLiveSessions" => {
                 let writes = self.api_gate_state_of(asked)["write"] == true;
@@ -423,6 +512,7 @@ impl Views {
                 self.roles.eligibility(asked, &actor_of(asked))
             }
             "getOwnership" => self.roles.owned(asked),
+            "getUserAppPasswords" => self.factors.app_passwords_json(asked),
             "getServiceAccounts" => self.service_accounts.view(asked),
             "setOwnerProtected" => {
                 let o = self.roles.set_protected(asked.body, &actor_of(asked));
@@ -472,6 +562,81 @@ impl Views {
             status: 200,
             body,
             code: None,
+        })
+    }
+
+    /// `OAuth2MonitorConsole.monitorAction()`'s one act.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn withdraw_pushed(&self, asked: &Asked<'_>) -> Answered {
+        let handle = &asked.body["request_uri_digest"];
+        let gone = match self.pushed.withdraw(handle) {
+            Ok(gone) => gone,
+            Err((code, why)) => {
+                return Answered::refused(code, vec![why.to_string()])
+            }
+        };
+        let actor = actor_of(asked);
+        let actor = if actor.is_empty() {
+            "admin-api".to_string()
+        } else {
+            actor
+        };
+        let client = &gone.client_id;
+        self.audit.audit(&json!({
+            "category": "api", "action": "oauth2.par.withdraw",
+            "protocol": "OAuth 2.0 / OIDC", "channel": "http",
+            "outcome": "success", "actor": actor, "target": client,
+            "detail": format!(
+                "withdrew a {} pushed authorization request for client \
+                 {client} at the \"{}\" authorization server, via api",
+                gone.state, gone.server),
+        }));
+        Answered::ok(json!({
+            "ok": true, "request_uri_digest": handle,
+            "client_id": client, "state": gone.state,
+            "message": format!(
+                "The pushed authorization request for client {client} was \
+                 withdrawn. Its request_uri is refused invalid_request_uri \
+                 at the authorization endpoint from now on."),
+        }))
+    }
+
+    /// `explorerJson()`: the document the page draws, and who its calls are
+    /// made as.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn api_explorer(&self, asked: &Asked<'_>) -> Json {
+        let of = sts_mgmt_api::document::model(Kind::Management);
+        let (paths, operations) = counted(of);
+        let prefix = self.registry.current_prefix();
+        let base = asked.base.strip_suffix(prefix.as_str());
+        let caller = asked.caller;
+        json!({
+            "page": "/admin/api-explorer",
+            "api": "/admin-api",
+            "document": "/admin-api/openapi.json",
+            "version": self.version,
+            "paths": paths,
+            "operations": operations,
+            "scope": caller.map(|c| c.scopes.join(" ")).unwrap_or_default(),
+            "audience": format!("{}/admin-api", base.unwrap_or(asked.base)),
+            "tokenInReply": false,
+            "who": caller.map(|c| c.name.as_str()).unwrap_or(""),
+            "realmPrefix": prefix,
+            "script": "/admin/api-explorer/explorer.js",
+        })
+    }
+
+    /// `newGroupJson()`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn new_group_json(&self) -> Json {
+        let tree = self.dir.tree();
+        let at = LiveDir::realm_index(&tree, &realm::current_id());
+        json!({
+            "directory": at.is_some(), "canWrite": at.is_some(),
+            "groupsDn": at.map(|r| tree.groups_dn(r)),
+            "realm": { "id": realm::current_id(),
+                       "name": realm::current().name.clone() },
+            "createFields": super::roles::create_fields("groups"),
         })
     }
 
@@ -1287,21 +1452,7 @@ impl Views {
                 })
             })
             .collect();
-        let transport = self.settings.value_of("mail.transport");
-        let captures = self.mode.predicate("capturesMail").unwrap_or(false);
-        let transport = match transport.as_str() {
-            "" | "default" => {
-                if captures {
-                    "capture"
-                } else {
-                    "off"
-                }
-            }
-            other => other,
-        }
-        .to_string();
-        let mail_available =
-            transport != "off" && !(transport == "capture" && !captures);
+        let mail_available = self.mail.mail.available();
         let status = self.register.persistence.status();
         // `passwordPolicy.describe(profile)`: the default profile's two
         // sentences, filled (`serverProse.fill()`).
@@ -1811,6 +1962,9 @@ impl Views {
             "serviceAccount": self.service_accounts.one(&wanted),
             "federationLinks": links,
             "federationLinksPaging": paging,
+            // `userPageData()`, in part.
+            "page": { "key": wanted, "mfa": {
+                "mail": self.person_acts.mail_page(&wanted) } },
         });
         let key = out["user"]["key"].as_str().unwrap_or(&wanted).to_string();
         if let Some(gnap) = self.gnap.person_page(&key, asked.query) {
@@ -1963,22 +2117,19 @@ fn store_order(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 /// `MASK` (`ldap/directory_secrets.ts`).
-const MASK: &str = "(set — not returned)";
+pub(super) const MASK: &str = "(set — not returned)";
 
 /// `directoryRowOf(stored)`: the entry's attributes under their canonical
-/// names, the withheld values withheld; `masked` applies
-/// `DirectorySecrets.withoutSecrets()` too.
+/// names, the withheld values withheld and the secret ones masked
+/// (`DirectorySecrets.withoutSecrets()`).
 #[tracing::instrument(level = "debug", skip_all)]
-pub(super) fn directory_row_of(
-    stored: &sts_store::model::StoredEntry,
-    masked: bool,
-) -> Json {
+pub(super) fn directory_row_of(stored: &sts_store::model::StoredEntry) -> Json {
     let model = sts_directory::DirectoryModel::get();
     let mut attributes = Map::new();
     for (name, values) in &stored.attributes {
         let shown =
             sts_directory::directory::shown_values(name, values.clone());
-        let shown: Vec<Json> = if masked && model.is_secret(name) {
+        let shown: Vec<Json> = if model.is_secret(name) {
             shown.iter().map(|_| json!(MASK)).collect()
         } else {
             shown.into_iter().map(Json::from).collect()
@@ -1991,7 +2142,8 @@ pub(super) fn directory_row_of(
 }
 
 // `directoryEntryMatches(stored, needle)`: the DN, an attribute's name or
-// one of its values (as `directoryRowOf()` shows it, before masking).
+// one of its values as `directoryRowOf()` shows it: a search over a masked
+// one would tell what it holds.
 fn directory_entry_matches(
     stored: &sts_store::model::StoredEntry,
     needle: &str,
@@ -1999,7 +2151,7 @@ fn directory_entry_matches(
     if stored.dn.to_lowercase().contains(needle) {
         return true;
     }
-    let row = directory_row_of(stored, false);
+    let row = directory_row_of(stored);
     row["attributes"].as_object().is_some_and(|o| {
         o.iter().any(|(name, values)| {
             name.to_lowercase().contains(needle)
@@ -2120,7 +2272,7 @@ impl Views {
             let shown: Vec<Json> = paging
                 .slice(&filtered)
                 .into_iter()
-                .map(|e| directory_row_of(e, true))
+                .map(directory_row_of)
                 .collect();
             let mut counted: std::collections::BTreeMap<String, i64> =
                 std::collections::BTreeMap::new();

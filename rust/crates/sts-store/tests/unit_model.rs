@@ -22,6 +22,36 @@
 
 mod sync {
     pub use loom::sync::{Mutex, MutexGuard, RwLock};
+    pub use sts_core::order::Rank;
+
+    /// Loom runs its threads on one, so whose lock it is cannot be told
+    /// here; a wait for ever it finds itself.
+    pub fn holding(_: Rank) -> NoOrder {
+        NoOrder
+    }
+
+    pub struct NoOrder;
+
+    pub struct Placed<G>(G);
+
+    impl<G> Placed<G> {
+        pub fn new(guard: G, _: NoOrder) -> Placed<G> {
+            Placed(guard)
+        }
+    }
+
+    impl<G: std::ops::Deref> std::ops::Deref for Placed<G> {
+        type Target = G::Target;
+        fn deref(&self) -> &G::Target {
+            &self.0
+        }
+    }
+
+    impl<G: std::ops::DerefMut> std::ops::DerefMut for Placed<G> {
+        fn deref_mut(&mut self) -> &mut G::Target {
+            &mut self.0
+        }
+    }
 }
 
 #[path = "../../sts-core/src/cells.rs"]

@@ -19,7 +19,8 @@
 //! Without units a process that stops in between can leave a role naming
 //! somebody who is gone, as Node can.
 
-use std::sync::{Arc, OnceLock};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde_json::json;
 use sts_core::realm::{self, RealmRegistry};
@@ -33,9 +34,10 @@ use crate::roles::{Roles, SelectedRoles};
 
 /// WHO ELSE HOLDS SOMETHING IN A PERSON'S NAME, filled at the start by the
 /// families that do: every [`Registers`] of the runtime shares one. A slot
-/// nobody filled would leave a deleted person's approvals alive with no
-/// sign of it, so [`Forgetters::unfilled`] names each, the start logs them
-/// and a test over the assembled runtime holds the list.
+/// nobody filled would hand what a deleted person held to somebody made
+/// again under the name, with no sign of it, so [`Forgetters::unfilled`]
+/// names each, the start logs them and a test over the assembled runtime
+/// holds the list (`forgetPersonHoldings()`).
 ///
 /// With it goes the one question a role register asks outside itself, for
 /// the same reason: the dynamic roles a session chose. A register that is
@@ -45,9 +47,24 @@ pub struct Forgetters(Arc<Slots>);
 
 #[derive(Default)]
 struct Slots {
-    approvals: OnceLock<Arc<dyn Approvals>>,
+    people: Mutex<BTreeMap<&'static str, ForgetsPerson>>,
     chosen: OnceLock<Arc<dyn SelectedRoles>>,
 }
+
+/// Forgets what is held under a name, in the ambient realm. It is asked as
+/// [`Approvals::forget_approver`] is, under its two conditions.
+pub type ForgetsPerson = Arc<dyn Fn(&str) + Send + Sync>;
+
+const APPROVALS: &str = "GNAP approvals";
+/// The enrolments begun and not confirmed.
+pub const PENDING: &str = "pending enrolments";
+/// The rich authorization details allowed and not used yet.
+pub const DETAILS: &str = "authorization details allowed";
+/// The row of `/admin/users`.
+pub const IDENTITY: &str = "identity register";
+
+/// Every slot there is.
+const SLOTS: [&str; 4] = [APPROVALS, PENDING, DETAILS, IDENTITY];
 
 impl SelectedRoles for Forgetters {
     #[tracing::instrument(level = "debug", skip(self))]
@@ -69,7 +86,22 @@ impl Forgetters {
     /// Fills the slot, once: false where it was filled already.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn approvals(&self, held: Arc<dyn Approvals>) -> bool {
-        self.0.approvals.set(held).is_ok()
+        self.holding(
+            APPROVALS,
+            Arc::new(move |name| held.forget_approver(name)),
+        )
+    }
+
+    /// Fills one of the others, once: false where it was filled already.
+    #[tracing::instrument(level = "debug", skip(self, forget))]
+    pub fn holding(&self, slot: &'static str, forget: ForgetsPerson) -> bool {
+        self.held().insert(slot, forget).is_none()
+    }
+
+    fn held(
+        &self,
+    ) -> std::sync::MutexGuard<'_, BTreeMap<&'static str, ForgetsPerson>> {
+        self.0.people.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// `roles.setSelectionReader()`, for every register of the runtime.
@@ -82,10 +114,11 @@ impl Forgetters {
     /// What nobody has filled.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn unfilled(&self) -> Vec<&'static str> {
-        let mut out = Vec::new();
-        if self.0.approvals.get().is_none() {
-            out.push("GNAP approvals");
-        }
+        let held = self.held();
+        let mut out: Vec<&'static str> = SLOTS
+            .into_iter()
+            .filter(|slot| !held.contains_key(slot))
+            .collect();
         if self.0.chosen.get().is_none() {
             out.push("the roles a session chose");
         }
@@ -93,8 +126,10 @@ impl Forgetters {
     }
 
     fn person_gone(&self, name: &str) {
-        if let Some(held) = self.0.approvals.get() {
-            held.forget_approver(name);
+        // Let go of before any is asked: each takes locks of its own.
+        let all: Vec<ForgetsPerson> = self.held().values().cloned().collect();
+        for forget in all {
+            forget(name);
         }
     }
 }

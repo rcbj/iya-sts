@@ -84,6 +84,12 @@ pub trait DelegationDirectory: Send + Sync {
     fn required_roles_of(&self, identifier: &str) -> Vec<String>;
     /// `applications.list()`: every application's view.
     fn list(&self) -> Vec<Json>;
+    /// The application whose entry has this DN.
+    fn at_dn(&self, dn: &str) -> Option<Json> {
+        let wanted = normalize_dn(dn);
+        let at = |row: &Json| normalize_dn(&text(row.get("dn"))) == wanted;
+        self.list().into_iter().find(at)
+    }
     /// `roles.rolesOf({ kind, name, authenticated: true })`.
     fn roles_of(&self, kind: &str, name: &str) -> Vec<String>;
     /// `credentials.delegationFactsFor(key)` (`ldap_server.js`'s
@@ -1142,13 +1148,7 @@ impl DelegationPolicy {
     }
 
     fn claim_for_dn(&self, dn: &str) -> Option<Json> {
-        let wanted = normalize_dn(dn);
-        if let Some(row) = self
-            .directory
-            .list()
-            .into_iter()
-            .find(|row| normalize_dn(&text(row.get("dn"))) == wanted)
-        {
+        if let Some(row) = self.directory.at_dn(dn) {
             let ids = values_of(row["fields"].get("oauthClientId"));
             return Some(json!({
                 "sub": ids.first().cloned()

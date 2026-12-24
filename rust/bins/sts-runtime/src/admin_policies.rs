@@ -40,7 +40,7 @@ use sts_registers::outcome::Outcome;
 use sts_registers::port::Settings as _;
 
 use super::views::text_of;
-use super::{groups_of_user, mail_available, LiveDir, RegSettings};
+use super::{groups_of_user, LiveDir, RegSettings};
 use crate::family_gate::attributes_of;
 use crate::family_policy::PolicyReads;
 
@@ -70,6 +70,7 @@ const CLIENT_WINDOW_HOURS: f64 = 168.0;
 
 /// The policies' page and its operations, over the registers.
 pub struct ConsolePolicies {
+    pub mail: Arc<sts_mail::channel::Mail>,
     pub dir: Arc<LiveDir>,
     pub apps: Arc<ApplicationRegistry>,
     pub settings: Arc<Settings>,
@@ -165,6 +166,13 @@ impl ConsolePolicies {
             "detail": format!(
                 "{done} {} with {}.", entry.dn, names.join(", ")),
         }));
+    }
+
+    /// `newPolicyJson(query)`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new_form(&self, asked: &Asked<'_>) -> Json {
+        let wanted = text_of(asked.query, "kind");
+        view::new_form(self.ports(), &realm::current_id(), &wanted)
     }
 
     /// `policiesViewAsync(query)`.
@@ -666,7 +674,7 @@ impl PolicyEnvironment for ConsolePolicies {
             .unwrap_or(false)
     }
     fn mail_available(&self, _: &str) -> bool {
-        mail_available(&self.settings, &self.mode)
+        self.mail.available()
     }
     fn realm(&self, realm: &str) -> RealmFacts {
         let found = self.registry.list().into_iter().find(|r| r.id == realm);

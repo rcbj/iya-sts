@@ -16,7 +16,7 @@ use serde_json::{Map, Value as Json};
 use sts_core::mode::Mode;
 use sts_core::realm;
 use sts_core::settings::Settings;
-use sts_directory::{Directory, Entry, EntryExt};
+use sts_directory::{Directory, Entry, EntryExt, Field};
 use sts_policy::kinds::attributes::{AttributePolicy, Definition, Subject};
 use sts_policy::kinds::authn::AuthnPolicy;
 use sts_policy::kinds::locale::LocalePolicy;
@@ -36,6 +36,15 @@ use crate::admin_api::{groups_of_user, LiveDir, RegSettings};
 use crate::family_gate::attributes_of;
 
 type Object = Map<String, Json>;
+
+/// The attributes an application names a policy in.
+const APPLICATION_POLICIES: [&str; 5] = [
+    "appAuthnPolicy",
+    "appLocalePolicy",
+    "appPasskeyPolicy",
+    "appPasswordPolicy",
+    "appPostLoginPolicy",
+];
 
 /// Where a policy is read: the registers' directory, or the tree a write
 /// to it is being made in, whose lock the writer holds.
@@ -225,6 +234,29 @@ impl<'a> PolicyReads<'a> {
         said(&refusal).map(|why| (why, named(&refusal["removed"])))
     }
 
+    // The policy references of the application filed under a value.
+    fn application(
+        &self,
+        realm: &str,
+        field: Field,
+        value: &str,
+    ) -> Option<Object> {
+        self.with(|t| {
+            let r = LiveDir::realm_index(t, realm)?;
+            let held = t.realms().get(r)?;
+            let under =
+                format!(",ou=applications,{}", held.base).to_lowercase();
+            let filed = held.entries.holding(field, value);
+            let (_, e) =
+                filed.into_iter().find(|(key, _)| key.ends_with(&under))?;
+            let named = APPLICATION_POLICIES.iter().filter_map(|name| {
+                let held = e.first(&name.to_lowercase())?;
+                Some((name.to_string(), Json::from(held)))
+            });
+            Some(named.collect())
+        })
+    }
+
     fn references(
         &self,
         dns: &[String],
@@ -355,13 +387,14 @@ impl PolicyDirectory for PolicyReads<'_> {
     }
 }
 
-// No application names an attribute policy.
+// An application by its own entry, whose `app…Policy` attributes the kinds
+// ask for by their names in the model.
 impl ApplicationRegister for PolicyReads<'_> {
-    fn by_client_id(&self, _: &str, _: &str) -> Option<Object> {
-        None
+    fn by_client_id(&self, realm: &str, id: &str) -> Option<Object> {
+        self.application(realm, Field::ClientId, id)
     }
-    fn by_identifier(&self, _: &str, _: &str) -> Option<Object> {
-        None
+    fn by_identifier(&self, realm: &str, id: &str) -> Option<Object> {
+        self.application(realm, Field::Application, id)
     }
     fn naming_policy(&self, _: &str, _: &str, _: &str) -> Vec<String> {
         Vec::new()
@@ -495,6 +528,24 @@ impl PersonAttributes {
             source: Source::Live(&self.dir),
             settings: &self.settings,
             mode: &self.mode,
+        }
+    }
+
+    /// `localePolicy.defaultLocaleFor()`: the language of who asked for
+    /// none, English where the policy says nothing.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn default_locale_for(
+        &self,
+        application: &str,
+        person: &str,
+    ) -> String {
+        let reads = self.reads();
+        let kind = LocalePolicy::new(reads.ports());
+        let profile =
+            kind.for_application(&realm::current_id(), application, person);
+        match sts_policy::js::text(&profile["defaultLocale"]) {
+            none if none.is_empty() => "en".to_string(),
+            tag => tag,
         }
     }
 

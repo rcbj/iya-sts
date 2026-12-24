@@ -46,7 +46,7 @@ use serde::Serialize;
 use serde_json::Value as Json;
 
 use crate::ordered::Ordered;
-use crate::sync::{Mutex, MutexGuard, RwLock};
+use crate::sync::{holding, Mutex, MutexGuard, Placed, Rank, RwLock};
 
 /// A row as it is held, or its absence.
 pub type Row<V> = Option<Arc<V>>;
@@ -62,28 +62,41 @@ fn same<V>(a: &Row<V>, b: &Row<V>) -> bool {
 /// The shared copy of one partition's rows, in the order they were put.
 pub struct Cells<V> {
     rows: RwLock<Ordered<Arc<V>>>,
+    /// Where its lock stands among those held together.
+    rank: Rank,
 }
 
 impl<V> Default for Cells<V> {
     fn default() -> Self {
+        Cells::placed(Rank::Rows)
+    }
+}
+
+impl<V> Cells<V> {
+    /// Empty rows whose lock has a place of its own.
+    pub fn placed(rank: Rank) -> Cells<V> {
         Cells {
             rows: RwLock::new(Ordered::default()),
+            rank,
         }
     }
 }
 
 impl<V> Cells<V> {
     pub fn get(&self, key: &str) -> Row<V> {
+        let _order = holding(self.rank);
         let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
         rows.get(key).cloned()
     }
 
     pub fn has(&self, key: &str) -> bool {
+        let _order = holding(self.rank);
         let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
         rows.contains_key(key)
     }
 
     pub fn len(&self) -> usize {
+        let _order = holding(self.rank);
         self.rows
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -95,11 +108,13 @@ impl<V> Cells<V> {
     }
 
     pub fn keys(&self) -> Vec<String> {
+        let _order = holding(self.rank);
         let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
         rows.keys().map(str::to_string).collect()
     }
 
     pub fn entries(&self) -> Vec<(String, Arc<V>)> {
+        let _order = holding(self.rank);
         let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
         rows.iter()
             .map(|(k, v)| (k.to_string(), v.clone()))
@@ -110,6 +125,7 @@ impl<V> Cells<V> {
     /// write of an independent store, of work no unit holds, and of a row
     /// another node sent. A unit's rows go through [`publish`].
     pub fn put(&self, key: &str, row: Row<V>, note: impl FnOnce()) -> Row<V> {
+        let _order = holding(self.rank);
         let mut rows =
             self.rows.write().unwrap_or_else(PoisonError::into_inner);
         let was = match row {
@@ -128,6 +144,7 @@ impl<V> Cells<V> {
         row: Row<V>,
         note: impl FnOnce(),
     ) -> bool {
+        let _order = holding(self.rank);
         let mut rows =
             self.rows.write().unwrap_or_else(PoisonError::into_inner);
         if !same(&rows.get(key).cloned(), was) {
@@ -149,6 +166,7 @@ impl<V> Cells<V> {
         f: impl FnOnce(Option<&V>) -> Option<Row<V>>,
         note: impl FnOnce(),
     ) {
+        let _order = holding(self.rank);
         let mut rows =
             self.rows.write().unwrap_or_else(PoisonError::into_inner);
         let Some(next) = f(rows.get(key).map(|v| v.as_ref())) else {
@@ -168,6 +186,7 @@ impl<V> Cells<V> {
     /// Several rows looked at and written as one step, under the lock every
     /// write of one takes: for work no unit holds, as [`Cells::put`] is.
     pub fn together<R>(&self, f: impl FnOnce(&mut Ordered<Arc<V>>) -> R) -> R {
+        let _order = holding(self.rank);
         f(&mut self.rows.write().unwrap_or_else(PoisonError::into_inner))
     }
 
@@ -176,6 +195,7 @@ impl<V> Cells<V> {
     pub fn replace(&self, with: IndexMap<String, Arc<V>>, note: impl FnOnce()) {
         let mut with: Ordered<Arc<V>> = with.into_iter().collect();
         {
+            let _order = holding(self.rank);
             let mut rows =
                 self.rows.write().unwrap_or_else(PoisonError::into_inner);
             std::mem::swap(&mut *rows, &mut with);
@@ -185,6 +205,7 @@ impl<V> Cells<V> {
     }
 
     pub fn clear(&self) {
+        let _order = holding(self.rank);
         self.rows
             .write()
             .unwrap_or_else(PoisonError::into_inner)
@@ -201,6 +222,7 @@ impl<V: Clone> Cells<V> {
         f: impl FnOnce(&mut V) -> R,
         note: impl FnOnce(),
     ) -> Option<R> {
+        let _order = holding(self.rank);
         let mut rows =
             self.rows.write().unwrap_or_else(PoisonError::into_inner);
         let answer = rows.get_mut(key).map(|v| f(Arc::make_mut(v)))?;
@@ -449,8 +471,10 @@ impl<V> Staged<V> {
         }
     }
 
-    fn slots(&self) -> MutexGuard<'_, Slots<V>> {
-        self.slots.lock().unwrap_or_else(PoisonError::into_inner)
+    fn slots(&self) -> Placed<MutexGuard<'_, Slots<V>>> {
+        let order = holding(Rank::WriteSet);
+        let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        Placed::new(slots, order)
     }
 
     /// What this level's reader sees beneath its own writes.
@@ -976,6 +1000,7 @@ impl Publication {
             }
         }
         let _out = Out;
+        let _order = holding(Rank::Publication);
         let _whole = self.lock.read().unwrap_or_else(PoisonError::into_inner);
         f()
     }
@@ -992,6 +1017,7 @@ pub fn publish(
     publication: &Publication,
     parts: &[Arc<dyn Part>],
 ) -> Vec<Overtaken> {
+    let _order = holding(Rank::Publication);
     let _alone = publication
         .lock
         .write()

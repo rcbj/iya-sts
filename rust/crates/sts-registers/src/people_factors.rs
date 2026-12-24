@@ -109,7 +109,8 @@ const KEY: Factor = Factor {
 };
 
 /// The person named, trimmed, or empty.
-fn named(body: &Value) -> String {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn named(body: &Value) -> String {
     let named = match js::or_empty(body.get("user")) {
         u if u.is_empty() => js::or_empty(body.get("username")),
         u => u,
@@ -118,7 +119,8 @@ fn named(body: &Value) -> String {
 }
 
 /// `sessionsEndedSentence(ended)`.
-fn ended_sentence(ended: &Value) -> String {
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn ended_sentence(ended: &Value) -> String {
     let count = |k: &str| ended[k].as_u64().unwrap_or(0);
     let mut out = match count("sessionsEnded") {
         1 => " 1 session it signed in was ended.".to_string(),
@@ -152,6 +154,57 @@ impl People {
         Some(self.clear_factor(factor, body, via, actor))
     }
 
+    /// `evidenceOf(body)`: how the person's identity was verified.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn evidence_of(&self, body: &Value) -> String {
+        let evidence = js::or_empty(body.get("evidence"));
+        js::slice_utf16(js::trim(&evidence), MOST_EVIDENCE)
+    }
+
+    /// `evidenceRefusal(body)`: product takes no factor away without it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn evidence_refusal(&self, body: &Value) -> Option<Outcome> {
+        let said = self.evidence_of(body).encode_utf16().count();
+        let short = self.deps.mode.requires_evidence_to_clear_factor()
+            && said < MIN_EVIDENCE;
+        short.then(|| {
+            refused(
+                codes::STS_ADMIN_0916,
+                vec![format!(
+                    "Say in `evidence` how this person's identity was \
+                     verified, in at least {MIN_EVIDENCE} characters. It is \
+                     recorded in the audit log."
+                )],
+            )
+        })
+    }
+
+    /// `endFactorSessions()` as a removal at the console asks for it.
+    /// `ending` is the factor in words.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn end_factor_sessions(
+        &self,
+        who: &str,
+        factor: &Value,
+        via: &str,
+        actor: &str,
+        ending: &str,
+    ) -> Value {
+        let door = if via == "api" {
+            "/admin-api/users"
+        } else {
+            "the admin console"
+        };
+        let actor = if actor.is_empty() { who } else { actor };
+        self.accounts.end_factor_sessions(
+            who,
+            factor,
+            &json!({"actor": actor, "channel": via,
+                "initiatingEntity": "admin",
+                "by": format!("an administrator removing {ending} ({door})")}),
+        )
+    }
+
     fn clear_factor(
         &self,
         factor: &Factor,
@@ -167,20 +220,10 @@ impl People {
                 vec![format!("Name the person whose {}.", factor.asked)],
             );
         }
-        let evidence = js::or_empty(body.get("evidence"));
-        let evidence = js::slice_utf16(js::trim(&evidence), MOST_EVIDENCE);
-        if d.mode.requires_evidence_to_clear_factor()
-            && evidence.encode_utf16().count() < MIN_EVIDENCE
-        {
-            return refused(
-                codes::STS_ADMIN_0916,
-                vec![format!(
-                    "Say in `evidence` how this person's identity was \
-                     verified, in at least {MIN_EVIDENCE} characters. It is \
-                     recorded in the audit log."
-                )],
-            );
+        if let Some(unproved) = self.evidence_refusal(body) {
+            return unproved;
         }
+        let evidence = self.evidence_of(body);
         let is_key = factor.kind == "webauthn";
         let id = js::or_empty(body.get("credentialId"));
         let removed = d.credentials.remove_factor(&who, factor.kind, &id);
@@ -191,20 +234,7 @@ impl People {
             what["credentialId"] = json!(id);
         }
         let ended = ok.then(|| {
-            let door = if via == "api" {
-                "/admin-api/users"
-            } else {
-                "the admin console"
-            };
-            let actor = if actor.is_empty() { &who } else { actor };
-            self.accounts.end_factor_sessions(
-                &who,
-                &what,
-                &json!({"actor": actor, "channel": via,
-                    "initiatingEntity": "admin",
-                    "by": format!("an administrator removing {} ({door})",
-                                  factor.ending)}),
-            )
+            self.end_factor_sessions(&who, &what, via, actor, factor.ending)
         });
         let (verb, thing) = factor.row;
         let mut detail =
@@ -243,6 +273,13 @@ impl People {
                 change["friendlyName"] = json!(js::or_empty(gone.get("label")));
             }
             d.signals.credential_changed(&change);
+        } else {
+            d.signals.recovery_information_changed(&json!({
+            "username": who, "changeType": "delete",
+            "initiatingEntity": "admin", "via": via,
+            "reasonAdmin": format!(
+                "An administrator cleared the recovery codes of {who}."
+            )}));
         }
         result.value["sessionsEnded"] = ended["sessionsEnded"].clone();
         result.value["message"] =

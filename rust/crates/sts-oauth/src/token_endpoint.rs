@@ -1205,10 +1205,10 @@ impl TokenEndpoint {
                 self.client_credentials(&issuing, &scope, &resources).await
             }
             "authorization_code" => {
-                self.authorization_code(&issuing, spent).await
+                Box::pin(self.authorization_code(&issuing, spent)).await
             }
-            "refresh_token" => self.refresh_grant(&issuing).await,
-            exchange::GRANT => self.token_exchange(&issuing).await,
+            "refresh_token" => Box::pin(self.refresh_grant(&issuing)).await,
+            exchange::GRANT => Box::pin(self.token_exchange(&issuing)).await,
             crate::ciba::GRANT_TYPE => self.ciba_grant(&issuing).await,
             crate::device_authorization::GRANT_TYPE => {
                 self.device_grant(&issuing).await
@@ -1224,7 +1224,7 @@ impl TokenEndpoint {
             pre_authorized::GRANT => {
                 self.pre_authorized_grant(&issuing, &resources).await
             }
-            uma::GRANT => self.uma_grant(&issuing).await,
+            uma::GRANT => Box::pin(self.uma_grant(&issuing)).await,
             "password" if self.passwords.is_some() => {
                 self.password_grant(&issuing, &scope, &resources).await
             }
@@ -2938,6 +2938,16 @@ impl TokenEndpoint {
                 Act::superseded(),
             );
         }
+        // A refresh is the person still using the grant: one that signs in
+        // once and refreshes for months is no dormant account.
+        let person = s(claims.get("username"));
+        if let Some(records) = self
+            .records
+            .as_ref()
+            .filter(|_| refreshed.is_ok() && !person.is_empty())
+        {
+            records.note_activity(&person, &s(claims.get("sub")));
+        }
         self.respond(refreshed)
     }
 
@@ -2982,7 +2992,8 @@ impl TokenEndpoint {
     }
 
     /// Whether the issuance policy lets this grant's tokens be issued, with
-    /// what it is asked about settled first.
+    /// what it is asked about settled first. What conditional access holds
+    /// them to is kept in `opts`, for whoever issues them.
     fn admitted(
         &self,
         issuing: &Issuing<'_>,
@@ -4044,10 +4055,10 @@ struct Mint {
     /// The longest the access token may live, in seconds: what its details
     /// allow, or an external decision point.
     most_s: Option<f64>,
-    /// The longest the grant lets it live, in seconds.
-    cap_s: Option<i64>,
     /// What conditional access holds the tokens to.
     caps: crate::issuance::Caps,
+    /// The longest the grant lets it live, in seconds.
+    cap_s: Option<i64>,
     /// The registered device the request proved, `Null` for none.
     device: Json,
     /// Native SSO's secret: the one the second application exchanged.

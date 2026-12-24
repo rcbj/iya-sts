@@ -30,6 +30,9 @@ pub trait RowStore: Send + Sync {
     /// `attachPki(scope, row)`: hold it, and write it where rows persist;
     /// `None` REMOVES it everywhere.
     fn attach(&self, scope: &str, row: Option<&Json>);
+    /// The realm of this scope is gone: what this process holds of it goes,
+    /// and nothing is written, since its removal takes the stored row.
+    fn forget(&self, scope: &str);
     /// `pkiAll()`'s scope ids.
     fn scopes(&self) -> Vec<String>;
     /// Whether the rows survive a restart (`keystore.persists()`).
@@ -41,6 +44,7 @@ pub trait RowStore: Send + Sync {
 /// Rows held in this process only.
 #[derive(Default)]
 pub struct MemoryRows {
+    // realm: forgotten with it.
     rows: Mutex<BTreeMap<String, Json>>,
 }
 
@@ -64,6 +68,10 @@ impl RowStore for MemoryRows {
             .unwrap_or_else(PoisonError::into_inner)
             .get(scope)
             .cloned()
+    }
+
+    fn forget(&self, scope: &str) {
+        self.attach(scope, None);
     }
 
     fn attach(&self, scope: &str, row: Option<&Json>) {

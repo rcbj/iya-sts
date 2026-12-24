@@ -67,6 +67,8 @@ pub struct Stack {
     pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
     /// Who hears of a changed or compromised credential.
     pub signals: crate::account_events::Signals,
+    /// The dormant and the disabled accounts.
+    pub review: Arc<crate::account_review::AccountReview>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -125,6 +127,8 @@ pub struct Stack {
     pub admin: Arc<crate::admin_api::AdminStack>,
     /// The directory's back-link repair, which a test runs by itself.
     pub back_links: Arc<crate::admin_api::back_links::BackLinkRepair>,
+    /// The revocation lists the directory answers with.
+    pub crls: Arc<crate::crl_directory::CrlDirectory>,
     /// `tls.listenerKeys` (#162, #264): each node's own listener key, kept
     /// where minted state persists, keyed `<unit>@<node>`.
     pub listener_keys: SharedMap<Json>,
@@ -198,13 +202,23 @@ impl CommitLog for PersistenceCommits {
         self.0.upgrade().map_or(0, |p| p.write_position())
     }
 
-    fn through(&self, _position: u64) -> BoxFuture<'_, Result<(), String>> {
+    fn through(
+        &self,
+        since: u64,
+        _position: u64,
+    ) -> BoxFuture<'_, Result<(), String>> {
         let p = self.0.upgrade();
         Box::pin(async move {
             let Some(p) = p else {
                 return Ok(());
             };
-            p.settle_writes().await
+            p.settle_writes().await?;
+            // A scheduled flush may have taken this request's write first
+            // and found that the store can never hold it.
+            if p.lost_since(since) {
+                return Err(sts_store::minted::DROPPED.to_string());
+            }
+            Ok(())
         })
     }
 }
@@ -387,10 +401,14 @@ async fn guarded(
     // a refusal keeps what it recorded (a failed attempt counted, a code
     // spent), and a failure keeps nothing.
     let name = format!("{} {}", request.method(), request.uri().path());
-    let ended = guard
-        .units
-        .run(&name, next.run(request), |r| !sts_http::undoes(r))
-        .await;
+    let work = async {
+        let response = next.run(request).await;
+        if sts_http::let_nobody_act(&response) {
+            sts_core::unit::let_nobody_act();
+        }
+        response
+    };
+    let ended = guard.units.run(&name, work, |r| !sts_http::undoes(r)).await;
     let response = match ended {
         Ended::Committed(response) | Ended::RolledBack(response) => response,
         // Never the success of an operation that was undone.
@@ -403,6 +421,16 @@ async fn guarded(
         Ok(()) => response,
         Err(_) => unavailable(codes::STS_STORE_0066),
     }
+}
+
+/// The slot of the entries' follower, where it is empty: without it no
+/// evidence of a verification is filed by when it is to be deleted, and it
+/// is kept too long with nothing to show it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn not_followed(
+    signals: &crate::account_events::Signals,
+) -> Option<&'static str> {
+    (!signals.followed()).then_some("the retention of identity evidence")
 }
 
 impl Stack {
@@ -443,9 +471,9 @@ impl Stack {
         );
         let handles = StoreHandles::new();
         let directory = Arc::new(MemoryDirectory::default());
+        directory.follow(&lifecycle);
         // What changes an account, said to the receivers (`family_ssf`).
         let signals = crate::account_events::Signals::default();
-        directory.observed_by(Arc::new(signals.clone()));
         signals.hear_settings(&settings);
         let index = sts_directory::LiveIndex::new(directory.clone());
 
@@ -512,6 +540,21 @@ impl Stack {
             });
             Arc::new(sts_audit::AuditLog::new(ports))
         };
+        lifecycle.forgotten_by(&audit);
+        // Who was last active when, and who is disabled since when: told of
+        // every entry written, as the receivers are.
+        let review = crate::account_review::AccountReview::declare(
+            &lifecycle,
+            &handles,
+            settings.clone(),
+            registry.clone(),
+            directory.clone(),
+            index.clone(),
+        );
+        directory.observed_by(Arc::new(crate::account_review::Observers {
+            review: review.clone(),
+            signals: signals.clone(),
+        }));
 
         // The scheduler's run rows: persisted, tombstoned, merged by rank,
         // each row's expiry the scheduler's own (a forward reference, read
@@ -667,6 +710,15 @@ impl Stack {
         if scheduler_slot.set(Arc::downgrade(&scheduler)).is_err() {
             return Err("the scheduler was built twice".to_string());
         }
+        let runs = Arc::downgrade(&scheduler);
+        lifecycle.on_remove(Arc::new(move |id: &str| {
+            let fenced = runs.upgrade().map_or(0, |s| s.forget_realm(id));
+            if fenced > 0 {
+                tracing::info!(
+                    "scheduler: {fenced} run(s) in the removed realm                      \"{id}\" may write nothing more."
+                );
+            }
+        }));
         scheduler.register_history_job()?;
         scheduler
             .register(threads.lateness_job(settings.clone(), &node_name))?;
@@ -868,6 +920,7 @@ impl Stack {
             mode.clone(),
         );
         http.set_audit(audit.clone());
+        lifecycle.forgotten_by(&http);
         let root = sts_http::files::WebRoot::from_env();
         let version_info = sts_core::version::load(&root.0);
         let version = version_info.version.clone();
@@ -995,6 +1048,7 @@ impl Stack {
                 settings: settings.clone(),
                 mode: mode.clone(),
                 selected: selected.clone(),
+                review: review.clone(),
                 // The identity register (apis4) is told after the
                 // directory has the entry, as Node's recordAuthentication()
                 // writes its row once the user observer has run.
@@ -1014,6 +1068,11 @@ impl Stack {
                 }),
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
+        let attested = Arc::new(crate::passkey_trust::PasskeyTrust {
+            settings: settings.clone(),
+            persistence: persistence.clone(),
+            trust: trust.clone(),
+        });
         let told = Arc::new(sts_logout::wiring::BackSlot::default());
         // THE REGISTER OF DEVICES (`common/devices.ts`), before the sign-in
         // service, which recognises them.
@@ -1060,8 +1119,24 @@ impl Stack {
                 signals: Arc::new(signals.clone()),
                 gate: signin_gate.clone(),
                 crypto: threads.crypto.clone(),
+                attested: attested.clone(),
                 backchannel: Some(told.clone()),
+                session_management: Some(Arc::new(
+                    sts_oauth::session_management::BrowserStateCookie(
+                        settings.clone(),
+                    ),
+                )),
                 transactions: transactions.clone(),
+            },
+        );
+        lifecycle.forgotten_by(&signin.sessions);
+        crate::realm_removal::declare(
+            &lifecycle,
+            &crate::realm_removal::Leaving {
+                sessions: signin.sessions.clone(),
+                directory: directory.clone(),
+                persistence: persistence.clone(),
+                signals: signals.clone(),
             },
         );
         let who = Arc::new(crate::who::Who {
@@ -1163,6 +1238,7 @@ impl Stack {
         let gnap = crate::family_gnap::Seam::default();
         let custom = Arc::new(crate::claim_sets::Issuing::over(
             &crate::admin_api::RegisterParts {
+                lifecycle: lifecycle.clone(),
                 devices: devices.clone(),
                 signals: signals.clone(),
                 // It reads claims, and changes no application.
@@ -1214,11 +1290,11 @@ impl Stack {
                     let facts = signin.signin.facts.clone();
                     Arc::new(move |client: &str| facts.client_display(client))
                 },
-                catalogs: Arc::new(sts_http::i18n::Catalogs::load(
+                catalogs: sts_http::i18n::Catalogs::shared(
                     &sts_http::i18n::Catalogs::dir_in(
                         &sts_http::files::WebRoot::from_env().0,
                     ),
-                )),
+                ),
                 tokens: tokens.clone(),
                 credentials: signin.signin.credentials.clone(),
                 records: records.clone(),
@@ -1236,6 +1312,12 @@ impl Stack {
         if !forgetters.approvals(Arc::new(oauth.gnap.clone())) {
             tracing::warn!("gnap: the approvals were given to another.");
         }
+        crate::admin_api::person_delete::forget_holdings(
+            &forgetters,
+            &signin.signin,
+            &oauth.consent.register,
+            &identities,
+        );
 
         // THE PROTOCOL-INDEPENDENT SIGN-OUT (`common/protocol_stack.ts`'s
         // 23a, second to last): `/logout`, `/logout/signed-out`, and the
@@ -1284,10 +1366,12 @@ impl Stack {
                 artifacts: artifacts.clone(),
                 devices: devices.clone(),
                 trust: trust.clone(),
+                branding: surfaces.branding.clone(),
                 claim_sets,
                 directory_ports: directory_ports.clone(),
                 documents: documents.clone(),
                 signals: signals.clone(),
+                review: review.clone(),
                 claims: enroll_claims.clone(),
                 scheduler: scheduler.clone(),
                 settings: settings.clone(),
@@ -1300,12 +1384,13 @@ impl Stack {
                 oauth: oauth.clone(),
                 sessions: signin.sessions.clone(),
                 credentials: signin.signin.credentials.clone(),
+                profiles: signin.profiles.clone(),
                 webauthn: signin.signin.webauthn.clone(),
-                catalogs: Arc::new(sts_http::i18n::Catalogs::load(
+                catalogs: sts_http::i18n::Catalogs::shared(
                     &sts_http::i18n::Catalogs::dir_in(
                         &sts_http::files::WebRoot::from_env().0,
                     ),
-                )),
+                ),
                 version: version_info,
                 logout: logout.logout.clone(),
                 identities,
@@ -1315,9 +1400,17 @@ impl Stack {
                 clustered,
                 selected: selected.clone(),
                 forgetters: forgetters.clone(),
+                breached: signin.breached.clone(),
                 transactions: transactions.clone(),
             },
         );
+        signin.breached.register_caches(&caches);
+        signin
+            .breached
+            .asked_through(Arc::new(crate::breach_ranges::Ranges {
+                door: trust.outbound.clone(),
+                settings: settings.clone(),
+            }));
         let authn_routes = authn_routes.merge(admin.router());
         let admin_stack = admin;
         if clients_say
@@ -1345,6 +1438,21 @@ impl Stack {
             &handles,
         );
         scheduler.register(back_links.clone().job())?;
+        // The revocation lists at their ldap:// addresses.
+        let crls = Arc::new(crate::crl_directory::CrlDirectory {
+            admin: admin_stack.clone(),
+            units: units.clone(),
+            settings: settings.clone(),
+            crypto: threads.crypto.clone(),
+            numbers: Arc::new(crate::crl_directory::CrlNumbers::new(Arc::new(
+                sts_store::counters::StoreCounters::new(&persistence),
+            ))),
+            saved: Arc::default(),
+            authority: OnceLock::new(),
+        });
+        scheduler.register(crls.clone().job())?;
+        scheduler.register(review.job(&units))?;
+        admin_stack.mail.started(&scheduler, &signals)?;
         // SAML 2.0 (`10a`, #444 phase 7): its stores under Node's handles,
         // declared before the store opens.
         let saml = crate::saml::SamlStack::declare(
@@ -1487,6 +1595,8 @@ impl Stack {
             certifier,
             admin: admin_stack,
             back_links,
+            crls,
+            review,
             listener_keys,
             watch,
             node_name,
@@ -1512,6 +1622,7 @@ impl Stack {
         if self.oauth.uma.family().is_none() {
             out.push("a person's claims tokens of User-Managed Access");
         }
+        out.extend(not_followed(&self.signals));
         out
     }
 
@@ -1551,6 +1662,7 @@ impl Stack {
         // another process stored first is the one kept) — or, where keys do
         // not persist, made for this run.
         if let Some(sets) = self.persistence.key_sets() {
+            self.lifecycle.forgotten_by(&sets);
             sets.open_or_make("").await?;
         }
         // THE CERTIFICATE AUTHORITY (`pki.start()`, after the keystore and
@@ -1565,7 +1677,10 @@ impl Stack {
             self.registry.clone(),
             self.trust.authorities_changed(),
             self.certifier.branches(),
+            self.crls.saved.clone(),
         );
+        self.lifecycle.forgotten_by(&authority);
+        self.lifecycle.forgotten_by(&self.certifier);
         let realm_ids: Vec<String> =
             realms.iter().map(|r| r.id.clone()).collect();
         let starting = authority.clone();
@@ -1576,6 +1691,9 @@ impl Stack {
             .map_err(|e| e.to_string())?;
         self.trust.certificates_of(authority.clone());
         self.certifier.opened(authority.clone());
+        if self.crls.authority.set(authority.clone()).is_err() {
+            tracing::debug!("pki: the lists' authority was already there.");
+        }
         // The default realm's keys are certified before anything is served;
         // another realm's when its keys are first asked for.
         if self.persistence.key_sets().is_some() {
@@ -1608,6 +1726,9 @@ impl Stack {
             .api
             .share_csrf(&self.persistence.cluster_secrets().text("csrf")?);
         self.admin.first_start(&self.units).await?;
+        if let Some(problem) = self.admin.mail.startup_problem().await {
+            return Err(problem);
+        }
         self.oauth.reload_directory();
         // The node joined at the store's cluster gate, before the restore.
         // The run rows the store gave back went through the run store's
@@ -1663,6 +1784,7 @@ impl Stack {
                     .value_of("pki.publishCrlToDirectory")
                     .as_bool(),
                 self.threads.crypto.clone(),
+                self.crls.numbers.clone(),
             ));
             // ACME, EST and SCEP (23e-g): one registration, issuing through
             // the authority's `issue_enrolled()`.
@@ -1991,8 +2113,10 @@ mod tests {
                 "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 2, "cryptoQueueLimit": QUEUE },
                 // This counts the crypto queue, and the first run of
-                // `spiffe.authority-rotation` would have a place in it.
+                // `spiffe.authority-rotation` would have a place in it, as
+                // would the signing of the revocation lists.
                 "spiffe": { "enabled": false },
+                "pki": { "publishCrlToDirectory": false },
             })))
             .unwrap(),
         );
@@ -2061,8 +2185,10 @@ mod tests {
                 "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 1, "cryptoQueueLimit": 64 },
                 // This counts the crypto queue, and the first run of
-                // `spiffe.authority-rotation` would have a place in it.
+                // `spiffe.authority-rotation` would have a place in it, as
+                // would the signing of the revocation lists.
                 "spiffe": { "enabled": false },
+                "pki": { "publishCrlToDirectory": false },
             })))
             .unwrap(),
         );

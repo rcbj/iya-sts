@@ -69,22 +69,44 @@ pub(super) struct Pushes {
     waiting: Mutex<HashMap<u64, oneshot::Sender<()>>>,
     /// Tasks that push, from their start to what they came to.
     begun: AtomicUsize,
+    /// The same, by the realm they are of: what a realm's removal waits for.
+    // realm: only while something of it is on its way.
+    of_realm: Mutex<HashMap<String, usize>>,
     ended: Notify,
 }
 
 /// One such task, however it ends.
-struct Begun(Arc<Pushes>);
+struct Begun(Arc<Pushes>, String);
 
 impl Begun {
     fn of(pushes: &Arc<Pushes>) -> Begun {
         pushes.begun.fetch_add(1, Ordering::AcqRel);
-        Begun(pushes.clone())
+        let realm = realm::current_id();
+        let mut all = pushes
+            .of_realm
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *all.entry(realm.clone()).or_default() += 1;
+        drop(all);
+        Begun(pushes.clone(), realm)
     }
 }
 
 impl Drop for Begun {
     fn drop(&mut self) {
         self.0.begun.fetch_sub(1, Ordering::AcqRel);
+        let mut all = self
+            .0
+            .of_realm
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(left) = all.get_mut(&self.1) {
+            *left -= 1;
+            if *left == 0 {
+                all.remove(&self.1);
+            }
+        }
+        drop(all);
         self.0.ended.notify_waiters();
     }
 }
@@ -97,6 +119,7 @@ impl Pushes {
             gate: PushGate::default(),
             waiting: Mutex::default(),
             begun: AtomicUsize::new(0),
+            of_realm: Mutex::default(),
             ended: Notify::new(),
         }
     }
@@ -110,14 +133,23 @@ impl Pushes {
                 "concurrency": concurrency, "backlog": backlog })
     }
 
-    /// Until nothing is being pushed or waits to be.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn idle(&self) {
+    /// Until nothing of a realm is being told, or pushed, or waits to be.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn idle_in(&self, realm: &str) {
+        self.until(|| {
+            let all =
+                self.of_realm.lock().unwrap_or_else(PoisonError::into_inner);
+            !all.contains_key(realm)
+        })
+        .await;
+    }
+
+    async fn until(&self, idle: impl Fn() -> bool) {
         loop {
             // Asked for before the look, so an end between the two is heard.
             let mut ended = std::pin::pin!(self.ended.notified());
             ended.as_mut().enable();
-            if self.begun.load(Ordering::Acquire) == 0 {
+            if idle() {
                 return;
             }
             ended.await;

@@ -201,6 +201,7 @@ pub fn base_dn_of_domain(domain: &str) -> String {
 
 /// The registry of defined realms and the questions asked of it.
 pub struct RealmRegistry {
+    // realm: the registry itself; `forget()` takes it out.
     defined: RwLock<IndexMap<String, Arc<Realm>>>,
     default: Arc<Realm>,
     environment: Arc<dyn RealmEnvironment>,

@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+# What a program started by cargo reads its files from (the locales, the
+# prose): this repository, where the image has /usr/src/sts. A value that is
+# set already stays.
+[env]
+STS_WEB_ROOT = { value = "..", relative = true }

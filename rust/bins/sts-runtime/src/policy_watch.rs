@@ -16,6 +16,7 @@
 //! numbered, because the process stopped or the counter was out, is numbered
 //! when the policies are next listed.
 
+use std::cell::Cell;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
@@ -23,7 +24,7 @@ use async_trait::async_trait;
 use serde_json::Value as Json;
 use sts_cluster::scheduler::{ClaimRefused, Claims};
 use sts_core::counters::{Advance, Counters};
-use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::realm_lifecycle::{ForgetsRealm, RealmLifecycle};
 use sts_core::realm_store::StoreHandles;
 use sts_core::unit;
 use sts_directory::EntryExt;
@@ -48,6 +49,26 @@ const CLAIM_POLL: Duration = Duration::from_millis(100);
 const NUMBER_TRIES: usize = 50;
 /// The class that says what the container's two attributes are.
 const REPOSITORY_CLASS: &str = "xacmlPolicyRepository";
+
+thread_local! {
+    /// Set while the first policy of a realm is written.
+    static SEEDING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The first policy of a realm being built is no change to number: like one
+/// from before there were numbers it gets its own once the policies are
+/// asked for, and nothing is written behind the start's back.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn seeding<R>(seed: impl FnOnce() -> R) -> R {
+    struct Until(bool);
+    impl Drop for Until {
+        fn drop(&mut self) {
+            SEEDING.set(self.0);
+        }
+    }
+    let _until = Until(SEEDING.replace(true));
+    seed()
+}
 
 /// What the numbering is made of.
 pub struct Numbering {
@@ -88,13 +109,15 @@ impl PolicyWatch {
                 minted.fan_in().remote_rows(COUNTS, Some(realm), id)
             })
         };
-        Arc::new(PolicyWatch {
+        let watch = Arc::new(PolicyWatch {
             monitor: Monitor::declare(lifecycle, handles, Arc::new(others)),
             runtime: Handle::current(),
             revisions: OnceLock::new(),
             points: OnceLock::new(),
             embedded: OnceLock::new(),
-        })
+        });
+        lifecycle.forgotten_by(&watch);
+        watch
     }
 
     /// Changes are numbered from here on, through the families' copy.
@@ -146,7 +169,9 @@ impl PolicyWatch {
         let me: Weak<PolicyWatch> = Arc::downgrade(self);
         Arc::new(move |realm, what| {
             if let Some(me) = me.upgrade() {
-                me.soon(realm);
+                if !SEEDING.get() {
+                    me.soon(realm);
+                }
                 me.tell(realm, what);
             }
             Ok(())
@@ -191,6 +216,14 @@ impl PolicyWatch {
             };
             drop(unit::background("a policy change's number", task));
         });
+    }
+}
+
+impl ForgetsRealm for PolicyWatch {
+    fn forget_realm(&self, realm: &str) {
+        if let Some((revisions, _)) = self.revisions.get() {
+            revisions.forget(realm);
+        }
     }
 }
 

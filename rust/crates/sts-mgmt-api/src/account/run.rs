@@ -19,6 +19,7 @@ use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
+use sts_core::mode::Mode;
 use sts_core::transactions::declared;
 use sts_http::method_refusal;
 use sts_transactions::{Ask, Caller, Refusal};
@@ -32,6 +33,21 @@ use crate::request::{check_declared, check_headers, parse_query};
 /// `AccountApi.API_VERSION`: the document's version where the build may not
 /// be shown.
 const API_VERSION: &str = "1";
+
+/// `document(req)`: the account API's OpenAPI document as a base serves it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn document(mode: &Mode, version: &str, base: &str) -> Json {
+    let mut document = DOCUMENT.clone();
+    let version = if mode.publishes_build_detail() {
+        version
+    } else {
+        API_VERSION
+    };
+    document["info"]["version"] = json!(version);
+    document["servers"] = json!([{ "url": base }]);
+    document
+}
+
 /// This document's name in the table of marked operations.
 const DOC: &str = "account";
 /// `ssh_user_ca.ts`'s narrower scope for its three operations.
@@ -465,17 +481,9 @@ impl AccountApi {
         }))
     }
 
-    /// `document(req)`.
     fn document(&self, base: &str) -> Json {
-        let mut document = DOCUMENT.clone();
-        let version = if self.services.mode.publishes_build_detail() {
-            self.services.version.version.as_str()
-        } else {
-            API_VERSION
-        };
-        document["info"]["version"] = json!(version);
-        document["servers"] = json!([{ "url": base }]);
-        document
+        let services = &self.services;
+        document(&services.mode, &services.version.version, base)
     }
 
     fn recent_auth_s(&self) -> i64 {

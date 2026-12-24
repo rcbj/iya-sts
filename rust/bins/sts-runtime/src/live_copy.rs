@@ -20,6 +20,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use sts_core::order::{holding, Rank};
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::settings::Settings;
 use sts_directory::ports::DirectoryJournal;
@@ -162,6 +163,7 @@ impl LiveCopy {
     // A hot path (every access decision), so it carries no span.
     /// The live directory's change count this copy is current to.
     pub fn seen(&self) -> u64 {
+        let _order = holding(Rank::CopyMadeAt);
         self.made_at
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -232,8 +234,10 @@ impl LiveCopy {
         // The tree first: who writes back has it when it comes for the count
         // ([`LiveCopy::wrote`]).
         let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+        let _order = holding(Rank::CopyMadeAt);
         let mut at =
             self.made_at.lock().unwrap_or_else(PoisonError::into_inner);
+        let _then = holding(Rank::CopyPassedOver);
         let mut passed = self
             .passed_over
             .lock()
@@ -348,6 +352,7 @@ impl LiveCopy {
         if self.live.changes() != before + applied {
             return;
         }
+        let _order = holding(Rank::CopyMadeAt);
         let mut at =
             self.made_at.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(at) = at.as_mut().filter(|at| at.0 == before) {

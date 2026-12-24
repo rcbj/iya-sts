@@ -21,7 +21,7 @@ use sts_core::settings::Settings;
 use sts_core::unit::Around;
 use sts_directory::Directory;
 use sts_mgmt_api::families::Asked;
-use sts_mgmt_api::setup::Answered;
+use sts_mgmt_api::setup::{Answered, Retiring};
 use sts_store::persistence::{MemoryDirectory, Persistence};
 
 use crate::admin_api::{LiveDir, RegisterParts, Registers};
@@ -94,6 +94,18 @@ pub trait Family: Send + Sync {
     /// call [`Door::act`]; it writes with [`Door::act_in_turn`].
     fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
         let _ = asked;
+        None
+    }
+
+    /// A read of `/admin-api` that waits for the store, by its
+    /// operationId, at the request's base URL. It is asked in the request's
+    /// realm, and holds no lock.
+    fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        let _ = (operation, base);
         None
     }
 }
@@ -228,6 +240,7 @@ impl Door {
         dir: Arc<LiveDir>,
         serial: Arc<tokio::sync::Mutex<()>>,
     ) -> Door {
+        dir.written_at(&serial);
         Door {
             dir,
             one: Mutex::new(()),
@@ -323,6 +336,7 @@ impl Door {
 /// request asks for only once the name is its own here.
 #[derive(Default)]
 pub struct Names {
+    // realm: only while one request runs.
     held: Mutex<std::collections::HashSet<String>>,
     given_back: std::sync::Condvar,
 }
@@ -436,6 +450,7 @@ impl Shared {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(deps: FamilyDeps) -> Arc<Shared> {
         let registers = Registers::over(&RegisterParts {
+            lifecycle: deps.lifecycle.clone(),
             devices: deps.devices.clone(),
             signals: deps.signals.clone(),
             claims: deps.claims.clone(),
@@ -459,6 +474,7 @@ impl Shared {
             &registers,
             &deps.watch,
         ));
+        deps.lifecycle.forgotten_by(&engines.store);
         deps.watch.number(crate::policy_watch::Numbering {
             store: engines.store.clone(),
             door: door.clone(),
@@ -677,6 +693,16 @@ impl Families {
             .iter()
             .find(|f| f.administers(asked.family))
             .and_then(|f| f.admin(asked))
+    }
+
+    /// The family's read that waits for the store.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        self.0.iter().find_map(|f| f.waits(operation, base))
     }
 }
 

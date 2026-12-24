@@ -37,6 +37,8 @@
 //! the document, and released otherwise, which is Node's outcome for every
 //! request: a forged document reserves nothing that outlives its refusal.
 
+pub mod list;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -100,6 +102,12 @@ pub trait UsedStore: Send + Sync {
         key: &'a str,
         now_ms: i64,
     ) -> UsedFuture<'a, Result<Option<Row>, String>>;
+    /// A page of a realm's live rows (`listUsedAssertions()`).
+    fn list<'a>(
+        &'a self,
+        realm: &'a str,
+        asked: &'a sts_store::driver::UsedAsked,
+    ) -> UsedFuture<'a, Result<sts_store::driver::UsedPage, String>>;
 }
 
 /// No database: the history is this process's.
@@ -134,6 +142,13 @@ impl UsedStore for NoStore {
         _now_ms: i64,
     ) -> UsedFuture<'a, Result<Option<Row>, String>> {
         Box::pin(async { Ok(None) })
+    }
+    fn list<'a>(
+        &'a self,
+        _realm: &'a str,
+        _asked: &'a sts_store::driver::UsedAsked,
+    ) -> UsedFuture<'a, Result<sts_store::driver::UsedPage, String>> {
+        Box::pin(async { Err("no store".to_string()) })
     }
 }
 
@@ -275,6 +290,7 @@ pub struct UsedAssertions {
     pub store: Arc<dyn UsedStore>,
     pub sealer: Arc<dyn Sealer>,
     pub now_ms: Arc<dyn Fn() -> i64 + Send + Sync>,
+    // realm: forgotten with it.
     memory: Mutex<HashMap<(String, String), Row>>,
 }
 
@@ -863,6 +879,16 @@ pub async fn reserve_request_object(
             accepted: false,
         });
     out
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for UsedAssertions {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.memory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(realm, _), _| realm != id);
+    }
 }
 
 #[cfg(test)]

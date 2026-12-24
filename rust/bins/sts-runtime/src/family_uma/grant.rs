@@ -91,7 +91,11 @@ fn answered(refusal: Refusal) -> Answer {
     if let sts_oauth::answer::Body::Json(Json::Object(body)) = &mut out.body {
         body.extend(refusal.extra);
     }
-    out
+    // The request now waits for its owner, in the name of whoever asked.
+    match refusal.error {
+        SUBMITTED => out.acted(),
+        _ => out,
+    }
 }
 
 fn bad(code: ErrorCode, error: &'static str, why: &str) -> Refusal {
@@ -924,8 +928,10 @@ fn undecided(code: ErrorCode) -> Refusal {
     Refusal::new(500, code, "server_error", why)
 }
 
+const SUBMITTED: &str = "request_submitted";
+
 fn submitted(why: &str, ticket: &str) -> Refusal {
-    Refusal::new(403, codes::STS_UMA_0405, "request_submitted", why)
+    Refusal::new(403, codes::STS_UMA_0405, SUBMITTED, why)
         .with("ticket", json!(ticket))
         .with("interval", json!(POLL_INTERVAL_S))
 }
@@ -1034,5 +1040,21 @@ impl UserManagedAccess for Seam {
             "summary": "A UMA persisted claims token was revoked.",
         }));
         RevokedPct::Gone
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_submitted_request_is_an_act() {
+        let is_an_act = |refusal: Refusal| {
+            let response = answered(refusal).into_response();
+            !sts_http::let_nobody_act(&response)
+        };
+        assert!(is_an_act(submitted("It waits.", "t1")));
+        let code = codes::STS_UMA_0405;
+        assert!(!is_an_act(Refusal::new(403, code, "request_denied", "No.")));
     }
 }

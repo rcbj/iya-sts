@@ -131,7 +131,11 @@ impl CommitLog for Process {
     fn position(&self) -> u64 {
         self.position.load(Ordering::SeqCst)
     }
-    fn through(&self, position: u64) -> BoxFuture<'_, Result<(), String>> {
+    fn through(
+        &self,
+        _since: u64,
+        position: u64,
+    ) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             loop {
                 let woken = self.committed_now.notified();

@@ -789,6 +789,21 @@ fn values_of(given: &Value) -> Vec<String> {
 /// refusal and its code.
 pub type Supplied = Result<Vec<(String, Vec<String>)>, (ErrorCode, Value)>;
 
+// Asked for every attribute of an entry, so it carries no span: a hot path.
+/// The spelling in which a create takes an attribute, or none where it takes
+/// none of that name.
+pub fn creatable(name: &str, custom: &[EditableRow]) -> Option<String> {
+    let checked = check_create_values(name, &[], custom)
+        .and_then(|c| Some(c.get("name")?.as_str()?.to_string()));
+    checked.or_else(|| {
+        let fields = &TABLES.as_ref()?.person_fields;
+        fields
+            .iter()
+            .find(|one| one.eq_ignore_ascii_case(name.trim()))
+            .cloned()
+    })
+}
+
 /// `personAttributesFrom(given)`: every attribute a create carries, held
 /// to the catalogue and the editor's rows, in the order given; a name
 /// neither knows is STS-LDAP-0047 (every such name listed), a value the
