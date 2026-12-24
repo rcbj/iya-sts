@@ -32,6 +32,7 @@ const nodeCrypto = require('crypto');
 const log = require('bunyan').createLogger({ name: 'vc_status_cache',
   level: process.env.LOG_LEVEL || 'info' });
 
+const HttpStatus = require('../common/http_status');
 const realms = require('../common/realms');
 const stsCrypto = require('../common/crypto');
 const codec = require('../oid4vc/vc_status_codec');
@@ -68,7 +69,7 @@ async function run(t) {
             encodedList: codec.encodedList(Buffer.alloc(BITS / 8)) } }
         } : { sub: uri, iat: now, ttl: 600, status_list: codec.tslJson(
           { bits: 1, bytes: Buffer.alloc(16) }) };
-        return { ok: true, status: 200, contentType: '',
+        return { ok: true, status: HttpStatus.OK, contentType: '',
                  body: Buffer.from(stsCrypto.signJws(claims, alice.privateKey,
                    { algorithm: 'ES256', header: { alg: 'ES256',
                      typ: 'statuslist+jwt' } })) };
