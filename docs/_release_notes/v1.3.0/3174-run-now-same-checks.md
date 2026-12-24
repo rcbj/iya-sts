@@ -26,9 +26,12 @@ use the same checks as the operation a job belongs to:
   may be decided by the service's administrators or by that realm's. A realm's
   administrators are counted from the realm's own roster, and the service's
   count beside them.
+* **A service administrator's act on a realm** waits when two-person approval
+  is on in the default realm or in that realm, whichever address it is asked
+  at. A realm that turned it off did so for its own administrators only.
 * **Settings of the whole service.** At a realm's address, one request that
   changes both that realm's two-person approval and a setting with one value
   for every realm (`realms.*`, `workers.*` and the like) is refused with 400
   while the realm's approval is on. **Send the two separately.**
 
-The last five apply from 1.2.0.
+The last six apply from 1.2.0.

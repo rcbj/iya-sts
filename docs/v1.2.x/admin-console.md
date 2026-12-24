@@ -269,6 +269,12 @@ a setting and a realm's two-person approval is refused.
 Whether a service-wide act waits depends on two-person approval in the default
 realm, whichever realm's address it is asked at.
 
+A service administrator's act on a realm waits when two-person approval is on
+in the default realm **or** in that realm, whichever address it is asked at.
+Where only the default realm's is on, the act waits there, and only a service
+administrator decides it. A realm that turns two-person approval off does so
+for its own administrators, whose acts follow the realm's setting alone.
+
 **What the first administrator sees.** The console says the act is waiting. A
 program calling `/admin-api` gets HTTP **202** with `pending: true`,
 `approval.id`, and a `Location` header naming

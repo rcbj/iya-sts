@@ -25,7 +25,10 @@
 //   F. EITHER ROSTER DECIDES an act on one realm whose own setting is on:
 //      who is counted, who sees it, who may decide it, and only once;
 //   G. THE ADDRESS DOES NOT DECIDE whether an act is held, and a setting that
-//      lands on the whole process is no realm's business.
+//      lands on the whole process is no realm's business;
+//   H. A SERVICE ADMINISTRATOR'S ACT AT A REALM'S ADDRESS is held by the
+//      service's setting or the realm's, and the realm's own administrator's
+//      by the realm's alone.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -618,6 +621,87 @@ async function checks(t) {
             !seenIn('dcjobs', serviceRow.id),
             'G. held by the service\'s setting alone, it is the ' +
             'service\'s to decide', JSON.stringify([service, serviceRow]));
+
+    // H. A rotation of dcjobs's keys at its own address, by who asks and by
+    // which setting is on. dcjobs-b and dcjobs-c are the others who decide.
+    const KEYS = '/admin-api/keys/:action';
+    const rotateAs = function (caller) {
+      const made = exchange(KEYS, 'rotate', {}, caller, caller.realm);
+      const answered = within(function () {
+        return adminApi.holdForSecondAdministrator(
+          adminApi.ROUTES.filter(function (one) {
+            return one.method === 'POST' && one.route === KEYS;
+          })[0], KEYS, made.req, made.res);
+      });
+      const id = answered && made.captured.status === HttpStatus.ACCEPTED
+        ? JSON.parse(made.captured.text).approval.id : '';
+      return !id ? 'runs' : (dualControl.get(id) ? 'default' : 'dcjobs');
+    };
+    const table = [[true, false], [true, true], [false, true],
+                   [false, false]].map(function (on) {
+      config.setOverride('admin.dualControl', on[0]);
+      within(function () {
+        config.setOverride('admin.dualControl', on[1]);
+      });
+      return [rotateAs(admin), rotateAs(confined)].join();
+    });
+    t.check(table[0] === 'default,runs',
+            'H. the service\'s setting on and the realm\'s off, a service ' +
+            'administrator\'s rotation at the realm\'s address waits in the ' +
+            'default realm, and the realm\'s own administrator\'s runs',
+            JSON.stringify(table));
+    t.check(table.slice(1).join(' ') ===
+              'dcjobs,dcjobs dcjobs,dcjobs runs,runs',
+            'H. with the realm\'s on both wait in the realm, and with ' +
+            'neither on both run', JSON.stringify(table));
+    config.setOverride('admin.dualControl', true);
+    const opted = within(function () {
+      return { got: ask(KEYS, 'rotate', {}), state: dualControl.state() };
+    });
+    const optedId = (opted.got.body.approval || {}).id;
+    const optedRow = dualControl.get(optedId) || {};
+    const optedNo = optedId ? await decideAs('approve', optedId, confined)
+      : {};
+    t.check(optedRow.realm === 'dcjobs' && optedRow.also === '' &&
+            !seenIn('dcjobs', optedId) &&
+            optedNo.errorCode === 'STS-ADMIN-0970' &&
+            optedRow.status === 'pending' && opted.state.on === false &&
+            /waits in the default realm/.test(opted.state.why),
+            'H. a realm that opted out neither sees nor decides it, and its ' +
+            'page says where it waits', JSON.stringify([opted, optedNo]));
+    ranIn.length = 0;
+    cryptoMetadata.keysAction = function (req, body) {
+      ranIn.push(realms.currentId() + ' ' + body.action);
+      return { ok: true, message: 'stubbed' };
+    };
+    let optedYes = {};
+    try {
+      const made = exchange('/admin-api/approvals/:action', 'approve',
+                            { id: optedId }, second);
+      optedYes = await adminApi.decideHeld(made.req, made.res,
+        { action: 'approve', id: optedId });
+    } finally {
+      cryptoMetadata.keysAction = keysAction;
+    }
+    t.check(optedYes.ok === true && ranIn.join() === 'dcjobs rotate',
+            'H. another service administrator approves it, and it runs in ' +
+            'the realm', JSON.stringify([optedYes, ranIn]));
+    // Held in the realm while its setting was on, and turned off since.
+    within(function () {
+      config.setOverride('admin.dualControl', true);
+    });
+    const inRealm = within(function () {
+      return ask(KEYS, 'rotate', {});
+    });
+    within(function () {
+      config.setOverride('admin.dualControl', false);
+    });
+    const still = await decideAs('refuse',
+                                 (inRealm.body.approval || {}).id, confined);
+    t.check(still.ok === true,
+            'H. one waiting in the realm stays its administrators\' to ' +
+            'decide after the realm\'s setting is turned off',
+            JSON.stringify([inRealm, still]));
   } finally {
     config.setOverride('admin.dualControl', false);
   }

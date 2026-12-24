@@ -800,9 +800,13 @@ file's header argues each point. What a maintainer needs quickly:
   nor has a setting that lands on the process at any address
   (`config.isProcessWide()`); one posted unchanged is left out of the held
   body, and one changed together with the realm's own control is refused
-  (`splitProblem()`, `STS-ADMIN-1137`), or it would carry that past the realm.
+  (`splitProblem()`, `STS-ADMIN-1138`), or it would carry that past the realm.
   **Whether an act is held never depends on the address**: `heldRowFor()` reads
-  the setting of the holder and of the subject. The row's `realm` is where it runs. Adding an action
+  the setting of the holder and of the subject. **A service administrator's
+  act at a realm that turned the control off is held in the default realm while
+  the service's is on** (rcbj on #3174), and that realm has no say in it: its
+  opt-out is for its own administrators, whose acts follow its setting alone.
+  The row's `realm` is where it runs. Adding an action
   is one row; `tests/dual_control.js` I holds every row to a management API
   POST that mirrors a console page. **And one name in the model (#2671)**:
   a held body and an approved answer are held to the model of the operation

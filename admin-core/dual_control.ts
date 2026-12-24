@@ -632,7 +632,8 @@ class DualControl {
    * DECIDE IT (#3174): the settings read are those of the realm that would
    * hold the act (`holderOf()`) and of the one it is about (`subjectOf()`), so
    * a service-wide act is held by the service's setting at the address of a
-   * realm that turned its own off, too.
+   * realm that turned its own off, too. So is any act a service administrator
+   * asks for there; that realm's own administrators follow its setting alone.
    *
    * @param act - the act, as `holderOf()` takes it, its body as the schema
    *   passed it
@@ -754,15 +755,15 @@ class DualControl {
 
   /**
    * THE REALM THAT HOLDS AN ACT AND WHOSE ADMINISTRATORS DECIDE IT (#3174):
-   * the realm it was asked in, unless the act reaches past that realm — a
-   * page, action or setting `admin_scope.ts` refuses its own administrators,
-   * or another realm — and then the default realm, whose roster is the
-   * service's. Held in the realm asked in, an administrator who could not ask
-   * for such an act could approve it, and a realm with nobody in it would let
-   * it run at once by the single-administrator rule.
+   * the realm it was asked in, unless the act reaches past that realm
+   * (`reachesPast()`), and then the default realm, whose roster is the
+   * service's.
    *
-   * A reset of every setting names none, and clears more for a service
-   * administrator than for the realm's own (#3175), so who asked decides.
+   * SO IS A SERVICE ADMINISTRATOR'S ACT AT A REALM THAT TURNED THE CONTROL
+   * OFF, WHILE THE SERVICE'S IS ON (rcbj on #3174): the realm opted its own
+   * administrators out and not the service's, who would otherwise get round
+   * their own control by asking at its address. It is held as the same act
+   * asked for from the default realm is, and that realm has no say in it.
    *
    * @param act - `{ operationId, route, action, body, realm, requester }`:
    *   `realm` the other realm the act runs in, or '', and `requester` who
@@ -773,6 +774,41 @@ class DualControl {
     const { log, realms } = this.deps;
     log.debug("Entering DualControl.holderOf(). " + act.operationId);
     const here = String(realms.currentId() || realms.DEFAULT_ID);
+    const service = this.reachesPast(act) ||
+      (here !== realms.DEFAULT_ID && this.askedFromOutside(act) &&
+       !this.on(here) && this.on(realms.DEFAULT_ID));
+    log.debug("Leaving DualControl.holderOf(). " + service);
+    return service ? realms.DEFAULT_ID : here;
+  }
+
+  // Whether somebody other than this realm's own administrator asked: a
+  // service administrator, or a caller whose realm is not known, who is taken
+  // for one so that the stricter setting holds the act.
+  private askedFromOutside(act: Json): boolean {
+    const { log, realms } = this.deps;
+    log.debug("Entering DualControl.askedFromOutside().");
+    const from = String((act.requester && act.requester.realm) || '');
+    log.debug("Leaving DualControl.askedFromOutside(). " + from);
+    return from !== String(realms.currentId() || realms.DEFAULT_ID);
+  }
+
+  /**
+   * Whether an act reaches past the realm it is asked in: a page, action or
+   * setting `admin_scope.ts` refuses that realm's own administrators, or
+   * another realm. Held in the realm asked in, an administrator who could not
+   * ask for such an act could approve it, and a realm with nobody in it would
+   * let it run at once by the single-administrator rule.
+   *
+   * A reset of every setting names none, and clears more for a service
+   * administrator than for the realm's own (#3175), so who asked decides.
+   *
+   * @param act - the act, as `holderOf()` takes it, or a stored request
+   * @returns true when only the service's administrators could ask for it
+   */
+  reachesPast(act: Json): boolean {
+    const { log, realms } = this.deps;
+    log.debug("Entering DualControl.reachesPast(). " + act.operationId);
+    const here = String(realms.currentId() || realms.DEFAULT_ID);
     const row = this.rowOf(act.operationId);
     const other = row && row.alsoIn ? row.alsoIn(act.body) : '';
     const page = String(act.route || '').replace(/^\/admin-api/, '/admin')
@@ -780,12 +816,12 @@ class DualControl {
     const past = here !== realms.DEFAULT_ID &&
       (!!act.realm || (!!other && other !== here) ||
        (act.operationId === 'resetAllSettings' &&
-        String((act.requester && act.requester.realm) || '') !== here) ||
+        this.askedFromOutside(act)) ||
        !!this.deps.loadAdminScope().refusalFor(
          { authority: 'realm', identityRealm: here }, page,
          Object.assign({}, act.body, { action: act.action })));
-    log.debug("Leaving DualControl.holderOf(). " + past);
-    return past ? realms.DEFAULT_ID : here;
+    log.debug("Leaving DualControl.reachesPast(). " + past);
+    return past;
   }
 
   // The realm, other than the default one, whose own business an act is: the
@@ -1258,8 +1294,13 @@ class DualControl {
     const inForce = on && tokenRequired && authorities.every(function (one) {
       return one.inForce;
     });
+    const service = !on && self.on(self.deps.realms.DEFAULT_ID);
     const why = !on
-      ? 'Off: every act runs when its administrator asks.'
+      ? (service
+        ? 'Off for this realm\'s own administrators, whose acts run when ' +
+          'they ask. It is on for the service, so an act a service ' +
+          'administrator asks for here waits in the default realm.'
+        : 'Off: every act runs when its administrator asks.')
       : (!tokenRequired
         ? 'On, but not in force: adminApi.authRequired is off, so the ' +
           'management API names no administrator and every act runs, ' +
@@ -2226,6 +2267,7 @@ export = {
   splitProblem: slot.forward('splitProblem'),
   actOfRun: slot.forward('actOfRun'),
   holderOf: slot.forward('holderOf'),
+  reachesPast: slot.forward('reachesPast'),
   alsoDecides: slot.forward('alsoDecides'),
   homeOf: slot.forward('homeOf'),
   holders: slot.forward('holders'),

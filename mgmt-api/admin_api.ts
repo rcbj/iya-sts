@@ -2361,7 +2361,7 @@ class AdminApi {
     // Two changes that different administrators decide are asked for apart.
     const split = dualControl.splitProblem(act);
     if (split) {
-      errorCodes.mark(res, 'STS-ADMIN-1137');
+      errorCodes.mark(res, 'STS-ADMIN-1138');
       this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false,
                                                    errors: [split] });
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Split it.");
@@ -2581,7 +2581,7 @@ class AdminApi {
     // administrator's to decide.
     const stored = dualControl.get(id);
     if (stored && schedulerAdmin.confinedRealm(req) &&
-        dualControl.holderOf(stored) !== realms.currentId() &&
+        dualControl.reachesPast(stored) &&
         dualControl.alsoDecides(stored) !== realms.currentId()) {
       log.debug("Leaving AdminApi.decideHeld(). Another realm's act.");
       return { ok: false, status: HttpStatus.FORBIDDEN,
