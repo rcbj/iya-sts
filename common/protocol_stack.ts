@@ -1927,6 +1927,10 @@ class ProtocolStack {
     // And re-homing's receiving half (#98 §8.8): `adopt-person`, the same
     // arrangement — a library whose install() registers one operation.
     require('./cell_rehome').install();
+    // And the queue of what one cell owes another: its store is declared
+    // before persistence starts, so a start takes up what was queued, and
+    // its sweep is registered. No route, no slot.
+    require('./cell_deliveries').install();
     // 23b-ii. SIGNING KEY ROTATION (#42, 2026-09-22): a library that registers
     // its two scheduler jobs when built and no route. After `ssf/ssf`, whose
     // signingKeyRotated() it calls (lazily, so the order is for a reader).

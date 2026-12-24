@@ -161,6 +161,14 @@ async function signInToReport(base, user, log2, options) {
     return r;
   }
 
+  // THE SHELL FIRST, as a browser opens the application: serving it registers
+  // this address's `/report/callback` on the seeded client, which the request
+  // below must name. `?realm=default` as in console_signin.js.
+  const shell = await fetchKeeping(base + "/report?realm=default");
+  assert.ok(shell.status === HttpStatus.OK,
+    "GET " + base + "/report should answer the application's shell; it " +
+    "answered " + shell.status);
+
   const params = { response_type: "code", client_id: CLIENT,
     redirect_uri: redirectUri, scope: SCOPE,
     code_challenge: pkce.challenge, code_challenge_method: "S256",

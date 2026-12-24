@@ -1997,13 +1997,17 @@ const CODES = [
   { code: 'STS-STORE-0084',
     summary: 'An on-demand minted store (#820) could not read a row or an ' +
       'index from the store through its bridge — a timeout, a refused ' +
-      'connection, a thread that failed. The row is answered as absent, ' +
-      'which every reader of these stores refuses: a refresh token not ' +
-      'found is not honoured.',
+      'connection, a thread that failed. The row is answered as absent ' +
+      'for that read, which the readers of these stores refuse: a refresh ' +
+      'token not found is not honoured. A reader to whom absent would let ' +
+      'something in is told the read failed, and refuses: a management, ' +
+      'report or account API request is answered 503 (STS-API-0154, ' +
+      'STS-REPORT-0064, STS-ACCOUNT-0102).',
     spec: 'none' },
   { code: 'STS-STORE-0085',
     summary: 'An on-demand minted store (#820) read a row whose sealed body ' +
-      'will not open under this process\'s keys. It is answered as absent.',
+      'will not open under this process\'s keys. It is answered as absent, ' +
+      'or, as for STS-STORE-0084, the reader is told it could not be read.',
     spec: 'none' },
   { code: 'STS-STORE-0086',
     summary: 'The front process could not complete the index of an indexed ' +
@@ -27895,6 +27899,13 @@ const CODES = [
       'JWT with no jti). Nothing was changed, and the action neither kept ' +
       'nor logged the value (#2863).',
     spec: 'HTTP 400 (API) or a 303 with error=' },
+  { code: 'STS-ADMIN-1137',
+    summary: 'A token revoke or restore was given a JWT of another realm, or ' +
+      'one this service did not issue: no key of this realm signed it and ' +
+      'its jti is not recorded here. Nothing was changed. A token is revoked ' +
+      'in the realm that issued it, which the answer names where the ' +
+      'token\'s issuer does (#3219).',
+    spec: 'HTTP 400 (API) or a 303 with error=' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -28381,6 +28392,15 @@ const CODES = [
       'at another operation (#1827). Refused at the gate itself, so that ' +
       'the separation does not depend on xacml.enforceAccess.',
     spec: 'HTTP 403, an error message' },
+  { code: 'STS-API-0154',
+    summary: 'A management API request was refused because the token ' +
+      'register, which says which sign-on session the access token was ' +
+      'issued on, could not be read, or because the realm that issued the ' +
+      'token is gone. Nothing was changed. The failed read is logged as ' +
+      'STS-STORE-0084 or STS-STORE-0085. An account that cannot be read ' +
+      'refuses the token as a disabled one does (STS-API-0122), and a ' +
+      'session that cannot be read as an ended one (STS-API-0126).',
+    spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +
@@ -29045,6 +29065,12 @@ const CODES = [
   { code: 'STS-ACCOUNT-0023',
     summary: 'A token was refused because the person it names no longer exists.',
     spec: 'HTTP 401' },
+  { code: 'STS-ACCOUNT-0102',
+    summary: 'An /account-api request was refused because the token ' +
+      'register, which says which sign-on session the access token was ' +
+      'issued on, could not be read (#3219). The failed read is logged as ' +
+      'STS-STORE-0084 or STS-STORE-0085.',
+    spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +
@@ -30500,6 +30526,14 @@ const CODES = [
       'before #1579 bounded it), so it is answered without its document and ' +
       'parameters, and a run of it is refused for its query.',
     spec: 'recorded' },
+  { code: 'STS-REPORT-0064',
+    summary: 'A report API request was refused because the token ' +
+      'register, which says which sign-on session the access token was ' +
+      'issued on, could not be read. The failed read is logged as ' +
+      'STS-STORE-0084 or STS-STORE-0085. An account that cannot be read ' +
+      'refuses the token as a disabled one does (STS-REPORT-0012), and a ' +
+      'session that cannot be read as an ended one (STS-REPORT-0013).',
+    spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
   { code: 'STS-AUDIT-0001',
     summary: 'An audit export destination was refused because its ' +
       'configuration is not usable: an unknown action or type, a missing ' +

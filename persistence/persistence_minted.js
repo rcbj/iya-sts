@@ -129,6 +129,10 @@ const config = require('../common/config');
 const mode = require('../common/mode');
 const keystore = require('../common/keystore');
 const realms = require('../common/realms');
+// How long a row that could not be read is not logged again (#3219), as
+// long as `common/realms.js` does not ask for it; and how many are kept.
+const UNREAD_MS = realms.UNREAD_MS;
+const UNREAD_LOGGED_MAX = 10000;
 // WHICH TIER A STORE IS IN (#98): the cell tier is sealed under the cell's
 // own key. A LEAF with no requires of this service.
 const tiers = require('./tiers');
@@ -1652,7 +1656,8 @@ function readContributions(refs) {
             return;
           }
           const id = ref.handle + '\u0000' + ref.realm + '\u0000' + ref.name;
-          const opened = openedBody(ref.handle, row.body);
+          const opened = openedBody(ref.handle, row.body, row.realm,
+                                    row.key);
           if (opened === undefined) {
             out.delete(id);
           } else {
@@ -3840,14 +3845,40 @@ function onDemandBridge() {
   return demandBridge;
 }
 
+// ONE LINE A ROW IN `UNREAD_MS` (#3219), for a read that failed or a row that
+// will not open: what is asked of the store again and again would otherwise
+// say so each time. True when it has not been said. Bounded at the insert,
+// and an old entry is replaced where it is asked about.
+const unreadLogged = new Map();
+function sayUnread(code, handle, realmId, key) {
+  log.debug("Entering sayUnread(). " + code);
+  const id = [code, handle, realmId, key].join('\u0000');
+  const now = Date.now();
+  const until = unreadLogged.get(id);
+  if (until !== undefined && until > now) {
+    log.debug("Leaving sayUnread(). Said.");
+    return false;
+  }
+  unreadLogged.delete(id);
+  unreadLogged.set(id, now + UNREAD_MS);
+  if (unreadLogged.size > UNREAD_LOGGED_MAX) {
+    unreadLogged.delete(unreadLogged.keys().next().value);
+  }
+  log.debug("Leaving sayUnread().");
+  return true;
+}
+
 // A sealed body opened and parsed, or undefined where it will not open.
-function openedBody(handle, body) {
+// `realmId` and `key` (the row's key column) name it to `sayUnread()`.
+function openedBody(handle, body, realmId, key) {
   log.debug("Entering openedBody().");
   const text = keystore.open(body, 'minted-rows');
   if (text === null) {
-    log.warn(errorCodes.tag('STS-STORE-0085') + 'persistence: an on-demand "' +
-             handle + '" row will not open under this process\'s keys; it is ' +
-             'answered as absent.');
+    if (sayUnread('STS-STORE-0085', handle, realmId, key)) {
+      log.warn(errorCodes.tag('STS-STORE-0085') + 'persistence: an ' +
+               'on-demand "' + handle + '" row will not open under this ' +
+               'process\'s keys; it is answered as absent.');
+    }
     log.debug("Leaving openedBody(). Unopened.");
     return undefined;
   }
@@ -3861,47 +3892,74 @@ function openedBody(handle, body) {
   }
 }
 
+// What a reader that must know is thrown (`onDemandRead()`). The failure
+// itself is logged where it happened.
+function unreadable(handle, why) {
+  log.debug("Entering unreadable().");
+  log.debug("Leaving unreadable().");
+  return new Error('the on-demand store "' + handle + '" could not be read: ' +
+                   String(why));
+}
+
 /**
  * One row of an on-demand store, read from `sts_minted` by its name.
  *
- * A read that fails answers absent — every reader of these stores refuses
- * what it cannot find, which is the safe side — and is logged under
- * STS-STORE-0084.
+ * A row that could not be read, or that will not open, answers null, which
+ * the caller remembers for `UNREAD_MS` apart from "absent", which is only
+ * the store's own answer (`present: false`; `demandGet()` in
+ * `common/realms.js`). A failed read is logged under STS-STORE-0084.
  *
  * @param handle - the store's handle
  * @param realmId - the realm
  * @param name - the row's name, as the store keys it
- * @returns `{ present: true, value }` or `{ present: false }`
+ * @param strict - throw what could not be read, rather than answer absent
+ * @returns `{ present: true, value }`, `{ present: false }`, or null for a
+ *   row that could not be read
  */
-function onDemandRead(handle, realmId, name) {
+function onDemandRead(handle, realmId, name, strict) {
   log.debug("Entering onDemandRead(). " + handle);
   const bridge = onDemandBridge();
   if (!bridge) {
+    if (strict) {
+      log.debug("Leaving onDemandRead(). No bridge; thrown.");
+      throw unreadable(handle, 'there is no bridge to the store');
+    }
     log.debug("Leaving onDemandRead(). No bridge.");
-    return { present: false };
+    return null;
   }
   // The row's stored name: for a `merge: 'own'` store THIS process's row,
   // `<name>.<origin>` (#1001).
   const declared = realms.handleFor(handle);
   const stored = declared ? storedKey(declared, name) : name;
+  const column = keyColumnOf(handle, realmId, stored);
   let answer = null;
   try {
-    answer = bridge.query('minted.read',
-      [handle, realmId, keyColumnOf(handle, realmId, stored)]);
+    answer = bridge.query('minted.read', [handle, realmId, column]);
   } catch (e) {
-    log.error(errorCodes.tag('STS-STORE-0084') + 'persistence: an on-demand "' +
-              handle + '" row could not be read: ' + ((e && e.message) || e));
+    log.debug("Caught in onDemandRead(): " + ((e && e.message) || e));
+    if (sayUnread('STS-STORE-0084', handle, realmId, column)) {
+      log.error(errorCodes.tag('STS-STORE-0084') + 'persistence: an ' +
+                'on-demand "' + handle + '" row could not be read: ' +
+                ((e && e.message) || e));
+    }
+    if (strict) {
+      log.debug("Leaving onDemandRead(). Failed; thrown.");
+      throw unreadable(handle, (e && e.message) || e);
+    }
     log.debug("Leaving onDemandRead(). Failed.");
-    return { present: false };
+    return null;
   }
   if (!answer || !answer.body) {
     log.debug("Leaving onDemandRead(). Absent.");
     return { present: false };
   }
-  const value = openedBody(handle, answer.body);
+  const value = openedBody(handle, answer.body, realmId, column);
+  if (strict && value === undefined) {
+    log.debug("Leaving onDemandRead(). Unopened; thrown.");
+    throw unreadable(handle, 'a row will not open');
+  }
   log.debug("Leaving onDemandRead().");
-  return value === undefined ? { present: false }
-    : { present: true, value: value };
+  return value === undefined ? null : { present: true, value: value };
 }
 
 /**
@@ -3939,13 +3997,16 @@ function onDemandByIndex(handle, realmId, value) {
   try {
     rows = bridge.query('minted.byIndex', [handle, realmId, digest]) || [];
   } catch (e) {
-    log.error(errorCodes.tag('STS-STORE-0084') + 'persistence: an on-demand "' +
-              handle + '" index could not be read: ' +
-              ((e && e.message) || e));
+    log.debug("Caught in onDemandByIndex(): " + ((e && e.message) || e));
+    if (sayUnread('STS-STORE-0084', handle, realmId, 'index ' + digest)) {
+      log.error(errorCodes.tag('STS-STORE-0084') + 'persistence: an ' +
+                'on-demand "' + handle + '" index could not be read: ' +
+                ((e && e.message) || e));
+    }
     log.debug("Leaving onDemandByIndex(). Failed.");
     return [];
   }
-  const out = openedRows(handle, rows, false);
+  const out = openedRows(handle, rows, false, realmId);
   log.debug("Leaving onDemandByIndex(). " + out.length + " row(s).");
   return out;
 }
@@ -3957,9 +4018,11 @@ function onDemandByIndex(handle, realmId, value) {
  * @param handle - the store
  * @param realmId - the realm partition
  * @param keys - the keys, as the store holds them
+ * @param unread - an array given each key whose row is there and will not
+ *   open, which is not absent
  * @returns a promise of a Map from each key present to its value
  */
-function onDemandReadMany(handle, realmId, keys) {
+function onDemandReadMany(handle, realmId, keys, unread) {
   log.debug("Entering onDemandReadMany(). " + handle);
   const declared = realms.handleFor(handle);
   if (!declared || !driver || typeof driver.readMintedMany !== 'function') {
@@ -3978,9 +4041,11 @@ function onDemandReadMany(handle, realmId, keys) {
     (rows || []).forEach(function (row) {
       const k = byColumn.get(String(row.key));
       const opened = k === undefined ? undefined
-        : openedBody(handle, row.body);
+        : openedBody(handle, row.body, realmId, String(row.key));
       if (opened !== undefined) {
         out.set(k, opened);
+      } else if (k !== undefined && unread) {
+        unread.push(k);
       }
     });
     return out;
@@ -4023,7 +4088,8 @@ function onDemandPage(handle, realmId, after) {
   const out = [];
   rows.forEach(function (row) {
     const name = nameOfRow({ key: row.key, keySealed: row.keySealed });
-    const opened = name === null ? undefined : openedBody(handle, row.body);
+    const opened = name === null ? undefined
+      : openedBody(handle, row.body, realmId, String(row.key));
     if (opened !== undefined) {
       out.push({ key: declared ? splitKey(declared, name).key : name,
                  value: opened });
@@ -4060,7 +4126,7 @@ function mintedQueryAsync(name, args) {
 
 // Rows the driver answered, each named and opened; a row whose name or
 // body will not open is left out, as a read leaves it.
-function openedRows(handle, rows, split) {
+function openedRows(handle, rows, split, realmId) {
   log.debug("Entering openedRows(). " + handle);
   const store = realms.handleFor(handle);
   // A `merge: 'own'` store's names are split whatever the caller asked
@@ -4071,7 +4137,8 @@ function openedRows(handle, rows, split) {
   const out = [];
   (rows || []).forEach(function (row) {
     const name = nameOfRow({ key: row.key, keySealed: row.keySealed });
-    const opened = name === null ? undefined : openedBody(handle, row.body);
+    const opened = name === null ? undefined
+      : openedBody(handle, row.body, realmId, String(row.key));
     if (opened !== undefined) {
       const parts = declared ? splitKey(declared, name)
         : { key: name, origin: '' };
@@ -4113,7 +4180,7 @@ function onDemandNewestAsync(handle, realmId, limit) {
   return mintedQueryAsync('minted.newest',
                           [handle, realmId, Date.now(), limit])
     .then(function (rows) {
-      return openedRows(handle, rows, true);
+      return openedRows(handle, rows, true, realmId);
     });
 }
 
@@ -4190,7 +4257,7 @@ function onDemandByIndexAsync(handle, realmId, value) {
   log.debug("Leaving onDemandByIndexAsync().");
   return mintedQueryAsync('minted.byIndex', [handle, realmId, digest])
     .then(function (rows) {
-      return openedRows(handle, rows, false);
+      return openedRows(handle, rows, false, realmId);
     });
 }
 
