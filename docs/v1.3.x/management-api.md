@@ -799,7 +799,8 @@ refused whatever the console refuses the realm's administrators
 * service pages: persistence, database, encryption, secrets, the debugger,
   TLS and its truststore, the LDAP service page, and the API explorer;
 * creating or removing a realm, or naming another realm;
-* `build-root` or a `*` scope on the PKI, and exporting the `tls-server` key;
+* `build-root`, a revocation on the Root's list (`ca` = `root`), or a `*` scope
+  on the PKI, and exporting the `tls-server` key;
 * any setting that belongs to the process: every `admin.*`, `adminApi.*`,
   `realms.*`, `workers.*`, `persistence.*`, `debugger.*`, `tls.*` and `keys.*`
   row, `global.mode`, `global.publicBaseUrl` and the listener settings, among
