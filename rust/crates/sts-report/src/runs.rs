@@ -15,7 +15,7 @@
 //! says `completed`, and is removed only after its job says it is gone.
 //!
 //! **THE OWNER'S RIGHTS ARE ASKED WHEN THE JOB RUNS**, not only when it was
-//! queued, which Node leaves at the account being disabled: somebody whose
+//! queued: somebody whose
 //! role was taken away meanwhile is not read a report they could no longer
 //! ask for.
 //!
