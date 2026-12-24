@@ -210,23 +210,59 @@ async function misplacedAtRoot(t, rootScope) {
   const lost = serial();
   const held = serial();
   const both = serial();
+  const mixed = serial();
   const foreign = serial();
   put(REALM, [[lost, 'keyCompromise', '2026-01-02T03:04:05.000Z'],
               [held, 'certificateHold', '2026-01-03T03:04:05.000Z'],
-              [both, 'keyCompromise', '2026-02-02T00:00:00.000Z']]);
-  put(pki.PROCESS_SCOPE, [[both, 'keyCompromise',
-                           '2026-01-01T00:00:00.000Z']]);
+              [both, 'keyCompromise', '2026-02-02T00:00:00.000Z'],
+              [mixed, 'certificateHold', '2026-01-01T00:00:00.000Z']]);
+  put(pki.PROCESS_SCOPE, [[both, 'keyCompromise', '2026-01-01T00:00:00.000Z'],
+                          [mixed, 'keyCompromise',
+                           '2026-02-01T00:00:00.000Z']]);
   put(other, [[foreign, 'keyCompromise', '2026-01-04T03:04:05.000Z']]);
   const found = revocation.strayRootRevocations();
-  t.check(found.length === 5 && found.filter(function (one) {
+  t.check(found.length === 7 && found.filter(function (one) {
     return one.adoptable;
-  }).length === 4, 'each is found, once for the row it is on',
+  }).length === 6, 'each is found, once for the row it is on',
           JSON.stringify(found));
 
-  // Two starts at once, and `publishStartupCrls()` with nothing to publish
-  // is what calls it whatever `pki.autoBuild` says.
-  const two = await Promise.all([revocation.adoptRootRevocations(),
-                                 pki.publishStartupCrls()]);
+  // A SECOND START WHILE THE FIRST WAITS FOR ITS COMMIT. The Root's list has
+  // changed in this process by then, so what shows the claim is that the second
+  // does not get as far as a commit of its own.
+  // `publishStartupCrls()` with nothing to publish is what calls it whatever
+  // `pki.autoBuild` says.
+  const persistence = require('../persistence/persistence');
+  const commitThrough = persistence.commitThrough;
+  const waiting = [];
+  let committing = null;
+  const reached = new Promise(function (resolve) {
+    committing = resolve;
+  });
+  persistence.commitThrough = function () {
+    committing();
+    return new Promise(function (resolve) {
+      waiting.push(resolve);
+    });
+  };
+  const first = revocation.adoptRootRevocations();
+  await reached;
+  let secondDone = false;
+  const second = pki.publishStartupCrls().then(function (answer) {
+    secondDone = true;
+    return answer;
+  });
+  await new Promise(function (resolve) {
+    setTimeout(resolve, 300);
+  });
+  t.check(!secondDone && waiting.length === 1 && onRoot(held).length === 1 &&
+          at(REALM).indexOf(held) >= 0,
+          'a second start waits for the first, and the hold is on its old ' +
+          'row until the Root\'s list has committed', waiting.length);
+  persistence.commitThrough = commitThrough;
+  waiting.forEach(function (resolve) {
+    resolve([]);
+  });
+  const two = await Promise.all([first, second]);
   t.check(onRoot(lost).length === 1 && onRoot(held).length === 1 &&
           onRoot(both).length === 1,
           'two starts at once put each on the Root\'s list once',
@@ -236,7 +272,12 @@ async function misplacedAtRoot(t, rootScope) {
           onRoot(lost)[0].note === 'kept' &&
           onRoot(both)[0].revokedAt === '2026-01-01T00:00:00.000Z',
           'with its own date and reason, the earlier of two');
-  t.equal([lost, held, both].map(rowsOf).join(), '1,1,1',
+  t.check(onRoot(mixed).length === 1 &&
+          onRoot(mixed)[0].reason === 'keyCompromise' &&
+          at(REALM).indexOf(mixed) < 0,
+          'a permanent reason is kept over an earlier hold',
+          JSON.stringify(onRoot(mixed)));
+  t.equal([lost, held, both, mixed].map(rowsOf).join(), '1,1,1,1',
           'and one audit row each');
   t.check(!onRoot(foreign).length && at(other).indexOf(foreign) >= 0 &&
           !rowsOf(foreign) &&
@@ -267,6 +308,30 @@ async function misplacedAtRoot(t, rootScope) {
           'so a hold released since is not put back by the next start',
           JSON.stringify(again));
 
+  // A COMMIT THAT FAILS: this node serves the entry, so it is recorded; the
+  // hold stays on its old row, and releasing it is not undone by a start.
+  const unsure = serial();
+  put(REALM, [[unsure, 'certificateHold', '2026-01-06T03:04:05.000Z']]);
+  persistence.commitThrough = function () {
+    return Promise.resolve([{ written: false, error: 'on purpose' }]);
+  };
+  let failed = null;
+  try {
+    failed = await revocation.adoptRootRevocations();
+  } finally {
+    persistence.commitThrough = commitThrough;
+  }
+  t.check(failed.adopted === 1 && onRoot(unsure).length === 1 &&
+          rowsOf(unsure) === 1 && at(REALM).indexOf(unsure) >= 0,
+          'a write that did not commit is recorded, once, and its hold stays ' +
+          'on the old row', JSON.stringify(failed));
+  const freed = revocation.release(rootScope, 'root', unsure);
+  const since = await revocation.adoptRootRevocations();
+  t.check(freed.ok && !onRoot(unsure).length && since.adopted === 0 &&
+          at(REALM).indexOf(unsure) < 0 && rowsOf(unsure) === 1,
+          'released before the next start, it is not put back by it',
+          JSON.stringify(since));
+
   // TWO NODES WHOSE CLAIM DID NOT KEEP THEM APART: the rows' merge.
   const merge = require('../common/pki_merge');
   const entry = function (date) {
@@ -274,9 +339,11 @@ async function misplacedAtRoot(t, rootScope) {
                                  reasonCode: 1, revokedAt: date }] } };
   };
   const joined = merge.merge({ revoked: { root: [] } },
-    entry('2026-01-02T03:04:05.000Z'), entry('2026-01-02T03:04:05.000Z')).row;
-  t.equal(joined.revoked.root.length, 1,
-          'two nodes that both write it make one entry');
+    entry('2026-02-02T03:04:05.000Z'), entry('2026-01-02T03:04:05.000Z')).row;
+  t.equal(joined.revoked.root.map(function (one) {
+    return one.revokedAt;
+  }).join(), '2026-01-02T03:04:05.000Z',
+          'two nodes that both write it make one entry, with the earlier date');
 
   // A claims table that does not answer: logged, and the start goes on.
   const claims = require('../cluster/cluster_claims');
@@ -307,6 +374,8 @@ async function misplacedAtRoot(t, rootScope) {
       return one.note !== 'kept';
     }) });
   pki.saveRow(rootScope, service);
+  t.check(realms.remove(other).ok && !realms.get(other),
+          'and the realm this section made is gone');
   log.debug("Leaving misplacedAtRoot().");
 }
 

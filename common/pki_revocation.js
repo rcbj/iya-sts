@@ -608,6 +608,15 @@ function release(scopeId, caId, serialHex) {
   row.crlNumbers = Object.assign({}, row.crlNumbers || {});
   row.crlNumbers[String(caId)] = (row.crlNumbers[String(caId)] || 0) + 1;
   pki.saveRow(id, row);
+  if (id === pki.SERVICE_SCOPE && String(caId) === 'root') {
+    // And off a row an earlier release kept it on, or the next start would
+    // put it back (#3228).
+    ['', pki.PROCESS_SCOPE].forEach(function (from) {
+      dropRootHolds(from, function (one) {
+        return normalSerial(one.serialHex) === normalSerial(serialHex);
+      });
+    });
+  }
   log.info('pki: the hold on certificate ' + normalSerial(serialHex) +
            ' (' + caId + ', "' + (id || 'default') + '") was RELEASED.');
   publishSoon(id, caId);
@@ -632,19 +641,28 @@ function release(scopeId, caId, serialHex) {
 // administrator to decide.
 //
 // ONCE, HOWEVER MANY NODES START TOGETHER: one at a time by a claim, each
-// caught up with the store first. The row's merge is a union by serial that
-// keeps the earlier date (`pki_merge.js`), so even a claim that lapsed makes
-// one entry of two.
+// caught up with the store first. The claim is the GLOBAL tier's
+// (`tiers.ROOT_REVOCATIONS_SCOPE`), as the row is, so it holds across cells.
+// The time it has left is asked just before the write (`common/holder_lock.js`
+// does the same), and the row's merge is a union by serial that keeps the
+// earlier date (`pki_merge.js`), so a claim that lapsed all the same makes one
+// entry of two.
+//
+// THE AUDIT ROWS GO WITH THE CHANGE, NOT WITH ITS COMMIT: from that moment
+// this node serves the entries, and a write that failed is retried.
 //
 // **A HOLD LEAVES THE ROW IT WAS ON, AND ONLY ONCE THE ROOT'S LIST HAS
-// COMMITTED.** Left there, it would be adopted again by the first start after
-// an administrator released it; taken first, a write that failed would lose
-// it. Every other reason is permanent: the merge keeps it on the old row, and
-// it is on the Root's list for good, so the next start passes it by.
+// COMMITTED.** Taken first, a write that failed would lose it. Left there, the
+// first start after an administrator released it would adopt it again, so
+// `release()` takes it off that row as well. Every other reason is permanent:
+// the merge keeps it on the old row, and it is on the Root's list for good, so
+// the next start passes it by.
 // ---------------------------------------------------------------------------
 const ROOT_ADOPTION_SCOPE = 'pki.root-revocations';
 const ROOT_ADOPTION_TTL_MS = require('./properties').ROOT_ADOPTION_TTL_MS;
 const ROOT_ADOPTION_WAIT_MS = 1000;
+const ROOT_ADOPTION_SAFETY_MS =
+  require('./properties').ROOT_ADOPTION_SAFETY_MS;
 
 /**
  * Lists the revocations of the Root's certificates found on a row that is not
@@ -691,23 +709,25 @@ async function rootAdoptionCommitted() {
 }
 
 // Takes the adoption's claim, waiting for a node that holds it no longer than
-// the claim can live. The handle, or null.
+// the claim can live. `{ handle, at }`, or null.
 async function rootAdoptionClaim() {
   log.debug("Entering rootAdoptionClaim().");
   const claims = require('../cluster/cluster_claims');
   const until = Date.now() + ROOT_ADOPTION_TTL_MS + ROOT_ADOPTION_WAIT_MS;
   let taken = null;
+  let at = 0;
   do {
     if (taken) {
       await new Promise(function (resolve) {
         setTimeout(resolve, ROOT_ADOPTION_WAIT_MS);
       });
     }
+    at = Date.now();
     taken = await claims.claim({ scope: ROOT_ADOPTION_SCOPE, realm: '',
                                  value: 'adopt', ttlMs: ROOT_ADOPTION_TTL_MS });
   } while (!taken.ok && taken.reason === 'used' && Date.now() < until);
   log.debug("Leaving rootAdoptionClaim(). " + taken.ok);
-  return taken.ok ? taken.handle : null;
+  return taken.ok ? { handle: taken.handle, at: at } : null;
 }
 
 // The holds of a row that are on the Root's list as well: adopted, and not yet
@@ -724,66 +744,113 @@ function holdsLeftBehind(id) {
   });
 }
 
-// Puts what may be adopted on the Root's list, under the claim. Answers what
-// was adopted.
-async function adoptUnderClaim() {
-  log.debug("Entering adoptUnderClaim().");
+// Takes the holds `which` answers true for off the Root's entries of a row
+// that is not the Root's.
+function dropRootHolds(id, which) {
+  log.debug("Entering dropRootHolds().");
+  const row = rowFor(id);
+  const list = (row && row.revoked && row.revoked.root) || [];
+  const kept = list.filter(function (one) {
+    return one.reason !== 'certificateHold' || !which(one);
+  });
+  if (kept.length !== list.length) {
+    row.revoked = Object.assign({}, row.revoked, { root: kept });
+    pki.recordOnRow(id, row);
+  }
+  log.debug("Leaving dropRootHolds(). " + (list.length - kept.length));
+}
+
+// Which of two entries for one serial is adopted: a permanent reason before a
+// hold, then the earlier date.
+function strongerOf(one, other) {
+  log.debug("Entering strongerOf().");
+  const hold = one.reason === 'certificateHold';
+  log.debug("Leaving strongerOf().");
+  if (hold !== (other.reason === 'certificateHold')) {
+    return hold ? other : one;
+  }
+  return new Date(other.revokedAt) < new Date(one.revokedAt) ? other : one;
+}
+
+// Puts what may be adopted on the Root's list, with its audit rows. No await:
+// nothing comes between the look and the change. Answers what was adopted.
+function putOnRootList() {
+  log.debug("Entering putOnRootList().");
   const found = {};
   strayRootRevocations().forEach(function (one) {
-    if (!one.adoptable) {
-      return;
-    }
-    // One serial on both rows is one entry, with the earlier date.
-    const held = found[one.serialHex];
-    if (!held || new Date(one.revokedAt) < new Date(held.revokedAt)) {
-      found[one.serialHex] = one;
+    if (one.adoptable) {
+      found[one.serialHex] = found[one.serialHex]
+        ? strongerOf(found[one.serialHex], one) : one;
     }
   });
   const adopted = Object.keys(found).map(function (serial) {
     return found[serial];
   });
-  if (adopted.length) {
-    const row = rowFor(pki.SERVICE_SCOPE);
-    row.revoked = Object.assign({}, row.revoked || {});
-    row.revoked.root = listFor(pki.SERVICE_SCOPE, 'root').concat(
-      adopted.map(function (one) {
-        return Object.assign({}, one.entry);
-      }));
-    row.crlNumbers = Object.assign({}, row.crlNumbers || {});
-    row.crlNumbers.root = (row.crlNumbers.root || 0) + 1;
-    pki.recordOnRow(pki.SERVICE_SCOPE, row);
-    const failed = await rootAdoptionCommitted();
-    if (failed) {
-      throw new Error('the Root\'s list was not committed: ' + failed);
-    }
-    publishSoon(pki.SERVICE_SCOPE, 'root');
-    adopted.forEach(function (one) {
-      statusChanged(pki.SERVICE_SCOPE, 'root', one.serialHex);
-      // A service administrator's change, made where they meant it.
-      require('./audit').record({
-        action: 'admin.change', protocol: 'PKI', channel: 'internal',
-        outcome: 'success', target: one.serialHex,
-        summary: 'A revocation an earlier release kept on the ' +
-                 (one.scope ? 'process branch' : 'default realm') +
-                 '\'s list was put on the Root\'s list',
-        detail: 'Certificate ' + one.serialHex + ', ' + one.reason +
-                ', revoked at ' + one.revokedAt + ' (#3228).' });
-    });
+  if (!adopted.length) {
+    log.debug("Leaving putOnRootList(). None.");
+    return adopted;
   }
-  // The holds now on the Root's list, off the rows they were on.
-  ['', pki.PROCESS_SCOPE].forEach(function (id) {
-    const done = holdsLeftBehind(id);
-    if (done.length) {
-      const row = rowFor(id);
-      row.revoked = Object.assign({}, row.revoked, {
-        root: row.revoked.root.filter(function (one) {
-          return done.indexOf(one) < 0;
-        }) });
-      pki.recordOnRow(id, row);
-    }
+  const row = rowFor(pki.SERVICE_SCOPE);
+  row.revoked = Object.assign({}, row.revoked || {});
+  row.revoked.root = listFor(pki.SERVICE_SCOPE, 'root').concat(
+    adopted.map(function (one) {
+      return Object.assign({}, one.entry);
+    }));
+  row.crlNumbers = Object.assign({}, row.crlNumbers || {});
+  row.crlNumbers.root = (row.crlNumbers.root || 0) + 1;
+  pki.recordOnRow(pki.SERVICE_SCOPE, row);
+  adopted.forEach(function (one) {
+    statusChanged(pki.SERVICE_SCOPE, 'root', one.serialHex);
+    // A service administrator's change, made where they meant it.
+    require('./audit').record({
+      action: 'admin.change', protocol: 'PKI', channel: 'internal',
+      outcome: 'success', target: one.serialHex,
+      summary: 'A revocation an earlier release kept on the ' +
+               (one.scope ? 'process branch' : 'default realm') +
+               '\'s list was put on the Root\'s list',
+      detail: 'Certificate ' + one.serialHex + ', ' + one.reason +
+              ', revoked at ' + one.revokedAt + ' (#3228).' });
   });
-  log.debug("Leaving adoptUnderClaim(). " + adopted.length);
+  publishSoon(pki.SERVICE_SCOPE, 'root');
+  log.warn(errorCodes.tag('STS-PKI-0339') + 'pki_revocation: ' +
+           adopted.length + ' revocation(s) of a certificate the Root ' +
+           'issued, kept on another row by an earlier release, were put on ' +
+           'the Root\'s list with their own date and reason: ' +
+           namedRevocations(adopted) + '.');
+  log.debug("Leaving putOnRootList(). " + adopted.length);
   return adopted;
+}
+
+// The adoption, under the claim taken at `claimedAt`. Answers what was
+// adopted, and why it is not finished where it is not.
+async function adoptUnderClaim(claimedAt) {
+  log.debug("Entering adoptUnderClaim().");
+  const persistence = require('../persistence/persistence');
+  if (persistence.clusterStore && persistence.clusterStore()) {
+    await persistence.syncNow();
+  }
+  if (Date.now() > claimedAt + ROOT_ADOPTION_TTL_MS -
+      ROOT_ADOPTION_SAFETY_MS) {
+    log.debug("Leaving adoptUnderClaim(). Too little of the claim is left.");
+    return { adopted: [], why: 'catching up with the store took longer than ' +
+                               'the claim allows, so nothing was changed' };
+  }
+  const adopted = putOnRootList();
+  let failed = await rootAdoptionCommitted();
+  if (!failed) {
+    ['', pki.PROCESS_SCOPE].forEach(function (id) {
+      const done = holdsLeftBehind(id);
+      dropRootHolds(id, function (one) {
+        return done.indexOf(one) >= 0;
+      });
+    });
+    failed = await rootAdoptionCommitted();
+  }
+  log.debug("Leaving adoptUnderClaim(). " + adopted.length);
+  return { adopted: adopted,
+           why: failed ? 'the store did not commit it (' + failed + '); the ' +
+                         'write is tried again, and a hold may still be on ' +
+                         'the row it was on until the next start' : '' };
 }
 
 /**
@@ -795,44 +862,35 @@ async function adoptUnderClaim() {
  */
 async function adoptRootRevocations() {
   log.debug("Entering adoptRootRevocations().");
-  let adopted = [];
+  let adopted = 0;
+  let why = '';
   try {
     const waiting = strayRootRevocations().some(function (one) {
       return one.adoptable;
     }) || holdsLeftBehind('').length > 0 ||
           holdsLeftBehind(pki.PROCESS_SCOPE).length > 0;
     if (waiting && authorityFor(pki.SERVICE_SCOPE, 'root')) {
-      const handle = await rootAdoptionClaim();
-      if (!handle) {
-        throw new Error('the claim could not be taken');
-      }
-      try {
-        const persistence = require('../persistence/persistence');
-        if (persistence.clusterStore && persistence.clusterStore()) {
-          await persistence.syncNow();
+      const taken = await rootAdoptionClaim();
+      if (taken) {
+        try {
+          const done = await adoptUnderClaim(taken.at);
+          adopted = done.adopted.length;
+          why = done.why;
+        } finally {
+          await require('../cluster/cluster_claims').release(taken.handle);
         }
-        adopted = await adoptUnderClaim();
-        const failed = await rootAdoptionCommitted();
-        if (failed) {
-          log.debug("adoptRootRevocations(): a hold stays on its old row " +
-                    "until the next start: " + failed);
-        }
-      } finally {
-        await require('../cluster/cluster_claims').release(handle);
+      } else {
+        why = 'the claim could not be taken, so nothing was changed';
       }
     }
   } catch (e) {
-    log.error(errorCodes.tag('STS-PKI-0340') + 'pki_revocation: the ' +
-              'revocations an earlier release kept off the Root\'s list ' +
-              'could not be put on it: ' + ((e && e.message) || e) + '. ' +
-              'They are on no published list until a start does it.');
+    log.debug("Caught in adoptRootRevocations(): " + ((e && e.message) || e));
+    why = (e && e.message) || String(e);
   }
-  if (adopted.length) {
-    log.warn(errorCodes.tag('STS-PKI-0339') + 'pki_revocation: ' +
-             adopted.length + ' revocation(s) of a certificate the Root ' +
-             'issued, kept on another row by an earlier release, were put on ' +
-             'the Root\'s list with their own date and reason: ' +
-             namedRevocations(adopted) + '.');
+  if (why) {
+    log.warn(errorCodes.tag('STS-PKI-0340') + 'pki_revocation: putting the ' +
+             'revocations an earlier release kept off the Root\'s list on it ' +
+             'did not finish: ' + why + '. The next start looks again.');
   }
   const rest = strayRootRevocations().filter(function (one) {
     return !one.adoptable;
@@ -845,9 +903,9 @@ async function adoptRootRevocations() {
              'should be revoked, a service administrator revokes it again on ' +
              'Certificate authority, on the Root\'s list.');
   }
-  log.debug("Leaving adoptRootRevocations(). " + adopted.length + ", " +
+  log.debug("Leaving adoptRootRevocations(). " + adopted + ", " +
             rest.length);
-  return { adopted: adopted.length, named: rest.length };
+  return { adopted: adopted, named: rest.length };
 }
 
 // The first ten of them, for a log line.

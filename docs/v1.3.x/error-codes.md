@@ -1314,7 +1314,7 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0335` | The Certificate Workbench was asked to sign a certificate with a signature algorithm its cryptographic approach does not allow — an RSA or ECDSA issuer under Pure post-quantum, for one (#3091). The sentence names the signatures the signing key can make under the approach, or says it can make none. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0338` | Revocations of certificates the Root issued were found on the row of a realm, where an earlier release kept one asked for without the service scope. No published list carries them. Each is named; a service administrator revokes it again on the Root's list if it should be revoked (#3228). | none (logged at start) |
 | `STS-PKI-0339` | Revocations of certificates the Root issued, which an earlier release kept on the default realm's row or the process branch's, were put on the Root's list at start, each with its own date and reason and an audit row (#3228). Not a failure. | none (logged at start) |
-| `STS-PKI-0340` | The revocations an earlier release kept off the Root's list could not be read or put on it: the claims table or the store did not answer, or the write was not committed. No published list carries them; the next start tries again (#3228). | none (logged at start) |
+| `STS-PKI-0340` | Putting the revocations an earlier release kept off the Root's list on it did not finish: the claims table or the store did not answer, or the write was not committed. The message says whether the list was changed; a write that failed is retried, and the next start looks again (#3228). | none (logged at start) |
 
 ## STS-ENROLL
 

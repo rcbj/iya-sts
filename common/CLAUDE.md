@@ -9886,9 +9886,12 @@ The default realm's row and the process branch's could only be written by a
 service administrator, so those entries go on the Root's list with their own
 date and reason, an `admin.change` audit row each, `STS-PKI-0339`. Any other
 realm's are only named (`STS-PKI-0338`): its own administrator could have
-written them. One node at a time, by a claim, caught up first; a hold leaves
-its old row once the Root's list has committed, or a hold released since would
-come back at the next start. A failure is `STS-PKI-0340` and never stops one.
+written them. One node at a time, by a claim of the global tier
+(`tiers.ROOT_REVOCATIONS_SCOPE`), caught up first; the audit rows go with the
+change and not with its commit. A hold leaves its old row once the Root's list
+has committed, and `release()` takes it off that row too, or a released hold
+would come back at the next start. A failure is `STS-PKI-0340` and never stops
+one.
 
 **CRL NUMBERS ACROSS NODES** — `pki_revocation.js`'s `agreedCrlNumber()` advances
 the clock-based candidate in `cluster/cluster_counters.js` wherever a shared

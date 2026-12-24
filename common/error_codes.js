@@ -6766,10 +6766,11 @@ const CODES = [
       'reason and an audit row (#3228). Not a failure.',
     spec: 'none (logged at start)' },
   { code: 'STS-PKI-0340',
-    summary: 'The revocations an earlier release kept off the Root\'s list ' +
-      'could not be read or put on it: the claims table or the store did not ' +
-      'answer, or the write was not committed. No published list carries ' +
-      'them; the next start tries again (#3228).',
+    summary: 'Putting the revocations an earlier release kept off the ' +
+      'Root\'s list on it did not finish: the claims table or the store did ' +
+      'not answer, or the write was not committed. The message says whether ' +
+      'the list was changed; a write that failed is retried, and the next ' +
+      'start looks again (#3228).',
     spec: 'none (logged at start)' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
