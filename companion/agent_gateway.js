@@ -27,7 +27,8 @@
 // NO ANSWER IS NOT A YES, AND NOT A NO EITHER. Where the realm did not answer
 // the question, nothing is listed and nothing is called, and the caller is
 // told that it could not be asked. A list with the tool left out would say
-// that there is none.
+// that there is none. The realm is asked about a name there is no tool of as
+// well, so that this answer does not tell the two apart.
 //
 // NO CALLER IS LET IN ON ITS TOKEN ALONE. A tool call waits for the realm's
 // decision; a model and another agent have none, so the realm is asked whether
@@ -289,6 +290,11 @@ class AgentGateway {
     const tool = this.lab.tool(params.name);
     let out = { reason: "not-permitted" };
     if (!tool) {
+      const name = String(params.name);
+      if (read && !(await this.decide(read, { name: name, resource: name },
+                                      this.lab.config.discovery)).answered) {
+        out = { reason: "not-asked" };
+      }
       log.debug("AgentGateway.call(): no such tool.");
     } else {
       out = read ? await this.invoke(read, tool, params, headers)
