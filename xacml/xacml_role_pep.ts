@@ -956,8 +956,7 @@ class XacmlRolePep {
   // Whether the application's passkey profile requires a device-bound
   // session. The policy module is required here, not at load: it requires
   // the issuance gate, and a top-level require from this file could close
-  // that cycle. A directory that cannot be read is treated as not required,
-  // so a failure there does not become a refusal.
+  // that cycle.
   private deviceBoundRequiredOf(application: string): boolean {
     const { log, config } = this.deps;
     log.debug("Entering XacmlRolePep.deviceBoundRequiredOf().");
@@ -974,13 +973,16 @@ class XacmlRolePep {
                 required);
       return required;
     } catch (e) {
-      // Unreadable is not required. Refusing every issuance because the
-      // profile could not be read would brick the protocols this gate sits
-      // in front of.
-      log.debug("Caught in XacmlRolePep.deviceBoundRequiredOf(): " +
-                ((e && e.message) || e));
+      // In product a profile that cannot be read is one that requires it
+      // (fail closed, as `noDecision()`); in development it requires nothing.
+      const required = !require('../common/mode').failsOpenOnPolicyFault();
+      log.error(errorCodes.tag('STS-XACML-0364') +
+        'xacml: the passkey profile of ' + application + ' could not be ' +
+        'read; a device-bound session is ' +
+        (required ? 'required' : 'not required') + ': ' +
+        ((e && e.message) || e));
       log.debug("Leaving XacmlRolePep.deviceBoundRequiredOf(). Unreadable.");
-      return false;
+      return required;
     }
   }
 

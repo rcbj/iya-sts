@@ -348,7 +348,10 @@ function check(request) {
   // policy is still asked whenever there are risk facts, told the role
   // question is waived, and only a Deny about risk refuses.
   // -------------------------------------------------------------------------
-  const risk = riskFactsOf(asked);
+  // A FACT THAT COULD NOT BE READ IS NOT A FACT THAT IS ABSENT: each reader
+  // below names itself here when it threw, and product refuses.
+  const faults = [];
+  const risk = riskFactsOf(asked, faults);
   // THE AUTHENTICATION A SESSION STANDS ON (#64) rides along whenever the
   // policy IS asked, and does not make it asked: a sign-in that names no
   // application and carries no risk facts is not put to the policy, as it
@@ -361,7 +364,7 @@ function check(request) {
   // or the device in hand is compromised and the realm refuses one. Every
   // other issuance is asked exactly when it was before.
   const deferred = asked.deviceDeferred === true;
-  const device = deferred ? null : deviceFactsOf(asked);
+  const device = deferred ? null : deviceFactsOf(asked, faults);
   const deviceRequirement = deferred ? [] : deviceRequirementOf();
   // THE ADMINISTRATIVE SURFACE (#2179): a PERSON being issued a token to the
   // console or one carrying an admin:* scope, at the token endpoint. A fact
@@ -382,7 +385,15 @@ function check(request) {
   // once here so that every fact below and the PEP's own reads of the
   // requirement are about the same entry: kerberosEntryOf().
   const named = kerberosEntryOf(asked);
-  const protocol = protocolFactsOf(named);
+  const protocol = protocolFactsOf(named, faults);
+  if (faults.length && !require('./mode').failsOpenOnPolicyFault()) {
+    log.error(errorCodes.tag('STS-XACML-0363') + 'issuance_gate: ' +
+              String(asked.kind || 'issuance') + ' refused: ' +
+              faults.join('; '));
+    const unread = noDecision(null);
+    log.debug('Leaving check(). A fact could not be read.');
+    return errorCodes.mark(unread, 'STS-XACML-0363');
+  }
   // `mode.js` is required LAZILY: it is a leaf, and the lazy require kept it
   // out of the parent project's Kerberos COPY closure, which reached this
   // file (an obligation until #1280; the arrangement stands).
@@ -957,7 +968,7 @@ function hardwareTokenFactsOf(asked) {
 // arrives already named by its entry (kerberosEntryOf(), #747). Never
 // throws: a registry that cannot be read declares nothing.
 // ---------------------------------------------------------------------------
-function protocolFactsOf(asked) {
+function protocolFactsOf(asked, faults) {
   log.debug('Entering protocolFactsOf().');
   const families = (Array.isArray(asked.protocolFamilies)
     ? asked.protocolFamilies : FAMILIES_OF_KIND[String(asked.kind)] || [])
@@ -973,6 +984,7 @@ function protocolFactsOf(asked) {
     declared = applications.declaredFamiliesFor(String(asked.application));
   } catch (e) {
     log.debug('Caught in protocolFactsOf(): ' + ((e && e.message) || e));
+    noteFault(faults, 'the protocols the application is declared for', e);
     declared = [];
   }
   if (!declared.length) {
@@ -1587,7 +1599,7 @@ function checkTransfer(request) {
            why: answer.why || '' };
 }
 
-function riskFactsOf(asked) {
+function riskFactsOf(asked, faults) {
   log.debug("Entering riskFactsOf().");
   if (Object.prototype.hasOwnProperty.call(asked, 'risk')) {
     log.debug("Leaving riskFactsOf(). The caller's.");
@@ -1599,6 +1611,7 @@ function riskFactsOf(asked) {
       realm: require('./realms').currentId() }, asked));
   } catch (e) {
     log.debug("Caught in riskFactsOf(): " + ((e && e.message) || e));
+    noteFault(faults, 'the risk facts', e);
     // No risk engine in this process: no facts, and the roles decide.
     facts = null;
   }
@@ -1627,7 +1640,7 @@ function riskFactsOf(asked) {
  * recognised
  * @returns the device fact, or null
  */
-function deviceFactsOf(asked) {
+function deviceFactsOf(asked, faults) {
   log.debug("Entering deviceFactsOf().");
   let fact = null;
   if (Object.prototype.hasOwnProperty.call(asked, 'device')) {
@@ -1646,6 +1659,7 @@ function deviceFactsOf(asked) {
     current = require('./device_recognition').current(fact);
   } catch (e) {
     log.debug("Caught in deviceFactsOf(): " + ((e && e.message) || e));
+    noteFault(faults, 'the registered device', e);
     // No register in this process: the fact as it was recorded.
     current = fact;
   }
@@ -1696,6 +1710,18 @@ function deviceRequirementOf() {
   return out;
 }
 
+// Notes a fact whose reader threw, for `check()`. A module this process does
+// not carry is no fault: a leaf loaded by itself has no such register, and
+// its facts are absent.
+function noteFault(faults, what, e) {
+  log.debug("Entering noteFault(). " + what);
+  if (faults && !(e && e.code === 'MODULE_NOT_FOUND')) {
+    faults.push(what + ' could not be read (' + ((e && e.message) || e) +
+                ')');
+  }
+  log.debug("Leaving noteFault().");
+}
+
 // The ambient realm's retirement refusal, or null. `realms.js` is required
 // LAZILY, for `account_state`'s reason below: this file is a leaf, and the
 // question is only ever asked of a running service. Never throws.
@@ -1740,10 +1766,17 @@ function disabledSubject(name) {
         disabled = true;
       }
     } catch (e) {
-      // The disability question fails open when it cannot be asked. This
-      // one does the same: a missing module is not a block.
+      // A status that could not be read: a missing module is not a block,
+      // and any other fault is one in product.
       log.debug("Caught in disabledSubject(): " +
                 ((e && e.message) || e));
+      const faults = [];
+      noteFault(faults, 'the registration status', e);
+      if (faults.length && !require('./mode').failsOpenOnPolicyFault()) {
+        log.error(errorCodes.tag('STS-XACML-0363') + 'issuance_gate: ' +
+                  'issuance refused: ' + faults.join('; '));
+        disabled = true;
+      }
     }
   }
   log.debug("Leaving disabledSubject(). " + disabled);

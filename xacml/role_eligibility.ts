@@ -284,9 +284,12 @@ class RoleEligibility {
       on = applications.settingFor(this.applicationOf(application),
                                    'roles.dynamicSelection', config) === true;
     } catch (e) {
-      log.debug("Caught in RoleEligibility.selectionOn(): " +
-                ((e && e.message) || e));
-      on = false;
+      // On in product, so that a required role is still asked for: off would
+      // let a sign-in pass without it.
+      on = !require('../common/mode').failsOpenOnPolicyFault();
+      log.error(this.deps.errorCodes.tag('STS-XACML-0365') + 'roles: whether ' +
+                'dynamic roles are on could not be read and is taken as ' +
+                (on ? 'on' : 'off') + ': ' + ((e && e.message) || e));
     }
     log.debug("Leaving RoleEligibility.selectionOn(). " + on);
     return on;

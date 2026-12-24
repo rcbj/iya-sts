@@ -28696,6 +28696,21 @@ const CODES = [
       'request: this service issued the client certificate, and its holder ' +
       'has no entry in the realm or no longer lists the certificate.',
     spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
+  { code: 'STS-XACML-0363',
+    summary: 'The issuance gate refused in product because a fact its ' +
+      'decision rests on could not be read: the risk, the registered ' +
+      'device, the application\'s protocols or the registration status.',
+    spec: 'the token is not issued' },
+  { code: 'STS-XACML-0364',
+    summary: 'The passkey profile that says whether an application requires ' +
+      'a device-bound session could not be read. Product takes it as ' +
+      'required, development as not required.',
+    spec: '' },
+  { code: 'STS-XACML-0365',
+    summary: 'Whether dynamic roles are on for an application could not be ' +
+      'read. Product takes them as on, so a required role is still asked ' +
+      'for; development takes them as off.',
+    spec: '' },
 
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
