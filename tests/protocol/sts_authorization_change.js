@@ -71,6 +71,7 @@ const SECRET = "authz-" + String(Date.now()).slice(-8) + "-client-secret";
 const A = { client_id: "az-a-" + REALM, client_secret: SECRET };
 const S = { client_id: "az-s-" + REALM, client_secret: SECRET };
 const ROLE = "az-clerk";
+const KEPT = "az-porter";
 const GROUP = "az-readers";
 const SETTING = "oauth2.revokeOnAuthorizationChange";
 // How long a change may take to reach the tokens (the job runs every five
@@ -336,12 +337,15 @@ async function theAudit() {
 async function off() {
   log.debug("Entering off().");
   log.info("=== 5. with the setting off ===");
-  await ok("/roles/add-member", { role: ROLE, kind: "user", member: DORA },
-           "gave the role back");
+  // A role nobody has lost: the changes above are worked on once more some
+  // seconds after each, for tokens issued about then.
+  await ok("/roles/create-role", { role: KEPT }, "a second role");
+  await ok("/roles/add-member", { role: KEPT, kind: "user", member: DORA },
+           "gave it to " + DORA);
   const dora = await tokens(DORA, "openid profile");
   await ok("/config/set", { key: SETTING, value: "off" }, "set it off");
-  await ok("/roles/remove-member", { role: ROLE, kind: "user", member: DORA },
-           "took the role away again");
+  await ok("/roles/remove-member", { role: KEPT, kind: "user", member: DORA },
+           "took it away");
   await new Promise(function (resolve) {
     setTimeout(resolve, 3000);
   });
