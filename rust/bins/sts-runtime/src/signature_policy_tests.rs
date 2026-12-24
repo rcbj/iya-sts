@@ -49,6 +49,9 @@ impl SignaturePolicy for PerThread {
     fn sign_cause(&self, surface: Surface, alg: &str) -> Option<Cause> {
         self.ask(|p| p.sign_cause(surface, alg))
     }
+    fn sign_list_names(&self, surface: Surface, alg: &str) -> bool {
+        self.ask(|p| p.sign_list_names(surface, alg))
+    }
     fn key_policy(&self) -> Option<KeyPolicy> {
         self.ask(|p| p.key_policy())
     }

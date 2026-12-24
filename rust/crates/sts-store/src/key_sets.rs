@@ -311,6 +311,13 @@ pub fn joined_members(stored: &Json, offered: &Json) -> Option<Json> {
 
 const CREDENTIAL_SIGNERS: &str = "credentialSigners";
 const BBS_KEY: &str = "bbsKey";
+const VC_API_KEYS: &str = "vcApiKeys";
+/// `VC_API_KEY_SPECS`: the member, the curve and the algorithm.
+const VC_API_KEY_SPECS: [(&str, &str, &str); 3] = [
+    ("ed25519", "Ed25519", "EdDSA"),
+    ("p256", "P-256", "ES256"),
+    ("p384", "P-384", "ES384"),
+];
 
 fn signer_rows(blob: &Json) -> &[Json] {
     blob.get(CREDENTIAL_SIGNERS)
@@ -556,6 +563,43 @@ impl KeySets {
             } else {
                 ": another process made it first"
             }
+        );
+        Ok(kept)
+    }
+
+    /// `vcApiKeysFor()`: the realm's set WITH the VC API's three keys, made
+    /// on first use and joined as [`KeySets::with_bbs_key`] joins that one.
+    /// They sign what the VC API issues and nothing else, are in no JWKS,
+    /// and never rotate: a did:key IS its key.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn with_vc_api_keys(
+        &self,
+        realm: &str,
+    ) -> Result<KeySet, String> {
+        let set = self.open_or_make(realm).await?;
+        if set.vc_api_key("P-384").is_some() {
+            return Ok(set);
+        }
+        let _one = self.making.lock().await;
+        // The store first: another process may have made them meanwhile.
+        if self.durable() {
+            self.adopt(&dek_realm(realm)).await?;
+        }
+        let set = self
+            .open(realm)
+            .ok_or("no key set is held for this realm")?;
+        if set.vc_api_key("P-384").is_some() {
+            return Ok(set);
+        }
+        let made = tokio::task::spawn_blocking(vc_api_keys)
+            .await
+            .map_err(|e| e.to_string())??;
+        let mut offered = set.blob;
+        offered[VC_API_KEYS] = made;
+        let kept = self.join(realm, &offered).await?;
+        tracing::info!(
+            "VC-API keys were added to the \"{}\" realm's key set.",
+            dek_realm(realm)
         );
         Ok(kept)
     }
@@ -1380,6 +1424,21 @@ fn thumb_of(key: &PKey<Private>) -> Made<String> {
     Ok(jwk_thumbprint(&public_jwk_of(key)?, 16))
 }
 
+/// `makeVcApiKeys()`, as `serialiseVcApiKeys()` stores them.
+fn vc_api_keys() -> Made<Json> {
+    let mut out = json!({});
+    for (name, curve, alg) in VC_API_KEY_SPECS {
+        let key = match curve {
+            "Ed25519" => ossl(PKey::generate_ed25519())?,
+            "P-256" => ec_key(Nid::X9_62_PRIME256V1)?,
+            _ => ec_key(Nid::SECP384R1)?,
+        };
+        let kid = format!("sts-vcapi-{}-{}", name, thumb_of(&key)?);
+        out[name] = enc_pair(key, kid, json!({ "use": "sig", "alg": alg }))?;
+    }
+    Ok(out)
+}
+
 /// A new key set's blob (`makeStsKeys()` then `serialise()`), made at
 /// `now_ms`.
 pub fn generate_key_set(now_ms: i64) -> Result<Json, String> {
@@ -1436,6 +1495,7 @@ pub fn generate_key_set(now_ms: i64) -> Result<Json, String> {
         "kemEncKeys": [],
         "xmlKey": { "privateKeyPem": xml_pem, "certPem": xml_cert_pem, "certB64": xml_cert_b64 },
         "bbsKey": null,
+        "vcApiKeys": vc_api_keys()?,
         "signerGroups": null,
         "generations": null,
     }))
@@ -1576,6 +1636,17 @@ impl KeySet {
             secret: half("secretKey")?,
             public: half("publicKey")?,
         })
+    }
+
+    /// `vcApiKeyFor(curve)`: the algorithm, the key and its kid.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn vc_api_key(&self, curve: &str) -> Option<(String, JwsKey, String)> {
+        let (name, _, alg) =
+            VC_API_KEY_SPECS.iter().find(|(_, of, _)| *of == curve)?;
+        let held = self.blob.get(VC_API_KEYS)?.get(*name)?;
+        let key = JwsKey::from_pem(held["privateKeyPem"].as_str()?).ok()?;
+        let kid = held["publicJwk"]["kid"].as_str()?.to_string();
+        Some((alg.to_string(), key, kid))
     }
 
     /// The BBS keys that are not the current one and still verify, as

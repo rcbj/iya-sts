@@ -30,6 +30,7 @@ use sts_crypto::jws_alg::{Hash, JwsAlg};
 use sts_crypto::keys::{JwsKey, Material};
 use sts_oauth::jwks::{JwksPolicy, CREDENTIAL_SLOT as PKI_SLOT, RECERTIFIABLE};
 use sts_oid4vc::ldp_vc::{BbsGeneration, BbsKeys};
+use sts_oid4vc::multikey::{did_jwk_of, did_key_of, public_jwk_of};
 use sts_oid4vc::ports::{CoseSigner, HeldKey, JosePolicy};
 use sts_oid4vc::{VcError, VcResult};
 use sts_pki::authority::hierarchy::{ms_of, thumbprint_of, CertifySpec};
@@ -230,6 +231,24 @@ impl CoseSigner for Signing {
             .await
             .map_err(sts_crypto::CryptoError::from)??)
     }
+}
+
+/// A key that is its own identifier: a did:key or a did:jwk, and the
+/// verification method a proof names it by.
+#[derive(Clone)]
+pub struct DidNamed {
+    /// Its kid is the method.
+    pub key: Signing,
+    pub public_jwk: Json,
+    pub did: String,
+    pub method: String,
+}
+
+fn public_of(key: &JwsKey) -> VcResult<Json> {
+    let jwk = key
+        .public_jwk()?
+        .ok_or_else(|| VcError::new("the key has no public half"))?;
+    public_jwk_of(&jwk)
 }
 
 /// The realm's `jose` lists, as `sts-oid4vc` asks them.
@@ -551,6 +570,80 @@ impl Keys {
         let (key, kid) =
             set.signer_for("EdDSA", "Ed25519").map_err(VcError::new)?;
         self.signing("EdDSA", key, &kid, "EdDSA:Ed25519".to_string())
+    }
+
+    /// `vcApiKeyFor(curve)`: the VC API's own key of a curve, under its
+    /// did:key. It signs what a caller wrote, so no token is signed with it
+    /// and no JWKS lists it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn vc_api_key(&self, curve: &str) -> VcResult<DidNamed> {
+        let set = self.vc_api_set().await?;
+        let (alg, key, _) = set.vc_api_key(curve).ok_or_else(|| {
+            VcError::new(format!("the VC-API has no {curve} key."))
+        })?;
+        let jwk = public_of(&key)?;
+        let did = did_key_of(&jwk)?;
+        let multikey = did.strip_prefix("did:key:").unwrap_or(&did);
+        let method = format!("{did}#{multikey}");
+        Ok(self.did_named(&alg, key, jwk, did, method))
+    }
+
+    /// `vcApiCompositeKeyFor(alg)` (#2635, #2685): the VC API's key of a
+    /// post-quantum algorithm, under its did:jwk. It is derived from the
+    /// P-384 key each time, so every node has the same one and nothing more
+    /// is kept.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn vc_api_derived(&self, alg: &str) -> VcResult<DidNamed> {
+        let set = self.vc_api_set().await?;
+        let (_, base, _) = set
+            .vc_api_key("P-384")
+            .ok_or_else(|| VcError::new("the VC-API has no P-384 key."))?;
+        let info = format!("iya-sts vc-api composite key v1 {alg}");
+        let named = alg.to_string();
+        let work = move || sts_crypto::jws::derived_key(&base, &info, &named);
+        let key = self
+            .threads
+            .crypto
+            .run(work)
+            .await
+            .map_err(sts_crypto::CryptoError::from)??;
+        let jwk = public_of(&key)?;
+        let did = did_jwk_of(&jwk)?;
+        let method = format!("{did}#0");
+        Ok(self.did_named(alg, key, jwk, did, method))
+    }
+
+    fn did_named(
+        &self,
+        alg: &str,
+        key: JwsKey,
+        public_jwk: Json,
+        did: String,
+        method: String,
+    ) -> DidNamed {
+        let key = Signing {
+            alg: alg.to_string(),
+            kid: method.clone(),
+            key: Arc::new(key),
+            slot: String::new(),
+            internal_kid: method.clone(),
+            threads: self.threads.clone(),
+        };
+        DidNamed {
+            key,
+            public_jwk,
+            did,
+            method,
+        }
+    }
+
+    async fn vc_api_set(&self) -> VcResult<KeySet> {
+        let sets = self
+            .persistence
+            .key_sets()
+            .ok_or_else(|| VcError::new("no key set is held for this realm"))?;
+        let set = sets.with_vc_api_keys(&realm::current_id()).await;
+        set.map_err(VcError::new)
     }
 
     /// `bbsKeyPair()`: the realm's BBS key, made on first use.

@@ -23,6 +23,7 @@ mod redeemed;
 mod sign_out;
 mod status_admin;
 mod stores;
+mod vc_api;
 mod verifier;
 mod verifier_config;
 mod verifier_ports;
@@ -173,6 +174,8 @@ pub struct Vc {
     pub(crate) algorithms: Algorithms,
     pub(crate) people: ports::Directory,
     lists: publish::ServedLists,
+    /// The credentials the VC API gave a status.
+    api_issued: vc_api::Issued,
     fetched: fetched::Fetched,
     rules: Arc<Rules>,
 }
@@ -189,6 +192,8 @@ impl Vc {
         );
         let fetched = fetched::Fetched::default();
         fetched.register(&d.caches);
+        let api_issued = vc_api::Issued::new(&d.lifecycle, &d.handles);
+        api_issued.register(&d.caches);
         let keys = Keys::over(d);
         let stores = Arc::new(stores);
         let offers = Arc::new(redeemed::Redeemed {
@@ -226,6 +231,7 @@ impl Vc {
             algorithms,
             people: ports::Directory::new(d),
             lists: publish::ServedLists::default(),
+            api_issued,
             fetched,
             rules: Arc::new(Rules::new(
                 d.settings.clone(),
@@ -406,6 +412,19 @@ impl Family for Vc {
         const HELD: &str = "/oid4vp/verifier-certificate";
         route!(get, HELD, Vc::verifier_certificate);
         route!(post, "/oid4vp/response", Vc::vp_response);
+        const ISSUE: &str = "/vc-api/issuers/{issuer}/credentials/issue";
+        const PROVE: &str = "/vc-api/holders/{holder}/presentations/prove";
+        const CHECK_VC: &str = "/vc-api/credentials/verify";
+        const CHECK_VP: &str = "/vc-api/presentations/verify";
+        route!(post, ISSUE, Vc::vc_api_issue);
+        route!(get, "/vc-api/issuers", Vc::vc_api_issuers);
+        route!(post, CHECK_VC, Vc::vc_api_verify_credential);
+        route!(post, CHECK_VP, Vc::vc_api_verify_presentation);
+        route!(post, PROVE, Vc::vc_api_prove);
+        route!(post, "/vc-api/credentials/derive", Vc::vc_api_derive);
+        route!(post, "/vc-api/credentials/status", Vc::vc_api_change_status);
+        route!(get, "/vc-api/resolve", Vc::vc_api_resolve);
+        route!(get, "/vc-api/dereference", Vc::vc_api_dereference);
         all
     }
 

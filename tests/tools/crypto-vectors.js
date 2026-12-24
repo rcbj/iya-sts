@@ -6705,6 +6705,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                      return require('./ldap-wire-vectors.js').build(ROOT);
                    } },
                  { file: 'pkcs8-node.json', build: pkcs8Vectors },
+                 // The VC API's derived keys and issuers (#444):
+                 // tests/tools/vc-api-vectors.js.
+                 { file: 'vc-api-node.json',
+                   build: function () {
+                     return require('./vc-api-vectors.js').build(ROOT);
+                   } },
                  // The named policies' (#444 phase 4):
                  // tests/tools/policy-vectors.js.
                  { file: 'policy-node.json',

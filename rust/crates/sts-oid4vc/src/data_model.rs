@@ -137,6 +137,17 @@ impl DataModel {
         self.credential(vc, &asked)
     }
 
+    /// `checkCredential(vc, { enveloped: true })`: an
+    /// EnvelopedVerifiableCredential is held to an envelope's shape alone.
+    #[tracing::instrument(level = "debug", skip(self, vc))]
+    pub fn check_enveloped_credential(&self, vc: &Json) -> Report {
+        let asked = Asked {
+            enveloped: true,
+            ..Asked::default()
+        };
+        self.credential(vc, &asked)
+    }
+
     fn credential(&self, document: &Json, asked: &Asked) -> Report {
         let mut out = Report::default();
         let path = asked.path.as_str();

@@ -308,6 +308,19 @@ impl SignaturePolicy for RealmSignaturePolicy {
         None
     }
 
+    /// `signListNames(surface, alg)`.
+    fn sign_list_names(&self, surface: Surface, alg: &str) -> bool {
+        let Some((setting, _)) = lists_of(surface).and_then(|l| l.sign) else {
+            return false;
+        };
+        let registry = Registry::get();
+        let row = registry
+            .by_spelling(surface, alg)
+            .or_else(|| registry.by_id(alg));
+        let id = row.map_or(alg, |row| row.id.as_str());
+        self.list(setting).iter().any(|one| one == id)
+    }
+
     /// `mode.usesBrokenAlgorithms()`, for both size floors.
     fn key_policy(&self) -> Option<KeyPolicy> {
         Some(if self.mode.uses_broken_algorithms() {
