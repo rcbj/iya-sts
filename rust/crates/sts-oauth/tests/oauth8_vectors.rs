@@ -173,51 +173,20 @@ fn nodes_exchange_types_chains_verdicts_and_decisions() {
         return;
     };
     assert_eq!(node["problems"], json!([]), "{}", node["problems"]);
-    let ours = exchange::TOKEN_TYPES
-        .iter()
-        .map(|(u, _)| *u)
-        .collect::<Vec<_>>()
-        .join(", ");
+    // As the settings are: taken, and not issued.
+    let kerberos = exchange::Kerberos {
+        input: true,
+        output: false,
+    };
     for row in node["types"].as_array().unwrap() {
         let body: Map<String, Json> =
             row["body"].as_object().cloned().unwrap_or_default();
-        let mine = exchange::exchange_type_problem(&body);
+        let mine = exchange::exchange_type_problem(&body, kerberos);
         let (code, description) =
             mine.map(|(c, d)| (c.to_string(), d)).unwrap_or_default();
         let theirs = text(row, "description");
-        let subject_type = text(&row["body"], "subject_token_type");
-        let actor_type = text(&row["body"], "actor_token_type");
-        let unported = |t: &str| {
-            !t.trim().is_empty()
-                && t.trim() != exchange::DEVICE_SECRET_TYPE
-                && !exchange::TOKEN_TYPES.iter().any(|(u, _)| *u == t.trim())
-        };
-        if theirs.is_empty()
-            && (unported(&subject_type) || unported(&actor_type))
-        {
-            // PINNED: a type Node takes and Rust does not.
-            assert_eq!(code, "STS-OAUTH-0627", "{}", row);
-            assert!(description.ends_with(&format!("it takes {}.", ours)));
-            continue;
-        }
         assert_eq!(code, text(row, "code"), "{}", row);
-        match theirs.find("; it takes ") {
-            Some(at) => {
-                // PINNED: Rust's list is its own.
-                assert_eq!(description[..at], theirs[..at], "{}", row);
-                let actors = format!(
-                    "it takes {ours}, or {} for Native SSO.",
-                    exchange::DEVICE_SECRET_TYPE
-                );
-                let subjects = format!("it takes {ours}.");
-                assert!(
-                    description.ends_with(&actors)
-                        || description.ends_with(&subjects),
-                    "{description}"
-                );
-            }
-            None => assert_eq!(description, theirs, "{}", row),
-        }
+        assert_eq!(description, theirs, "{}", row);
     }
     for row in node["kinds"].as_array().unwrap() {
         let kind =

@@ -154,10 +154,6 @@ oauth2.clientAttestationMaxAgeS
 oauth2.clientAttestationPopMaxAgeS
 oauth2.clientAttestationTrustedKeys
 
-[strict] OAuth agent | a Kerberos token is neither taken nor given in an exchange
-oauth2.tokenExchangeKerberosInput
-oauth2.tokenExchangeKerberosOutput
-
 [strict] trust agent | nobody signs in by a certificate: /tls/sign-in is not served
 certSignIn.handoff
 certSignIn.requireRevocation
