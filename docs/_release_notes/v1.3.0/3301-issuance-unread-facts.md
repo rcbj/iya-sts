@@ -2,7 +2,7 @@
 title: "Product mode refuses to issue when a fact the decision rests on cannot be read"
 kind: security
 issue: 3301
-pr: PRNUM
+pr: 3302
 backport: "1.2.x, 1.1.x"
 ---
 

@@ -2,7 +2,7 @@
 title: "The self-service export carries no attribute the directory withholds"
 kind: security
 issue: 3301
-pr: PRNUM
+pr: 3302
 backport: "1.2.x"
 ---
 

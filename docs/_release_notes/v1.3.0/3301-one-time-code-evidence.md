@@ -2,7 +2,7 @@
 title: "A one-time code counts as a hardware token's only for the token's holder"
 kind: security
 issue: 3301
-pr: PRNUM
+pr: 3302
 backport: "1.2.x"
 ---
 

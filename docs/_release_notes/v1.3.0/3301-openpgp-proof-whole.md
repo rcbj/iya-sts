@@ -2,7 +2,7 @@
 title: "An OpenPGP proof of possession is verified by every part of its signature"
 kind: security
 issue: 3301
-pr: PRNUM
+pr: 3302
 backport: "1.2.x"
 ---
 

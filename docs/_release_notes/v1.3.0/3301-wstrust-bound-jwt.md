@@ -2,7 +2,7 @@
 title: "A JWT that names a key is a WS-Trust credential only with proof of the key"
 kind: security
 issue: 3301
-pr: PRNUM
+pr: 3302
 backport: "1.2.x, 1.1.x"
 ---
 
