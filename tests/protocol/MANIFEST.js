@@ -3100,6 +3100,10 @@ const JOBS = [
   // A rise of risk its policy could not decide on, answered at the person's
   // next sign-in or by the risk.owed-reactions job, once.
   { file: 'sts_risk_owed_reactions.js', browser: false, local: true },
+  // Received signals the signal-response policy could not decide on, from a
+  // partner by push and by poll and at the portal, answered by the
+  // ssf.owed-signals job, once and in order.
+  { file: 'sts_ssf_owed_signals.js', browser: false, local: true },
   { file: 'sts_risk_initiation.js', browser: false, local: true,
     optIn: '444' },
   // ---------------------------------------------------------------------

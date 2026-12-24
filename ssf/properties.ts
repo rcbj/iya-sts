@@ -64,6 +64,11 @@ class SsfProperties {
   // so a SET is never acted on once it could have been forgotten.
   static readonly PARTNER_SET_MAX_AGE_S = 29 * 24 * 3600;
   static readonly PARTNER_SET_MAX_AHEAD_S = 24 * 3600;
+  // ssf/owed_signals.ts — the most received signals one receiver of a realm
+  // keeps waiting to be decided on; one more is not accepted.
+  static readonly OWED_SIGNALS_MAX = 10000;
+  // ssf/ssf.ts — how often what waits is decided again.
+  static readonly OWED_SIGNALS_EVERY_MS = 60 * 1000;
   // ssf/ssf_transmitters.ts: how long a forgotten relationship's stream
   // marker is kept, far longer than a node can be behind (#1590)
   static readonly STREAM_MARKER_KEEP_MS = 24 * 3600 * 1000;

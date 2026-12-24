@@ -911,6 +911,14 @@
     "en": "e68a7ab4fba5e9f4",
     "text": "تجمع وحدة تحكم المسؤول وبوابة المستخدم الخاصتان بهذه الخدمة Security Event Tokens المنتظرة على تدفقاتهما، في كل نطاق ثقة، عبر استطلاع RFC 8936 من /ssf/poll — متحققًا منها ومسجَّلة ويُتصرَّف بناءً عليها ويُقرّ بها (#771)."
   },
+  "sched.jobs.ssf.owed-signals.title": {
+    "en": "1f3701b1b22afa26",
+    "text": "إشارات مستلمة لم يُبتّ فيها بعد"
+  },
+  "sched.jobs.ssf.owed-signals.describe": {
+    "en": "e0e22f0eadedc18e",
+    "text": "يبتّ من جديد في كل Security Event Token استلمته هذه الخدمة، من نفسها أو من شريك اتحاد، ولم تتمكن سياسة الاستجابة للإشارات من الرد عليه عند وصوله، وينفّذ كل استجابة مرة واحدة."
+  },
   "sched.jobs.ssf.stream-maintenance.title": {
     "en": "7b2875452b588faa",
     "text": "صيانة تدفقات Shared Signals"
