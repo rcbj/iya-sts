@@ -27039,8 +27039,10 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0496',
     summary: 'An agent\'s token request was refused because the claim ' +
-      'store could not say whether the approval was already spent ' +
-      '(#3028).',
+      'store, which in a service of several cells is the one they share, ' +
+      'could not say whether the transaction was already asked for or ' +
+      'used (#3028, #3282). Nothing was issued; the request can be sent ' +
+      'again.',
     spec: '' },
   { code: 'STS-AGENT-0497',
     summary: 'An agent\'s transaction was refused because there is nobody ' +
@@ -27258,6 +27260,11 @@ const CODES = [
   { code: 'STS-AGENT-0584',
     summary: 'An agent host was not given a client, because the claim store ' +
       'could not say whether another host is taking it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0585',
+    summary: 'An agent\'s token request was refused because its transaction ' +
+      'was already asked for in another cell, which has the request. It is ' +
+      'approved and used there (#3282).',
     spec: '' },
   { code: 'STS-AGENT-0600',
     summary: 'A workload authorization grant or an identity assertion ' +

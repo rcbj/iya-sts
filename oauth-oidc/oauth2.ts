@@ -22465,7 +22465,8 @@ class OAuth2Server {
           log.debug("Leaving OAuth2Server.tokenGrant(). The agent " +
                     "projection refused the exchange.");
           // error-code: none — the projection's code was marked above
-          return self.oauthError(res, 400,
+          return self.oauthError(res, projected.error ===
+            'temporarily_unavailable' ? HttpStatus.SERVICE_UNAVAILABLE : 400,
                                  String(projected.error || 'invalid_request'),
                                  String(projected.sentence || ''));
         }
@@ -22677,7 +22678,8 @@ class OAuth2Server {
           log.debug("Leaving OAuth2Server.tokenGrant(). The agent " +
                     "projection refused the exchange.");
           // error-code: none — the projection's code was marked above
-          return self.oauthError(res, 400,
+          return self.oauthError(res, projected.error ===
+            'temporarily_unavailable' ? HttpStatus.SERVICE_UNAVAILABLE : 400,
                                  String(projected.error || 'invalid_request'),
                                  String(projected.sentence || ''));
         }

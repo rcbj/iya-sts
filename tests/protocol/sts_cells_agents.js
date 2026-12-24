@@ -22,7 +22,9 @@
 //    owner's portal is at home, so cell B asks cell A for it and sends the
 //    answer there (`common/cell_approvals.ts`). While the realm permits only
 //    the transfer to cell A, the list says how many wait there, and the owner
-//    opens that cell's own page. With both permitted it is one list.
+//    opens that cell's own page. With both permitted it is one list. The
+//    same transaction asked for at cell B while it waits is refused there:
+//    it is one in the realm (#3282).
 // 4. A hold on the owner's agents at that host stops both, and lifted, both
 //    work.
 // 5. Somebody else who is homed at cell B is disabled there: at the next
@@ -199,13 +201,23 @@ async function uses(realm, w, agent, transfers) {
     made += 1;
     const id = 'cells-' + made;
     const signed = await ownersToken(realm, w);
-    const go = function () {
+    const go = function (at) {
       return w.exchange(agent.client, signed.token, { authorization_details:
-        JSON.stringify([payment(w.audience, id)]) });
+        JSON.stringify([payment(w.audience, id)]) }, at);
     };
     const first = await go();
     if (first.json.error !== 'authorization_pending') {
       return first;
+    }
+    if (made === 1) {
+      // Another session of the agent's there is other contents.
+      const other = await go(realm.b + '/oauth2/token');
+      job.check('3. the same transaction cannot be asked for at cell B',
+        function () {
+          assert.ok(other.json.error === 'invalid_request' &&
+            /another region|does not match/.test(other.text),
+          other.status + ' ' + other.text.slice(0, 400));
+        });
     }
     portal = portal || await portalSignin.signInToThePortal(realm.a, OWNER,
       null, { cookie: signed.cookie });
@@ -381,7 +393,7 @@ async function test() {
     { password: w.password, publicBase: realm.a });
   await withdrawn(realm, w, agent, pay, portal);
 
-  assert.strictEqual(job.checks, 14, 'only ' + job.checks + ' checks ran');
+  assert.strictEqual(job.checks, 15, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' check(s) passed.');
   log.info('Test completed successfully.');
   log.debug('Leaving test().');

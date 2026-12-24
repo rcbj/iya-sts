@@ -5641,7 +5641,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0493` | An agent's token request was refused because a person denied its transaction, or withdrew the approval (#3028). | — |
 | `STS-AGENT-0494` | An agent's transaction was refused, or could not be answered, because its approval request expired (#3028). | — |
 | `STS-AGENT-0495` | An agent's token request was refused because the approval of its transaction was already spent, at this node or another (#3028). | — |
-| `STS-AGENT-0496` | An agent's token request was refused because the claim store could not say whether the approval was already spent (#3028). | — |
+| `STS-AGENT-0496` | An agent's token request was refused because the claim store, which in a service of several cells is the one they share, could not say whether the transaction was already asked for or used (#3028, #3282). Nothing was issued; the request can be sent again. | — |
 | `STS-AGENT-0497` | An agent's transaction was refused because there is nobody to approve it: no person made the delegation or sponsors it, and no group with a reachable member does (#3028). | — |
 | `STS-AGENT-0498` | An agent's transaction was refused because as many requests of its delegation as may wait are waiting already (#3028). | — |
 | `STS-AGENT-0499` | An answer to an agent's transaction was refused: no such request waits for the signed-in person, or they are no longer one of its approvers (#3028). | — |
@@ -5691,6 +5691,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0582` | An agent host's session was ended, and its refresh family could not be marked revoked on every node (#3028). | — |
 | `STS-AGENT-0583` | An agent host names an owner or an operator the directory does not hold as a person or a group (#3028). | — |
 | `STS-AGENT-0584` | An agent host was not given a client, because the claim store could not say whether another host is taking it (#3028). | — |
+| `STS-AGENT-0585` | An agent's token request was refused because its transaction was already asked for in another cell, which has the request. It is approved and used there (#3282). | — |
 | `STS-AGENT-0600` | A workload authorization grant or an identity assertion authorization grant was refused because no platform registered in this realm issues it (#3028). | — |
 | `STS-AGENT-0601` | An assertion or a token from another issuer was refused because it names an agent of this realm, or the register could not say (#3028). | — |
 | `STS-AGENT-0602` | An assertion about a person was refused because the client that presented it is an agent's own, or the register could not say (#3028). | — |

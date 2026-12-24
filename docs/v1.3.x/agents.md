@@ -1182,11 +1182,27 @@ no more rights in the other cells from their next request on.
 **Approvals.** A transaction that waits for a person stays in the cell the agent
 asked in, and the person answers it from the portal of their own cell. How that
 looks, and what the transfer rules change, is in
-[Agent approvals](agent-approvals.md#in-a-service-of-several-regions). Within one
-cell a transaction of a delegation is approved once and used for one token, also
-when it is asked for with two tokens. Two cells do not share that record: the
-same transaction that is asked for in two cells is two requests, and each one
-can be approved and used once.
+[Agent approvals](agent-approvals.md#in-a-service-of-several-regions).
+
+**A transaction is one in the whole realm.** A transaction of a delegation is
+asked for once, approved once, and used for one token, whichever cells the agent
+asks in and however many tokens it asks with. The cells share a record of which
+transactions were asked for. It names the cell that has the request and holds
+digests, not what the transaction says.
+
+* **The same transaction in a second cell** is refused with `invalid_request`
+  (`STS-AGENT-0585`), also after it was used. The agent asks again in the first
+  cell, or names a new `transaction_id`.
+* **The same `transaction_id` with other contents** is refused as a mismatch
+  (`STS-AGENT-0491`) in every cell. An agent that has another execution session
+  in the second cell gets this answer too, because the session is part of what a
+  person approves.
+* **When the shared record cannot be read or written**, nobody is asked and
+  nothing is issued. The answer is `temporarily_unavailable` (HTTP 503) with
+  `STS-AGENT-0496`, and the same request can be sent again.
+* **A standing approval** is used only in the cell where the person gave it. Its
+  runs are counted in the shared record, and a transaction that one of them was
+  used for is used in every cell.
 
 When two people act on one agent at the same moment in different processes,
 the more severe act stands: a revocation or a suspension is never undone by
