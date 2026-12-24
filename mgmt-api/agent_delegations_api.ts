@@ -261,8 +261,9 @@ class AgentDelegationsApi {
     log.debug("Leaving AgentDelegationsApi.pageOf(). " + found.total);
     return { ok: true, authority: false, filter: filter,
       relationships: this.summaries(found.relationships), more: found.more,
+      // The offset is this module's, and JSON leaves out what is undefined.
       paging: Object.assign(agents.pageOf(query, found.total),
-                            { noun: '' }) };
+                            { noun: '', offset: undefined }) };
   }
 
   /**

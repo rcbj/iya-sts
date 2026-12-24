@@ -383,6 +383,12 @@ const JOBS = [
   // that owns it: over /admin-api, SCIM and RFC 7592. `local: true`: the
   // rule is ours. The realm is removed.
   { file: 'sts_agent_own_client.js',     browser: false, local: true },
+  // AN AGENT AND WHAT LIMITS AGENTS (#3028). An agent holding ADMIN_WRITE
+  // changes over /admin-api no setting the agent rules read, no policy, not
+  // the role it holds or who administers, and undoes no revocation, whatever
+  // the realm's own policy says. `local: true`: the rule is ours. The realm
+  // is removed.
+  { file: 'sts_agent_limits.js',         browser: false, local: true },
   // AN AGENT'S CREDENTIAL OVER OPENID4VCI AND OPENID4VP (#3028, section
   // 20). Issued to the agent, its owner or an administrator; refused by the
   // Verifier, and by the published status list, once the agent is suspended
