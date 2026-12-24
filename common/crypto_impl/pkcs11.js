@@ -1057,6 +1057,10 @@ function initialize(entry) {
                   'initialized: another thread of this process has been ' +
                   'initialising it for ' + REINIT_LOCK_WAIT_MS + ' ms');
   }
+  // The other threads' calls are waited for here too: a thread that starts
+  // while another is at work. Past the bound it goes on, since a module with a
+  // call in it is initialised and only answers that it is.
+  moduleQuietSync(entry, REINIT_LOCK_WAIT_SYNC_MS);
   try {
     entry.lib.C_Initialize({ flags: CK.CKF_OS_LOCKING_OK });
   } catch (e) {

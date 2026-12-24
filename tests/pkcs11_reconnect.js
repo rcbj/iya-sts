@@ -387,10 +387,9 @@ async function oneThread() {
 // And a session whose hold was counted out is not handed to a waiting call.
 async function lateHolds() {
   log.debug('Entering lateHolds().');
-  require(ROOT + '/common/crypto_impl/properties').REINIT_QUIET_WAIT_MS = 100;
   const pk = require(ROOT + '/common/crypto_impl/pkcs11');
   const out = {};
-  const entry = pk.newEntry({ modulePath: '/fake/late.so', lib: null });
+  const entry = pk.newEntry({}, null, '/fake/late.so');
   const first = await pk.enterModule(entry);
   out.taken = pk.holdsNow(entry);
   await pk.moduleQuiet(entry);
@@ -432,6 +431,28 @@ async function lateHolds() {
   await goneToo;
   out.ownAfter = pk.holdsNow(entry);
 
+  // This thread's first C_Initialize, asked for while another has a call in
+  // the module.
+  const last = new Int32Array(new SharedArrayBuffer(4));
+  const x = new workerThreads.Worker(__filename, {
+    workerData: { pkcs11Reconnect: true, scene: 'exit', word: last.buffer } });
+  const goneLast = new Promise(function (resolve) {
+    x.once('exit', resolve);
+  });
+  await until(last, 0);
+  const starting = require(ROOT + '/tests/tools/fake-pkcs11.js').fakeBinding({
+    modulePath: '/fake/late.so', tokens: [{ label: 'sts', pin: '1234' }] });
+  const initialise = starting.PKCS11.prototype.C_Initialize;
+  starting.PKCS11.prototype.C_Initialize = function () {
+    out.insideAtStart = pk.holdsNow(entry);
+    return initialise.apply(this, arguments);
+  };
+  out.beforeStart = pk.holdsNow(entry);
+  x.postMessage('exit');
+  pk.openToken(starting, { modulePath: '/fake/late.so', tokenLabel: 'sts',
+                           pin: '1234', maxSessions: 1 }).close();
+  await goneLast;
+
   // A session's own road: its call answers after it was counted out and
   // before the generation moves, with another call waiting for a session.
   const fake = require(ROOT + '/tests/tools/fake-pkcs11.js').fakeBinding({
@@ -466,10 +487,12 @@ async function lateExitMain() {
   log.debug('Entering lateExitMain().');
   const pk = require(ROOT + '/common/crypto_impl/pkcs11');
   const word = new Int32Array(workerThreads.workerData.word);
-  await pk.enterModule(pk.newEntry({ modulePath: '/fake/late.so',
-                                     lib: null }));
+  await pk.enterModule(pk.newEntry({}, null, '/fake/late.so'));
   workerThreads.parentPort.once('message', function () {
-    process.exit(0);
+    // Still in the module for a while after it is told.
+    setTimeout(function () {
+      process.exit(0);
+    }, 300);
   });
   Atomics.store(word, 0, 1);
   log.debug('Leaving lateExitMain().');
@@ -478,6 +501,11 @@ async function lateExitMain() {
 // THE CHILD PROCESS: the engine loaded here first, then two threads.
 async function childMain(which, scene) {
   log.debug('Entering childMain(). ' + which + ' ' + scene);
+  if (scene === 'late') {
+    // Read when the engine is loaded, so before it is.
+    require(ROOT + '/common/crypto_impl/properties').REINIT_QUIET_WAIT_MS =
+      100;
+  }
   const pk = require(ROOT + '/common/crypto_impl/pkcs11');
   const out = { which: which };
   if (scene === 'one' || scene === 'late') {
@@ -646,6 +674,9 @@ function lateRows(t) {
   t.check(g.queued === 1 && g.handedHolds === 1, 'L5. a session whose hold ' +
           'was counted out is not handed on: the call that waited for it is ' +
           'counted while it is in the module', detail);
+  t.check(g.beforeStart === 1 && g.insideAtStart === 0, 'L6. a thread that ' +
+          'starts waits for the calls of the others before its first ' +
+          'C_Initialize', detail);
   log.debug('Leaving lateRows().');
 }
 
