@@ -614,9 +614,13 @@ fn unmarked() -> Out {
 }
 
 /// `unknownFields()`: A FIELD THE OPERATION DOES NOT TAKE IS REFUSED, NOT
-/// DROPPED. A schema that is no closed object is left to itself.
+/// DROPPED. A schema that is no closed object is left to itself, and one
+/// that names members by a pattern is closed only where it says so.
 fn unknown_fields(schema: &Json, body: &Json) -> Option<String> {
     let known = schema.get("properties")?.as_object()?;
+    if schema.get("patternProperties").is_some() {
+        return None;
+    }
     if schema
         .get("additionalProperties")
         .is_some_and(|a| a != &Json::Bool(false))
@@ -640,4 +644,23 @@ fn unknown_fields(schema: &Json, body: &Json) -> Option<String> {
         "body: {} {end} this operation takes.",
         named.join(", ")
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // tests
+
+    use super::*;
+
+    /// An operation that names members by a pattern leaves the rest to its
+    /// schema; any other says which field it does not take.
+    #[test]
+    fn a_pattern_leaves_the_names_to_the_schema() {
+        let body = json!({ "id": "a", "lim_t0r0_count": "1" });
+        let mut schema = json!({ "properties": { "id": {} } });
+        let why = unknown_fields(&schema, &body).unwrap();
+        assert!(why.contains("\"lim_t0r0_count\" is not a field"), "{why}");
+        schema["patternProperties"] = json!({ "^lim_": {} });
+        assert_eq!(unknown_fields(&schema, &body), None);
+    }
 }

@@ -333,7 +333,7 @@ impl EligibleRoles for Facts {
 /// The issuance gate and the role choice, in the ambient realm.
 pub struct Issuance {
     facts: Arc<Facts>,
-    gate: IssuanceGate,
+    pub(crate) gate: IssuanceGate,
     eligibility: RoleEligibility,
 }
 

@@ -104,6 +104,8 @@ pub struct Stores {
     /// it is signed with: by digest, written by the token endpoint.
     pub deferred_tokens: RealmMap<Json>,
     pub token_algs: RealmMap<Json>,
+    /// The signed List of Trusted Entities, one row a realm.
+    pub trusted_list: RealmMap<Json>,
 }
 
 /// Node's `mergeEntries()`. A copy that will not read loses to one that
@@ -281,6 +283,11 @@ impl Stores {
                 lifecycle,
                 handles,
                 aged("vc_verifier.vpRequests"),
+            ),
+            trusted_list: RealmMap::new(
+                lifecycle,
+                handles,
+                StoreSpec::persisted("vc_trusted_list.state"),
             ),
         }
     }

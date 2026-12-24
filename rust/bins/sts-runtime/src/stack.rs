@@ -58,7 +58,7 @@ use crate::store::{
 use crate::threads::Threads;
 
 /// Said of [`Stack::hardware_tokens`] while it is empty.
-pub const NO_TOKEN_REGISTER: &str = "the register of attested tokens";
+const NO_TOKEN_REGISTER: &str = "the register of attested tokens";
 
 /// The numbers of the audit log's rows.
 struct Numbers(Arc<SeqAllocator>);
@@ -328,11 +328,16 @@ async fn jwks(
                 tag(codes::STS_OAUTH_0184),
                 e
             );
+            let said = if mode.hides_failure_detail() {
+                "server_error"
+            } else {
+                &e
+            };
             sts_http::mark(
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
-                    serde_json::json!({ "error": e }).to_string(),
+                    serde_json::json!({ "error": said }).to_string(),
                 )
                     .into_response(),
                 codes::STS_OAUTH_0184,
@@ -1552,11 +1557,13 @@ impl Stack {
         if mails.set((admin_stack.mail.clone(), mode.clone())).is_err() {
             return Err("a service has one mail channel".to_string());
         }
+        let attested = Arc::<crate::realm_piv::TokenSlot>::default();
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
             watch: watch.clone(),
             signals: signals.clone(),
+            attested: attested.clone(),
             mail: admin_stack.mail.clone(),
             register: admin_stack.register.clone(),
             register_dir: admin_stack.dir.clone(),
@@ -1658,7 +1665,7 @@ impl Stack {
             forgetters,
             logout_federation,
             logout_kerberos,
-            hardware_tokens: Arc::default(),
+            hardware_tokens: attested,
             signals,
             settings,
             mode,

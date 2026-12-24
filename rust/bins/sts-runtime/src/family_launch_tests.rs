@@ -146,7 +146,7 @@ async fn each_refusal_is_a_page_that_says_why() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn saml_goes_on_to_its_own_endpoint() {
+async fn saml_and_ws_federation_go_on_to_their_own_endpoint() {
     let stack = started(false, false).await;
     for (id, switch) in [
         ("saml2", "saml2idpinitiatedsso"),
@@ -161,7 +161,19 @@ async fn saml_goes_on_to_its_own_endpoint() {
         ];
         application(&stack, &party, &fields);
     }
+    let fields = [
+        ("appallowedprotocol", "wsfed"),
+        ("appregisteredby", "console"),
+        ("wsfedidpinitiatedsso", "TRUE"),
+        ("wsfedrealm", "urn:rp:ws"),
+        ("wsfedreplyurl", "https://ws.example/in"),
+    ];
+    application(&stack, "urn:rp:ws", &fields);
     for (path, to) in [
+        (
+            "/launch/urn%3Arp%3Aws?target=x%26y",
+            "/wsfed/initiate/urn%3Arp%3Aws?wctx=x%26y",
+        ),
         (
             "/launch/https%3A%2F%2Fsaml2.example%2Fa%20b\
              ?target=x%26y&reauthenticate=1",
@@ -178,7 +190,7 @@ async fn saml_goes_on_to_its_own_endpoint() {
         assert_eq!(got.status, 303, "{}", got.body);
         assert!(got.to.ends_with(to), "{}", got.to);
         // It is a route of this runtime's.
-        let at = got.to.find("/saml").unwrap();
+        let at = got.to.find("/saml").or(got.to.find("/wsfed")).unwrap();
         let there = asked(&stack, &got.to[at..], &[]).await;
         assert_eq!(there.status, 303, "{}", there.body);
         assert!(there.to.contains("/authn/login?authn="), "{}", there.to);

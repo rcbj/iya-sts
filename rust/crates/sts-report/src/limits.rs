@@ -27,29 +27,29 @@ macro_rules! caps {
             $($(#[$doc])*
             // A hot path, a setting's reading: no span.
             pub fn $name(&self) -> i64 {
-                self.pick(concat!("report.", $key), $key)
+                self.pick($key)
             })*
         }
     };
 }
 
 caps! {
-    sync_max_rows = "syncMaxRows";
-    sync_max_bytes = "syncMaxBytes";
-    sync_max_ms = "syncMaxMs";
-    async_max_ms = "asyncMaxMs";
-    async_max_rows = "asyncMaxRows";
-    async_max_bytes = "asyncMaxBytes";
-    pdf_max_rows = "pdfMaxRows";
-    pdf_max_pages = "pdfMaxPages";
-    max_concurrent_per_realm = "maxConcurrentPerRealm";
-    max_concurrent_per_subject = "maxConcurrentPerSubject";
-    artifact_retention_s = "artifactRetentionS";
-    job_retention_s = "jobRetentionS";
+    sync_max_rows = "report.syncMaxRows";
+    sync_max_bytes = "report.syncMaxBytes";
+    sync_max_ms = "report.syncMaxMs";
+    async_max_ms = "report.asyncMaxMs";
+    async_max_rows = "report.asyncMaxRows";
+    async_max_bytes = "report.asyncMaxBytes";
+    pdf_max_rows = "report.pdfMaxRows";
+    pdf_max_pages = "report.pdfMaxPages";
+    max_concurrent_per_realm = "report.maxConcurrentPerRealm";
+    max_concurrent_per_subject = "report.maxConcurrentPerSubject";
+    artifact_retention_s = "report.artifactRetentionS";
+    job_retention_s = "report.jobRetentionS";
     /// ASVS 5.0.0 5.2.4 (#2321).
-    artifacts_per_person = "artifactsPerPerson";
+    artifacts_per_person = "report.artifactsPerPerson";
     /// ASVS 5.0.0 5.2.4 (#2321).
-    artifact_bytes_per_person = "artifactBytesPerPerson";
+    artifact_bytes_per_person = "report.artifactBytesPerPerson";
 }
 
 impl Limits {
@@ -65,10 +65,12 @@ impl Limits {
         Limits(From::Fixed(given))
     }
 
-    fn pick(&self, key: &str, short: &str) -> i64 {
+    fn pick(&self, key: &str) -> i64 {
         let given = match &self.0 {
             From::Settings(settings) => return settings.value_of(key).as_int(),
-            From::Fixed(given) => given[short].as_i64(),
+            From::Fixed(given) => {
+                given[key.trim_start_matches("report.")].as_i64()
+            }
         };
         given.unwrap_or_else(|| {
             match sts_core::settings::row(key).map(|row| row.default) {

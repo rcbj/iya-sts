@@ -383,6 +383,13 @@ fn rsa_jwk(kid: &str, cert_pem: &str, x5c: Vec<String>) -> Option<Json> {
     }))
 }
 
+// The whole document is refused, as Node refuses it: with the key left out,
+// everybody who reads it would refuse what that key signed, and nobody would
+// know why.
+fn unread(kid: &str) -> String {
+    format!("the certificate of {kid} could not be read")
+}
+
 fn num(v: Option<&Json>) -> f64 {
     v.map_or(0.0, crate::js::to_number)
 }
@@ -437,7 +444,7 @@ fn standby_live(one: &Json, now: f64) -> bool {
 }
 
 /// `ownRsaCertificates('jose')` without the current row.
-fn other_rsa(inputs: &JwksInputs<'_>) -> Vec<Json> {
+fn other_rsa(inputs: &JwksInputs<'_>) -> Result<Vec<Json>, String> {
     let mut rows: Vec<Json> = standby(inputs.blob)
         .into_iter()
         .filter(|one| s(one, "unit") == "jose:RS256")
@@ -459,20 +466,20 @@ fn other_rsa(inputs: &JwksInputs<'_>) -> Vec<Json> {
             .published("jose", "RS256", kid)
             .unwrap_or_else(|| (s(&one, "certPem").to_string(), Vec::new()));
         let x5c = x5c_of(&cert, &chain, inputs.sources);
-        if let Some(jwk) = rsa_jwk(kid, &cert, x5c) {
-            out.push(jwk);
-        }
+        // A certificate the hierarchy issued arrives as bare base64, the
+        // current key's too.
+        let jwk = rsa_jwk(kid, &as_pem(&cert), x5c);
+        out.push(jwk.ok_or_else(|| unread(kid))?);
     }
     for one in inputs.sources.pinned_signers("jose") {
         if one.kind != "rsa" {
             continue;
         }
         let x5c = x5c_of(&one.certificate_pem, &one.chain_pem, inputs.sources);
-        if let Some(jwk) = rsa_jwk(&one.kid, &one.certificate_pem, x5c) {
-            out.push(jwk);
-        }
+        let jwk = rsa_jwk(&one.kid, &as_pem(&one.certificate_pem), x5c);
+        out.push(jwk.ok_or_else(|| unread(&one.kid))?);
     }
-    out
+    Ok(out)
 }
 
 /// `helpers.groupPublishedJwks()`: the general JOSE signer groups' members.
@@ -570,7 +577,7 @@ pub fn jwks_keys(inputs: &JwksInputs<'_>) -> Result<Vec<Json>, String> {
     for one in &pq {
         list.extend(public_of(one));
     }
-    list.extend(other_rsa(inputs));
+    list.extend(other_rsa(inputs)?);
     for one in standby(blob) {
         let next = s(&one, "role") == "next";
         let until = num(one.get("retiredUntil"));
@@ -596,6 +603,14 @@ pub fn jwks_keys(inputs: &JwksInputs<'_>) -> Result<Vec<Json>, String> {
                 )),
             );
             list.push(Json::Object(jwk));
+        } else {
+            // A verifier of what it signed finds no key here.
+            tracing::error!(
+                "{}the JWKS leaves out the pinned signer {}: its public key \
+                 could not be read.",
+                sts_core::log::tag(sts_core::errors::codes::STS_OAUTH_0184),
+                one.kid
+            );
         }
     }
     list.extend(credential_signers(inputs));
@@ -865,5 +880,82 @@ mod certified_tests {
         .unwrap();
         assert_eq!(keys[0]["kty"], "RSA");
         assert_eq!(keys[0]["x5c"][0], json!(bare));
+    }
+
+    /// THE NEXT RSA KEY AND THE RETIRED ONE, CERTIFIED: both are published,
+    /// and what the retired one signed verifies through the document. The
+    /// row holds a certificate as PEM or as bare base64. One that cannot be
+    /// read refuses the document, and is named.
+    #[test]
+    fn certified_generations_stay_published() {
+        let mut blob = sts_store::key_sets::generate_key_set(0).unwrap();
+        let retired = sts_store::key_sets::generate_key_set(0).unwrap();
+        let next = sts_store::key_sets::generate_key_set(0).unwrap();
+        let row = |set: &Json, role: &str| {
+            json!({ "unit": "jose:RS256", "role": role, "kind": "rsa",
+                    "useCase": "jose", "kid": format!("the-{role}"),
+                    "retiredUntil": 0, "certPem": set["certPem"] })
+        };
+        blob["generations"] = json!({ "standby":
+            [row(&retired, "retired"), row(&next, "next")] });
+        let pem = |set: &Json| set["certPem"].as_str().unwrap().to_string();
+        let published = |own: String, other: String| {
+            let settings = sts_core::settings::Settings::new(
+                Json::Null,
+                std::collections::HashMap::new(),
+            );
+            let settings = std::sync::Arc::new(settings);
+            let mode = sts_core::mode::Mode::shared(settings.clone());
+            let held = |kid: &str, certificate: String| {
+                json!({ "kid": kid, "certificatePem": certificate,
+                        "chainPem": [pem(&next)] })
+            };
+            jwks_keys(&JwksInputs {
+                blob: &blob,
+                pq_keys: None,
+                sources: &StoredSources {
+                    realm: Some(json!({ "certs": {
+                        "jose:RS256@the-retired": held("the-retired", own),
+                        "jose:RS256@the-next": held("the-next", other),
+                    } })),
+                    service: None,
+                    now_ms: 0.0,
+                },
+                policy: &JwksPolicy::from_settings(&settings, &mode),
+                now_ms: 0.0,
+            })
+        };
+
+        let options = sts_crypto::jws::SignOptions::default();
+        let key = retired["privateKeyPem"].as_str().unwrap();
+        let key = JwsKey::from_pem(key).unwrap();
+        let claims = json!({ "sub": "dora" }).as_object().unwrap().clone();
+        let token = sts_crypto::jws::sign_jws(&claims, &key, &options).unwrap();
+
+        for bare in [false, true] {
+            let form = |set: &Json| match bare {
+                true => strip_pem(&pem(set)),
+                false => pem(set),
+            };
+            let keys = published(form(&retired), form(&next)).unwrap();
+            let of = |kid: &str| keys.iter().find(|one| one["kid"] == kid);
+            for (kid, set) in [("the-retired", &retired), ("the-next", &next)] {
+                let one = of(kid).unwrap_or_else(|| panic!("{kid} {bare}"));
+                assert_eq!(one["x5c"][0], json!(strip_pem(&pem(set))));
+            }
+            let through = JwsKey::from_jwk(of("the-retired").unwrap());
+            sts_crypto::jws::verify_compact(
+                &token,
+                &through.unwrap(),
+                &sts_crypto::jws::VerifyOptions {
+                    algorithms: &["RS256"],
+                    empty_payload: false,
+                    policy: sts_crypto::keys::KeyPolicy::STRICT,
+                },
+            )
+            .unwrap();
+        }
+        let no = published("bm90IG9uZQ==".into(), pem(&next)).unwrap_err();
+        assert!(no.contains("the-retired"), "{no}");
     }
 }

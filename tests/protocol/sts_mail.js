@@ -431,7 +431,7 @@ async function refusals() {
                    "mail.smtpPort": "1", "mail.smtpTls": "starttls",
                    "mail.smtpAuth": "none", "mail.attempts": "1" });
   await deadLetter("STS-MAIL-0009", "a relay that refuses the connection",
-                   /ECONNREFUSED/);
+                   /ECONNREFUSED|connection refused/i);
   await settings({ "mail.dkimDomain": REFUSALS + ".example.net",
                    "mail.dkimSelector": "s1" });
   await deadLetter("STS-MAIL-0022", "DKIM required and no key",

@@ -124,28 +124,32 @@ pub struct Switches {
 }
 
 impl Switches {
-    /// By how each setting `authzen.accessRequest<name>` reads.
+    /// By how each setting reads: a companion's only with the profile on.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn of(is_on: impl Fn(&str) -> bool) -> Switches {
         let enabled = is_on("authzen.accessRequests");
-        let on = |name: &str| {
-            enabled && is_on(&format!("authzen.accessRequest{name}"))
-        };
-        let (catalogs, actor, bulk) = (on("Catalogs"), on("Actor"), on("Bulk"));
+        let on = |key: &str| enabled && is_on(key);
+        let (catalogs, actor, bulk) = (
+            on("authzen.accessRequestCatalogs"),
+            on("authzen.accessRequestActor"),
+            on("authzen.accessRequestBulk"),
+        );
         Switches {
             enabled,
-            display: on("Display"),
-            form: on("Form"),
+            display: on("authzen.accessRequestDisplay"),
+            form: on("authzen.accessRequestForm"),
             catalogs,
-            item_fields: catalogs && on("CatalogItemFields"),
-            scopes: catalogs && on("CatalogScopes"),
+            item_fields: catalogs
+                && on("authzen.accessRequestCatalogItemFields"),
+            scopes: catalogs && on("authzen.accessRequestCatalogScopes"),
             actor,
-            actor_routing: actor && on("ActorRouting"),
-            actor_assertions: actor && on("ActorAssertions"),
+            actor_routing: actor && on("authzen.accessRequestActorRouting"),
+            actor_assertions: actor
+                && on("authzen.accessRequestActorAssertions"),
             bulk,
-            bulk_callbacks: bulk && on("BulkCallbacks"),
-            standing: on("StandingCallbacks"),
-            signals: on("Signals"),
+            bulk_callbacks: bulk && on("authzen.accessRequestBulkCallbacks"),
+            standing: on("authzen.accessRequestStandingCallbacks"),
+            signals: on("authzen.accessRequestSignals"),
         }
     }
 }
