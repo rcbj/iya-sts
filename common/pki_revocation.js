@@ -639,7 +639,8 @@ function release(scopeId, caId, serialHex) {
 function strayRootRevocations() {
   log.debug("Entering strayRootRevocations().");
   const out = [];
-  pki.knownScopes().concat([pki.PROCESS_SCOPE]).forEach(function (id) {
+  // The process branch is one of them where it has a row.
+  pki.knownScopes().forEach(function (id) {
     if (id === pki.SERVICE_SCOPE) {
       return;
     }

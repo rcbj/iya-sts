@@ -14,4 +14,4 @@ administrator's acts.
 **After upgrading, look for `STS-PKI-0338` in the log at start.** It names the
 revocations an earlier release kept elsewhere. They are not published by
 themselves: revoke each one again on **Certificate authority** if it should be
-revoked. The console's own Revoke control was not affected.
+revoked.

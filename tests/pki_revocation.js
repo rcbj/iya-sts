@@ -715,8 +715,8 @@ async function run(t) {
   t.check(!((pki.rawRowFor(REALM).revoked || {}).root || []).length &&
           revocation.revoke(rootScope, 'root', { serialHex: atRoot,
             reason: 'superseded' }).already === true,
-          'nothing is kept on the realm\'s row, and the service is told it is ' +
-          'already revoked');
+          'nothing is kept on the realm\'s row, and the service is told it ' +
+          'is already revoked');
   t.check(revocation.distributionPoints(REALM, 'root').http ===
             revocation.distributionPoints(rootScope, 'root').http &&
           revocation.crlDn(REALM, 'root') ===
@@ -755,6 +755,38 @@ async function run(t) {
   cleared.revoked = Object.assign({}, cleared.revoked);
   delete cleared.revoked.root;
   pki.saveRow(REALM, cleared);
+  // The process branch is named once, and the start asks whether or not it
+  // has lists to publish (`pki.autoBuild` off leaves it none).
+  const processMade = await pki.ensureScope(pki.PROCESS_SCOPE);
+  const processRow = pki.rawRowFor(pki.PROCESS_SCOPE);
+  const kept = processRow.revoked;
+  processRow.revoked = Object.assign({}, kept, { root: [
+    { serialHex: atRoot, revokedAt: new Date().toISOString(),
+      reason: 'superseded', reasonCode: 4, subject: '', note: '' }] });
+  pki.saveRow(pki.PROCESS_SCOPE, processRow);
+  const onceOnly = revocation.strayRootRevocations().filter(function (one) {
+    return one.scope === pki.PROCESS_SCOPE;
+  }).length;
+  const restored = pki.rawRowFor(pki.PROCESS_SCOPE);
+  restored.revoked = kept;
+  pki.saveRow(pki.PROCESS_SCOPE, restored);
+  const scan = revocation.strayRootRevocations;
+  let scans = 0;
+  revocation.strayRootRevocations = function () {
+    scans += 1;
+    return [];
+  };
+  let left = -1;
+  try {
+    left = await pki.publishStartupCrls();
+  } finally {
+    revocation.strayRootRevocations = scan;
+  }
+  t.check(processMade.ok && onceOnly === 1,
+          'one on the process branch is named once', String(onceOnly));
+  t.check(left === 0 && scans === 1,
+          'and the start looks for them with no list to publish',
+          JSON.stringify([left, scans]));
 
   const joseBefore = revocation.listFor(REALM, 'jose').length;
   const intermediateBefore = revocation.listFor(REALM, 'intermediate').length;

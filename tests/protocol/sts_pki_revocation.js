@@ -667,6 +667,9 @@ async function test() {
   };
   const holdAtRoot = await post("/pki/revoke-certificate", {
     ca: "root", serialHex: rootSerial, reason: "certificateHold" });
+  // With two-person approval on, the act waits and nothing is on a list yet:
+  // `tests/pki_revocation.js` has the claim there.
+  const waits = holdAtRoot.status === HttpStatus.ACCEPTED;
   const whileHeld = await publishedAt();
   const releasedAtRoot = await post("/pki/release-hold", {
     ca: "root", serialHex: rootSerial });
@@ -675,9 +678,11 @@ async function test() {
         "Root's published CRL, at both of its addresses, and its release " +
         "takes it off (#3228)", function () {
     assert.strictEqual(holdAtRoot.body.ok, true, holdAtRoot.raw.slice(0, 200));
-    assert.strictEqual(whileHeld, "true,true");
-    assert.strictEqual(releasedAtRoot.body.ok, true,
-                       releasedAtRoot.raw.slice(0, 200));
+    assert.strictEqual(whileHeld, waits ? "false,false" : "true,true");
+    if (!waits) {
+      assert.strictEqual(releasedAtRoot.body.ok, true,
+                         releasedAtRoot.raw.slice(0, 200));
+    }
     assert.strictEqual(onceReleased, "false,false");
   });
 

@@ -15251,6 +15251,14 @@ async function publishStartupCrls() {
   log.debug("Entering publishStartupCrls().");
   const scopes = startupCrlScopes;
   startupCrlScopes = null;
+  // Whatever `pki.autoBuild` says (#3228): a hierarchy built by hand holds
+  // the revocations an earlier release kept as much as one built here.
+  try {
+    require('./pki_revocation').strayRootRevocations();
+  } catch (e) {
+    log.error(errorCodes.tag('STS-PKI-0052') + 'pki: the revocations kept ' +
+              'by an earlier release could not be read: ' + e.message);
+  }
   if (!scopes) {
     log.debug("Leaving publishStartupCrls(). Nothing was left for it.");
     return 0;
@@ -15259,7 +15267,6 @@ async function publishStartupCrls() {
     // A LIST THE DIRECTORY ALREADY HOLDS AS IT WOULD BE SIGNED NOW IS LEFT
     // ALONE (#639): `pki_revocation.js`, `stillCurrent()`.
     const counts = { kept: 0 };
-    require('./pki_revocation').strayRootRevocations();
     const published = await require('./pki_revocation').publishAll(scopes,
       { unlessCurrent: true, counts: counts });
     if (published || counts.kept) {
