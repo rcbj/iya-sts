@@ -513,7 +513,7 @@ impl Account {
             let going = held.next().unwrap_or(Json::Null);
             let gone = match kind {
                 "password" => credentials.remove_password(who),
-                "passkey" => self.remove_key(who, &id),
+                "passkey" => credentials.remove_key(who, &id, false),
                 _ => self.remove_totp(who),
             };
             if gone.code == Some(codes::STS_AUTHN_0070) {

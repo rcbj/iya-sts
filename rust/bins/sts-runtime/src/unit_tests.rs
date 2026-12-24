@@ -962,6 +962,32 @@ async fn every_declared_store_does_what_it_declares() {
     stack.stop().await;
 }
 
+/// The service's own clean-up takes a row out while a request's operation
+/// does too, or writes the mark another request writes: the request is not
+/// refused for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_does_not_lose_to_who_means_the_same() {
+    let (stack, _) = stack(true).await;
+    let gone = |handle: &'static str| (handle, "one", None, None);
+    let mark = |at: i64| Some(json!({ "mark": "m", "at": at }));
+    for (name, key, first, second) in [
+        gone("uma.rpts"),
+        gone("report.waiting"),
+        ("devices.androidRecheck", "registered", mark(1), mark(2)),
+        ("devices.androidRecheck", "registered", mark(2), mark(1)),
+    ] {
+        let store = stack.handles.handle_for(name).unwrap();
+        let row = json!({ "at": 0 });
+        store.access.write(REALM, key, Some(row)).unwrap();
+        let write = |v| store.access.write(REALM, key, v).unwrap();
+        let later = if second.is_some() { mark(2) } else { None };
+        let kept = two_units(&stack.units, &write, first, second).await;
+        assert!(kept, "{name}");
+        assert_eq!(store.access.read(REALM, key), later, "{name}");
+    }
+    stack.stop().await;
+}
+
 /// The same at a second node of the cluster, on PostgreSQL.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_revocation_whose_request_failed_stands_at_another_node() {

@@ -12,6 +12,7 @@ use std::time::Duration;
 use sts_guards::databases::Database;
 
 use super::*;
+use crate::admin_api::{Database as Own, Engine};
 use crate::table_lock_tests::{Keeps, Lock};
 
 /// The tests here share a database, and what one writes or locks in it is in
@@ -247,4 +248,90 @@ async fn a_first_key_that_is_not_stored_is_nobodys() {
     for units in [false, true] {
         no_key_until_it_is_stored(units).await;
     }
+}
+
+const ENTRIES: &str = "sts_ldap_entries";
+
+/// The kids of a realm's key table as this node holds it.
+fn kids(on: &Service, id: &str) -> Vec<String> {
+    let registry = &on.stack.registry;
+    let base = registry.base_dn_of(&registry.get(id).unwrap());
+    let dn = format!("cn=keys,ou=oidfed,{base}").to_lowercase();
+    let Some(entry) = on.stack.directory.row(id, &dn) else {
+        return Vec::new();
+    };
+    let rows = entry.attributes.get("stsoidfedkeys").into_iter().flatten();
+    rows.map(|row| {
+        let row: Json = serde_json::from_str(row).unwrap();
+        format!("{} {}", row["kid"], row["state"])
+    })
+    .collect()
+}
+
+/// A key that the store did not take is no key of this node either: nobody
+/// else could verify what it signs. On each engine, units off and on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_key_the_store_did_not_take_is_not_held() {
+    let run = sts_crypto::random::random_uuid().unwrap();
+    let kek = std::env::temp_dir().join(format!("sts-oidfed-out-{run}"));
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    for (engine, mode) in
+        [(Engine::Postgres, "postgres"), (Engine::Mariadb, "mariadb")]
+    {
+        for units in [false, true] {
+            let Some(own) = Own::new(engine).await else {
+                continue;
+            };
+            let path = kek.to_str().unwrap();
+            let mut with = node("one", &own.url, path, units);
+            with["persistence"]["mode"] = json!(mode);
+            let on = Service::start(with).await;
+            on.stack.scheduler.stop();
+            not_held(&on, &own, &format!("{mode} {units}")).await;
+            on.stop().await;
+            own.gone().await;
+        }
+    }
+    std::fs::remove_file(kek).unwrap();
+}
+
+async fn not_held(on: &Service, own: &Own, what: &str) {
+    on.realm("keyed", json!({}));
+    let kept = &on.stack.persistence;
+    kept.flush().await.unwrap();
+    let at = "/realm/keyed/.well-known/openid-federation";
+
+    // The first key.
+    own.set_away(ENTRIES, true).await;
+    let said = on.get(at, &[]).await;
+    assert!(said.status >= 500, "{what}: {} {}", said.status, said.text);
+    assert_eq!(kids(on, "keyed"), Vec::<String>::new(), "{what}");
+    own.set_away(ENTRIES, false).await;
+    assert_eq!(on.get(at, &[]).await.status, 200, "{what}");
+    let first = kids(on, "keyed");
+    assert!(!first.is_empty(), "{what}");
+
+    // A rotation, by hand.
+    let jobs = on.stack.families.jobs();
+    let job = jobs.into_iter().find(|job| job.id == ROTATE_NOW_JOB);
+    let run = job.unwrap().run.unwrap();
+    let rotate = || {
+        let one = on.stack.registry.get("keyed").unwrap();
+        let context = sts_cluster::schedule::RunContext {
+            realm: "keyed".into(),
+            run_id: "one".into(),
+            trigger: "test".into(),
+            params: json!({ "reason": "a test" }),
+            still_owner: Arc::new(|| true),
+            now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis() as f64),
+        };
+        sts_core::realm::run(one, run(context))
+    };
+    own.set_away(ENTRIES, true).await;
+    assert!(rotate().await.is_err(), "{what}");
+    assert_eq!(kids(on, "keyed"), first, "{what}");
+    own.set_away(ENTRIES, false).await;
+    assert!(rotate().await.is_ok(), "{what}");
+    assert_ne!(kids(on, "keyed"), first, "{what}");
+    kept.flush().await.unwrap();
 }

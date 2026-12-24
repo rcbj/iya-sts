@@ -258,6 +258,67 @@ async fn a_signal_about_a_person_is_a_fact_until_it_is_cleared() {
     stack.stop().await;
 }
 
+/// The sweep drops what is long over about a person while an operation notes
+/// something new: the operation is kept, and so is what it noted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_sweep_gives_way_to_who_writes_the_row() {
+    let stack = in_memory(true).await;
+    stack.scheduler.stop();
+    let service = &stack.conditional.service;
+    let rows = stack
+        .handles
+        .handle_for(sts_pdp::ca::store::SIGNALS)
+        .unwrap();
+    let over = json!({ "types": { "session-revoked":
+            { "at": 1, "epoch": 0 } },
+        "epoch": 0, "gen": 1, "changedAt": 1 });
+    let old = || rows.access.write("default", ANN, Some(over.clone()));
+    let here = || stack.registry.default_realm();
+    let note = || {
+        realm::run_sync(here(), || {
+            service.note_signal("default", "ann", "credential-change")
+        })
+    };
+    let sweep = || async {
+        let mut jobs = stack.families.jobs().into_iter();
+        let job = jobs.find(|j| j.id == "conditional-access.sweep").unwrap();
+        let context = sts_cluster::schedule::RunContext {
+            realm: "default".into(),
+            run_id: "one".into(),
+            trigger: "test".into(),
+            params: Json::Null,
+            still_owner: Arc::new(|| true),
+            now_ms: Arc::new(sts_core::time::now_ms_f64),
+        };
+        realm::run(here(), job.run.unwrap()(context)).await.unwrap()
+    };
+    old().unwrap();
+    let (noted, wait) = tokio::sync::oneshot::channel();
+    let (swept, over) = tokio::sync::oneshot::channel();
+    let work = async {
+        assert!(note().unwrap());
+        noted.send(()).unwrap();
+        over.await.unwrap();
+    };
+    let (ended, ()) =
+        tokio::join!(stack.units.run("a signal", work, |()| true), async {
+            wait.await.unwrap();
+            sweep().await;
+            swept.send(()).unwrap();
+        });
+    assert!(
+        matches!(ended, sts_core::unit::Ended::Committed(_)),
+        "the operation was refused"
+    );
+    let held = rows.access.read("default", ANN).unwrap();
+    assert!(held["types"]["credential-change"].is_object(), "{held}");
+
+    old().unwrap();
+    sweep().await;
+    assert_eq!(rows.access.read("default", ANN), None);
+    stack.stop().await;
+}
+
 /// The history is full, and every decision still is kept: many at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_full_history_makes_room_for_decisions_made_at_once() {
@@ -349,6 +410,46 @@ async fn most_at_two_nodes(mode: &str, url: &str) {
         two.stop().await;
     }
     std::fs::remove_file(kek).unwrap();
+}
+
+/// An act that was not stored is said to have failed, and nobody else
+/// decides over the documents as they were before it: the turn at them is
+/// not given back. On each engine, in a database of this test's own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_whose_writes_are_not_stored_is_not_given_back() {
+    let run = sts_crypto::random::random_uuid().unwrap();
+    let kek = std::env::temp_dir().join(format!("sts-ca-out-{run}"));
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    for (engine, mode) in
+        [(Engine::Postgres, "postgres"), (Engine::Mariadb, "mariadb")]
+    {
+        let Some(own) = Database::new(engine).await else {
+            continue;
+        };
+        kept_turn(mode, &own, &kek).await;
+        own.gone().await;
+    }
+    std::fs::remove_file(kek).unwrap();
+}
+
+async fn kept_turn(mode: &str, own: &Database, kek: &std::path::Path) {
+    let (one, two) = two_nodes(mode, &own.url, kek, false).await;
+    for on in [&one, &two] {
+        on.persistence.flush().await.unwrap();
+    }
+    own.set_away("sts_minted", true).await;
+    let save = json!({ "policy": policy("a", json!({})) });
+    let (status, _, said) = act(&one, "save", save).await;
+    assert!(status >= 500, "{mode}: {status} {said}");
+    let taken =
+        two.claims
+            .is_claimed("conditional-access.policies", "all", "default");
+    // One given back is given back a moment later.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(taken.await.unwrap(), "{mode}");
+    own.set_away("sts_minted", false).await;
+    one.stop().await;
+    two.stop().await;
 }
 
 /// A session of ann's, from before anything is asked: its id.

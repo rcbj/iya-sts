@@ -762,7 +762,8 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         shared.clone(),
         kerberos.clone(),
     )?;
-    Ok(Families(vec![
+    let door = shared.door.clone();
+    let all: Vec<Arc<dyn Family>> = vec![
         delegation,
         saml2,
         saml11,
@@ -800,12 +801,19 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
             shared.clone(),
         ),
         crate::family_xacml::Xacml::family(shared, saml),
-    ]))
+    ];
+    Ok(Families {
+        all: all.into(),
+        door,
+    })
 }
 
 /// The families the runtime has.
 #[derive(Clone)]
-pub struct Families(Vec<Arc<dyn Family>>);
+pub struct Families {
+    all: Arc<[Arc<dyn Family>]>,
+    door: Arc<Door>,
+}
 
 impl Families {
     /// One family as what it is, for a test of its insides.
@@ -814,46 +822,52 @@ impl Families {
         fn any(family: &dyn Family) -> &dyn std::any::Any {
             family
         }
-        let mut each = self.0.iter().map(|f| any(f.as_ref()));
+        let mut each = self.all.iter().map(|f| any(f.as_ref()));
         each.find_map(|f| f.downcast_ref()).unwrap()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn routes(&self) -> axum::Router {
-        self.0
+        self.all
             .iter()
             .fold(axum::Router::new(), |all, f| all.merge(f.clone().routes()))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn jobs(&self) -> Vec<sts_cluster::schedule::JobSpec> {
-        self.0.iter().flat_map(|f| f.clone().jobs()).collect()
+        self.all.iter().flat_map(|f| f.clone().jobs()).collect()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn listeners(&self) -> Vec<Arc<dyn FamilyListener>> {
-        self.0.iter().flat_map(|f| f.clone().listeners()).collect()
+        self.all
+            .iter()
+            .flat_map(|f| f.clone().listeners())
+            .collect()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn opened(&self, services: &Opened) {
-        self.0.iter().for_each(|f| f.opened(services));
+        self.all.iter().for_each(|f| f.opened(services));
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn certificates(&self) -> Vec<HeldCertificate> {
-        self.0.iter().flat_map(|f| f.certificates()).collect()
+        self.all.iter().flat_map(|f| f.certificates()).collect()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn stop(&self) {
-        self.0.iter().for_each(|f| f.stop());
+        self.all.iter().for_each(|f| f.stop());
     }
 
-    /// The family an operation of `/admin-api` belongs to, asked.
+    /// The family an operation of `/admin-api` belongs to, asked. It reads
+    /// the families' copy of the directory, which nothing else has brought up
+    /// to what the request before this one committed.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
-        self.0
+        self.door.refresh();
+        self.all
             .iter()
             .find(|f| f.administers(asked.family))
             .and_then(|f| f.admin(asked))
@@ -862,7 +876,7 @@ impl Families {
     /// The family that takes files in: risk's datasets are the only ones.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn receive(&self, upload: Upload) -> Option<Receiving> {
-        let of = self.0.iter().find(|f| f.administers("risk"));
+        let of = self.all.iter().find(|f| f.administers("risk"));
         of.and_then(|f| f.receive(upload))
     }
 
@@ -873,7 +887,7 @@ impl Families {
         operation: &str,
         base: &'a str,
     ) -> Option<Retiring<'a>> {
-        self.0.iter().find_map(|f| f.waits(operation, base))
+        self.all.iter().find_map(|f| f.waits(operation, base))
     }
 
     /// What the families add to an application's page.
@@ -882,7 +896,8 @@ impl Families {
         &self,
         row: &serde_json::Value,
     ) -> Vec<(&'static str, serde_json::Value)> {
-        self.0
+        self.door.refresh();
+        self.all
             .iter()
             .filter_map(|f| f.application_page(row))
             .collect()

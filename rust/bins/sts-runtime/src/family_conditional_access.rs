@@ -115,6 +115,7 @@ impl ConditionalAccessFamily {
             if !unit::inside() {
                 let stored = self.shared.deps.persistence.settle_writes();
                 if let Err(why) = finish(stored) {
+                    turn.run_out();
                     return failed(&why);
                 }
             }

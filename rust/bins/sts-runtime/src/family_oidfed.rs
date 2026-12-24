@@ -159,7 +159,7 @@ impl Oidfed {
             me: me.clone(),
             register,
             caches: caches::Caches::register(&d.settings, &d.caches),
-            keys: keys::Keys,
+            keys: keys::Keys::default(),
             generations: RealmMap::new(&d.lifecycle, &d.handles, store),
             turn: Arc::default(),
             said: Mutex::default(),

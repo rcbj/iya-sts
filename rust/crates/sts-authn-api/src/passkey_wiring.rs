@@ -692,16 +692,13 @@ impl KeyPorts for KeyStore {
     }
 
     fn write_webauthn(&self, name: &str, value: &str) -> Hook<bool> {
-        let mut values = self
-            .directory
-            .person_attribute(name, "stsWebauthnCredential")
-            .unwrap_or_default();
-        values.push(value.to_string());
-        self.directory.write_attribute(
-            name,
-            "stsWebauthnCredential",
-            Some(values),
-        )
+        self.directory
+            .change_attribute(name, "stsWebauthnCredential", &mut |held| {
+                let mut rows = held.to_vec();
+                rows.push(value.to_string());
+                Some(rows)
+            })
+            .map(|written| written == Some(true))
     }
 
     fn read_user_handle(&self, name: &str, lane: &str) -> Hook<String> {

@@ -20,6 +20,7 @@
 //! There is one cell, so a signal about somebody this realm does not hold
 //! has no home to be sent to.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use chrono::{DateTime, Utc};
@@ -58,6 +59,9 @@ struct Rows {
     one: Mutex<()>,
     /// And a set that is replaced is read whole.
     whole: RwLock<()>,
+    /// The rows about a person or a session that an operation has written
+    /// and not ended with. The sweep passes over them.
+    written: Arc<Mutex<HashMap<Written, usize>>>,
 }
 
 impl Rows {
@@ -88,6 +92,7 @@ impl Rows {
             }),
             one: Mutex::new(()),
             whole: RwLock::new(()),
+            written: Arc::default(),
         }
     }
 
@@ -99,6 +104,45 @@ impl Rows {
             rows::RESTRICTIONS => Ok(&self.restrictions),
             other => Err(Fault(format!("there is no store \"{other}\""))),
         }
+    }
+}
+
+/// A row's realm, store and key.
+type Written = [String; 3];
+
+/// One operation's mark at a row it writes.
+struct Mark {
+    all: Arc<Mutex<HashMap<Written, usize>>>,
+    at: Written,
+}
+
+impl Drop for Mark {
+    fn drop(&mut self) {
+        let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = all.get_mut(&self.at) {
+            *count -= 1;
+            if *count == 0 {
+                all.remove(&self.at);
+            }
+        }
+    }
+}
+
+impl Rows {
+    // Until the operation has ended; outside one the write is made by then.
+    fn being_written(&self, at: [&str; 3]) {
+        let at = at.map(str::to_string);
+        let mut all =
+            self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        *all.entry(at.clone()).or_default() += 1;
+        drop(all);
+        let all = self.written.clone();
+        unit::hold(Mark { all, at });
+    }
+
+    fn is_being_written(&self, at: [&str; 3]) -> bool {
+        let all = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        all.contains_key(&at.map(str::to_string))
     }
 }
 
@@ -124,10 +168,23 @@ impl rows::Rows for Rows {
         change: &mut dyn FnMut(Option<&Json>) -> Change,
     ) -> Asked<()> {
         let view = self.of(store)?.in_realm(realm);
+        let swept = matches!(store, rows::SIGNALS | rows::RESTRICTIONS);
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         match change(view.get(key).as_ref()) {
             Change::Keep => {}
-            Change::Set(row) => view.set(key, row),
+            Change::Set(row) => {
+                if swept {
+                    self.being_written([realm, store, key]);
+                }
+                view.set(key, row);
+            }
+            // Housekeeping, which gives way to whoever is writing the row:
+            // their operation is not refused because the old one went.
+            Change::Delete if swept => {
+                if !self.is_being_written([realm, store, key]) {
+                    view.evict(key);
+                }
+            }
             Change::Delete => {
                 view.delete(key);
             }
@@ -337,6 +394,13 @@ impl Turn {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn keep(self) {
         unit::hold(self);
+    }
+
+    /// Not given back: what was written is not stored yet, and the next to
+    /// have the turn would decide without it. The claim runs out by itself.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn run_out(mut self) {
+        self.release = None;
     }
 }
 

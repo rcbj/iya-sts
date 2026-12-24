@@ -1266,6 +1266,57 @@ async fn work_on_another_thread_is_the_operations() {
     assert!(committed(&w.units.run("op", work, always).await));
 }
 
+/// Work on another thread may end a step itself, also through a second
+/// thread it waits for. What was written before is committed when the call
+/// is made, what is written after is the next unit's, and the operation's
+/// end waits for the work.
+#[tokio::test(flavor = "multi_thread")]
+async fn work_on_another_thread_ends_a_step_of_its_operation() {
+    fn on_a_thread(work: impl FnOnce() + Send + 'static) {
+        let around = unit::carried();
+        let rt = tokio::runtime::Handle::current();
+        let one = std::thread::spawn(move || {
+            let _in = rt.enter();
+            let mut work = Some(work);
+            around.unwrap()(&mut || work.take().unwrap()());
+        });
+        one.join().unwrap();
+    }
+    for kept in [true, false] {
+        let w = world(true);
+        let store = w.store("a");
+        let view = store.clone();
+        let asked = Arc::new(AtomicU64::new(0));
+        let seen = asked.clone();
+        let work = async move {
+            let work = move || {
+                view.in_realm("default").set("before", json!(1));
+                on_a_thread(move || {
+                    let rt = tokio::runtime::Handle::current();
+                    let (there, committed) = (view.clone(), seen.clone());
+                    let call = async move {
+                        assert!(!unit::inside());
+                        let held = there.in_realm("default").get("before");
+                        assert_eq!(held, Some(json!(1)));
+                        committed.fetch_add(1, Ordering::Relaxed);
+                    };
+                    rt.block_on(unit::outside(call)).unwrap();
+                    assert!(unit::inside());
+                    view.in_realm("default").set("after", json!(2));
+                });
+            };
+            tokio::task::block_in_place(|| on_a_thread(work));
+        };
+        let ended = w.units.run("op", work, move |()| kept);
+        let ended = tokio::time::timeout(Duration::from_secs(20), ended);
+        assert_eq!(committed(&ended.await.unwrap()), kept);
+        assert_eq!(asked.load(Ordering::Relaxed), 1);
+        let held = |key: &str| store.in_realm("default").get(key);
+        assert_eq!(held("before"), Some(json!(1)));
+        assert_eq!(held("after"), kept.then(|| json!(2)));
+    }
+}
+
 /// A store that can never take one value, and is out for good after `most`
 /// commits.
 struct Picky {

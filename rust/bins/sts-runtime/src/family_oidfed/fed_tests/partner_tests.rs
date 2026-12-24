@@ -241,6 +241,64 @@ async fn answers_wrongly(units: bool) {
     on.stop().await;
 }
 
+/// A sign-in asks a partner's OP out of the federation while it is answered,
+/// on a thread its operation waits for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sign_in_starts_at_an_op_the_federation_vouches_for() {
+    for units in [false, true] {
+        starts_at_a_partners_op(units).await;
+    }
+}
+
+async fn starts_at_a_partners_op(units: bool) {
+    let on = Service::start(dialling(units)).await;
+    let there = Partner::start().await;
+    let op = Party::new(&there.at("op"));
+    let at = |name: &str| format!("{}/{name}", op.id);
+    let metadata = json!({ "openid_provider": {
+        "issuer": op.id, "jwks": { "keys": [op.protocol.1] },
+        "authorization_endpoint": at("authorize"),
+        "token_endpoint": at("token"),
+        "response_types_supported": ["code"],
+        "subject_types_supported": ["public"],
+        "id_token_signing_alg_values_supported": ["ES256"],
+        "client_registration_types_supported": ["automatic"],
+        "request_object_signing_alg_values_supported": ["ES256"],
+        "token_endpoint_auth_methods_supported": ["private_key_jwt"],
+        "token_endpoint_auth_signing_alg_values_supported": ["ES256"] } });
+    let own = op.configuration(ROOT, json!({ "metadata": metadata }));
+    there.configured(&op, Says::Statement(own));
+    let asked = json!({ "entityId": op.id, "jwks": op.jwks(),
+                        "entityTypes": "openid_provider" });
+    on.done("", "add-subordinate", asked).await;
+    for (act, body) in [
+        (
+            "create",
+            json!({ "id": "op", "role": "service-provider",
+                    "protocol": "oidc", "peer": op.id }),
+        ),
+        (
+            "set",
+            json!({ "id": "op", "field": "fedTrustAnchor", "value": ROOT }),
+        ),
+        ("enable", json!({ "id": "op" })),
+    ] {
+        let path = format!("/admin-api/federation/{act}");
+        let body = body.to_string();
+        let said = on.send("POST", &path, "application/json", &body).await;
+        assert_eq!(said.status, 200, "{act}: {}", said.text);
+    }
+    there.asked();
+    let began = on.get("/federation/login/op", &[]);
+    let began = tokio::time::timeout(Duration::from_secs(60), began).await;
+    let began = began.unwrap_or_else(|_| panic!("no answer, units {units}"));
+    assert_eq!(began.status, 302, "{}", began.text);
+    let sent = format!("location: {}?", at("authorize"));
+    assert!(began.head.contains(&sent), "{}", began.head);
+    assert!(there.asked() > 0);
+    on.stop().await;
+}
+
 /// Authorities that name each other, and ones that name very many.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn authorities_that_lead_nowhere_are_followed_only_so_far() {

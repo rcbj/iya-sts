@@ -70,6 +70,9 @@ pub struct Reports {
     pub(crate) running: Mutex<HashSet<String>>,
     /// One submission is counted and written at a time here.
     queueing: Mutex<()>,
+    /// Who changes a definition, until that is stored: a person who edits
+    /// one waits for the schedule's own write of it, and is not refused.
+    pub(crate) defining: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// A job asked for.
@@ -231,6 +234,12 @@ impl Reports {
             merge_row: Some(Arc::new(merged)),
             ..ended("report.jobs")
         };
+        // An entry is written once. Whoever stops a job and whoever ends it
+        // both take it out, and neither is refused for the other.
+        let waiting = StoreSpec {
+            merge_row: Some(Arc::new(|mine, _| mine.clone())),
+            ..ended("report.waiting")
+        };
         Arc::new(Reports {
             definitions: RealmMap::new(
                 lifecycle,
@@ -243,10 +252,11 @@ impl Reports {
                 handles,
                 StoreSpec::persisted("report.control"),
             ),
-            waiting: RealmMap::new(lifecycle, handles, ended("report.waiting")),
+            waiting: RealmMap::new(lifecycle, handles, waiting),
             parts,
             running: Mutex::default(),
             queueing: Mutex::default(),
+            defining: Arc::default(),
         })
     }
 
@@ -545,6 +555,15 @@ impl Reports {
         Ok(row)
     }
 
+    /// Nobody else at this node changes a definition until the operation has
+    /// ended. It may wait, so it is for a thread that may.
+    fn alone(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        let one = &self.defining;
+        unit::hold_once(Arc::as_ptr(one) as usize, || {
+            one.clone().blocking_lock_owned()
+        })
+    }
+
     /// `reportSave()`: a definition made or replaced.
     ///
     /// # Errors
@@ -576,6 +595,7 @@ impl Reports {
             return Err(refused("Parameters are names and values."));
         }
         let at = now();
+        let _one = ask.id.and_then(|_| self.alone());
         let write = |row: &mut Json| {
             row["name"] = json!(ask.name.trim());
             row["document"] = ask.document.clone();
@@ -675,6 +695,7 @@ impl Reports {
             )
             .logged());
         }
+        let _one = self.alone();
         let shared = self.definitions.update(id, |row| {
             row["groups"] = json!(groups);
             row["modifiedAt"] = json!(now());
@@ -696,6 +717,7 @@ impl Reports {
     /// It is gone already.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn remove(&self, id: &str, actor: &str) -> Result<(), Refusal> {
+        let _one = self.alone();
         let row = self.definition(id).ok_or_else(|| gone("definition"))?;
         self.definitions.delete(id);
         self.audit(

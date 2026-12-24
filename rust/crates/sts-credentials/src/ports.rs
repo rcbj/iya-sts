@@ -177,6 +177,24 @@ pub trait CredentialDirectory: Send + Sync {
     fn read_webauthn(&self, name: &str) -> Hook<Vec<Json>>;
     /// `replaceWebauthn(name, values)`: every key, rewritten.
     fn replace_webauthn(&self, name: &str, values: &[String]) -> Hook<Json>;
+    /// Every key, as `change` makes them of the ones held: `None` where it
+    /// asks for no write. A directory several requests write reads and
+    /// writes in one step, or a key written in between is lost.
+    fn change_webauthn(
+        &self,
+        name: &str,
+        change: &mut dyn FnMut(&[String]) -> Option<Vec<String>>,
+    ) -> Hook<Option<Json>> {
+        let held: Vec<String> = self
+            .read_webauthn(name)?
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+        match change(&held) {
+            Some(rows) => self.replace_webauthn(name, &rows).map(Some),
+            None => Ok(None),
+        }
+    }
     /// `readRecoveryPending(name)`: `stsRecoveryPending`, `<door> <iso>`.
     fn read_recovery_pending(&self, name: &str) -> Hook<Option<String>>;
     /// `writeRecoveryPending(name, value)`; empty clears it.

@@ -22,7 +22,7 @@ use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings;
-use sts_core::unit::Units;
+use sts_core::unit::{Ended, Units};
 use sts_guards::databases::Database;
 use sts_report::artifacts::Artifacts;
 use sts_report::catalog::Catalog;
@@ -306,7 +306,8 @@ async fn two(
             if row["status"].is_string() {
                 a.reports.cancel(id, "").unwrap();
             } else {
-                a.reports.remove(id, "").unwrap();
+                let gone = || a.reports.remove(id, "").unwrap();
+                tokio::task::block_in_place(gone);
             }
         }
     }
@@ -538,6 +539,49 @@ async fn an_occurrence_once(engine: StoreMode, on: bool) {
     assert!(row["lastSlot"].as_i64().unwrap() > at);
 }
 
+/// A person edits a definition while its occurrence is queued: neither is
+/// refused, and what each wrote is held.
+async fn an_edit_and_an_occurrence(engine: StoreMode, on: bool) {
+    let Some((a, _, _)) = two(engine, on).await else {
+        return;
+    };
+    let save = |id: Option<&str>, name: &str| {
+        let ask = Save {
+            id,
+            name,
+            owner: OWNER,
+            application: false,
+            owner_realm: "",
+            document: &query(),
+            parameters: Given::Kept,
+            schedule: "* * * * *",
+            schedule_enabled: true,
+            notify: false,
+        };
+        tokio::task::block_in_place(|| a.reports.save(&ask)).unwrap()
+    };
+    let id = save(None, "first")["id"].as_str().unwrap().to_string();
+    let (edited, wait) = tokio::sync::oneshot::channel();
+    let edit = async {
+        save(Some(&id), "second");
+        edited.send(()).unwrap();
+        // In which the schedule would write it, and end first.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    };
+    let at = now();
+    let units = &a.reports.parts().units;
+    let (ended, queued) =
+        tokio::join!(units.run("an edit", edit, |()| true), async {
+            wait.await.unwrap();
+            a.pass(at, |r, pass| r.schedule(pass)).await
+        });
+    assert!(matches!(ended, Ended::Committed(())), "{ended:?}");
+    assert_eq!(queued["enqueued"], 1);
+    let row = a.reports.definition(&id).unwrap();
+    assert_eq!(row["name"], "second");
+    assert!(row["lastSlot"].as_i64().is_some(), "{row}");
+}
+
 macro_rules! on_both {
     ($($name:ident)*) => { $(
         mod $name {
@@ -569,4 +613,5 @@ on_both! {
     stopped_from_the_other_node
     one_that_nobody_runs
     an_occurrence_once
+    an_edit_and_an_occurrence
 }
