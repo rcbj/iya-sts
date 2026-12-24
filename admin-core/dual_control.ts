@@ -238,6 +238,8 @@ interface HeldRow {
   operationId: string;
   // What it does, for the console, the API's list and the audit row.
   what: string;
+  // For a row of REFUSED: what to do instead.
+  instead?: string;
   // Held only when this answers true; absent, always.
   when?: (body: Json, ctx: RowContext) => boolean;
   // WHAT THE ACT WOULD DO THAT ITS BODY DOES NOT SAY (#3279), as one text:
@@ -392,15 +394,6 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     basis: function (body: Json, ctx: RowContext): string {
       return ctx.rolesOfGroup(String((body || {}).group || '').trim());
     } },
-  { operationId: 'createGroup',
-    what: 'Create an administrator role\'s group with members',
-    when: function (body: Json, ctx: RowContext): boolean {
-      return membersIn(body).length > 0 &&
-        ctx.isRoleGroup(newGroupIn(body));
-    },
-    basis: function (body: Json, ctx: RowContext): string {
-      return ctx.rolesOfGroup(newGroupIn(body));
-    } },
   // TAKING THE CONTROL OUT OF FORCE: a revoke that would leave fewer than
   // two people holding Admin Write or Security Administrator (see the
   // header's single-administrator rule).
@@ -551,6 +544,21 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     } }
 ]);
 
+// ACTS REFUSED RATHER THAN HELD, because another act does the same and is a
+// row above. The published API names every act an approval can carry
+// (`DualControlRequest.operationId`), and one more there would break a client
+// that reads it strictly.
+const REFUSED: ReadonlyArray<HeldRow> = Object.freeze([
+  { operationId: 'createGroup',
+    what: 'Create an administrator role\'s group with members',
+    instead: 'Create the group with nobody in it, then add each member, ' +
+      'which a second administrator approves.',
+    when: function (body: Json, ctx: RowContext): boolean {
+      return membersIn(body).length > 0 &&
+        ctx.isRoleGroup(newGroupIn(body));
+    } }
+]);
+
 interface DualControlDeps {
   log: typeof log;
   config: any;
@@ -697,7 +705,7 @@ class DualControl {
   rowOf(operationId: string): HeldRow | null {
     const { log } = this.deps;
     log.debug("Entering DualControl.rowOf(). " + operationId);
-    const row = HELD.filter(function (one: HeldRow) {
+    const row = HELD.concat(REFUSED).filter(function (one: HeldRow) {
       return one.operationId === operationId;
     })[0] || null;
     log.debug("Leaving DualControl.rowOf(). " + !!row);
@@ -939,7 +947,8 @@ class DualControl {
          }));
     log.debug("Leaving DualControl.splitProblem(). " + refused);
     return refused ? 'This changes the realm\'s two-person approval, or its ' +
-      'Agent Supervisors, and ' + wide.slice(0, 5).join(', ') + ', which belongs to the whole service. ' +
+      'Agent Supervisors, and ' + wide.slice(0, 5).join(', ') +
+      ', which belongs to the whole service. ' +
       'Send the two in separate requests.' : '';
   }
 
@@ -1352,6 +1361,18 @@ class DualControl {
                            'nobody but the requester holds ' + authority);
       log.debug("Leaving DualControl.hold(). Nobody else could decide.");
       return { held: false, code: 'STS-ADMIN-0976' };
+    }
+    // Another administrator could decide it, so it does not run (REFUSED).
+    if (spec.row && spec.row.instead) {
+      audit.audit({ action: 'admin.dual-control.held', category: 'admin',
+                    actor: caller.name, errorCode: 'STS-ADMIN-1142',
+                    target: spec.operationId, outcome: 'refused',
+                    detail: { operation: spec.operationId } });
+      log.debug("Leaving DualControl.hold(). Refused for another act.");
+      return { held: false, refused: true, code: 'STS-ADMIN-1142',
+               errors: ['Two-person approval is on, and this would give ' +
+                        'somebody a role that it holds. ' +
+                        spec.row.instead] };
     }
     const pending = self.pendingCount();
     if (pending >= MAX_PENDING) {
@@ -2511,6 +2532,7 @@ export = {
   installInstance: (instance: DualControl): void => slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
   HELD: HELD,
+  REFUSED: REFUSED,
   STATES: STATES,
   JOB: JOB,
   SETTING: SETTING,

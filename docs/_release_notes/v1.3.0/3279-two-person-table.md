@@ -6,12 +6,15 @@ backport: "1.2.x"
 ---
 
 With [two-person approval](admin-console.md#two-person-approval)
-(`admin.dualControl`) on, these now wait for a second administrator too:
+(`admin.dualControl`) on:
 
-* Creating the group of an administrator role with members in it.
-* Changing which group holds an administrator role: `admin.readGroup`,
-  `admin.writeGroup` or `admin.securityGroup`, set, saved with other settings
-  or reset, whoever is in the group.
+* The group of an administrator role is created with nobody in it. With members
+  the create is refused (`STS-ADMIN-1142`), and each member is added
+  afterwards, which a second administrator approves.
+* Changing which group holds an administrator role now waits for a second
+  administrator too: `admin.readGroup`, `admin.writeGroup` or
+  `admin.securityGroup`, set, saved with other settings or reset, whoever is in
+  the group.
 
 An approval is checked again when it is given:
 

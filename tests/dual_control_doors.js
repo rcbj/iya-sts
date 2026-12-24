@@ -13,8 +13,9 @@
 // role is a row of `admin-core/dual_control.ts`'s table, or is refused, or is
 // named below with why it is neither.
 //
-//   A. a create of a role's group with members in it is held, under either
-//      name its body takes; without members, or of another group, it is not
+//   A. a create of a role's group with members in it is refused, under either
+//      name its body takes, because adding a member is held; without members,
+//      or of another group, it is not
 //   B. a change of the setting that names a role's group is held at every
 //      operation that writes a setting, and no realm can carry one
 //   C. an approved act is judged again: one whose group, members or setting
@@ -250,7 +251,13 @@ function ask(name, operationId, payload, realm) {
     log.debug("Caught in ask(): " + ((e && e.message) || e));
   }
   log.debug("Leaving ask(). " + held);
-  return { held: held === true &&
+  return { refused: held === true &&
+             got.captured.status === HttpStatus.BAD_REQUEST &&
+             /then add each member/.test(got.captured.text),
+           split: held === true &&
+             got.captured.status === HttpStatus.BAD_REQUEST &&
+             /in separate requests/.test(got.captured.text),
+           held: held === true &&
              got.captured.status === HttpStatus.ACCEPTED,
            id: (answer.approval && answer.approval.id) || '' };
 }
@@ -405,13 +412,28 @@ async function supervisors(t, id, ann, ben) {
         ['resetSetting', { key: key }],
         ['setSetting', { key: key, value: 'dcd-watch' }]
       ]).map(function (one) {
-        return ask(ann, one[0], one[1]).held;
+        const got = ask(ann, one[0], one[1]);
+        return got.held ? 'held' : (got.refused ? 'refused' : 'runs');
       });
-      t.equal(after.join(), 'true,true,false,true,false',
-              'F3. with the group named, a member of it, a create of it ' +
-              'with members and a reset are held; a create without members ' +
-              'and the same value are not');
+      t.equal(after.join(), 'held,refused,runs,held,runs',
+              'F3. with the group named, a member of it and a reset are ' +
+              'held, and a create of it with members is refused; a create ' +
+              'without members and the same value are neither');
     });
+    // The two settings different administrators decide, in one save.
+    const wide = 'workers.requestCount';
+    config.setOverride('admin.dualControl', true);
+    const splits = realms.run(realms.get(id), function () {
+      return [{ [key]: 'dcd-other', [wide]: 2 }, { [key]: 'dcd-other' },
+              { [wide]: 2 }].map(function (body) {
+        return ask(ann, 'setSettings', body).split;
+      });
+    });
+    config.setOverride('admin.dualControl', false);
+    t.check(config.isProcessWide(wide) &&
+            splits.join() === 'true,false,false',
+            'F5. in one save with a setting of the whole service it is ' +
+            'asked for apart, and either alone is not', splits.join());
     realms.setOverride(id, key, 'dcd-watch');
     held = ask(ann, 'unsetRealmSetting', { id: id, key: key });
     const out = await approve(ben, held.id);
@@ -480,30 +502,63 @@ async function run(t) {
         [{ group: cn, members: ['kim'] },
          { group: cn, members: 'kim' },
          { group: ' ' + cn.toUpperCase() + ' ', members: ['kim'] },
-         { group: '', displayName: cn, members: ['kim'] }
+         { group: '', displayName: cn, members: ['kim'] },
+         { group: ldap.groupDnFor(cn), members: ['kim'] }
         ].forEach(function (body) {
-          if (!ask(ann, 'createGroup', body).held) {
+          if (!ask(ann, 'createGroup', body).refused) {
             wrong.push(JSON.stringify(body));
           }
         });
       });
       t.check(wrong.length === 0 && rolesHeld('kim', id) === '',
-              'A1. creating a role\'s group with members in it is held, by ' +
-              '`group` or `displayName`, in any case, with a list or one ' +
-              'text, and nobody holds the role', wrong.join(' '));
+              'A1. creating a role\'s group with members in it is refused, ' +
+              'by `group` or `displayName`, in any case, with a list or ' +
+              'one text, and nobody holds the role', wrong.join(' '));
       const free = [{ group: missing[0] }, { group: missing[0], members: [] },
                     { group: missing[0], members: ' , \n' },
                     { group: 'dcd-crew', members: ['kim'] }]
         .filter(function (body) {
-          return ask(ann, 'createGroup', body).held;
+          const got = ask(ann, 'createGroup', body);
+          return got.held || got.refused;
         });
       t.check(free.length === 0,
-              'A2. with nobody in it, or of another name, it is not held',
+              'A2. with nobody in it, or of another name, it is not',
               JSON.stringify(free));
-      ldap.createGroup(missing[0], { members: [] });
-      t.check(ask(ann, 'addGroupMember',
-                  { group: missing[0], member: 'kim' }).held,
-              'A3. and a member of the empty one is held after it');
+      // What the refusal says to do.
+      const empty = await adminActions.groupsAction(
+        { action: 'create', group: missing[0] }, { via: 'api', actor: ann });
+      const joins = ask(ann, 'addGroupMember',
+                        { group: missing[0], member: 'kim' });
+      const waits = rolesHeld('kim', id);
+      const joined = await approve(ben, joins.id);
+      t.check(empty.ok === true && joins.held && waits === '' &&
+              joined.ok === true && rolesHeld('kim', id) !== '',
+              'A3. the empty group is made at once, and its first member ' +
+              'waits for a second administrator and joins on the approval',
+              JSON.stringify([empty.errors, joins, waits, joined.errors]));
+      GROUP_SETTINGS.forEach(function (key) {
+        if (names[key] === missing[0]) {
+          rbac.revoke('kim', key.slice(6, -5), { via: 'test', realm: id });
+        }
+      });
+      // The control of the realm alone, with the service's off.
+      realms.run(realms.get(realms.DEFAULT_ID), function () {
+        config.setOverride('admin.dualControl', false);
+      });
+      const own = missing.every(function (cn) {
+        return ask(ann, 'createGroup', { group: cn, members: ['kim'] })
+          .refused;
+      });
+      config.setOverride('admin.dualControl', false);
+      const off = ask(ann, 'createGroup',
+                      { group: missing[0], members: ['kim'] });
+      config.setOverride('admin.dualControl', true);
+      realms.run(realms.get(realms.DEFAULT_ID), function () {
+        config.setOverride('admin.dualControl', true);
+      });
+      t.check(own && !off.refused && !off.held,
+              'A4. the realm\'s own control refuses it as well, and with ' +
+              'both off it runs', JSON.stringify([own, off]));
       dualControl.resetForTests();
     });
 
@@ -608,18 +663,6 @@ async function run(t) {
       name(key, names[key]);
     });
 
-    const fresh = 'dcd-new-' + stamp;
-    name('admin.readGroup', fresh);
-    held = ask(ann, 'createGroup', { group: fresh, members: [kim] });
-    name('admin.readGroup', names['admin.readGroup']);
-    name('admin.securityGroup', fresh);
-    out = await approve(ben, held.id);
-    const made = !!ldap.readGroupEntry(ldap.groupDnFor(fresh));
-    name('admin.securityGroup', names['admin.securityGroup']);
-    t.check(held.held && out.ok === false && !made,
-            'C5. nor is a group created that would hold another role',
-            JSON.stringify(out));
-
     // A row an earlier release held says nothing of what it would do.
     const read = names['admin.readGroup'];
     if (!ldap.readGroupEntry(ldap.groupDnFor(read))) {
@@ -647,12 +690,12 @@ async function run(t) {
     t.check(other.held && /Security Administrator/.test(other.why) &&
             other.joined === 0 &&
             plain.held && plain.ok === true && plain.joined === 1,
-            'C6. one an earlier release held is run as before, and not on ' +
+            'C5. one an earlier release held is run as before, and not on ' +
             'Admin Write where it needs a Security Administrator by now',
             JSON.stringify([other, plain]));
     dualControl.resetForTests();
 
-    // C7. THE AUTHORITY IT NEEDS is the approver's too.
+    // C6. THE AUTHORITY IT NEEDS is the approver's too.
     rbac.grant(wes, 'write', { via: 'test' });
     const grant = ask(ann, 'grantAdminRole', { username: kim,
                                                role: 'security' });
@@ -664,7 +707,7 @@ async function run(t) {
             lesser.ok === false &&
             lesser.status === HttpStatus.FORBIDDEN && still === '' &&
             equal.ok === true && rolesHeld(kim) === 'security',
-            'C7. a grant of Security Administrator is approved by one, and ' +
+            'C6. a grant of Security Administrator is approved by one, and ' +
             'not by somebody who holds Admin Write alone',
             JSON.stringify([needs, lesser.errors, equal.errors]));
     rbac.revoke(kim, 'security', { via: 'test' });
@@ -781,7 +824,7 @@ async function run(t) {
           'judged in this file', unjudged.join('; '));
 
   const doc = require('../models/generated/openapi.management.json');
-  const rows = dualControl.HELD.map(function (row) {
+  const rows = dualControl.HELD.concat(dualControl.REFUSED).map(function (row) {
     return row.operationId;
   });
   const naming = [];
