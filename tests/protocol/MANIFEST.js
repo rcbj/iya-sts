@@ -210,6 +210,11 @@ const JOBS = [
   // realm's roster only when that realm's bootstrap window is closed, and
   // then revokes what it granted.
   { file: 'sts_realm_administrators.js', browser: false },
+  // A TOKEN IS JUDGED IN THE REALM THAT ISSUED IT: a service
+  // administrator's token used at two realms, before and after what ends
+  // it. `local: true`: the realms' administrators are ours. It removes its
+  // realm and its people when it passes.
+  { file: 'sts_token_standing.js', browser: false },
   // THE SECURITY ADMINISTRATOR (#645, 2026-11-02): Admin Write refused a
   // Directory → Policies save, a grant of the role and a holder's account;
   // a person holding only the role let through to the save and refused an

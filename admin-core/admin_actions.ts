@@ -1110,6 +1110,7 @@ interface FieldGuard {
 interface AdminActionsDeps {
   log: typeof helpers.log;
   b64uDecode: typeof helpers.b64uDecode;
+  verifyOwnCompactJws: typeof helpers.verifyOwnCompactJws;
   numberWord: typeof helpers.numberWord;
   config: typeof config;
   // Whether a settings override is written down (`overrideDurability()`).
@@ -1211,6 +1212,7 @@ class AdminActions {
     return {
       log: helpers.log,
       b64uDecode: helpers.b64uDecode,
+      verifyOwnCompactJws: helpers.verifyOwnCompactJws,
       numberWord: helpers.numberWord,
       config: config,
       persistence: persistence,
@@ -1432,13 +1434,14 @@ class AdminActions {
   // accepted directly, and so is a whole token — because the thing somebody has
   // in their hand when they want to invalidate it is the token, not its jti.
   //
-  // The token's SIGNATURE IS NOT VERIFIED here, and that is safe rather than
-  // sloppy: the only thing read out of it is the jti, which is then looked up
-  // in this service's own registry. A forged token yields a jti this service
-  // never issued, and revoking a jti that was never issued invalidates nothing.
-  // RFC 7009's endpoint does verify, because there the token is the credential
-  // being presented; here it is merely a way of typing a jti that is 22
-  // characters long.
+  // THE TOKEN HAS TO BE THIS REALM'S (#3219). A revocation counts only in the
+  // realm that issued the token (`common/token_standing.ts`), so one stored
+  // here for another realm's token would be read by nobody, and the answer
+  // must not say it was done. A jti this realm recorded is its own, whatever
+  // it was read out of; a JWT whose jti it does not hold (the register is
+  // capped) is its own when this realm's key signed it. Any other JWT is
+  // refused with the realm its issuer names, and changes nothing. It is not
+  // revoked there from here: that realm's own door asks who may.
   // WHAT IS NOT READ IS NEVER KEPT (#2863, rcbj's rule of 2026-12-17: no
   // token is stored or logged unless a specification requires it). A pasted
   // value this realm cannot read a jti out of was taken as the jti itself,
@@ -1452,16 +1455,17 @@ class AdminActions {
   /**
    * Reads the `jti` out of what an administrator pasted: a jti this realm
    * knows, a JWT, an encrypted refresh token opened with this realm's keys,
-   * or an opaque access token this realm issued. The signature is not
-   * verified; the jti is only looked up in this service's own registry.
+   * or an opaque access token this realm issued.
    *
    * @param target - the pasted text
    * @returns `{ jti, how }`; `jti` is '' and `unread` true when nothing was
-   *   read, and the text is then neither kept nor repeated
+   *   read, and the text is then neither kept nor repeated; `jti` is '' and
+   *   `elsewhere` true for a JWT this realm neither recorded nor signed
    */
   jtiFrom(target): { jti: string; how: string; claims?: any;
-                    unread?: boolean } {
-    const { log, b64uDecode, refreshTokenCrypto, stats } = this.deps;
+                    unread?: boolean; elsewhere?: boolean } {
+    const { log, b64uDecode, refreshTokenCrypto, stats,
+            verifyOwnCompactJws } = this.deps;
     log.debug("Entering AdminActions.jtiFrom().");
     const text = String(target || '').trim();
     if (!text) {
@@ -1497,11 +1501,25 @@ class AdminActions {
         claims = null;
       }
       if (claims && typeof claims === 'object' && claims.jti) {
+        const jti = String(claims.jti);
+        let ours = !!stats.tokenRecordOf(jti) || stats.isRevoked(jti);
+        if (!ours) {
+          try {
+            verifyOwnCompactJws(text,
+              { algorithms: stsCrypto.JWS_ASYMMETRIC_ALGS });
+            ours = true;
+          } catch (e) {
+            log.debug("Caught in AdminActions.jtiFrom(): " +
+                      ((e && e.message) || e));
+            ours = false;
+          }
+        }
         log.debug("Leaving AdminActions.jtiFrom(). Read the jti out of a " +
-                  "JWT.");
-        return { jti: String(claims.jti), how: 'read out of the JWT ' +
-                                               'payload without verifying it',
-                 claims: claims };
+                  "JWT" + (ours ? "." : " this realm did not issue."));
+        return ours
+          ? { jti: jti, how: 'read out of the JWT payload', claims: claims }
+          : { jti: '', how: 'read out of a JWT this realm did not issue',
+              claims: claims, elsewhere: true };
       }
       // Three parts, but no jti to read: a known jti that happens to hold
       // two dots is still one, below.
@@ -1524,6 +1542,38 @@ class AdminActions {
   }
 
   /**
+   * Refuses to revoke or restore a token this realm did not issue, saying
+   * which realm's administrator can.
+   *
+   * @param claims - the token's claims, not verified: only a realm id is
+   *   taken from its issuer, and only where it has the shape of one
+   * @returns the refusal
+   */
+  private refusedElsewhere(claims) {
+    const { log, realms } = this.deps;
+    log.debug("Entering AdminActions.refusedElsewhere().");
+    const here = realms.currentId();
+    const named = /\/realm\/([a-z0-9][a-z0-9-]{0,30})\/?$/.exec(
+      String((claims && claims.iss) || ''));
+    let where = 'No key of this realm signed it, and no token with its jti ' +
+      'is recorded here.';
+    if (named && named[1] !== here) {
+      where = 'Its issuer is the realm "' + named[1] + '". An administrator ' +
+        'of that realm does this there: on its Tokens page, or under ' +
+        '/realm/' + named[1] + '/admin-api/tokens.';
+    } else if (!named && here !== realms.DEFAULT_ID) {
+      where = 'Its issuer is not a realm\'s address, so if this service ' +
+        'issued it, the default realm did. An administrator of the default ' +
+        'realm does this there: on its Tokens page, or under ' +
+        '/admin-api/tokens.';
+    }
+    log.debug("Leaving AdminActions.refusedElsewhere().");
+    return this.refused('STS-ADMIN-1137', { ok: false, errors: [
+      'This realm did not issue that token, so nothing was changed: a token ' +
+      'is revoked in the realm that issued it. ' + where] });
+  }
+
+  /**
    * Revokes or restores what `/admin/tokens` lists: one token or artifact, a
    * token set, a subject, a user, a kind, or everything.
    *
@@ -1542,6 +1592,10 @@ class AdminActions {
 
     if (action === 'revoke' || action === 'restore') {
       const found = this.jtiFrom(body.target || body.jti || body.token);
+      if (found.elsewhere) {
+        log.debug("Leaving AdminActions.tokenAction(). Not this realm's.");
+        return this.refusedElsewhere(found.claims);
+      }
       if (found.unread) {
         log.debug("Leaving AdminActions.tokenAction(). Not read.");
         return this.refused('STS-ADMIN-1133', { ok: false, errors: ['That ' +
@@ -2181,6 +2235,10 @@ class AdminActions {
       // it was always spelt `found.jti` — which is why /admin/tokens' restore
       // worked and this one did not.
       const found = this.jtiFrom(String(body.jti || ''));
+      if (found.elsewhere) {
+        log.debug("Leaving AdminActions.logoutAction(). Not this realm's.");
+        return this.refusedElsewhere(found.claims);
+      }
       if (found.unread) {
         log.debug("Leaving AdminActions.logoutAction(). Not read.");
         return this.refused('STS-ADMIN-1133', { ok: false, errors: ['That ' +

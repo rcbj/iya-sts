@@ -8652,6 +8652,21 @@ function sessionIdOfJti(jti) {
   return (record && record.sessionId) || '';
 }
 
+/**
+ * The same session, for a door that decides by it: a register that could not
+ * be read throws, rather than answering that the token has no session.
+ *
+ * @param jti - the token's jti
+ * @returns the session id, or '' for a token of no session, or one the
+ *   register no longer holds
+ */
+function sessionIdOfJtiOrThrow(jti) {
+  log.debug("Entering sessionIdOfJtiOrThrow().");
+  const record = jti ? tokens.getOrThrow(jti) : null;
+  log.debug("Leaving sessionIdOfJtiOrThrow().");
+  return (record && record.sessionId) || '';
+}
+
 // AND WHETHER THAT SESSION WAS AUTHENTICATED, by the same jti and for the same
 // reason: a refresh is a back-channel request with no cookie, so the only
 // record of who was behind the original sign-in is this one. A jti this
@@ -9593,6 +9608,7 @@ module.exports = {
   userDetail: userDetail,
   holdingsOf: holdingsOf,
   sessionIdOfJti: sessionIdOfJti,
+  sessionIdOfJtiOrThrow: sessionIdOfJtiOrThrow,
   sessionAuthenticatedOfJti: sessionAuthenticatedOfJti,
   grantOfJti: grantOfJti,
   recordAssertion: recordAssertion,
