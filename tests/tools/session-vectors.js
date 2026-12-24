@@ -300,6 +300,11 @@ function harness(ROOT, more) {
 
   // ---- the effects -------------------------------------------------------
   const stats = req('common/admin_stats');
+  // The session store asks the module itself for this one, not its slot.
+  stats.noteActivityForReview = rec.fn('stats', 'noteActivityForReview',
+    function () {
+      return undefined;
+    });
   const wrappedStats = Object.assign(Object.create(stats), {
     recordAuthentication: rec.fn('stats', 'recordAuthentication',
       function () {

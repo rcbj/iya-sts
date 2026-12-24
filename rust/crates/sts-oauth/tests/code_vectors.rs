@@ -78,6 +78,19 @@ struct VecSignOn {
     session: Json,
 }
 
+/// A browser that keeps one session.
+struct OneAccount;
+
+impl sts_oauth::session_management::BrowserAccounts for OneAccount {
+    fn multiple_accounts(&self) -> bool {
+        false
+    }
+
+    fn account_sessions_of(&self, _request: &Request) -> Vec<Json> {
+        Vec::new()
+    }
+}
+
 impl SignOn for VecSignOn {
     fn session_of(&self, request: &Request) -> Option<Json> {
         (!self.cookie.is_empty() && request.cookie == self.cookie)
@@ -174,6 +187,9 @@ impl Facts {
 }
 
 impl sts_oauth::clients::Clients for Facts {
+    fn permissions_held_by(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
     fn client_config_of(&self, client_id: &str) -> Json {
         match self.of(client_id).get("config") {
             Some(c) if c.get("known") == Some(&json!(true)) => c.clone(),
@@ -546,6 +562,12 @@ async fn the_code_flow() {
                 incident: Arc::new(|| 0),
             }),
             signer: None,
+            session_states: Arc::new(
+                sts_oauth::session_management::SessionStates {
+                    settings: settings.clone(),
+                    accounts: Arc::new(OneAccount),
+                },
+            ),
             capabilities: Arc::new(move |_base| metadata.clone()),
             now_ms: Arc::new(move || *n2.lock().unwrap() as f64),
             random_id: Arc::new(|n| {
@@ -803,6 +825,7 @@ async fn the_code_flow() {
             ciba: None,
             consents: None,
             offers: none_offered(),
+            uma: Default::default(),
             fine: Arc::default(),
             did: Arc::default(),
             servers: None,

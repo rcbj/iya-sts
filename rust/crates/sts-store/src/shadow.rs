@@ -409,8 +409,15 @@ impl Shadow {
                         realm: realm.clone(),
                         key: key.clone(),
                     }));
-                    out.removed_realms.push(realm.clone());
                 }
+                // Removed from the store whatever of it this process held:
+                // another may have written what this one never saw.
+                out.removed_realms.extend(
+                    removals
+                        .iter()
+                        .filter(|id| !live.contains_key(*id))
+                        .cloned(),
+                );
             }
         }
         out.order_touched();

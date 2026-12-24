@@ -21,7 +21,6 @@ macro_rules! not_yet_ported {
         | Operation::RehomePerson
         | Operation::GetBroadcast
         | Operation::SendBroadcast
-        | Operation::GetAccountApi
         | Operation::GetListeners
         | Operation::SetListeners
         | Operation::SetListenerApplications
@@ -35,13 +34,6 @@ macro_rules! not_yet_ported {
         | Operation::RollbackRiskDataset
         | Operation::AcceptRiskProviderTerms
         | Operation::DeleteRiskDatasetVersion
-        | Operation::GetMail
-        | Operation::SendMailTestMessage
-        | Operation::SendMailVerificationLink
-        | Operation::SaveMailTemplate
-        | Operation::ResetMailTemplate
-        | Operation::GetMailOutbox
-        | Operation::RetryMailDeadLetter
         | Operation::GetCaches
         | Operation::GetDatabase
         | Operation::GetSecrets
@@ -53,99 +45,27 @@ macro_rules! not_yet_ported {
         | Operation::RotateSigningKeys
         | Operation::RotateSigningKeysEmergency
         | Operation::GetMetrics
-        | Operation::GetUserAppPasswords
-        | Operation::ClearUserEmailFactor
-        | Operation::SetUserAudSub
-        | Operation::SetUserMail
-        | Operation::DisableUserPasskeys
-        | Operation::DisableUserSecondFactors
-        | Operation::RequireUserSecondFactor
-        | Operation::StopRequiringUserSecondFactor
         | Operation::RotateServiceAccountPassword
-        | Operation::ExportUserLdif
-        | Operation::ImportUserLdif
-        | Operation::CreateUserAppPassword
-        | Operation::RevokeUserAppPassword
         | Operation::BeginUserPasskeyUpgrade
         | Operation::ProveUserPasskeyUpgrade
         | Operation::FinishUserPasskeyUpgrade
         | Operation::CancelUserPasskeyUpgrade
-        | Operation::GetDirectoryApplications
         | Operation::GetDirectoryFederations
         | Operation::GetDirectorySpiffe
-        | Operation::GetDirectoryRoles
-        | Operation::GetDirectoryPolicies
-        | Operation::ClearEmailFactor
-        | Operation::GetCredentialLineage
-        | Operation::GetSamlAssertions
-        | Operation::SetSamlAssertions
-        | Operation::ResetSamlAssertions
-        | Operation::GetKerberosPacClaims
-        | Operation::AddKerberosPacClaim
-        | Operation::AddKerberosPacAttributeClaim
-        | Operation::RemoveKerberosPacClaim
-        | Operation::ClearKerberosPacClaims
-        | Operation::ReplaceKerberosPacClaims
-        | Operation::SetKerberosPacClaimAttributes
-        | Operation::SelectAllKerberosPacClaimAttributes
-        | Operation::ClearKerberosPacClaimAttributes
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
         | Operation::RefreshApplicationMetadata
         | Operation::LoadProtectedResourceMetadata
-        | Operation::ExportApplicationLdif
-        | Operation::ImportApplicationLdif
         | Operation::BuildPkiRoot
         | Operation::PinPkiKeyPair
         | Operation::UnpinPkiKeyPair
-        | Operation::GetKerberosPrincipals
-        | Operation::CreateKerberosServicePrincipal
-        | Operation::RotateKerberosServicePrincipal
-        | Operation::DeleteKerberosServicePrincipal
-        | Operation::ClearKerberosPersonKeys
-        | Operation::DropKerberosServicePreviousKeys
-        | Operation::DropKerberosPersonPreviousKeys
-        | Operation::ResetKerberosPersonKeytab
-        | Operation::RotateKerberosKrbtgt
-        | Operation::RotateKerberosKrbtgtInvalidate
-        | Operation::GetKerberosTrusts
-        | Operation::AddKerberosTrust
-        | Operation::UpdateKerberosTrust
-        | Operation::EnableKerberosTrust
-        | Operation::DisableKerberosTrust
-        | Operation::RotateKerberosTrustKey
-        | Operation::RemoveKerberosTrust
-        | Operation::PairKerberosTrust
-        | Operation::GetUsedAssertions
-        | Operation::GetPermissions
-        | Operation::GetPermissionGroups
         | Operation::GetPolicyTransfer
         | Operation::ExportPolicies
         | Operation::InspectPolicyExport
         | Operation::ImportPolicies
         | Operation::ClearPasskeyClient
         | Operation::ClearPasskeyClients
-        | Operation::GetOidfed
-        | Operation::AddOidfedSubordinate
-        | Operation::RemoveOidfedSubordinate
-        | Operation::SuspendOidfedSubordinate
-        | Operation::ReinstateOidfedSubordinate
-        | Operation::CrawlOidfedCollection
-        | Operation::AddOidfedTrustAnchor
-        | Operation::RemoveOidfedTrustAnchor
-        | Operation::AddOidfedMarkType
-        | Operation::RemoveOidfedMarkType
-        | Operation::SetOidfedMarkPolicy
-        | Operation::RemoveOidfedMarkPolicy
-        | Operation::IssueOidfedTrustMark
-        | Operation::RevokeOidfedTrustMark
-        | Operation::AddOidfedHeldMark
-        | Operation::RemoveOidfedHeldMark
-        | Operation::ResolveOidfedEntity
-        | Operation::RotateOidfedKey
-        | Operation::RevokeOidfedKey
         | Operation::GetOauth2Monitor
-        | Operation::DeletePushedRequest
         | Operation::GetGrants
         | Operation::RevokeGrant
         | Operation::GetClaimProviders
@@ -165,21 +85,6 @@ macro_rules! not_yet_ported {
         | Operation::UpdateSecretDestination
         | Operation::RemoveSecretDestination
         | Operation::TestSecretDestination
-        | Operation::ApproveAuthzenAccessRequest
-        | Operation::DenyAuthzenAccessRequest
-        | Operation::RevokeAuthzenAccessRequest
-        | Operation::CancelAuthzenAccessRequest
-        | Operation::GetUma
-        | Operation::GetUmaMonitor
-        | Operation::EnableUmaResourceServer
-        | Operation::DisableUmaResourceServer
-        | Operation::SetUmaOwnsResources
-        | Operation::DeleteUmaResource
-        | Operation::RevokeUmaRpt
-        | Operation::ShareUmaResource
-        | Operation::UnshareUmaResource
-        | Operation::ApproveUmaRequest
-        | Operation::RefuseUmaRequest
         | Operation::GetPasskeyReport
         | Operation::ExportPasskeyReport
         | Operation::ExportPasskeyAttestationEvidence
@@ -196,10 +101,6 @@ macro_rules! not_yet_ported {
         | Operation::EnableAuditExportDestination
         | Operation::DisableAuditExportDestination
         | Operation::TestAuditExportDestination
-        | Operation::GetBranding
-        | Operation::UploadBrandingLogo
-        | Operation::SaveBranding
-        | Operation::RemoveBrandingLogo
         | Operation::GetScimClients
         | Operation::AddScimClient
         | Operation::UpdateScimClient
@@ -215,28 +116,16 @@ macro_rules! not_yet_ported {
         | Operation::SendAccountCommand
         | Operation::SendTenantCommand
         | Operation::RetryCommandDelivery
-        | Operation::GetMalwareScanning
-        | Operation::TestMalwareScanning
-        | Operation::GetApiExplorer
         | Operation::SetConsoleLanguage
         | Operation::GenerateClientSecret
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
-        | Operation::SetUserLocalizedClaims
-        | Operation::DeleteUser
-        | Operation::GetNewGroupForm
         | Operation::GetApprovals
         | Operation::ApproveHeldAct
         | Operation::RefuseHeldAct
         | Operation::WithdrawHeldAct
         | Operation::GetHardwareTokensSettings
-        | Operation::GetPivSettings
-        | Operation::GetYubiOtpSettings
         | Operation::GetOathTokensSettings
-        | Operation::GetSshUserCaSettings
-        | Operation::GetOpenPgpSettings
         | Operation::RekeyPkiCaIntoHsm
-        | Operation::GetTlsKeyExchange
-        | Operation::GetNewPolicyForm
         | Operation::GetNewAttributeSourceForm
         | Operation::GetNewSecretDestinationForm
         | Operation::GetHardwareTokens
@@ -266,9 +155,6 @@ macro_rules! not_yet_ported {
         | Operation::GetUserSshCertificates
         | Operation::GetEscrowedPivKeys
         | Operation::GetCspReports
-        | Operation::GetAccountReview
-        | Operation::GetPortalPages
-        | Operation::GetMdocIaca
         | Operation::GetRegistrationPending
         | Operation::PostRegistrationApprove
         | Operation::PostRegistrationReject

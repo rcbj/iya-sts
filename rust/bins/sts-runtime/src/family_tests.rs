@@ -47,6 +47,7 @@ async fn world(atomic: bool) -> World {
     stack.directory.put(REALM, entry);
     // As the families have theirs (`Shared::new()`).
     let registers = Registers::over(&RegisterParts {
+        lifecycle: stack.lifecycle.clone(),
         signals: crate::account_events::Signals::default(),
         claims: stack.claims.clone(),
         settings: stack.settings.clone(),
@@ -134,7 +135,12 @@ impl World {
             },
             |()| keep,
         );
-        matches!(ended.await, Ended::Committed(()))
+        let ended = ended.await;
+        let is_kept = matches!(ended, Ended::Committed(()));
+        if is_kept != keep {
+            eprintln!("the operation ended otherwise: {ended:?}");
+        }
+        is_kept
     }
 
     fn held(&self, name: &str) -> usize {

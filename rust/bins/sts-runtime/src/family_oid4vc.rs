@@ -45,14 +45,15 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::ErrorCode;
 use sts_core::realm;
 use sts_mgmt_api::families::Asked;
-use sts_mgmt_api::setup::Answered;
+use sts_mgmt_api::setup::{Answered, Retiring};
 use sts_oid4vc::algorithms::Algorithms;
 use sts_oid4vc::ports::SystemRandom;
 use sts_trust::rules::Rules;
 
 use crate::admin_families::views::with_protocol_endpoints;
 use crate::family::{Family, Opened, Shared};
-use keys::{Keys, RealmJose};
+use keys::Keys;
+pub(crate) use keys::RealmJose;
 pub use stores::SelectedClaims;
 use stores::{Once, Stores};
 
@@ -226,7 +227,7 @@ impl Vc {
         if shared.wallet.set(wallet).is_err() {
             tracing::debug!("the portal has its wallet already");
         }
-        Arc::new_cyclic(|me| Vc {
+        let vc = Arc::new_cyclic(|me| Vc {
             me: me.clone(),
             stores,
             issues: ports::Issues(d.artifacts.clone()),
@@ -243,7 +244,17 @@ impl Vc {
                 d.registry.clone(),
             )),
             shared: shared.clone(),
-        })
+        });
+        let verifier = Arc::downgrade(&vc);
+        let told = move |base: &str| {
+            verifier
+                .upgrade()
+                .and_then(|vc| vc.federation_metadata(base))
+        };
+        if shared.verifier.set(Box::new(told)).is_err() {
+            tracing::debug!("oid4vp: the verifier's metadata is offered.");
+        }
+        vc
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -380,6 +391,15 @@ impl Family for Vc {
             vc: self.me.clone(),
             signin: services.authn.signin.clone(),
         }));
+    }
+
+    fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        (operation == "getMdocIaca")
+            .then(|| Box::pin(self.console_iaca(base)) as Retiring<'a>)
     }
 
     fn routes(self: Arc<Self>) -> axum::Router {

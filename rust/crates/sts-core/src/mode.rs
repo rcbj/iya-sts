@@ -133,6 +133,7 @@ pub struct Mode {
     /// The (setting, source) pairs whose ignored value has been said, once
     /// per process (STS-CORE-0106): bounded by the table's rows and the
     /// attributes that override them, never by how many entries carry one.
+    // realm: only which log lines were said.
     announced: Mutex<HashSet<String>>,
     bcp_waivers: OnceLock<Arc<dyn OAuthBcpWaivers>>,
     found_waivers: OnceLock<Arc<dyn FoundWaivers>>,

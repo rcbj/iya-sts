@@ -68,6 +68,7 @@ mod exchange_assertion;
 mod native_sso;
 pub mod pre_authorized;
 pub mod proxied;
+pub mod uma;
 
 /// What a token request is.
 #[derive(Debug, Clone, Default)]
@@ -318,6 +319,8 @@ pub struct TokenEndpoint {
     /// fills in after this endpoint exists. Empty, the pre-authorized code
     /// grant is neither advertised nor answered.
     pub offers: Arc<pre_authorized::OffersSlot>,
+    /// User-Managed Access, which its family fills in likewise.
+    pub uma: Arc<uma::UmaSlot>,
     /// The policies of the applications that enforce fine-grained
     /// authorization; empty, a detail one governs is refused.
     pub fine: Arc<crate::fine_grained::FineGrainedSlot>,
@@ -485,6 +488,64 @@ impl TokenEndpoint {
         }
     }
 
+    /// `capabilityFor(req, member)`: a list the document of this request's
+    /// authorization server publishes, its profile applied. `None` where it
+    /// says nothing, and the check does not run: a client cannot learn from
+    /// an absent member that something is refused.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn capability(
+        &self,
+        base: &str,
+        member: &str,
+    ) -> Option<Vec<String>> {
+        let id = crate::authorization_servers::current();
+        let own = crate::authorization_servers::path_of(&id);
+        let built =
+            crate::metadata::as_metadata(&crate::metadata::MetadataInputs {
+                settings: &self.settings,
+                mode: &self.mode,
+                base,
+                ui_locales: Vec::new(),
+                grant_types: self.grant_types_supported(),
+                details_types: Vec::new(),
+                mtls_available: self
+                    .settings
+                    .value_of("global.https")
+                    .as_bool(),
+                realm_base: base.strip_suffix(own.as_str()).unwrap_or(base),
+            });
+        let document = match &self.servers {
+            Some(servers) => servers.capabilities_of(&id, built, "oauth"),
+            None => built,
+        };
+        let list = document.get(member)?.as_array()?;
+        Some(list.iter().map(|one| s(Some(one))).collect())
+    }
+
+    /// The authentication method a client is configured for, where the
+    /// document of this authorization server does not offer it: refused
+    /// before the credential is read, so that the sentence is about the
+    /// server and not about the credential.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn method_not_offered(
+        &self,
+        base: &str,
+        member: &str,
+        method: &str,
+    ) -> Option<String> {
+        let offered = self.capability(base, member)?;
+        if method.is_empty() || offered.iter().any(|one| one == method) {
+            return None;
+        }
+        Some(format!(
+            "The \"{}\" authorization server advertises {member} {}, and this \
+             client is configured for \"{method}\". A client may use any \
+             authorization server here, but only in a way that server offers.",
+            crate::authorization_servers::current(),
+            json!(offered)
+        ))
+    }
+
     /// `grant_types_supported` as the default authorization server
     /// advertises it (`asMetadata()`, then `bcp.applyToMetadata()`).
     #[tracing::instrument(level = "debug", skip_all)]
@@ -524,6 +585,9 @@ impl TokenEndpoint {
             .as_bool()
         {
             out.push("urn:ietf:params:oauth:grant-type:device_code".into());
+        }
+        if self.offers_uma() {
+            out.push(uma::GRANT.into());
         }
         if self.bcp_mode().enabled {
             // The response types left after the mode drops `token` still
@@ -811,8 +875,10 @@ impl TokenEndpoint {
                 }
             }
         }
-        let advertised = self.grant_types_supported();
-        if !grant.is_empty() && !advertised.contains(&grant) {
+        let advertised = self
+            .capability(&ask.base, "grant_types_supported")
+            .filter(|all| !grant.is_empty() && !all.contains(&grant));
+        if let Some(advertised) = advertised {
             return self.refusal(codes::STS_OAUTH_0197, 400, "unsupported_grant_type", &format!(
                 "The \"{}\" authorization server advertises grant_types_supported {} and this request asks for \"{}\". What its metadata says is what it does.",
                 crate::authorization_servers::current(), json!(advertised), grant));
@@ -854,6 +920,22 @@ impl TokenEndpoint {
             certificate_self_issued: ask.peer.as_ref().map(|p| p.self_issued),
             ..MethodHints::default()
         };
+        // The two hosted public clients are served under a profile that
+        // offers no `none`, or their exemption would exempt nothing.
+        let method = ClientAuth::method_for(&registered, &hints);
+        if !crate::fapi::public_client_exempt(&client.client_id, &method) {
+            let member = "token_endpoint_auth_methods_supported";
+            if let Some(why) =
+                self.method_not_offered(&ask.base, member, &method)
+            {
+                return self.refusal(
+                    codes::STS_OAUTH_0198,
+                    400,
+                    "invalid_client",
+                    &why,
+                );
+            }
+        }
         let q = Question {
             presented: &presented,
             hints: &hints,
@@ -1201,10 +1283,10 @@ impl TokenEndpoint {
                 self.client_credentials(&issuing, &scope, &resources).await
             }
             "authorization_code" => {
-                self.authorization_code(&issuing, spent).await
+                Box::pin(self.authorization_code(&issuing, spent)).await
             }
-            "refresh_token" => self.refresh_grant(&issuing).await,
-            exchange::GRANT => self.token_exchange(&issuing).await,
+            "refresh_token" => Box::pin(self.refresh_grant(&issuing)).await,
+            exchange::GRANT => Box::pin(self.token_exchange(&issuing)).await,
             crate::ciba::GRANT_TYPE => self.ciba_grant(&issuing).await,
             crate::device_authorization::GRANT_TYPE => {
                 self.device_grant(&issuing).await
@@ -1220,6 +1302,7 @@ impl TokenEndpoint {
             pre_authorized::GRANT => {
                 self.pre_authorized_grant(&issuing, &resources).await
             }
+            uma::GRANT => Box::pin(self.uma_grant(&issuing)).await,
             "password" if self.passwords.is_some() => {
                 self.password_grant(&issuing, &scope, &resources).await
             }
@@ -1292,6 +1375,15 @@ impl TokenEndpoint {
             certificate_self_issued: peer.as_ref().map(|p| p.self_issued),
             ..MethodHints::default()
         };
+        // As at the token endpoint, the hosted public clients excepted.
+        let method = ClientAuth::method_for(&registered, &hints);
+        if !crate::fapi::public_client_exempt(&client.client_id, &method) {
+            let member = "token_endpoint_auth_methods_supported";
+            if let Some(why) = self.method_not_offered(base, member, &method) {
+                let code = codes::STS_OAUTH_0421;
+                return Err(self.refusal(code, 400, "invalid_client", &why));
+            }
+        }
         let q = Question {
             presented: &presented,
             hints: &hints,
@@ -2933,6 +3025,16 @@ impl TokenEndpoint {
                 Act::superseded(),
             );
         }
+        // A refresh is the person still using the grant: one that signs in
+        // once and refreshes for months is no dormant account.
+        let person = s(claims.get("username"));
+        if let Some(records) = self
+            .records
+            .as_ref()
+            .filter(|_| refreshed.is_ok() && !person.is_empty())
+        {
+            records.note_activity(&person, &s(claims.get("sub")));
+        }
         self.respond(refreshed)
     }
 
@@ -2969,6 +3071,21 @@ impl TokenEndpoint {
         issuing: &Issuing<'_>,
         mut opts: Mint,
     ) -> Result<Json, Answer> {
+        self.admitted(issuing, &mut opts).map_err(|refused| {
+            let code = refused.token_code;
+            self.refusal(code, 400, refused.token_error, &refused.why)
+        })?;
+        self.issue_admitted(issuing, opts).await
+    }
+
+    /// Whether the issuance policy lets this grant's tokens be issued, with
+    /// what it is asked about settled first. What conditional access holds
+    /// them to is kept in `opts`, for whoever issues them.
+    fn admitted(
+        &self,
+        issuing: &Issuing<'_>,
+        opts: &mut Mint,
+    ) -> Result<(), crate::issuance::Refused> {
         let declared = issuing
             .flows
             .as_ref()
@@ -2988,12 +3105,12 @@ impl TokenEndpoint {
         // Before the policy is asked: a role may be held by an
         // authenticated application alone.
         opts.client_authenticated = issuing.observed_authenticated;
-        opts.device = self.device_of(issuing, &opts, "");
+        opts.device = self.device_of(issuing, opts, "");
         let subject = opts.issuance_subject();
-        opts.caps = match crate::issuance::check_tokens(
+        opts.caps = crate::issuance::check_tokens(
             self.issuance.as_ref(),
             &crate::issuance::Question {
-                kind: crate::issuance::kind::ACCESS_TOKEN,
+                kind: crate::issuance::Kind::AccessToken,
                 application: &opts.client_id,
                 subject: &subject,
                 scope: &opts.scope,
@@ -3007,17 +3124,16 @@ impl TokenEndpoint {
                 device: &opts.device,
             },
             opts.with_refresh,
-        ) {
-            Ok(caps) => caps,
-            Err(refused) => {
-                return Err(self.refusal(
-                    refused.token_code,
-                    400,
-                    refused.token_error,
-                    &refused.why,
-                ))
-            }
-        };
+        )?;
+        Ok(())
+    }
+
+    /// What `issue()` does once the policy has permitted it.
+    async fn issue_admitted(
+        &self,
+        issuing: &Issuing<'_>,
+        mut opts: Mint,
+    ) -> Result<Json, Answer> {
         if let Some(r) =
             crate::sender_constraints::public_client_issuance_refusal(
                 &opts.client_id,
@@ -3231,7 +3347,10 @@ impl TokenEndpoint {
         let opts = &Mint {
             scope: scope.clone(),
             resources,
-            most_s: life,
+            most_s: [life, opts.cap_s.map(|cap| cap as f64)]
+                .into_iter()
+                .flatten()
+                .reduce(f64::min),
             ..opts.clone()
         };
         if opts.x5t.is_empty() {
@@ -4025,6 +4144,8 @@ struct Mint {
     most_s: Option<f64>,
     /// What conditional access holds the tokens to.
     caps: crate::issuance::Caps,
+    /// The longest the grant lets it live, in seconds.
+    cap_s: Option<i64>,
     /// The registered device the request proved, `Null` for none.
     device: Json,
     /// Native SSO's secret: the one the second application exchanged.

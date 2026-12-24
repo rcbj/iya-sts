@@ -202,6 +202,12 @@ fn operator(kept: &Kept, scratch: &Scratch, kind: (&str, bool)) -> Json {
     out["mode"] = json!(kind.0);
     // What a start writes is compared, and the lists come some time after it.
     out["pki"]["publishCrlToDirectory"] = json!(false);
+    // The Entity Collection crawl writes what it found, when it is due.
+    out["oidfed"] = json!({ "collectionCrawlS": 0 });
+    // A run that makes a key as a start ends may be stored after it, over
+    // the files the next start has written by then.
+    let keys = sts_oidfed::federation_keys::ROTATE_JOB;
+    out["scheduler"] = json!({ "disabledJobs": [keys] });
     if kind.1 {
         out["persistence"]["atomicUnits"] = json!(true);
     }
@@ -298,6 +304,26 @@ fn secrets(stack: &Stack) -> Vec<(String, i64)> {
         .collect()
 }
 
+/// The random Kerberos keys of a product realm, made now. The hourly rotation
+/// makes them on its first run, soon after a start and beside this test: a
+/// start that took long enough held two entries the one before it did not.
+async fn keyed(stack: &Stack) {
+    let id = "krb5.krbtgt-rotate";
+    let job = stack.families.jobs().into_iter().find(|job| job.id == id);
+    let context = sts_cluster::schedule::RunContext {
+        realm: "default".into(),
+        run_id: "one".into(),
+        trigger: "test".into(),
+        params: Json::Null,
+        still_owner: std::sync::Arc::new(|| true),
+        now_ms: std::sync::Arc::new(|| {
+            chrono::Utc::now().timestamp_millis() as f64
+        }),
+    };
+    job.unwrap().run.unwrap()(context).await.unwrap();
+    stack.persistence.flush().await.unwrap();
+}
+
 async fn starts_again(kept: Kept, kind: (&str, bool)) {
     let on = match &kept {
         Kept::Files => "files",
@@ -309,7 +335,17 @@ async fn starts_again(kept: Kept, kind: (&str, bool)) {
     with["adminApi"] = json!({ "clientSecret": "the first secret" });
 
     let first = started(with.clone()).await;
+    if kind.0 == "product" {
+        keyed(&first).await;
+    }
     let made = entries(&first).await;
+    for spn in ["krbtgt/example.com", "http/web.example.com"] {
+        let dn = format!("cn={spn}@example.com,ou=applications,");
+        assert!(
+            kind.0 != "product" || made.contains_key(&dn),
+            "{what}: {spn}"
+        );
+    }
     let trust = made.get("cn=partner.com,ou=kerberostrusts,");
     assert_eq!(trust.is_some(), kind.0 == "development", "{what}");
     if let Some(trust) = trust {
@@ -395,10 +431,18 @@ async fn starts_again(kept: Kept, kind: (&str, bool)) {
     let old = held.iter().find(|one| one.0 == "the first secret");
     // The one it replaces ends.
     assert!(old.is_some_and(|one| one.1 > 0), "{what}: {held:?}");
-    // Whoever administers it is who did, with the password they had.
+    // Whoever administers it is who did, with the password they had. The
+    // Kerberos keys are derived from it once the start is over.
+    let but_keys = |entry: &BTreeMap<String, Vec<String>>| {
+        let mut entry = entry.clone();
+        for derived in ["stskrb5keys", "stskrb5keyinfo", "modifytimestamp"] {
+            entry.remove(derived);
+        }
+        entry
+    };
     for (dn, before) in &made {
         if before.contains_key("stsbootstrapadministrator") {
-            assert_eq!(&now[dn], before, "{what}");
+            assert_eq!(but_keys(&now[dn]), but_keys(before), "{what}");
         }
     }
     second.persistence.flush().await.unwrap();
@@ -411,7 +455,16 @@ async fn starts_again(kept: Kept, kind: (&str, bool)) {
     assert_eq!(changed, Vec::<String>::new(), "{what}");
     third.persistence.flush().await.unwrap();
     third.stop().await;
-    assert!(kept.rows(&scratch).await == stored, "{what}: written again");
+    let now = kept.rows(&scratch).await;
+    let lines = |all: &[String]| -> Vec<String> {
+        all.iter()
+            .flat_map(|one| one.lines().map(String::from))
+            .collect()
+    };
+    let (before, after) = (lines(&stored), lines(&now));
+    let more: Vec<_> = after.iter().filter(|l| !before.contains(l)).collect();
+    let less: Vec<_> = before.iter().filter(|l| !after.contains(l)).collect();
+    assert!(now == stored, "{what}: written again: {less:?} -> {more:?}");
 }
 
 async fn starts_again_over(engine: Engine) {

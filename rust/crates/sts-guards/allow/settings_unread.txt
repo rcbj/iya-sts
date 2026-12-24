@@ -1,0 +1,677 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# Guard 10's ratchet (tests/settings_read.rs): the settings of the catalogue
+# that no service code names. This list may only shrink.
+#
+# A section is `[kind] owner | why`, and one setting a line below it:
+#   unchecked  a rule of something Rust serves, which nobody asks: a FAULT
+#   strict     Rust always refuses what the setting could allow: the switch
+#              is missing, and nothing is let through
+#   fixed      a value built in is used, whatever the setting says
+#   feature    what it is about is not ported
+#   shown      a page names it to show it, and nothing applies it
+#   replaced   it has no meaning here; what stands for it is named first
+#   composed   it IS read, by a name put together:
+#              `[composed] file | what the file holds | why`, where * stands
+#              for any part of a name
+
+[composed] crates/sts-trust/tables/trust_purposes.json | "setting": "pki.paranoid | each trust purpose names its own setting
+pki.paranoid*
+
+[composed] crates/sts-core/tables/settings.json | "setting": "krb5.allowSha1Enctypes" | the rule of krb5.enctypes names it
+krb5.allowSha1Enctypes
+
+[composed] crates/sts-tls/src/policy.rs | format!("{}.{}", other.row_prefix()?, name) | a listener's own row over the shared one
+listener*.minVersion
+listener*.disableTls12
+listener*.ciphers
+listener*.tls13CipherSuites
+listener*.groups
+listener*.signatureAlgorithms
+listener*.pqcOnly
+listener*.sessionTimeoutS
+listener*.sessionCacheSize
+listener*.trustAnchorsFile
+listener*.trustIssuedClientCertificates
+listener*.http2
+
+[composed] bins/sts-runtime/src/family_account/offers.rs | format!("portalPages.{key}") | one switch a page of the portal
+portalPages.*
+
+[composed] bins/sts-runtime/src/saml.rs | format!("{surface}.signatureAlgorithm") | one a surface that signs XML
+saml2.signatureAlgorithm
+saml11.signatureAlgorithm
+wstrust.signatureAlgorithm
+wsfed.signatureAlgorithm
+
+[composed] crates/sts-ssf/src/register.rs | format!("{family}.includeReasons") | one a family of events
+caep.includeReasons
+risc.includeReasons
+
+[composed] crates/sts-ssf/src/register.rs | format!("{family}.reasonLanguage") | one a family of events
+caep.reasonLanguage
+risc.reasonLanguage
+
+[composed] crates/sts-enroll/src/core/mod.rs | format!("{}.allowedProfiles", family) | one a protocol of enrolment
+acme.allowedProfiles
+est.allowedProfiles
+scep.allowedProfiles
+
+[composed] crates/sts-enroll/src/core/mod.rs | format!("{}.defaultProfile", family) | one a protocol of enrolment
+acme.defaultProfile
+est.defaultProfile
+scep.defaultProfile
+
+[composed] crates/sts-enroll/src/core/issue.rs | format!("{}.certificateLifetimeDays", family) | one a protocol of enrolment
+acme.certificateLifetimeDays
+est.certificateLifetimeDays
+scep.certificateLifetimeDays
+
+[composed] crates/sts-enroll/src/core/mod.rs | format!("{}.attemptsPerIdentity", family) | one a protocol of enrolment
+acme.attemptsPerIdentity
+est.attemptsPerIdentity
+scep.attemptsPerIdentity
+
+[composed] crates/sts-enroll/src/core/mod.rs | format!("{}.attemptsPerAddress", family) | one a protocol of enrolment
+acme.attemptsPerAddress
+est.attemptsPerAddress
+scep.attemptsPerAddress
+
+[replaced] threads.* (D22) | the worker processes are threads of one process
+workers.dispatch
+workers.fanout
+workers.giveUpRetryMs
+workers.heapLimitMb
+workers.maxSockets
+workers.readYourWrite
+workers.requestCount
+workers.socketDir
+workers.startConcurrency
+workers.startTimeoutMs
+workers.surfaceCount
+workers.surfaces
+
+[replaced] crates/sts-store (D22) | every process holds the whole directory, and a session is read where the store keeps it
+authn.sessionCacheEntries
+authn.sessionReadTimeoutMs
+authn.sessionWindow
+ldap.workerCacheEntries
+ldap.workerDirectoryBudgetMs
+ldap.workerDirectoryTimeoutMs
+
+[replaced] rust/DESIGN.md 11 | node's own: the arena of its OpenSSL, and calls it makes on the main thread
+keys.pkcs11SynchronousSign
+keys.secureHeapBytes
+
+[unchecked] OAuth agent | no request is ever answered 429 at /oauth2/par
+
+[unchecked] OAuth agent | authorization_details that were not pushed are accepted
+
+[unchecked] OAuth agent | UserInfo and the other protected endpoints ask for no step-up
+
+[unchecked] OAuth agent | a request that is not signed is answered when the setting requires one
+oauth2.httpSignatureMaxAgeS
+oauth2.httpSignatures
+
+[unchecked] OAuth agent | an authorization taken away leaves the tokens it gave
+oauth2.revokeOnAuthorizationChange
+
+[unchecked] units agent | a connection may stay open, send its head slowly and ask without end, and there may be any number of them
+http.headersTimeoutS
+http.http2MaxConcurrentStreams
+http.keepAliveTimeoutS
+http.maxConnections
+http.maxRequestsPerSocket
+listenerMain.headersTimeoutS
+listenerMain.http2MaxConcurrentStreams
+listenerMain.keepAliveTimeoutS
+listenerMain.maxConnections
+listenerMain.maxRequestsPerSocket
+
+[feature] units agent | the operations of the directory's own listener
+ldap.timeLimit
+
+[feature] Kerberos agent | the acts that add or rotate a trust
+
+[unchecked] Kerberos agent | the certificate of a card used without its PIN is not refused at PKINIT
+piv.cardAuthSignIn
+
+[unchecked] trust agent | a key seals any number of values for any length of time
+keys.dataKeyActivationLeadSeconds
+keys.dataKeyEncryptionBlock
+keys.dataKeyIdleS
+keys.dataKeyMaxEncryptions
+keys.dataKeyRetireAfterDays
+keys.dataKeyRotationDays
+keys.kekMaxAgeDays
+
+[unchecked] trust agent | a key is never replaced for its age
+cluster.secretOverlapS
+cluster.secretRotationDays
+keys.credentialSignerRotationIntervalDays
+keys.encryptionKeyOverlapDays
+keys.encryptionKeyRotationIntervalDays
+signing.credentialRotationIntervalDays
+signing.retiredKeyGraceDays
+signing.revokedKeyGraceLimitHours
+signing.rotationIntervalDays
+
+[unchecked] directory agent | a value whose shape is not this service's is relayed unchecked
+security.freeFormCredentials
+
+[strict] OAuth agent | every request_uri that would be fetched is refused
+
+[strict] OAuth agent | an unregistered redirect_uri is refused at PAR
+
+[strict] OAuth agent | a client attestation is refused, being an unknown method
+oauth2.clientAttestationChallengeCacheSize
+oauth2.clientAttestationChallengeRequired
+oauth2.clientAttestationChallengeTtlS
+oauth2.clientAttestationMaxAgeS
+oauth2.clientAttestationPopMaxAgeS
+oauth2.clientAttestationTrustedKeys
+
+[strict] OAuth agent | nobody registers a client: /oauth2/register is not served
+
+[strict] OAuth agent | a Kerberos token is neither taken nor given in an exchange
+oauth2.tokenExchangeKerberosInput
+oauth2.tokenExchangeKerberosOutput
+
+[strict] trust agent | nobody signs in by a certificate: /tls/sign-in is not served
+certSignIn.handoff
+certSignIn.requireRevocation
+tls.trustedProxyAddresses
+
+[strict] units agent | a PROXY header is not read, so the peer is the balancer
+global.proxyProtocol
+global.proxyProtocolTimeoutMs
+
+[strict] Kerberos agent | no PKINIT sign-in is said to be bound to hardware
+hardwareTokens.hardwareClaims
+
+[fixed] OAuth agent | an access token is a JWT; an opaque one is not made
+oauth2.accessTokenFormat
+oauth2.maxOpaqueAccessTokens
+
+[fixed] OAuth agent | a signed token names its chain in the one way built in
+gnap.accessTokenCertificateHeader
+keys.jwksCertificateUrl
+oauth2.accessTokenCertificateHeader
+oauth2.idTokenCertificateHeader
+oauth2.introspectionCertificateHeader
+oauth2.refreshTokenCertificateHeader
+oauth2.userinfoCertificateHeader
+oid4vci.trustedListCertificateHeader
+
+[fixed] OAuth agent | the keys and algorithms are those built in
+keys.signerModel
+oauth2.maxSignedMetadataEntries
+oauth2.refreshTokenEncryptionCurve
+oauth2.refreshTokenEncryptionKeyBits
+oauth2.requestObjectEncryptionCurve
+oauth2.requestObjectEncryptionKeyBits
+oauth2.signedMetadataCacheS
+oid4vci.offerUsername
+oid4vci.requestEncryptionKeyBits
+
+[fixed] Villanelle | a zcap token is signed by the one suite built in
+
+[fixed] units agent | the pool and its waits are those built in
+persistence.changeLogRetentionS
+persistence.connectTimeoutMs
+persistence.idleTimeoutMs
+persistence.metricsTimeoutMs
+persistence.poolWaitMs
+persistence.sqlDialect
+persistence.statementTimeoutMs
+persistence.unitDependencyWaitMs
+
+[fixed] trust agent | the waits and attempts are those built in
+federation.outboundCaFile
+gnap.pushCaFile
+keys.storeAttempts
+keys.storeProbeTimeoutMs
+keys.storeTimeoutMs
+
+[fixed] trust agent | an opened key is held until the process ends
+keys.caKeyIdleS
+keys.plaintextRetention
+keys.plaintextTtlS
+
+[fixed] SAML agent | the lifetime is that built in
+saml11.assertionCacheTtlS
+
+[feature] SAML agent | WS-Federation
+
+[fixed] directory agent | the time a wait or a list may take is that built in
+federation.releaseIndexTtlMs
+oidcRp.backChannelTimeoutS
+oidcRp.maxFlows
+oidcRp.renewBeforeExpiryS
+
+[feature] directory agent | the portal's list of recent sign-ins
+audit.authenticationHistoryDays
+
+[feature] directory agent | mail: notices, resets and a second DKIM key
+mail.expiryReminderDays
+mail.expiryReminderKinds
+mail.expiryReminders
+mail.resetRequiresBackupCode
+mail.resetRequiresVerifiedAddress
+mail.secondFactorAlertWindowS
+mail.signInAlertLevel
+mail.signInAlertWindowS
+mail.signInAlerts
+
+[feature] directory agent | the scan of what is uploaded
+malwareScan.caFile
+
+[feature] directory agent | the register of devices and its attestations
+devices.androidStatusMaxBytes
+devices.androidStatusRefreshS
+devices.browserReissueGraceSeconds
+devices.browserTokenCertificateHeader
+devices.browserTokenLifetimeDays
+
+[feature] directory agent | a person's published DID
+did.personCustody
+did.personKeyAlgorithm
+did.personMaxPerPerson
+
+[feature] directory agent | OpenPGP keys
+openpgp.algorithms
+openpgp.challengeLifetimeS
+openpgp.minRsaBits
+openpgp.signatureSkewS
+openpgp.wkd
+openpgp.wkdDomains
+
+[feature] directory agent | a card's attestation and an outside card
+piv.attestationAnchors
+piv.externalPolicyOids
+piv.pinPolicy
+piv.requireAttestation
+piv.touchPolicy
+
+[feature] directory agent | self-registration
+selfService.accountDeletion
+selfService.administratorApprovalRequired
+selfService.allowedEmailDomains
+selfService.attemptsPerAddress
+selfService.authenticationManagement
+selfService.botProtection
+selfService.defaultAccountStatus
+selfService.defaultGroups
+selfService.defaultRoles
+selfService.deletionRetentionDays
+selfService.emailVerificationRequired
+selfService.marketingConsent
+selfService.maxPendingRegistrations
+selfService.maxSignupsPerHour
+selfService.maxSignupsPerHourPerClient
+selfService.nativeRegistration
+selfService.privacyConsentRequired
+selfService.privacyUrl
+selfService.privacyVersion
+selfService.profileManagement
+selfService.reacceptance
+selfService.registrationExpiration
+selfService.requiredAttributes
+selfService.risk
+selfService.sessionManagement
+selfService.socialRegistration
+selfService.termsAcceptanceRequired
+selfService.termsUrl
+selfService.termsVersion
+
+[feature] directory agent | passkeys' evidence and history
+webauthn.attestationEvidenceHashAlgorithm
+webauthn.attestationEvidenceTsaUrl
+webauthn.passkeyHistoryDays
+
+[feature] directory agent | the YK-VAL endpoint
+yubiotp.ykval
+
+[feature] directory agent | a partner's picture kept here
+profilePhoto.cacheFederated
+
+[feature] directory agent | attribute sources
+attributeSources.hostPatterns
+attributeSources.poolSize
+attributeSources.refreshBatch
+
+[feature] directory agent | risk scoring and its datasets
+risk.accountFailureThreshold
+risk.assessmentRetentionDays
+risk.calibrationHighPercent
+risk.calibrationMediumPercent
+risk.datasetShrinkLimitPercent
+risk.datasetsDirectory
+risk.datasetsDirectoryScanS
+risk.expandedMaxBytes
+risk.expansionMaxRatio
+risk.failureRetentionDays
+risk.geoMinimumCount
+risk.geoStaleAfterDays
+risk.highScorePercent
+risk.historyRetentionDays
+risk.importStallMinutes
+risk.ipListStaleAfterHours
+risk.listsMatchSpecialPurpose
+risk.maxSkippedLinesPercent
+risk.maxVersionsKept
+risk.mdsAcceptRsa2048
+risk.mdsMaxBytes
+risk.mdsRefreshS
+risk.mediumScorePercent
+risk.minimumHistory
+risk.networkFailureThreshold
+risk.networkSignupThreshold
+risk.populationUsersCacheS
+risk.recordFailures
+risk.rescoreEveryS
+risk.signalFactors
+risk.standingCacheSize
+risk.standingValidMinutes
+risk.supersededRetentionDays
+risk.uploadBytesInProgressPerPerson
+risk.uploadBytesInProgressPerRealm
+risk.uploadDirectory
+risk.uploadMaxBytes
+risk.uploadSweepS
+risk.uploadsInProgressPerPerson
+risk.uploadsInProgressPerRealm
+
+[feature] directory agent | reports
+report.actWindowS
+report.actsPerSubject
+report.artifactBytesPerPerson
+report.artifactRetentionS
+report.artifactsPerPerson
+report.asyncMaxBytes
+report.asyncMaxMs
+report.asyncMaxRows
+report.burstActsPerSubject
+report.burstWindowS
+report.jobRetentionS
+report.maxConcurrentPerRealm
+report.maxConcurrentPerSubject
+report.pdfMaxPages
+report.pdfMaxRows
+report.syncMaxBytes
+report.syncMaxMs
+report.syncMaxRows
+
+[feature] directory agent | device-bound sessions
+
+[feature] directory agent | connected accounts
+
+[feature] directory agent | the forwarded copy of CSP reports
+cspReports.forwardUrl
+
+[feature] SCIM agent | the outbound SCIM client
+scimClient.allowHttp
+scimClient.attempts
+scimClient.backoffMs
+scimClient.caFile
+scimClient.concurrency
+scimClient.etagRetries
+scimClient.leaseMs
+scimClient.maxBackoffMs
+scimClient.maxRows
+scimClient.pageSize
+scimClient.reconcileCheckS
+scimClient.retentionS
+scimClient.skipTlsVerification
+scimClient.summaryS
+scimClient.sweepS
+scimClient.timeoutMs
+
+[feature] Villanelle | OpenID Federation
+
+[feature] Villanelle | the AuthZEN API and its access requests
+authzen.accessRequestActor
+authzen.accessRequestActorAssertions
+authzen.accessRequestActorRouting
+authzen.accessRequestBulk
+authzen.accessRequestBulkCallbacks
+authzen.accessRequestCatalogItemFields
+authzen.accessRequestCatalogScopes
+authzen.accessRequestCatalogs
+authzen.accessRequestDenialLifetimeS
+authzen.accessRequestDisplay
+authzen.accessRequestEmergencyS
+authzen.accessRequestLifetimeS
+authzen.accessRequestMaxApprovalS
+authzen.accessRequestMaxBulkItems
+authzen.accessRequestMaxDenials
+authzen.accessRequestMaxPending
+authzen.accessRequestRetryAfterS
+authzen.accessRequestSignals
+authzen.accessRequestStandingCallbacks
+authzen.callbackAttempts
+authzen.callbackBackoffS
+
+[feature] Villanelle | UMA
+
+[feature] Villanelle | the remote policy enforcement points' surface and the PIP
+
+[feature] Villanelle | announcements
+ssf.announcementMaxChars
+
+[feature] units agent | cells
+cells.consoleUrl
+cells.deliveryAttempts
+cells.deliveryBackoffMs
+cells.deliveryConcurrency
+cells.deliveryMaxRows
+cells.deliveryRetentionS
+cells.deliverySummaryS
+cells.deliverySweepS
+cells.failOpenGraceS
+cells.homeCell
+cells.homeUnreachable
+cells.hostname
+cells.jurisdiction
+cells.jurisdictions
+cells.maxAnswerBytes
+cells.peers
+cells.permittedTransfers
+cells.relayTimeoutMs
+cells.subjectCheckS
+keys.previousCellKekField
+keys.previousCellKekProvider
+keys.previousCellKekRef
+keys.previousCellKekRegion
+keys.previousCellKekVault
+
+[feature] units agent | what a cluster says of its nodes
+cluster.acceptMissingCapabilities
+cluster.nodeSnapshotRetentionHours
+
+[feature] units agent | the embedded debugger
+debugger.allowedDestinations
+debugger.apiDirectory
+debugger.maxRequestBytes
+debugger.proxyTimeoutS
+debugger.restartLimit
+debugger.startTimeoutS
+debugger.uiDirectory
+listenerDebugger.headersTimeoutS
+listenerDebugger.http2MaxConcurrentStreams
+listenerDebugger.keepAliveTimeoutS
+listenerDebugger.maxConnections
+listenerDebugger.maxRequestsPerSocket
+
+[feature] units agent | the listener of the revocation surface
+listenerRevocation.headersTimeoutS
+listenerRevocation.keepAliveTimeoutS
+listenerRevocation.maxConnections
+listenerRevocation.maxRequestsPerSocket
+
+[feature] units agent | which application a listener serves
+listeners.adminOnMain
+
+[feature] units agent | the global tier, and the database's client certificate and password provider
+persistence.databasePasswordRefreshS
+persistence.databasePasswordWriteCredential
+persistence.databaseTlsClientCertFile
+persistence.databaseTlsClientKeyFile
+persistence.globalDatabaseReadUrl
+persistence.globalDatabaseUrl
+
+[feature] OAuth agent | back-channel logout, its queue
+
+[feature] OAuth agent | the notifications of CIBA, their queue
+
+[feature] OAuth agent | Provider Commands
+oauth2.commandAttempts
+oauth2.commandAutomatic
+oauth2.commandBackoffMs
+oauth2.commandCallbackTtlS
+oauth2.commandConcurrency
+oauth2.commandLeaseMs
+oauth2.commandMaxRows
+oauth2.commandMetadataMaxGroups
+oauth2.commandRetentionS
+oauth2.commandStreamIdleMs
+oauth2.commandStreamMaxEvents
+oauth2.commandStreamResumes
+oauth2.commandSummaryS
+oauth2.commandSweepS
+oauth2.commandTimeoutMs
+oauth2.commandTokenTtlS
+oauth2.providerCommands
+
+[feature] OAuth agent | the rotation of client secrets by their age
+oauth2.clientSecretAutoRotate
+oauth2.clientSecretAutoRotateDays
+
+[feature] OAuth agent | claims providers
+oauth2.claimsAggregation
+
+[feature] OAuth agent | identity assurance kept by itself
+oauth2.idaAutomaticVerifications
+
+[feature] OAuth agent | Enterprise Extensions, their claims for everybody
+oauth2.enterpriseClaimsAlways
+
+[feature] OAuth agent | the status list of access tokens
+oauth2.accessTokenStatusListLifetimeS
+oauth2.accessTokenStatusListSigningAlg
+
+[feature] OAuth agent | FAPI 1.0 Advanced
+
+[feature] OAuth agent | the VC API, the trusted list and the wallet of another device
+oid4vci.trustedListLifetimeH
+oid4vci.trustedListTerritory
+oid4vp.signInCrossDevice
+oid4vp.signInPollS
+oid4vp.signInTtlS
+vcApi.enabled
+vcApi.maxPerWindow
+
+[feature] trust agent | keys kept in an HSM
+keys.pkcs11CompositeKeys
+keys.pkcs11GenerateKey
+keys.pkcs11Mechanism
+keys.pkcs11Module
+keys.pkcs11PinField
+keys.pkcs11PinProvider
+keys.pkcs11PinRef
+keys.pkcs11QueueLimit
+keys.pkcs11Sessions
+keys.pkcs11TimeoutMs
+keys.signingKeyStore
+keys.signingKeyToken
+
+[feature] trust agent | SSH certificates, the workbench, renewals and the signing of an export
+pki.caRenewal
+pki.caRenewalLeadDays
+pki.personSshCertificateMax
+pki.pinnedSignerExpiryWarningDays
+pki.pinnedSignerLeadMinutes
+pki.policyExportAlgorithm
+pki.rootRenewalLeadDays
+pki.sshGroupPrincipals
+pki.sshUserCaAlgorithms
+pki.sshUserCertificateExtensions
+
+[feature] trust agent | stapling, shared tickets and the renewal of the listener's certificate
+tls.mainPortSharedTickets
+tls.ocspStapling
+tls.serverCertificateRenewLeadDays
+tls.serverCertificateRenewal
+tls.sessionTicketRotationS
+
+[feature] SPIFFE agent | the attestation of a container
+spiffe.dockerApiVersion
+spiffe.dockerPodmanSocketPath
+spiffe.dockerPodmanSocketPathTemplate
+spiffe.dockerSigstoreAllowedRegistries
+spiffe.dockerSigstoreIgnoreAttestations
+spiffe.dockerSigstoreIgnoreSct
+spiffe.dockerSigstoreRegistryAuthFile
+spiffe.dockerSigstoreSkipTlog
+spiffe.dockerSigstoreSkippedImages
+spiffe.dockerSigstoreTufRefreshS
+spiffe.dockerSigstoreTufUrl
+spiffe.dockerSocketPath
+
+[unchecked] directory agent | product asks nobody for attested hardware at a sign-in
+mode.requiresAttestedHardwareOfEveryone
+
+[unchecked] units agent | product starts on the database password everybody knows
+mode.refusesDefaultDatabasePassword
+
+[unchecked] units agent | a key of the cell's own is asked for by nobody
+mode.requiresCellKek
+
+[unchecked] trust agent | no job replaces a key for its age
+
+[unchecked] OAuth agent | an authorization taken away leaves the tokens it gave
+mode.revokesTokensOnAuthorizationChange
+
+[fixed] SPIFFE agent | the socket's peer is always asked who it is, so there is no attestation to miss
+mode.requiresWorkloadAttestation
+
+[fixed] units agent | no header and no body is written to the log in either mode
+mode.redactsRequestLog
+
+[feature] OAuth agent | what the page of scopes says of the mode, and the did claim
+mode.grantsUndeclaredScopes
+
+[feature] directory agent | what the page of delegation says of the mode
+
+[feature] directory agent | a person's DID and picture under an address of their own
+mode.mintsPersonDidsOnRequestAddress
+mode.mintsPhotoAddressesOnRequestAddress
+
+[feature] directory agent | the attestation of a device's key
+
+[feature] units agent | the operations of the directory's own listener
+mode.requiresConfidentialDirectoryBinds
+mode.limitsDirectoryBindFailures
+
+[feature] units agent | the embedded debugger
+mode.limitsDebuggerDestinations
+
+[feature] directory agent | where a rotated password is written
+mode.acceptsFileSecretDestinations
+
+[feature] Villanelle | the listeners of the policy enforcement points
+
+[feature] trust agent | stapling
+mode.staplesOcsp
+
+[feature] trust agent | the key derivations nobody validated
+mode.usesUnvalidatedImplementations
+
+[feature] directory agent | files of token seeds
+mode.refusesPlaintextSeedFiles
+mode.refusesPlaintextYubiCsv
+
+[shown] directory agent | the account review: no job deletes anybody in this runtime yet
+account.deleteDormantAfterDays
+account.deleteIncludes

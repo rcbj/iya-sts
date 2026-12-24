@@ -387,9 +387,12 @@ pub struct KeySets {
     /// held in memory, made per start, as Node's are.
     driver: Option<Arc<dyn Driver>>,
     keys: Arc<DataKeys>,
+    // realm: forgotten with it.
     sealed: Mutex<BTreeMap<String, String>>,
     /// The `pki:` rows, by scope, sealed.
+    // realm: forgotten with it.
     pki: Mutex<BTreeMap<String, String>>,
+    // realm: forgotten with it.
     plain: Mutex<BTreeMap<String, Json>>,
     /// One set made at a time, so a burst of first requests makes one.
     making: tokio::sync::Mutex<()>,
@@ -813,6 +816,7 @@ impl KeySets {
                 e
             )
         })?;
+        self.keys.load_from(&rows, true).await?;
         let mut loaded = 0;
         for (realm, cipher) in rows {
             if realm.starts_with(DEK_ROW_PREFIX) {
@@ -1995,5 +1999,15 @@ impl KeySet {
             },
         )
         .map_err(|e| e.to_string())
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for KeySets {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        let realm = dek_realm(id);
+        self.held().remove(&realm);
+        self.plain().remove(&realm);
+        self.hierarchies().remove(id);
     }
 }

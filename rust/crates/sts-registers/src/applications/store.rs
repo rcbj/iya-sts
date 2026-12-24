@@ -26,6 +26,17 @@ use sts_ldap::service_dn::{escape_dn_value, is_under, normalize_dn};
 use super::record::{generalized_time, label_for_with};
 use super::{AppEffects, ApplicationRegistry};
 
+/// `new URL(uri).origin` of an http(s) address; `''` for a private-use
+/// scheme and for what is no URL, neither of which has a web origin.
+#[tracing::instrument(level = "debug")]
+pub fn web_origin_of(uri: &str) -> String {
+    url::Url::parse(uri)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .map(|u| u.origin().ascii_serialization())
+        .unwrap_or_default()
+}
+
 /// `entryObject(stored)`: the entry as `readApplication()` answers it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredApplication {
@@ -199,6 +210,82 @@ impl ApplicationRegistry {
             .into_iter()
             .map(StoredApplication::of)
             .collect()
+    }
+
+    /// `redirectOriginsOfRealm()`: every web origin a redirect URI of the
+    /// realm's applications has, once, sorted. It is read under the tree's
+    /// lock without copying an entry.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn redirect_origins_of_realm(&self) -> Vec<String> {
+        let Some(dir) = self.directory.as_ref().and_then(|d| d.lock().ok())
+        else {
+            return Vec::new();
+        };
+        let Some(r) = Self::realm_index(&dir) else {
+            return Vec::new();
+        };
+        let out: std::collections::BTreeSet<String> =
+            Self::entries_under(&dir, r)
+                .into_iter()
+                .flat_map(|e| e.values("oauthredirecturi"))
+                .map(|uri| web_origin_of(uri.as_ref()))
+                .filter(|origin| !origin.is_empty())
+                .collect();
+        out.into_iter().collect()
+    }
+
+    /// The entries filed under any of these values, each once, in the
+    /// store's order: what a walk of the container would find, without it.
+    /// The caller still asks each whether it is one.
+    // A hot path (every client a request names), so it carries no span.
+    pub(super) fn applications_holding(
+        &self,
+        asked: &[(Field, String)],
+    ) -> Vec<StoredApplication> {
+        let Some(dir) = self.directory.as_ref().and_then(|d| d.lock().ok())
+        else {
+            return Vec::new();
+        };
+        let Some(r) = Self::realm_index(&dir) else {
+            return Vec::new();
+        };
+        if let [(field, value)] = asked {
+            let found = dir.applications_holding(r, *field, value);
+            return found.into_iter().map(StoredApplication::of).collect();
+        }
+        let mut all: Vec<&Entry> = Vec::new();
+        for (field, value) in asked {
+            for one in dir.applications_holding(r, *field, value) {
+                if !all.iter().any(|e| std::ptr::eq(*e, one)) {
+                    all.push(one);
+                }
+            }
+        }
+        if all.len() > 1 {
+            let at = |e: &Entry| {
+                let key = normalize_dn(Some(&e.dn));
+                dir.realms()[r].entries.get_full(&key).map(|f| f.0)
+            };
+            all.sort_by_key(|e| at(e));
+        }
+        all.into_iter().map(StoredApplication::of).collect()
+    }
+
+    /// The application at a DN.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn at_dn(&self, dn: &str) -> Option<Value> {
+        let entry = {
+            let dir = self.directory.as_ref()?.lock().ok()?;
+            let r = Self::realm_index(&dir)?;
+            let within = normalize_dn(Some(&Self::applications_dn(&dir, r)));
+            let key = normalize_dn(Some(dn));
+            if !key.ends_with(&format!(",{within}")) {
+                return None;
+            }
+            StoredApplication::of(dir.get(r, &key)?)
+        };
+        let item = self.item_of(entry);
+        Some(self.view(&item.record, Some(&item.entry)))
     }
 
     /// `applicationCount()`.

@@ -22,7 +22,7 @@
 //! * every other family answers as Node answers where that family has
 //!   nothing configured ([`Unported`]): nobody is notified through
 //!   WS-Federation or a federation partner;
-//!   and there is no grant of Grant Management's, no UMA token and no
+//!   and there is no grant of Grant Management's and no
 //!   directory connection, because this runtime makes none.
 
 use std::sync::{Arc, OnceLock, Weak};
@@ -707,6 +707,9 @@ impl<P: ?Sized> Slot<P> {
 /// SAML 2.0's.
 pub type Saml2Slot = Slot<dyn Saml2Port>;
 
+/// WS-Federation's.
+pub type WsFedSlot = Slot<dyn WsFedPort>;
+
 /// The wallet families'.
 pub type Oid4vcSlot = Slot<dyn Oid4vcPort>;
 
@@ -813,25 +816,9 @@ impl Saml2Port for Saml2Slot {
     }
 }
 
-/// WS-Federation's, filled the same way.
-#[derive(Default)]
-pub struct WsFedSlot(OnceLock<Weak<dyn WsFedPort>>);
-
-impl WsFedSlot {
-    /// The family's port. The first one given stands.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn set(&self, port: &Arc<dyn WsFedPort>) {
-        if self.0.set(Arc::downgrade(port)).is_err() {
-            tracing::debug!("logout: WS-Federation's port was already set.");
-        }
-    }
-}
-
 impl WsFedPort for WsFedSlot {
     fn cleanup_targets_for(&self, session: &Value) -> Vec<Value> {
-        self.0
-            .get()
-            .and_then(Weak::upgrade)
+        self.port()
             .map(|port| port.cleanup_targets_for(session))
             .unwrap_or_default()
     }
@@ -908,6 +895,9 @@ pub struct LogoutParts {
     pub grants: Arc<sts_oauth::grants::GrantStores>,
     /// The GNAP grants a person gave; `None` in a process without GNAP.
     pub gnap: Option<Arc<dyn GnapPort>>,
+    /// The claims tokens clients keep of a person; `None` in a process
+    /// without UMA.
+    pub uma: Option<Arc<dyn UmaPort>>,
 }
 
 /// The sign-out, built.
@@ -1008,7 +998,7 @@ impl LogoutStack {
             ldap: unported.clone(),
             gnap: parts.gnap.unwrap_or_else(|| unported.clone()),
             grants: unported.clone(),
-            uma: unported,
+            uma: parts.uma.unwrap_or(unported),
             host: Arc::new(Host {
                 settings: parts.settings.clone(),
                 mode: parts.mode.clone(),

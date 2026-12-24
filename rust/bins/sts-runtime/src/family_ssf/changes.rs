@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use indexmap::IndexSet;
+use serde_json::json;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm::{self, Realm};
@@ -30,8 +31,8 @@ use sts_pki::fields::certificate_identifiers;
 use sts_pki::x509::keys::pem_to_der;
 use sts_ssf::account_signals::{
     certificate_changed, credential_change_required, credential_compromised,
-    device_event, recovery_activated, sessions_revoked, CertificateNames,
-    Raised,
+    device_event, recovery_activated, recovery_information_changed,
+    sessions_revoked, CertificateNames, Raised,
 };
 use sts_ssf::received::About;
 use sts_ssf::register::StoreError;
@@ -45,7 +46,7 @@ use super::here::Here;
 use super::observe::{Emitted, PoliciesMoved, Withdrawn, Written};
 use super::stores::object;
 use super::{Json, Ssf};
-use crate::account_events::{Change, Holder, Listener};
+use crate::account_events::{Change, Hears, Holder, Listener};
 use sts_mgmt_api::identity_verifications::LevelChange;
 
 const OF_ITSELF: &str = "an event of an account is the receivers' and not the \
@@ -57,6 +58,7 @@ enum Due {
     Compromised(Json),
     ChangeRequired(Json),
     Recovery(Json),
+    RecoveryInformation(Json),
     Certificate(Json),
     Grant(Box<EndedGrant>),
     ApplicationRemoved {
@@ -66,6 +68,13 @@ enum Due {
     Device(Json),
     SessionsRevoked(Json),
     Withdrawn(Withdrawn),
+    ServiceKey {
+        kind: &'static str,
+        rotated: String,
+        reason: &'static str,
+    },
+    /// What the event says of the realm's tickets.
+    Tickets(Json),
     Policies(PoliciesMoved),
     Entry(Written),
     Members(Arc<Members>),
@@ -98,6 +107,7 @@ impl Due {
             | Due::Compromised(change)
             | Due::ChangeRequired(change)
             | Due::Recovery(change)
+            | Due::RecoveryInformation(change)
             | Due::Device(change)
             | Due::SessionsRevoked(change)
             | Due::Certificate(change) => of(change),
@@ -109,6 +119,8 @@ impl Due {
             }
             Due::Grant(ended) => format!("p {}", ended.username),
             Due::Withdrawn(of) => format!("a {}", of.identifier),
+            Due::ServiceKey { kind, .. } => format!("k {kind}"),
+            Due::Tickets(_) => "k".to_string(),
             Due::Policies(of) => format!("a {}", of.application),
             Due::Entry(written) => format!("p {}", written.username),
             Due::Verified { username, .. }
@@ -249,6 +261,9 @@ impl Here {
                 let raised = credential_change_required(&object(notice));
                 self.raised(rt, &raised)
             }
+            Due::RecoveryInformation(notice) => {
+                self.raised(rt, &recovery_information_changed(&object(notice)))
+            }
             Due::Recovery(notice) => {
                 self.raised(rt, &recovery_activated(&object(notice)))
             }
@@ -276,6 +291,7 @@ impl Here {
                 },
             ),
             Due::Withdrawn(of) => self.scope_withdrawn(rt, &of),
+            Due::Tickets(values) => self.tickets_invalidated(rt, &values),
             Due::Policies(of) => self.policies_moved(rt, &of),
             Due::Entry(written) => {
                 let account = self.entry_written(rt, &written);
@@ -293,6 +309,20 @@ impl Here {
             Due::Assurance { username, level } => {
                 self.assurance(rt, &username, &level)
             }
+            Due::ServiceKey {
+                kind,
+                rotated,
+                reason,
+            } => self
+                .service_key_changed(rt, kind, &rotated, reason)
+                .or_else(|e| {
+                    tracing::error!(
+                        "{}ssf: the event of a {kind} key could not be \
+                         sent: {e}",
+                        tag(codes::STS_SSF_0123)
+                    );
+                    Ok(Emitted::default())
+                }),
         }
     }
 }
@@ -412,7 +442,7 @@ impl Hearing {
     }
 }
 
-impl Listener for Hearing {
+impl Hears for Hearing {
     // A hot path (every write of the directory), so it carries no span.
     fn changed(&self, change: Change) {
         let Some(ssf) = self.0.upgrade() else {
@@ -474,6 +504,9 @@ impl Listener for Hearing {
             Change::Compromised(notice) => Due::Compromised(notice),
             Change::ChangeRequired(notice) => Due::ChangeRequired(notice),
             Change::Recovery(notice) => Due::Recovery(notice),
+            Change::RecoveryInformation(notice) => {
+                Due::RecoveryInformation(notice)
+            }
             Change::Device(notice) => Due::Device(notice),
             Change::SessionsRevoked(notice) => Due::SessionsRevoked(notice),
             Change::Certificate(change) => Due::Certificate(change),
@@ -497,6 +530,24 @@ impl Listener for Hearing {
                 scope,
                 audience,
             }),
+            Change::ServiceKey {
+                kind,
+                rotated,
+                reason,
+            } => Due::ServiceKey {
+                kind,
+                rotated: rotated.join(", "),
+                reason,
+            },
+            Change::TicketsInvalidated {
+                kerberos_realm,
+                kvno,
+                reason,
+            } => Due::Tickets(json!({
+                "realm": realm::current_id(),
+                "kerberos_realm": kerberos_realm,
+                "kvno": kvno, "reason": reason,
+            })),
             Change::PoliciesOfPoint {
                 application,
                 pep,
@@ -511,7 +562,9 @@ impl Listener for Hearing {
         };
         here.told(due);
     }
+}
 
+impl Listener for Hearing {
     fn inbox_about(&self, person: &Holder<'_>) -> Json {
         let about = About {
             username: person.username.to_string(),

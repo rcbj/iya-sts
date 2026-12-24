@@ -37,9 +37,11 @@ use crate::port::*;
 #[path = "people_editor.rs"]
 pub mod editor;
 #[path = "people_factors.rs"]
-mod factors;
+pub mod factors;
 #[path = "people_resets.rs"]
 mod resets;
+#[path = "people_second_factors.rs"]
+mod second_factors;
 #[path = "people_service.rs"]
 mod service;
 
@@ -567,6 +569,7 @@ impl People {
         let action = js::or_empty(body.get("action"));
         let done = self
             .factor_act(&action, body, via, actor)
+            .or_else(|| self.second_factor_act(&action, body, via, actor))
             .or_else(|| self.service_account_act(&action, body, via, actor))
             .or_else(|| self.attribute_act(&action, body, via, actor));
         if done.is_some() {

@@ -23,13 +23,33 @@ use sts_core::realm_store::{
 };
 use sts_core::settings::Settings;
 use sts_crypto::xmldsig::{self, XmlPolicy};
-use sts_saml::assertion::XmlSigner;
+use sts_registers::issued_artifacts::IssuedArtifacts;
+use sts_saml::assertion::{Instants, XmlSigner};
 use sts_saml::metadata::{self, MetadataInputs, Published};
 use sts_saml::saml11_profile;
 use sts_saml::signing_failure::SigningFailure;
 use sts_store::key_sets::published_in;
 use sts_store::persistence::Persistence;
 use sts_ws_federation::metadata::{role_descriptor, RoleFacts};
+
+/// `recordAssertion()` of one that was signed. `version` is `2.0` or `1.1`.
+#[tracing::instrument(level = "debug", skip(artifacts, at))]
+pub fn note_assertion(
+    artifacts: &IssuedArtifacts,
+    version: &str,
+    at: &Instants,
+    subject: &str,
+    audience: &str,
+) {
+    let until = chrono::DateTime::parse_from_rfc3339(&at.not_on_or_after);
+    let row = serde_json::json!({
+        "id": at.id, "subject": subject, "audience": audience,
+        "expiresAt": until.map_or(0, |t| t.timestamp_millis()),
+        "signed": true,
+    });
+    let key = artifacts.record(&format!("SAML {version}"), row);
+    tracing::debug!("saml: SAML {version} assertion recorded as {key}.");
+}
 
 /// What the back channel presents: each listener certificate (PEM) with
 /// the chain the first is stored with, and the service Root.
@@ -79,6 +99,7 @@ pub struct SamlStack {
     pub assertions11: RealmMap<Json>,
     back_channel: OnceLock<BackChannel>,
     /// What a surface could not sign with, by realm: said once.
+    // realm: only which log lines were said.
     said: Mutex<HashSet<(String, String)>>,
     certifier: Arc<Certifier>,
 }
@@ -370,8 +391,6 @@ impl SamlStack {
             .unwrap_or_default()
     }
 
-    /// `listenerKeys.keyDescriptors()`: one signing KeyDescriptor per
-    /// certificate the back channel presents, on an HTTPS main port.
     /// `listenerChainPem()`: what the main listener presents and is
     /// verified against, empty until it is made.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -390,6 +409,8 @@ impl SamlStack {
         out.concat()
     }
 
+    /// `listenerKeys.keyDescriptors()`: one signing KeyDescriptor per
+    /// certificate the back channel presents, on an HTTPS main port.
     fn back_channel_keys(&self) -> String {
         if !self.settings.value_of("global.https").as_bool() {
             return String::new();

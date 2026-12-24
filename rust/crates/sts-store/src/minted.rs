@@ -203,6 +203,7 @@ pub struct Minted {
     scheduler: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// What each declared store files beside its rows (Node's `indexOf`,
     /// `lookupsOf` and `sortOf`, declared with the store), by handle.
+    // realm: holds nothing of a realm.
     index_hooks: std::sync::RwLock<HashMap<String, IndexHooks>>,
     /// The stores declared `restoreExpiring: false` (#883).
     null_expiry: std::sync::RwLock<Vec<String>>,
@@ -440,6 +441,13 @@ impl Minted {
     /// (`Persistence::flush()`), in one transaction.
     pub async fn flush(&self, keys: &Arc<DataKeys>) -> Result<bool, String> {
         self.flushing.run(|| self.flush_now(keys)).await
+    }
+
+    // Hot path (every health answer): no span.
+    pub(crate) fn stands_still(
+        &self,
+    ) -> Option<crate::flush_turn::StandsStill> {
+        self.flushing.stands_still()
     }
 
     /// This process's turn to take the journal, held until what was taken is

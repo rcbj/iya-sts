@@ -82,7 +82,7 @@ use sts_enroll::ports::Monitor;
 use sts_mgmt_api::families::{Asked, FamilyPorts};
 use sts_mgmt_api::operations::OPERATIONS;
 use sts_mgmt_api::request::missing_members;
-use sts_mgmt_api::setup::Answered;
+use sts_mgmt_api::setup::{Answered, Retiring};
 use sts_pki::authority::Authority;
 
 /// The authority and the enrollment families, once made.
@@ -321,6 +321,16 @@ impl AdminFamilies {
                 "admin-api: the families were handed over already."
             );
         }
+    }
+
+    /// A family's read that waits for the store.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        self.protocols.get()?.waits(operation, base)
     }
 
     /// The application register, handed over when the API is built.
@@ -1337,6 +1347,15 @@ impl AdminFamilies {
 }
 
 impl AdminFamilies {
+    /// What the protocol families add to one application's page.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn application_page(&self, row: &Json) -> Vec<(&'static str, Json)> {
+        self.protocols
+            .get()
+            .map(|families| families.application_page(row))
+            .unwrap_or_default()
+    }
+
     /// The `credentials` of one person's page.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn person_credentials(&self, username: &str) -> Option<Json> {

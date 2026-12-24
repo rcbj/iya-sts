@@ -60,6 +60,7 @@ use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
 use sts_store::shadow::EntryLookup;
 use sts_store::windows::StoreWindows;
 
+use crate::breached::BreachedPasswords;
 use crate::door::AuthnApi;
 use crate::flow::SignIn;
 use crate::pending::PendingStores;
@@ -166,7 +167,7 @@ impl cred_ports::Environment for Environment {
     fn hash_secret(&self, plaintext: &str) -> String {
         sts_crypto::secrets::hash_secret(
             plaintext,
-            sts_crypto::secrets::ScryptCost::default(),
+            sts_crypto::secrets::ScryptCost::of(&self.settings),
         )
         .unwrap_or_default()
     }
@@ -718,6 +719,14 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
         }))
     }
 
+    fn write_mfa_required(&self, name: &str, required: bool) -> Hook<bool> {
+        self.write(
+            name,
+            "stsMfaRequired",
+            required.then(|| vec!["TRUE".to_string()]),
+        )
+    }
+
     fn write_totp(&self, name: &str, value: Option<&str>) -> Hook<bool> {
         self.write(
             name,
@@ -878,9 +887,41 @@ impl cred_ports::Keystore for KeystorePort {
     }
 }
 
+/// Who derives something from a password while it is in hand: the KDC's
+/// keys for a person.
+pub trait PasswordHeard: Send + Sync {
+    /// `observePassword()`: the facts are the credential module's own.
+    fn heard(&self, name: &str, password: &str, facts: &Json);
+}
+
+/// Where the Kerberos family says that it is one. Nobody there derives
+/// nothing, so the KDC has no keys and refuses.
+#[derive(Default)]
+pub struct PasswordSlot(std::sync::OnceLock<Arc<dyn PasswordHeard>>);
+
+impl PasswordSlot {
+    /// Installs it, at start; the first one stays.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn fill(&self, heard: Arc<dyn PasswordHeard>) {
+        if self.0.set(heard).is_err() {
+            tracing::warn!("the password observer is installed already");
+        }
+    }
+
+    /// Tells it of a password that is in hand.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn tell(&self, name: &str, password: &str, facts: &Json) {
+        if let Some(heard) = self.0.get() {
+            heard.heard(name, password, facts);
+        }
+    }
+}
+
 /// The families not in this runtime yet, answered as Node answers them with
 /// nothing configured (the module header lists them).
 pub struct Unconfigured {
+    /// Who hears a password set or verified.
+    pub passwords: Arc<PasswordSlot>,
     pub env: Arc<Environment>,
     pub webauthn: Arc<WebauthnPolicy>,
     pub ceremonies: Arc<Ceremonies>,
@@ -889,6 +930,8 @@ pub struct Unconfigured {
     pub profiles: Arc<crate::passkey_wiring::PasskeyProfiles>,
     /// Who hears of a changed or compromised credential.
     pub signals: Arc<dyn cred_ports::AccountSignals>,
+    /// The breached passwords.
+    pub breached: Arc<BreachedPasswords>,
     /// The issuance policy: not one of those answered here.
     pub gate: Arc<dyn SignInGate>,
 }
@@ -1000,6 +1043,10 @@ impl authn_ports::Records for Unconfigured {
         _tags: &[String],
     ) -> usize {
         0
+    }
+
+    fn note_activity(&self, _username: &str, _subject: &str) {
+        tracing::debug!("authn: somebody's activity.");
     }
 
     fn record_account_choice(&self, kind: &str, n: Option<u64>) {
@@ -1119,23 +1166,11 @@ impl cred_ports::Policies for Unconfigured {
     }
 
     fn breach_screening(&self) -> bool {
-        self.env.predicate("verifiesCredentials")
-            && self.env.setting("risk.breachCheck") == json!("on")
+        self.breached.enabled()
     }
 
-    // The bundled list alone: the range API is an outbound request nothing
-    // in this runtime makes yet, so any other password is one nothing
-    // answered for.
     fn breach_verdict(&self, password: &str) -> cred_ports::Breach {
-        if sts_credentials::common_passwords::listed(password) {
-            return cred_ports::Breach::Breached;
-        }
-        tracing::warn!(
-            "{}a password was checked against the bundled list only: this \
-             runtime does not ask Pwned Passwords.",
-            sts_core::log::tag(sts_core::errors::codes::STS_AUTHN_0224)
-        );
-        cred_ports::Breach::Unanswered
+        self.breached.verdict(password)
     }
 }
 
@@ -1150,7 +1185,9 @@ impl cred_ports::People for Unconfigured {
 }
 
 impl cred_ports::Observers for Unconfigured {
-    fn password(&self, _name: &str, _password: &str, _facts: &Json) {}
+    fn password(&self, name: &str, password: &str, facts: &Json) {
+        self.passwords.tell(name, password, facts);
+    }
 
     fn failure(&self, username: &str, via: &str, code: &str) {
         tracing::info!("{} risk: a failure for {} at {}", code, username, via);
@@ -1158,12 +1195,24 @@ impl cred_ports::Observers for Unconfigured {
 }
 
 impl cred_ports::AccountSignals for Unconfigured {
+    fn recovery_information_changed(&self, facts: &Json) {
+        self.signals.recovery_information_changed(facts);
+    }
+
+    fn recovery_activated(&self, facts: &Json) {
+        self.signals.recovery_activated(facts);
+    }
+
     fn credential_changed(&self, facts: &Json) {
         self.signals.credential_changed(facts);
     }
 
     fn credential_compromised(&self, facts: &Json) -> bool {
         self.signals.credential_compromised(facts)
+    }
+
+    fn credential_change_required(&self, facts: &Json) {
+        self.signals.credential_change_required(facts);
     }
 
     fn heard(&self) -> bool {
@@ -1202,12 +1251,24 @@ pub struct Facts {
 }
 
 impl cred_ports::AccountSignals for Facts {
+    fn recovery_information_changed(&self, facts: &Json) {
+        self.unconfigured.recovery_information_changed(facts);
+    }
+
+    fn recovery_activated(&self, facts: &Json) {
+        self.unconfigured.recovery_activated(facts);
+    }
+
     fn credential_changed(&self, facts: &Json) {
         self.unconfigured.credential_changed(facts);
     }
 
     fn credential_compromised(&self, facts: &Json) -> bool {
         self.unconfigured.credential_compromised(facts)
+    }
+
+    fn credential_change_required(&self, facts: &Json) {
+        self.unconfigured.credential_change_required(facts);
     }
 
     fn heard(&self) -> bool {
@@ -1322,10 +1383,8 @@ impl SignInFacts for Facts {
         Json::Bool(false)
     }
 
-    // The bundled list alone, as `breach_verdict()`: no request goes out.
-    fn breached(&self, password: &str) -> bool {
-        cred_ports::Policies::breach_screening(self.unconfigured.as_ref())
-            && sts_credentials::common_passwords::listed(password)
+    fn breached<'a>(&'a self, password: &'a str) -> crate::ports::Screened<'a> {
+        Box::pin(self.unconfigured.breached.screen(password))
     }
 
     fn keyed_digest(&self, label: &str, text: &str) -> Option<String> {
@@ -1402,8 +1461,12 @@ pub struct SignInStack {
     /// The directory as the session sees it (the subject resolver), for
     /// the families built after this one (the sign-out's, `sts-logout`).
     pub people: Arc<dyn authn_ports::People>,
+    /// Where the KDC hears a password that is in hand.
+    pub passwords: Arc<PasswordSlot>,
     /// The realm's stored policies, for the endpoints that start a sign-in.
     pub profiles: Arc<crate::passkey_wiring::PasskeyProfiles>,
+    /// The breached passwords, which every door that takes a new one asks.
+    pub breached: Arc<BreachedPasswords>,
 }
 
 /// What the composition root hands [`SignInStack::declare`].
@@ -1440,8 +1503,14 @@ pub struct RuntimeParts {
     pub gate: Arc<dyn SignInGate>,
     /// The threads passwords are hashed on.
     pub crypto: Arc<sts_threads::crypto::CryptoPool>,
+    /// The lists and the revocation check a passkey's attestation is held
+    /// to.
+    pub attested: Arc<dyn crate::passkey_wiring::Outside>,
     /// Tells a session's relying parties that it ended.
     pub backchannel: Option<Arc<dyn authn_ports::Backchannel>>,
+    /// The OP browser state's cookie (OpenID Connect Session Management),
+    /// cleared where a sign-out ends; `None` writes none.
+    pub session_management: Option<Arc<dyn authn_ports::SessionManagement>>,
     /// The transaction registry, one for the process.
     pub transactions: Arc<sts_transactions::Transactions>,
 }
@@ -1483,13 +1552,17 @@ impl SignInStack {
         let ceremonies = Arc::new(Ceremonies::new(Arc::new(
             crate::passkey_wiring::LogAudit(parts.audit.clone()),
         )));
+        let breached = Arc::new(BreachedPasswords::new(env.clone()));
+        let passwords = Arc::new(PasswordSlot::default());
         let unconfigured = Arc::new(Unconfigured {
+            passwords: passwords.clone(),
             env: env.clone(),
             webauthn: webauthn.clone(),
             ceremonies: ceremonies.clone(),
             audit: parts.audit.clone(),
             profiles: profiles.clone(),
             signals: parts.signals.clone(),
+            breached: breached.clone(),
             gate: parts.gate.clone(),
         });
         let service_accounts =
@@ -1541,7 +1614,7 @@ impl SignInStack {
                     None => unconfigured.clone(),
                 },
                 backchannel: parts.backchannel.clone(),
-                session_management: None,
+                session_management: parts.session_management.clone(),
                 risk: None,
                 claims: None,
                 clock: Arc::new(authn_ports::SystemClock),
@@ -1570,7 +1643,7 @@ impl SignInStack {
             attestation: Arc::new(crate::passkey_wiring::AttestationOver {
                 webauthn: webauthn.clone(),
                 env: env.clone(),
-                none: crate::passkey_wiring::NoMetadata,
+                outside: parts.attested.clone(),
             }),
             pending: declare_pending_keys(&parts.lifecycle, &parts.handles),
             pending_admin: declare_pending_admin_keys(
@@ -1592,7 +1665,7 @@ impl SignInStack {
             keys,
             webauthn,
             ceremonies,
-            metadata: Arc::new(crate::passkey_wiring::NoMetadata),
+            metadata: parts.attested,
             post_login: Arc::new(
                 crate::passkey_wiring::LocalPostLogin::default(),
             ),
@@ -1614,7 +1687,9 @@ impl SignInStack {
             signin,
             api,
             people: directory_people,
+            passwords,
             profiles,
+            breached,
         }
     }
 

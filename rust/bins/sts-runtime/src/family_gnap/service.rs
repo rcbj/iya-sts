@@ -1270,9 +1270,8 @@ impl Service for World {
             username
         })
     }
-    // The review of unused accounts is not kept in this runtime.
     fn note_activity(&self, username: &str) {
-        tracing::debug!("gnap: {username} was active");
+        self.parts.shared.deps.records.note_activity(username, "");
     }
 
     // -- what was issued ----------------------------------------------------

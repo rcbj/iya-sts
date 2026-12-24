@@ -201,6 +201,7 @@ impl Pauses<'_> {
 /// process, shared by every channel.
 #[derive(Debug, Default)]
 pub struct Pace {
+    // realm: every row runs out by itself.
     next: Mutex<HashMap<String, f64>>,
 }
 

@@ -113,6 +113,22 @@ const VERIFIES: &[(&str, &str)] = &[
         "crates/sts-oauth/src/userinfo.rs|answer",
         "the reason of a refusal already made",
     ),
+    (
+        "bins/sts-runtime/src/family_authzen/requests.rs|signed_here",
+        "no access token: a denial's binding token, which bound_by() holds \
+         to this issuer and to the endpoint as its audience and mismatch() \
+         to its caller and the hash of its question; or an approval's state, \
+         which approval() holds to its task's row, where it can be revoked",
+    ),
+    (
+        "bins/sts-runtime/src/family_uma/claims.rs|named_by",
+        "an ID Token a client pushes to say who its requesting party is",
+    ),
+    (
+        "bins/sts-runtime/src/family_uma/grant.rs|upgradable",
+        "a requesting party token to add to, held to the authenticated \
+         client by its own row, and opening nothing itself",
+    ),
 ];
 
 /// Who compares a token's certificate.

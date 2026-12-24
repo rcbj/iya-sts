@@ -10,14 +10,16 @@
 //! realm's `oauth2.fapi` ([`crate::authorization_servers::fapi_profile`]).
 //! The rules for what this service signs with are
 //! [`crate::token_algorithms`]'s, for a token's binding
-//! [`crate::sender_constraints`]'s and for a registration
-//! [`crate::registration_rules`]'s; the rest is here. A refusal cites the
+//! [`crate::sender_constraints`]'s; the rest is here, for a registration in
+//! `fapi/registration.rs`. A refusal cites the
 //! section and names the profile, as Node's does.
 //!
 //! THE HOSTED PUBLIC CLIENTS ARE EXEMPT from the rules that a client which
 //! holds no key cannot meet (#446, #568): a realm would otherwise have no
 //! console and no portal. Their tokens are bound to a DPoP key all the
 //! same, and the report says that they do not conform.
+
+mod registration;
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};

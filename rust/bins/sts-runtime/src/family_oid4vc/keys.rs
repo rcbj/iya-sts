@@ -38,6 +38,7 @@ use sts_pki::authority::Authority;
 use sts_store::key_sets::KeySet;
 use sts_store::persistence::Persistence;
 
+use crate::key_certification::Certifier;
 use crate::threads::Threads;
 
 const GROUP: &str = "vc-issuer";
@@ -133,7 +134,12 @@ impl Signing {
     }
 
     fn input(&self, header: Map<String, Json>, payload: &Json) -> String {
-        let mut protected = json!({ "alg": self.alg, "kid": self.kid });
+        // In the order Node writes them: `alg`, `typ`, `kid`, the others.
+        let mut protected = json!({ "alg": self.alg });
+        if let Some(typ) = header.get("typ") {
+            protected["typ"] = typ.clone();
+        }
+        protected["kid"] = json!(self.kid);
         for (name, value) in header {
             protected[name] = value;
         }
@@ -312,6 +318,8 @@ pub struct Keys {
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
     pub persistence: Arc<Persistence>,
+    /// Who makes a realm's set and has it certified.
+    pub certifier: Arc<Certifier>,
     pub threads: Threads,
     pub authority: OnceLock<Arc<Authority>>,
     /// One certificate is issued at a time, on a blocking thread, so the
@@ -472,6 +480,7 @@ impl Keys {
             mode: d.mode.clone(),
             registry: d.registry.clone(),
             persistence: d.persistence.clone(),
+            certifier: d.certifier.clone(),
             threads: d.threads.clone(),
             authority: OnceLock::new(),
             certifying: Arc::default(),
@@ -498,18 +507,11 @@ impl Keys {
     }
 
     /// The ambient realm's key set, with its post-quantum keys where one of
-    /// them is wanted.
+    /// them is wanted, and certified: the first signature of a new realm
+    /// names its certificate as every later one does.
     async fn set(&self, post_quantum: bool) -> VcResult<KeySet> {
-        let sets = self
-            .persistence
-            .key_sets()
-            .ok_or_else(|| VcError::new("no key set is held for this realm"))?;
-        let realm = realm::current_id();
-        let set = if post_quantum {
-            sets.with_pq_keys(&realm).await
-        } else {
-            sets.open_or_make(&realm).await
-        };
+        let here = realm::current_id();
+        let set = self.certifier.set(&here, post_quantum).await;
         set.map_err(VcError::new)
     }
 

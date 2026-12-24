@@ -124,6 +124,7 @@ pub enum Started {
 /// counted, bounded by the realms.
 #[derive(Default)]
 pub struct S2kGrace {
+    // realm: only which log lines were said.
     summarised: Mutex<HashMap<String, String>>,
 }
 
@@ -161,9 +162,11 @@ impl S2kGrace {
             }
         };
         if let Err(why) = realm.catch_up().await {
-            // With no cluster there is nothing to catch up with; the claim
-            // still decides between two writers.
+            // The grace may have begun on another node: beginning it again
+            // would move its end. The next turn asks again.
             tracing::debug!("Caught in start_once(): {why}");
+            claims.release(&claim.handle).await;
+            return Ok(Started::Busy);
         }
         if let Some((at, _)) = started_at(realm.record()) {
             claims.release(&claim.handle).await;

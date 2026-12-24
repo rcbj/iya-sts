@@ -26,6 +26,7 @@ use super::checks::oauth::{
     REQUEST_OBJECT_ATTRIBUTES, TLS_BOUND_TOKENS_ATTRIBUTE, TLS_SUBJECT_MEMBERS,
 };
 use super::checks::{localized, values, Coded};
+use super::federated::Federation;
 use super::record::{first_of, values_of, Fields, Record};
 use super::write::{add_to, clear_observed_mark, note_description, How};
 use super::ApplicationRegistry;
@@ -41,6 +42,16 @@ pub struct StatementFacts {
     pub publisher: String,
     /// `native_sso` and its group, where a TRUSTED statement carried them.
     pub native_sso: Option<(bool, String)>,
+}
+
+/// How a client came to register (`register()`'s `options`).
+#[derive(Debug, Clone, Copy)]
+pub enum By<'a> {
+    /// By itself (RFC 7591), with what its software statement said.
+    Itself(Option<&'a StatementFacts>),
+    /// Through an OpenID Federation, which says when it ends. A new one
+    /// takes the place of an earlier one.
+    Federation(&'a Federation),
 }
 
 /// The three attributes written about a statement
@@ -188,7 +199,12 @@ impl Writing<'_> {
     }
 
     fn credentials(&mut self) -> Result<(), Coded> {
-        let document = Value::Object(self.meta.clone()).to_string();
+        // The secret has an attribute of its own, which a reading puts back
+        // (`registration_of()` here and `registrationOf()` in Node), so the
+        // document is not a second place that holds it.
+        let mut document = self.meta.clone();
+        document.shift_remove("client_secret");
+        let document = Value::Object(document).to_string();
         self.set("appRegistrationJson", &Value::from(document))?;
         self.keep("appRegistrationAccessToken", "registration_access_token")?;
         let id = Value::from(self.record.identifier.clone());
@@ -415,6 +431,37 @@ impl ApplicationRegistry {
         Ok(())
     }
 
+    // Who registered it. An administrator's entry that registers itself
+    // later is the administrator's still. When a federation's registration
+    // ends is what its client is known until, so one that cannot be written
+    // refuses the registration.
+    fn registered_by(
+        &self,
+        record: &mut Record,
+        by: By<'_>,
+    ) -> Result<(), Coded> {
+        let of = match by {
+            By::Federation(of) => of,
+            By::Itself(_) => {
+                if first_of(&record.fields, "appRegisteredBy").is_empty() {
+                    let itself = json!("rfc7591");
+                    self.set_field(record, "appRegisteredBy", &itself)?;
+                }
+                return Ok(());
+            }
+        };
+        for (name, value) in [
+            ("appRegisteredBy", format!("oidfed-{}", of.manner)),
+            ("appFederationRegistration", of.manner.clone()),
+            ("appFederationExpiresAt", of.expires_s.to_string()),
+            ("appFederationTrustAnchor", of.trust_anchor.clone()),
+        ] {
+            record.fields.shift_remove(name);
+            self.set_field(record, name, &json!(value))?;
+        }
+        Ok(())
+    }
+
     // The document's `client_name` as the application's name.
     fn name_from(record: &mut Record, meta: &Map<String, Value>) {
         if let Some(name) = meta.get("client_name").filter(|n| js::truthy(n)) {
@@ -422,17 +469,17 @@ impl ApplicationRegistry {
         }
     }
 
-    /// `register(clientId, registration, {softwareStatement})`: an RFC 7591
-    /// registration written onto the client's entry, created where there is
+    /// `register(clientId, registration, {softwareStatement, federation})`:
+    /// a registration written onto the client's entry, created where there is
     /// none. False where the document is refused, a credential could not be
     /// sealed or the directory would not take it: NOT STORED IS NOT
     /// REGISTERED, and the caller answers so.
-    #[tracing::instrument(level = "debug", skip(self, meta, statement))]
+    #[tracing::instrument(level = "debug", skip(self, meta, by))]
     pub fn register(
         &self,
         client_id: &str,
         meta: &Map<String, Value>,
-        statement: Option<&StatementFacts>,
+        by: By<'_>,
     ) -> bool {
         if let Some(problem) = self.registration_backstop(meta) {
             tracing::warn!(
@@ -452,12 +499,20 @@ impl ApplicationRegistry {
             && first_of(&record.fields, "appRegisteredBy").is_empty();
         let now = self.env().now_ms();
         record.registered = true;
-        if first_of(&record.fields, "appRegisteredBy").is_empty() {
-            self.set_field_or_log(
-                &mut record,
-                "appRegisteredBy",
-                &json!("rfc7591"),
+        let (statement, through) = match by {
+            By::Itself(statement) => (statement, "RFC 7591".to_string()),
+            By::Federation(of) => {
+                (None, format!("OpenID Federation ({})", of.manner))
+            }
+        };
+        if let Err(e) = self.registered_by(&mut record, by) {
+            tracing::error!(
+                "{}applications: client \"{}\" was not registered: {}",
+                sts_core::log::tag(e.code),
+                client_id,
+                e.message
             );
+            return false;
         }
         if record.first_at == 0 {
             record.first_at = now;
@@ -465,10 +520,16 @@ impl ApplicationRegistry {
         record.last_at = now;
         add_to(&mut record.kinds, "oauth2-client");
         add_to(&mut record.protocols, "OAuth 2.0");
-        note_description(
-            &mut record,
-            "registered through RFC 7591 dynamic client registration",
-        );
+        let described = match by {
+            By::Itself(_) => "registered through RFC 7591 dynamic client \
+                              registration"
+                .to_string(),
+            By::Federation(of) => format!(
+                "registered through an OpenID Federation Trust Chain ({})",
+                of.manner
+            ),
+        };
+        note_description(&mut record, &described);
         Self::name_from(&mut record, meta);
         if let Err(e) = self.apply_registration(
             &mut record,
@@ -491,7 +552,7 @@ impl ApplicationRegistry {
             "actor": "", "protocol": "OAuth 2.0", "channel": "internal",
             "target": client_id,
             "summary": format!(
-                "Client \"{}\" registered through RFC 7591", client_id),
+                "Client \"{}\" registered through {}", client_id, through),
             "detail": {
                 "identifier": client_id, "registered": true,
                 "redirectUris": meta.get("redirect_uris")
@@ -749,14 +810,15 @@ impl ApplicationRegistry {
     /// presented for a client that is not there is another client's, and
     /// that client's is revoked. Whose it was, or empty.
     ///
-    /// THIS READS EVERY APPLICATION: the token is sealed on
-    /// its entry, so no index finds it.
+    /// THIS READS EVERY APPLICATION THAT HOLDS ONE: the token is sealed on
+    /// its entry, so no index finds its value.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn revoke_registration_access_token(&self, token: &str) -> String {
         if token.is_empty() {
             return String::new();
         }
-        let holder = self.listing_records().into_iter().find(|record| {
+        let holder = self.having("appRegistrationAccessToken").into_iter();
+        let holder = holder.map(|item| item.record).find(|record| {
             let held = self.registration_access_token_of(&record.fields);
             !held.is_empty()
                 && sts_crypto::secrets::constant_time_equals(

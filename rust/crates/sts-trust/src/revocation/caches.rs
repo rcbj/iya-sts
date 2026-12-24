@@ -136,6 +136,7 @@ impl<V: Clone> Counted<V> {
 /// the work goes away, the next one waiting takes the work over, and the
 /// seat is given up when nobody is left at it.
 pub(crate) struct Flights<T> {
+    // realm: only while one request runs.
     running: Mutex<HashMap<String, Arc<OnceCell<T>>>>,
 }
 

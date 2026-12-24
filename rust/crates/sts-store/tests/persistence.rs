@@ -136,6 +136,8 @@ impl Driver for Flaky {
     fn name(&self) -> &'static str {
         "ldif"
     }
+
+    fn follow_realms(&self, _: sts_store::realm_rows::RealmsOf) {}
     fn open(&self) -> StoreFuture<'_, ()> {
         self.inner.open()
     }

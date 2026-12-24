@@ -920,6 +920,29 @@ impl Directory {
             .collect()
     }
 
+    // A HOT PATH: every client a request names, so no span.
+    /// The entries of `ou=applications` filed under a value, in the store's
+    /// order.
+    pub fn applications_holding(
+        &self,
+        r: usize,
+        field: Field,
+        value: &str,
+    ) -> Vec<&Entry> {
+        let Some(tree) = self.realms.get(r) else {
+            return Vec::new();
+        };
+        let found = tree.entries.holding(field, value);
+        if found.is_empty() {
+            return Vec::new();
+        }
+        let within = normalize_dn(Some(&self.container(r, "ou=applications")));
+        let within = format!(",{within}");
+        let mut found = found;
+        found.retain(|(key, _)| key.ends_with(&within));
+        found.into_iter().map(|(_, e)| e).collect()
+    }
+
     /// The entries storing a certificate whose DER has this SHA-256, hex
     /// (`certificateHolders()`): all of them, since the caller asks whether
     /// there is exactly one.
@@ -931,6 +954,19 @@ impl Directory {
         let wanted = sha256.to_lowercase();
         let found = tree.entries.holding(Field::CertificateDigest, &wanted);
         found.into_iter().map(|(_, e)| e).collect()
+    }
+
+    /// The people whose passkeys are found by this user handle
+    /// (`webauthnUserHandleHolder()`): one of them, unless two entries were
+    /// given it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn user_handle_holders(&self, r: usize, handle: &str) -> Vec<&Entry> {
+        let Some(tree) = self.realms.get(r) else {
+            return Vec::new();
+        };
+        let found = tree.entries.holding(Field::UserHandle, handle);
+        let people = found.into_iter().map(|(_, e)| e);
+        people.filter(|e| self.is_person_dn(r, &e.dn)).collect()
     }
 
     /// The applications whose WS-Trust decryption certificate a handle
@@ -1235,6 +1271,21 @@ impl Directory {
         origin: Option<&str>,
         provisioned_by: Option<&str>,
     ) -> Result<String, LdapError> {
+        self.put_entry_for(r, dn, attributes, origin, provisioned_by, "")
+    }
+
+    /// `putEntry()` with `opts.application` (#539): the application that
+    /// caused the write, whose locale policy gives a new person a language.
+    #[tracing::instrument(level = "debug", skip(self, attributes))]
+    pub fn put_entry_for(
+        &mut self,
+        r: usize,
+        dn: &str,
+        attributes: &[(String, Vec<String>)],
+        origin: Option<&str>,
+        provisioned_by: Option<&str>,
+        application: &str,
+    ) -> Result<String, LdapError> {
         for (ty, values) in attributes {
             if values.iter().any(|v| v.contains('\u{0}')) {
                 return Err(LdapError::new(
@@ -1286,7 +1337,9 @@ impl Directory {
             && self.is_person_dn(r, dn)
             && stored.values("preferredlanguage").is_empty()
         {
-            let tag = self.rules.population_language(self.place(r), "", dn);
+            let tag =
+                self.rules
+                    .population_language(self.place(r), application, dn);
             if !tag.is_empty() {
                 stored
                     .attributes

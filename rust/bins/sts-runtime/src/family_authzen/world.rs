@@ -5,18 +5,19 @@
 //! registers, and for a token exchange the same questions this service's own
 //! token endpoint asks. Whatever cannot be read permits nothing.
 
-use serde_json::{json, Value as Json};
+use serde_json::{json, Map, Value as Json};
+use sts_authzen::access_request::shown::{Unused, Verified};
 use sts_authzen::caller::{Caller, API_OBJECT};
 use sts_authzen::exchange::{
     DetailDecision, DetailQuestion, ExchangeDecision, ExchangeQuestion,
     ExchangeWorld, PartyFacts, ScopeRefused, ScopeStage,
 };
-use sts_authzen::map::Enforced;
+use sts_authzen::map::{Enforced, Evaluation, Outcome};
 use sts_authzen::search::{Candidates, SearchedApplication};
 use sts_authzen::service::{
-    Decided, DecidedBy, Recorded, Settings, Unusable, World,
+    Decided, DecidedBy, Recorded, Requestable, Settings, Unusable, World,
 };
-use sts_core::errors::known;
+use sts_core::errors::{codes, known};
 use sts_core::realm;
 use sts_core::settings::SettingValue;
 use sts_directory::Directory;
@@ -402,9 +403,38 @@ impl Candidates for Authzen {
     }
 }
 
+/// The subject types a realm resolves to its people.
+// Hot path, a setting's reading: no span.
+pub(super) fn person_types(
+    settings: &sts_core::settings::Settings,
+) -> Vec<String> {
+    let types = match settings.value_of("authzen.resolveSubjectTypes") {
+        SettingValue::List(all) => all,
+        SettingValue::Text(all) => all.split(',').map(str::to_string).collect(),
+        _ => Vec::new(),
+    };
+    let types = types.iter().map(|one| one.trim().to_string());
+    types.filter(|one| !one.is_empty()).collect()
+}
+
 impl World for Authzen {
     fn realm(&self) -> String {
         realm::current_id()
+    }
+
+    fn approval(
+        &self,
+        presented: &Json,
+        body: &Json,
+        caller: &str,
+        application: &str,
+    ) -> Result<Verified, Unused> {
+        self.requests()
+            .approval(presented, body, caller, application)
+    }
+
+    fn requestable(&self, asked: Requestable<'_>) -> Option<Map<String, Json>> {
+        self.requests().requestable(&asked)
     }
 
     fn settings(&self) -> Settings {
@@ -412,22 +442,11 @@ impl World for Authzen {
         let most = |key: &str| {
             usize::try_from(settings.value_of(key).as_int()).unwrap_or(0)
         };
-        let types = match settings.value_of("authzen.resolveSubjectTypes") {
-            SettingValue::List(all) => all,
-            SettingValue::Text(all) => {
-                all.split(',').map(str::to_string).collect()
-            }
-            _ => Vec::new(),
-        };
         Settings {
             obligations_profile: self.is_on("authzen.obligationsProfile"),
             return_reasons: self.is_on("authzen.returnReasons"),
             token_exchange: self.is_on("authzen.tokenExchange"),
-            resolve_subject_types: types
-                .iter()
-                .map(|one| one.trim().to_string())
-                .filter(|one| !one.is_empty())
-                .collect(),
+            resolve_subject_types: person_types(settings),
             max_body_bytes: most("authzen.maxBodyBytes"),
             max_evaluations: most("authzen.maxEvaluations"),
             search_max_candidates: most("authzen.searchMaxCandidates"),
@@ -492,6 +511,26 @@ impl World for Authzen {
             said["errorCode"] = json!(code);
         }
         self.shared.deps.audit.audit(&said);
+    }
+
+    fn decide_uma(
+        &self,
+        asked: &Evaluation,
+        application: &str,
+    ) -> (Outcome, Option<&'static str>) {
+        match self.shared.deps.oauth.uma.family() {
+            Some(uma) => uma.evaluate(asked, application),
+            // Nobody to ask is no answer, and never "no such resource".
+            None => {
+                let outcome = Outcome {
+                    fault: true,
+                    xacml_decision: "Indeterminate".to_string(),
+                    why: "User-Managed Access is not there".to_string(),
+                    ..Outcome::default()
+                };
+                (outcome, Some(codes::STS_AUTHZEN_0028.as_str()))
+            }
+        }
     }
 
     fn count(&self, decision: &str) {

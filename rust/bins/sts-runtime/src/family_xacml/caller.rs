@@ -141,19 +141,13 @@ impl Caller {
             return;
         }
         let (unmapped, why) = match shared.deps.trust.stored_on(&peer.der) {
-            Ok(held) if held.kind == "person" => {
+            // A person's entry or an application's: what it may do is for
+            // the roles the entry holds.
+            Ok(held) => {
                 self.dn = held.dn;
                 self.common_name = held.name;
                 return;
             }
-            Ok(held) => (
-                Unmapped::Nowhere,
-                format!(
-                    "the certificate is stored on {}, which is no \
-                         person's entry",
-                    held.dn
-                ),
-            ),
             Err(Unknown::Twice(_)) => (
                 Unmapped::Twice,
                 "the certificate is from an outside certificate \

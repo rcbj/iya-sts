@@ -5,8 +5,8 @@
 //! `buildUserRowsResolved()` and `userDetail()`): who this service has seen,
 //! with the tokens issued in their name.
 //!
-//! NOT COUNTED: the artifacts (assertions, tickets, SVIDs), whose register
-//! this runtime does not have yet. A row says it holds none.
+//! and the assertions and tickets that name them. SVIDs and verifiable
+//! credentials are not in that register yet, so they are not counted.
 
 use indexmap::IndexMap;
 use serde_json::{json, Value as Json};
@@ -19,6 +19,7 @@ use super::views::IdentityRegister;
 pub(crate) struct UserRows<'a> {
     pub register: &'a IdentityRegister,
     pub settings: &'a Settings,
+    pub artifacts: &'a sts_registers::issued_artifacts::IssuedArtifacts,
 }
 
 /// `countedRows(counts, nameKey)`: one row per name, by count, highest
@@ -181,6 +182,24 @@ impl UserRows<'_> {
                 row["lastActivityAt"] = record["issuedAt"].clone();
             }
         }
+        // Every process's: a count from this one alone would leave out
+        // whoever another served.
+        for record in self.artifacts.list().into_iter().rev() {
+            let text = |k: &str| record[k].as_str().unwrap_or("");
+            let (key, _) = self.register.identity_of(text("subject"));
+            if key.is_empty() || !wanted(&key) {
+                continue;
+            }
+            let row = rows.entry(key).or_insert_with_key(|key| blank(key, key));
+            bump(&mut row["forms"], text("subject").trim());
+            let held = row["artifacts"].as_i64().unwrap_or(0);
+            row["artifacts"] = json!(held + 1);
+            bump(&mut row["artifactKinds"], text("kind"));
+            let at = |v: &Json| v.as_f64().unwrap_or(0.0);
+            if at(&record["issuedAt"]) > at(&row["lastActivityAt"]) {
+                row["lastActivityAt"] = record["issuedAt"].clone();
+            }
+        }
         rows.into_iter()
             .map(|(k, row)| (k, finished(row)))
             .collect()
@@ -197,6 +216,43 @@ impl UserRows<'_> {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn all(&self) -> Vec<Json> {
         self.build(None).into_values().collect()
+    }
+
+    /// `issuedList()`'s row of a token.
+    // A hot path (each token of a page): no span.
+    pub fn issued_token(&self, mut record: Json, now_ms: f64) -> Json {
+        let exp = record["exp"].as_f64().unwrap_or(0.0);
+        record["family"] = json!("token");
+        record["state"] = json!(self.state(&record, now_ms));
+        record["expiresAtMs"] =
+            json!(if exp > 0.0 { exp * 1000.0 } else { 0.0 });
+        record["identifier"] = json!(record["jti"].as_str().unwrap_or(""));
+        record["revocationReach"] = json!("protocol");
+        record
+    }
+
+    /// `issuedById(identifier)`: what was issued under a protocol's own
+    /// identifier (a `jti`, an `AssertionID`), a token first.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn issued_by_id(&self, identifier: &str) -> Option<Json> {
+        let wanted = identifier.trim();
+        if wanted.is_empty() {
+            return None;
+        }
+        let realm = realm::current_id();
+        if let Some(held) = self.register.tokens.get(&realm, wanted) {
+            let now_ms = sts_core::time::now_ms_f64();
+            let mut row = self.issued_token(held, now_ms);
+            row["order"] = json!(0);
+            return Some(row);
+        }
+        let all = crate::admin_api::tokens::artifact_rows(self.artifacts);
+        let all = all.into_iter().enumerate();
+        let mut found = all.filter(|(_, row)| row["identifier"] == wanted);
+        found.next_back().map(|(at, mut row)| {
+            row["order"] = json!(at);
+            row
+        })
     }
 
     /// `holdingsOf([key])`'s tokens: what an identity holds, the newest
@@ -217,6 +273,19 @@ impl UserRows<'_> {
             .collect();
         let at = |v: &Json| v["issuedAt"].as_f64().unwrap_or(0.0);
         held.sort_by(|a, b| at(b).total_cmp(&at(a)));
+        held
+    }
+
+    /// `holdingsOf([key])`'s artifacts: the assertions and tickets that name
+    /// an identity, as their subject or as its person, the newest first.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn artifacts_of(&self, key: &str) -> Vec<Json> {
+        let names = |name: &Json| {
+            let name = name.as_str().filter(|name| !name.is_empty());
+            name.is_some_and(|name| self.register.identity_of(name).0 == key)
+        };
+        let mut held = self.artifacts.list();
+        held.retain(|row| names(&row["subject"]) || names(&row["person"]));
         held
     }
 }

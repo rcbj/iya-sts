@@ -12,6 +12,7 @@ pub mod bounds;
 pub mod cells;
 pub mod counters;
 pub mod errors;
+pub mod issuance;
 pub mod log;
 pub mod mode;
 pub mod model_schema;

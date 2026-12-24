@@ -18,13 +18,15 @@
 //   plans      which tuple of a batch is which;
 //   urls, batches, answers
 //              the external PDP: what is dialled, what is asked, and what
-//              an answer makes of the exchange.
+//              an answer makes of the exchange;
+//   requests   the access requests, `authzen-request-vectors.js`'s.
 //
 // What the XACML request of an evaluation holds is `xacml-vectors.js`'s. A
 // builder is a tool, not service code, and logs nothing.
 // ---------------------------------------------------------------------------
 
 const path = require('path');
+const requestVectors = require('./authzen-request-vectors');
 
 // The values a member is made in turn.
 const ODD = [null, true, 7, 1.5, '', ' ', 'text', 'x'.repeat(3000), [],
@@ -363,7 +365,8 @@ function build(root) {
     rows: rowCases(catalogue),
     maps: maps(load('authzen_map'), catalogue),
     contexts: contexts(exchange),
-    plans: plans(exchange)
+    plans: plans(exchange),
+    requests: requestVectors.build(root)
   }, external(load('authzen_external_pdp')));
 }
 

@@ -47,6 +47,9 @@ pub struct Answer {
     pub body: Body,
     /// What the answer is recorded under; never sent.
     pub code: Option<ErrorCode>,
+    /// A refusal that did something for whoever asked
+    /// ([`sts_http::acted`]).
+    pub acted: bool,
 }
 
 /// Section 3.2.4 / 4.1.2.1's character set: the replacements for the
@@ -105,6 +108,7 @@ impl Answer {
             headers: Vec::new(),
             body,
             code: None,
+            acted: false,
         }
     }
 
@@ -131,6 +135,12 @@ impl Answer {
     /// `errorCodes.mark(res, code)`.
     pub fn marked(mut self, code: ErrorCode) -> Answer {
         self.code = Some(code);
+        self
+    }
+
+    /// Refused, and what it did for whoever asked is an act of theirs.
+    pub fn acted(mut self) -> Answer {
+        self.acted = true;
         self
     }
 
@@ -232,6 +242,9 @@ impl Answer {
             ) {
                 response.headers_mut().insert(n, v);
             }
+        }
+        if self.acted {
+            response = sts_http::acted(response);
         }
         match self.code {
             Some(code) => sts_http::mark(response, code),

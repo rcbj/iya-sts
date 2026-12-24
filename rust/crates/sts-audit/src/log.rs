@@ -510,6 +510,7 @@ pub fn directory_action_for(
 /// The audit log of one process: a ring per realm.
 pub struct AuditLog {
     ports: AuditPorts,
+    // realm: forgotten with it.
     rings: Mutex<HashMap<String, RealmRing>>,
     dropped: AtomicI64,
 }
@@ -572,7 +573,8 @@ impl AuditLog {
 
     /// `reserveIncident(res)`: the `seq` the response's row will carry,
     /// the incident ID an error page prints (#1326). The caller carries it
-    /// on [`HttpExchange::incident`] in the same synchronous run.
+    /// on [`HttpExchange::incident`] in the same synchronous run: a row
+    /// recorded between the two would stand before it with a later number.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn reserve_incident(&self) -> i64 {
         let realm = sts_core::realm::current_id();
@@ -1180,5 +1182,12 @@ fn log_failure(row: &AuditRow) {
         tracing::error!("{}", line);
     } else {
         tracing::info!("{}", line);
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for AuditLog {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.rings().remove(id);
     }
 }

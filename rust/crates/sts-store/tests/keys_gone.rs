@@ -58,11 +58,8 @@ async fn the_keys_go(engine: Engine, atomic: bool) {
     let stored = owner.everything().await;
     assert!(!clear(&stored), "{stored:?}");
 
-    let gone = DataKeys::start(
-        p.settings.clone(),
-        p.lifecycle.mode(),
-        Some(driver.clone()),
-    );
+    let gone =
+        DataKeys::start(p.settings.clone(), &p.lifecycle, Some(driver.clone()));
     driver.adopt_data_keys(&gone.await.unwrap());
     let read = driver.load_directory().await;
     assert!(read.is_err(), "read as something else: {read:?}");
@@ -152,26 +149,33 @@ async fn saved(p: Process, start: impl Fn() -> Process) {
     next.persistence.stop().await.unwrap();
 }
 
-/// A writer that goes away while the row is written leaves it owed.
+/// A writer that goes away while the row is written leaves it owed. The
+/// database may have finished the row all the same, on a busy machine, so
+/// it is done again until one went away in time; what was sealed opens
+/// either way.
 async fn dropped(p: &Process, driver: Arc<dyn Driver>) {
     let keys = p.persistence.data_keys();
-    let sealed = keys.seal("theirs", "sessions", "dropped").unwrap();
-    let gone = tokio::time::timeout(Duration::ZERO, keys.settle()).await;
-    let row = async {
+    for n in 0..20 {
+        let realm = format!("dropped{n}");
+        let sealed = keys.seal("theirs", "sessions", &realm).unwrap();
+        let gone = tokio::time::timeout(Duration::ZERO, keys.settle()).await;
+        let row = format!("dek:service:{realm}");
         let rows = driver.load_keys().await.unwrap();
-        rows.iter().any(|(k, _)| k == "dek:service:dropped")
-    };
-    let stored = row.await;
-    assert!(gone.is_ok() || !stored, "it was dropped before it wrote");
-    keys.settle().await.unwrap();
-    let start = DataKeys::start(
-        p.settings.clone(),
-        p.lifecycle.mode(),
-        Some(driver.clone()),
-    );
-    let next = start.await.unwrap();
-    let opened = next.open(&sealed, "sessions");
-    assert_eq!(opened.as_deref(), Some("theirs"));
+        let in_time = gone.is_err() && !rows.iter().any(|(k, _)| *k == row);
+        keys.settle().await.unwrap();
+        let start = DataKeys::start(
+            p.settings.clone(),
+            &p.lifecycle,
+            Some(driver.clone()),
+        );
+        let next = start.await.unwrap();
+        let opened = next.open(&sealed, "sessions");
+        assert_eq!(opened.as_deref(), Some("theirs"));
+        if in_time {
+            return;
+        }
+    }
+    panic!("no writer went away before its row was written");
 }
 
 async fn a_key_is_not_saved(engine: Engine, atomic: bool) {
@@ -305,4 +309,31 @@ async fn postgres_a_damaged_key_row_does_not_stop_a_service() {
 async fn mariadb_a_damaged_key_row_does_not_stop_a_service() {
     a_row_is_damaged(Engine::Mariadb, false).await;
     a_row_is_damaged(Engine::Mariadb, true).await;
+}
+
+/// A realm is made at one node while another starts, between the read of
+/// the data keys and that of the key sets: the one that starts takes the
+/// realm's data key with its key set. It said that the key-encryption key
+/// was the wrong one, and did not start.
+#[tokio::test]
+async fn a_realm_made_during_a_start_does_not_stop_it() {
+    use sts_store::key_sets::KeySets;
+    let dir = std::env::temp_dir()
+        .join(format!("sts-keys-start-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let node = || {
+        let driver: Arc<dyn Driver> = Arc::new(LdifDriver::new(dir.clone()));
+        let kek = std::fs::read(support::kek_file()).unwrap();
+        let keys = DataKeys::durable(kek, true, driver.clone(), None).unwrap();
+        (keys.clone(), KeySets::new(driver, keys))
+    };
+    let ((here, sets_here), (starts, sets_there)) = (node(), node());
+    here.load(true).await.unwrap();
+    sets_here.open_or_make("default").await.unwrap();
+    starts.load(true).await.unwrap();
+    let made = sets_here.open_or_make("made-meanwhile").await.unwrap();
+    assert_eq!(sets_there.load().await, Ok(2));
+    let read = sets_there.open("made-meanwhile").unwrap();
+    assert_eq!(read.kid(), made.kid());
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -30,7 +30,7 @@
 //!
 //! WHAT IS NOT HERE: a named server's FAPI profile, FAPI's own
 //! narrowing, client attestation's methods, the device authorization and
-//! CIBA grants and their endpoints, UMA's grant — each answered as Node
+//! CIBA grants and their endpoints — each answered as Node
 //! answers with it switched off, which is its default.
 
 use serde_json::{json, Map, Value as Json};
@@ -975,10 +975,16 @@ pub fn oidc_metadata(
         "end_session_endpoint",
         json!(format!("{}/oauth2/logout", at)),
     );
-    if settings.value_of("oauth2.sessionManagement").as_bool() {
+    // THE REALM's OP iframe, under a named server too: the session is the
+    // realm's (Session Management section 3.3).
+    if crate::session_management::enabled(settings) {
         put(
             "check_session_iframe",
-            json!(format!("{}/oauth2/check_session", inputs.realm_base)),
+            json!(format!(
+                "{}{}",
+                inputs.realm_base,
+                crate::session_management::IFRAME_PATH
+            )),
         );
     }
     put("frontchannel_logout_supported", json!(front));

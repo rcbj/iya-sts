@@ -869,6 +869,7 @@ pub struct Settings {
     mtls_door: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
     /// The values delivered as files at start (#254), by key, raw: the
     /// environment layer, just above the variable.
+    // realm: holds nothing of a realm.
     delivered: RwLock<HashMap<String, String>>,
     gate: OnceLock<std::sync::Weak<dyn WriteGate>>,
     shaped: OnceLock<ClaimsShaped>,

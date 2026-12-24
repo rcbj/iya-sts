@@ -2777,6 +2777,14 @@ const CODES = [
       'without declaring its steps. It was committed whole. A defect in ' +
       'this service: a bulk operation commits in steps.',
     spec: 'none — an error in the log' },
+  // Raised by the Rust runtime only (rust/crates/sts-store, #444), whose
+  // health answer is a 503 after five minutes of it.
+  { code: 'STS-STORE-0222',
+    summary: 'A flush or a commit has not ended for a minute. Nothing this ' +
+      'process writes is stored until it does, though the process goes on ' +
+      'answering. The line says what it waits for: another writer\'s turn, ' +
+      'a data key, or the database.',
+    spec: 'none — an error in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

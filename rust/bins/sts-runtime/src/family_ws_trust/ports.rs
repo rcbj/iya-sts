@@ -30,7 +30,7 @@ use sts_oauth::used_assertions::{ClaimAsk, Handle, NotClaimed};
 use sts_oid4vc::credential_request::People as _;
 use sts_pdp::issuance::Kind;
 use sts_registers::applications::record::values_of;
-use sts_saml::assertion::AttributeRow;
+use sts_saml::assertion::{AttributeRow, Instants};
 use sts_saml::saml11::Attribute11;
 use sts_trust::checks::Ask;
 use sts_trust::material::Cert;
@@ -56,6 +56,7 @@ use sts_ws_trust::verification::{
 use super::{WsTrust, PROTOCOL};
 use crate::browser_sso::Visit;
 use crate::family_oid4vc::now_ms;
+use crate::saml::note_assertion;
 use crate::saml_claims::{About, SamlClaims};
 use crate::trust::{
     alone, hex_of, Identity, NamedBy, SignedBy, StoredOn, Trust, Unknown,
@@ -97,8 +98,10 @@ pub(super) struct Asking<'a> {
     pub own_certificates: Vec<String>,
     pub realm_keys: Vec<Arc<DecryptionKey>>,
     /// The claims made for this request, by the value.
+    // realm: only while one request runs.
     pub claimed: Mutex<HashMap<String, Handle>>,
     /// The applications' decryption keys that were found for it.
+    // realm: only while one request runs.
     pub opened: Mutex<HashMap<String, Option<Arc<DecryptionKey>>>>,
 }
 
@@ -960,6 +963,17 @@ impl Claims for Asking<'_> {
         let policy = self.ws.deps().oauth.tokens.delegation.as_ref()?;
         let name = self.name(sub).unwrap_or_else(|| sub.to_string());
         policy.may_act_claim_for(&name)
+    }
+
+    fn issued(
+        &self,
+        version: &str,
+        at: &Instants,
+        subject: &str,
+        audience: &str,
+    ) {
+        let register = &self.ws.deps().artifacts;
+        note_assertion(register, version, at, subject, audience);
     }
 
     fn saml2(

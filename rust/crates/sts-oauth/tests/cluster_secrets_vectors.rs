@@ -80,6 +80,8 @@ impl Driver for Sharing {
     fn name(&self) -> &'static str {
         "postgres"
     }
+
+    fn follow_realms(&self, _: sts_store::realm_rows::RealmsOf) {}
     fn open(&self) -> StoreFuture<'_, ()> {
         self.inner.open()
     }
@@ -202,6 +204,9 @@ async fn store_of(
 struct VectorClients(Json);
 
 impl Clients for VectorClients {
+    fn permissions_held_by(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
     fn client_config_of(&self, client_id: &str) -> Json {
         self.0.get(client_id).cloned().unwrap_or_else(|| json!({}))
     }

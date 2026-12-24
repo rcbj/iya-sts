@@ -23,43 +23,8 @@ const MAX_DEPTH: usize = 12;
 const MAX_KEYS: usize = 4096;
 const POLLUTING: [&str; 3] = ["__proto__", "constructor", "prototype"];
 
-/// `MIN_RSA_BITS`, `MIN_EC_BITS` and `FAPI2_MIN_EC_BITS`.
-const MIN_RSA_BITS: i64 = 2048;
-const MIN_EC_BITS: i64 = 160;
-const FAPI2_MIN_EC_BITS: i64 = 224;
-
 const METADATA: &str = "invalid_client_metadata";
 const REDIRECT: &str = "invalid_redirect_uri";
-
-const BASELINE_METHODS: [&str; 5] = [
-    "tls_client_auth",
-    "self_signed_tls_client_auth",
-    "private_key_jwt",
-    "client_secret_jwt",
-    "none",
-];
-const ADVANCED_METHODS: [&str; 3] = [
-    "tls_client_auth",
-    "self_signed_tls_client_auth",
-    "private_key_jwt",
-];
-const ATTESTATION_METHODS: [&str; 2] =
-    ["attest_jwt_client_auth", "attest_jwt_client_auth_dpop"];
-const SIGNING_ALG_MEMBERS: [&str; 6] = [
-    "id_token_signed_response_alg",
-    "userinfo_signed_response_alg",
-    "request_object_signing_alg",
-    "token_endpoint_auth_signing_alg",
-    "authorization_signed_response_alg",
-    "introspection_signed_response_alg",
-];
-const ENCRYPTION_ALG_MEMBERS: [&str; 5] = [
-    "id_token_encrypted_response_alg",
-    "userinfo_encrypted_response_alg",
-    "request_object_encryption_alg",
-    "authorization_encrypted_response_alg",
-    "introspection_encrypted_response_alg",
-];
 
 type Meta = Map<String, Json>;
 
@@ -76,7 +41,8 @@ fn refused(
 }
 
 // A member's array as strings, and nothing where it is not an array.
-fn strings(meta: &Meta, name: &str) -> Vec<String> {
+// A hot path, asked by every check of a registration: no span.
+pub(crate) fn strings(meta: &Meta, name: &str) -> Vec<String> {
     let held = meta.get(name).and_then(Json::as_array);
     held.into_iter()
         .flatten()
@@ -84,7 +50,8 @@ fn strings(meta: &Meta, name: &str) -> Vec<String> {
         .collect()
 }
 
-fn text(meta: &Meta, name: &str) -> String {
+// A hot path, as above: no span.
+pub(crate) fn text(meta: &Meta, name: &str) -> String {
     string_of(meta.get(name))
 }
 
@@ -93,8 +60,8 @@ fn has(list: &[String], one: &str) -> bool {
 }
 
 // A response type's words, sorted: the order they are written in means
-// nothing.
-fn sorted_words(value: &str) -> String {
+// nothing. A hot path, as above: no span.
+pub(crate) fn sorted_words(value: &str) -> String {
     let mut words: Vec<&str> = value.split_whitespace().collect();
     words.sort_unstable();
     words.join(" ")
@@ -258,24 +225,6 @@ pub fn type_problem(meta: &Meta) -> Option<MetadataRefusal> {
     )
 }
 
-/// `keyBits(jwk)`: -1 for a key whose size says nothing here.
-fn key_bits(jwk: &Json) -> i64 {
-    match (jwk["kty"].as_str(), jwk["n"].as_str()) {
-        (Some("RSA"), Some(n)) => {
-            let bytes = crate::js::node_base64url(n);
-            let zeros = bytes.iter().take_while(|b| **b == 0).count();
-            i64::try_from((bytes.len() - zeros) * 8).unwrap_or(i64::MAX)
-        }
-        (Some("EC"), _) => match jwk["crv"].as_str() {
-            Some("P-256" | "secp256k1") => 256,
-            Some("P-384") => 384,
-            Some("P-521") => 521,
-            _ => 0,
-        },
-        _ => -1,
-    }
-}
-
 fn is_loopback(host: &str) -> bool {
     ["127.0.0.1", "::1", "[::1]", "localhost"].contains(&host)
 }
@@ -306,7 +255,11 @@ impl Reports<'_> {
         self.implicit_refusal(&grants, &strings(meta, "response_types"))
             .or_else(|| self.confidential_refusal(meta, &grants))
             .or_else(|| self.oauth21_refusal(meta, &grants))
-            .or_else(|| self.fapi_refusal(meta))
+            .or_else(|| {
+                let fapi = crate::fapi::Fapi::of(self.settings);
+                let no = fapi.registration_refusal(meta)?;
+                refused(no.code, no.error, no.description)
+            })
             .or_else(|| Self::redirect_refusal(&strings(meta, "redirect_uris")))
     }
 
@@ -439,190 +392,6 @@ impl Reports<'_> {
         None
     }
 
-    // `fapi.registrationRefusal()`.
-    fn fapi_refusal(&self, meta: &Meta) -> Option<MetadataRefusal> {
-        let profile = self.fapi();
-        if profile.is_empty() {
-            return None;
-        }
-        let advanced = profile == "1-advanced";
-        let second = self.forbids_rotation();
-        let name = match profile.as_str() {
-            "1-advanced" => {
-                "FAPI 1.0 Part 2: Advanced Security Profile (final)"
-            }
-            "2-message-signing" => {
-                "FAPI 2.0 Message Signing (final), over FAPI 2.0 Security \
-                 Profile (final)"
-            }
-            "2-security" => "FAPI 2.0 Security Profile (final)",
-            _ => "FAPI 1.0 Part 1: Baseline Security Profile (final)",
-        };
-        let said = |code, error, why: String| {
-            refused(
-                code,
-                error,
-                format!("{why} ({name}, oauth2.fapi={profile})."),
-            )
-        };
-        let method = text(meta, "token_endpoint_auth_method");
-        let mut methods: Vec<&str> = if advanced || second {
-            ADVANCED_METHODS.to_vec()
-        } else {
-            BASELINE_METHODS.to_vec()
-        };
-        if second && self.flag("oauth2.fapiAllowClientAttestation") {
-            methods.extend(ATTESTATION_METHODS);
-        }
-        if !method.is_empty() && !methods.contains(&method.as_str()) {
-            return said(
-                codes::STS_REG_0174,
-                METADATA,
-                format!(
-                    "token_endpoint_auth_method \"{method}\" is not one a \
-                     client of this profile may use; it is one of {} ({})",
-                    methods.join(", "),
-                    if advanced {
-                        "Part 2 section 5.2.2 items 14 and 16"
-                    } else {
-                        "section 5.2.2 item 4"
-                    }
-                ),
-            );
-        }
-        if text(meta, "backchannel_token_delivery_mode") == "push" {
-            return said(
-                codes::STS_REG_0198,
-                METADATA,
-                "backchannel_token_delivery_mode \"push\" is not allowed \
-                 under this profile; register poll or ping (FAPI-CIBA section \
-                 5.2.2 item 3)"
-                    .to_string(),
-            );
-        }
-        if advanced || second {
-            if let Some((code, why)) = Self::advanced_problem(meta, second) {
-                return said(code, METADATA, why);
-            }
-        }
-        let allowed = |uri: &String| {
-            url::Url::parse(uri).is_ok_and(|url| {
-                let loopback = ["localhost", "127.0.0.1", "[::1]"]
-                    .contains(&url.host_str().unwrap_or_default());
-                url.scheme() == "https"
-                    || (second && url.scheme() == "http" && loopback)
-            })
-        };
-        let mut plain = strings(meta, "redirect_uris");
-        plain.retain(|uri| !allowed(uri));
-        if !plain.is_empty() {
-            return said(
-                codes::STS_REG_0176,
-                REDIRECT,
-                format!(
-                    "every redirect URI must use the https scheme; {} does \
-                     not (section 5.2.2 item 20)",
-                    plain.join(", ")
-                ),
-            );
-        }
-        let keys = meta.get("jwks").and_then(|set| set["keys"].as_array());
-        let least = if second {
-            FAPI2_MIN_EC_BITS
-        } else {
-            MIN_EC_BITS
-        };
-        for key in keys.into_iter().flatten() {
-            let bits = key_bits(key);
-            let small = (key["kty"] == "RSA" && bits < MIN_RSA_BITS)
-                || (key["kty"] == "EC" && bits < least);
-            if small {
-                let kid = match string_of(key.get("kid")) {
-                    kid if kid.is_empty() => kid,
-                    kid => format!("\"{kid}\" "),
-                };
-                return said(
-                    codes::STS_REG_0175,
-                    METADATA,
-                    format!(
-                        "jwks key {kid}is {} of {bits} bits; RSA keys must be \
-                         {MIN_RSA_BITS} bits or more and EC keys {least} or \
-                         more ({})",
-                        string_of(key.get("kty")),
-                        if second {
-                            "FAPI 2.0 section 5.4.1 items 4-5"
-                        } else {
-                            "section 5.2.2 items 5-6"
-                        }
-                    ),
-                );
-            }
-        }
-        None
-    }
-
-    // `advancedRegistrationProblem()`: FAPI 1.0 Advanced and FAPI 2.0.
-    fn advanced_problem(
-        meta: &Meta,
-        second: bool,
-    ) -> Option<(ErrorCode, String)> {
-        let (types, algs): (&[&str], &[&str]) = if second {
-            (&["code"], &["PS256", "ES256", "EdDSA"])
-        } else {
-            (&["code id_token", "code"], &["PS256", "ES256"])
-        };
-        let mut bad: Vec<String> = strings(meta, "response_types")
-            .iter()
-            .map(|one| sorted_words(one))
-            .collect();
-        bad.retain(|one| !types.contains(&one.as_str()));
-        if !bad.is_empty() {
-            return Some((
-                codes::STS_REG_0178,
-                format!(
-                    "response_types {} is not one this profile allows; it \
-                     allows {} ({})",
-                    Json::from(bad),
-                    types.join(" and "),
-                    if second {
-                        "FAPI 2.0 section 5.3.2.2 item 1"
-                    } else {
-                        "Part 2 section 5.2.2 item 2"
-                    }
-                ),
-            ));
-        }
-        for member in SIGNING_ALG_MEMBERS {
-            let value = text(meta, member);
-            if !value.is_empty() && !algs.contains(&value.as_str()) {
-                return Some((
-                    codes::STS_REG_0177,
-                    format!(
-                        "{member} \"{value}\" is not {} ({})",
-                        algs.join(" or "),
-                        if second {
-                            "FAPI 2.0 section 5.4.1"
-                        } else {
-                            "Part 2 section 8.6"
-                        }
-                    ),
-                ));
-            }
-        }
-        ENCRYPTION_ALG_MEMBERS
-            .into_iter()
-            .find(|member| text(meta, member) == "RSA1_5")
-            .map(|member| {
-                (
-                    codes::STS_REG_0177,
-                    format!(
-                        "{member} \"RSA1_5\" may not be used (Part 2 section \
-                         8.6.1)"
-                    ),
-                )
-            })
-    }
-
     // RFC 9700 sections 2.1 and 2.6.
     fn redirect_refusal(uris: &[String]) -> Option<MetadataRefusal> {
         uris.iter().find_map(|uri| {
@@ -694,18 +463,6 @@ mod tests {
              string; scope must be a string."
         );
         assert!(type_problem(&meta(json!({ "scope": "a" }))).is_none());
-    }
-
-    #[test]
-    fn a_key_is_measured_without_its_leading_zeros() {
-        let of = |bytes: &[u8]| {
-            key_bits(&json!({ "kty": "RSA",
-                              "n": sts_crypto::b64::encode(bytes) }))
-        };
-        assert_eq!(of(&[0, 1, 1]), 16);
-        assert_eq!(of(&[]), 0);
-        assert_eq!(key_bits(&json!({ "kty": "OKP" })), -1);
-        assert_eq!(key_bits(&json!({ "kty": "EC", "crv": "P-192" })), 0);
     }
 
     #[test]

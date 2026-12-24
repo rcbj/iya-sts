@@ -58,7 +58,8 @@ impl FamilyPorts for NoFamilies {}
 /// for a push, and would hold the thread its own signature needs. Nor do
 /// SAML's, which wait for a service provider's metadata, and what writes as
 /// they do, or federation's, which dial a partner; or those on a person's
-/// DIDs, which fetch the document of one.
+/// DIDs, which fetch the document of one; or a decision of an access request,
+/// which signs the approval on that pool.
 #[tracing::instrument(level = "debug")]
 pub fn acts_on_crypto(family: &str) -> bool {
     !matches!(
@@ -67,6 +68,7 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "caep"
             | "risc"
             | "signals"
+            | "oidfed"
             | "saml2"
             | "saml11"
             | "wsfed"
@@ -75,6 +77,8 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "device-compliance"
             | "federation"
             | "oid4vc/person-dids"
+            | "authzen-requests"
+            | "uma"
     )
 }
 
@@ -139,6 +143,12 @@ pub fn family_of(path: &str) -> &'static str {
         "ldap/peps" => return "xacml",
         // The AuthZEN API's own tab, under the policies' path.
         "xacml/authzen" => return "authzen",
+        "xacml/authzen/approve-access-request"
+        | "xacml/authzen/deny-access-request"
+        | "xacml/authzen/revoke-access-request"
+        | "xacml/authzen/cancel-access-request" => {
+            return "authzen-requests";
+        }
         "applications/fga-enable"
         | "applications/fga-disable"
         | "applications/fga-create-policy"
@@ -160,6 +170,13 @@ pub fn family_of(path: &str) -> &'static str {
         one if one.starts_with("tls/trust/") => {
             return "client-truststore";
         }
+        // `common/credential_graph.ts`, over the same register's acts.
+        "tokens/credential" => return "delegation",
+        // A claim set, beside the tokens' and the assertions'.
+        "kerberos/claims" => return "kerberos-claims",
+        _ if under.starts_with("kerberos/claims/") => {
+            return "kerberos-claims";
+        }
         _ => {}
     }
     let page = under.strip_prefix("console/").unwrap_or("");
@@ -177,6 +194,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scim" => "scim",
         "gnap" => "gnap",
         "conditional-access" => "conditional-access",
+        "uma" => "uma",
         "xacml" | "pep-audit" => "xacml",
         // One family with four `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",
@@ -189,10 +207,12 @@ pub fn family_of(path: &str) -> &'static str {
         "risc" => "risc",
         "signals" => "signals",
         "spiffe" => "spiffe",
+        "oidfed" => "oidfed",
         "federation" => "federation",
         "saml2" | "saml-idp-initiated" => "saml2",
         "saml11" => "saml11",
         "wsfed" => "wsfed",
+        "kerberos" => "kerberos",
         "delegation" => "delegation",
         "roles" => "roles",
         "permissions" => "permissions",
@@ -200,6 +220,7 @@ pub fn family_of(path: &str) -> &'static str {
         "claims" => "claims",
         "userinfo-claims" => "userinfo-claims",
         "saml-attributes" => "saml-attributes",
+        "saml-assertions" => "saml-assertions",
         "policies" => "policies",
         "sessions" => "sessions",
         "tokens" => "tokens",

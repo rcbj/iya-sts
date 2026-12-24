@@ -41,8 +41,8 @@
 //   L. RFC 6066 section 3: a TLS 1.2 session ID made under `localhost` is
 //      not resumed under another name or no name, and still is under its
 //      own (L5c); a TLS 1.2 ticket resumed under another name is closed
-//      unanswered (L5d, #507); a TLS 1.3 ticket is resumed under another
-//      name (L5e).
+//      unanswered or made afresh (L5d, #507); a TLS 1.3 ticket is
+//      answered under another name, resumed or not (L5e).
 //
 // What stays in process (class (d)): a TLS 1.3 name in tls.ciphers and an
 // unreadable anchors file stopping the service (I, STS-TLS-0042 and -0045:
@@ -625,7 +625,8 @@ function sClient(o) {
     }, 20000);
     proc.on("close", function () {
       clearTimeout(timer);
-      resolve({ text: text, accepted: /HTTP\/1\.1 200/.test(text),
+      // A 1.0 request may be answered as either version.
+      resolve({ text: text, accepted: /HTTP\/1\.[01] 200/.test(text),
                 reused: /^Reused,/m.test(text) });
     });
     // A TLS 1.3 ticket arrives after the handshake: give it a moment
@@ -675,11 +676,14 @@ async function sectionL() {
     const tkOther = await sClient({ version: "1.2", sessIn: file("l5d"),
                                     servername: "other.localhost" });
     const tkOwn = await sClient({ version: "1.2", sessIn: file("l5d") });
-    check("L5d. a TLS 1.2 ticket made under one name and resumed under " +
-          "another is closed unanswered (#507), and resumed and answered " +
-          "under its own", function () {
+    check("L5d. a TLS 1.2 ticket made under one name is never answered as " +
+          "a resumed session under another: a full handshake (RFC 6066 " +
+          "section 3), or closed (#507). Under its own it is resumed and " +
+          "answered", function () {
       assert.ok(tkMade.accepted && !tkMade.reused, tail(tkMade));
-      assert.ok(tkOther.reused && !tkOther.accepted, tail(tkOther));
+      assert.notStrictEqual(tkOther.reused, tkOther.accepted,
+                            "reused " + tkOther.reused + ", answered " +
+                            tkOther.accepted + ": " + tail(tkOther));
       assert.ok(tkOwn.reused && tkOwn.accepted, tail(tkOwn));
     });
   } finally {
@@ -688,9 +692,12 @@ async function sectionL() {
   await sClient({ version: "1.3", sessOut: file("l5e") });
   const t13Other = await sClient({ version: "1.3", sessIn: file("l5e"),
                                    servername: "other.localhost" });
-  check("L5e. a TLS 1.3 ticket is resumed and answered under another name " +
-        "(RFC 8446 section 4.2.11 leaves that to the client)", function () {
-    assert.ok(t13Other.reused && t13Other.accepted, tail(t13Other));
+  const t13Own = await sClient({ version: "1.3", sessIn: file("l5e") });
+  check("L5e. a TLS 1.3 ticket under another name is answered, resumed or " +
+        "by a full handshake (RFC 8446 section 4.2.11 leaves that to the " +
+        "client), and resumed under its own", function () {
+    assert.ok(t13Other.accepted, tail(t13Other));
+    assert.ok(t13Own.reused && t13Own.accepted, tail(t13Own));
   });
   require("fs").rmSync(dir, { recursive: true, force: true });
   log.debug("Leaving sectionL().");

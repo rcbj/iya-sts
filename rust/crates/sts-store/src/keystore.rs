@@ -37,6 +37,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::mode::Mode;
+use sts_core::realm_lifecycle::{ForgetsRealm, RealmLifecycle};
 use sts_core::secrets::{KeyNormalizer, KmsCrypto, RemoteKek, Secret, Secrets};
 use sts_core::settings::Settings;
 use sts_crypto::secrets::{self, KekInput};
@@ -344,10 +345,32 @@ pub struct DataKeys {
     /// (`unwrapLater()`).
     me: std::sync::Weak<DataKeys>,
     /// The DEKs a KMS unwrap is running for, one at a time each.
+    // realm: only while one request runs.
     unwrapping: Mutex<HashSet<String>>,
     /// `clusterReadsBoundEnvelopes()`'s answer: whether a value may be
     /// written bound to its record ([`DataKeys::write_bound`]).
     bound: std::sync::atomic::AtomicBool,
+    /// Which realms are gone; every keystore of a store has it
+    /// ([`DataKeys::start`]).
+    lifecycle: Option<Arc<RealmLifecycle>>,
+}
+
+/// The settings and the realms of the service a keystore is of.
+type Service = (Arc<Settings>, Arc<RealmLifecycle>);
+
+/// A REALM'S DATA KEYS GO WITH IT (Node's `dropDeks()`): the removal deletes
+/// their row, and a realm made again under the id that sealed under one held
+/// here would write what opens nowhere after a restart.
+impl ForgetsRealm for DataKeys {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        let realm = dek_realm(id);
+        let mut st = self.state();
+        st.deks.retain(|_, rec| rec.realm != realm);
+        st.dirty.retain(|(_, of)| *of != realm);
+        // Chosen again when next asked for.
+        st.active.clear();
+    }
 }
 
 /// What a sealed value is opened as (`open()`'s options): the realm it must
@@ -411,7 +434,7 @@ impl DataKeys {
         kek: Vec<u8>,
         kek_is_text: bool,
         driver: Arc<dyn Driver>,
-        settings: Option<Arc<Settings>>,
+        of: Option<Service>,
     ) -> Result<Arc<DataKeys>, String> {
         let input = if kek_is_text {
             KekInput::Text(
@@ -426,7 +449,7 @@ impl DataKeys {
             kek_is_text,
             true,
             Some(driver),
-            settings,
+            of,
         )))
     }
 
@@ -435,8 +458,9 @@ impl DataKeys {
         kek_is_text: bool,
         stored: bool,
         driver: Option<Arc<dyn Driver>>,
-        settings: Option<Arc<Settings>>,
+        of: Option<Service>,
     ) -> DataKeys {
+        let (settings, lifecycle) = of.unzip();
         DataKeys {
             kek,
             kek_is_text,
@@ -449,6 +473,7 @@ impl DataKeys {
             me: std::sync::Weak::new(),
             unwrapping: Mutex::new(HashSet::new()),
             bound: std::sync::atomic::AtomicBool::new(true),
+            lifecycle,
         }
     }
 
@@ -460,11 +485,10 @@ impl DataKeys {
     pub fn durable_remote(
         remote: Arc<dyn RemoteKek>,
         driver: Arc<dyn Driver>,
-        settings: Option<Arc<Settings>>,
+        of: Option<Service>,
     ) -> Arc<DataKeys> {
         Arc::new_cyclic(|me| {
-            let mut keys =
-                DataKeys::bare(None, false, true, Some(driver), settings);
+            let mut keys = DataKeys::bare(None, false, true, Some(driver), of);
             keys.remote = Some(remote);
             keys.me = me.clone();
             keys
@@ -556,9 +580,11 @@ impl DataKeys {
     /// Elsewhere a keystore with no key, which seals nothing.
     pub async fn start(
         settings: Arc<Settings>,
-        mode: &Mode,
+        lifecycle: &Arc<RealmLifecycle>,
         driver: Option<Arc<dyn Driver>>,
     ) -> Result<Arc<DataKeys>, String> {
+        let mode = lifecycle.mode();
+        let service = Some((settings.clone(), lifecycle.clone()));
         if !DataKeys::persists(&settings, mode) {
             return Ok(DataKeys::none());
         }
@@ -576,7 +602,7 @@ impl DataKeys {
         let secrets = secrets_reader(settings.clone());
         let keys = match secrets.read_kek(mode).await? {
             Secret::Value { bytes, text } => {
-                DataKeys::durable(bytes, text, driver, Some(settings))?
+                DataKeys::durable(bytes, text, driver, service)?
             }
             Secret::Remote(handle) => {
                 tracing::info!(
@@ -584,12 +610,22 @@ impl DataKeys {
                      wrapped and unwrapped there.",
                     handle.label()
                 );
-                DataKeys::durable_remote(handle, driver, Some(settings))
+                DataKeys::durable_remote(handle, driver, service)
             }
         };
+        lifecycle.forgotten_by(&keys);
         keys.load(true).await?;
         keys.ensure_digest_key().await;
         Ok(keys)
+    }
+
+    /// Whether the realm was removed here and not made again: no key of it
+    /// is taken from the store, whose removal may not be written yet, and
+    /// none is owed to it.
+    fn is_gone(&self, realm: &str) -> bool {
+        self.lifecycle
+            .as_ref()
+            .is_some_and(|l| !l.accepts_rows(realm))
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -770,6 +806,11 @@ impl DataKeys {
             rec.wrapped = secrets::wrap_dek(input, key, &rec.aad())
                 .map_err(|e| e.to_string())?;
         }
+        // Work that outlived its realm seals under a key nobody keeps: what
+        // it writes is stored nowhere either.
+        if self.is_gone(realm) {
+            return Ok(rec);
+        }
         st.deks.insert(rec.id.clone(), rec.clone());
         st.dirty.insert((scope.to_string(), realm.to_string()));
         Ok(rec)
@@ -917,6 +958,28 @@ impl DataKeys {
                 None
             }
         }
+    }
+
+    /// The data key a value of this label is sealed under in this realm as
+    /// things are; none is made.
+    // Hot path (every transaction of a realm's entries): no span.
+    pub(crate) fn key_in_use(
+        &self,
+        label: &str,
+        realm: &str,
+    ) -> Option<String> {
+        let mut st = self.state();
+        let (realm, cls) = (dek_realm(realm), dek_class(label));
+        self.current(&mut st, "service", &realm, &cls)
+            .map(|rec| rec.id)
+    }
+
+    /// The realm's row lacks a key held here: it is written again before
+    /// anything else is ([`DataKeys::settle`]).
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn owe(&self, realm: &str) {
+        let row = ("service".to_string(), dek_realm(realm));
+        self.state().dirty.insert(row);
     }
 
     /// `ensureDek()`: the DEK a value of this label in this realm will be
@@ -1194,6 +1257,7 @@ impl DataKeys {
     /// what is sealed under a key that is in no row opens nowhere after a
     /// restart. The row stays owed, and is written by whoever asks next.
     pub async fn settle(&self) -> Result<(), String> {
+        crate::carried::may_wait("the keystore's turn");
         let _one = self.writing.lock().await;
         let Some(driver) = self.driver.clone() else {
             return Ok(());
@@ -1222,6 +1286,13 @@ impl DataKeys {
                     self.prune_digest_keys(&material);
                 }
                 Ok(None) => {}
+                // Removed while its row was on the way, by this process or,
+                // as the store says, by another: nothing is owed, and what
+                // was sealed under it is left out for the same reason.
+                Err(e)
+                    if self.is_gone(&realm)
+                        || e.ends_with(&crate::realm_rows::removed(&realm)) => {
+                }
                 Err(e) => {
                     let why = format!(
                         "{}keystore: the \"{}\" data-key row could not be \
@@ -1308,6 +1379,9 @@ impl DataKeys {
         })?;
         let scope = str_of(&row, "scope");
         let realm = str_of(&row, "realm");
+        if self.is_gone(&realm) {
+            return Ok(0);
+        }
         let mut adopted = 0;
         let mut st = self.state();
         for one in row["deks"].as_array().cloned().unwrap_or_default() {
@@ -1461,13 +1535,25 @@ impl DataKeys {
                 e
             )
         })?;
+        self.load_from(&rows, fatal).await
+    }
+
+    /// The data keys among key rows somebody has read. Who opens the other
+    /// rows of a read takes these from the same one: a realm another node
+    /// makes between two reads has a row under a key the first did not show.
+    #[tracing::instrument(level = "debug", skip(self, rows))]
+    pub(crate) async fn load_from(
+        &self,
+        rows: &[(String, String)],
+        fatal: bool,
+    ) -> Result<usize, String> {
         self.state().reloaded_at = Some(Instant::now());
         let mut adopted = 0;
         for (row_key, material) in rows {
             if !row_key.starts_with(DEK_ROW_PREFIX) {
                 continue;
             }
-            match self.adopt(&row_key, &material, fatal) {
+            match self.adopt(row_key, material, fatal) {
                 Ok(n) => adopted += n,
                 Err(e) if fatal => return Err(e),
                 Err(e) => tracing::error!("keystore: {}.", e),

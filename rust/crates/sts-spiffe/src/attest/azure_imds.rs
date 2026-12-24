@@ -80,6 +80,7 @@ pub struct AzureImds {
     outbound: Arc<dyn Outbound>,
     api: Option<Arc<dyn AzureApi>>,
     /// Tenant ids by the URL they were looked up at.
+    // realm: holds nothing of a realm.
     tenant_ids: Mutex<BTreeMap<String, String>>,
 }
 

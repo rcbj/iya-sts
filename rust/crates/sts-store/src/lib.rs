@@ -14,7 +14,13 @@
 
 #![forbid(unsafe_code)]
 
+// The integration tests' support, which a test in here uses as well, names
+// this crate from outside.
+#[cfg(test)]
+extern crate self as sts_store;
+
 pub mod batch;
+mod carried;
 pub mod clean_up;
 pub mod cluster_secrets;
 pub mod codec;
@@ -38,10 +44,12 @@ pub mod model;
 pub mod origin;
 pub mod persistence;
 pub mod postgres;
+pub mod realm_rows;
 pub mod replication;
 pub mod schema;
 pub mod sealed_rows;
 pub mod sealed_settings;
+pub mod seq_allocator;
 pub mod shadow;
 pub mod side;
 pub mod transactions;

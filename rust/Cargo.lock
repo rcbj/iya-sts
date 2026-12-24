@@ -5202,6 +5202,7 @@ dependencies = [
  "serde_json",
  "sts-audit",
  "sts-authn",
+ "sts-cache",
  "sts-core",
  "sts-credentials",
  "sts-crypto",
@@ -5226,6 +5227,7 @@ dependencies = [
 name = "sts-authzen"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "regex",
  "serde_json",
  "sts-core",
@@ -5406,7 +5408,9 @@ dependencies = [
  "sts-core",
  "sts-credentials",
  "sts-crypto",
+ "sts-directory",
  "sts-http",
+ "sts-ldap",
  "sts-pki",
  "sts-store",
  "sts-threads",
@@ -5485,6 +5489,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "url",
 ]
 
@@ -5561,6 +5566,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
+ "futures-util",
  "indexmap 2.14.2",
  "regex",
  "serde",
@@ -5893,6 +5899,7 @@ dependencies = [
  "sts-deliveries",
  "sts-directory",
  "sts-http",
+ "sts-oidfed",
  "sts-pdp",
  "sts-registers",
  "sts-store",
@@ -5917,6 +5924,20 @@ dependencies = [
  "sts-credentials",
  "sts-crypto",
  "sts-oauth",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "sts-oidfed"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "serde_json",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
  "tokio",
  "tracing",
  "url",
@@ -5988,6 +6009,7 @@ dependencies = [
 name = "sts-registers"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "icu_locale",
  "indexmap 2.14.2",
  "jsonschema",
@@ -6000,6 +6022,7 @@ dependencies = [
  "sts-ldap",
  "sts-model",
  "sts-policy",
+ "sts-store",
  "sts-xacml",
  "tracing",
  "url",
@@ -6024,6 +6047,7 @@ dependencies = [
  "postgres-openssl",
  "prost",
  "prost-types",
+ "regex",
  "reqwest 0.12.28",
  "roxmltree",
  "rustix",
@@ -6054,6 +6078,7 @@ dependencies = [
  "sts-mgmt-api",
  "sts-oauth",
  "sts-oid4vc",
+ "sts-oidfed",
  "sts-pap",
  "sts-pdp",
  "sts-pki",
@@ -6068,6 +6093,7 @@ dependencies = [
  "sts-tls",
  "sts-transactions",
  "sts-trust",
+ "sts-uma",
  "sts-ws-federation",
  "sts-ws-trust",
  "sts-xacml",
@@ -6244,6 +6270,19 @@ dependencies = [
  "tokio",
  "tracing",
  "unicode-normalization",
+ "url",
+]
+
+[[package]]
+name = "sts-uma"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+ "sts-core",
+ "sts-pap",
+ "sts-xacml",
+ "tracing",
  "url",
 ]
 

@@ -28,7 +28,6 @@ use std::sync::{Arc, Mutex};
 use axum::body::Body;
 use axum::http::Request;
 use serde_json::{json, Map, Value as Json};
-use sts_core::errors::ErrorCode;
 use sts_core::mode::Mode;
 use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
@@ -206,8 +205,26 @@ impl SetupPorts for Fake {
         }
         t
     }
-    fn retire(&self, _realm: &str) -> Result<Json, (ErrorCode, Vec<String>)> {
-        Ok(json!({ "ok": true }))
+    fn person_act(
+        &self,
+        _: &str,
+        _: &Json,
+        _: Option<&sts_mgmt_api::gate::Caller>,
+    ) -> Option<sts_mgmt_api::setup::Answered> {
+        None
+    }
+    fn later(
+        &self,
+        _: sts_mgmt_api::setup::Later,
+    ) -> sts_mgmt_api::setup::Retiring<'_> {
+        Box::pin(async {
+            sts_mgmt_api::setup::Answered::ok(json!({ "ok": true }))
+        })
+    }
+    fn retire(&self, _: String) -> sts_mgmt_api::setup::Retiring<'_> {
+        Box::pin(async {
+            sts_mgmt_api::setup::Answered::ok(json!({ "ok": true }))
+        })
     }
 }
 
@@ -538,6 +555,7 @@ async fn admin_api_answers_as_node_does() {
         case: Mutex::new(0),
     });
     let services = Arc::new(Services {
+        passwords: Arc::new(sts_mgmt_api::router::NoPasswordScreen),
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings: settings.clone(),
         mode: mode.clone(),

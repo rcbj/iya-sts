@@ -262,10 +262,9 @@ impl Turn<'_> {
         let answer = if Profile::of(record).is_some() {
             let flow = Flow {
                 fapi_key: flow.fapi_key.clone(),
-                fapi_nonce: held.dpop_resource_nonce.clone(),
                 ..Flow::default()
             };
-            self.fapi_profile(record, &flow, &access)
+            self.fapi_profile(record, &flow, &access, &held.dpop_resource_nonce)
         } else {
             self.dial().profile(record, "fedUserinfoUrl", &access)
         };

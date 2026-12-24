@@ -41,6 +41,7 @@ use sts_oid4vc::proofs::{
 use sts_oid4vc::sd_jwt::{self, Holder, NewSdJwtVc};
 use sts_oid4vc::status::tsl_mdoc_uri;
 use sts_oid4vc::{js, VcError, VcResult};
+use sts_pki::x509::read::Certificate;
 
 use super::keys::{RealmJose, CREDENTIAL, SIGNED_METADATA};
 use super::ports::{ByStatus, NoKem, Trusted};
@@ -374,6 +375,42 @@ impl Vc {
         match self.inserted(asked, "/.well-known/jwt-vc-issuer").await {
             Err(refused) => refused,
             Ok((_, base)) => Vc::jwt_issuer_document(&base),
+        }
+    }
+
+    /// `GET /admin-api/mdoc-iaca`: the P-256 Issuing Authority CA's
+    /// certificate, made on the first call.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn console_iaca(&self, base: &str) -> Answered {
+        let made = async {
+            self.keys.mdoc(base.trim_end_matches('/'), "").await?;
+            let anchors = self.keys.mdoc_anchors().await?;
+            let pem = anchors.into_iter().next().unwrap_or_default();
+            let read = Certificate::from_pem(&pem).map_err(|e| {
+                VcError::coded(e.to_string(), codes::STS_PKI_0288)
+            })?;
+            Ok::<_, VcError>((pem, read))
+        };
+        match made.await {
+            Ok((pem, read)) => Answered::ok(json!({
+                "certificatePem": format!("{}\n", pem.trim_end()),
+                "subject": read.subject(),
+                "notBefore": sts_core::time::iso(read.not_before),
+                "notAfter": sts_core::time::iso(read.not_after),
+            })),
+            Err(why) => {
+                tracing::error!(
+                    "{}the mdoc authority could not be minted: {}",
+                    sts_core::log::tag(codes::STS_PKI_0288),
+                    why.message
+                );
+                Answered {
+                    status: 500,
+                    body: json!({ "ok": false, "errors": [
+                        "The mdoc authority could not be minted."] }),
+                    code: Some(codes::STS_PKI_0288),
+                }
+            }
         }
     }
 

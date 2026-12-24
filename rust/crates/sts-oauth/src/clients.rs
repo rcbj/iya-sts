@@ -66,6 +66,8 @@ pub trait Clients: Send + Sync {
     fn holds_permission(&self, _client_id: &str, _id: &str) -> bool {
         false
     }
+    /// Every permission [`Clients::holds_permission`] says yes to.
+    fn permissions_held_by(&self, client_id: &str) -> Vec<String>;
     /// `forPermission(id)`: the identifier of the application defining a
     /// permission, by its whole identifier.
     fn permission_defined_by(&self, _id: &str) -> Option<String> {
@@ -148,6 +150,11 @@ pub trait Clients: Send + Sync {
     /// `client_name`, '' for none or a client that was not registered.
     fn registered_client_name(&self, _client_id: &str) -> String {
         String::new()
+    }
+    /// `applications.redirectOriginsOfRealm()`: who may put the OP iframe
+    /// in a frame.
+    fn redirect_origins_of_realm(&self) -> Vec<String> {
+        Vec::new()
     }
     /// The entry's display name (`entry.name`), or the client_id.
     fn name_of(&self, client_id: &str) -> String {
@@ -559,6 +566,11 @@ impl Clients for RegisterClients {
         ] {
             config[member] = flag(fields, field);
         }
+        // Named only where it is so: its request objects are held to more.
+        let manner = fields.get("appFederationRegistration");
+        if sts_oidfed::registration::is_automatic(manner) {
+            config["federation_registration"] = json!("automatic");
+        }
         // #290's eleven (`clientResponseMembersOf()`): a member that is not
         // set is ABSENT, which each reader takes as "not registered".
         if let Some(out) = config.as_object_mut() {
@@ -687,6 +699,11 @@ impl Clients for RegisterClients {
     #[tracing::instrument(level = "debug", skip(self))]
     fn holds_permission(&self, client_id: &str, id: &str) -> bool {
         self.registry.holds_permission(client_id, id)
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn permissions_held_by(&self, client_id: &str) -> Vec<String> {
+        self.registry.permissions_held_by(client_id)
     }
 
     #[tracing::instrument(level = "debug", skip(self))]
@@ -837,6 +854,11 @@ impl Clients for RegisterClients {
             .get(client_id.trim())
             .map(|e| values_of(e["fields"].get("oauthGlobalConsentWithdrawn")))
             .unwrap_or_default()
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn redirect_origins_of_realm(&self) -> Vec<String> {
+        self.registry.redirect_origins_of_realm()
     }
 
     #[tracing::instrument(level = "debug", skip(self))]

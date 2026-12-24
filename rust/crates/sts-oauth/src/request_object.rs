@@ -24,8 +24,7 @@
 //! object (five parts) is refused `invalid_request_object`
 //! (`STS-OAUTH-0355`'s code, with a sentence saying this runtime opens none
 //! yet), as is a client whose keys are only at a `jwks_uri`; the
-//! certificate chain and revocation of a key carrying `x5c`, OpenID
-//! Federation's proof claims and FAPI's lifetime rules are not asked. The
+//! certificate chain and revocation of a key carrying `x5c` are not asked. The
 //! `jti` history is this process's (Node's is the used-assertion store).
 
 use std::collections::HashMap;
@@ -113,6 +112,7 @@ pub struct RequestObjects {
     pub pushed: Arc<PushedRequests>,
     pub now_s: Arc<dyn Fn() -> i64 + Send + Sync>,
     /// The `jti`s accepted, `client jti` → expiry (s).
+    // realm: every row runs out by itself.
     pub seen: Mutex<HashMap<String, i64>>,
 }
 
@@ -568,6 +568,30 @@ impl RequestObjects {
             return Err(refusal(codes::STS_OAUTH_0371, "invalid_request_object", format!(
                 "the query says response_type \"{}\" and the request object says \"{}\". A client may duplicate a parameter in the query for backward compatibility (RFC 9101 section 5), and OpenID Connect Core section 6.1 says response_type MUST then match.",
                 s(query.get("response_type")), s(claims.get("response_type")))));
+        }
+        let manner = client.get("federation_registration");
+        if sts_oidfed::registration::is_automatic(manner) {
+            let skew = self.settings.value_of("oidfed.clockSkewS").as_int();
+            let problem = sts_oidfed::registration::proof_claims_problem(
+                &claims,
+                sts_oidfed::registration::Proof::Request,
+                client_id,
+                issuer,
+                (self.now_s)() as f64,
+                skew.max(0) as f64,
+            );
+            if !problem.is_empty() {
+                return Err(refusal(
+                    codes::STS_OIDFED_0067,
+                    "invalid_request_object",
+                    format!(
+                        "the request object of {client_id}, a relying party \
+                         registered automatically through an OpenID \
+                         Federation: {problem} (OpenID Federation 1.1 \
+                         section 12.1.1.1)."
+                    ),
+                ));
+            }
         }
         let params = Self::parameters_from(&claims, query, client_id);
         let once = self.once_of(&claims, client_id);

@@ -21,7 +21,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_crypto::signer::{InPlace, SoftwareKey};
 use sts_crypto::xmldsig::{verify_xml_signature, VerifyOptions};
-use sts_saml::assertion::AttributeRow;
+use sts_saml::assertion::{AttributeRow, Instants};
 use sts_saml::binding::node_base64;
 use sts_saml::saml11::Attribute11;
 use sts_ws_trust::credential::DelegationElement;
@@ -223,6 +223,7 @@ impl Claims for Facts<'_> {
         format!("{} {} wstrust", held.join(" "), s(&app["clientId"]))
     }
 
+    fn issued(&self, _: &str, _: &Instants, _: &str, _: &str) {}
     fn may_act(&self, sub: &str) -> Option<Json> {
         Some(self.of("mayAct")[sub].clone()).filter(|v| !v.is_null())
     }
@@ -387,8 +388,15 @@ fn signed_tokens(body: &str, world: &World) {
     }
 }
 
+fn is_assertion(one: &&Record) -> bool {
+    matches!(one, Record::Assertion { .. })
+}
+
+/// What the vectors hold. They do not hold the assertions, which Node's
+/// builders record: [`assertions_are_recorded`] asks for those.
 fn recorded(all: &[Record]) -> Json {
     all.iter()
+        .filter(|one| !is_assertion(one))
         .map(|one| match one {
             Record::Authenticated {
                 name,
@@ -416,6 +424,7 @@ fn recorded(all: &[Record]) -> Json {
                 "errorCode": code.as_str(), "codedElsewhere": true,
                 "application": application, "note": fault.name() }),
             Record::Act(one) => act(one),
+            Record::Assertion { .. } => Json::Null,
             Record::Sighting {
                 applies_to,
                 saml2,
@@ -432,6 +441,20 @@ fn recorded(all: &[Record]) -> Json {
                             "samlEntityId": applies_to } } }),
         })
         .collect()
+}
+
+/// An assertion in the answer is in the records, under its own identifier.
+fn assertions_are_recorded(got: &Outcome) {
+    let made: Vec<_> = got.records.iter().filter(is_assertion).collect();
+    let answered = got.code.is_none() && got.body.contains("<saml:Assertion ");
+    assert!(
+        made.len() <= 1 && (!answered || made.len() == 1),
+        "{made:?}"
+    );
+    if let (true, Some(Record::Assertion { id, .. })) = (answered, made.first())
+    {
+        assert!(got.body.contains(id.as_str()), "{id}");
+    }
 }
 
 /// The answer to a case, with these one-time values.
@@ -555,6 +578,7 @@ fn disagreements(
         differs("body", json!(masked(&got.body)), &theirs);
     }
     signed_tokens(&got.body, &world);
+    assertions_are_recorded(&got);
     let client = got.records.iter().any(|one| {
         matches!(
             one,

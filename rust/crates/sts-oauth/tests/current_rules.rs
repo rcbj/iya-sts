@@ -42,6 +42,9 @@ impl Clock for Pinned {
 /// `declares` lists `openid tickets`; every other client declares nothing.
 struct Declared;
 impl sts_oauth::clients::Clients for Declared {
+    fn permissions_held_by(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
     fn client_config_of(&self, _: &str) -> Json {
         sts_oauth::clients::unknown_client()
     }
@@ -348,6 +351,7 @@ fn endpoint(w: &World, people: Arc<Dora>) -> TokenEndpoint {
         ciba: None,
         consents: None,
         offers: none_offered(),
+        uma: Default::default(),
         fine: Arc::default(),
         did: Arc::default(),
         servers: None,
@@ -568,6 +572,9 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
 /// A client with a secret, which it authenticates with by any method.
 struct WithSecret;
 impl sts_oauth::clients::Clients for WithSecret {
+    fn permissions_held_by(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
     fn client_config_of(&self, _: &str) -> Json {
         let mut one = sts_oauth::clients::unknown_client();
         one["known"] = json!(true);

@@ -9,17 +9,21 @@
 //! single request; an application that enforces fine-grained authorization
 //! and whose policy cannot be used is one of those.
 //!
-//! The Access Request and Approval Profile is not ported, so an approval a
-//! PEP presents is `approval_unverifiable`, as it is in Node with the
-//! profile off: it is audited, answered with its reason, and adds nothing to
-//! the question. UMA is not either: an evaluation about a `uma_resource` is
-//! not applicable, since no resource was ever registered: a denial.
+//! An approval a PEP presents is a fact of the question only once this realm
+//! verified it for the same caller, application and question; anything else
+//! is audited, answered with its reason, and adds nothing. A denial whose
+//! policy says how it may be requested carries the way to.
+//!
+//! An evaluation about a `uma_resource` is User-Managed Access's to decide, by
+//! the layers its own grant asks.
 
 use serde_json::{json, Map, Value};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_xacml::request::{Request, Response};
 
+use crate::access_request::shown::{reevaluation, Unused, Verified};
+use crate::access_request::terms_of;
 use crate::caller;
 use crate::catalogue::{self, Row};
 use crate::exchange::{self, EntryKind, ExchangeWorld, Plan, TokenExchange};
@@ -82,6 +86,18 @@ pub struct Unusable {
     pub policy: String,
 }
 
+/// A denial whose policy says how it may be requested.
+pub struct Requestable<'a> {
+    pub body: &'a Value,
+    pub terms: Value,
+    pub caller: &'a str,
+    pub application: &'a str,
+    /// The base URL the question was asked at.
+    pub base: &'a str,
+    /// The asker's `Accept-Language`.
+    pub languages: &'a str,
+}
+
 /// What the answers stand on.
 pub trait World: ExchangeWorld + Candidates {
     fn realm(&self) -> String;
@@ -99,7 +115,28 @@ pub trait World: ExchangeWorld + Candidates {
         request: &mut Request,
         resolve: bool,
     ) -> Result<(Decided, DecidedBy), Unusable>;
+    /// Whether an approval is one of this realm's for this very question.
+    fn approval(
+        &self,
+        presented: &Value,
+        body: &Value,
+        caller: &str,
+        application: &str,
+    ) -> Result<Verified, Unused>;
+    /// The members a denial that may be requested adds to its context, and
+    /// `None` where it is an ordinary one.
+    fn requestable(
+        &self,
+        denied: Requestable<'_>,
+    ) -> Option<Map<String, Value>>;
     fn audit(&self, row: &Recorded);
+    /// A question about a resource registered under User-Managed Access, and
+    /// the code of one that could not be decided.
+    fn decide_uma(
+        &self,
+        asked: &Evaluation,
+        application: &str,
+    ) -> (Outcome, Option<&'static str>);
     /// The decision monitor's count, for the `authzen` PEP.
     fn count(&self, decision: &str);
     /// The first 16 hex digits of the text's SHA-256, '' where it could not
@@ -146,6 +183,9 @@ struct Judged {
     by: Option<DecidedBy>,
 }
 
+/// The approval a question presented, and what became of it.
+type Presented = Option<Result<Verified, Unused>>;
+
 /// One request's answers, over the world it is asked in.
 pub struct Evaluator<'w> {
     world: &'w dyn World,
@@ -155,6 +195,7 @@ pub struct Evaluator<'w> {
     scope: Vec<String>,
     /// The base URL the request was asked at.
     base: String,
+    languages: String,
 }
 
 impl<'w> Evaluator<'w> {
@@ -185,7 +226,15 @@ impl<'w> Evaluator<'w> {
             world,
             caller,
             base: base.to_string(),
+            languages: String::new(),
         }
+    }
+
+    /// The asker's `Accept-Language`, for what is written for a person.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub fn speaking(mut self, languages: &str) -> Evaluator<'w> {
+        self.languages = languages.to_string();
+        self
     }
 
     fn binding(&self) -> TokenExchange<'w> {
@@ -255,7 +304,12 @@ impl<'w> Evaluator<'w> {
         let asked = map::read(body, &self.rows)?;
         let application =
             caller::application_of(&self.scope, &asked.application)?;
-        let judged = match self.judge(&asked, &application) {
+        let presented: Presented = asked.approval.as_ref().map(|one| {
+            self.world
+                .approval(one, body, self.caller.name(), &application)
+        });
+        let verified = presented.as_ref().and_then(|one| one.as_ref().ok());
+        let judged = match self.judge(&asked, &application, verified) {
             Ok(judged) => judged,
             Err(unusable) => {
                 self.record_unusable(&asked, &application, id, at, &unusable);
@@ -263,7 +317,6 @@ impl<'w> Evaluator<'w> {
             }
         };
         let outcome = &judged.outcome;
-        let presented = asked.approval.is_some();
         let code = if outcome.fault {
             Some(judged.fault.unwrap_or(codes::STS_AUTHZEN_0028.as_str()))
         } else if !outcome.obligation_problems.is_empty() {
@@ -271,13 +324,37 @@ impl<'w> Evaluator<'w> {
         } else if !outcome.undischargeable.is_empty() {
             Some(codes::STS_AUTHZEN_0029.as_str())
         } else {
-            presented.then_some(codes::STS_AUTHZEN_0084.as_str())
+            let unused = presented.as_ref().and_then(|one| one.as_ref().err());
+            unused.map(|why| {
+                match why {
+                    Unused::Unverifiable => codes::STS_AUTHZEN_0084,
+                    Unused::Expired => codes::STS_AUTHZEN_0085,
+                    Unused::OutOfScope => codes::STS_AUTHZEN_0086,
+                }
+                .as_str()
+            })
         };
-        self.audit(
-            "authzen.decision",
-            code,
-            decision_text(&asked, &application, id, at, &judged),
-        );
+        let denial = self.denial(body, &application, outcome);
+        let mut said = decision_text(&asked, &application, id, at, &judged);
+        match &presented {
+            Some(Ok(held)) => said.push_str(&format!(
+                "; an approval was presented and verified ({})",
+                held.task_id
+            )),
+            Some(Err(why)) => said.push_str(&format!(
+                "; an approval was presented and not used: {}",
+                why.reason()
+            )),
+            None => {}
+        }
+        if let Some(denial) = &denial {
+            said.push_str(&format!(
+                "; the denial is requestable ({})",
+                denial["evaluation_id"].as_str().unwrap_or("")
+            ));
+        }
+        said.push('.');
+        self.audit("authzen.decision", code, said);
         if outcome.fault {
             tracing::error!(
                 "{}authzen: the PDP could not evaluate a request: {}",
@@ -299,13 +376,40 @@ impl<'w> Evaluator<'w> {
         if !outcome.obligations.is_empty() {
             context.insert("obligations".into(), json!(outcome.obligations));
         }
-        if presented {
-            context.insert("reason".into(), json!("approval_unverifiable"));
-            context.insert("next_action".into(), json!("none"));
+        let is_requestable = denial.is_some();
+        context.extend(denial.unwrap_or_default());
+        if let Some(verdict) = &presented {
+            let decision = outcome.decision;
+            context.extend(reevaluation(verdict, decision, is_requestable));
         }
         Ok(Item::Decided {
             decision: outcome.decision,
             context,
+        })
+    }
+
+    /// Only a policy's own denial may be requested: never a fault, nor a
+    /// permit whose obligation the caller could not take.
+    fn denial(
+        &self,
+        body: &Value,
+        application: &str,
+        outcome: &Outcome,
+    ) -> Option<Map<String, Value>> {
+        let is_denied = !outcome.fault
+            && !outcome.decision
+            && matches!(
+                outcome.xacml_decision.as_str(),
+                "Deny" | "NotApplicable"
+            );
+        let terms = terms_of(&outcome.advice).filter(|_| is_denied)?;
+        self.world.requestable(Requestable {
+            body,
+            terms,
+            caller: self.caller.name(),
+            application,
+            base: &self.base,
+            languages: &self.languages,
         })
     }
 
@@ -381,13 +485,10 @@ impl<'w> Evaluator<'w> {
         &self,
         asked: &Evaluation,
         application: &str,
+        approval: Option<&Verified>,
     ) -> Result<Judged, Unusable> {
         if asked.resource_type == UMA_RESOURCE_TYPE {
-            let outcome = Outcome {
-                xacml_decision: "NotApplicable".to_string(),
-                why: "no such UMA resource of this resource server".to_string(),
-                ..Outcome::default()
-            };
+            let (outcome, fault) = self.world.decide_uma(asked, application);
             self.world.count(if outcome.fault {
                 "Indeterminate"
             } else {
@@ -395,7 +496,7 @@ impl<'w> Evaluator<'w> {
             });
             return Ok(Judged {
                 outcome,
-                fault: None,
+                fault,
                 by: None,
             });
         }
@@ -418,7 +519,7 @@ impl<'w> Evaluator<'w> {
                 caller: self.caller.name(),
                 application,
                 fga: is_own,
-                approval: None,
+                approval: approval.map(|held| held.facts.clone()),
             },
         );
         let resolve = self.resolves(&asked.subject_type);
@@ -643,7 +744,7 @@ impl<'w> Evaluator<'w> {
                 Kind::Resource => one.resource_id = candidate.clone(),
                 Kind::Action => one.action_name = candidate.clone(),
             }
-            match self.judge(&one, &application) {
+            match self.judge(&one, &application, None) {
                 Ok(judged) if judged.outcome.fault => faults += 1,
                 Ok(judged) if judged.outcome.decision => {
                     permitted.push(candidate);
@@ -838,11 +939,5 @@ fn decision_text(
             out.push_str(&format!("{words}{all}"));
         }
     }
-    if asked.approval.is_some() {
-        out.push_str(
-            "; an approval was presented and not used: approval_unverifiable",
-        );
-    }
-    out.push('.');
     out
 }

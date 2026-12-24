@@ -30,6 +30,7 @@ struct Bucket {
 
 pub(crate) struct Budget {
     windows: Arc<dyn SharedWindows>,
+    // realm: every row runs out by itself.
     held: Mutex<HashMap<String, Bucket>>,
 }
 

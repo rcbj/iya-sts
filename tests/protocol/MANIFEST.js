@@ -2724,6 +2724,12 @@ const JOBS = [
   // enrolment (STS-VC-0093) (multi_account_protocols, multi_account_sessions).
   { file: 'sts_multi_account_rules.js', browser: false, local: true,
     optIn: '444' },
+  // #444: OpenID Connect Session Management with somebody signed in —
+  // session_state over the browser state in every response mode, the
+  // cookie's attributes, a sign-out clearing it, and whose origins may frame
+  // the OP iframe (tests/session_management.js's endpoint half).
+  { file: 'sts_session_management_signed_in.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the portal's API — a realm's custom attributes in a product
   // realm (STS-LDAP-0169/0206/0207/0208/0164, STS-PORTAL-0626..0629), the
   // delegate search (STS-PORTAL-0620, the stsProvisionedBy stamp refused at
@@ -3249,6 +3255,13 @@ const JOBS = [
   // the client truststore and removes it.
   { file: 'sts_authzen_search_access.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): the access requests' own rules — one decision and one
+  // request of several at once, the hosted form, the approver's page, the
+  // catalogs, the actor, bundles, callbacks and expiry
+  // (authzen_access_request, authzen_access_request_nodes). Posts three
+  // outside test Roots to the client truststore; waits for a scheduler run.
+  { file: 'sts_authzen_access_request_rules.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the AuthZEN tab's view and its acts' effects
   // (authzen_admin).
   { file: 'sts_authzen_admin_view.js', browser: false, local: true,
@@ -3269,6 +3282,16 @@ const JOBS = [
   // one, the switch, and a restriction holding what is issued
   // (conditional_access, conditional_access_doors).
   { file: 'sts_conditional_access_wire.js', browser: false, local: true,
+    optIn: '444' },
+  // The uma.* settings (#444): twelve of the fifteen, each one acting on
+  // what a client, a resource owner or an administrator is answered (the
+  // other three are sts_uma_codes.js's).
+  { file: 'sts_uma_settings.js', browser: false, local: true,
+    optIn: '444' },
+  // What else decides a UMA permission (#444): the fine-grained and the
+  // issuance policy, an obligation nobody can discharge, a withdrawal
+  // (uma_grant F, I, X2, R1, N4).
+  { file: 'sts_uma_layers.js', browser: false, local: true,
     optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through
   // /admin-api, in a development and a product realm — the device grant
@@ -3324,6 +3347,10 @@ const JOBS = [
   // a setting's label and description only for a request naming a language,
   // changes nothing else, and never the OpenAPI document.
   { file: 'sts_server_prose.js',         browser: false },
+  // The /admin-api reads no other job asks for (#444): the directory's
+  // lists, the policy forms, feature settings, TLS key exchanges and the
+  // account review.
+  { file: 'sts_admin_reads.js',          browser: false },
   // #64's addresses: an administrator's verified, a person's own change
   // pending until its link is followed, and the recovery-code reset.
   { file: 'sts_email_verification.js',   browser: false },

@@ -544,6 +544,42 @@ impl Vc {
         })
     }
 
+    /// `openid_credential_verifier` metadata, for the realm's Entity
+    /// Configuration.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn federation_metadata(&self, base: &str) -> Option<Json> {
+        use sts_oid4vc::ports::HeldKey as _;
+        let key = self.request_signer().and_then(|key| {
+            let mut jwk = key.public_jwk()?;
+            jwk["use"] = json!("sig");
+            jwk["alg"] = json!(key.alg());
+            jwk["kid"] = json!(key.kid());
+            Ok(jwk)
+        });
+        let keys: Vec<Json> = key.into_iter().collect();
+        let names = Registry::get().asymmetric_jose_names();
+        let answers = format!("{base}/oid4vp/response");
+        let mut told = Map::new();
+        for (name, value) in [
+            ("client_name", json!("OpenID4VP Verifier")),
+            ("jwks", json!({ "keys": keys })),
+            ("response_uris", json!([answers])),
+            ("redirect_uris", json!([answers])),
+            (
+                "vp_formats_supported",
+                dcql::formats_supported(
+                    &self.algorithms,
+                    &self.mdoc_verifier().cose_algs(),
+                ),
+            ),
+        ] {
+            told.insert(name.to_string(), value);
+        }
+        let algs = self.algorithms.offered(&names);
+        told.extend(sts_oid4vc::siop::client_metadata(&algs));
+        Some(Json::Object(told))
+    }
+
     /// `verifierAttestation()`: its JWT and the `sub` it names.
     fn attestation(
         &self,

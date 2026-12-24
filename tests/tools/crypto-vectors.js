@@ -6745,6 +6745,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                      return require('./passkey-policy-vectors.js')
                        .build(ROOT);
                    } },
+                 // User-Managed Access without a socket (#444):
+                 // tests/tools/uma-vectors.js.
+                 { file: 'uma-node.json',
+                   build: function () {
+                     return require('./uma-vectors.js')
+                       .build(ROOT);
+                   } },
                  // A person's identity verifications (#444):
                  // tests/tools/identity-verification-vectors.js.
                  { file: 'identity-verifications-node.json',
@@ -6757,6 +6764,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'frontchannel-node.json',
                    build: function () {
                      return require('./frontchannel-vectors.js').build(ROOT);
+                   } },
+                 // OpenID Connect Session Management (#444):
+                 // tests/tools/session-management-vectors.js.
+                 { file: 'session-management-node.json',
+                   build: function () {
+                     return require('./session-management-vectors.js')
+                       .build(ROOT);
                    } },
                  // The authorization server's core (#444, phase 5):
                  // tests/tools/oauth-vectors.js.
@@ -6872,6 +6886,18 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./ssf-vectors.js').build(ROOT);
                    } },
+                 // OpenID Federation's documents (#444, the `oidfed` slice),
+                 // tests/tools/oidfed-vectors.js, and a realm that answers
+                 // with them, tests/tools/oidfed-entity-vectors.js.
+                 { file: 'oidfed-node.json',
+                   build: function () {
+                     return require('./oidfed-vectors.js').build(ROOT);
+                   } },
+                 { file: 'oidfed-entity-node.json',
+                   build: function () {
+                     return require('./oidfed-entity-vectors.js')
+                       .build(ROOT);
+                   } },
                  // Transaction replay protection (#444, #2447):
                  // tests/tools/transactions-vectors.js.
                  { file: 'transactions-node.json',
@@ -6883,6 +6909,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'wsfed-encryption-node.json',
                    build: function () {
                      return require('./wsfed-encryption-vectors.js')
+                       .build(ROOT);
+                   } },
+                 // A person's Kerberos keys from a password (#444):
+                 // tests/tools/krb5-person-keys-vectors.js.
+                 { file: 'krb5-person-keys-node.json',
+                   build: function () {
+                     return require('./krb5-person-keys-vectors.js')
                        .build(ROOT);
                    } },
                  // The token exchange's types, the `act` chain and who

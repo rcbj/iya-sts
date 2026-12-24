@@ -41,6 +41,7 @@ impl CibaDelivery {
             }),
             super::deliveries::ports(parts),
         );
+        parts.lifecycle.forgotten_by(&queue);
         let notices = Arc::new(QueuedNotices {
             queue: queue.clone(),
             tokens: OnceLock::new(),

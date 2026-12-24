@@ -279,6 +279,7 @@ pub struct Principals {
     making: Mutex<()>,
     /// The realms whose configured accounts are in the store, by the
     /// context they came from.
+    // realm: forgotten with it.
     placed: Mutex<BTreeMap<String, Arc<Context>>>,
 }
 
@@ -364,17 +365,6 @@ impl Principals {
         }
         placed.insert(id.to_string(), ctx.clone());
         ctx
-    }
-
-    /// Writes a principal's sign-out into its row, whose own instants stand
-    /// where they are later. Answers whether it has one.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn stamp(&self, p: &Principal) -> bool {
-        self.rows
-            .update(&p.key(), |row| {
-                *row = with_sign_out(row.take(), &p.sign_out);
-            })
-            .is_some()
     }
 
     /// A removed realm, forgotten.
@@ -695,6 +685,39 @@ impl RealmPrincipals {
             }
             held.keys = BTreeMap::new();
             held.retained = Vec::new();
+        }
+        Some(held)
+    }
+
+    /// `all()`: every principal held for this realm.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn every(&self) -> Vec<Principal> {
+        self.all
+            .rows
+            .in_realm(&self.ctx.kerberos.id)
+            .entries()
+            .iter()
+            .filter_map(|(_, row)| principal_of(row))
+            .collect()
+    }
+
+    /// Changes the sign-out of a principal there is, and answers it as it
+    /// is then. The row is read again under the lock: what another request
+    /// wrote since the look-up stands.
+    #[tracing::instrument(level = "debug", skip(self, change))]
+    pub fn change_sign_out(
+        &self,
+        name: &[String],
+        realm: &str,
+        change: impl FnOnce(&mut SignOut),
+    ) -> Option<Principal> {
+        let found = self.find(name, realm)?;
+        let _making = self.making();
+        let mut held = self.row(&found.key()).unwrap_or(found);
+        let before = held.sign_out;
+        change(&mut held.sign_out);
+        if held.sign_out != before {
+            self.put(&held);
         }
         Some(held)
     }
