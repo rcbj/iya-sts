@@ -118,7 +118,7 @@ const REFRESH_EARLY = 30;
 const POPUP_STATE_PREFIX = 'popup.';
 const POPUP_CHANNEL = 'sts-console-signin';
 // What a page held when a sign-in had to leave it (#508), kept across the
-// redirect and put back after, for at most RESTORE_MAX_AGE_MS.
+// redirect and put back after (`common/web_page_state.ts`).
 const RESTORE_KEY = 'sts-console-restore';
 // What `sendOnce()` answers when the request needs a sign-in first.
 const NEEDS_SIGN_IN = { needsSignIn: true };
@@ -1598,7 +1598,7 @@ class ConsoleRuntime extends SpaClient {
       this.openSection = WebNavSections.initial(this.openSection,
         WebShell.sectionKeyOf(shell.sections, active));
     }
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     // THE PAGE FOOTER the shell drew (`common/web_footer.ts`), below the
     // frame and so below the runtime facts at the foot of the card: one
     // footer element, in the console's language. With the version the shell
@@ -1912,7 +1912,7 @@ class ConsoleRuntime extends SpaClient {
   drawProblem(title: string, detail: string, more?: string): void {
     // No tabbed page is drawn, so a fragment change has no trail to redraw.
     this.trailOf = null;
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     const footer = WebFooter.drawnIn(this.env.document, this.t);
     WebSafeDom.render(this.env.document.body,
       '<div class="shell"><div ' +
@@ -1961,7 +1961,7 @@ class ConsoleRuntime extends SpaClient {
       ? '<div id="' + WebShell.ACCOUNTS_ID + '" class="usermenuaccounts">' +
         WebShell.accountItems(this.accounts, this.subject, t) + '</div>'
       : '';
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     const footer = WebFooter.drawnIn(this.env.document, t);
     WebSafeDom.render(this.env.document.body,
       ConsoleRuntime.realmLinks(
@@ -3041,7 +3041,7 @@ class ConsoleRuntime extends SpaClient {
       }
       const publicKey: Json = Object.assign({}, ceremony.options || {});
       publicKey.challenge = WebWebAuthn.bytes(ceremony.challenge);
-      publicKey.rp = publicKey.rp || { id: ceremony.rpId, name: 'Iya STS' };
+      publicKey.rp = publicKey.rp || { id: ceremony.rpId, name: 'Iya-STS' };
       publicKey.user = Object.assign({}, ceremony.user, {
         id: WebWebAuthn.bytes(ceremony.user.id) });
       publicKey.pubKeyCredParams = (publicKey.algorithms || []).map(

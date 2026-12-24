@@ -95,13 +95,13 @@ waitForTheService()
 {
   local deadline code
   deadline=$(( $(date +%s) + ${STS_TEST_READY_SECONDS:-180} ))
-  echo "Waiting for IYA STS at ${STS_URL} ..."
+  echo "Waiting for Iya-STS at ${STS_URL} ..."
   while :;
   do
     code="$(probe "${STS_URL}/healthcheck")"
     if [ "${code}" = "200" ];
     then
-      echo "IYA STS is answering at ${STS_URL}."
+      echo "Iya-STS is answering at ${STS_URL}."
       return 0
     fi
     if [ "$(date +%s)" -ge "${deadline}" ];

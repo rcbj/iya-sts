@@ -645,7 +645,7 @@ async function refreshTrust(url, current, options) {
     // NOT fatal and named rather than swallowed: the service may be mid-restart
     // or simply gone, and the job about to run will say so far more usefully
     // than a runner that stopped here.
-    log.warn('could not re-read IYA STS\'s certificate from ' + url +
+    log.warn('could not re-read Iya-STS\'s certificate from ' + url +
              trust.CERTIFICATE_PATH + ' (' + e.message + '); the next job ' +
              'runs with the anchor this run already had.');
     log.debug('Leaving refreshTrust(). Not fetched.');
@@ -1062,9 +1062,9 @@ function writeHtml(runDir, results, meta) {
   };
   let html = '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>IYA STS tests — ' + escapeHtml(meta.runId) + '</title>' +
+    '<title>Iya-STS tests — ' + escapeHtml(meta.runId) + '</title>' +
     '<style>' + STYLE + '</style></head><body><div class="wrap">';
-  html += '<h1>IYA STS test report</h1>';
+  html += '<h1>Iya-STS test report</h1>';
   html += '<p class="sub">' + escapeHtml(meta.runId) + ' · ' +
     escapeHtml(meta.host) + ' · node ' + escapeHtml(meta.node) + ' · ' +
     (meta.wallMs / 1000).toFixed(1) + 's wall</p>';
@@ -2225,7 +2225,7 @@ async function main() {
                                    Number(process.env.STS_TEST_SERVICE_WAIT_MS ||
                                           30000));
       instance = { url: opts.serviceUrl, external: true };
-      log.info('driving IYA STS at ' + opts.serviceUrl +
+      log.info('driving Iya-STS at ' + opts.serviceUrl +
                ' (started elsewhere; this runner will not stop it)');
     } catch (e) {
       log.error(e.message);
@@ -2256,7 +2256,7 @@ async function main() {
         portBase: process.env.STS_TEST_PORT_BASE || ''
       });
     } catch (e) {
-      log.error('could not start an IYA STS for the protocol jobs: ' +
+      log.error('could not start an Iya-STS for the protocol jobs: ' +
                 e.message);
       protocolWhy = e.message;
       instance = null;
@@ -2304,7 +2304,7 @@ async function main() {
       // every call, so refreshTrust()'s rewrite reaches them as well.
       serviceTrust.useBundle(trusted.pemPath || '');
     } catch (e) {
-      log.warn('could not fetch IYA STS\'s certificate from ' +
+      log.warn('could not fetch Iya-STS\'s certificate from ' +
                instance.url + trust.CERTIFICATE_PATH + ' (' + e.message +
                '). The protocol jobs will run WITHOUT an anchor for it, so a ' +
                'failure naming DEPTH_ZERO_SELF_SIGNED_CERT or a browser ' +
