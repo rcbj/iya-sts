@@ -105,6 +105,14 @@ const NUMBER = /^-?(0|[1-9][0-9]{0,14})(\.[0-9]{1,8})?$/;
 const UNAVAILABLE = 'What this operation requires could not be read. Try ' +
   'again.';
 
+// Trying again never helps, so it is no 503.
+const FULL = 'The agent holds as many schema versions as it can: ' +
+  CommonProperties.AGENT_SCHEMA_MAX + ' for requests, ' +
+  CommonProperties.AGENT_SCHEMA_MAX + ' for answers and ' +
+  CommonProperties.AGENT_SCHEMA_TOTAL_MAX + ' characters in all, the last ' +
+  'quarter for versions that a security administrator registers. The ' +
+  'operation needs a new one.';
+
 const NOT_DELEGATED = 'No delegation of the agent names that operation, or ' +
   'it is one the agent may never use.';
 
@@ -788,13 +796,15 @@ class AgentSchemas {
 
   // The versions an agent lacks: the first ones, then what its operations
   // need. `held` was read for this.
-  private lacking(held: Json, all: Version[]): Version[] {
+  private lacking(held: Json, all: Version[],
+      operation: string): Version[] {
     const { log, now } = this.deps;
     log.debug("Entering AgentSchemas.lacking().");
     const out = all.some((one) => one.operation === ANY) ? []
       // It was there before its schemas were, or came in by LDAP.
       : AgentSchemas.first('warn', now());
-    this.needs(held).forEach(function (need) {
+    this.needs(held).filter((need) => !operation ||
+        need.operation === operation).forEach(function (need) {
       out.push(...AgentSchemas.missing(all.concat(out), need, now()));
     });
     log.debug("Leaving AgentSchemas.lacking(). " + out.length);
@@ -832,9 +842,11 @@ class AgentSchemas {
       one.operation + ' ' + one.version + ' ' + one.digest).join(', '),
       fullPercent: full };
     let refused: Json = null;
-    if (full > 100) {
-      refused = this.refuse(AgentSchemas.CODE_FULL, 'The agent holds as ' +
-        'many schema versions as it can.');
+    // What a delegation makes leaves room for what somebody registers, so
+    // that whoever delegates cannot keep a stricter version out.
+    if (full > (actor === SERVICE
+      ? CommonProperties.AGENT_SCHEMA_GENERATED_PERCENT : 100)) {
+      refused = this.refuse(AgentSchemas.CODE_FULL, FULL, 'invalid_request');
     } else if (!this.deps.agents().addSchemas(held.identifier, next)) {
       refused = this.refuse(AgentSchemas.CODE_UNAVAILABLE, UNAVAILABLE);
     }
@@ -846,8 +858,8 @@ class AgentSchemas {
       log.warn(errorCodes.tag(AgentSchemas.CODE_NEARLY_FULL) + 'agents: ' +
         'the schema versions of agent ' + held.identifier + ' take ' + full +
         ' percent of what one agent may hold. Once they are full, an ' +
-        'operation that needs a new version is refused. Register another ' +
-        'agent for its next operations.');
+        'operation that needs a new version is refused until a security ' +
+        'administrator registers one, and none is removed to make room.');
     }
     log.debug("Leaving AgentSchemas.store(). " + !refused);
     return refused;
@@ -917,32 +929,36 @@ class AgentSchemas {
 
   /**
    * An agent's versions, after the ones its delegations need were stored.
+   * WHAT IS STORED COMES FROM THE DELEGATIONS AND NEVER FROM A REQUEST: a
+   * request only names which operation's are needed now.
    *
    * @param agentId - the agent, `urn:uuid:` and its id, or the id
+   * @param operation - that operation's alone, so that a full agent still
+   *   uses what it has; every operation's without it
    * @returns a promise of `{ ok: true, all }`, or a refusal
    */
-  async ensure(agentId: string): Promise<Json> {
+  async ensure(agentId: string, operation: string = ''): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering AgentSchemas.ensure().");
     const id = String(agentId).replace(/^urn:uuid:/i, '').toLowerCase();
     let out: Json = null;
     try {
       const now = this.readAgent(id);
-      if (now && !this.lacking(now.held, now.all).length) {
+      if (now && !this.lacking(now.held, now.all, operation).length) {
         log.debug("Leaving AgentSchemas.ensure(). Nothing is missing.");
         return { ok: true, all: now.all };
       }
-      const key = String(realms.currentId() || '') + ' ' + id;
+      const key = JSON.stringify([realms.currentId(), id, operation]);
       let run = now ? this.running.get(key) : undefined;
       if (now && !run) {
-        run = this.alone(id, () => this.complete(id)).finally(() => {
+        run = this.alone(id, () => this.complete(id, operation)).finally(() => {
           this.running.delete(key);
         });
         this.running.set(key, run);
       }
       out = run ? await run : null;
     } catch (e) {
-      log.error(errorCodes.tag(AgentSchemas.CODE_UNAVAILABLE) + 'agents: ' +
+      log.error(errorCodes.tag('STS-AGENT-0853') + 'agents: ' +
         'the schemas of agent ' + id + ' could not be read or stored: ' +
         ((e && (e as Error).message) || e));
     }
@@ -951,7 +967,7 @@ class AgentSchemas {
   }
 
   // What `ensure()` does while no other node does it.
-  private complete(id: string): Json {
+  private complete(id: string, operation: string): Json {
     const { log } = this.deps;
     log.debug("Entering AgentSchemas.complete().");
     const now = this.readAgent(id);
@@ -959,7 +975,7 @@ class AgentSchemas {
       log.debug("Leaving AgentSchemas.complete(). No agent.");
       return this.refuse(AgentSchemas.CODE_UNAVAILABLE, UNAVAILABLE);
     }
-    const added = this.lacking(now.held, now.all);
+    const added = this.lacking(now.held, now.all, operation);
     const refused = added.length
       ? this.store(now.held, added, SERVICE) : null;
     log.debug("Leaving AgentSchemas.complete(). " + added.length);
@@ -1000,7 +1016,7 @@ class AgentSchemas {
       Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering AgentSchemas.check().");
-    const ready = await this.ensure(agentId);
+    const ready = await this.ensure(agentId, transaction.actions[0]);
     if (ready.ok !== true) {
       log.debug("Leaving AgentSchemas.check(). Unavailable.");
       return ready;
@@ -1009,7 +1025,7 @@ class AgentSchemas {
     try {
       out = this.judge(agentId, ready.all, transaction, used);
     } catch (e) {
-      log.error(errorCodes.tag(AgentSchemas.CODE_UNAVAILABLE) + 'agents: a ' +
+      log.error(errorCodes.tag('STS-AGENT-0853') + 'agents: a ' +
         'schema of ' + agentId + ' could not be used: ' +
         ((e && (e as Error).message) || e));
       out = this.refuse(AgentSchemas.CODE_UNAVAILABLE, UNAVAILABLE);
@@ -1051,7 +1067,7 @@ class AgentSchemas {
       .map((use) => AgentSchemas.problem(answers[use],
         this.deps.answer(use, transaction))).filter(Boolean)[0];
     if (fault) {
-      log.error(errorCodes.tag(AgentSchemas.CODE_ANSWER) + 'agents: this ' +
+      log.error(errorCodes.tag('STS-AGENT-0854') + 'agents: this ' +
         'service\'s answer about a transaction of ' + agentId + ' is not ' +
         'what its schema says: ' + fault + ' Nothing was issued.');
       log.debug("Leaving AgentSchemas.judge(). Our own answer.");
@@ -1129,12 +1145,15 @@ class AgentSchemas {
     }
     let out: Json = null;
     try {
-      const ready = await this.ensure(id);
-      out = ready.ok !== true ? ready : await this.alone(id, () =>
+      const ready = await this.ensure(id, operation);
+      // A full agent has room left for this one.
+      const stopped = ready.ok !== true &&
+        errorCodes.codeOf(ready) !== AgentSchemas.CODE_FULL;
+      out = stopped ? ready : await this.alone(id, () =>
         this.add(id, { operation: operation, use: use, source: source,
                        schema: read.schema || null }, actor));
     } catch (e) {
-      log.error(errorCodes.tag(AgentSchemas.CODE_UNAVAILABLE) + 'agents: a ' +
+      log.error(errorCodes.tag('STS-AGENT-0853') + 'agents: a ' +
         'schema of agent ' + id + ' could not be registered: ' +
         ((e && (e as Error).message) || e));
       out = this.refuse(AgentSchemas.CODE_UNAVAILABLE, UNAVAILABLE);
@@ -1170,11 +1189,13 @@ class AgentSchemas {
       one = make('administrator', 'required',
                  AgentSchemas.envelope(ANY, null, null, false));
     } else {
-      const reason = need!.consequential || last!.reason !== 'none'
+      const reason = need!.consequential || (last && last.reason !== 'none')
         ? 'required' : 'none';
       one = make(asked.schema ? asked.source : 'administrator', reason,
         AgentSchemas.envelope(asked.operation,
-          AgentSchemas.resourcesOf(last!), asked.schema
+          last ? AgentSchemas.resourcesOf(last) : need!.resources.length >
+            CommonProperties.AGENT_SCHEMA_RESOURCES ? null
+            : need!.resources.slice().sort(), asked.schema
             ? AgentSchemas.withReason(asked.schema, reason) : null,
           reason === 'required'));
     }
@@ -1190,12 +1211,16 @@ class AgentSchemas {
         'not compile as a JSON Schema.', 'invalid_request');
     }
     const added = [one];
-    if (!refused && asked.operation === ANY) {
-      // One act for every operation that only records a missing reason.
-      this.needs(found.held).forEach(function (each) {
-        added.push(...AgentSchemas.missing(found.all.concat(added), each,
-                                           now()));
-      });
+    if (!refused && asked.use === 'request') {
+      // `*` is one act for every operation that only records a missing
+      // reason. One with no version yet has that of `*` when it gets one.
+      this.needs(found.held).filter((each) => asked.operation === ANY
+        ? !!AgentSchemas.newest(found.all, 'request', each.operation)
+        : each === need || each.operation === asked.operation)
+        .forEach(function (each) {
+          added.push(...AgentSchemas.missing(found.all.concat(added), each,
+                                             now()));
+        });
     }
     refused = refused || this.store(found.held, added, actor);
     log.debug("Leaving AgentSchemas.add(). " + !refused);
@@ -1206,7 +1231,8 @@ class AgentSchemas {
    * An agent's versions, for an administrator.
    *
    * @param held - the agent
-   * @returns `{ versions, fullPercent, reasonOnlyRecorded, unreadable }`
+   * @returns `versions`; `fullPercent` of `maxVersions` and `maxCharacters`,
+   *   and `nearlyFull`; `reasonOnlyRecorded` and `unreadable`
    */
   view(held: Json): Json {
     const { log } = this.deps;
@@ -1234,6 +1260,10 @@ class AgentSchemas {
           : (a.use < b.use ? -1 : a.use > b.use ? 1
             : b.version - a.version)),
       fullPercent: AgentSchemas.fullness(held),
+      nearlyFull: AgentSchemas.fullness(held) >=
+        CommonProperties.AGENT_SCHEMA_WARN_PERCENT,
+      maxVersions: CommonProperties.AGENT_SCHEMA_MAX,
+      maxCharacters: CommonProperties.AGENT_SCHEMA_TOTAL_MAX,
       reasonOnlyRecorded: !all.length && !unreadable ||
         all.some((one) => one.use === 'request' && one.reason === 'warn' &&
           current(one)),
@@ -1251,7 +1281,8 @@ const shared = new AgentSchemas();
  */
 export = {
   AgentSchemas: AgentSchemas,
-  ensure: (agentId: string): Promise<Json> => shared.ensure(agentId),
+  ensure: (agentId: string, operation?: string): Promise<Json> =>
+    shared.ensure(agentId, operation),
   follow: (party: string): Promise<void> => shared.follow(party),
   check: (agentId: string, transaction: Json, used: Used | null):
     Promise<Json> => shared.check(agentId, transaction, used),

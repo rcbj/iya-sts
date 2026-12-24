@@ -324,9 +324,11 @@ class AgentsPage {
     }).join('');
     const notes = [said.unreadable ? 'schemaUnreadable' : '',
       said.reasonOnlyRecorded ? 'schemaReasonOnlyRecorded' : '',
-      said.fullPercent >= 80 ? 'schemaNearlyFull' : ''].filter(Boolean)
+      said.nearlyFull ? 'schemaNearlyFull' : ''].filter(Boolean)
       .map((name) => WebKit.note(t.html('consoleAgents.' + name,
-        { percent: said.fullPercent }))).join('');
+        {}))).join('') + (said.maxVersions ? WebKit.note(t.html(
+      'consoleAgents.schemaLimit', { percent: said.fullPercent,
+        versions: said.maxVersions, characters: said.maxCharacters })) : '');
     return notes + '<table class="grid" id="agent-schemas"><caption>' +
       t.html('consoleAgents.schemas') + '</caption><thead><tr>' +
       ['schemaOperation', 'schemaUseHead', 'schemaVersion',
