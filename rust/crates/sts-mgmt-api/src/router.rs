@@ -600,7 +600,13 @@ async fn received(
         let path = original_url_path(&asked.original_url);
         return named(caller, express_404(&asked.method, &path));
     };
-    let done = receiving.await;
+    let mut done = receiving.await;
+    if let Some(row) =
+        row.filter(|_| (200..300).contains(&done.answered.status))
+    {
+        let body = std::mem::take(&mut done.answered.body);
+        done.answered.body = in_callers_language(row, &asked.headers, body);
+    }
     let mut response = send(&asked.method, &asked.path, row, done.answered);
     if done.close {
         let close = HeaderValue::from_static("close");

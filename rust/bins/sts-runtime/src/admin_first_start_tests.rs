@@ -40,8 +40,17 @@ impl Drop for Scratch {
 
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) async fn started(operator: Json) -> Stack {
-    let settings =
-        Settings::new(operator, crate::test_environment::dials_nobody());
+    started_in(operator, crate::test_environment::dials_nobody()).await
+}
+
+/// The same in an environment of the test's own, for one that gives the
+/// service a peer to dial.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) async fn started_in(
+    operator: Json,
+    env: std::collections::HashMap<String, String>,
+) -> Stack {
+    let settings = Settings::new(operator, env);
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
     stack.admin.dir.reload();

@@ -1624,7 +1624,7 @@ impl OAuthStack {
                 let (me, h) = (me.clone(), h.clone());
                 move |r: AxumRequest| {
                     let (me, h) = (me.clone(), h.clone());
-                    async move { me.token(h, r).await }
+                    async move { Box::pin(me.token(h, r)).await }
                 }
             })
             .fallback(unrouted),
@@ -2484,7 +2484,9 @@ impl OAuthStack {
         fn sendable<T: Send>(t: T) -> T {
             t
         }
-        sendable(self.tokens.answer(&ask)).await.into_response()
+        Box::pin(sendable(self.tokens.answer(&ask)))
+            .await
+            .into_response()
     }
 
     /// `sendAsMetadata()` and `sendOidcMetadata()`: the document of the
