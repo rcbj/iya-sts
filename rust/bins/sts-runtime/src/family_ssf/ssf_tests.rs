@@ -82,6 +82,10 @@ impl Service {
         for (key, value) in more.as_object().unwrap() {
             operator[key] = value.clone();
         }
+        if operator["persistence"]["mode"] != "memory" {
+            // Such a store keeps the people of every run before this one.
+            operator["ldap"]["maxEntries"] = json!(1_000_000);
+        }
         let settings = Arc::new(Settings::new(operator, HashMap::new()));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
@@ -523,7 +527,15 @@ impl Service {
         let body = body.map_or(String::new(), |body| body.to_string());
         let headers = [("Content-Type", "application/json")];
         let said = self.send(method, path, &headers, &body).await;
-        assert!(said.status < 500, "{path}: {}", said.text);
+        // Which of the two refusals of a busy store it was, where it was one.
+        assert!(
+            said.status < 500,
+            "{path}: {} {}; {:?}; {}",
+            said.status,
+            said.text,
+            self.stack.barrier.stats(),
+            self.stack.persistence.status()
+        );
         (said.status, said.json())
     }
 }

@@ -122,6 +122,8 @@ mod let_go;
 mod listener;
 mod listeners;
 mod live_copy;
+#[cfg(test)]
+mod log_secret_tests;
 mod mail;
 mod malware;
 mod minted_index;

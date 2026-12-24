@@ -443,6 +443,13 @@ impl Minted {
         self.flushing.run(|| self.flush_now(keys)).await
     }
 
+    // Hot path (every health answer): no span.
+    pub(crate) fn stands_still(
+        &self,
+    ) -> Option<crate::flush_turn::StandsStill> {
+        self.flushing.stands_still()
+    }
+
     /// This process's turn to take the journal, held until what was taken is
     /// settled or given back.
     #[tracing::instrument(level = "debug", skip_all)]
