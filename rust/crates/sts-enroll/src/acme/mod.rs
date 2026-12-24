@@ -24,12 +24,14 @@
 //! Cells are not ported (`placeRequest()`): a single-cell service places
 //! nothing, which is what this runtime is.
 
+mod account;
 pub mod jws;
 pub mod store;
 
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
+use sts_cluster::scheduler::{release_unless_committed, Claim, ClaimRefused};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::realm;
 
@@ -46,6 +48,9 @@ pub const PREFIX: &str = "/enroll/acme";
 const FAMILY: &str = "acme";
 const ORDERS_PER_PAGE: usize = 100;
 const RENEWAL_RETRY_AFTER_S: i64 = 21600;
+/// How long an account's replaced key stays claimed: long enough for every
+/// node to have heard of the change (`AcmeProperties.KEY_CHANGE_CLAIM_MS`).
+const KEY_CHANGE_CLAIM_MS: f64 = 600_000.0;
 
 /// What each issued profile is, for the directory's `meta.profiles`.
 pub const PROFILE_DESCRIPTIONS: &[(&str, &str)] = &[
@@ -661,12 +666,51 @@ impl Acme {
         }
         let payload =
             jws::read_payload(&parts).map_err(|r| self.send_refusal(ctx, r))?;
+        // WHAT THE ACCOUNT IS NOW, not what it was before the waits above.
+        if let Some(read) = account.take() {
+            account = Some(self.standing(ctx, &read)?);
+        }
         Ok(Signed {
             header,
 
             payload,
             account,
             account_key,
+        })
+    }
+
+    /// `standing(ctx, account)`: the account as it is held now, for a request
+    /// that has waited since it read it. Ended, or given another key, it
+    /// authorizes nothing, and the request is refused as one arriving now
+    /// would be.
+    fn standing(&self, ctx: &Ctx<'_>, read: &Json) -> Result<Json, Reply> {
+        let now = self.store.get_account(str_of(read, "id"));
+        let status = now.as_ref().map_or("gone", |now| str_of(now, "status"));
+        if status != "valid" {
+            return Err(self.problem(
+                ctx,
+                403,
+                "unauthorized",
+                codes::STS_ACME_0023,
+                &format!(
+                    "The account is {status}; a deactivated account \
+                     authorizes nothing (RFC 8555 section 7.3.6)."
+                ),
+                json!({}),
+            ));
+        }
+        now.filter(|now| {
+            str_of(now, "thumbprint") == str_of(read, "thumbprint")
+        })
+        .ok_or_else(|| {
+            self.problem(
+                ctx,
+                400,
+                "malformed",
+                codes::STS_ACME_0024,
+                "The JWS signature does not verify with the account key.",
+                json!({}),
+            )
         })
     }
 
@@ -865,6 +909,49 @@ impl Acme {
     // THE RESOURCES.
     // -----------------------------------------------------------------
 
+    /// `newAccount` with a key that is an account's (section 7.3.1).
+    fn existing_account(&self, ctx: &mut Ctx<'_>, held: &Json) -> Reply {
+        ctx.principal = Some(format!("account:{}", str_of(held, "id")));
+        ctx.target = held
+            .get("entry")
+            .and_then(Entry::from_json)
+            .map(|e| e.uri());
+        self.record(ctx, json!({ "outcome": "answered", "status": 200 }));
+        let body = self.account_json(ctx, held);
+        let location = ctx.account(str_of(held, "id"));
+        self.send_json(ctx, 200, &body, Some(location))
+    }
+
+    /// What an account key or a binding that has opened an account already
+    /// is refused with. THE BINDING IS THE ACCOUNT'S, not its first key's:
+    /// once the account has another key, the first opens nothing, and nor
+    /// does that key with a second binding. A binding whose account nobody
+    /// holds (the request was cut off, or a store kept only for the process
+    /// was started again) still opens it.
+    fn opened_before(
+        &self,
+        ctx: &Ctx<'_>,
+        thumbprint: &str,
+        kid: Option<&str>,
+    ) -> Option<Reply> {
+        let why = if self.store.account_opened_by(thumbprint).is_some() {
+            "This account key has already opened an account."
+        } else if kid.and_then(|k| self.store.account_of_eab(k)).is_some() {
+            "That External Account Binding key has already bound another \
+             account."
+        } else {
+            return None;
+        };
+        Some(self.problem(
+            ctx,
+            403,
+            "unauthorized",
+            codes::STS_ACME_0103,
+            why,
+            json!({}),
+        ))
+    }
+
     async fn new_account(&self, ctx: &mut Ctx<'_>) -> Reply {
         let signed = match self.authenticate(ctx, "jwk").await {
             Ok(s) => s,
@@ -901,16 +988,7 @@ impl Acme {
         if let Some(existing) =
             self.store.account_by_thumbprint(&key.thumbprint)
         {
-            ctx.principal =
-                Some(format!("account:{}", str_of(&existing, "id")));
-            ctx.target = existing
-                .get("entry")
-                .and_then(Entry::from_json)
-                .map(|e| e.uri());
-            self.record(ctx, json!({ "outcome": "answered", "status": 200 }));
-            let body = self.account_json(ctx, &existing);
-            let location = ctx.account(str_of(&existing, "id"));
-            return self.send_json(ctx, 200, &body, Some(location));
+            return self.existing_account(ctx, &existing);
         }
         if body.get("onlyReturnExisting") == Some(&Json::Bool(true)) {
             return self.problem(
@@ -988,6 +1066,10 @@ impl Acme {
         {
             return self.problem(ctx, 403, "unauthorized", codes::STS_ACME_0048, "The entry that External Account Binding key was issued for no longer exists in this realm.", json!({}));
         }
+        // Asked before the binding is spent, and again after the wait.
+        if let Some(no) = self.opened_before(ctx, &key.thumbprint, None) {
+            return no;
+        }
         if let Err(r) = self.core.bind_eab_once(&eab.kid, &key.thumbprint).await
         {
             return self.problem(
@@ -998,6 +1080,15 @@ impl Acme {
                 &r.sentence,
                 json!({}),
             );
+        }
+        // The same request, answered while this one waited.
+        if let Some(opened) = self.store.account_by_thumbprint(&key.thumbprint)
+        {
+            return self.existing_account(ctx, &opened);
+        }
+        let kid = Some(eab.kid.as_str());
+        if let Some(no) = self.opened_before(ctx, &key.thumbprint, kid) {
+            return no;
         }
         let account = self.store.create_account(json!({
             "jwk": key.jwk,
@@ -1049,14 +1140,12 @@ impl Acme {
                     .filter_map(|v| v.as_str().map(str::to_string))
                     .collect();
                 match jws::check_contacts(&contact) {
-                    Ok(c) => account["contact"] = json!(c),
+                    Ok(c) => account = self.store.set_contact(&account, &c),
                     Err(r) => return self.send_refusal(ctx, r),
                 }
             }
             if status == Some("deactivated") {
-                account["status"] = Json::from("deactivated");
-                account["deactivatedAt"] =
-                    Json::from(crate::core::iso(crate::core::now_ms()));
+                account = self.end_account(&account);
                 self.core.audit().record(&json!({
                     "category": "protocol", "action": "enrollment.acme.account.deactivate",
                     "protocol": "ACME", "outcome": "success",
@@ -1066,12 +1155,20 @@ impl Acme {
                     "detail": { "account": account["id"] },
                 }));
             }
-            self.store.save_account(&account);
         }
         self.record(ctx, json!({ "outcome": "answered", "status": 200 }));
         let body = self.account_json(ctx, &account);
         let location = ctx.account(str_of(&account, "id"));
         self.send_json(ctx, 200, &body, Some(location))
+    }
+
+    /// An account deactivated, and the binding that opened it with it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn end_account(&self, account: &Json) -> Json {
+        let ended = self.store.deactivate_account(account);
+        let mark = format!("deactivated:{}", str_of(&ended, "thumbprint"));
+        self.core.move_eab_binding(str_of(&ended, "eabKid"), &mark);
+        ended
     }
 
     async fn orders(&self, ctx: &mut Ctx<'_>, id: &str) -> Reply {
@@ -1207,7 +1304,7 @@ impl Acme {
                 Err(r) => return self.send_refusal(ctx, r),
             },
         };
-        let mut account = signed.account.clone().unwrap_or(json!({}));
+        let account = signed.account.clone().unwrap_or(json!({}));
         let entry = account_entry(&account);
         if body.get("notBefore").is_some() || body.get("notAfter").is_some() {
             return self.problem(
@@ -1464,7 +1561,7 @@ impl Acme {
             })
             .collect();
         let order = self.store.create_order(
-            &mut account,
+            &account,
             json!({
                 "identifiers": identifiers,
                 "profile": profile,
@@ -1713,6 +1810,12 @@ impl Acme {
                 return self.problem(ctx, 500, "serverInternal", codes::STS_ACME_0099, "The server could not finalize the order just now. Retry.", json!({}));
             }
         };
+        // The last question before the certificate is made: the waits above
+        // are long enough for the account to have been ended.
+        if let Err(refused) = self.standing(ctx, &account) {
+            self.core.claims().release(&claim.handle).await;
+            return refused;
+        }
         let of = |t: &str| -> Vec<String> {
             order
                 .get("identifiers")
@@ -2053,12 +2156,18 @@ impl Acme {
         reply
     }
 
+    async fn give_back(&self, taken: &[Claim]) {
+        for claim in taken {
+            self.core.claims().release(&claim.handle).await;
+        }
+    }
+
     async fn key_change(&self, ctx: &mut Ctx<'_>) -> Reply {
         let signed = match self.authenticate(ctx, "kid").await {
             Ok(s) => s,
             Err(r) => return r,
         };
-        let mut account = signed.account.clone().unwrap_or(json!({}));
+        let account = signed.account.clone().unwrap_or(json!({}));
         let payload = signed.payload.clone().unwrap_or(Json::Null);
         let inner = match jws::parse_flattened_object(&payload, "inner JWS") {
             Ok(i) => i,
@@ -2155,11 +2264,85 @@ impl Acme {
             ctx.set("Location", ctx.account(str_of(&holder, "id")));
             return self.problem(ctx, 409, "malformed", codes::STS_ACME_0073, "The new key is already the key of another account (RFC 8555 section 7.3.5).", json!({}));
         }
-        self.store.rekey_account(
-            &mut account,
-            new_key.jwk.clone(),
+        // ONE CHANGE PER KEY, ON EVERY NODE: one that has not heard of a
+        // change made at another would accept a second one signed by the key
+        // the first replaced. And one account per key: another account may be
+        // given the same new key elsewhere.
+        let replaced = [
+            str_of(&account, "id"),
+            &account["keyGen"].as_u64().unwrap_or(0).to_string(),
+            str_of(&account, "thumbprint"),
+        ]
+        .join("|");
+        let becomes = format!("to|{}", new_key.thumbprint);
+        let mut taken: Vec<Claim> = Vec::new();
+        for (value, code, status, why) in [
+            (
+                &replaced,
+                codes::STS_ACME_0072,
+                400,
+                "The account's key is being replaced by another request.",
+            ),
+            (
+                &becomes,
+                codes::STS_ACME_0073,
+                409,
+                "The new key is being made the key of another account (RFC \
+                 8555 section 7.3.5).",
+            ),
+        ] {
+            let claims = self.core.claims();
+            let asked = claims
+                .claim("acme.key-change", value, "", KEY_CHANGE_CLAIM_MS)
+                .await;
+            match asked {
+                // Given back when the change is rolled back, so the owner
+                // can try again. One that stands keeps it until every node
+                // has heard of it.
+                Ok(claim) => {
+                    release_unless_committed(claims, &claim);
+                    taken.push(claim);
+                }
+                Err(ClaimRefused::Held) => {
+                    self.give_back(&taken).await;
+                    return self.problem(
+                        ctx,
+                        status,
+                        "malformed",
+                        code,
+                        why,
+                        json!({}),
+                    );
+                }
+                Err(ClaimRefused::Store(e)) => {
+                    tracing::error!(
+                        "{}acme: a key change could not be claimed ({e}); \
+                         refused.",
+                        sts_core::log::tag(codes::STS_ACME_0099)
+                    );
+                    self.give_back(&taken).await;
+                    return self.problem(
+                        ctx,
+                        500,
+                        "serverInternal",
+                        codes::STS_ACME_0099,
+                        "The server could not change the key just now. Retry.",
+                        json!({}),
+                    );
+                }
+            }
+        }
+        if let Err(refused) = self.standing(ctx, &account) {
+            self.give_back(&taken).await;
+            return refused;
+        }
+        let account = self.store.rekey_account(
+            &account,
+            &new_key.jwk,
             &new_key.thumbprint,
         );
+        self.core
+            .move_eab_binding(str_of(&account, "eabKid"), &new_key.thumbprint);
         self.core.audit().record(&json!({
             "category": "protocol", "action": "enrollment.acme.account.key-change",
             "protocol": "ACME", "outcome": "success",

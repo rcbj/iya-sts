@@ -358,6 +358,27 @@ impl Core {
         result
     }
 
+    /// `moveEabBinding(kid, binding)`: a bound key's binding goes with its
+    /// account, to the key the account has now, or to a name no key has once
+    /// the account is deactivated. The directory can outlive the accounts (a
+    /// store kept only for the process), and the binding is then all that
+    /// says what became of one. A key id that is gone is left gone.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn move_eab_binding(&self, kid: &str, binding: &str) {
+        let Some(entry) = entry_of_credential_id("eab", kid) else {
+            return;
+        };
+        let held = self.read_attribute(&entry, "eab").unwrap_or_default();
+        let mut records = parse_json_values(&held);
+        let bound = records.iter_mut().find(|one| str_of(one, "kid") == kid);
+        let Some(bound) = bound else {
+            return;
+        };
+        bound["boundAccount"] = Json::from(binding);
+        let values: Vec<String> = records.iter().map(stringify).collect();
+        self.write_attribute(&entry, "eab", &values);
+    }
+
     /// `bindEabOnce(kid, accountThumbprint)`: the key id claimed before
     /// the binding is written, so two accounts cannot both bind it.
     #[tracing::instrument(level = "debug", skip(self))]
