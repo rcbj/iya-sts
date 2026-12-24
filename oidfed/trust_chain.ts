@@ -222,6 +222,12 @@ class TrustChain {
       return this.refuse(CODE_CHAIN_SHAPE, 'a Trust Chain is a non-empty ' +
                          'array of Entity Statements (4).');
     }
+    if (jwts.length > 32) {
+      log.debug("Leaving TrustChain.validate(). Too many statements.");
+      return this.refuse(CODE_CHAIN_SHAPE, 'the Trust Chain holds ' +
+                         jwts.length + ' statements, and at most ' +
+                         32 + ' are read.');
+    }
     const now = nowSec();
     const skew = skewSec();
     const claims: Json[] = [];
@@ -524,6 +530,15 @@ class TrustChain {
     return { ok: true, body: String(answer.body || '').trim() };
   }
 
+  /**
+   * Makes the state of a walk: what it has seen, and what it has spent.
+   *
+   * @returns the state, for `resolve()`'s `walk`
+   */
+  static newWalk(): Json {
+    return { seen: {}, fetches: 0, steps: 0, exhausted: false, problems: [] };
+  }
+
   // -------------------------------------------------------------------------
   // THE WALK (10.1): every chain from `entityId` up to a configured Trust
   // Anchor, as arrays of JWTs beginning with `entityId`'s configuration and
@@ -535,6 +550,18 @@ class TrustChain {
     const { log, limits } = this.deps;
     log.debug("Entering TrustChain.walkUp(). " + entityId + ", depth " +
               path.length);
+    // THE FETCH BUDGET DOES NOT BOUND THIS: a statement is fetched once and
+    // remembered, while every path through the same entities is a chain of its
+    // own, and their number grows as hints to the power of depth.
+    walk.steps += 1;
+    if (walk.steps > 1024) {
+      walk.exhausted = true;
+      walk.problems.push('the walk took more than ' +
+                         1024 + ' steps and ' +
+                         'stopped (18.1).');
+      log.debug("Leaving TrustChain.walkUp(). Too many steps.");
+      return [];
+    }
     const ec = await this.configurationOf(entityId, walk);
     if (!ec.ok) {
       walk.problems.push(ec.why);
@@ -588,7 +615,7 @@ class TrustChain {
         out.push([ec.jwt, statement.jwt].concat(chain.length === 1 ? chain
                                                           : chain.slice(1)));
       });
-      if (walk.exhausted) {
+      if (walk.exhausted || out.length >= 64) {
         break;
       }
     }
@@ -618,7 +645,8 @@ class TrustChain {
    * @param entityId - the subject's Entity Identifier
    * @param anchors - the Trust Anchors, possibly narrowed by the caller
    * @param options - `configuration` (the subject's Entity Configuration handed
-   * over rather than fetched) and `audience`
+   * over rather than fetched), `audience`, and `walk`, the state of an
+   * earlier resolution whose statements and budget this one goes on with
    * @returns a promise of the chosen chain, validated, or of why there was none
    */
   async resolve(entityId: string, anchors: TrustAnchor[],
@@ -632,8 +660,9 @@ class TrustChain {
                          'Trust Anchor, so it can trust nobody through a ' +
                          'federation.', 'invalid_trust_anchor');
     }
-    const walk = { seen: {} as Json, fetches: 0, exhausted: false,
-                   problems: [] as string[] };
+    const walk: Json = opts.walk || TrustChain.newWalk();
+    walk.steps = 0;
+    walk.problems = [];
     if (opts.configuration) {
       const given = EntityStatement.verify(opts.configuration,
         (EntityStatement.decode(opts.configuration).claims || {}).jwks,
