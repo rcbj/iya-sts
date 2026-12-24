@@ -188,9 +188,6 @@ class DelegationPolicy {
     MAY_ACT: 'appMayAct'
   });
 
-  // Whether the last read of a person's facts failed, which is said once.
-  private factsUnread = false;
-
   /**
    * Builds a policy over the given dependencies.
    *
@@ -619,16 +616,16 @@ class DelegationPolicy {
     if (wanted) {
       try {
         facts = credentials.delegationFactsOf(wanted) || {};
-        this.factsUnread = false;
       } catch (e) {
         unread = true;
-        // Once until a read succeeds, not once per question.
-        if (!this.factsUnread) {
-          this.factsUnread = true;
+        // Once a minute, whatever else is read meanwhile, not once per
+        // question.
+        const more = require('./log_interval').due('STS-XACML-0361');
+        if (more !== null) {
           log.error(errorCodes.tag('STS-XACML-0361') + 'delegation_policy: ' +
                     'what "' + wanted + '" allows could not be read, and ' +
                     'until it can be, nobody may act for whoever is asked ' +
-                    'about: ' + ((e && e.message) || e));
+                    'about: ' + ((e && e.message) || e) + more);
         }
       }
     }

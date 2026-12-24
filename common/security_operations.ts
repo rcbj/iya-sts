@@ -672,11 +672,13 @@ class SecurityOperations {
     } else if (action === 'update-fields') {
       const named: string[] = [];
       const note = function (name: unknown): void {
+        log.debug("Entering note().");
         const clean = String(name || '').trim().replace(/\.\d+$/, '');
         if (named.indexOf(clean) < 0 &&
             SecurityOperations.isApplicationCredential(clean)) {
           named.push(clean);
         }
+        log.debug("Leaving note().");
       };
       [].concat(body.present === undefined ? [] : body.present)
         .forEach(function (one: unknown) {

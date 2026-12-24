@@ -230,6 +230,38 @@ function childMain() {
          'A9. one answer about an application reads the three entries by ' +
          'name and lists no roles', reads);
 
+    // A fault that lasts, beside reads that succeed, is one line a minute.
+    const interval = require(ROOT + '/common/log_interval');
+    const due = interval.due;
+    const said = [];
+    interval.due = function (code) {
+      const more = due.call(interval, code);
+      said.push(code + (more === null ? ' counted' : ' a line'));
+      return more;
+    };
+    const factsOf = credentials.delegationFactsOf;
+    try {
+      [1, 2, 3].forEach(function () {
+        broken({ groupsOfUser: fails }, function () {
+          return holds('user', 'crq-ordinary');
+        });
+        holds('user', 'crq-ordinary');
+        credentials.delegationFactsOf = fails;
+        decide('crq-ordinary');
+        credentials.delegationFactsOf = factsOf;
+        decide('crq-ordinary');
+      });
+    } finally {
+      interval.due = due;
+      credentials.delegationFactsOf = factsOf;
+    }
+    note(said.length >= 6 && said.every(function (one) {
+      return one.indexOf('STS-XACML-0361') === 0;
+    }) && said.filter(function (one) {
+      return / a line$/.test(one);
+    }).length <= 1, 'A10. a fault that lasts is not logged for every ' +
+         'question, whatever else is read meanwhile', said);
+
     // --- B. who may be acted for --------------------------------------------
     const protocols = ['OAuth 2.0', 'WS-Trust', 'GNAP', 'Kerberos'];
     note(protocols.every(function (protocol) {

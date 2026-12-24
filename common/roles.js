@@ -915,8 +915,6 @@ function consoleRoleGroups(row) {
 // directory entry. For a person, the group index `groupsOfUser()` reads, or
 // `groups` where the caller has them.
 // ---------------------------------------------------------------------------
-let consoleRoleUnread = false;
-
 function consoleRoleEntry(name) {
   log.debug("Entering consoleRoleEntry(). " + name);
   // A directory slot filled by a test may have the listing alone.
@@ -975,19 +973,18 @@ function holdsConsoleRole(kind, name, options) {
         });
       });
     }
-    consoleRoleUnread = false;
   } catch (e) {
     if (asked.unread === 'throw') {
       log.debug("Leaving holdsConsoleRole(). Not read; the caller is told.");
       throw e;
     }
-    // Once until a read succeeds, not once per question.
-    if (!consoleRoleUnread) {
-      consoleRoleUnread = true;
+    // Once a minute, whatever else is read meanwhile, not once per question.
+    const more = require('./log_interval').due('STS-XACML-0361');
+    if (more !== null) {
       log.error(errorCodes.tag('STS-XACML-0361') + 'roles: whether "' + who +
                 '" holds a console role could not be read, and until it can ' +
                 'be, whoever is asked about is taken to hold one: ' +
-                ((e && e.message) || e));
+                ((e && e.message) || e) + more);
     }
     held = true;
   }
