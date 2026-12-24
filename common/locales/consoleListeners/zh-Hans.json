@@ -70,6 +70,7 @@
   "rowRequestsPer": "每个连接的请求数",
   "noLimit": "无限制",
   "rowMaxConnections": "最多打开的连接数",
+  "rowMaxHeaders": "请求标头上限（字节）",
   "rowHttp2": "提供 HTTP/2",
   "rowHttp2Streams": "每个连接同时打开的 HTTP/2 流上限",
   "headInForce": "在此监听器上生效的设置",

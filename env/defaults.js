@@ -78,6 +78,7 @@ var config = {
     headersTimeoutS: 0,             // Request header timeout (s)
     maxRequestsPerSocket: 0,        // Requests per connection
     maxConnections: 0,              // Open connections at most
+    maxHeaderBytes: 65536,          // Request headers at most (bytes)
     http2: true,                    // Offer HTTP/2
     http2MaxConcurrentStreams: 100  // Streams per HTTP/2 connection
   },
@@ -2097,6 +2098,7 @@ var config = {
     headersTimeoutS: -1,                      // Main port: request header timeout (s)
     maxRequestsPerSocket: -1,                 // Main port: requests per connection
     maxConnections: -1,                       // Main port: open connections at most
+    maxHeaderBytes: -1,                       // Main port: request headers at most (bytes)
     http2: "inherit",                         // Main port: offer HTTP/2
     http2MaxConcurrentStreams: -1             // Main port: streams per HTTP/2 connection
   },
@@ -2133,6 +2135,7 @@ var config = {
     headersTimeoutS: -1,                      // Protocol debugger: request header timeout (s)
     maxRequestsPerSocket: -1,                 // Protocol debugger: requests per connection
     maxConnections: -1,                       // Protocol debugger: open connections at most
+    maxHeaderBytes: -1,                       // Protocol debugger: request headers at most (bytes)
     http2: "inherit",                         // Protocol debugger: offer HTTP/2
     http2MaxConcurrentStreams: -1             // Protocol debugger: streams per HTTP/2 connection
   },
@@ -2176,7 +2179,8 @@ var config = {
     keepAliveTimeoutS: -1,    // Revocation (plain HTTP): idle connection kept for (s)
     headersTimeoutS: -1,      // Revocation (plain HTTP): request header timeout (s)
     maxRequestsPerSocket: -1, // Revocation (plain HTTP): requests per connection
-    maxConnections: -1        // Revocation (plain HTTP): open connections at most
+    maxConnections: -1,       // Revocation (plain HTTP): open connections at most
+    maxHeaderBytes: -1        // Revocation (plain HTTP): request headers at most (bytes)
   },
 };
 
