@@ -67,6 +67,11 @@ enum Due {
     Device(Json),
     SessionsRevoked(Json),
     Withdrawn(Withdrawn),
+    ServiceKey {
+        kind: &'static str,
+        rotated: String,
+        reason: &'static str,
+    },
     Policies(PoliciesMoved),
     Entry(Written),
     Members(Arc<Members>),
@@ -111,6 +116,7 @@ impl Due {
             }
             Due::Grant(ended) => format!("p {}", ended.username),
             Due::Withdrawn(of) => format!("a {}", of.identifier),
+            Due::ServiceKey { kind, .. } => format!("k {kind}"),
             Due::Policies(of) => format!("a {}", of.application),
             Due::Entry(written) => format!("p {}", written.username),
             Due::Verified { username, .. }
@@ -298,6 +304,20 @@ impl Here {
             Due::Assurance { username, level } => {
                 self.assurance(rt, &username, &level)
             }
+            Due::ServiceKey {
+                kind,
+                rotated,
+                reason,
+            } => self
+                .service_key_changed(rt, kind, &rotated, reason)
+                .or_else(|e| {
+                    tracing::error!(
+                        "{}ssf: the event of a {kind} key could not be \
+                         sent: {e}",
+                        tag(codes::STS_SSF_0123)
+                    );
+                    Ok(Emitted::default())
+                }),
         }
     }
 }
@@ -505,6 +525,15 @@ impl Hears for Hearing {
                 scope,
                 audience,
             }),
+            Change::ServiceKey {
+                kind,
+                rotated,
+                reason,
+            } => Due::ServiceKey {
+                kind,
+                rotated: rotated.join(", "),
+                reason,
+            },
             Change::PoliciesOfPoint {
                 application,
                 pep,

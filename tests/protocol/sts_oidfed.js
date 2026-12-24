@@ -39,6 +39,12 @@
 //      Identifier with no proof is refused with a 400 and not redirected;
 //      a third registers EXPLICITLY at /oidfed/register and is answered
 //      with a signed explicit-registration-response+jwt.
+//      A registration's metadata is held to what any registration's is,
+//      nothing is registered where it is refused, and a registration ends
+//      with the chain that made it.
+//   7a. THREE LEVELS: a second throwaway realm whose only superior is the
+//      first resolves to the default realm through it, and no longer once
+//      the one between them is suspended.
 //   8. THIS SERVICE AS A FEDERATED RELYING PARTY (#134): an `oidc`
 //      relationship in the throwaway realm names only the default realm's
 //      OP and a Trust Anchor; the realm's Entity Configuration then
@@ -736,6 +742,121 @@ async function test() {
     assert.strictEqual(wrongType.json.error, "invalid_request");
   });
 
+  // Its metadata is held to what any registration's is.
+  const register = function (rp, metadata, claims) {
+    log.debug("Entering register().");
+    log.debug("Leaving register().");
+    return hop("POST", base + "/oidfed/register", {
+      type: "application/trust-chain+json",
+      raw: JSON.stringify(rp.chain(rp.configuration(metadata,
+        Object.assign({ aud: opId }, claims || {})))) });
+  };
+  const known = async function (rp) {
+    log.debug("Entering known().");
+    const got = await hop("GET", base + "/admin-api/applications");
+    assert.strictEqual(got.status, HttpStatus.OK, got.text.slice(0, 300));
+    log.debug("Leaving known().");
+    return got.text.indexOf(rp.id) >= 0;
+  };
+  const strictRp = await federatedRp("strict", anchor, fetchAt);
+  for (const c of [
+    ["no redirect_uris", { redirect_uris: undefined },
+     "invalid_redirect_uri"],
+    ["a javascript: redirect_uri", { redirect_uris: ["javascript:x"] },
+     "invalid_redirect_uri"],
+    ["contacts that are no list", { contacts: "somebody" },
+     "invalid_client_metadata"],
+    ["a protected scope", { scope: "openid admin:write" },
+     "invalid_client_metadata"],
+    ["an ID Token encrypted with \"none\"",
+     { id_token_encrypted_response_alg: "none" },
+     "invalid_client_metadata"]
+  ]) {
+    const refused = await register(strictRp, c[1]);
+    const there = await known(strictRp);
+    check("explicit, refused: " + c[0] + " (400 " + c[2] + "), and nothing " +
+          "is registered", function () {
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+        .slice(0, 300));
+      assert.strictEqual(refused.json.error, c[2], refused.text);
+      assert.ok(!/STS-[A-Z]+-[0-9]{4}/.test(refused.text), refused.text);
+      assert.strictEqual(there, false);
+    });
+  }
+
+  // A registration ends with its chain (12.3).
+  const shortRp = await federatedRp("short", anchor, fetchAt);
+  const ends = Math.floor(Date.now() / 1000) + 8;
+  r = await register(shortRp, {}, { exp: ends });
+  const plain = base + "/oauth2/authorize?" + new URLSearchParams({
+    client_id: shortRp.id, response_type: "code", scope: "openid",
+    redirect_uri: shortRp.id + "/cb", state: "s", nonce: "n",
+    code_challenge: crypto.createHash("sha256").update("v".repeat(43))
+      .digest("base64url"), code_challenge_method: "S256" }).toString();
+  const before_ = await hop("GET", plain);
+  await waitMs(Math.max(0, ends * 1000 - Date.now()) + 1500);
+  const after = await hop("GET", plain);
+  check("a registration ends with its Trust Chain: its request goes on to " +
+        "sign-in before, and is a 400 that is not redirected after (12.3)",
+        function () {
+    assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.text
+      .slice(0, 400));
+    assert.ok(partsOf(r.text).claims.exp <= ends);
+    assert.strictEqual(before_.status, HttpStatus.FOUND, before_.text
+      .slice(0, 300));
+    assert.strictEqual(after.status, HttpStatus.BAD_REQUEST, after.status +
+      " " + after.text.slice(0, 300));
+    assert.ok(!after.location, after.location);
+  });
+
+  log.info("=== 7a. a realm beneath the realm ===");
+  const BELOW = REALM.slice(0, 28) + "-b";
+  const below = root + "/realm/" + BELOW;
+  await ok(root + "/admin-api/realms/create", { id: BELOW,
+    domain: BELOW + ".example.net", name: "OpenID Federation below " + STAMP },
+    "created the realm");
+  await ok(below + "/admin-api/config/set",
+           { key: "oidfed.realmsAreSubordinates", value: false },
+           "taken the default realm away as its superior");
+  await ok(below + "/admin-api/config/set",
+           { key: "oidfed.authorityHints", value: leafId },
+           "named the first realm its superior");
+  const third = await configurationOf(below);
+  const thirdId = third.parts.claims.iss;
+  await ok(base + "/admin-api/oidfed/add-subordinate",
+           { entityId: thirdId, jwks: third.parts.claims.jwks,
+             entityTypes: "openid_provider" },
+           "registered the realm beneath the first");
+  const resolveThird = function () {
+    log.debug("Entering resolveThird().");
+    log.debug("Leaving resolveThird().");
+    return hop("GET", root + "/oidfed/resolve?" + new URLSearchParams({
+      sub: thirdId, trust_anchor: anchorId }).toString());
+  };
+  r = await resolveThird();
+  check("it names the first realm its only superior, and resolves to the " +
+        "default one through it", function () {
+    assert.deepStrictEqual(third.parts.claims.authority_hints, [leafId]);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
+    const claims = partsOf(r.text).claims;
+    assert.strictEqual(claims.metadata.openid_provider.issuer, thirdId);
+    assert.deepStrictEqual(claims.trust_chain.map(function (one) {
+      return partsOf(one).claims.iss;
+    }), [thirdId, leafId, anchorId, anchorId]);
+  });
+  await ok(root + "/admin-api/oidfed/suspend-subordinate",
+           { entityId: leafId, reason: "a test" }, "suspended the first");
+  r = await resolveThird();
+  await ok(root + "/admin-api/oidfed/reinstate-subordinate",
+           { entityId: leafId, reason: "a test" }, "reinstated the first");
+  const again = await resolveThird();
+  check("with the realm between them suspended it is trusted no more, and " +
+        "again once that one is reinstated", function () {
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.OK, again.text.slice(0, 300));
+  });
+
   log.info("=== 8. this service as a federated relying party (#134) ===");
   const REL = "oidfed-rp";
   const PERSON = "oidfedrp-" + STAMP.toLowerCase();
@@ -824,7 +945,25 @@ async function test() {
     });
   }
 
-  assert.ok(checks >= 23, "only " + checks + " checks ran");
+  // An OP nobody can resolve to the Trust Anchor is no OP.
+  const STRANGER = "oidfed-stranger";
+  await ok(base + "/admin-api/federation/create", { id: STRANGER,
+    role: "service-provider", protocol: "oidc",
+    peer: "https://op.nowhere.invalid" }, "created the relationship");
+  await ok(base + "/admin-api/federation/set", { id: STRANGER,
+    field: "fedTrustAnchor", value: anchorId }, "named the Trust Anchor");
+  await ok(base + "/admin-api/federation/enable", { id: STRANGER },
+           "enabled the relationship");
+  const refused = await hop("GET", base + "/federation/login/" + STRANGER);
+  check("a sign-in through an OP with no Trust Chain to the anchor is a " +
+        "502, and the browser is sent nowhere", function () {
+    assert.strictEqual(refused.status, HttpStatus.BAD_GATEWAY, refused.text
+      .slice(0, 300));
+    assert.ok(!refused.location, refused.location);
+    assert.ok(!/STS-[A-Z]+-[0-9]{4}/.test(refused.text));
+  });
+
+  assert.ok(checks >= 32, "only " + checks + " checks ran");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");
   log.debug("Leaving test().");

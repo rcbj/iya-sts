@@ -1486,6 +1486,7 @@ impl Stack {
             surfaces: surfaces.clone(),
             audit: audit.clone(),
             claims: enroll_claims.clone(),
+            scheduler: scheduler.clone(),
             oauth: oauth.clone(),
             certifier: certifier.clone(),
             sessions: signin.sessions.clone(),

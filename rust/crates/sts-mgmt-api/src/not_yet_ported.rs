@@ -102,25 +102,6 @@ macro_rules! not_yet_ported {
         | Operation::ImportPolicies
         | Operation::ClearPasskeyClient
         | Operation::ClearPasskeyClients
-        | Operation::GetOidfed
-        | Operation::AddOidfedSubordinate
-        | Operation::RemoveOidfedSubordinate
-        | Operation::SuspendOidfedSubordinate
-        | Operation::ReinstateOidfedSubordinate
-        | Operation::CrawlOidfedCollection
-        | Operation::AddOidfedTrustAnchor
-        | Operation::RemoveOidfedTrustAnchor
-        | Operation::AddOidfedMarkType
-        | Operation::RemoveOidfedMarkType
-        | Operation::SetOidfedMarkPolicy
-        | Operation::RemoveOidfedMarkPolicy
-        | Operation::IssueOidfedTrustMark
-        | Operation::RevokeOidfedTrustMark
-        | Operation::AddOidfedHeldMark
-        | Operation::RemoveOidfedHeldMark
-        | Operation::ResolveOidfedEntity
-        | Operation::RotateOidfedKey
-        | Operation::RevokeOidfedKey
         | Operation::GetOauth2Monitor
         | Operation::GetGrants
         | Operation::RevokeGrant

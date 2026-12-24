@@ -121,6 +121,8 @@ pub struct AuthorizeAsk {
     /// The id_token_hint's verdict (`req.stsIdTokenHint`): `{ ok, sub,
     /// claims }` or `{ ok: false, why }`.
     pub hint: Option<Json>,
+    /// Where a relying party of an OpenID Federation registers itself.
+    pub federation: crate::federated_registration::Door,
 }
 
 /// The session core's doors the endpoint uses (`sts_authn::Sessions`).
@@ -1575,6 +1577,18 @@ impl AuthorizationEndpoint {
             query_of(&ask.query)
         };
         let client_id = s(input.get("client_id"));
+        // A relying party of a federation registers with its first request.
+        // One that does not is answered here: no address of it is known.
+        if let Err(no) = ask
+            .federation
+            .register(ask, &client_id, &input, false)
+            .await
+        {
+            let mut a =
+                self.refuse(no.code, no.status, &no.error, &no.description);
+            a.set("Cache-Control", "no-store");
+            return a;
+        }
         let client = self.clients.client_config_of(&client_id);
         // authorizeWithClient(): a JWT-secured request is resolved first,
         // and its parameters are the request from here on.
@@ -1766,6 +1780,12 @@ impl AuthorizationEndpoint {
             json!({ "ok": false, "reason": reason, "params": params,
                     "why": why })
         };
+        // Said once the signature held (#1330): what the hint names is
+        // this service's own word then, and a caller's until then.
+        let signed = |mut refusal: Json| {
+            refusal["signatureVerified"] = json!(true);
+            refusal
+        };
         let parts: Vec<&str> = hint.split('.').collect();
         if parts.len() == 5 {
             return refused("encrypted", json!({}), "the id_token_hint is encrypted (a JWE), and this service reads only the signed ID Token it issued — send that, as section 3.1.2.1 has the client do.".into());
@@ -1855,7 +1875,7 @@ impl AuthorizationEndpoint {
         .issuer_for(&ask.base);
         let iss = s(claims.get("iss"));
         if iss != issuer {
-            return refused(
+            return signed(refused(
                 if iss.is_empty() { "noIssuer" } else { "issuer" },
                 json!({ "iss": iss, "issuer": issuer }),
                 format!(
@@ -1867,7 +1887,7 @@ impl AuthorizationEndpoint {
                     },
                     issuer
                 ),
-            );
+            ));
         }
         let audiences: Vec<String> = match claims.get("aud") {
             Some(Json::Array(l)) => l.iter().map(|a| s(Some(a))).collect(),
@@ -1875,7 +1895,7 @@ impl AuthorizationEndpoint {
             None => Vec::new(),
         };
         if !audiences.iter().any(|a| a == client_id) {
-            return refused(
+            return signed(refused(
                 "audience",
                 json!({ "aud": audiences.join(", "), "client": client_id }),
                 format!(
@@ -1885,18 +1905,18 @@ impl AuthorizationEndpoint {
                     ),
                     client_id
                 ),
-            );
+            ));
         }
         let typ = s(header.get("typ")).to_ascii_lowercase();
         if claims.get("events").is_some()
             || typ.contains("logout+jwt")
             || typ.contains("at+jwt")
         {
-            return refused(
+            return signed(refused(
                 "signature",
                 json!({}),
                 "the id_token_hint is not an ID Token.".into(),
-            );
+            ));
         }
         json!({ "ok": true, "sub": s(claims.get("sub")), "claims": claims })
     }
@@ -3725,6 +3745,11 @@ impl AuthorizationEndpoint {
         }
         if client_id.is_empty() {
             return refuse(400, "invalid_request", "A pushed authorization request requires client_id (RFC 9126 section 2.1: \"as a required authorization request parameter, it is similarly required in a pushed authorization request\"), and this one carries none — no client_id parameter, no Authorization: Basic header and no client assertion.", codes::STS_OAUTH_0405);
+        }
+        if let Err(no) =
+            ask.federation.register(ask, &client_id, &body, true).await
+        {
+            return refuse(no.status, &no.error, &no.description, no.code);
         }
         let registered = self.clients.client_config_of(&client_id);
         if !self.mode.issues_to_unregistered_applications()

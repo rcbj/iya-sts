@@ -235,6 +235,8 @@ pub struct OAuthStack {
     /// `/oauth2/register`, and where it writes.
     pub(crate) registration: sts_oauth::registration::ClientRegistration,
     pub(crate) registrations: Arc<crate::client_registration::Writes>,
+    /// Where a relying party of an OpenID Federation registers itself.
+    federation: sts_oauth::federated_registration::Door,
 }
 
 /// The person's entry for UserInfo's claims: the live directory's person
@@ -1518,6 +1520,7 @@ impl OAuthStack {
             custom: parts.custom,
             used,
             pushed,
+            federation: Default::default(),
             settings,
             mode,
             registry: parts.registry,
@@ -1553,6 +1556,15 @@ impl OAuthStack {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reload_directory(&self) {
         self.copy.reload();
+    }
+
+    /// Lets clients register through an OpenID Federation.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn register_through_federation(
+        &self,
+        door: Arc<dyn sts_oauth::federated_registration::FederatedRegistration>,
+    ) {
+        self.federation.open(door);
     }
 
     /// The ambient realm's key set, made where it has none yet, before an
@@ -2098,6 +2110,7 @@ impl OAuthStack {
             base,
             prefix: http.registry().current_prefix(),
             request: session_request.clone(),
+            federation: self.federation.clone(),
             ..AuthorizeAsk::default()
         };
         // `/oauth2/authorize` IS AN ARRIVAL PATH (`ARRIVAL_PATHS`): a
@@ -2241,6 +2254,7 @@ impl OAuthStack {
                 address,
                 ..sts_authn::ports::Request::default()
             },
+            federation: self.federation.clone(),
             ..AuthorizeAsk::default()
         };
         let dpop = headers

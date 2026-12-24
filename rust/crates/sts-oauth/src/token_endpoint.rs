@@ -486,6 +486,64 @@ impl TokenEndpoint {
         }
     }
 
+    /// `capabilityFor(req, member)`: a list the document of this request's
+    /// authorization server publishes, its profile applied. `None` where it
+    /// says nothing, and the check does not run: a client cannot learn from
+    /// an absent member that something is refused.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn capability(
+        &self,
+        base: &str,
+        member: &str,
+    ) -> Option<Vec<String>> {
+        let id = crate::authorization_servers::current();
+        let own = crate::authorization_servers::path_of(&id);
+        let built =
+            crate::metadata::as_metadata(&crate::metadata::MetadataInputs {
+                settings: &self.settings,
+                mode: &self.mode,
+                base,
+                ui_locales: Vec::new(),
+                grant_types: self.grant_types_supported(),
+                details_types: Vec::new(),
+                mtls_available: self
+                    .settings
+                    .value_of("global.https")
+                    .as_bool(),
+                realm_base: base.strip_suffix(own.as_str()).unwrap_or(base),
+            });
+        let document = match &self.servers {
+            Some(servers) => servers.capabilities_of(&id, built, "oauth"),
+            None => built,
+        };
+        let list = document.get(member)?.as_array()?;
+        Some(list.iter().map(|one| s(Some(one))).collect())
+    }
+
+    /// The authentication method a client is configured for, where the
+    /// document of this authorization server does not offer it: refused
+    /// before the credential is read, so that the sentence is about the
+    /// server and not about the credential.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn method_not_offered(
+        &self,
+        base: &str,
+        member: &str,
+        method: &str,
+    ) -> Option<String> {
+        let offered = self.capability(base, member)?;
+        if method.is_empty() || offered.iter().any(|one| one == method) {
+            return None;
+        }
+        Some(format!(
+            "The \"{}\" authorization server advertises {member} {}, and this \
+             client is configured for \"{method}\". A client may use any \
+             authorization server here, but only in a way that server offers.",
+            crate::authorization_servers::current(),
+            json!(offered)
+        ))
+    }
+
     /// `grant_types_supported` as the default authorization server
     /// advertises it (`asMetadata()`, then `bcp.applyToMetadata()`).
     #[tracing::instrument(level = "debug", skip_all)]
@@ -815,8 +873,10 @@ impl TokenEndpoint {
                 }
             }
         }
-        let advertised = self.grant_types_supported();
-        if !grant.is_empty() && !advertised.contains(&grant) {
+        let advertised = self
+            .capability(&ask.base, "grant_types_supported")
+            .filter(|all| !grant.is_empty() && !all.contains(&grant));
+        if let Some(advertised) = advertised {
             return self.refusal(codes::STS_OAUTH_0197, 400, "unsupported_grant_type", &format!(
                 "The \"{}\" authorization server advertises grant_types_supported {} and this request asks for \"{}\". What its metadata says is what it does.",
                 crate::authorization_servers::current(), json!(advertised), grant));
@@ -858,6 +918,22 @@ impl TokenEndpoint {
             certificate_self_issued: ask.peer.as_ref().map(|p| p.self_issued),
             ..MethodHints::default()
         };
+        // The two hosted public clients are served under a profile that
+        // offers no `none`, or their exemption would exempt nothing.
+        let method = ClientAuth::method_for(&registered, &hints);
+        if !crate::fapi::public_client_exempt(&client.client_id, &method) {
+            let member = "token_endpoint_auth_methods_supported";
+            if let Some(why) =
+                self.method_not_offered(&ask.base, member, &method)
+            {
+                return self.refusal(
+                    codes::STS_OAUTH_0198,
+                    400,
+                    "invalid_client",
+                    &why,
+                );
+            }
+        }
         let q = Question {
             presented: &presented,
             hints: &hints,
@@ -1297,6 +1373,15 @@ impl TokenEndpoint {
             certificate_self_issued: peer.as_ref().map(|p| p.self_issued),
             ..MethodHints::default()
         };
+        // As at the token endpoint, the hosted public clients excepted.
+        let method = ClientAuth::method_for(&registered, &hints);
+        if !crate::fapi::public_client_exempt(&client.client_id, &method) {
+            let member = "token_endpoint_auth_methods_supported";
+            if let Some(why) = self.method_not_offered(base, member, &method) {
+                let code = codes::STS_OAUTH_0421;
+                return Err(self.refusal(code, 400, "invalid_client", &why));
+            }
+        }
         let q = Question {
             presented: &presented,
             hints: &hints,
