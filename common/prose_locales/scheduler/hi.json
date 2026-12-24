@@ -727,6 +727,14 @@
     "en": "86a8a6e4f0464f5a",
     "text": "FIDO MDS3 BLOB को risk.mdsUrl से डाउनलोड करता है और जब उसका सीरियल सक्रिय वाले से नया हो तो आयात करता है — FIDO रूट तक सत्यापित, उसकी शृंखला का निरसन जाँचा गया, fido-mds3 शर्तों की दर्ज स्वीकृति के अंतर्गत। प्रतिदिन (risk.mdsRefreshS), और प्रति घंटा जब सक्रिय BLOB अपने nextUpdate के बाद हो।"
   },
+  "sched.jobs.risk.owed-reactions.title": {
+    "en": "202e6d63e4ab91aa",
+    "text": "जोखिम पर अब भी बाकी प्रतिक्रियाएँ"
+  },
+  "sched.jobs.risk.owed-reactions.describe": {
+    "en": "2ecc7ab4ef15c795",
+    "text": "किसी व्यक्ति के जोखिम के हर उस बदलाव पर फिर से निर्णय करता है जिसका उत्तर जोखिम-प्रतिक्रिया नीति या सशर्त पहुँच उसके होने के समय नहीं दे सकी, और हर प्रतिक्रिया एक ही बार करता है। व्यक्ति का अपना अगला साइन-इन यह पहले ही कर देता है।"
+  },
   "sched.jobs.risk.rescore.title": {
     "en": "73f6fff62d4516f9",
     "text": "सक्रिय सत्रों की जोखिम पुनःजाँच"
@@ -855,6 +863,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "विश्वास क्षेत्र के SPIFFE X.509 प्राधिकारी का चक्रण करता है जब वह अपने जीवनकाल का आधा पार कर चुका हो, और उसके JWT प्राधिकारी का जब वह spiffe.caTtl के आधे से पुराना हो; पुराने प्रकाशित रहते हैं (spiffe.retainedAuthorities)।"
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "SPIFFE लिसनर के प्रमाणपत्र"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "इस प्रक्रिया में हर विश्वास क्षेत्र के SPIRE Server API और Broker API लिसनर को नया प्रमाणपत्र देता है, जब दिखाए जा रहे प्रमाणपत्र की आधी अवधि बीत चुकी हो, लिसनर को बंद किए बिना।"
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "sigstore TUF ताज़ाकरण"
@@ -894,6 +910,14 @@
   "sched.jobs.ssf.internal-poll.describe": {
     "en": "e68a7ab4fba5e9f4",
     "text": "इस सेवा का अपना व्यवस्थापक कंसोल और उपयोगकर्ता पोर्टल प्रत्येक विश्वास क्षेत्र में अपनी स्ट्रीम पर प्रतीक्षारत Security Event Tokens एकत्र करते हैं, /ssf/poll से RFC 8936 पोल द्वारा — सत्यापित, दर्ज, उन पर कार्रवाई और स्वीकृत (#771)।"
+  },
+  "sched.jobs.ssf.owed-signals.title": {
+    "en": "1f3701b1b22afa26",
+    "text": "प्राप्त संकेत जिन पर निर्णय अभी बाकी है"
+  },
+  "sched.jobs.ssf.owed-signals.describe": {
+    "en": "e0e22f0eadedc18e",
+    "text": "इस सेवा को स्वयं से या किसी फ़ेडरेशन भागीदार से मिले हर उस Security Event Token पर फिर से निर्णय करता है जिसका उत्तर संकेत-प्रतिक्रिया नीति उसके आने के समय नहीं दे सकी, और हर प्रतिक्रिया एक ही बार करता है।"
   },
   "sched.jobs.ssf.stream-maintenance.title": {
     "en": "7b2875452b588faa",

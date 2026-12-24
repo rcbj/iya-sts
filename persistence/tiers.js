@@ -611,7 +611,8 @@ const CELL_MINTED = [
   'scimClient.keptOut',
   'security.rateLimitBuckets', 'spiffe.joinTokens',
   'spiffe.recordedConnections', 'spnego.pending',
-  'ssf_dead_letter_report.sweeps', 'ssf.relationshipInbox', 'ssf.relationshipLocks',
+  'ssf_dead_letter_report.sweeps', 'ssf.owedSignals',
+  'ssf.relationshipInbox', 'ssf.relationshipLocks',
   // An announcement a surface's receiver took in (#1086), for its own tabs:
   // minted here, beside the inbox it came out of.
   'ssf_receivers.announcements',

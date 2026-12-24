@@ -108,7 +108,9 @@ class AzureImdsAttestor {
   readonly verifies = 'An Azure attested document carrying this server\'s ' +
     'nonce, signed under the Azure roots, for a configured tenant and ' +
     'subscription; once per VM.';
-  // Tenant domain → tenant ID, looked up once.
+  // Discovery URL and tenant domain → tenant ID, looked up once. The URL is
+  // in the key because a realm may set its own, and this is one object for
+  // every realm.
   private tenantIds: Record<string, string> = {};
 
   /**
@@ -233,12 +235,13 @@ class AzureImdsAttestor {
       log.debug("Leaving AzureImdsAttestor.tenantIdOf(). Configured.");
       return String(tenant.tenantId);
     }
-    if (this.tenantIds[domain]) {
-      log.debug("Leaving AzureImdsAttestor.tenantIdOf(). Held.");
-      return this.tenantIds[domain];
-    }
     const base = String(config.value('spiffe.azureImdsDiscoveryUrl'))
       .replace(/\/+$/, '');
+    const key = JSON.stringify([base, domain]);
+    if (this.tenantIds[key]) {
+      log.debug("Leaving AzureImdsAttestor.tenantIdOf(). Held.");
+      return this.tenantIds[key];
+    }
     const answer = await outbound.requestConfigured(base + '/' +
       encodeURIComponent(domain) + '/.well-known/openid-configuration');
     if (!answer.ok) {
@@ -254,7 +257,7 @@ class AzureImdsAttestor {
       // error-code: none — turned into STS-SPIFFE-0099 by the caller
       throw new Error('malformed tenant ID: "' + issuer + '"');
     }
-    this.tenantIds[domain] = match[1];
+    this.tenantIds[key] = match[1];
     log.debug("Leaving AzureImdsAttestor.tenantIdOf(). Looked up.");
     return match[1];
   }

@@ -2946,7 +2946,25 @@ class CertEnrollment {
     // device entry, not a person or an application. See `issueForDevice()`.
     if (String(asked.profile || '') === DEVICE_PROFILE) {
       log.debug("Leaving CertEnrollment.issue(). A device certificate.");
-      return self.issueForDevice(asked);
+      // Under the lock of the key and of the device it names: the look for
+      // the key, the certificate and the key's row are one act.
+      const named = ((asked.requested || {}).uris || []).map(String)
+        .filter(function (uri) {
+          return uri.indexOf(DEVICE_URN_PREFIX) === 0;
+        })[0];
+      let thumbprint = '';
+      try {
+        thumbprint = self.spkiThumbprintOf(asked.publicKeyPem);
+      } catch (e) {
+        log.debug("Caught in CertEnrollment.issue(): " +
+                  ((e && e.message) || e));
+      }
+      return self.deps.devices.underLock({
+        device: named ? named.slice(DEVICE_URN_PREFIX.length) : '',
+        thumbprints: thumbprint ? [thumbprint] : []
+      }, function () {
+        return self.issueForDevice(asked);
+      });
     }
     const auditRefusal = function (refusal) {
       audit.record({

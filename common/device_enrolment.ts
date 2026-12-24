@@ -477,8 +477,8 @@ class DeviceEnrolment {
   // THE KEY, REGISTERED: a new device owned by `username`, or a key added to
   // `deviceId`, which must be theirs. The mode split is asked first.
   // =========================================================================
-  private register(username: string, keySpec: Json, s: Json,
-                   via: string): Json {
+  private async register(username: string, keySpec: Json, s: Json,
+                         via: string): Promise<Json> {
     const { log, mode, devices, deviceRecognition, audit } = this.deps;
     log.debug("Entering DeviceEnrolment.register(). " + via);
     const level = keySpec.attestation && keySpec.attestation.level;
@@ -504,12 +504,13 @@ class DeviceEnrolment {
       const mine = devices.listFor(username).some(function (d: Json) {
         return d.id === String(s.deviceId);
       });
-      result = mine ? devices.addKey(String(s.deviceId), keySpec, username,
-                                     { initiatingEntity: 'user' })
+      result = mine ? await devices.addKeyAsync(String(s.deviceId), keySpec,
+                                                username,
+                                                { initiatingEntity: 'user' })
         : this.refuse('STS-DEVICE-0007', 'No device "' +
                       String(s.deviceId).slice(0, 64) + '" is yours.');
     } else {
-      result = devices.create(Object.assign({ owner: username,
+      result = await devices.createAsync(Object.assign({ owner: username,
         ownerKind: 'person', method: 'portal', keys: [keySpec] },
         this.described(s)), username, { initiatingEntity: 'user' });
     }
@@ -569,7 +570,7 @@ class DeviceEnrolment {
       log.debug("Leaving DeviceEnrolment.proveKey(). Not verified.");
       return verified;
     }
-    const out = this.register(username, {
+    const out = await this.register(username, {
       kind: 'jwk', jwk: verified.jwk, proof: 'jwk-proof',
       label: String(s.keyLabel || '').slice(0, MAX_LABEL) ||
              (s.appAttest ? 'App Attest key' : verified.alg + ' key'),
@@ -818,7 +819,7 @@ class DeviceEnrolment {
     }
     const att = key.attestation || {};
     const trusted = !!(att.verified && att.trusted);
-    const out = this.register(username, {
+    const out = await this.register(username, {
       kind: 'webauthn', credentialId: String(key.credentialId),
       proof: 'webauthn', label: String(detail.label || key.label ||
                                        'security key'),
