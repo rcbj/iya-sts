@@ -111,6 +111,28 @@ fn configuration(setup: &Setup<'_>, row: &Json) -> Json {
     })
 }
 
+// The realms `krb5S4uSelfRealm` may name are the field's choices, with
+// whatever it holds now: a value whose trust was removed is still drawn and
+// can be taken out.
+fn offer_realms(config: &mut Json, across: &Json) {
+    const FIELD: &str = "krb5S4uSelfRealm";
+    let mut offered: Vec<Json> = Vec::new();
+    let held = [&across["choices"][FIELD], &config["values"][FIELD]];
+    for one in held.into_iter().filter_map(Json::as_array).flatten() {
+        if !offered.contains(one) {
+            offered.push(one.clone());
+        }
+    }
+    if across.is_null() || offered.is_empty() {
+        return;
+    }
+    for one in config["fields"].as_array_mut().into_iter().flatten() {
+        if one["attribute"] == FIELD {
+            one["choices"] = json!(offered);
+        }
+    }
+}
+
 /// `GET /admin-api/applications`: the list, or one application's
 /// drill-down with `?application=` (`applicationsJson(req)`), in part.
 #[tracing::instrument(level = "debug", skip(setup, query))]
@@ -142,7 +164,9 @@ pub fn list(setup: &Setup<'_>, query: &Query, base: &str) -> Option<Answered> {
             {
                 body["page"][name] = value.clone();
             }
-            body["page"]["config"] = configuration(setup, &row);
+            let mut config = configuration(setup, &row);
+            offer_realms(&mut config, &body["page"]["krb5Across"]);
+            body["page"]["config"] = config;
             body["page"]["fga"] = json!(setup.ports.application_fga(one));
             if let Some(held) = setup.ports.application_passkey_policies(&row) {
                 body["page"]["passkeyPolicies"] = held;

@@ -101,6 +101,14 @@ impl Turn<'_> {
             return self.assertion(&record, &params);
         }
         self.release_cookie(oauth::sent(&params, "state"));
+        let record = if record.is_anchored() && record.protocol() == "oidc" {
+            self.anchored(&record).map_err(|(code, why)| {
+                let what = "The OpenID Provider could not be trusted";
+                Refused::new(502, code, what, why)
+            })?
+        } else {
+            record
+        };
         self.oauth_answer(record, &params)
     }
 
@@ -130,12 +138,19 @@ impl Turn<'_> {
 
     // `awaitsFragment()`: the browser is here, and what it brought is after
     // the `#` of its address.
+    // The response type is the one that was asked for: FAPI 1.0 Advanced asks
+    // for `code id_token` whatever the relationship stores. An answer signed
+    // as a whole is a parameter and never a fragment.
     fn awaits_fragment(&self, record: &Record) -> bool {
-        let parts = record.parts();
+        if Profile::of(record).is_some_and(Profile::signs_answers) {
+            return false;
+        }
+        let asked = fapi::shaped(record);
+        let parts = asked.parts();
         self.arrived.method != Method::POST
             && self.arrived.raw_query.is_empty()
-            && record.protocol() == "oidc"
-            && record.text("fedResponseMode") == "fragment"
+            && asked.protocol() == "oidc"
+            && asked.text("fedResponseMode") == "fragment"
             && (parts.id_token || parts.token)
     }
 
@@ -580,7 +595,7 @@ impl Turn<'_> {
         access_token: &str,
     ) -> Option<(Json, String)> {
         let asked = match Profile::of(record) {
-            Some(_) => self.fapi_profile(record, flow, access_token),
+            Some(_) => self.fapi_profile(record, flow, access_token, ""),
             None => self.dial().profile(record, "fedUserinfoUrl", access_token),
         };
         if let Some(said) = self.userinfo_claims(record, &asked) {

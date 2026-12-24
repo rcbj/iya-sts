@@ -48,6 +48,7 @@ pub mod actions;
 pub mod checks;
 mod declared_types;
 pub mod env;
+pub mod federated;
 mod launch;
 pub mod ldif;
 mod own_claims;

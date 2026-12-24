@@ -202,6 +202,12 @@ fn operator(kept: &Kept, scratch: &Scratch, kind: (&str, bool)) -> Json {
     out["mode"] = json!(kind.0);
     // What a start writes is compared, and the lists come some time after it.
     out["pki"]["publishCrlToDirectory"] = json!(false);
+    // The Entity Collection crawl writes what it found, when it is due.
+    out["oidfed"] = json!({ "collectionCrawlS": 0 });
+    // A run that makes a key as a start ends may be stored after it, over
+    // the files the next start has written by then.
+    let keys = sts_oidfed::federation_keys::ROTATE_JOB;
+    out["scheduler"] = json!({ "disabledJobs": [keys] });
     if kind.1 {
         out["persistence"]["atomicUnits"] = json!(true);
     }
@@ -395,10 +401,18 @@ async fn starts_again(kept: Kept, kind: (&str, bool)) {
     let old = held.iter().find(|one| one.0 == "the first secret");
     // The one it replaces ends.
     assert!(old.is_some_and(|one| one.1 > 0), "{what}: {held:?}");
-    // Whoever administers it is who did, with the password they had.
+    // Whoever administers it is who did, with the password they had. The
+    // Kerberos keys are derived from it once the start is over.
+    let but_keys = |entry: &BTreeMap<String, Vec<String>>| {
+        let mut entry = entry.clone();
+        for derived in ["stskrb5keys", "stskrb5keyinfo", "modifytimestamp"] {
+            entry.remove(derived);
+        }
+        entry
+    };
     for (dn, before) in &made {
         if before.contains_key("stsbootstrapadministrator") {
-            assert_eq!(&now[dn], before, "{what}");
+            assert_eq!(but_keys(&now[dn]), but_keys(before), "{what}");
         }
     }
     second.persistence.flush().await.unwrap();
@@ -411,7 +425,16 @@ async fn starts_again(kept: Kept, kind: (&str, bool)) {
     assert_eq!(changed, Vec::<String>::new(), "{what}");
     third.persistence.flush().await.unwrap();
     third.stop().await;
-    assert!(kept.rows(&scratch).await == stored, "{what}: written again");
+    let now = kept.rows(&scratch).await;
+    let lines = |all: &[String]| -> Vec<String> {
+        all.iter()
+            .flat_map(|one| one.lines().map(String::from))
+            .collect()
+    };
+    let (before, after) = (lines(&stored), lines(&now));
+    let more: Vec<_> = after.iter().filter(|l| !before.contains(l)).collect();
+    let less: Vec<_> = before.iter().filter(|l| !after.contains(l)).collect();
+    assert!(now == stored, "{what}: written again: {less:?} -> {more:?}");
 }
 
 async fn starts_again_over(engine: Engine) {

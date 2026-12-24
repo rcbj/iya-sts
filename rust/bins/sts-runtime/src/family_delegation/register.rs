@@ -268,6 +268,19 @@ impl<'a> Names<'a> {
         row.map(|r| text(&r, "identifier").to_string())
     }
 
+    // `forClientId()`, except where several entries have the client_id. The
+    // token endpoint of development files what it saw under the bare
+    // client_id, so one that is registered on an entry of another name is
+    // on two, and the newest is the sighting: the registered one is meant.
+    fn registered_client(&self, client_id: &str) -> Option<Json> {
+        let mut all = self.apps.every_for_client_id(client_id);
+        let registered = all
+            .iter()
+            .position(|one| !text(one, "registeredBy").is_empty())
+            .unwrap_or(0);
+        (!all.is_empty()).then(|| all.swap_remove(registered))
+    }
+
     /// `applicationNameOf(name)`: the identifier of the application a name
     /// is of, or the name.
     // A hot path; no span.
@@ -281,7 +294,7 @@ impl<'a> Names<'a> {
                 self.apps
                     .get(wanted)
                     .or_else(|| self.apps.for_audience(wanted))
-                    .or_else(|| self.apps.for_client_id(wanted)),
+                    .or_else(|| self.registered_client(wanted)),
             )
             .or_else(|| self.kerberos_listed(wanted))
             .unwrap_or_else(|| wanted.to_string())
@@ -302,7 +315,7 @@ impl<'a> Names<'a> {
             }
         }
         Self::cached(&self.clients, value, || {
-            Self::identifier(self.apps.for_client_id(value))
+            Self::identifier(self.registered_client(value))
                 .or_else(|| self.kerberos_listed(value))
                 .unwrap_or_default()
         })

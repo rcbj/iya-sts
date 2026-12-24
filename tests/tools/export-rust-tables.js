@@ -359,6 +359,7 @@ function delegationRegister() {
     return AdminViews.prototype.delegationMapKey.call(page, options);
   };
   return { flows: UserGraph.FLOWS, flowNotStated: UserGraph.FLOW_NOT_STATED,
+           artifactFlows: UserGraph.ARTIFACT_FLOWS,
            mapKey: { plain: key(), issuance: key({ issuance: true }) },
            modes: register.MODES, types: register.TYPES,
            outcomes: register.OUTCOMES, roles: register.ROLES };
