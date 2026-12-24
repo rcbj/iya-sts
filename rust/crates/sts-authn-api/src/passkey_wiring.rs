@@ -579,6 +579,7 @@ pub struct LocalCoordination {
 /// The key doors' ports.
 pub struct KeyStore {
     pub authenticators: Arc<dyn Authenticators>,
+    pub credentials: Arc<sts_credentials::credentials::Credentials>,
     pub directory: Arc<DirectoryPorts>,
     pub ceremonies: Arc<Ceremonies>,
     pub coordination: Arc<LocalCoordination>,
@@ -672,6 +673,10 @@ impl KeyPorts for KeyStore {
 
     fn authenticator_compromised(&self, facts: &Json) {
         self.authenticators.compromised(facts);
+    }
+
+    fn enrolled(&self, username: &str, key: &Json) {
+        self.credentials.note_enrolled(username, key);
     }
 
     fn android_registration(&self, what: &str) {

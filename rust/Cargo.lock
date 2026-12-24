@@ -5335,6 +5335,7 @@ dependencies = [
  "sts-directory",
  "sts-pdp",
  "sts-pki",
+ "sts-xml",
  "tokio",
  "tracing",
  "url",

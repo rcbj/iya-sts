@@ -162,6 +162,10 @@ const JOBS: &[(&str, &str)] = &[
         "it stores nothing: the responses are this process's",
     ),
     (
+        "bins/sts-runtime/src/family_hardware_tokens.rs|jobs",
+        "one unit for each token: its holder's entry and its row's mark, over the row as it is then",
+    ),
+    (
         "bins/sts-runtime/src/family_conditional_access.rs|sweep_job",
         "one unit for each realm's signals, caps and decision rows",
     ),

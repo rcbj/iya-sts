@@ -25,8 +25,8 @@
 //!   `authn.allowOptionalSecondFactor`; what a NAMED policy allows, an
 //!   application's or a group's, is `RuntimeParts::gate`'s to say, as the
 //!   issuance policy is; the emailed factors are off;
-//! * no device is recognised, no browser is remembered, no client display
-//!   is registered, no service account and no console role is known;
+//! * no device is recognised, no browser is remembered, no client display is
+//!   registered, no service account and no console role is known;
 //! * the identity register's refusal rows go to the log; the audit rows go
 //!   to the audit log the runtime hands in (`RuntimeParts::audit`).
 
@@ -119,6 +119,10 @@ impl authn_ports::ModeQuestions for Environment {
 
     fn revokes_access_tokens_at_sign_out(&self) -> bool {
         self.predicate("revokesAccessTokensAtSignOut")
+    }
+
+    fn requires_attested_hardware_of_everyone(&self) -> bool {
+        self.predicate("requiresAttestedHardwareOfEveryone")
     }
 }
 
@@ -953,6 +957,10 @@ impl authn_ports::SignInPolicy for Unconfigured {
         self.profiles.authn_allows(mechanism, role)
     }
 
+    fn require_attested_hardware(&self) -> bool {
+        self.profiles.authn_value("requireAttestedHardware") == "always"
+    }
+
     fn declared_mechanisms(
         &self,
         application: &str,
@@ -1651,6 +1659,7 @@ impl SignInStack {
             rules: webauthn.clone(),
             profile: webauthn.clone(),
             ports: Arc::new(crate::passkey_wiring::KeyStore {
+                credentials: credentials.clone(),
                 directory: directory.clone(),
                 ceremonies: ceremonies.clone(),
                 coordination: Arc::default(),

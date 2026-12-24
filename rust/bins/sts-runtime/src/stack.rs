@@ -1234,6 +1234,7 @@ impl Stack {
         );
         let world = Arc::new(crate::family_kerberos::policy::World {
             passkeys: signin.profiles.clone(),
+            credentials: signin.signin.credentials.clone(),
             devices: devices.clone(),
             watch: watch.clone(),
             settings: settings.clone(),

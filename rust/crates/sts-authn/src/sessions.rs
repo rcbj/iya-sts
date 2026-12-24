@@ -140,6 +140,18 @@ fn with_sub(sub: Option<&Value>, rest: Value) -> Object {
     out
 }
 
+/// Whether a sign-in's credential is a smart card: a certificate its door
+/// found on one, or a Kerberos ticket whose factors say `sc`.
+fn smart_card(kind: &str, amr: &[String], credential: Option<&Value>) -> bool {
+    match kind {
+        "certificate" => {
+            credential.is_some_and(|c| c["smartCard"] == json!(true))
+        }
+        "kerberos" => amr.iter().any(|a| a == "sc"),
+        _ => false,
+    }
+}
+
 /// `String(x && x.kind)` for an optional credential.
 fn kind_text(credential: Option<&Value>) -> String {
     match credential {
@@ -477,7 +489,12 @@ impl Sessions {
     // The authentication event.
     // -------------------------------------------------------------------
 
-    fn context_of(&self, detail: &Object, request: Option<&Request>) -> Value {
+    fn context_of(
+        &self,
+        username: &str,
+        detail: &Object,
+        request: Option<&Request>,
+    ) -> Value {
         let hello = request.and_then(|r| self.deps.devices.client_hello(r));
         let digest = |text: &str| {
             if text.is_empty() {
@@ -525,8 +542,15 @@ impl Sessions {
                 digest(&format!("device:{}", fp))
             },
         };
-        context
-            .json(record::credential_context(detail.get("credential"), digest))
+        let given = detail.get("credential");
+        let mut credential = record::credential_context(given, digest);
+        let token = given.and_then(|one| {
+            self.deps.credentials.hardware_token_of(username, one)
+        });
+        if let Some(token) = token {
+            credential.insert("hardwareToken".into(), token);
+        }
+        context.json(credential)
     }
 
     /// `registeredDeviceFor(detail, username)`: recognised once per request
@@ -605,7 +629,7 @@ impl Sessions {
                 String::new()
             }),
         );
-        e.insert("context".into(), self.context_of(detail, request));
+        e.insert("context".into(), self.context_of(username, detail, request));
         e.insert(
             "registeredDevice".into(),
             self.device_for(detail, Some(username), request),
@@ -687,11 +711,12 @@ impl Sessions {
     }
 
     /// `authnPolicyRefusal(amr, credential)`: the realm's authentication
-    /// policy asked of the mechanism that answered, in its role; '' or
-    /// `STS-AUTHN-0268` / `STS-AUTHN-0269`.
+    /// policy asked of the mechanism that answered, in its role, and of
+    /// attested hardware; '' or the refusal's code.
     #[tracing::instrument(level = "debug", skip(self, credential))]
     pub fn authn_policy_refusal(
         &self,
+        username: &str,
         amr: &[String],
         credential: Option<&Value>,
     ) -> String {
@@ -702,7 +727,14 @@ impl Sessions {
         let mechanism = match kind.as_str() {
             "certificate" | "kerberos" | "federation" => {
                 primary = true;
-                kind.clone()
+                if smart_card(&kind, amr, credential) {
+                    match kind.as_str() {
+                        "kerberos" => "pkinitSmartCard".into(),
+                        _ => "smartCard".into(),
+                    }
+                } else {
+                    kind.clone()
+                }
             }
             "password" => "password".into(),
             "wallet" => "wallet".into(),
@@ -718,12 +750,63 @@ impl Sessions {
         let refused =
             !mechanism.is_empty() && !self.deps.policy.allows(&mechanism, role);
         if !refused {
-            String::new()
+            let checks = &self.deps.credentials;
+            let unmet = !kind.is_empty()
+                && self.deps.policy.require_attested_hardware()
+                && !checks.built_in_administrator(username)
+                && credential
+                    .and_then(|one| checks.hardware_token_of(username, one))
+                    .is_none();
+            if unmet {
+                codes::STS_AUTHN_0592.as_str().into()
+            } else {
+                String::new()
+            }
+        } else if mechanism == "smartCard" {
+            codes::STS_AUTHN_0590.as_str().into()
+        } else if mechanism == "pkinitSmartCard" {
+            codes::STS_AUTHN_0591.as_str().into()
         } else if primary {
             codes::STS_AUTHN_0268.as_str().into()
         } else {
             codes::STS_AUTHN_0269.as_str().into()
         }
+    }
+
+    /// `productHardwareUnmet()`: whether product mode still needs a
+    /// phishing-resistant hardware factor of this sign-in (#2547), which it
+    /// asks where an operator turned `authn.allowOptionalAttestedHardware`
+    /// off. NOT PORTED: the step that asks a browser for a key then; it is
+    /// refused as every other door is.
+    fn product_hardware_unmet(
+        &self,
+        username: &str,
+        amr: &[String],
+        detail: &Object,
+        credential: Option<&Value>,
+    ) -> bool {
+        let deps = &self.deps;
+        let kind = kind_text(credential);
+        let holds = |one: &str| amr.iter().any(|a| a == one);
+        deps.mode.requires_attested_hardware_of_everyone()
+            && !deps.policy.require_attested_hardware()
+            && !js::truthy(detail.get("key"))
+            && !kind.is_empty()
+            && kind != "federation"
+            && kind != "webauthn"
+            && !smart_card(&kind, amr, credential)
+            // A key given earlier in the same sign-in.
+            && (!holds("hwk")
+                || holds("pop")
+                || ["wallet", "certificate", "kerberos"]
+                    .contains(&kind.as_str()))
+            && !deps.credentials.built_in_administrator(username)
+            && !deps.credentials.exempt_service_account(username)
+            && credential
+                .and_then(|one| {
+                    deps.credentials.hardware_token_of(username, one)
+                })
+                .is_none()
     }
 
     fn refuse_on_mechanism(
@@ -1074,7 +1157,7 @@ impl Sessions {
             return None;
         }
         let policy_code = if authenticated {
-            self.authn_policy_refusal(amr, credential.as_ref())
+            self.authn_policy_refusal(username, amr, credential.as_ref())
         } else {
             String::new()
         };
@@ -1102,6 +1185,36 @@ impl Sessions {
                 obj(&json!({"credential": kind})),
             );
             detail.insert("refusedWith".into(), json!(policy_code));
+            return None;
+        }
+        if authenticated
+            && self.product_hardware_unmet(
+                username,
+                amr,
+                detail,
+                credential.as_ref(),
+            )
+        {
+            let code = codes::STS_AUTHN_0594.as_str();
+            tracing::info!(
+                "{}authn: a session for \"{username}\" was REFUSED at the \
+                 {door} door: a phishing-resistant hardware factor is \
+                 required and this door cannot ask for one.",
+                tag(code)
+            );
+            self.refuse_row(
+                username,
+                via,
+                code,
+                format!(
+                    "a session for {username} was refused at the {door} \
+                     door: a phishing-resistant hardware factor is required \
+                     and this door cannot ask"
+                ),
+                facts.clone(),
+                obj(&json!({"credential": kind_text(credential.as_ref())})),
+            );
+            detail.insert("refusedWith".into(), json!(code));
             return None;
         }
         let synced = if authenticated {

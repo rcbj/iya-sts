@@ -93,6 +93,12 @@ impl Settings for Plain {
 }
 
 impl ModeQuestions for Plain {
+    fn requires_attested_hardware_of_everyone(&self) -> bool {
+        self.settings
+            .lock()
+            .unwrap()
+            .contains_key("test.product-asks")
+    }
     fn verifies_credentials(&self) -> bool {
         true
     }
@@ -153,6 +159,12 @@ impl Accounts for Plain {
 }
 
 impl SignInPolicy for Plain {
+    fn require_attested_hardware(&self) -> bool {
+        self.settings
+            .lock()
+            .unwrap()
+            .contains_key("test.policy-always")
+    }
     fn allows(&self, _m: &str, _r: &str) -> bool {
         true
     }
@@ -194,6 +206,15 @@ impl Gate for Plain {
 }
 
 impl CredentialChecks for Plain {
+    fn hardware_token_of(&self, _: &str, _: &Value) -> Option<Value> {
+        None
+    }
+    fn built_in_administrator(&self, username: &str) -> bool {
+        username == "gil"
+    }
+    fn exempt_service_account(&self, username: &str) -> bool {
+        username == "fay"
+    }
     fn passkey_sign_in_refusal(&self, _u: &str, _c: &Value) -> Option<Value> {
         None
     }

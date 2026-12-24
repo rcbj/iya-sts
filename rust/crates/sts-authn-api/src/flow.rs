@@ -41,10 +41,13 @@ use sts_credentials::webauthn::trust::Metadata;
 use sts_credentials::Verdict;
 use sts_threads::crypto::{CryptoPool, PoolError};
 
+use narrowing::Demand;
+
 use crate::pending::PendingStores;
 use crate::ports::{PostLogin, SignInFacts, SignInSources, SourceRefusal};
 
 mod after_partner;
+mod narrowing;
 mod partners;
 mod passkeys;
 pub mod roles;
@@ -1582,7 +1585,7 @@ impl SignIn {
                 )
                 .marked(codes::STS_AUTHN_0204);
         }
-        let factor = if passwordless || force_key || key_on_risk {
+        let mut factor = if passwordless || force_key || key_on_risk {
             "webauthn".to_string()
         } else if !risk_choice.is_empty() {
             risk_choice
@@ -1594,6 +1597,42 @@ impl SignIn {
             String::new()
         };
         let mfa_allowed = self.facts.mfa_allowed_for(&application, username);
+        // Never a passwordless sign-in's key, which is a first factor.
+        let mut then_enrol = false;
+        if !mfa_allowed.is_empty() && !factor.is_empty() && !passwordless {
+            let demand = if force_key || key_on_risk {
+                Demand::Key
+            } else if !on_risk.factor.is_empty() {
+                Demand::Any
+            } else {
+                Demand::Nothing
+            };
+            match self.narrow_second_factor(
+                username,
+                &mfa_allowed,
+                &enrolled,
+                &factor,
+                demand,
+            ) {
+                Ok(narrowed) => {
+                    factor = narrowed.factor;
+                    then_enrol = narrowed.then_enrol;
+                }
+                Err((code, why)) => {
+                    on_risk.settle(self, &gate, code);
+                    return self
+                        .screen_refused(
+                            call,
+                            &mut record,
+                            why,
+                            400,
+                            false,
+                            false,
+                        )
+                        .marked(code);
+                }
+            }
+        }
         let requirement = self.credentials.mfa_requirement_for(username);
         if truthy(requirement.get("required")) && passwordless {
             let by_user = truthy(requirement.get("byUser"));
@@ -1766,7 +1805,7 @@ impl SignIn {
                 // A key demanded on risk: the answer to the step is held to
                 // it (`keyDemandProblem()`).
                 "riskKey": key_on_risk, "mfaAllowed": mfa_allowed,
-                "thenEnrol": false,
+                "thenEnrol": then_enrol,
                 "expires": num(self.now() + self.mfa_step_ttl_ms()) });
             self.narrow_step(&mut step);
             if factor == "webauthn" {
@@ -1908,6 +1947,9 @@ impl SignIn {
         }
         if truthy(step.get("backup")) && !allows("backup") {
             step["backup"] = json!(false);
+        }
+        if truthy(step.get("passwordAlternate")) && !allows("password") {
+            step["passwordAlternate"] = json!(false);
         }
     }
 
@@ -2462,6 +2504,10 @@ impl SignIn {
         mut step: Json,
         evidence: Evidence,
     ) -> Answer {
+        if truthy(step.get("thenEnrol")) {
+            // A proof before an enrolment (#475): no session yet.
+            return self.enrol_after_proof(call, &step, &evidence.amr);
+        }
         let username = text(step.get("username"));
         let application = step
             .get("authn")
@@ -2575,18 +2621,12 @@ impl SignIn {
             .succeeded_shared("mfa-code", &call.request.address, &username)
             .await;
         self.stores.mfa.delete(id);
-        if truthy(step.get("thenEnrol")) {
-            return Outcome::Unported("thenEnrol");
-        }
-        Outcome::Answered(self.finish_step(
-            call,
-            step.clone(),
-            Evidence::one_time_code_after(
-                &step,
-                &text(verdict.value.get("kind")),
-                truthy(verdict.value.get("hardware")),
-            ),
-        ))
+        let evidence = Evidence::one_time_code_after(
+            &step,
+            &text(verdict.value.get("kind")),
+            truthy(verdict.value.get("hardware")),
+        );
+        Outcome::Answered(self.finish_step(call, step, evidence))
     }
 
     /// `mfaBackupCodeAct(req, res, mfaId, body)` and `finishBackupCode()`.
@@ -2688,9 +2728,6 @@ impl SignIn {
         // A RECOVERY CODE IS A RECOVERY DOOR, AND IT IS RECORDED ON THE
         // ENTRY (Node's fix of 2026-11-14, #444 D12) — before either way on.
         self.note_recovery_door(&username, "recovery-code");
-        if truthy(step.get("thenEnrol")) {
-            return Outcome::Unported("thenEnrol");
-        }
         Outcome::Answered(self.finish_step(
             call,
             step.clone(),
@@ -2912,9 +2949,6 @@ impl SignIn {
             .await;
         self.limits.forget_failures(&username).await;
         self.stores.mfa.delete(id);
-        if truthy(step.get("thenEnrol")) {
-            return Outcome::Unported("thenEnrol");
-        }
         let mut amr = SignIn::first_amr_of(&step);
         amr.push("pwd".into());
         let evidence = Evidence {

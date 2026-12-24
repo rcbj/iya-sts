@@ -101,3 +101,42 @@ async fn mariadb_undoes_what_was_open_at_the_close() {
     drop(locks);
     other.close().await.unwrap();
 }
+
+/// A connection taken from the pool itself is one that a close does not know
+/// of: a stopped process would go on writing over it. Two places take one,
+/// `conn()` and `begin()`, and the committer's own is held where it is taken.
+#[test]
+fn every_connection_of_mariadb_is_held() {
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut left = vec![from];
+    let mut taken = Vec::new();
+    while let Some(at) = left.pop() {
+        if at.is_dir() {
+            let all = std::fs::read_dir(&at).unwrap();
+            left.extend(all.map(|one| one.unwrap().path()));
+            continue;
+        }
+        let name = at.file_name().unwrap().to_string_lossy().into_owned();
+        if name.ends_with("_tests.rs") || !name.ends_with(".rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&at).unwrap();
+        let code: String = text.split_whitespace().collect();
+        for how in [
+            "pool.get_conn(",
+            "side.get_conn(",
+            "pool.start_transaction(",
+        ] {
+            for _ in 0..code.matches(how).count() {
+                taken.push(format!("{name}: {how}"));
+            }
+        }
+    }
+    taken.sort();
+    let known = [
+        "mariadb.rs: pool.get_conn(",
+        "mariadb.rs: pool.start_transaction(",
+        "mariadb.rs: side.get_conn(",
+    ];
+    assert_eq!(taken, known, "taken past conn() and begin()");
+}
