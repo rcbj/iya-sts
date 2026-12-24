@@ -477,7 +477,10 @@ class AgentDelegationPages {
         AgentDelegationPages.approval(row.approval, t) +
         AgentDelegationPages.alsoAsks(row, view, t)) +
       AgentDelegationPages.row(label('expires'),
-        AgentDelegationPages.day(row.expiresAt, t)) + '</table>' + acts +
+        AgentDelegationPages.day(row.expiresAt, t)) +
+      // Said at once and not only in the details: it acts while nobody looks.
+      (row.unattended ? AgentDelegationPages.row(label('unattended'),
+        label('unattendedYes')) : '') + '</table>' + acts +
       '<details id="delegation-details"><summary>' +
       t.html('portalAgents.offer.details') + '</summary><table>' +
       AgentDelegationPages.row(label('agent'),

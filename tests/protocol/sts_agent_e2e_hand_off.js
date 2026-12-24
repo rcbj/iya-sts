@@ -262,7 +262,7 @@ async function scenario(s) {
            scopes: ['payroll.read', 'payroll.pay'], delegation: from.id,
            outcome: 'done' },
   page: { who: 'alice', delegation: from.id, shows: ['Active',
-    s.agents.specialist.urn] },
+    s.agents.specialist.displayName] },
   token: { none: 'A grant issues nothing.' },
   received: { none: 'Nothing was called yet.' },
   audit: { action: 'delegation.grant', q: from.id } });
