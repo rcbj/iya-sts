@@ -10290,6 +10290,23 @@ function create(options) {
       });
     },
 
+    // The same for several digests in one statement (#3259). A digest is of
+    // its kind and its value, so it names one row.
+    routeLookupMany: function (realmId, digests) {
+      log.debug("Entering routeLookupMany(). " + digests.length);
+      log.debug("Leaving routeLookupMany().");
+      return readPool.query(
+        'SELECT digest, cell FROM sts_cell_routing WHERE realm = $1 AND ' +
+        'digest = ANY($2)', [String(realmId || ''), digests.map(String)]
+      ).then(function (r) {
+        const out = {};
+        (r.rows || []).forEach(function (row) {
+          out[String(row.digest)] = String(row.cell);
+        });
+        return out;
+      });
+    },
+
     // Ends a row, only while it still names `cell` — a cell cannot release a
     // name another cell holds.
     routeRelease: function (realmId, kind, digest, cell) {

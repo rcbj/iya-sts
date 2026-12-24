@@ -242,8 +242,9 @@ not the owner, the operator, the deputy, or the delegator. An LDAP client reads
 these attributes as they are stored: `entryUUID=`, the entry's `entryUUID`, `+`,
 and the distinguished name it had. It can write an ordinary distinguished name.
 A name that nobody in the directory has is refused, so an owner is added before
-the agent. In a service of several cells, name a person in the cell they are
-homed in; the other cells show the stored reference and keep it.
+the agent. In a service of several cells an LDAP client names a person in the
+cell they are homed in; the console, the management API, and SCIM ask that
+cell ([People in other cells](#people-in-other-cells)).
 A restriction hold is on the person and not on their name, in the same way.
 
 | | Owner | Operator | Administrator |
@@ -1145,6 +1146,33 @@ Hosts, their sessions, holds and evidence links are shared by every
 process and node of a cell, and in product mode they are kept across a
 restart. In a deployment of several cells, hosts and holds are kept in the
 global tier, so a hold placed in one cell stops the agent in all of them.
+
+### People in other cells
+
+An agent can be owned, sponsored, operated, or used by somebody who is homed in
+another cell. A person's entry is only in the cell they are homed in, so any
+other cell asks that cell when it checks the agent. It asks once for a request,
+also when a page lists many agents, and it does not keep the answer for the
+next one. Somebody who is disabled, or who is taken out of a group, at home has
+no more rights in the other cells from their next request on.
+
+* **What is asked.** Whether the person's account is enabled, and which of their
+  groups count: the groups that carry a role, that grant a right on agents, or
+  that own or operate an agent or a host. No attribute and no credential.
+* **The transfer rules apply.** A cell in another jurisdiction is told only
+  where the realm lists the transfer, for example `ca>us` in
+  `cells.permittedTransfers`, or where its own issuance policy allows it.
+* **When the home cell does not answer**, or its rules forbid the answer, the
+  request is refused as unavailable (HTTP 503) and can be sent again. Nobody is
+  reported as unknown for that reason. An audit record names the cause:
+  `STS-CELL-0219` for a cell that did not answer, and `STS-CELL-0220` for a
+  transfer that is not permitted. An agent can still be stopped by an
+  administrator who is homed in the cell that is asked.
+
+An approval that is waiting is kept in the cell that asked for it. The person
+sees it on their portal where that is their home cell. This is the case when
+they signed in at home, because a token exchange goes to the cell that issued
+the person's token.
 
 When two people act on one agent at the same moment in different processes,
 the more severe act stands: a revocation or a suspension is never undone by

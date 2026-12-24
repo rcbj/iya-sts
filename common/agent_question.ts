@@ -33,6 +33,7 @@ import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import operations = require('./agent_operations');
 import pauseRules = require('./agent_pause_rules');
+import cellPeople = require('./cell_people');
 
 type Json = any;
 
@@ -385,12 +386,27 @@ class AgentQuestion {
       held = last ? got : held;
       return got && got.stands === true ? 'stands' : 'gone';
     }).filter(Boolean);
+    this.homesAnswered();
     facts.holders = (links as Holder[]).concat([{ id: 'held',
       scopes: (held && held.scopes) || [],
       audiences: (held && held.audiences) || [],
       resources: (held && held.resources) || [],
       operations: (held && held.operations) || [] }]);
     log.debug("Leaving AgentQuestion.chain().");
+  }
+
+  // Whether the home cell of everybody read so far said how they stand
+  // (#3259). Nobody is `gone` because their home did not say.
+  private homesAnswered(): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.homesAnswered().");
+    const code = cellPeople.unanswered();
+    if (code) {
+      log.debug("Leaving AgentQuestion.homesAnswered(). No.");
+      throw new Unanswered('home', 'the home cell of somebody the agent ' +
+        'depends on did not say whether they stand', code);
+    }
+    log.debug("Leaving AgentQuestion.homesAnswered().");
   }
 
   /**
@@ -445,6 +461,7 @@ class AgentQuestion {
       known.set(key, state);
       return state;
     }));
+    this.homesAnswered();
     log.debug("Leaving AgentQuestion.sponsored().");
   }
 

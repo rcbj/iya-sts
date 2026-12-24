@@ -3628,6 +3628,10 @@ const JOBS = [
   //                           deleted only when both cells answer (it cuts
   //                           and restores the link, so it runs before
   //                           sts_cells_unreachable.js)
+  //   sts_cells_agents.js     an agent whose owner is homed at B, asked for
+  //                           at A: refused by the transfer rule, then
+  //                           registered, approved at home, used, held and
+  //                           withdrawn (#3259)
   //   sts_cells_unreachable.js  cell B cut off from A (tests/tools/
   //                           cell_link.js): fail-closed refuses a refresh,
   //                           a sign-in and a bind; fail-open refreshes a
@@ -3645,6 +3649,7 @@ const JOBS = [
   { file: 'sts_cells_ldap.js',           browser: false },
   { file: 'sts_cells_kerberos.js',       browser: false },
   { file: 'sts_cells_scim_client.js',    browser: false },
+  { file: 'sts_cells_agents.js',         browser: false },
   { file: 'sts_cells_unreachable.js',    browser: false },
   // ---------------------------------------------------------------------
   // LAST, ALL THREE OF THEM, AND THE ORDER IS THE WHOLE OF WHY IT IS SAFE

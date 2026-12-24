@@ -27,20 +27,24 @@
 // DN now (`keys()`).
 //
 // A name that nobody has is refused by the doors (`isSomebody()`): an agent
-// is given its owner in the cell they are homed in, and after their entry is
-// there. One that reaches the store all the same is stored with no entry's
-// UUID: somebody made there later is not who was meant. In a cell that does
-// not hold the person a reference reads as nobody's, and a write there keeps
-// it as it is.
+// is given its owner after their entry is there. One that reaches the store
+// all the same is stored with no entry's UUID: somebody made there later is
+// not who was meant.
+//
+// SOMEBODY HOMED IN ANOTHER CELL is read from their home (`cell_people.ts`).
+// Where nobody asked, or home did not say, a reference reads as it is
+// stored, and a write keeps it as it is.
 //
 // An agent is left as it is written. Its name is its own UUID.
 //
 // The directory binds and reads its three registers at its own boundary
 // (`ldap/ldap_server.js`), and `agent_hosts.ts` its rows. A LEAF but for the
-// directory, which it asks through `common/credentials.ts`.
+// directory, which it asks through `common/credentials.ts`, and
+// `cell_people.ts`.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
+import cellPeople = require('./cell_people');
 
 type Json = any;
 
@@ -195,10 +199,15 @@ class AgentParty {
     const found = AgentParty.parse(value);
     let out = value;
     if (found && found.uuid !== NOBODY) {
-      // Where it was, first: that is one read, and almost always right.
-      const there = this.deps.at(found.dn);
-      const place = there && there.uuids.indexOf(found.uuid) >= 0 ? there
-        : this.deps.of(found.uuid);
+      const uuid = found.uuid;
+      const dn = found.dn;
+      // Where it was, first: that is one read, and almost always right. One
+      // whose home did not say is shown as they are stored.
+      const place = cellPeople.quietly(() => {
+        const there = this.deps.at(dn);
+        return there && there.uuids.indexOf(uuid) >= 0 ? there
+          : this.deps.of(uuid);
+      });
       out = place ? place.dn : value;
     } else if (!found && AgentParty.movable(String(value || '')) &&
                this.deps.at(value) !== undefined) {

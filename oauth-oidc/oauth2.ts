@@ -25175,6 +25175,9 @@ class OAuth2Server {
   async cibaPushTokens(record: Json): Promise<Json> {
     const { log, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.cibaPushTokens().");
+    // The request this runs in is the person's, and not the client's (#3259).
+    await require('../common/cell_people').prepare({
+      clients: [record.clientId] });
     const user = this.provisionedPerson(record.username);
     if (!user) {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). Nobody.");

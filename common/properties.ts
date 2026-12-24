@@ -911,6 +911,14 @@ class CommonProperties {
   // is counted here only, so a flood cannot queue the store's few
   // connections in front of every other door's count
   static readonly SHARED_COUNTS_IN_FLIGHT = 16;
+  // common/cell_people.ts: how many people one question asks a cell about,
+  // how many one request asks for, how often it looks again for whom an
+  // answer led to, how deep a body is read for names, and how long a name is
+  static readonly CELL_PEOPLE_BATCH = 250;
+  static readonly CELL_PEOPLE_MAX = 1000;
+  static readonly CELL_PEOPLE_ROUNDS = 3;
+  static readonly CELL_PEOPLE_DEPTH = 8;
+  static readonly CELL_PEOPLE_NAME = 1024;
   // common/xml_rsa_grandfathered.js
   static readonly CLAIM_MS = 10 * 60 * 1000;
   // common/xml_rsa_grandfathered.js

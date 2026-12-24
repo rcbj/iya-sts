@@ -682,6 +682,9 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0216` | A GNAP grant this cell took over from the cell that minted it was not recorded here (the adoption did not commit, or the process stopped first), so it was handed back to that cell, which serves it again (#1590). | none — a warning in the log |
 | `STS-CELL-0217` | Another cell handed back a GNAP grant this cell had not handed to it, or no longer records handing to it; it was not taken (#1590). | none — a warning in the log |
 | `STS-CELL-0218` | A pushed authorization request another cell handed over was deleted here, because that cell did not finish the hand-over: the flow that sent it did not restart here (#1590). | none — a warning in the log |
+| `STS-CELL-0219` | Whether somebody homed in another cell can act was not known: their home cell could not be reached or answered something else, or the routing index could not be read. What an agent, a delegation or a host needed them for is refused as unavailable, and nobody is said not to exist (#3259). | none — the answer is a 503; RFC 6749 section 4.1.2.1 temporarily_unavailable at an OAuth endpoint |
+| `STS-CELL-0220` | The home cell of somebody an agent, a delegation or a host names may not say whether they can act: the transfer policy did not permit it, and the line names the rule. What needed them is refused as unavailable. List the transfer in cells.permittedTransfers to permit it (#3259). | none — the answer is a 503 |
+| `STS-CELL-0221` | This cell did not tell another whether people homed here can act, because the transfer policy did not permit it; the line names the rule (#3259). | none — recorded, and the asking cell refuses |
 
 ## STS-SCHED
 
@@ -5767,7 +5770,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0851` | A credential reference was not bound to an agent because the store every process shares could not say whether it is bound already. Nothing was changed (#3028). | — |
 | `STS-AGENT-0870` | An LDAP add, modify or rename wrote an agent, a delegation or a platform registration that names somebody by a DN this directory does not hold. It is refused, because the entry records who has the DN. Add the person, the group or the application first; in a service of several cells, write in the cell the person is homed in (#3028). | LDAP constraintViolation (19) |
 | `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
-| `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold. Nothing was stored. In a service of several cells, name a person in the cell they are homed in (#3028). | — |
+| `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold, and, in a service of several cells, whose home cell does not know either. Nothing was stored (#3028). | — |
 
 ## STS-HWTOKEN
 

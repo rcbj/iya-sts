@@ -27,7 +27,7 @@ for the people who are bound by it to decide.
 | Role | Who | What it is for |
 |---|---|---|
 | Owner | A person, a group or an application | Administers the agent |
-| Deputy | One enabled person, not the owner | Has the owner's rights while the owner is disabled or gone. In a service of several cells, an owner this cell does not hold is not taken for gone. At other times the deputy is told what the owner is told, and has no rights |
+| Deputy | One enabled person, not the owner | Has the owner's rights while the owner is disabled or gone. In a service of several cells, an owner whose home cell does not answer is not taken for gone. At other times the deputy is told what the owner is told, and has no rights |
 | Sponsor | One enabled person. Never a group, an application or an agent | Stands behind the agent and its delegations |
 | Operators | People and groups | Run the agent day to day. An operator changes none of the four roles |
 

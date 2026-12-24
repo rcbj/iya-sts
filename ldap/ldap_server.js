@@ -168,6 +168,9 @@ const realms = require('../common/realms');
 // index and the inter-cell channel are reached lazily, where a bind needs
 // them.
 const cells = require('../common/cells');
+// What another cell says of a person homed there (#3259), read where an
+// entry of theirs would be. A leaf.
+const cellPeople = require('../common/cell_people');
 // ---------------------------------------------------------------------------
 // WHERE THIS DIRECTORY IS WRITTEN DOWN, SINCE 2026-08-27.
 //
@@ -4710,6 +4713,10 @@ function stampModified(stored, completesCreate, now) {
 function getEntry(dn) {
   log.debug("Entering getEntry().");
   const found = entries.get(normalizeDn(dn)) || null;
+  if (cellPeople.asking() && (!found || isProjectedEntry(found))) {
+    log.debug("Leaving getEntry(). Asked of a home cell.");
+    return personToldAt(dn, found);
+  }
   // THE UUID OF AN ENTRY READ BY ITS DN, KEPT (2026-10-21). A refresh reads
   // the person by DN for the consent check and then by UUID for "does the
   // subject still name somebody", and the second was a synchronous `byUuid`
@@ -5083,8 +5090,54 @@ function entryByUuid(uuid) {
                                       holdsUuid(wanted)) || [], wanted);
     noteWindowedUuid(wanted, found);
   }
+  found = toldByHome('uuid', wanted, found);
   log.debug("Leaving entryByUuid(). " + (found ? found.dn : 'None.'));
   return found;
+}
+
+// An entry of somebody homed in another cell, whose session is held here.
+function isProjectedEntry(stored) {
+  log.debug("Entering isProjectedEntry().");
+  log.debug("Leaving isProjectedEntry().");
+  return String(stored.origin || '').indexOf('projection') === 0;
+}
+
+// ---------------------------------------------------------------------------
+// WHO IS NOT HELD HERE, AS THEIR HOME CELL ANSWERED FOR THEM IN THIS REQUEST
+// (#3259, `common/cell_people.ts`). Every read of a person ends in one of the
+// three lookups that ask it, so a check reads somebody homed elsewhere as it
+// reads a resident. A person held here is never asked about. The answer also
+// comes before a projection, which is as old as the session it came with. It
+// throws where home did not say.
+// ---------------------------------------------------------------------------
+function toldByHome(kind, value, found) {
+  log.debug("Entering toldByHome().");
+  let out = found;
+  if (cellPeople.asking() && (!found || isProjectedEntry(found))) {
+    const told = cellPeople.read(kind, value);
+    out = told === undefined ? found : told;
+  }
+  log.debug("Leaving toldByHome().");
+  return out;
+}
+
+// The same for a DN directly under ou=users, and for a reference of an
+// agent's, which is a person's UUID and no DN of theirs.
+function personToldAt(dn, found) {
+  log.debug("Entering personToldAt().");
+  const reference = AgentParty.parse(dn);
+  let out = found;
+  if (reference) {
+    cellPeople.read('uuid', reference.uuid);
+  } else if (normalizeDn(parentDn(dn)) === normalizeDn(usersDn())) {
+    const pairs = rdnPairs(splitRdns(dn)[0]);
+    const told = pairs.length ? toldByHome('name',
+      unescapeDnValue(pairs[0].value), found) : found;
+    // They may have been renamed since, and are not at this DN then.
+    out = told && normalizeDn(told.dn) === normalizeDn(dn) ? told : null;
+  }
+  log.debug("Leaving personToldAt(). " + !!out);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -8281,7 +8334,7 @@ function existingUserEntry(name) {
     if (remembered.known) {
       userNameAnswerCount.hit();
       log.debug('Leaving existingUserEntry(). Remembered.');
-      return remembered.entry;
+      return toldByHome('name', wanted, remembered.entry);
     }
     userNameAnswerCount.miss();
   }
@@ -8303,12 +8356,12 @@ function existingUserEntry(name) {
   });
   if (asked) {
     log.debug('Leaving existingUserEntry(). Asked the store.');
-    return asked[0] || null;
+    return toldByHome('name', wanted, asked[0] || null);
   }
   const key = usernameIndexNow().get(wanted);
   const found = key ? (entries.get(key) || null) : null;
   log.debug('Leaving existingUserEntry().');
-  return found;
+  return toldByHome('name', wanted, found);
 }
 
 // ---------------------------------------------------------------------------

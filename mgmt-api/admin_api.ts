@@ -385,6 +385,8 @@ import xacmlModel = require('../xacml/xacml_model');
 import AjvModule = require('ajv');
 import addFormatsModule = require('ajv-formats');
 import responseChecks = require('../common/response_models');
+// Whether people homed in other cells stand (#3259). A library.
+import cellPeople = require('../common/cell_people');
 
 const Ajv: any = AjvModule;
 const addFormats: any = addFormatsModule;
@@ -2860,7 +2862,10 @@ class AdminApi {
         timer.unref();
       }
       try {
-        const answered = entry.handler(req, res, next);
+        const answered: any = /agent/.test(url)
+          ? cellPeople.about(req, res, row.body || {}, function () {
+            return entry.handler(req, res, next);
+          }) : entry.handler(req, res, next);
         if (answered && typeof answered.then === 'function') {
           answered.then(function () {
             return undefined;
@@ -14774,10 +14779,33 @@ class AdminApi {
             next(err);
           }
         };
-        self.warmGateRows(claims, tokenRealm).then(runAdmit, function (e) {
+        // AND A CALLER HOMED IN ANOTHER CELL (#3259) is judged on what
+        // their home says of them now, for an operation on agents.
+        const judged = function () {
+          if (!cellPeople.asking() || !/\/agent/.test(req.path)) {
+            return runAdmit();
+          }
+          const callers = [String(claims.sub || '')].filter(Boolean);
+          const asked = cellPeople.prepare({ claims: [claims] });
+          return asked.then(function () {
+            return realms.run(realms.get(tokenRealm), async function () {
+              await cellPeople.prepare({ people: callers });
+              return cellPeople.unknown(callers);
+            });
+          }).then(function (code) {
+            if (!code) {
+              return runAdmit();
+            }
+            errorCodes.mark(res, code);
+            // error-code: none — `code`, marked above
+            return self.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE,
+              { ok: false, errors: [cellPeople.SENTENCE] });
+          }).catch(next);
+        };
+        self.warmGateRows(claims, tokenRealm).then(judged, function (e) {
           log.debug("Caught in AdminApi.registerGate(): " +
                     ((e && e.message) || e));
-          runAdmit();
+          judged();
         });
         return;
       }
@@ -15146,6 +15174,19 @@ class AdminApi {
           '?format=svg. This operation answers the data alone.'] });
         return true;
       };
+      // AN OPERATION ON AGENTS, whose people may be homed in other cells
+      // (#3259): their homes are asked for whom it names before it runs.
+      const agentsToo = /\/agent/.test(path);
+      const ofAgents = function (req, res, next, input, run) {
+        const out: any = agentsToo ? cellPeople.about(req, res, input, run)
+          : run();
+        return !agentsToo || !out || typeof out.then !== 'function' ? out
+          : out.catch(function (e) {
+            log.debug("Caught in the management API's agent operation: " +
+                      ((e && e.message) || e));
+            next(e);
+          });
+      };
       if (entry.method === 'GET') {
         // A GET that `mirrors` exactly one Protocols page answers that page's
         // endpoints as well, which is rule 7 for the section `respond()` draws
@@ -15157,12 +15198,14 @@ class AdminApi {
                      protocolEndpoints.pages().indexOf(mirrored[1]) >= 0 ?
                      mirrored[1] : null;
         if (!page) {
-          app.get(path, function (req, res) {
+          app.get(path, function (req, res, next) {
             res.locals.proseRoute = proseRoute;
             if (consoleOnly(req, res) || queryRefused(req, res)) {
               return undefined;
             }
-            return entry.handler(req, res);
+            return ofAgents(req, res, next, req.query, function () {
+              return entry.handler(req, res);
+            });
           });
           return;
         }
@@ -15270,7 +15313,10 @@ class AdminApi {
               // context (rcbj on #1579, 2026-11-11), and a caller's own
               // `actor` is refused by the closed schema above like any
               // member the model does not declare.
-              return entry.handler(req, res);
+              return ofAgents(req, res, next, self.deps.parseBody(req) || {},
+                function () {
+                  return entry.handler(req, res);
+                });
             });
         };
         // THE WRITE BUDGET (#2247), last of the checks and before a hold,

@@ -73,6 +73,7 @@ import exchange = require('./authzen_exchange');
 import accessRequests = require('./authzen_access_request');
 import authzenModel = require('./authzen_model');
 import agentDecision = require('./agent_decision');
+import cellPeople = require('../common/cell_people');
 import agentExplanations = require('../xacml/agent_explanations');
 import HttpStatus = require('../common/http_status');
 
@@ -1940,6 +1941,23 @@ class AuthzenSurface {
   }
 
   /**
+   * Runs an evaluation once the home cells of the people behind an agent it
+   * names were asked whether they stand (#3259). In a service of one cell it
+   * runs at once.
+   *
+   * @param body - the request's body
+   * @param run - the evaluation
+   * @returns what it returns, or a promise of it
+   */
+  private homesAsked(body: unknown, run: () => any): any {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.homesAsked().");
+    log.debug("Leaving AuthzenSurface.homesAsked().");
+    return cellPeople.asking()
+      ? cellPeople.prepare(cellPeople.aboutOf(body)).then(run) : run();
+  }
+
+  /**
    * Registers the routes on the shared app.
    *
    * @param app - the express app
@@ -2007,7 +2025,9 @@ class AuthzenSurface {
         return undefined;
       };
       log.debug('Leaving POST ' + EVALUATION_PATH + '.');
-      return self.numbered([body], evaluate);
+      return self.homesAsked(body, function () {
+        return self.numbered([body], evaluate);
+      });
     });
 
     // -----------------------------------------------------------------------
@@ -2041,7 +2061,10 @@ class AuthzenSurface {
       }
       // RETURNED (#1955 P8 follow-up): a deferred denial's token makes the
       // answer a promise.
-      const answered = self.batch(req, res, caller, id);
+      const answered = self.homesAsked(AuthzenSurface.bodyOf(req),
+        function () {
+          return self.batch(req, res, caller, id);
+        });
       log.debug('Leaving POST ' + EVALUATIONS_PATH + '.');
       return answered;
     });

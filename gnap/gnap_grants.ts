@@ -167,6 +167,7 @@ import RegisteredTargets = require('../common/registered_targets');
 import DomainClasses = require('../common/domain_classes');
 import HttpStatus = require('../common/http_status');
 import writeScope = require('../persistence/write_scope');
+import cellPeople = require('../common/cell_people');
 
 const PROTOCOL = 'GNAP';
 const STATE = store.STATE;
@@ -1539,6 +1540,7 @@ class GnapGrants {
     // AN AGENT'S OWN CLIENT (#3028): the person is stopped before they are
     // asked, as at the authorization endpoint, unless they delegated to it.
     // `release()` asks again.
+    await this.askHomes(grant, app);
     const undelegated = this.undelegated(grant, app, username);
     if (undelegated) {
       log.debug("Leaving GnapGrants.approverRefusal(). No delegation.");
@@ -2366,6 +2368,8 @@ class GnapGrants {
     const identifier = app.identifier;
     monitor.record(identifier, 'grant.requested', {});
     // AN AGENT'S CLIENT THAT MAY NOT AUTHENTICATE (#3028) starts nothing.
+    await this.askHomes({ client: { identifier: identifier,
+      instanceId: caller.instanceId } }, app);
     const stopped = this.agentRefusal({ client: { identifier: identifier,
       instanceId: caller.instanceId } }, app);
     if (stopped) {
@@ -3018,8 +3022,9 @@ class GnapGrants {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.release().");
     const metrics = require('../common/agent_metrics');
-    const caller = this.callerAgent(grant,
-      this.deps.applications.get(grant.client.identifier));
+    const app = this.deps.applications.get(grant.client.identifier);
+    await this.askHomes(grant, app, grant.agentClaims);
+    const caller = this.callerAgent(grant, app);
     metrics.asked({ clientId: caller.name });
     const answer = await this.released(req, grant);
     if (answer.refused || (answer.body || answer).access_token) {
@@ -3215,6 +3220,7 @@ class GnapGrants {
     }
     // Nor one whose resource owner is disabled or whose client is gone
     // (#432): a derived token would carry the person on past the end.
+    await this.askHomes(grant, app, existing);
     const ended = this.deps.revocation.tokenProblem(existing);
     if (ended) {
       log.debug("Leaving GnapGrants.deriveToken(). " + ended.why);
@@ -3766,6 +3772,26 @@ class GnapGrants {
     log.debug("Leaving GnapGrants.undelegated(). " + !!refused);
     return refused ? this.refusal(refused.code, refused.sentence,
       'request_denied', HttpStatus.FORBIDDEN) : null;
+  }
+
+  /**
+   * Asks the home cells of the people behind an agent whether they stand
+   * (#3259), before this module reads them. Nothing in a service of one cell.
+   *
+   * @param grant - the grant, or `{ client }`
+   * @param app - its client's application, or null
+   * @param bound - the tokens and claims it stands on, any of them null
+   * @returns a promise that settles when they were asked
+   */
+  private async askHomes(grant, app, ...bound): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.askHomes().");
+    if (cellPeople.asking()) {
+      await cellPeople.prepare({ clients: this.clientNames(grant, app),
+        claims: bound.filter(Boolean),
+        relationships: [grant.request && grant.request.agentDelegation] });
+    }
+    log.debug("Leaving GnapGrants.askHomes().");
   }
 
   private callerAgent(grant, app):
@@ -5486,6 +5512,9 @@ class GnapGrants {
     // POST: rotation, optionally with a new key. A token whose resource owner
     // is disabled, or whose client's entry is gone or no longer names its
     // key, is not rotated (#432) — revoking it, above, is still allowed.
+    const holder = grant || { client: { identifier: record.instanceId } };
+    await this.askHomes(holder, applications.get(holder.client.identifier),
+                        record);
     const ended = this.deps.revocation.tokenProblem(record);
     if (ended) {
       log.debug("Leaving GnapGrants.manageVerified(). " + ended.why);
@@ -5495,9 +5524,8 @@ class GnapGrants {
     }
     // And an agent's is decided again (#3028): the credential, its
     // lifecycle and the delegation the token was derived on.
-    const rotating = grant || { client: { identifier: record.instanceId } };
-    const stopped = this.agentRefusal(rotating,
-      applications.get(rotating.client.identifier), record);
+    const stopped = this.agentRefusal(holder,
+      applications.get(holder.client.identifier), record);
     if (stopped) {
       log.debug("Leaving GnapGrants.manageVerified(). An agent's token.");
       return Object.assign(stopped, { gnapError: 'invalid_rotation' });

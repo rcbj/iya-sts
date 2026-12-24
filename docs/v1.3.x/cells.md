@@ -57,6 +57,11 @@ the session locally. The home cell stays in charge:
 > data may be processed in the serving jurisdiction. Add one only where the
 > law of both jurisdictions allows it.
 
+**People behind AI agents.** The same setting decides whether another cell may
+ask if the owner, the sponsor, or an operator of an agent stands, and in which
+groups that count they are. No session and no attribute is copied for it. See
+[People in other cells](agents.md#people-in-other-cells).
+
 **A hard geofence.** With `cells.hardGeofence` on, a person reaching a cell
 outside their home jurisdiction (and not permitted by a listed transfer) is
 refused there rather than relayed.

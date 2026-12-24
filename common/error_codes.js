@@ -3387,6 +3387,26 @@ const CODES = [
       'deleted here, because that cell did not finish the hand-over: the ' +
       'flow that sent it did not restart here (#1590).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-CELL-0219',
+    summary: 'Whether somebody homed in another cell can act was not known: ' +
+      'their home cell could not be reached or answered something else, or ' +
+      'the routing index could not be read. What an agent, a delegation or ' +
+      'a host needed them for is refused as unavailable, and nobody is said ' +
+      'not to exist (#3259).',
+    spec: 'none — the answer is a 503; RFC 6749 section 4.1.2.1 ' +
+      'temporarily_unavailable at an OAuth endpoint' },
+  { code: 'STS-CELL-0220',
+    summary: 'The home cell of somebody an agent, a delegation or a host ' +
+      'names may not say whether they can act: the transfer policy did not ' +
+      'permit it, and the line names the rule. What needed them is refused ' +
+      'as unavailable. List the transfer in cells.permittedTransfers to ' +
+      'permit it (#3259).',
+    spec: 'none — the answer is a 503' },
+  { code: 'STS-CELL-0221',
+    summary: 'This cell did not tell another whether people homed here can ' +
+      'act, because the transfer policy did not permit it; the line names ' +
+      'the rule (#3259).',
+    spec: 'none — recorded, and the asking cell refuses' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +
@@ -27567,8 +27587,8 @@ const CODES = [
     spec: 'HTTP 503 temporarily_unavailable' },
   { code: 'STS-AGENT-0872',
     summary: 'An agent host was given an owner or an operator this ' +
-      'directory does not hold. Nothing was stored. In a service of several ' +
-      'cells, name a person in the cell they are homed in (#3028).',
+      'directory does not hold, and, in a service of several cells, whose ' +
+      'home cell does not know either. Nothing was stored (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
@@ -37911,6 +37931,20 @@ function codeOf(res) {
   return res[MARK] || '';
 }
 
+/**
+ * Takes the code off a response that is answered again
+ * (`common/cell_people.ts`): the refusal it was of was never sent.
+ *
+ * @param res - the response
+ */
+function clear(res) {
+  log.debug("Entering clear().");
+  if (codeOf(res)) {
+    res[MARK] = '';
+  }
+  log.debug("Leaving clear().");
+}
+
 // ---------------------------------------------------------------------------
 // The generic code for a failed HTTP response nothing marked.
 //
@@ -38167,6 +38201,7 @@ module.exports = {
   subsystemOf: subsystemOf,
   mark: mark,
   codeOf: codeOf,
+  clear: clear,
   fallbackFor: fallbackFor,
   tag: tag,
   markdown: markdown,

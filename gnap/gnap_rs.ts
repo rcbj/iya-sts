@@ -73,6 +73,7 @@ import gnapRights = require('./gnap_rights');
 // against the directory.
 import ownership = require('./gnap_ownership');
 import HttpStatus = require('../common/http_status');
+import cellPeople = require('../common/cell_people');
 
 interface GnapRsDeps {
   config: typeof config;
@@ -218,6 +219,10 @@ class GnapRs {
     monitor.record(rs.identifier, 'rs.introspection', {});
     let record: any = store.tokenByValue(parsed.request.accessToken);
     const problem = this.liveProblem(record);
+    if (!problem) {
+      // The people behind an agent may be homed in other cells (#3259).
+      await cellPeople.prepare({ claims: [record] });
+    }
     let inactiveWhy = problem;
     // THE RESOURCE OWNER DISABLED, OR THE CLIENT'S ENTRY GONE OR NO LONGER
     // NAMING ITS KEY (#432): inactive at the next check, whichever door made

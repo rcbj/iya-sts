@@ -1824,6 +1824,12 @@ app.use(require('./protocol_repeats').middleware());
 // ---------------------------------------------------------------------------
 app.use(require('./cell_placement').creationClaim());
 
+// WHETHER THE PEOPLE BEHIND AN AGENT STAND, asked of their home cells (#3259)
+// before a door reads them: the directory's reads are synchronous. Below the
+// body parsers, whose names it reads, and above every door. A no-op in a
+// service of one cell. `common/cell_people.ts` argues it.
+app.use(require('./cell_people').middleware());
+
 // ---------------------------------------------------------------------------
 // THE REVOCATION STATUS OF A PRESENTED CLIENT CERTIFICATE (2026-09-12).
 //

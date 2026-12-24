@@ -811,6 +811,9 @@ class AgentPlatformGrant {
     log.debug("Entering AgentPlatformGrant.firstUse().");
     const { platform, claims } = valid;
     const verdicts = require('../xacml/agent_verdicts');
+    // Who sponsors the platform may be homed in another cell (#3259).
+    await require('../common/cell_people').prepare({
+      people: [platform.sponsor] });
     const until = new Date(Date.now() + platform.delegationDays *
       OauthOidcProperties.DAY_MS).toISOString();
     const row = { id: 'proposed', status: 'active', expiresAt: until,

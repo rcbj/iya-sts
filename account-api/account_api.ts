@@ -66,6 +66,7 @@ import version = require('../common/version');
 import mode = require('../common/mode');
 import AccountApiSpec = require('./account_api_spec');
 import responseChecks = require('../common/response_models');
+import cellPeople = require('../common/cell_people');
 import ProfilePhoto = require('../common/profile_photo');
 // Which directory values the portal draws masked (ASVS 5.0.0 14.2.6). A
 // library: the attribute register is reached lazily, at a request.
@@ -1413,7 +1414,13 @@ class AccountApi {
       // protected-field question at every write the operation makes.
       const out = await ProtectedFields.as(
         this.writePrincipalFor(caller), function () {
-          return op.handler(req, res, caller, input);
+          // An operation on agents, whose people may be homed in other
+          // cells (#3259).
+          return !/\/agent/.test(op.path)
+            ? op.handler(req, res, caller, input)
+            : cellPeople.about(req, res, input, function () {
+              return op.handler(req, res, caller, input);
+            });
         });
       log.debug("Leaving AccountApi.run().");
       return out;

@@ -193,6 +193,7 @@ import WsIntegrity = require('./ws_integrity');
 // The names a leaf gives its holder, defined once (#1827).
 import SubjectUrn = require('../common/subject_urn');
 import HttpStatus = require('../common/http_status');
+import cellPeople = require('../common/cell_people');
 
 const { XMLSerializer } = xmldom;
 
@@ -6566,6 +6567,40 @@ class WsTrust {
   // that assessment rather than on the standing an earlier one left —
   // which is what risk/CLAUDE.md's door table always said WS-Trust did.
   // ---------------------------------------------------------------------------
+  // THE PEOPLE BEHIND AN AGENT, HOMED IN OTHER CELLS (#3259): their homes are
+  // asked whether they stand before the exchange, which reads them
+  // synchronously. Who is an agent is what the request says, read and not
+  // verified: it only chooses whom to ask about. A requester known by the
+  // connection's certificate is the one the door authenticated.
+  private async askHomes(doc, door: any): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.askHomes().");
+    if (!doc || !cellPeople.asking()) {
+      log.debug("Leaving WsTrust.askHomes(). Nothing to ask.");
+      return;
+    }
+    const names: string[] = [String((door && door.auth &&
+      door.auth.subject) || '')];
+    const claims: any[] = [];
+    const all = doc.getElementsByTagName('*');
+    for (let i = 0; i < all.length; i++) {
+      const local = String(all[i].localName || '');
+      const text = ['Username', 'NameID', 'NameIdentifier',
+                    'BinarySecurityToken', 'JWT'].indexOf(local) >= 0
+        ? String(all[i].textContent || '').trim() : '';
+      const said = text ? cellPeople.claimsOf(text) : null;
+      if (said) {
+        claims.push(said);
+        names.push(String(said.sub || ''));
+      } else if (text) {
+        names.push(text);
+      }
+    }
+    await cellPeople.prepare({ agents: names, claims: claims,
+      clients: names.map((one) => this.clientIdOf(one)) });
+    log.debug("Leaving WsTrust.askHomes().");
+  }
+
   private stsEndpointHere(req, res, claimed, delegated?: string, doc?,
                           opened?) {
     const { log, subjectForName, firstByLocal } = this.deps;
@@ -6617,6 +6652,9 @@ class WsTrust {
     }).then(function (): Promise<unknown> {
       return delegated ? Promise.resolve(null)
                        : self.doorAssessment(req, view);
+    }).then(async function (door: any): Promise<unknown> {
+      await self.askHomes(view, door);
+      return door;
     }).then(serve, function (e: any): unknown {
       log.debug("Caught in WsTrust.stsEndpointHere(): " +
                 ((e && e.message) || e));
