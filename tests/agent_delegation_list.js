@@ -272,6 +272,9 @@ async function theList(t, w) {
     same(t, [read, page.body.relationships.length, page.body.paging.total,
              page.body.paging.pages, page.body.paging.page],
          [[1], 1, 3, 2, 2], '2. only the entries of the page are read');
+    same(t, Object.keys(page.body.paging).sort(), ['firstRow', 'lastRow',
+      'noun', 'page', 'pages', 'param', 'perPage', 'total'],
+    '2. and the paging says what every list here does');
     const one = page.body.relationships.concat(open.body.relationships)
       .find((row) => row.id === w.child);
     same(t, [one.delegatorName, one.delegateName, one.state],
