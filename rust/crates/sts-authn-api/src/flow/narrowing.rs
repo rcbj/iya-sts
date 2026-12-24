@@ -34,6 +34,7 @@ impl SignIn {
     /// `allowedHeldFactor(allowed, enrolled)`: a factor the person holds
     /// that the list allows, a key before a code. The emailed factors are
     /// held by nobody in this runtime (`mechanisms_for()`).
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn allowed_held_factor(
         allowed: &[String],
         enrolled: &Json,

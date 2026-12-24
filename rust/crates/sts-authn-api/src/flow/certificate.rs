@@ -59,6 +59,7 @@ impl SignIn {
     }
 
     /// The screen's offer, `{ name, mfaNote }`, or null.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn certificate_option(
         &self,
         call: &Call,

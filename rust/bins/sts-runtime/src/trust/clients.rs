@@ -473,6 +473,7 @@ impl Trust {
 
 /// What was presented, with the path it verified by where that is known: a
 /// client may send its leaf alone.
+// Hot path (every request on a connection with a certificate): no span.
 pub(super) fn handshake_of(tls: &TlsFacts) -> Option<Handshake> {
     let (leaf, chain) = tls.leaf_and_path()?;
     Some(Handshake {
