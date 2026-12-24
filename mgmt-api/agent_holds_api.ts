@@ -701,21 +701,21 @@ class AgentHoldsApi {
         } },
       { method: 'POST', path: PLACE_PATH,
         tag: 'Directory', operationId: 'placeAgentHold',
-        mirrors: 'POST /admin/agent-holds/place',
+        mirrors: 'POST /admin/agent-holds',
         handlerOwnsBody: true,
         handler: function (req, res, next): Promise<void> {
           return self.place(req, res, next);
         } },
       { method: 'POST', path: RESTORE_PATH,
         tag: 'Directory', operationId: 'restoreAgentHold',
-        mirrors: 'POST /admin/agent-holds/restore',
+        mirrors: 'POST /admin/agent-holds',
         handlerOwnsBody: true,
         handler: function (req, res, next): Promise<void> {
           return self.restore(req, res, next);
         } },
       { method: 'POST', path: CHECK_PATH,
         tag: 'Directory', operationId: 'checkAgentHold',
-        mirrors: 'POST /admin/agent-holds/check',
+        mirrors: 'no console page — a gateway or a script asks it',
         handlerOwnsBody: true,
         handler: function (req, res, next): Promise<void> {
           return self.check(req, res, next);

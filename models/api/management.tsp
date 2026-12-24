@@ -55354,7 +55354,7 @@ op `getAgentHolds`(
   #{
     `operationId`:"placeAgentHold",
     `summary`:"Hold agents for one user on one host (#3028)",
-    `description`:"Holds every agent acting for `userId` on one agent host. `hostId` has to be a host in this realm's register, and `userId` a person in its directory. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. The person and every administrator of the realm are told, by mail and on the portal; placing a hold that is already in place tells nobody again. An owner or an operator of the host may do this with `owner:write`. An agent may not. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.\n\n**Mirrors** `POST /admin/agent-holds/place` on the admin console.",
+    `description`:"Holds every agent acting for `userId` on one agent host. `hostId` has to be a host in this realm's register, and `userId` a person in its directory. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. The person and every administrator of the realm are told, by mail and on the portal; placing a hold that is already in place tells nobody again. An owner or an operator of the host may do this with `owner:write`. An agent may not. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.\n\n**Mirrors** `POST /admin/agent-holds` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The hold is stored. `actor` is the caller.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55364,7 +55364,7 @@ op `getAgentHolds`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-holds/place"
+    `x-mirrors`:"POST /admin/agent-holds"
   })
 op `placeAgentHold`(
   `requestBody/content/application~1json/schema`: AgentHoldPlaceBody,
@@ -55378,7 +55378,7 @@ op `placeAgentHold`(
   #{
     `operationId`:"restoreAgentHold",
     `summary`:"Clear a restriction hold after review (#3028)",
-    `description`:"Clears the hold named by `holdId`. A hold that is already restored is refused, and of several restores at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.\n\n**Mirrors** `POST /admin/agent-holds/restore` on the admin console.",
+    `description`:"Clears the hold named by `holdId`. A hold that is already restored is refused, and of several restores at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.\n\n**Mirrors** `POST /admin/agent-holds` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The hold is cleared. Standing approvals are unchanged.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55389,7 +55389,7 @@ op `placeAgentHold`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-holds/restore"
+    `x-mirrors`:"POST /admin/agent-holds"
   })
 op `restoreAgentHold`(
   `requestBody/content/application~1json/schema`: AgentHoldRestoreBody,
@@ -55404,7 +55404,7 @@ op `restoreAgentHold`(
   #{
     `operationId`:"checkAgentHold",
     `summary`:"Whether an agent may proceed on a host (#3028)",
-    `description`:"Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared` or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `POST /admin/agent-holds/check` on the admin console.",
+    `description`:"Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared` or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `no console page — a gateway or a script asks it` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The agent is not held. A held agent is not this answer.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55414,7 +55414,7 @@ op `restoreAgentHold`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-holds/check"
+    `x-mirrors`:"no console page — a gateway or a script asks it"
   })
 op `checkAgentHold`(
   `requestBody/content/application~1json/schema`: AgentHoldCheckBody,

@@ -1269,7 +1269,7 @@ Scope: `admin:read`.
 
 Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared` or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.
 
-**Mirrors** `POST /admin/agent-holds/check` on the admin console.
+**Mirrors** `no console page — a gateway or a script asks it` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1328,7 +1328,7 @@ Scope: `admin:write`.
 
 Holds every agent acting for `userId` on one agent host. `hostId` has to be a host in this realm's register, and `userId` a person in its directory. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. The person and every administrator of the realm are told, by mail and on the portal; placing a hold that is already in place tells nobody again. An owner or an operator of the host may do this with `owner:write`. An agent may not. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.
 
-**Mirrors** `POST /admin/agent-holds/place` on the admin console.
+**Mirrors** `POST /admin/agent-holds` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1397,7 +1397,7 @@ Scope: `admin:write`.
 
 Clears the hold named by `holdId`. A hold that is already restored is refused, and of several restores at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.
 
-**Mirrors** `POST /admin/agent-holds/restore` on the admin console.
+**Mirrors** `POST /admin/agent-holds` on the admin console.
 
 Scope: `admin:write`.
 
