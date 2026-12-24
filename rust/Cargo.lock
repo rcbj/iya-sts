@@ -5224,6 +5224,7 @@ dependencies = [
  "sts-audit",
  "sts-authn",
  "sts-cache",
+ "sts-cluster",
  "sts-core",
  "sts-credentials",
  "sts-crypto",
@@ -5324,11 +5325,13 @@ name = "sts-credentials"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "futures-util",
  "indexmap 2.14.2",
  "regex",
  "serde",
  "serde_json",
  "sts-authn",
+ "sts-cluster",
  "sts-core",
  "sts-crypto",
  "sts-directory",

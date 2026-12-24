@@ -43,6 +43,7 @@ use std::sync::Arc;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde_json::{json, Map, Value as Json};
+use sts_cluster::schedule::BoxFuture;
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm_lifecycle::RealmLifecycle;
@@ -366,13 +367,24 @@ pub trait KeyPorts: Send + Sync {
     ) -> Result<Option<Json>, String>;
     /// `claims.claim({ scope, value, ttlMs, realm })`: `{ ok, reason,
     /// handle, why }`.
-    fn claim(&self, scope: &str, value: &str, ttl_ms: f64, realm: &str)
-        -> Json;
+    fn claim<'a>(
+        &'a self,
+        scope: &'a str,
+        value: &'a str,
+        ttl_ms: f64,
+        realm: &'a str,
+    ) -> BoxFuture<'a, Json>;
     /// `claims.release(handle)`.
-    fn release(&self, handle: &Json);
+    fn release<'a>(&'a self, handle: &'a Json) -> BoxFuture<'a, ()>;
     /// `counters.advance({ scope, key, value, realm })`: `{ ok, reason,
     /// highest, advanced, why }`.
-    fn advance(&self, scope: &str, key: &str, value: f64, realm: &str) -> Json;
+    fn advance<'a>(
+        &'a self,
+        scope: &'a str,
+        key: &'a str,
+        value: f64,
+        realm: &'a str,
+    ) -> BoxFuture<'a, Json>;
     /// `webauthnCeremonies.record(row)`.
     fn ceremony(&self, row: &Json);
     /// `webauthnCeremonies.possiblyReplaced(facts)`.
@@ -936,7 +948,7 @@ impl KeyDoors {
     /// rpId, door, application })`: `addKey()`'s answer, or a refusal,
     /// with the ceremony's row recorded however it ends.
     #[tracing::instrument(level = "debug", skip(self, credential, opts))]
-    pub fn confirm_key_enrolment(
+    pub async fn confirm_key_enrolment(
         &self,
         username: &str,
         enrolment_id: &str,
@@ -950,8 +962,9 @@ impl KeyDoors {
         } else {
             "portal"
         };
-        let answer =
-            self.check_key_enrolment(&name, enrolment_id, credential, opts);
+        let answer = self
+            .check_key_enrolment(&name, enrolment_id, credential, opts)
+            .await;
         let ok = answer.ok();
         let key = if ok {
             let id = js::string_or_empty(answer.value.get("credentialId"));
@@ -1006,7 +1019,7 @@ impl KeyDoors {
         answer
     }
 
-    fn check_key_enrolment(
+    async fn check_key_enrolment(
         &self,
         name: &str,
         enrolment_id: &str,
@@ -1035,8 +1048,9 @@ impl KeyDoors {
                 "That enrolment is not the one in progress. Start again.",
             );
         }
-        let stored =
-            self.verify_key_registration(name, &held, credential, opts);
+        let stored = self
+            .verify_key_registration(name, &held, credential, opts)
+            .await;
         match stored {
             Ok(stored) => self.key_enrolment_written(name, &held, stored),
             Err(refusal) => refusal,
@@ -1045,7 +1059,7 @@ impl KeyDoors {
 
     /// `verifyKeyRegistration()`: `Ok` is the claimed write's answer,
     /// `Err` a refusal before it.
-    fn verify_key_registration(
+    async fn verify_key_registration(
         &self,
         name: &str,
         held: &Json,
@@ -1195,7 +1209,7 @@ impl KeyDoors {
         if js::truthy_opt(held.get("enrolledBy")) {
             key.insert("enrolledBy".into(), held["enrolledBy"].clone());
         }
-        Ok(self.add_key_claimed(name, &Json::Object(key)))
+        Ok(self.add_key_claimed(name, &Json::Object(key)).await)
     }
 
     /// `keyProviderFor(aaguid, attestation)`: MDS where a usable BLOB is
@@ -1263,7 +1277,7 @@ impl KeyDoors {
     /// `addKeyClaimed(username, credential)`: the credential id claimed
     /// across the cluster first, given back on a refused write.
     #[tracing::instrument(level = "debug", skip(self, credential))]
-    pub fn add_key_claimed(
+    pub async fn add_key_claimed(
         &self,
         username: &str,
         credential: &Json,
@@ -1275,12 +1289,16 @@ impl KeyDoors {
             return self.add_key(username, credential);
         }
         let name = js::trim(username).to_string();
-        let claimed = self.d.ports.claim(
-            WEBAUTHN_REGISTRATION_SCOPE,
-            &id,
-            WEBAUTHN_REGISTRATION_CLAIM_MS,
-            &self.realm(),
-        );
+        let claimed = self
+            .d
+            .ports
+            .claim(
+                WEBAUTHN_REGISTRATION_SCOPE,
+                &id,
+                WEBAUTHN_REGISTRATION_CLAIM_MS,
+                &self.realm(),
+            )
+            .await;
         if claimed["ok"] != json!(true) && claimed["reason"] == json!("used") {
             tracing::warn!(
                 "credentials: a security key registration for {name} was \
@@ -1317,7 +1335,7 @@ impl KeyDoors {
         }
         let stored = self.add_key(username, credential);
         if !stored.ok() {
-            self.d.ports.release(&claimed["handle"]);
+            self.d.ports.release(&claimed["handle"]).await;
         }
         stored
     }
@@ -1328,7 +1346,7 @@ impl KeyDoors {
     /// its credential id, as every registration is, so that two imports at
     /// once enrol it once.
     #[tracing::instrument(level = "debug", skip(self, given, by))]
-    pub fn import_u2f_key(
+    pub async fn import_u2f_key(
         &self,
         username: &str,
         given: &Json,
@@ -1409,6 +1427,7 @@ impl KeyDoors {
                 "userVerified": false, "appid": app_id, "importedBy": by,
             }),
         )
+        .await
     }
 
     /// `addKey(username, credential)`: THE ONE WRITER of a key.
@@ -1876,7 +1895,7 @@ impl KeyDoors {
     /// `spendAssertion({ username, credentialId, challenge, signCount,
     /// flags, ttlMs })`: the challenge claimed once, the counter advanced.
     #[tracing::instrument(level = "debug", skip(self, spec))]
-    pub fn spend_assertion(&self, spec: &Json) -> Verdict {
+    pub async fn spend_assertion(&self, spec: &Json) -> Verdict {
         let name = js::trim(&js::string_or_empty(
             spec.get("username").filter(|v| js::truthy(v)),
         ))
@@ -1900,12 +1919,16 @@ impl KeyDoors {
             );
         }
         let ttl = js::number_opt(spec.get("ttlMs"));
-        let claimed = self.d.ports.claim(
-            WEBAUTHN_CHALLENGE_SCOPE,
-            &js::string(&spec["challenge"]),
-            60_000f64.max(if ttl.is_nan() { 0.0 } else { ttl }),
-            &realm,
-        );
+        let claimed = self
+            .d
+            .ports
+            .claim(
+                WEBAUTHN_CHALLENGE_SCOPE,
+                &js::string(&spec["challenge"]),
+                60_000f64.max(if ttl.is_nan() { 0.0 } else { ttl }),
+                &realm,
+            )
+            .await;
         if claimed["ok"] != json!(true) {
             if claimed["reason"] == json!("used") {
                 tracing::warn!(
@@ -1925,14 +1948,13 @@ impl KeyDoors {
                     "detail": "the assertion could not be checked just now" }),
             );
         }
-        let answer = self.d.ports.advance(
-            WEBAUTHN_COUNTER_SCOPE,
-            &credential_id,
-            sign_count,
-            &realm,
-        );
+        let answer = self
+            .d
+            .ports
+            .advance(WEBAUTHN_COUNTER_SCOPE, &credential_id, sign_count, &realm)
+            .await;
         if answer["ok"] != json!(true) {
-            self.d.ports.release(&claimed["handle"]);
+            self.d.ports.release(&claimed["handle"]).await;
             if answer["reason"] == json!("behind") {
                 let highest = js::string(&answer["highest"]);
                 let count = js::number_text(sign_count);

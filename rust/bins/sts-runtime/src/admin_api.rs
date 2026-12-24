@@ -3114,6 +3114,8 @@ pub struct AdminStack {
     /// a request and written back after it, so two at once would undo each
     /// other's writes.
     pub(crate) serial: Arc<tokio::sync::Mutex<()>>,
+    /// The acts on a person, for their own doors.
+    pub(crate) register: Arc<sts_registers::people::People>,
     /// `/account-api` over the same services.
     /// The families' acts, answered once the router hands them over.
     pub families: Arc<crate::admin_families::AdminFamilies>,
@@ -3377,6 +3379,7 @@ impl AdminStack {
                 Arc::new(LogAudit(parts.audit.clone())),
             )),
         ));
+        let register_of_people = people.clone();
         let person_acts = Arc::new(person_delete::PersonActs {
             registers: registers.clone(),
             roster: roster.clone(),
@@ -3670,6 +3673,7 @@ impl AdminStack {
         let serial = Arc::new(tokio::sync::Mutex::new(()));
         dir.written_at(&serial);
         Arc::new(AdminStack {
+            register: register_of_people,
             services,
             dir,
             families,

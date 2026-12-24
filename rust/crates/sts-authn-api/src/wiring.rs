@@ -325,6 +325,9 @@ impl DirectoryPorts {
         // attribute written in between is kept.
         let mut written = false;
         let mut moved = false;
+        if let Some((attribute, seen)) = seen {
+            self.directory.over_the_seen(realm, key, attribute, seen);
+        }
         self.directory.update_entry(realm, key, &mut |held| {
             let held = held?;
             if seen.is_some_and(|(attribute, seen)| {
@@ -631,6 +634,39 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
         Ok(self.write_all(&realm, &key, None, &changes) == Some(true))
     }
 
+    fn read_password_reset_link(
+        &self,
+        name: &str,
+    ) -> Hook<Option<sts_credentials::credentials::ResetLink>> {
+        Ok(self.person(name).and_then(|(_, _, e)| {
+            let expires = first(&e, "stsPasswordResetExpires");
+            let source = first(&e, "stsPasswordResetSource");
+            Some(sts_credentials::credentials::ResetLink {
+                hash: first(&e, "stsPasswordResetToken")?.to_string(),
+                expires_ms: expires.and_then(|v| v.parse().ok()).unwrap_or(0),
+                // One written before the source was recorded is an
+                // operator's, the only door there was then.
+                source: match source.as_deref() {
+                    Some("self") => "self",
+                    _ => "operator",
+                },
+            })
+        }))
+    }
+
+    fn take_password_reset_link(&self, name: &str, seen: &str) -> Hook<bool> {
+        let Some((realm, key, _)) = self.person(name) else {
+            return Ok(false);
+        };
+        let changes = [
+            ("stsPasswordResetToken", None),
+            ("stsPasswordResetExpires", None),
+            ("stsPasswordResetSource", None),
+        ];
+        let over = Some(("stsPasswordResetToken", seen));
+        Ok(self.write_all(&realm, &key, over, &changes) == Some(true))
+    }
+
     fn read_password_reset_expiry(&self, name: &str) -> Hook<Option<i64>> {
         Ok(self.person(name).and_then(|(_, _, e)| {
             first(&e, "stsPasswordResetToken")?;
@@ -794,6 +830,20 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
             name,
             sts_credentials::credentials::BACKUP_CODES_ATTRIBUTE,
             value.map(|v| vec![v.to_string()]),
+        )
+    }
+
+    fn replace_backup_codes(
+        &self,
+        name: &str,
+        seen: &str,
+        value: &str,
+    ) -> Hook<Option<bool>> {
+        self.write_over(
+            name,
+            sts_credentials::credentials::BACKUP_CODES_ATTRIBUTE,
+            Some(seen),
+            Some(vec![value.to_string()]),
         )
     }
 
@@ -1273,7 +1323,12 @@ pub struct Facts {
     pub env: Arc<Environment>,
     pub directory: Arc<DirectoryPorts>,
     pub unconfigured: Arc<Unconfigured>,
+    pub resets: Resets,
 }
+
+/// Whether a forgotten password can be reset by its person, in the ambient
+/// realm: the mail channel's to say.
+pub type Resets = Arc<dyn Fn() -> bool + Send + Sync>;
 
 impl cred_ports::AccountSignals for Facts {
     fn recovery_information_changed(&self, facts: &Json) {
@@ -1406,7 +1461,7 @@ impl SignInFacts for Facts {
     }
 
     fn offers_password_reset(&self) -> bool {
-        false
+        (self.resets)()
     }
 
     fn fingerprinting(&self) -> Json {
@@ -1510,6 +1565,9 @@ pub struct RuntimeParts {
     pub handles: Arc<StoreHandles>,
     pub directory: Arc<MemoryDirectory>,
     pub persistence: Arc<Persistence>,
+    pub resets: Resets,
+    /// The claims every node shares.
+    pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     /// The build's version (`version.json`).
     pub version: String,
     /// The identity register's session door — `sts-oauth`'s
@@ -1617,6 +1675,7 @@ impl SignInStack {
                 &parts.handles,
             ),
             counters: Arc::new(StoreCounters::new(&parts.persistence)),
+            claims: parts.claims.clone(),
         }));
         let checks = Arc::new(SessionChecks::new(
             credentials.clone(),
@@ -1670,7 +1729,8 @@ impl SignInStack {
                 credentials: credentials.clone(),
                 directory: directory.clone(),
                 ceremonies: ceremonies.clone(),
-                coordination: Arc::default(),
+                claims: parts.claims.clone(),
+                counters: Arc::new(StoreCounters::new(&parts.persistence)),
                 signals: parts.signals.clone(),
                 authenticators: parts.authenticators.clone(),
             }),
@@ -1695,6 +1755,7 @@ impl SignInStack {
                 env: env.clone(),
                 directory,
                 unconfigured,
+                resets: parts.resets.clone(),
             }),
             keys,
             webauthn,

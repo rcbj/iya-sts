@@ -191,8 +191,13 @@ fn is_drawing(query: &Query, answered: &Answered) -> bool {
 }
 
 /// `sendPicture()`: the drawing of a picture's answer as a document.
-fn drawing(body: &Json) -> Response {
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn drawing(body: &Json) -> Response {
     let svg = body["svg"].as_str().unwrap_or("").to_string();
+    if svg.is_empty() {
+        answer::report("a drawing was asked for, and none was drawn");
+        return failed();
+    }
     let mut response = Response::new(Body::from(svg));
     let h = response.headers_mut();
     for (name, value) in [
@@ -205,37 +210,63 @@ fn drawing(body: &Json) -> Response {
     response
 }
 
-/// An operation whose answer is a file to keep.
+/// The operations whose answer is a file to keep, which their reading gives
+/// as `filename`, `contentType` and `content`.
+pub const FILES: [Operation; 2] = [
+    Operation::ExportPasskeyReport,
+    Operation::ExportPasskeyAttestationEvidence,
+];
+
 fn is_file(operation: Operation, answered: &Answered) -> bool {
-    use Operation as O;
-    let answers_one = matches!(
-        operation,
-        O::ExportPasskeyReport | O::ExportPasskeyAttestationEvidence
-    );
-    answers_one && answered.status == 200
+    answered.status == 200 && FILES.contains(&operation)
 }
 
 /// The file: `filename`, `contentType` and `content`, and `truncated` where
 /// a file may be cut.
-fn file(answer: &Json) -> Response {
+///
+/// A READING THAT GAVE NO FILE IS A FAILURE, never an empty 200: whoever
+/// saved that would take it for a file with nothing in it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn file(row: &OperationRow, answer: &Json) -> Response {
     let said = |name: &str| answer[name].as_str().unwrap_or("");
-    let mut response = Response::new(Body::from(said("content").to_string()));
+    let missing = ["filename", "contentType", "content"]
+        .into_iter()
+        .find(|name| said(name).is_empty());
+    let (kind, content) = (said("contentType"), said("content"));
+    let problem = match missing {
+        Some(name) => Some(format!("{} answered no file: {name}", row.id)),
+        None => answer::problem_of(
+            row.method,
+            row.path,
+            200,
+            kind,
+            content.as_bytes(),
+        ),
+    };
+    if let Some(problem) = problem {
+        answer::report(&problem);
+        return failed();
+    }
+    let mut response = Response::new(Body::from(content.to_string()));
     let named = format!("attachment; filename=\"{}\"", said("filename"));
     let cut = answer["truncated"].as_bool().map(|cut| cut.to_string());
-    let h = response.headers_mut();
-    let mut put =
-        |name: header::HeaderName, value: &str| match HeaderValue::from_str(
-            value,
-        ) {
-            Ok(value) => drop(h.insert(name, value)),
-            Err(e) => tracing::warn!("admin-api: a file's {name}: {e}"),
-        };
-    put(header::CONTENT_TYPE, said("contentType"));
-    put(header::CACHE_CONTROL, "no-store");
-    put(header::CONTENT_DISPOSITION, &named);
-    if let Some(cut) = cut {
+    let mut lines = vec![
+        (header::CONTENT_TYPE, kind),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::CONTENT_DISPOSITION, named.as_str()),
+    ];
+    if let Some(cut) = &cut {
         let name = "x-passkey-report-truncated";
-        put(header::HeaderName::from_static(name), &cut);
+        lines.push((header::HeaderName::from_static(name), cut));
+    }
+    for (name, value) in lines {
+        match HeaderValue::from_str(value) {
+            Ok(value) => drop(response.headers_mut().insert(name, value)),
+            Err(e) => {
+                answer::report(&format!("{}: a file's {name}: {e}", row.id));
+                return failed();
+            }
+        }
     }
     response
 }
@@ -1384,7 +1415,9 @@ fn run(
             };
             match services.families.answer(&asked) {
                 Some(a) if is_drawing(query, &a) => return drawing(&a.body),
-                Some(a) if is_file(row.operation, &a) => return file(&a.body),
+                Some(a) if is_file(row.operation, &a) => {
+                    return file(row, &a.body)
+                }
                 Some(a) => a,
                 None => {
                     tracing::info!(
@@ -1533,32 +1566,7 @@ fn run(
             return picture(svg);
         }
     }
-    let file = match row.operation {
-        Operation::ExportPasskeyAttestationEvidence
-            if answered.status == 200 =>
-        {
-            answered.body["credentialId"].as_str().map(evidence_file)
-        }
-        _ => None,
-    };
-    let mut response = send(method, row.path, Some(row), answered);
-    if let Some(name) = file {
-        let said = format!("attachment; filename=\"{name}\"");
-        // The name is of letters, digits and three marks.
-        if let Ok(value) = HeaderValue::from_str(&said) {
-            let headers = response.headers_mut();
-            headers.insert(header::CONTENT_DISPOSITION, value);
-        }
-    }
-    response
-}
-
-/// The file one passkey's evidence is saved as.
-fn evidence_file(credential_id: &str) -> String {
-    let kept = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-    let id = credential_id.chars();
-    let id: String = id.map(|c| if kept(c) { c } else { '_' }).collect();
-    format!("passkey-evidence-{id}.json")
+    send(method, row.path, Some(row), answered)
 }
 
 /// A drawing, as a document of its own.

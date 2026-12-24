@@ -241,14 +241,14 @@ impl Account {
             spend();
             return refusal(codes::STS_AUTHN_0446, elsewhere.to_string());
         }
-        let made = signin.keys.confirm_admin_key_enrolment(
+        let made = crate::family::asked_of_the_cluster(signin.keys.confirm_admin_key_enrolment(
             who,
             &admin,
             &text(&asked.body["enrolmentId"]),
             &posted,
             &json!({ "origin": signin.expected_origin_for(asked.base, &posted),
                      "rpId": signin.rp_id_of(asked.base) }),
-        );
+        ));
         self.key_enrolled_for(who, &made)
     }
 
@@ -343,12 +343,13 @@ impl Account {
             by = json!({ "username": "admin-api", "sub": "" });
         }
         by["at"] = json!(sts_core::time::now_ms_f64().floor() as i64);
-        let result = signin.keys.import_u2f_key(
-            who,
-            asked.body,
-            &signin.webauthn.legacy_app_ids(),
-            by,
-        );
+        let result =
+            crate::family::asked_of_the_cluster(signin.keys.import_u2f_key(
+                who,
+                asked.body,
+                &signin.webauthn.legacy_app_ids(),
+                by,
+            ));
         let app_id = text(&asked.body["appId"]);
         let named: String = app_id.chars().take(200).collect();
         let (outcome, could) = match result.ok() {

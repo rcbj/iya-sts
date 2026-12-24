@@ -749,7 +749,8 @@ impl AccountReview {
 
     /// `backfill()`: one slice of the people who were here before the index,
     /// after the cursor in the order of their DNs.
-    fn backfill(&self) -> Json {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn backfill(&self) -> Json {
         let at = realm::current_id();
         let rows = self.rows.in_realm(&at);
         let mark = rows.get(BACKFILL_KEY).unwrap_or(Json::Null);

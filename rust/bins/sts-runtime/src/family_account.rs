@@ -19,6 +19,7 @@ mod certificates;
 pub(crate) mod claim_locales;
 mod connected;
 mod devices;
+mod email;
 mod factors;
 mod gnap;
 mod grants;
@@ -28,9 +29,11 @@ mod offers;
 mod passkeys;
 mod person;
 mod person_doors;
+mod reset;
 mod resources;
 mod secrets;
 mod self_issued;
+mod self_service;
 mod sharing;
 mod sign_ins;
 mod signals;
@@ -267,6 +270,14 @@ impl Family for AccountFamily {
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn screened(deps: &crate::family::FamilyDeps, password: &str) {
     Handle::current().block_on(deps.signin.facts.breached(password));
+}
+
+/// The secret a link carries, on the request that opens it: a header, so it
+/// is in no address and no access log.
+fn link_token(asked: &Asked<'_>) -> String {
+    let token = asked.headers.get("x-link-token");
+    let token = token.and_then(|held| held.to_str().ok());
+    token.unwrap_or("").to_string()
 }
 
 impl Account {
@@ -665,6 +676,14 @@ impl AccountPorts for Account {
             "activate" => self.activate(asked),
             "getKerberos" => return self.kerberos(asked),
             "makeKeytab" => return self.make_keytab(asked),
+            "getPasswordReset" => self.open_reset(asked),
+            "spendPasswordReset" => self.spend_reset(asked),
+            "getForgotPassword" => self.forgot_password(),
+            "requestPasswordReset" => self.ask_for_reset(asked),
+            "getEmail" => self.email(asked),
+            "postEmail" => self.change_email(asked),
+            "getEmailVerification" => self.open_verification(asked),
+            "verifyEmail" => self.verify_email(asked),
             "getPassword" => self.password(asked),
             "changePassword" => self.change_password(asked),
             "getAppPasswords" => self.app_passwords(asked),
@@ -729,7 +748,7 @@ impl AccountPorts for Account {
             "getOfferableCredentials" => return self.offerable(asked),
             "createCredentialOffer" => return self.offer_credential(asked),
             "removeIssuedCredential" => return self.remove_credential(asked),
-            _ => return None,
+            _ => return self.self_service(asked),
         })
     }
 }

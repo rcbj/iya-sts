@@ -23,27 +23,30 @@ use crate::family_federation::connect::{Kept, Wanted};
 use crate::family_federation::Federation;
 
 /// How recently somebody signed in before they connect a provider, minutes.
-const RECENT: &str = "federation.connectRecentAuthMinutes";
+pub(super) const RECENT: &str = "federation.connectRecentAuthMinutes";
 
 // A session's or the token's session's own level, or ''.
-fn risk_of(session: &Json) -> &str {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn risk_of(session: &Json) -> &str {
     session["risk"]["level"].as_str().unwrap_or("")
 }
 
 /// `recentEnough(signOn)`: `at` is when they last authenticated, in seconds.
-// Arithmetic: no span.
-fn recent_enough(at: i64, minutes: i64, now_ms: i64) -> bool {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn recent_enough(at: i64, minutes: i64, now_ms: i64) -> bool {
     at > 0 && now_ms - at * 1000 <= minutes * 60_000
 }
 
 impl Account {
     // Federation, once its family is there.
-    fn federation(&self) -> Option<Arc<Federation>> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn federation(&self) -> Option<Arc<Federation>> {
         self.shared.federation.get().and_then(|one| one.upgrade())
     }
 
     /// `view(username)`: the realm's providers, and which are theirs.
-    fn connected_view(&self, username: &str) -> Json {
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(super) fn connected_view(&self, username: &str) -> Json {
         let Some(federation) = self.federation() else {
             return json!({ "providers": [], "connected": 0 });
         };
@@ -185,6 +188,8 @@ impl Account {
             relationship: &asked.said("id"),
             session: &caller.session_id,
             base: asked.base,
+            back: crate::family_federation::connect::PAGE,
+            purpose: "",
         };
         let begun = self
             .federation()

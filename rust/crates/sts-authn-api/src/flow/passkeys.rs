@@ -528,7 +528,7 @@ impl SignIn {
     /// `passkeySignIn(req, res, base, record, body)`: a discoverable
     /// credential's assertion signs a person in with no username.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn passkey_sign_in(
+    pub async fn passkey_sign_in(
         &self,
         call: &Call,
         mut record: Json,
@@ -791,10 +791,13 @@ impl SignIn {
                 "",
             );
         }
-        let spent = self.keys.spend_assertion(&json!({
+        let spent = self
+            .keys
+            .spend_assertion(&json!({
             "username": owner, "credentialId": known["credentialId"],
             "signCount": verdict["signCount"], "flags": verdict["flags"],
-            "challenge": challenge, "ttlMs": num(self.mfa_step_ttl_ms()) }));
+            "challenge": challenge, "ttlMs": num(self.mfa_step_ttl_ms()) }))
+            .await;
         if !spent.ok() {
             let said = text(
                 spent
@@ -1548,7 +1551,7 @@ impl SignIn {
     /// `mfaWebauthnAct(req, res, mfaId, posted)`: the passkey step's
     /// ceremony result, verified, and the step finished.
     #[tracing::instrument(level = "debug", skip(self, call, posted))]
-    pub fn mfa_webauthn_act(
+    pub async fn mfa_webauthn_act(
         &self,
         call: &Call,
         id: &str,
@@ -1899,7 +1902,7 @@ impl SignIn {
             record.insert("provider".into(), provider);
             record.insert("providerSource".into(), source);
             let record = Json::Object(record);
-            let stored = self.keys.add_key_claimed(&username, &record);
+            let stored = self.keys.add_key_claimed(&username, &record).await;
             let verdict = if !stored.ok() {
                 let errors: Vec<String> = stored.value["errors"]
                     .as_array()
@@ -2039,7 +2042,7 @@ impl SignIn {
         let spent = self.keys.spend_assertion(&json!({
             "username": username, "credentialId": known["credentialId"],
             "signCount": verdict["signCount"], "flags": verdict["flags"],
-            "challenge": step["challenge"], "ttlMs": num(self.mfa_step_ttl_ms()) }));
+            "challenge": step["challenge"], "ttlMs": num(self.mfa_step_ttl_ms()) })).await;
         let verdict = if !spent.ok() {
             Verdict {
                 code: Some(spent.code.unwrap_or(codes::STS_AUTHN_0182)),

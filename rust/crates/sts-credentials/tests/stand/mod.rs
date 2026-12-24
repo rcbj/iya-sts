@@ -11,6 +11,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value as Json};
+use sts_cluster::membership::{MemoryClusterStore, StoreClaims};
+use sts_cluster::scheduler::Claims;
 use sts_core::counters::{Counters, LocalCounters};
 use sts_core::mode::Mode;
 use sts_core::realm::{RealmRegistry, SettingsEnvironment};
@@ -18,7 +20,7 @@ use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings;
 use sts_credentials::credentials::{
-    Credentials, CredentialsDeps, PendingStores,
+    Credentials, CredentialsDeps, PendingStores, ResetLink,
 };
 use sts_credentials::ports::*;
 use sts_crypto::secrets::{hash_secret, ScryptCost};
@@ -54,7 +56,7 @@ impl Stand {
         self.passwords.lock().unwrap().insert(name.into(), hash);
     }
 
-    fn code(&self, attribute: &str, name: &str) -> Hook<Option<String>> {
+    pub fn code(&self, attribute: &str, name: &str) -> Hook<Option<String>> {
         let failing = self.unreadable.lock().unwrap();
         if failing.iter().any(|a| a == attribute) {
             return Err("the directory is unreachable".into());
@@ -88,6 +90,16 @@ pub fn credentials_counting(
     stand: &Arc<Stand>,
     counters: Arc<dyn Counters>,
 ) -> Credentials {
+    let store = MemoryClusterStore::new(Arc::new(|| 1_766_000_000_000.0));
+    credentials_at(stand, counters, StoreClaims::new(store, "a"))
+}
+
+/// One node: several over one `claims` spend a recovery code once.
+pub fn credentials_at(
+    stand: &Arc<Stand>,
+    counters: Arc<dyn Counters>,
+    claims: Arc<dyn Claims>,
+) -> Credentials {
     let settings = Arc::new(Settings::new(Json::Null, HashMap::new()));
     let life = RealmLifecycle::new(
         Arc::new(RealmRegistry::new(Arc::new(SettingsEnvironment::new(
@@ -107,6 +119,7 @@ pub fn credentials_counting(
         directory: Some(stand.clone()),
         pending: PendingStores::declare(&life, &StoreHandles::new()),
         counters,
+        claims,
     })
 }
 
@@ -189,11 +202,28 @@ impl CredentialDirectory for Stand {
     fn write_yubi(&self, name: &str, value: Option<&str>) -> Hook<bool> {
         self.hold("yubi", name, value)
     }
-    fn read_backup_codes(&self, _name: &str) -> Hook<Option<String>> {
+    fn read_password_reset_link(&self, _n: &str) -> Hook<Option<ResetLink>> {
         Ok(None)
     }
-    fn write_backup_codes(&self, _n: &str, _v: Option<&str>) -> Hook<bool> {
-        Ok(true)
+    fn take_password_reset_link(&self, _n: &str, _seen: &str) -> Hook<bool> {
+        Ok(false)
+    }
+    fn read_backup_codes(&self, name: &str) -> Hook<Option<String>> {
+        self.code("codes", name)
+    }
+    fn write_backup_codes(&self, n: &str, v: Option<&str>) -> Hook<bool> {
+        self.hold("codes", n, v)
+    }
+    fn replace_backup_codes(
+        &self,
+        name: &str,
+        seen: &str,
+        value: &str,
+    ) -> Hook<Option<bool>> {
+        if self.code("codes", name)?.as_deref() != Some(seen) {
+            return Ok(None);
+        }
+        self.hold("codes", name, Some(value)).map(Some)
     }
     fn read_app_passwords(&self, _name: &str) -> Hook<Option<String>> {
         Ok(None)
