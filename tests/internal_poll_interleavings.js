@@ -567,7 +567,6 @@ function child() {
     const owed = require(ROOT + '/ssf/owed_signals');
     const pep = require(ROOT + '/xacml/xacml_signal_pep');
     const owing = person('ipi-owed');
-    const token11 = store(tokenOf(owing));
     const decide = pep.decide;
     pep.decide = function () {
       return { reactions: [], undecided: ['signal-end-sessions'],
@@ -577,6 +576,10 @@ function child() {
     await receivers.pollAll();
     pep.decide = decide;
     const collected = queued().indexOf(set11) < 0 && owed.has(ADMIN, set11);
+    // Only the store has it. Creating the person sent a signal, for which
+    // their tokens were read, and one this process holds is revoked even
+    // while the store is away.
+    const token11 = store(tokenOf(owing));
     let asks = 0;
     before = async function (one) {
       // Neither of the lookups by the subject: what one finds is revoked.
