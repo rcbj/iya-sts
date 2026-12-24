@@ -855,6 +855,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "当本领域的 SPIFFE X.509 颁发机构超过其生存期的一半时轮换它，当其 JWT 颁发机构早于 spiffe.caTtl 的一半时轮换它；旧的颁发机构仍保持发布（spiffe.retainedAuthorities）。"
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "SPIFFE 监听器证书"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "当本进程中各领域的 SPIRE Server API 和 Broker API 监听器所出示的证书已过其有效期的一半时，为其换上新证书，而不关闭监听器。"
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "sigstore TUF 刷新"

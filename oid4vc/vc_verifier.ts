@@ -4792,6 +4792,7 @@ class VcVerifier {
       cwtKeyFor: mdoc ? (cwt: Buffer): Promise<any> => {
         return this.mdoc().statusListKey(cwt, anchorsPem);
       } : undefined,
+      cwtAnchorsPem: mdoc ? anchorsPem : undefined,
       // THIS REALM'S OWN mdoc IS LOOKED UP, NOT FETCHED (#2716): it chained
       // to one of the IACAs this realm minted (`vc_status.ts`, ownCwt()).
       ownCose: mdoc && this.ownMdocAnchor(verified.anchorCertificatePem)

@@ -209,12 +209,19 @@ class K8sWorkloadAttestor {
   }
 
   // The API server's CA: `outbound-k8s-api`'s truststores where it is
-  // assigned (#2118), otherwise the in-cluster CA as before.
+  // assigned (#2118), otherwise the in-cluster CA as before. An assignment
+  // that cannot be used REFUSES: the request carries a bearer token, and no
+  // other anchor stands in for the ones an administrator named.
   private apiServerCa(): string | undefined {
     const { log } = this.deps;
     log.debug("Entering K8sWorkloadAttestor.apiServerCa().");
     const assigned = OutboundTls.assignedCa('outbound-k8s-api');
-    if (assigned && !assigned.problem) {
+    if (assigned && assigned.problem) {
+      log.debug("Leaving K8sWorkloadAttestor.apiServerCa(). Unusable.");
+      // error-code: none — reported by the table under STS-SPIFFE-0111
+      throw new Error(assigned.problem.why);
+    }
+    if (assigned) {
       log.debug("Leaving K8sWorkloadAttestor.apiServerCa(). Assigned.");
       return assigned.ca;
     }
@@ -224,11 +231,17 @@ class K8sWorkloadAttestor {
 
   // The kubelet's CA: `outbound-kubelet`'s truststores where it is assigned
   // (#2118), otherwise spiffe.k8sKubeletCaFile or the in-cluster CA as before.
+  // An assignment that cannot be used refuses, as `apiServerCa()`'s does.
   private kubeletCa(): string | undefined {
     const { log, config } = this.deps;
     log.debug("Entering K8sWorkloadAttestor.kubeletCa().");
     const assigned = OutboundTls.assignedCa('outbound-kubelet');
-    if (assigned && !assigned.problem) {
+    if (assigned && assigned.problem) {
+      log.debug("Leaving K8sWorkloadAttestor.kubeletCa(). Unusable.");
+      // error-code: none — reported by the table under STS-SPIFFE-0111
+      throw new Error(assigned.problem.why);
+    }
+    if (assigned) {
       log.debug("Leaving K8sWorkloadAttestor.kubeletCa(). Assigned.");
       return assigned.ca;
     }

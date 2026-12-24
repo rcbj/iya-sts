@@ -278,7 +278,7 @@ class AuthzenExternalPdp {
       logger.debug("Leaving AuthzenExternalPdp.asked(). No CA.");
       return AuthzenExternalPdp.fault('STS-AUTHZEN-0127');
     } else if (assigned) {
-      ca = assigned.ca || '';
+      ca = assigned.ca;
     } else if (caFile) {
       const read = self.readPem('authzen.externalPdpCaFile', 'CERTIFICATE');
       if (read.code) {

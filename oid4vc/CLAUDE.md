@@ -712,7 +712,12 @@ own entries; one a TRUSTED FOREIGN issuer signed has its list fetched through
 `federation/federation_http.ts`'s `fetchPublished()` — the fourth outbound
 exception, argued in the root `CLAUDE.md` — verified against the same
 certificate that verified the credential, and cached for its `ttl` (bounded by
-`oid4vp.statusListMaxCacheS`). A list that cannot be fetched or verified means
+`oid4vp.statusListMaxCacheS`). **What is cached is a VERDICT, so it is kept per
+realm, verifying key (or an mdoc's anchors) and status purpose as well as
+address** (2026-12-22, `fetchList()`): by address alone, one issuer's list
+answered for another's credential, and a failure under one issuer's key
+refused the owner's (`tests/vc_status_cache.js`). A list that cannot be
+fetched or verified means
 NO STATEMENT CAN BE MADE, and the credential is refused (`STS-VC-0072`) rather
 than let through.
 

@@ -2631,6 +2631,21 @@ class SpiffeGrpc {
       certPem: chain[0] || '', chainPem: chain.slice(1) });
   }
 
+  /**
+   * Keeps on a listener's credentials when their certificate should be
+   * replaced: half way from now to its expiry.
+   *
+   * @param credentials - the listener's credentials
+   * @param svid - the X509-SVID they were just given
+   */
+  static noteRenewal(credentials: any, svid: any): void {
+    helpers.log.debug('Entering SpiffeGrpc.noteRenewal().');
+    const now = Date.now();
+    credentials.stsRenewAfterMs = now +
+      (Number(svid.expiresAt) * 1000 - now) / 2;
+    helpers.log.debug('Leaving SpiffeGrpc.noteRenewal().');
+  }
+
   async svidServerCredentials(surface: string) {
     const { log, ca, spiffeId, config, grpc, errorCodes } = this.deps;
     log.debug('Entering SpiffeGrpc.svidServerCredentials(). ' + surface);
@@ -2643,13 +2658,14 @@ class SpiffeGrpc {
     //
     // This is not a workload SVID. It is a LISTENER'S certificate, minted
     // at `listen()` and handed to `grpc.ServerCredentials.createSsl()`, which
-    // holds it until `refreshServerApiCredentials()` below replaces it — and
-    // only a new Root does that (2026-09-21; this said "there is no way to
-    // swap it afterwards without rebinding", which grpc-js 1.14 disproves).
-    // Nothing else renews it, so with `spiffe.svidTtl` (an
-    // hour by default) it expires while the listener is still up, and from
-    // that moment every mutual-TLS client is refused with `certificate has
-    // expired`.
+    // holds it until `refreshServerApiCredentials()` below replaces it: on a
+    // new Root (2026-09-21), and once it is past half its life (2026-12-22,
+    // `spiffe_server.ts`'s `spiffe.listener-certificate`, which reads the
+    // `stsRenewAfterMs` kept here). Until the second, nothing renewed it, so
+    // with `spiffe.svidTtl` (an
+    // hour by default) it expired while the listener was still up, and from
+    // that moment every mutual-TLS client was refused with `certificate has
+    // expired` — and with `spiffe.caTtl` the same, a day in.
     //
     // That failure names the CLIENT'S trust store rather than this server's
     // clock: a caller sees only that the certificate it was handed will not
@@ -2660,9 +2676,7 @@ class SpiffeGrpc {
     //
     // `spiffe.caTtl` is the right bound because it is the true one: nothing
     // this authority signs can outlive it, and `issueLeaf()` clamps to the
-    // authority's own notAfter anyway. What is left is that the listener's
-    // certificate now lasts exactly as long as the trust domain it speaks
-    // for.
+    // authority's own notAfter anyway.
     // ---------------------------------------------------------------------
     const svid = await ca.mintX509Svid(identity,
       { ttl: config.value('spiffe.caTtl') });
@@ -2693,6 +2707,7 @@ class SpiffeGrpc {
          cert_chain: Buffer.from(SpiffeGrpc.presentedChainPem(svid),
                                  'utf8') }],
       true);
+    SpiffeGrpc.noteRenewal(credentials, svid);
     try {
       // See the header. This is a reach into grpc-js's own options object and
       // it is deliberate: there is no argument for "request but do not
@@ -2795,9 +2810,10 @@ class SpiffeGrpc {
     // The listeners' policy (#423) goes with every new context: a context
     // without it is node's defaults until the next setting change.
     }, SpiffeGrpc.policyContextOptions(credentials.stsPolicyKind)));
-    log.info('spiffe: the SPIRE Server API TCP listener took a new ' +
-             'certificate as ' + identity + ' (serial ' + svid.serialHex +
-             ') under the replaced Root.');
+    SpiffeGrpc.noteRenewal(credentials, svid);
+    log.info('spiffe: the ' + (credentials.stsSurface || 'SPIRE Server API') +
+             ' TCP listener took a new certificate as ' + identity +
+             ' (serial ' + svid.serialHex + ').');
     log.debug('Leaving SpiffeGrpc.refreshServerApiCredentials().');
   }
 
