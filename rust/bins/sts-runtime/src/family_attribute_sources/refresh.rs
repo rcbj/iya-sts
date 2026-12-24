@@ -23,7 +23,7 @@ use sts_core::log::tag;
 use sts_core::unit::{self, Ended};
 use sts_core::{realm, time};
 
-use super::register::{Reading, Turns};
+use super::register::{write, Reading, Turns};
 use super::{now_ms, AttributeSources, REFRESH_JOB};
 
 /// How many people a scheduled run writes in one act. Whoever else writes
@@ -210,6 +210,20 @@ impl AttributeSources {
         due: Vec<Due>,
         answers: Vec<Asked>,
     ) -> Outcome {
+        self.settle_while(turns, mode, due, answers, &|| true)
+            .unwrap_or_default()
+    }
+
+    /// [`AttributeSources::settle`] for a run that may be another node's by
+    /// now: `None`, with nothing written, where `mine` says so.
+    fn settle_while(
+        &self,
+        turns: Turns,
+        mode: Mode,
+        due: Vec<Due>,
+        answers: Vec<Asked>,
+        mine: &dyn Fn() -> bool,
+    ) -> Option<Outcome> {
         let mut out = Outcome::default();
         let mut readings = Vec::new();
         for (one, answer) in due.into_iter().zip(answers) {
@@ -220,16 +234,16 @@ impl AttributeSources {
             }
         }
         if readings.is_empty() {
-            return out;
+            return Some(out);
         }
-        let written = self.write(turns, &readings);
+        let written = write(&self.shared.door, turns, &readings, mine)?;
         for (one, done) in readings.iter().zip(written) {
             match done {
                 Ok(changed) => out.changed.extend(changed),
                 Err(e) => out.failed(mode, &one.username, &one.source, e),
             }
         }
-        out
+        Some(out)
     }
 
     /// `refreshAtSignIn()`. A failure of the register itself costs the
@@ -415,30 +429,37 @@ impl AttributeSources {
                 .buffered(at_once)
                 .collect()
                 .await;
-            failures += self.stored(some.to_vec(), answers).await?;
+            match self.stored(ctx, some.to_vec(), answers).await? {
+                Some(failed) => failures += failed,
+                None => return Ok(None),
+            }
         }
         Ok(Some(failures))
     }
 
     // Some people's rows, in a unit of work of their own: what somebody else
-    // wrote meanwhile is read, and the rows are put onto that.
+    // wrote meanwhile is read, and the rows are put onto that. How many
+    // failed; `None` where the run is another node's meanwhile.
     async fn stored(
         &self,
+        ctx: &RunContext,
         due: Vec<Due>,
         answers: Vec<Asked>,
-    ) -> Result<usize, String> {
+    ) -> Result<Option<usize>, String> {
         let shared = &self.shared;
         let mut why = String::new();
         for _ in 0..TRIES {
             let me = self.me.upgrade().ok_or("the service is stopping")?;
             let (due, answers) = (due.clone(), answers.clone());
+            let mine = ctx.still_owner.clone();
             let work = shared.waiting(String::new(), move || {
-                me.settle(Turns::Taken, Mode::Schedule, due, answers)
+                let (taken, mode) = (Turns::Taken, Mode::Schedule);
+                me.settle_while(taken, mode, due, answers, &|| mine())
             });
             let units = &shared.deps.units;
             match units.run(REFRESH_JOB, work, Result::is_ok).await {
                 Ended::Committed(out) | Ended::RolledBack(out) => {
-                    return Ok(out?.failures.len());
+                    return Ok(out?.map(|out| out.failures.len()));
                 }
                 Ended::Refused(_, refusal) if refusal.is_of_the_work() => {
                     why = refusal.to_string();

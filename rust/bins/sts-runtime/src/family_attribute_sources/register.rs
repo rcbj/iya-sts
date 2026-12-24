@@ -19,6 +19,7 @@ use sts_ldap::service_dn::normalize_dn;
 
 use super::AttributeSources;
 use crate::admin_api::LiveDir;
+use crate::family::Door;
 
 /// The container, `ou=attributesources`.
 const SOURCES: &str = "attributesources";
@@ -190,6 +191,62 @@ fn write_one(
     Ok(spelt.collect())
 }
 
+/// `applySourcedAttributes()` for each reading, in one act: what each
+/// changed, or why it was not written. An entry that says already what its
+/// sources do is no write, and takes nobody's turn.
+///
+/// `None`, and nothing written, where `mine` says that the act is no longer
+/// the caller's: asked once the directory is its own, however long that was
+/// waited for, and nothing is waited for after it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn write(
+    door: &Door,
+    turns: Turns,
+    readings: &[Reading],
+    mine: &dyn Fn() -> bool,
+) -> Option<Vec<Result<Vec<String>, Unread>>> {
+    let now = time::iso_now();
+    let sources = sources_of(door.dir());
+    let steady = door.read(|tree, r| {
+        readings.iter().all(|one| {
+            let held = person_in(tree, r, &one.username);
+            let Some(entry) = held else {
+                return true;
+            };
+            matches!(stands(&sources, held, one), Ok(true))
+                && !applied(&mut entry.attributes.clone(), one, &now).touched
+        })
+    });
+    if steady.unwrap_or(true) {
+        return Some(readings.iter().map(|_| Ok(Vec::new())).collect());
+    }
+    let work = |dir: &std::sync::Arc<LiveDir>| {
+        if !mine() {
+            return Ok(None);
+        }
+        let mut tree = dir.tree();
+        let here = LiveDir::realm_index(&tree, &realm::current_id());
+        let Some(r) = here else {
+            return Err("the realm has no directory");
+        };
+        let sources = sources_in(&tree, r);
+        Ok(Some(
+            readings
+                .iter()
+                .map(|one| write_one(&mut tree, r, &sources, one, &now))
+                .collect(),
+        ))
+    };
+    let contended = || "the directory never held still";
+    let done = match turns {
+        Turns::Taken => door.act(work, contended),
+        Turns::Held => door.act_in_turn(work, contended),
+    };
+    done.unwrap_or_else(|why| {
+        Some(readings.iter().map(|_| Err(Unread::failed(why))).collect())
+    })
+}
+
 impl AttributeSources {
     /// `list()`: the ambient realm's sources, by id. The listing is kept
     /// until something in the container changes.
@@ -209,54 +266,6 @@ impl AttributeSources {
         self.shared.door.read(|tree, r| {
             person_in(tree, r, username).map(|one| ask(&one.attributes))
         })?
-    }
-
-    /// `applySourcedAttributes()` for each reading, in one act: what each
-    /// changed, or why it was not written. An entry that says already what
-    /// its sources do is no write, and takes nobody's turn.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn write(
-        &self,
-        turns: Turns,
-        readings: &[Reading],
-    ) -> Vec<Result<Vec<String>, Unread>> {
-        let now = time::iso_now();
-        let sources = self.sources();
-        let steady = self.shared.door.read(|tree, r| {
-            readings.iter().all(|one| {
-                let held = person_in(tree, r, &one.username);
-                let Some(entry) = held else {
-                    return true;
-                };
-                matches!(stands(&sources, held, one), Ok(true))
-                    && !applied(&mut entry.attributes.clone(), one, &now)
-                        .touched
-            })
-        });
-        if steady.unwrap_or(true) {
-            return readings.iter().map(|_| Ok(Vec::new())).collect();
-        }
-        let work = |dir: &std::sync::Arc<LiveDir>| {
-            let mut tree = dir.tree();
-            let here = LiveDir::realm_index(&tree, &realm::current_id());
-            let Some(r) = here else {
-                return Err("the realm has no directory");
-            };
-            let sources = sources_in(&tree, r);
-            Ok(readings
-                .iter()
-                .map(|one| write_one(&mut tree, r, &sources, one, &now))
-                .collect())
-        };
-        let contended = || "the directory never held still";
-        let door = &self.shared.door;
-        let done = match turns {
-            Turns::Taken => door.act(work, contended),
-            Turns::Held => door.act_in_turn(work, contended),
-        };
-        done.unwrap_or_else(|why| {
-            readings.iter().map(|_| Err(Unread::failed(why))).collect()
-        })
     }
 
     /// `attributeSourcePeoplePage()`: the next people after a place, by the
@@ -303,3 +312,7 @@ impl AttributeSources {
         found.unwrap_or_default()
     }
 }
+
+#[cfg(test)]
+#[path = "register_tests.rs"]
+mod register_tests;
