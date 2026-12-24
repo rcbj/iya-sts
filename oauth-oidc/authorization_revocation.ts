@@ -394,6 +394,8 @@ interface AuthorizationRevocationDeps {
                  predicate?: (record: Json) => boolean): number;
     revokeFiledUnder(keys: string[], predicate: (record: Json) => boolean,
                      via: string, how: Json): number;
+    countFiledUnder(keys: string[], predicate: (record: Json) => boolean,
+                    limit: number): Promise<Json>;
     carriedKey(kind: string, client: string, value: string): string;
     applicationOfToken(record: Json): string;
     revoke(jti: string, via: string, how: Json, exp?: number): boolean;
@@ -608,6 +610,44 @@ class AuthorizationRevocation {
   }
 
   /**
+   * Which tokens a client's binding to an agent takes: where the register
+   * files them and what picks them. `clientBound()` revokes these and
+   * `clientHolds()` counts them, so what an administrator is told beforehand
+   * is about the same tokens.
+   *
+   * @param clients - the client's names
+   * @returns the index keys and the predicate
+   */
+  static heldBy(clients: string[]):
+      { keys: string[]; picks: (record: Json) => boolean } {
+    helpers.log.debug("Entering AuthorizationRevocation.heldBy().");
+    helpers.log.debug("Leaving AuthorizationRevocation.heldBy().");
+    return {
+      keys: clients.map((name) => 'c:' + name),
+      picks: (record: Json): boolean =>
+        KINDS.indexOf(String(record.kind)) >= 0 &&
+        clients.indexOf(String(record.client_id || '')) >= 0
+    };
+  }
+
+  /**
+   * How many tokens `clientBound()` would revoke now, and for how many
+   * people. It revokes nothing, and rejects where the register cannot be
+   * asked.
+   *
+   * @param clients - the client's names
+   * @returns a promise of `{ tokens, people, more }`
+   */
+  clientHolds(clients: string[]): Promise<Json> {
+    const { log, stats: register } = this.deps;
+    log.debug("Entering AuthorizationRevocation.clientHolds().");
+    const held = AuthorizationRevocation.heldBy(clients);
+    log.debug("Leaving AuthorizationRevocation.clientHolds().");
+    return register.countFiledUnder(held.keys, held.picks,
+                                    OauthOidcProperties.HELD_ROWS_MAX);
+  }
+
+  /**
    * OAuth clients that are about to become an agent's (#3028): every live
    * access and refresh token they hold is revoked. All or none: where one
    * cannot be, those already revoked are taken back, and the caller refuses
@@ -626,10 +666,10 @@ class AuthorizationRevocation {
     let failed = '';
     let count = 0;
     try {
+      const held = AuthorizationRevocation.heldBy(clients);
       count = register.revokeFiledUnder(
-        clients.map((name) => 'c:' + name), function (record: Json) {
-          const picked = KINDS.indexOf(String(record.kind)) >= 0 &&
-            clients.indexOf(String(record.client_id || '')) >= 0;
+        held.keys, function (record: Json) {
+          const picked = held.picks(record);
           if (picked) {
             taken.push(String(record.jti));
           }
@@ -1584,6 +1624,7 @@ export = {
   authorizationNarrowed: slot.forward('authorizationNarrowed'),
   clientTokensNarrowed: slot.forward('clientTokensNarrowed'),
   clientBound: slot.forward('clientBound'),
+  clientHolds: slot.forward('clientHolds'),
   redecisionStarted: slot.forward('redecisionStarted'),
   scanStarted: slot.forward('scanStarted'),
   pendingIn: slot.forward('pendingIn'),

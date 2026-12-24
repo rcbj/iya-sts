@@ -70,6 +70,7 @@ import WebNavSections = require('../common/web_nav_sections');
 import WebForms = require('./web_forms');
 import SettingsForms = require('./web_settings');
 import WebAnswers = require('./web_answers');
+import AgentsPage = require('./web_agents');
 import WebWebAuthn = require('../common/web_webauthn');
 import WebMessages = require('../common/web_messages');
 import WebLeaving = require('../common/web_leaving');
@@ -2765,6 +2766,9 @@ class ConsoleRuntime extends SpaClient {
         'the static console refuses it rather than guess.'));
       return;
     }
+    if (page === '/admin/agents' && !await this.tokensAccepted(fields)) {
+      return;
+    }
     const multipart = /multipart\/form-data/i.test(
       String(form.getAttribute('enctype') || ''));
     const sent = multipart
@@ -3576,6 +3580,40 @@ class ConsoleRuntime extends SpaClient {
       done();
       throw e;
     });
+  }
+
+  /**
+   * Whether an agent's form may be sent (#3028). Recording an OAuth client
+   * revokes the tokens it holds, so the administrator is told how many and
+   * may turn back; declining leaves the page as it is.
+   *
+   * @param fields - the form's fields
+   * @returns a promise of whether it is sent
+   */
+  async tokensAccepted(fields: Json): Promise<boolean> {
+    const asked = AgentsPage.asksFirst(fields);
+    if (!asked) {
+      return true;
+    }
+    let status = 0;
+    let counted: Json = null;
+    try {
+      const res = await this.api('POST', '/admin-api/agents/clientTokens',
+                                 asked);
+      if (!res) {
+        return false;
+      }
+      status = res.status;
+      counted = await res.json();
+    } catch {
+      // No answer, or one that is no JSON: `tokensQuestion()` says the
+      // tokens could not be counted.
+      counted = null;
+    }
+    const question = AgentsPage.tokensQuestion(this.t, status, counted);
+    const win = this.env.window;
+    return !question || !win || typeof win.confirm !== 'function' ||
+      !!win.confirm(question);
   }
 
   // SIGNING OUT ends the tokens here and the sign-on session they came from:

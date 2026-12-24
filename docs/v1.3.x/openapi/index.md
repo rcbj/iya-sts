@@ -13,7 +13,7 @@ Every answer is checked against the model shown here before it is sent, and no a
 
 | API | Base path | Operations |
 |---|---|---|
-| [Management API](admin-api.html) | `/admin-api` | 867 |
+| [Management API](admin-api.html) | `/admin-api` | 868 |
 | [Admin console operations](admin-console-api.html) | `/admin-api/console` | 22 |
 | [Account API](account-api.html) | `/account-api` | 129 |
 | [Sign-in API](authn-api.html) | `/authn-api` | 63 |

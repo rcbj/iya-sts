@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
 import GovernancePage = require('./web_agent_governance');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -505,6 +506,52 @@ class AgentsPage {
         t.html('consoleAgents.subject'), '', 1024) +
       AgentsPage.textRow(prefix + '-tenant', 'tenant',
         t.html('consoleAgents.tenant'), '', 1024);
+  }
+
+  /**
+   * What to ask before a form of this page is sent: the body of the
+   * operation that counts the tokens recording an OAuth client would revoke.
+   * A rotation asks whatever the kind, which the operation knows.
+   *
+   * @param fields - the form's fields
+   * @returns the body, or null for a form that is sent as it is
+   */
+  static asksFirst(fields: Json): Json {
+    const asked: Json = { id: String(fields.id || ''),
+                          ref: String(fields.ref || '') };
+    if (fields.action === 'rotateCredential') {
+      asked.credential = String(fields.credential || '');
+      return asked;
+    }
+    return fields.action === 'issueCredential' &&
+      fields.kind === 'oauth-client' ? asked : null;
+  }
+
+  /**
+   * The question about a client's tokens. A client that cannot be recorded
+   * is not asked about: the form is sent, and the act says why it refuses.
+   * Tokens that could not be counted are never read as none.
+   *
+   * @param t - the translator
+   * @param status - the operation's HTTP status, or 0 when none came
+   * @param counted - its answer
+   * @returns the question, or '' when there is nothing to ask
+   */
+  static tokensQuestion(t: Json, status: number, counted: Json): string {
+    if (status === HttpStatus.NOT_FOUND) {
+      return '';
+    }
+    const known = status === HttpStatus.OK && !!counted &&
+      Number.isInteger(counted.tokens) && Number.isInteger(counted.people);
+    if (known && !counted.tokens && !counted.more) {
+      return '';
+    }
+    return (known && counted.tokens ?
+      t.text(counted.more ? 'consoleAgents.bindTokensMore' :
+        'consoleAgents.bindTokens',
+      { tokens: counted.tokens, people: counted.people }) :
+      t.text('consoleAgents.bindTokensUnknown')) + '\n\n' +
+      t.text('consoleAgents.bindTokensAsk');
   }
 
   /**
