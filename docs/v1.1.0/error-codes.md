@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5837** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5836** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -70,7 +70,7 @@ is an ordinary outcome.
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 33
 * [Federation (`STS-FED`)](#sts-fed) — 232
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 266
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 265
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 181
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
@@ -3436,7 +3436,6 @@ Raised from: kerberos/.
 | `STS-KRB-0279` | A Kerberos ticket was presented before its start time, or carries the INVALID flag. | RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33) |
 | `STS-KRB-0280` | A Kerberos service ticket was refused because its client signed out after it was issued. | RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20) |
 | `STS-KRB-0281` | An S4U2Proxy request was refused: the user its evidence ticket names signed out after that ticket was issued. | RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20) |
-| `STS-KRB-0282` | A ticket sign-in was refused: the ticket is a trusted Kerberos realm's and nobody here is called by its whole principal (product mode, `mode.foldsOutsideNames()`). The person whose name is the part before the @ is somebody else. | HTTP 403 |
 
 ## STS-LDAP
 

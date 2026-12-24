@@ -22,11 +22,11 @@
 //       the SPIFFE ID, and no `withNames`;
 //   S3. each row, including an `s:`-only token, equals `userRow()`;
 //   S4. an empty list resolves [] and asks none of those questions;
-//   S5. the batch tries the whole string before the fold, and agrees with
+//   S5. the batch asks for the whole string only (#3215), and agrees with
 //       `subjectForName()`, the synchronous bridge idle while it asks;
-//   S6. the page folds first, so `partner~erin@example.com` is asked as
-//       `partner~erin` (`s:` of that person, not of the email's entry) and
-//       still equals `userRow()` of the same key;
+//   S6. the page asks for `partner~erin@example.com` as that person (`s:` of
+//       that entry, not of `partner~erin`'s) and still equals `userRow()` of
+//       the same key;
 //   S7. not on demand, the batch is not asked and the row still matches;
 //   S8. a rejecting `queryAsync` still fulfills the page: the `u:` token
 //       counted, the `s:` one absent, and no synchronous fallback;
@@ -386,7 +386,7 @@ async function inTheWorker(t) {
   });
   const helperAfter = world.snap();
   const wantSubjects = [world.made.email.subject, world.made.folded.subject,
-                       world.made.alice.subject, world.made.alice.subject,
+                       '', world.made.alice.subject,
                        world.made.alice.subject, ''];
   let oracle = [];
   world.inRealm(function () {
@@ -398,7 +398,7 @@ async function inTheWorker(t) {
           helperAfter.syncByUuid === helperBefore.syncByUuid &&
           JSON.stringify(subjects) === JSON.stringify(wantSubjects) &&
           JSON.stringify(subjects) === JSON.stringify(oracle),
-          'S5. the whole string before the fold, agreeing with ' +
+          'S5. the whole string or nobody, agreeing with ' +
           'subjectForName(), and no synchronous byUuid',
           JSON.stringify({ subjects: subjects, oracle: oracle,
                            query: helperAfter.query - helperBefore.query }));
@@ -423,12 +423,12 @@ async function inTheWorker(t) {
   t.check(emailAfter.query === emailBefore.query &&
           JSON.stringify(shapeOf(emailRows && emailRows[0])) ===
           JSON.stringify(shapeOf(emailSync)) &&
-          emailIndex.indexOf('s:' + world.made.folded.subject) >= 0 &&
-          emailIndex.indexOf('s:' + world.made.email.subject) < 0 &&
+          emailIndex.indexOf('s:' + world.made.email.subject) >= 0 &&
+          emailIndex.indexOf('s:' + world.made.folded.subject) < 0 &&
           issuedOf(foldedRows && foldedRows[0]) === 1 &&
           JSON.stringify(shapeOf(foldedRows && foldedRows[0])) ===
           JSON.stringify(shapeOf(foldedSync)),
-          'S6. the page folds the email first, asks s: of that person, ' +
+          'S6. the page asks s: of the person the whole name is, ' +
           'and matches userRow() of both keys',
           JSON.stringify({ email: shapeOf(emailRows && emailRows[0]),
                            emailSync: shapeOf(emailSync),

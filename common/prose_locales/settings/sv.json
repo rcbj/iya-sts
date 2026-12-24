@@ -5124,8 +5124,8 @@
     "text": "Prefix för federerade användarnamn"
   },
   "federation.usernamePrefix|description": {
-    "en": "81424ee1cba2373a",
-    "text": "Sätts framför namnet som en `link-at-first-sign-in`-bekräftelse slår upp, och namnet som `any-existing` matchar, efter att värdet har valts och kortats till delen före det sista `@`. TOMT som standard, så att ett partnersubjekt `alice@partner.example` bekräftar den lokala `alice`. Ange det (till exempel `fed-`) när uppslagningen inte får träffa en lokal person. En post som en inloggning skapar under `link-at-first-sign-in` eller `jit-namespaced` är `<relationship>~<subject>` i båda fallen, och prefixet är inte en del av det namnet."
+    "en": "cae754eed9206602",
+    "text": "Sätts framför namnet som en `link-at-first-sign-in`-bekräftelse slår upp, och namnet som `any-existing` matchar, efter att värdet har valts och kortats till delen före det sista `@`. Ett värde som en post här har i sin helhet kortas inte. TOMT som standard, så att ett partnersubjekt `alice@partner.example` bekräftar den lokala `alice`. Ange det (till exempel `fed-`) när uppslagningen inte får träffa en lokal person. En post som en inloggning skapar under `link-at-first-sign-in` eller `jit-namespaced` är `<relationship>~<subject>` i båda fallen, och prefixet är inte en del av det namnet."
   },
   "federation.loginButtons|label": {
     "en": "712a94d0c664c839",

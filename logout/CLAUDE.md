@@ -214,6 +214,11 @@ credential already has a door — `/admin/logout` and `/admin-api/logout` — an
 second way to present it here would be a second answer to who may end somebody
 else's sessions. `tests/session_clocks.js` section 5 pins it.
 
+**Where naming somebody is open, a name spelt like a principal of this
+Kerberos realm is that principal's person (#3215)**, so the page carries an
+account whose own name is spelt that way by its subject (`carriedName()`), in
+its forms and in the link to what is left. `common/CLAUDE.md` 3at has the rule.
+
 ---
 
 ## THE PAGE IS A STATIC SURFACE, AND THE RESULT THAT FANS OUT IS NOT (#577, 2026-10-12)

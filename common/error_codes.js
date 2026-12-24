@@ -16018,12 +16018,6 @@ const CODES = [
     summary: 'An S4U2Proxy request was refused: the user its evidence ' +
       'ticket names signed out after that ticket was issued.',
     spec: 'RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20)' },
-  { code: 'STS-KRB-0282',
-    summary: 'A ticket sign-in was refused: the ticket is a trusted ' +
-      'Kerberos realm\'s and nobody here is called by its whole principal ' +
-      '(product mode, `mode.foldsOutsideNames()`). The person whose name is ' +
-      'the part before the @ is somebody else.',
-    spec: 'HTTP 403' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',

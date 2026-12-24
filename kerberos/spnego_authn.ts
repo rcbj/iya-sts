@@ -282,15 +282,9 @@ class SpnegoAuthn {
   // **A FOREIGN REALM KEEPS ITS REALM**, and that asymmetry is deliberate.
   // `bob@PARTNER.COM` arriving over a cross-realm ticket is not this
   // service's `bob`, and issuing a token that says he is would be an assertion
-  // nothing here has any basis for. In product the sign-in is refused where no
-  // entry is called `bob@PARTNER.COM` (`helpers.namesOutsider()`,
-  // STS-KRB-0282). In development what happens is worth knowing
-  // rather than discovering: `admin_stats.js`'s `identityOf()` splits at the
-  // last '@' for filing purposes, so the DIRECTORY still folds the two onto one
-  // entry and the Realms column says which realms were folded. The directory
-  // answers "which human is this" and the token answers "who am I asserting" —
-  // they are allowed to differ, and this is one of the few places where they
-  // do.
+  // nothing here has any basis for. The whole principal is the name everywhere
+  // after this (#3215): the directory looks that name up, and it is a person
+  // of its own, or nobody.
   //
   // A multi-component name (`a/b@REALM`) is kept whole before the '@', because
   // a service principal signing in is unusual but not wrong and the components
@@ -324,36 +318,6 @@ class SpnegoAuthn {
     }
     log.debug('Leaving SpnegoAuthn.usernameFor(). ' + text.slice(0, at));
     return text.slice(0, at);
-  }
-
-  /**
-   * Draws the refusal of a session after a ticket that verified.
-   *
-   * @param req - the request
-   * @param res - the response, already marked with its code
-   * @param record - the interrupted request, where there is one
-   * @param client - the principal the ticket named
-   * @param username - the person here, or '' for nobody
-   * @param why - the diagnostic
-   */
-  private sendRefusedSession(req, res, record, client: string,
-                             username: string, why: string): void {
-    const { log } = this.deps;
-    log.debug('Entering SpnegoAuthn.sendRefusedSession().');
-    // The shared error page (#1327); the 403 and `no-store` as they were.
-    // The sentence says the ticket verified — the half of it that went
-    // right — and the background that the decision is policy.
-    const t = this.framed(record, username).t;
-    ErrorPage.send(res, {
-      t: t,
-      chooser: ErrorPage.chooser(t, req),
-      status: 403,
-      title: t.text('spnego.errorTitle.policy'),
-      message: t.html('spnego.refusal.policy'),
-      background: t.html('spnego.background.policy'),
-      diagnostics: this.refusalDiagnostics(t, record, client, 'policy', why)
-    });
-    log.debug('Leaving SpnegoAuthn.sendRefusedSession().');
   }
 
   // ---------------------------------------------------------------------------
@@ -923,16 +887,6 @@ class SpnegoAuthn {
     // why.
     // ---------------------------------------------------------------------
     const username = this.usernameFor(verdict.client);
-    if (helpers.namesOutsider(username, { ownDomain: false })) {
-      log.info(errorCodes.tag('STS-KRB-0282') + 'krb5-spnego-authn: ' +
-               verdict.client + ' is a trusted realm\'s principal and ' +
-               'nobody here is called that, so no session was started.');
-      errorCodes.mark(res, 'STS-KRB-0282');
-      this.sendRefusedSession(req, res, record, verdict.client, '',
-        'nobody in this realm is called ' + verdict.client);
-      log.debug("Leaving SpnegoAuthn.handleSignIn(). An outsider.");
-      return undefined;
-    }
     // The indicators count only from a ticket this realm's KDC wrote.
     const clientRealm = String(verdict.client || '').split('@').pop();
     const factors = this.factorsFor(verdict.ticketFlags,
@@ -940,9 +894,10 @@ class SpnegoAuthn {
                                     clientRealm === principals.REALM);
     const detail = {
       // The PRINCIPAL as presented, not the username the session carries. They
-      // differ by the realm and `admin_stats.js`'s identityOf() folds them onto
-      // one person anyway — so recording the stripped form here would lose the
-      // only place the full principal is ever written down.
+      // differ by this realm's own Kerberos realm, which the funnel takes off
+      // a Kerberos principal (`helpers.principalNameOf()`) — so recording the
+      // stripped form here would lose the only place the full principal is
+      // ever written down.
       presented: verdict.client,
       protocol: 'Kerberos v5',
       method: factors.method,
@@ -990,9 +945,21 @@ class SpnegoAuthn {
       log.info('krb5-spnego-authn: the issuance policy refused a session for ' +
                username + ' after a valid ticket from ' + verdict.client + '.');
       errorCodes.mark(res, 'STS-KRB-0098');
-      this.sendRefusedSession(req, res, record, verdict.client, username,
-        'the issuance policy refused a session for ' + username +
-        ' after a valid ticket from ' + verdict.client);
+      // The shared error page (#1327); the 403 and `no-store` as they were.
+      // The sentence says the ticket verified — the half of it that went
+      // right — and the background that the decision is policy.
+      const t = this.framed(record, username).t;
+      ErrorPage.send(res, {
+        t: t,
+        chooser: ErrorPage.chooser(t, req),
+        status: 403,
+        title: t.text('spnego.errorTitle.policy'),
+        message: t.html('spnego.refusal.policy'),
+        background: t.html('spnego.background.policy'),
+        diagnostics: this.refusalDiagnostics(t, record, verdict.client,
+          'policy', 'the issuance policy refused a session for ' + username +
+          ' after a valid ticket from ' + verdict.client)
+      });
       log.debug("Leaving SpnegoAuthn.handleSignIn().");
       return undefined;
     }

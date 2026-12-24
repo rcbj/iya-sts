@@ -5124,8 +5124,8 @@
     "text": "Prefix para sa mga federated username"
   },
   "federation.usernamePrefix|description": {
-    "en": "81424ee1cba2373a",
-    "text": "Inilalagay sa unahan ng pangalang hinahanap ng isang `link-at-first-sign-in` na confirm, at ng pangalang itinutugma ng `any-existing`, pagkatapos piliin ang value na iyon at paikliin sa bahaging bago ang huling `@`. WALANG LAMAN bilang default, kaya kinukumpirma ng subject ng partner na `alice@partner.example` ang lokal na `alice`. Itakda ito (halimbawa `fed-`) kapag hindi dapat makatagpo ng lokal na tao ang paghahanap na iyon. Ang entry na ginagawa ng sign-in sa ilalim ng `link-at-first-sign-in` o `jit-namespaced` ay `<relationship>~<subject>` alinman ang mangyari, at hindi bahagi ng pangalang iyon ang prefix na ito."
+    "en": "cae754eed9206602",
+    "text": "Inilalagay sa unahan ng pangalang hinahanap ng isang `link-at-first-sign-in` na confirm, at ng pangalang itinutugma ng `any-existing`, pagkatapos piliin ang value na iyon at paikliin sa bahaging bago ang huling `@`. Hindi pinaiikli ang value na buong hawak ng isang entry dito. WALANG LAMAN bilang default, kaya kinukumpirma ng subject ng partner na `alice@partner.example` ang lokal na `alice`. Itakda ito (halimbawa `fed-`) kapag hindi dapat makatagpo ng lokal na tao ang paghahanap na iyon. Ang entry na ginagawa ng sign-in sa ilalim ng `link-at-first-sign-in` o `jit-namespaced` ay `<relationship>~<subject>` alinman ang mangyari, at hindi bahagi ng pangalang iyon ang prefix na ito."
   },
   "federation.loginButtons|label": {
     "en": "712a94d0c664c839",

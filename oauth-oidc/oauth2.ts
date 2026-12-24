@@ -483,7 +483,6 @@ interface OAuth2ServerDeps {
   nameForSubject: typeof helpers.nameForSubject;
   subjectIsGone: typeof helpers.subjectIsGone;
   hasSubjectResolver: typeof helpers.hasSubjectResolver;
-  namesOutsider: typeof helpers.namesOutsider;
   LEGACY_SUBJECT_PREFIX: typeof helpers.LEGACY_SUBJECT_PREFIX;
   requestObjectKeysFor: typeof helpers.requestObjectKeysFor;
   dpop: typeof dpop;
@@ -1570,7 +1569,6 @@ class OAuth2Server {
       nameForSubject: helpers.nameForSubject,
       subjectIsGone: helpers.subjectIsGone,
       hasSubjectResolver: helpers.hasSubjectResolver,
-      namesOutsider: helpers.namesOutsider,
       LEGACY_SUBJECT_PREFIX: helpers.LEGACY_SUBJECT_PREFIX,
       requestObjectKeysFor: helpers.requestObjectKeysFor,
       dpop: dpop,
@@ -6818,10 +6816,6 @@ class OAuth2Server {
     const label = checked.format === 'jwt' ? 'an RFC 7523 JWT assertion'
       : (checked.format === 'saml11' ? 'a SAML 1.1 assertion'
                                      : 'an RFC 7522 SAML 2.0 assertion');
-    if (this.assertsOutsider(checked)) {
-      log.debug("Leaving OAuth2Server.assertionSubject(). An outsider.");
-      return null;
-    }
     stats.recordAuthentication({
       presented: checked.subject,
       protocol: 'OAuth 2.0',
@@ -6870,23 +6864,6 @@ class OAuth2Server {
     }
     log.debug("Leaving OAuth2Server.assertionSubject(). " + out.username);
     return out;
-  }
-
-  /**
-   * Whether a declared issuer's assertion names somebody at a domain that is
-   * not this realm's (`helpers.namesOutsider()`). A person who signs for
-   * themselves was matched to their own entry by the verifier.
-   *
-   * @param checked - the verified assertion
-   * @returns true when it names nobody here
-   */
-  assertsOutsider(checked: Json): boolean {
-    const { log, namesOutsider } = this.deps;
-    log.debug("Entering OAuth2Server.assertsOutsider().");
-    const outsider = checked.issuerKind !== 'person' &&
-      namesOutsider(checked.subject);
-    log.debug("Leaving OAuth2Server.assertsOutsider(). " + outsider);
-    return outsider;
   }
 
   // ---------------------------------------------------------------------------
@@ -8680,7 +8657,7 @@ class OAuth2Server {
                     '(krb5TrustedForDelegation).');
     }
     stats.recordAuthentication({
-      presented: verdict.principal, protocol: 'OAuth 2.0',
+      presented: verdict.principal, principal: true, protocol: 'OAuth 2.0',
       method: 'RFC 8693 token exchange of a Kerberos token (subject_token)',
       client_id: client.client_id,
       note: 'The ticket was accepted by this service\'s Kerberos acceptor ' +
@@ -13685,9 +13662,8 @@ class OAuth2Server {
   // Ending a code here ends BOTH, which is what makes a signed-out code
   // unredeemable rather than merely unissuable.
   //
-  // The match is on the USERNAME the code was issued for, normalised by
-  // admin_stats.js's identityKeyOf() so that `alice` and `alice@REALM` are one
-  // person — the same normalisation every other door in this service uses.
+  // The match is on the USERNAME the code was issued for, which is the whole
+  // name of the person who signed in (`stats.holderKeyOf()`).
   // ---------------------------------------------------------------------------
   /**
    * Lists the outstanding authorization codes issued for a person, from both
@@ -13707,7 +13683,7 @@ class OAuth2Server {
     // `dropCode()`, so nothing here needs, or has, the code.
     authzCodes.forEach(function (record, code) {
       const username = (record.user && record.user.username) || '';
-      if (stats.identityKeyOf(username) !== wanted) return;
+      if (stats.holderKeyOf(username, '') !== wanted) return;
       // An expired code is not a live credential and listing it as one would be
       // offering to end something that has already ended. It is swept here
       // rather than reported, which is what every other reader of this Map
@@ -17631,7 +17607,9 @@ class OAuth2Server {
     }
 
     if (grant === 'password') {
-      const username = String(body.username || '');
+      // The person the typed name is, resolved once and before anything is
+      // checked (#3215).
+      const username = helpers.signInNameOf(body.username);
       if (!username || !body.password) {
         log.debug("Leaving the token endpoint. The grant was refused.");
         errorCodes.mark(res, 'STS-OAUTH-0218');
@@ -17838,15 +17816,6 @@ class OAuth2Server {
         log.debug("Leaving OAuth2Server.tokenGrant().");
         return self.oauthError(res, 400, checked.error, checked.description);
       }
-      // AN OUTSIDER'S NAME, before anything is recorded about the person
-      // here whose name is the part before its '@'.
-      if (self.assertsOutsider(checked)) {
-        errorCodes.mark(res, 'STS-OAUTH-0510');
-        log.debug("Leaving OAuth2Server.tokenGrant(). An outsider.");
-        return self.oauthError(res, 400, 'invalid_grant', 'There is no ' +
-          'directory entry for the assertion\'s subject: its name has a ' +
-          'domain that is not this realm\'s.');
-      }
       // The subject is a PERSON, named by somebody this service trusts, and
       // need not be anybody it has heard of before — recording the
       // authentication creates their entry exactly as typing the name at the
@@ -18035,15 +18004,6 @@ class OAuth2Server {
           String(checked.error || 'invalid_grant'));
         log.debug("Leaving OAuth2Server.tokenGrant().");
         return self.oauthError(res, 400, checked.error, checked.description);
-      }
-      // AN OUTSIDER'S NAME, before anything is recorded about the person
-      // here whose name is the part before its '@'.
-      if (self.assertsOutsider(checked)) {
-        errorCodes.mark(res, 'STS-OAUTH-0510');
-        log.debug("Leaving OAuth2Server.tokenGrant(). An outsider.");
-        return self.oauthError(res, 400, 'invalid_grant', 'There is no ' +
-          'directory entry for the assertion\'s subject: its name has a ' +
-          'domain that is not this realm\'s.');
       }
       // The subject is a PERSON, named by somebody this service trusts, and
       // need not be anybody it has heard of — exactly as for the JWT profile.
