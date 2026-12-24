@@ -127,7 +127,7 @@
 // ONE ENTRY PER PERSON, HOWEVER MANY WAYS THEY GET IN. `rcbj` signing in at the
 // login screen, `urn:uuid:<entryUUID>` in a token, `rcbj@STS.MOCK` in a
 // Kerberos AS-REQ and `rcbj` on a WS-Security UsernameToken have always been
-// one entry — identityOf() in admin_stats.js normalises all four to one key
+// one entry — the funnel in admin_stats.js normalises all four to one key
 // before this hook ever sees them. What did NOT fold was the identity that is a
 // DN rather than a name, and now does: a certificate saying `CN=rcbj` lands on
 // the entry rcbj already has, and a password sign-in after a handshake lands on
@@ -7248,29 +7248,85 @@ persistence.setDirectory(directoryHooks);
 // ---------------------------------------------------------------------------
 function subjectForName(name) {
   log.debug('Entering subjectForName(). name=' + name);
-  // The whole typed string is tried first (#644). A live pseudonym that
-  // is an email must resolve to its owner, not to whoever holds the local
-  // part. A federated uid is `<relationship>~<subject>` and the subject
-  // may itself be an email (#358); identityKeyOf() would strip that
-  // domain too. The fold runs only when the whole string names nobody.
-  // A Kerberos principal that merely contains '~' still falls through
-  // when nothing is stored under the whole name.
-  const text = String(name == null ? '' : name).trim();
-  let located = null;
-  if (text) {
-    const whole = locateEntry(text);
-    if (whole && whole.stored && isPersonEntry(whole.stored)) {
-      located = whole;
-    }
-  }
-  if (!located) {
-    const key = stats.identityKeyOf(name);
-    located = key ? locateEntry(key) : null;
-  }
-  const stored = located && located.stored;
-  const uuid = stored && isPersonEntry(stored) ? entryUuidOf(stored) : '';
+  // THE WHOLE NAME, OR NOBODY (#3215). A person's name may contain an '@'
+  // (an email uid, a live email pseudonym, #644, a federated
+  // `<relationship>~<subject>`, #358), so no part of a name is ever tried in
+  // its place. A door where somebody TYPES a name asks `signInNameFor()`
+  // first, and one that is handed a Kerberos principal
+  // `helpers.principalNameOf()`.
+  const stored = personNamed(withoutLegacyPrefix(name));
+  const uuid = stored ? entryUuidOf(stored) : '';
   log.debug('Leaving subjectForName(). ' + (uuid ? 'Found.' : 'Nobody.'));
   return uuid ? 'urn:uuid:' + uuid : '';
+}
+
+// A subject in the form this service issued before 2026-09-14,
+// `urn:sts:user:<name>`, as the name inside it; anything else as it is.
+function withoutLegacyPrefix(name) {
+  log.debug('Entering withoutLegacyPrefix().');
+  const text = String(name == null ? '' : name).trim();
+  const prefix = helpers.LEGACY_SUBJECT_PREFIX;
+  log.debug('Leaving withoutLegacyPrefix().');
+  return text.indexOf(prefix) === 0 ? text.slice(prefix.length) : text;
+}
+
+// The person entry that answers to a whole name, or null.
+function personNamed(text) {
+  log.debug('Entering personNamed().');
+  const stored = text ? locateEntry(text).stored : null;
+  log.debug('Leaving personNamed().');
+  return stored && isPersonEntry(stored) ? stored : null;
+}
+
+// ---------------------------------------------------------------------------
+// WHICH PERSON A NAME IS (#3215): the one resolver, behind
+// `helpers.personKeyOf()`, whose header says who asks it. Handed a name with
+// an '@' in it. The entry that answers to the WHOLE name decides, and the
+// name it is filed under is the key. For a caller that takes principals, and
+// only for one, this realm's own Kerberos realm comes off FIRST, whoever
+// holds the whole text: the authentication funnel reads a principal so, and
+// what an administrator ends has to be what that sign-in began. A caller
+// that holds a name and no principal does not ask for that, so an entry
+// named like a principal keeps its own key there; its subject names it at
+// every door. Otherwise the name stands for itself: two people
+// never share a key, and a name nobody holds is nobody's. An indexed lookup
+// (`existingUserEntry()`), never a walk.
+// ---------------------------------------------------------------------------
+function personKeyFor(name, opts) {
+  log.debug('Entering personKeyFor().');
+  const whole = withoutLegacyPrefix(name);
+  const text = opts && opts.principal && !DN_SHAPED.test(whole) &&
+    !DID_SHAPED.test(whole) ? helpers.principalNameOf(whole) : whole;
+  const stored = personNamed(text);
+  log.debug('Leaving personKeyFor(). ' + (stored ? 'An entry.' : 'No entry.'));
+  return stored ? personNameOf(stored) || text : text;
+}
+
+// ---------------------------------------------------------------------------
+// THE NAME SOMEBODY TYPED TO SIGN IN (#3215), behind
+// `helpers.signInNameOf()`. In product mode it is the name as typed: a name
+// nobody holds signs nobody in. DEVELOPMENT mode checks no password, and
+// there `x@y` has always signed in `x`, creating them where the realm
+// creates people; it still does, but only where no entry holds `x@y` itself.
+// The answer is the name every check, the session and every token then use.
+// ---------------------------------------------------------------------------
+function signInNameFor(typed) {
+  log.debug('Entering signInNameFor().');
+  const text = String(typed == null ? '' : typed).trim();
+  if (mode.verifiesCredentials() || identifierShaped(text) ||
+      personNamed(text)) {
+    log.debug('Leaving signInNameFor(). As typed.');
+    return text;
+  }
+  const at = text.lastIndexOf('@');
+  const local = at > 0 ? text.slice(0, at) : '';
+  const held = local && !identifierShaped(local) ? personNamed(local) : null;
+  if (held || (local && !identifierShaped(local) && autocreateUsers())) {
+    log.debug('Leaving signInNameFor(). Development: the part before "@".');
+    return held ? personNameOf(held) || local : local;
+  }
+  log.debug('Leaving signInNameFor(). Nobody.');
+  return text;
 }
 
 // The name the rest of this service files a person under: their `uid` where
@@ -7540,7 +7596,9 @@ helpers.setSubjectResolver({ subjectFor: subjectForName,
                              namesFor: namesForSubjects,
                              namesForAsync: namesForSubjectsAsync,
                              subjectsForAsync: subjectsForNamesAsync,
-                             warmNames: warmNamesAsync });
+                             warmNames: warmNamesAsync,
+                             keyFor: personKeyFor,
+                             signInFor: signInNameFor });
 
 // An RFC 4514 DN split into its RDNs, leaf first. The split is on commas that
 // are NOT escaped, because a value may legitimately contain one — `O=Example\,
@@ -10609,55 +10667,21 @@ function subjectTextKind(text) {
   return kind;
 }
 
-// The fold `subjectForName()` applies only after the whole string names
-// nobody. A `urn:sts:user:` whose remainder is itself a `urn:uuid:` is
-// looked up by that uuid and is NOT handed to `identityKeyOf()`: that
-// would resolve the uuid through the synchronous `byUuid`. Anything else
-// is `identityKeyOf()`, which for a remainder that is not a uuid is string
-// work (a Kerberos realm, a DN and a DID kept whole).
-function foldedSubjectKey(original, trimmed) {
-  log.debug('Entering foldedSubjectKey().');
-  let rest = trimmed;
-  const prefix = helpers.LEGACY_SUBJECT_PREFIX;
-  if (rest.indexOf(prefix) === 0) {
-    rest = rest.slice(prefix.length);
-  }
-  if (/^urn:uuid:/i.test(rest)) {
-    log.debug('Leaving foldedSubjectKey(). A subject.');
-    return rest;
-  }
-  const key = String(stats.identityKeyOf(original) || '');
-  log.debug('Leaving foldedSubjectKey().');
-  return key;
-}
-
 // One round of `subjectForName()`'s whole-string lookup, for many strings,
-// each distinct string asked once. `prior` is a previous round's subjects
-// (the exact string, including ''), reused so a fold that was already
-// asked is not asked again. Nothing is put in the window and no
+// each distinct string asked once. Nothing is put in the window and no
 // `userNameAnswer` is written: a later `subjectForName()` stays a cold
 // read. A direct DN hit is kept even when it is not a person — a null miss
 // is what falls through to `x509subject`, and a DN outside `ou=users` and
 // `ou=devices` is that miss without a `byKeys`.
-async function locateWholeSubjectsAsync(texts, prior) {
+async function locateWholeSubjectsAsync(texts) {
   log.debug('Entering locateWholeSubjectsAsync(). ' + texts.length +
             ' text(s).');
-  const subjects = new Array(texts.length);
-  const byText = prior || new Map();
-  const pending = [];
-  texts.forEach(function (text, i) {
-    if (byText.has(text)) {
-      subjects[i] = byText.get(text);
-      return;
-    }
-    pending.push(i);
-  });
+  const byText = new Map();
   const buckets = { empty: [], uuid: [], dn: [], did: [], spiffe: [],
                     name: [] };
   const seen = new Set();
   const distinct = [];
-  pending.forEach(function (i) {
-    const text = texts[i];
+  texts.forEach(function (text) {
     if (seen.has(text)) {
       return;
     }
@@ -10735,25 +10759,19 @@ async function locateWholeSubjectsAsync(texts, prior) {
   distinct.forEach(function (text) {
     byText.set(text, subjectOfStored(found.get(text)));
   });
-  pending.forEach(function (i) {
-    if (subjects[i] === undefined) {
-      subjects[i] = byText.has(texts[i]) ? byText.get(texts[i]) : '';
-    }
-  });
   log.debug('Leaving locateWholeSubjectsAsync().');
-  return { subjects: subjects, byText: byText };
+  return texts.map(function (text) {
+    return byText.get(text) || '';
+  });
 }
 
 // ---------------------------------------------------------------------------
-// `subjectForName()` FOR MANY NAMES (#881). The whole string first, then
-// the fold, which is what a live email pseudonym and a federated uid
-// (`<relationship>~<subject>`, the subject itself an email) depend on: a
-// batch that folded first would name the wrong person. The five shapes are
+// `subjectForName()` FOR MANY NAMES (#881). Each whole string, without the
+// prefix of a subject issued before 2026-09-14 (#3215). The five shapes are
 // one `Promise.all` — `entriesByUuidsAsync()`, `entriesAtAsync()` then
 // `x509subject` eight at a time, `didsubject` and `spiffesubject` the same
 // way, and `existingUserEntriesAsync()` for a name (byKeys, then byName
-// eight at a time, never `withNames`). A direct `urn:uuid:` is decided in
-// that round and not folded. Outside a window each name is
+// eight at a time, never `withNames`). Outside a window each name is
 // `subjectForName()`. May reject; `helpers.subjectsForNamesAsync()` is the
 // policy that never does.
 // ---------------------------------------------------------------------------
@@ -10773,33 +10791,10 @@ async function subjectsForNamesAsync(names) {
     log.debug('Leaving subjectsForNamesAsync(). No window.');
     return list.map(subjectForName);
   }
-  const trimmed = list.map(function (one) {
-    return one.trim();
-  });
-  const phase1 = await locateWholeSubjectsAsync(trimmed, null);
-  const subjects = phase1.subjects.slice();
-  const againAt = [];
-  const againKeys = [];
-  trimmed.forEach(function (text, i) {
-    if (subjects[i] || /^urn:uuid:/i.test(text)) {
-      return;
-    }
-    const folded = foldedSubjectKey(list[i], text);
-    if (!folded || folded === text) {
-      return;
-    }
-    againAt.push(i);
-    againKeys.push(folded);
-  });
-  if (againKeys.length) {
-    const phase2 = await locateWholeSubjectsAsync(againKeys,
-                                                  phase1.byText);
-    againAt.forEach(function (at, k) {
-      subjects[at] = phase2.subjects[k];
-    });
-  }
+  const answered = await locateWholeSubjectsAsync(
+    list.map(withoutLegacyPrefix));
   log.debug('Leaving subjectsForNamesAsync().');
-  return subjects;
+  return answered;
 }
 
 // ---------------------------------------------------------------------------
@@ -12633,11 +12628,10 @@ function reloadTrustAnchorsQuietly() {
 // been set to keep out.
 //
 // **THE IDENTITY IS ALREADY NORMALISED WHEN IT ARRIVES.** consent.js runs it
-// through `admin_stats.js`'s identityKeyOf() first, which is the same
-// normalisation `autoCreateUser()` used to place the entry — so `alice`,
-// `alice@EXAMPLE.COM` and `urn:uuid:<entryUUID>` reach `locateEntry()` as
-// one key and find one entry. A second normalisation here would be a second
-// opinion about who somebody is.
+// through `helpers.personKeyOf()` first — so `alice` and her
+// `urn:uuid:<entryUUID>` reach `locateEntry()` as one key and find one entry,
+// and a name nobody holds finds none (#3215). A second normalisation here
+// would be a second opinion about who somebody is.
 // ---------------------------------------------------------------------------
 
 // THE THREE ATTRIBUTES THESE FUNCTIONS WRITE, and no fourth: `oauthConsent`,

@@ -232,7 +232,7 @@ function seed(t) {
   // A person the register knows under another spelling of their name, one
   // it knows and the directory does not, a client, and a registered
   // application seen only as an artifact's subject.
-  stats.recordAuthentication({ presented: nameOf(5) + '@EXAMPLE.ORG',
+  stats.recordAuthentication({ presented: 'urn:sts:user:' + nameOf(5),
                                protocol: 'Kerberos v5', method: 'password' });
   stats.recordAuthentication({ presented: 'upbd-ghost-' + STAMP,
                                protocol: 'OAuth 2.0', method: 'password' });
