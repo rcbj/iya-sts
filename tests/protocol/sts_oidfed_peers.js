@@ -17,11 +17,13 @@
 // Trust Anchor:
 //
 //   F. a leaf resolved through an Intermediate to the anchor, the anchor's
-//      metadata policy applied (oidfed_trust_chain 1a, 3b);
+//      metadata policy applied (oidfed_trust_chain 1a, 3b), and the same
+//      by an anchor from a key-set truststore, whose keys decide it;
 //   B. what bounds a resolution (18.1): a configuration of the wrong media
 //      type (3c), a loop of hints (4a), `oidfed.maxAuthorityHints` (4b),
 //      `oidfed.maxFetchesPerResolution` (4c), a max_path_length (5a),
-//      `oidfed.fetchMaxBytes`, `oidfed.fetchTimeoutMs`;
+//      `oidfed.fetchMaxBytes`, `oidfed.fetchTimeoutMs`; and the
+//      realm's settings written while a peer is waited for;
 //   C. THE ENTITY COLLECTION over a foreign Intermediate beneath the realm:
 //      with `oidfed.collectionMaxFetches` 0 its list is not asked for and
 //      its leaf not collected (oidfed_extensions 5e); with a budget it is;
@@ -309,6 +311,39 @@ async function test() {
                 K.shown(got.r));
     });
 
+    const second = await K.realm("ofk", "development");
+    await K.set(second, "federation.outboundSkipTlsVerification", "true");
+    const stores = function (action, body) {
+      log.debug("Entering stores(). " + action);
+      log.debug("Leaving stores().");
+      return K.ok(K.rb(second) + "/admin-api/truststores/" + action, body,
+                  action);
+    };
+    const there = function () {
+      log.debug("Entering there().");
+      log.debug("Leaving there().");
+      return K.send(K.rb(second) + "/admin-api/oidfed/resolve",
+                    { json: { sub: leaf.id } });
+    };
+    await stores("create", { name: "peer-anchor", kind: "jwks",
+      party: "oidfed-anchor:" + ta.id,
+      jwks: { keys: [K.keyPair("ES256", ta.key.kid).jwk] } });
+    const before = await there();
+    await stores("assign", { useCase: "oidfed-anchor",
+      truststores: ["registered-keys", "peer-anchor"] });
+    const mistaken = await there();
+    await stores("set-keys", { name: "peer-anchor", jwks: ta.jwks });
+    const held = await there();
+    K.check("F3. an anchor from a key-set truststore decides the same " +
+            "chain: not before the use case names it, not with a key that " +
+            "is not the anchor's, and with the anchor's own", function () {
+      assert.strictEqual(before.status, HttpStatus.BAD_REQUEST,
+                         K.shown(before));
+      assert.strictEqual(mistaken.status, HttpStatus.BAD_REQUEST,
+                         K.shown(mistaken));
+      assert.strictEqual(held.status, HttpStatus.OK, K.shown(held));
+    });
+
     log.info("=== B. what bounds a resolution ===");
     const typed = fed.entity("typed", { under: ["int"],
       type: "application/jwt", metadata: rp(fed.origin + "/typed") });
@@ -392,6 +427,23 @@ async function test() {
       assert.ok(took < 3500, took + " ms");
     });
 
+    let waited = true;
+    const pending = resolve(slow).then(function (r) {
+      waited = false;
+      return r;
+    });
+    for (let i = 0; i < 100 && !fed.hits.length; i += 1) {
+      await K.sleep(20);
+    }
+    await K.set(realm, "oidfed.organizationName", "While it waits");
+    const still = waited;
+    got = await pending;
+    K.check("B8. the realm's settings are written while a peer is " +
+            "waited for", function () {
+      assert.strictEqual(still, true);
+      assert.strictEqual(got.r.status, HttpStatus.OK, K.shown(got.r));
+    });
+
     log.info("=== C. the collection of somebody else's entities ===");
     const issuer = K.decode((await K.send(K.rb(realm) +
       "/.well-known/openid-federation")).text).payload.iss;
@@ -455,4 +507,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 16);
+K.main(test, 18);
