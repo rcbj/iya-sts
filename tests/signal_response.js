@@ -435,6 +435,19 @@ function childMain() {
       log.debug("Caught in run(): " + ((e && e.message) || e));
       disabledOk = false;
     }
+    // G7a (#3215): "enabled now" is asked about the one account that holds
+    // the token. This one is named like erin's Kerberos principal, and erin
+    // is disabled.
+    const likeErin = 'sr-erin@' + String(config.value('krb5.realm'));
+    ldap.createUser(likeErin, { invent: false });
+    const g7aToken = token(likeErin, 'sts-admin-console');
+    const g7a = pushRisc('account-disabled',
+      { format: 'iss_sub', iss: record.iss,
+        sub: String(helpers.subjectForName(likeErin)) }, {});
+    note(disabledOk && revokedOf(g7a) === 0 && !stats.isRevoked(g7aToken),
+         'G7a. nor about an account that is enabled while another, whose ' +
+         'principal is spelt like its name, is disabled',
+         JSON.stringify([disabledOk, g7a.entry.reactions]));
     const g8Token = token('sr-erin', 'sts-admin-console');
     const g8 = pushRisc('account-disabled',
       { format: 'iss_sub', iss: record.iss, sub: erin }, {});

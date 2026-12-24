@@ -168,9 +168,9 @@ from `listen()`* is the rule this is an instance of.
    it minted, never this service's own did:web, until it was deleted on #594.)
 
    But this module requires `admin_stats.js` (it needs
-   `identityOf`'s normalisation, so `alice`, `alice@REALM` and a token's
-   `urn:uuid:<entryUUID>` — or the retired `urn:sts:user:alice` — seed ONE
-   entry), which means `admin_stats.js` cannot require it
+   the funnel's normalisation, so `alice`, her principal in this realm's own
+   Kerberos realm and a token's `urn:uuid:<entryUUID>` — or the retired
+   `urn:sts:user:alice` — seed ONE entry), which means `admin_stats.js` cannot require it
    back: that is the cycle rule 2 exists for. So `admin_stats.js` offers
    `setUserObserver()` and this module fills it at require time. The observer's
    return value is ignored and a throw from it is caught — a directory must never
@@ -216,7 +216,7 @@ from `listen()`* is the rule this is an instance of.
    journal writes them with it. `tests/application_entry_unowned.js` holds it.
 
    **ONE ENTRY PER PERSON, AND IT IS ENFORCED AT FOUR DOORS RATHER THAN ASSUMED
-   AT ONE.** Most of it was already true by accident: `identityOf()` normalises
+   AT ONE.** Most of it was already true by accident: the funnel normalises
    `rcbj`, `rcbj@STS.MOCK`, `urn:uuid:<rcbj's entryUUID>` and the retired
    `urn:sts:user:rcbj` to one key, so every
    name-shaped family folds onto `uid=rcbj,ou=users` before this module sees
@@ -1741,6 +1741,25 @@ yes both ways round — `helpers.js` is a leaf this module requires, and a
 require the other way would register every `/admin/ldap/*` route at #3. Both
 answer in the ambient realm and only for PERSON entries. **A process with no directory has no subjects**: `userFor()`
 gives `sub: ''` there rather than the retired name-derived form.
+
+**WHICH PERSON A NAME IS IS ANSWERED HERE, BY THE WHOLE NAME (#3215).** A
+username may contain an `@` (an email uid, a federated
+`<relationship>~<subject>`, another Kerberos realm's principal), so
+`subjectForName()` and `personKeyFor()` ask for the whole name and a name
+nobody holds is nobody's: no part of it is tried in its place. Two callers
+are told apart, by a function each, so that the exception is read at the call:
+
+| Asked through `common/helpers.js` | Who asks it | An `@` nobody holds |
+|---|---|---|
+| `personKeyOf(name)` | everything that decides, or reads or writes an entry | the whole name |
+| `personKeyOf(name, { principal: true })`, `principalNameOf(text)` | an administrator naming somebody, and whatever was handed a Kerberos principal | this realm's own `krb5.realm` comes off FIRST, compared exactly, even where an entry holds the whole text: that is the person Kerberos signs in. Such an entry is named there by its subject. Anything else is the whole name |
+| `signInNameOf(typed)` | the sign-in screen, the password grant, a UsernameToken and a reset request, ONCE and before anything is checked | product: as typed. Development, which checks no password: the part before the last `@`, as it always was |
+
+`keyFor` and `signInFor` are their halves of the slot above. An indexed
+lookup and never a walk, and none at all for a name with no `@`.
+`admin_stats.js`'s `identityOf()` and `identityKeyOf()` ask no directory and
+are for a page and for counting; `tests/person_name_resolution.js` lists the
+files that may ask them.
 
 **A SUBJECT IS NOT A USERNAME, AND NOTHING IS CREATED NAMED AFTER ONE.** `createUser()`
 refuses a `urn:uuid:` or bare-UUID name (`STS-LDAP-0090`) and `autoCreateUser()` creates
@@ -3502,10 +3521,9 @@ authorization. Creating a person here in order to file their consent would put
 somebody in the directory that `autoCreateUsers` had just been set to keep out.
 
 **THE IDENTITY ARRIVES NORMALISED.** `consent.js` runs it through
-`admin_stats.js`'s `identityKeyOf()` first, which is the same normalisation
-`autoCreateUser()` used to place the entry — so `alice`, `alice@EXAMPLE.COM`,
-her `urn:uuid:<entryUUID>` and the retired `urn:sts:user:alice` reach
-`locateEntry()` as one key and find one entry. A
+`helpers.personKeyOf()` first — so `alice`, her `urn:uuid:<entryUUID>` and
+the retired `urn:sts:user:alice` reach `locateEntry()` as one key and find one
+entry, and `alice@two.example` is a different person (#3215). A
 second normalisation here would be a second opinion about who somebody is.
 
 **A REMOVE THAT EMPTIES THE ATTRIBUTE DELETES IT.** LDAP has no empty attribute

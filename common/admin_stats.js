@@ -53,6 +53,7 @@
 // ---------------------------------------------------------------------------
 
 const { log, setJwtRecorder, nameForSubject, subjectForName,
+        personKeyOf, principalNameOf,
         namesForSubjects, namesForSubjectsAsync, subjectsForNamesAsync,
         namesFellBack,
         LEGACY_SUBJECT_PREFIX } = require('./helpers');
@@ -467,7 +468,7 @@ function noteTokenHolder(record) {
   if (!record.username) {
     return;
   }
-  const key = identityKeyOf(record.username);
+  const key = wholeIdentityOf(record.username).key;
   if (!key) {
     return;
   }
@@ -2284,7 +2285,7 @@ function recordSvid(kind, detail) {
  */
 function knownUser(username) {
   log.debug("Entering knownUser().");
-  const identity = identityOf(username);
+  const identity = presentedIdentityOf({ presented: username });
   if (!identity.key) {
     log.debug("Leaving knownUser().");
     return false;
@@ -2305,7 +2306,7 @@ function knownUser(username) {
  */
 function noteWebauthnEnrolled(username) {
   log.debug("Entering noteWebauthnEnrolled(). username=" + (username || '?'));
-  const identity = identityOf(username);
+  const identity = presentedIdentityOf({ presented: username });
   if (!identity.key || !userObserver) {
     log.debug("Leaving noteWebauthnEnrolled(). " +
               (identity.key ? "There is no directory." :
@@ -2336,7 +2337,7 @@ function noteWebauthnEnrolled(username) {
 
 function noteCertificateIssued(subject, certificate, detail) {
   log.debug("Entering noteCertificateIssued(). subject=" + (subject || '?'));
-  const identity = identityOf(subject);
+  const identity = presentedIdentityOf({ presented: subject });
   if (!identity.key || !userObserver) {
     log.debug("Leaving noteCertificateIssued(). " +
               (identity.key ? "There is no directory." :
@@ -2407,7 +2408,7 @@ function noteCertificateIssued(subject, certificate, detail) {
 function recordCredentialStatus(subject, status, detail) {
   log.debug("Entering recordCredentialStatus(). subject=" + (subject || '?') +
             ", status=" + status);
-  const identity = identityOf(subject);
+  const identity = presentedIdentityOf({ presented: subject });
   if (!identity.key || !userObserver) {
     log.debug("Leaving recordCredentialStatus(). " +
               (identity.key ? "There is no directory." :
@@ -3663,7 +3664,7 @@ function userCountsResolved(holderClients) {
     }
   });
   tokens.forEach(function (record) {
-    const key = identityOf(holderKeyOf(record.username, record.sub)).key;
+    const key = holderKeyOf(record.username, record.sub);
     if (!key) {
       return;
     }
@@ -3673,7 +3674,7 @@ function userCountsResolved(holderClients) {
     }
   });
   allArtifacts().forEach(function (record) {
-    const key = identityOf(record.subject).key;
+    const key = artifactIdentityOf(record).key;
     if (key) {
       keys.add(key);
     }
@@ -3744,15 +3745,20 @@ async function userCountsAsync() {
 
 
 // A presented identity, split into the part that identifies a person here and
-// the parts that merely say where it was presented. Without entering/leaving
-// logs: it is called for every token and artifact on every users page view, so
-// a pair of lines here would be most of the log.
+// the parts that merely say where it was presented.
 /**
- * Splits a presented identity into the key that identifies a person here and
- * where it was presented.
+ * Splits a presented identity, for a page and for counting; it decides
+ * nothing (#3215).
  *
- * A `urn:uuid:` subject resolves to the person's name; a Kerberos `name@REALM`
- * keeps its realm apart.
+ * A `urn:uuid:` subject resolves to the person's name, and a Kerberos
+ * principal of this realm's own Kerberos realm keeps that realm apart. Every
+ * other name is itself.
+ *
+ * **NOT FOR ANYTHING THAT DECIDES, OR READS OR WRITES A PERSON'S ENTRY.** It
+ * asks no directory, so it cannot tell a principal from a person whose name
+ * is spelt the same way. Such a caller asks `helpers.personKeyOf()`, whose
+ * header says which question is whose;
+ * `tests/person_name_resolution.js` lists who may ask this one.
  *
  * @param value - the identity as presented
  * @returns `key`, `name`, `realm` and `form` (as presented), and `unresolved`
@@ -3760,60 +3766,85 @@ async function userCountsAsync() {
  */
 function identityOf(value) {
   log.debug("Entering identityOf().");
+  log.debug("Leaving identityOf().");
+  return wholeIdentityOf(value, true);
+}
+
+/**
+ * Splits an identity whose kind the caller knows. Asks the directory about a
+ * `urn:uuid:` subject only, so it may be asked once per record of a walk.
+ *
+ * @param value - the identity as presented
+ * @param principal - true only for a Kerberos principal, whose realm comes
+ *   off where it is this realm's own
+ * @returns what `identityOf()` does
+ */
+function wholeIdentityOf(value, principal) {
+  // A hot path (every token and artifact of a users page): no
+  // Entering/Leaving pair.
   const text = String(value == null ? '' : value).trim();
   if (!text) {
-    log.debug("Leaving identityOf().");
     return { key: '', name: '', realm: '', form: '' };
   }
   let rest = text;
   let realm = '';
-  if (rest.indexOf(SUBJECT_PREFIX) === 0) rest = rest.slice(
-      SUBJECT_PREFIX.length);
+  if (rest.indexOf(SUBJECT_PREFIX) === 0) {
+    rest = rest.slice(SUBJECT_PREFIX.length);
+  }
   if (/^urn:uuid:/i.test(rest)) {
     const named = subjectNameOf(rest);
     if (!named) {
-      log.debug("Leaving identityOf(). A subject naming nobody here.");
       return { key: rest, name: rest, realm: '', form: text,
                unresolved: true };
     }
     // THE NAME THE DIRECTORY HOLDS IS THE KEY, and it is not split again: it
     // is already what `autoCreateUser()` filed the person under, a DN or a
     // DID included.
-    log.debug("Leaving identityOf(). A subject, resolved.");
     return { key: named, name: named, realm: '', form: text };
   }
-  // A Kerberos principal. The LAST '@' splits it, because a principal name may
-  // itself contain one (a UPN-shaped account name is ordinary in a Windows
-  // realm) and the realm never does.
-  //
-  // This applies to every identity and not only to Kerberos ones, which has one
-  // consequence to know about rather than discover: a person who types an
-  // e-mail address at the login screen is filed under the part before the '@',
-  // with the domain shown in the Realms column. On this service that is usually
-  // what was meant — the same person's Kerberos principal would land in the
-  // same row — and where it is not, the column says which domains have been
-  // folded together.
-  //
-  // A DN is the exception, and it has to be: an X.509 subject or an LDAP bind
-  // DN routinely carries `emailAddress=alice@example.com`, where the '@' is
-  // inside an attribute VALUE and the text after it is a mail domain rather
-  // than a realm. Splitting there produced a key ending
-  // `...,emailAddress=alice` — a DN that names nothing, and one the directory
-  // would then build an entry from. So a value that begins with an attribute
-  // type and an '=' is taken whole. Nothing else here can look like that: a
-  // username, a `urn:` subject and a mail address all fail the test, and a
-  // Kerberos principal cannot contain '=' before its first character run ends.
-  //
-  // A DID is the other exception and arrives from the Decentralized Identity
-  // endpoints; see DID_SHAPED above for why it is taken whole.
-  const at = (DN_SHAPED.test(rest) || DID_SHAPED.test(rest)) ? -1 :
-              rest.lastIndexOf('@');
-  if (at > 0) {
-    realm = rest.slice(at + 1);
-    rest = rest.slice(0, at);
+  // A PERSON'S NAME MAY CONTAIN AN '@' (#3215): an email uid, a federated
+  // `<relationship>~<subject>`, another Kerberos realm's principal. Each is a
+  // name of its own and stays whole. Only a principal of this realm's own
+  // Kerberos realm names the person before the '@'; the LAST '@' splits it,
+  // because a principal name may itself contain one and the realm never does.
+  // A DN and a DID are never principals (`emailAddress=alice@example.com`,
+  // and DID_SHAPED above).
+  if (principal && !DN_SHAPED.test(rest) && !DID_SHAPED.test(rest)) {
+    const local = principalNameOf(rest);
+    if (local !== rest) {
+      realm = rest.slice(local.length + 1);
+      rest = local;
+    }
   }
-  log.debug("Leaving identityOf().");
   return { key: rest, name: rest, realm: realm, form: text };
+}
+
+// Whose an artifact is: a ticket names a Kerberos principal, and every other
+// kind the name or subject the person is filed under.
+function artifactIdentityOf(record) {
+  // A hot path (every artifact of a users page): no Entering/Leaving pair.
+  return wholeIdentityOf(record.subject,
+                         /^Kerberos /.test(String(record.kind || '')));
+}
+
+/**
+ * Splits an identity that arrived at a door, for the record of it: the
+ * person whose entry answers to the whole name, and otherwise the name.
+ *
+ * @param info - the act's detail: `presented`, `protocol`, and `principal`
+ *   where another protocol carried a Kerberos principal
+ * @returns what `identityOf()` does
+ */
+function presentedIdentityOf(info) {
+  log.debug("Entering presentedIdentityOf().");
+  const identity = wholeIdentityOf(info.presented, info.principal === true ||
+                                   /^Kerberos/.test(info.protocol || ''));
+  if (!identity.unresolved) {
+    identity.key = personKeyOf(identity.key);
+    identity.name = identity.key;
+  }
+  log.debug("Leaving presentedIdentityOf().");
+  return identity;
 }
 
 // Just the key, for the many places that only need to ask "is this the same
@@ -3854,14 +3885,14 @@ function holderKeyOf(username, sub) {
   log.debug("Entering holderKeyOf().");
   const subject = String(sub || '');
   if (/^urn:uuid:/i.test(subject)) {
-    const identity = identityOf(subject);
+    const identity = wholeIdentityOf(subject);
     if (identity.key && !identity.unresolved) {
       log.debug("Leaving holderKeyOf(). By subject.");
       return identity.key;
     }
   }
   log.debug("Leaving holderKeyOf(). By name.");
-  return identityKeyOf(username || subject);
+  return wholeIdentityOf(username || subject).key;
 }
 
 // ---------------------------------------------------------------------------
@@ -3883,8 +3914,8 @@ function renameIdentity(from, to) {
   log.debug("Entering renameIdentity().");
   // Whatever the register holds: the subject now names somebody else (#790).
   subjectNamesGeneration++;
-  const oldKey = identityKeyOf(from);
-  const newKey = identityKeyOf(to);
+  const oldKey = wholeIdentityOf(from).key;
+  const newKey = wholeIdentityOf(to).key;
   const moved = oldKey && newKey && oldKey !== newKey ? users.get(oldKey)
                                                       : null;
   if (!moved) {
@@ -3932,7 +3963,7 @@ function forgetIdentity(username) {
   log.debug("Entering forgetIdentity().");
   // The deleted person's subject now names nobody (#790).
   subjectNamesGeneration++;
-  const key = identityKeyOf(username);
+  const key = wholeIdentityOf(username).key;
   if (!key) {
     log.debug("Leaving forgetIdentity(). Nobody named.");
     return false;
@@ -4285,7 +4316,7 @@ function touchUserRecord(record) {
  */
 function noteKnownIdentity(name, how) {
   log.debug("Entering noteKnownIdentity(). how=" + how);
-  const identity = identityOf(name);
+  const identity = wholeIdentityOf(name);
   if (!identity.key) {
     log.debug("Leaving noteKnownIdentity(). There was no identity in it.");
     return null;
@@ -4381,45 +4412,25 @@ function recordAuthenticationNow(detail) {
   log.debug("Entering recordAuthenticationNow(). protocol=" +
             (info.protocol || '?') +
             ", presented=" + (info.presented || '?'));
-  const identity = identityOf(info.presented);
+  const identity = presentedIdentityOf(info);
   if (!identity.key) {
     log.debug("Leaving recordAuthenticationNow(). There was no identity to " +
               "record.");
     log.debug("Leaving recordAuthenticationNow().");
     return null;
   }
-  // A NAMESPACED FEDERATED UID KEEPS ITS '@' (#358). identityOf() splits on
-  // the last '@' so alice@a.example and a Kerberos principal share a row,
-  // and a confirm-link still wants that. A sign-in that creates
-  // `<relationship>~<subject>` has already chosen that whole string as the
-  // directory name: two partners' subjects that share a local-part are two
-  // people, and folding here would store `rel~alice` and hand the session
-  // the other entry's subject. identityKeyOf() itself is unchanged.
-  // subjectForName() looks the same name up whole before it folds, or the
-  // session would miss the entry this call asks the directory for.
-  if (info.federation) {
-    const form = identity.form;
-    const tilde = form.indexOf('~');
-    const at = form.indexOf('@');
-    if (tilde > 0 && at > tilde) {
-      identity.key = form;
-      identity.name = form;
-      identity.realm = '';
-    }
-  }
-  // A LIVE PSEUDONYM IS THIS PERSON (#644). identityOf() stays a pure fold:
-  // this file is on the hot path, and ldap_server.js requires it while that
-  // module is still loading. The directory is asked only when it is already
-  // loaded, and only for the whole presented string. A hit replaces the
-  // fold with the name the entry is filed under, so a sign-in of an alias
+  // A LIVE PSEUDONYM IS THIS PERSON (#644), one without an '@' and another
+  // case of a name included, which `personKeyOf()` answers without asking.
+  // ldap_server.js requires this file while it is still loading, so the
+  // directory is asked only when it is already loaded. A hit replaces the
+  // name with the one the entry is filed under, so a sign-in of an alias
   // does not create a second person and does not issue the alias as the
-  // username. A miss leaves the fold, which is still how an ordinary
-  // address shares a row with its local part.
+  // username. A miss leaves the whole name.
   try {
     const resolved = require.resolve('../ldap/ldap_server');
     const loaded = require.cache[resolved];
     const directory = loaded && loaded.exports;
-    const presented = String(identity.form || '');
+    const presented = String(identity.key || '');
     if (directory && typeof directory.existingUserEntry === 'function' &&
         presented) {
       const hit = directory.existingUserEntry(presented);
@@ -4428,11 +4439,10 @@ function recordAuthenticationNow(detail) {
       if (filed) {
         identity.key = filed;
         identity.name = filed;
-        identity.realm = '';
       }
     }
   } catch (e) {
-    // The authentication stands on the fold. A directory that cannot be
+    // The authentication stands on the whole name. A directory that cannot be
     // asked is the same outcome as a name it does not hold.
     log.debug('Caught in recordAuthenticationNow(): ' +
               ((e && e.message) || e));
@@ -4453,9 +4463,8 @@ function recordAuthenticationNow(detail) {
   // The embedded LDAP directory, if it is loaded. Wrapped for the same reason
   // the JWT recorder is: a throw out here would fail the request that was
   // accepting a credential, which is the tail wagging the dog. It is given the
-  // NORMALISED identity rather than `presented`, so that the three spellings of
-  // one person seed one entry. A namespaced federated uid is the exception
-  // just above: its key is the name as presented, '@' included.
+  // NORMALISED identity rather than `presented`, so that the spellings of one
+  // person seed one entry.
   // **THE DIRECTORY IS TOLD FIRST (2026-09-14)**, before the event and the
   // audit row below, where it used to be told last. A person's `sub` is their
   // entry's `entryUUID` now, so the entry an authentication creates has to
@@ -4511,7 +4520,7 @@ function recordAuthenticationNow(detail) {
         // Empty for every other family, and that is not an omission to fill in
         // later: a name-shaped identity IS the person, so a link from it to
         // itself would say nothing.
-        linkedTo: info.linkedTo ? identityKeyOf(info.linkedTo) : '',
+        linkedTo: info.linkedTo ? personKeyOf(info.linkedTo) : '',
         // WHAT A FOREIGN IDENTITY PROVIDER SAID ABOUT THEM, where a federated
         // sign-in is what brought us here. Only `federation/federation_sp.ts`
         // sets it, and it is passed through UNTOUCHED for exactly the reason
@@ -4703,7 +4712,7 @@ function recordAuthenticationNow(detail) {
 function recordRefusedAuthentication(detail) {
   log.debug("Entering recordRefusedAuthentication().");
   const info = detail || {};
-  const identity = identityOf(info.presented);
+  const identity = presentedIdentityOf(info);
   if (!identity.key) {
     log.debug("Leaving recordRefusedAuthentication(). No identity.");
     return null;
@@ -6375,7 +6384,7 @@ function tokenStateOf(record, nowMs) {
 function recordsHeldBy(name) {
   log.debug("Entering recordsHeldBy().");
   const wanted = String(name || '');
-  const key = identityKeyOf(wanted);
+  const key = wholeIdentityOf(wanted).key;
   // READ ALREADY, ASYNCHRONOUSLY (#820): `userRowsOfAsync()` hands in the
   // records its index questions answered, and only the filter is left.
   if (preloadedHeld && preloadedHeld.has(wanted)) {
@@ -6448,7 +6457,7 @@ let preloadedUserEntries = null;
 async function recordsHeldByAsync(name, resolvedSubject) {
   log.debug("Entering recordsHeldByAsync().");
   const wanted = String(name || '');
-  const key = identityKeyOf(wanted);
+  const key = wholeIdentityOf(wanted).key;
   const indexKeys = Array.from(new Set([wanted, key].filter(Boolean)))
     .map(function (one) {
       return 'u:' + one;
@@ -6522,7 +6531,7 @@ async function userRowsOfAsync(keys) {
     // keys has already decided the fold. A failure is still a page: the
     // u: tokens remain and the s: ones are absent for this draw.
     const folded = list.map(function (key) {
-      return identityKeyOf(key);
+      return wholeIdentityOf(key).key;
     });
     let subjects = [];
     try {
@@ -8297,7 +8306,7 @@ function userKeyTest() {
     if (artifactKeys === null) {
       artifactKeys = new Set();
       allArtifacts().forEach(function (record) {
-        const identity = identityOf(record.subject);
+        const identity = artifactIdentityOf(record);
         if (identity.key) {
           artifactKeys.add(identity.key);
         }
@@ -8326,12 +8335,10 @@ function collectUserKeys() {
         });
     });
   }
-  // `rowFor()`'s rule: the key is `identityOf()` of what it is handed, and an
-  // empty one files nothing.
-  const add = function (value) {
-    const identity = identityOf(value);
-    if (identity.key) {
-      keys.add(identity.key);
+  // `rowFor()`'s rule: an empty key files nothing.
+  const add = function (key) {
+    if (key) {
+      keys.add(key);
     }
   };
   tokens.forEach(function (record) {
@@ -8348,7 +8355,7 @@ function collectUserKeys() {
     });
   }
   allArtifacts().forEach(function (record) {
-    add(record.subject);
+    add(artifactIdentityOf(record).key);
   });
   log.debug("Leaving collectUserKeys(). " + keys.size + " key(s).");
   return keys;
@@ -8370,9 +8377,8 @@ function buildUserRowsResolved(onlyKey) {
   const wanted = onlyKey === undefined ? null : String(onlyKey);
   const nowMs = Date.now();
   const rows = new Map();
-  const rowFor = function (value) {
+  const rowFor = function (identity) {
     log.debug("Entering rowFor().");
-    const identity = identityOf(value);
     if (!identity.key || (wanted !== null && identity.key !== wanted)) {
       log.debug("Leaving rowFor().");
       return null;
@@ -8419,9 +8425,8 @@ function buildUserRowsResolved(onlyKey) {
   const tokenRecords = wanted !== null && tokens.onDemandLive()
     ? recordsHeldBy(wanted) : tokens;
   tokenRecords.forEach(function (record) {
-    // `username` first: it is the local name, and falling back to `sub` costs
-    // nothing because identityOf() strips the prefix off it anyway.
-    const row = rowFor(holderKeyOf(record.username, record.sub));
+    const row = rowFor(wholeIdentityOf(
+      holderKeyOf(record.username, record.sub)));
     if (!row) return;
     // Both spellings are recorded as forms when they differ, so the page can
     // show that this row's `sub` is what the tokens say.
@@ -8461,7 +8466,7 @@ function buildUserRowsResolved(onlyKey) {
   // (`userCountsAsync()`) are of every holder.
   if (wanted === null && tokens.onDemandLive()) {
     tokenHolders.forEach(function (holder, key) {
-      const row = rowFor(key);
+      const row = rowFor(wholeIdentityOf(key));
       if (row && holder && holder.isClient) {
         row.isClient = true;
       }
@@ -8471,7 +8476,7 @@ function buildUserRowsResolved(onlyKey) {
   // EVERY PROCESS'S — see allArtifacts(). A per-user count built from this
   // process's segment alone under-reports every identity another worker served.
   allArtifacts().forEach(function (record) {
-    const row = rowFor(record.subject);
+    const row = rowFor(artifactIdentityOf(record));
     if (!row) return;
     row.artifacts++;
     row.artifactKinds[record.kind] = (row.artifactKinds[record.kind] || 0) + 1;
@@ -8610,8 +8615,9 @@ function fileHoldings(out) {
   // revocation. The SAML assertions beside it revoked correctly, which is what
   // made it look like a Kerberos problem for a day.
   allArtifacts().forEach(function (one) {
-    const bySubject = out.get(identityKeyOf(one.subject));
-    const byPerson = one.person ? out.get(identityKeyOf(one.person)) : null;
+    const bySubject = out.get(artifactIdentityOf(one).key);
+    const byPerson = one.person ?
+      out.get(wholeIdentityOf(one.person).key) : null;
     if (!bySubject && !byPerson) return;
     const record = withRevocation(one);
     const shaped = Object.assign({ state: artifactStateOf(record, nowMs) },
@@ -9547,6 +9553,9 @@ module.exports = {
   noteKnownIdentity: noteKnownIdentity,
   identityOf: identityOf,
   identityKeyOf: identityKeyOf,
+  // The person a name is (#3215): `helpers.personKeyOf()`, here for the modules
+  // that are handed this register.
+  personKeyOf: personKeyOf,
   holderKeyOf: holderKeyOf,
   renameIdentity: renameIdentity,
   forgetIdentity: forgetIdentity,
@@ -9574,7 +9583,7 @@ module.exports = {
   warmTokenHolders: function (usernames) {
     log.debug("Entering warmTokenHolders().");
     const keys = (usernames || []).map(function (name) {
-      return name ? identityKeyOf(name) : '';
+      return name ? wholeIdentityOf(name).key : '';
     }).filter(Boolean);
     log.debug("Leaving warmTokenHolders().");
     return tokenHolders.warm(keys);
