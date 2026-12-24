@@ -289,7 +289,8 @@ latest one could still be valid (the sign-out plus the longer of
 `krb5.clockSkew`). The instant is taken on the KDC's clock, so
 `krb5.clockOffset` (development only) moves it with `authtime`. This service's own
 sign-in (`/authn/spnego`, and a Kerberos token at WS-Trust or token exchange)
-refuses a service ticket from before the sign-out too, with the same code. At
+refuses a service ticket issued before the sign-out too, with the same code,
+and so does the KDC when a front end presents one as S4U2Proxy evidence. At
 any other service one already in a cache keeps working — nothing contacts the
 KDC on that exchange — and `/logout` says so. `logout.kerberosSignOut` turns it off.
 The console's `restore-kerberos` clears an instant in development mode and is
