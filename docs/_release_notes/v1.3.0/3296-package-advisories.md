@@ -1,7 +1,8 @@
 ---
-title: "sanitize-html, domutils, mysql2 and axios are raised past their advisories"
+title: "Four packages are raised past their advisories: sanitize-html, domutils, mysql2, axios"
 kind: security
 issue: 3296
+pr: 3297
 backport: "1.2.x, 1.1.x"
 ---
 `sanitize-html` is 2.18.2 and its `domutils` 4.1.2, the optional MariaDB and MySQL
