@@ -34,7 +34,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Map, Value as Json};
-use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::realm_lifecycle::{ForgetsRealm, RealmLifecycle};
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
 
@@ -151,7 +151,17 @@ pub struct AuthorizationServers {
     /// How often this process was asked for each, by realm and id, and when
     /// last. Kept here and not in the row: a write for every request would
     /// race an administrator's change of it.
+    // realm: forgotten with it (`ForgetsRealm`).
     asked: Mutex<HashMap<(String, String), (i64, i64)>>,
+}
+
+impl ForgetsRealm for AuthorizationServers {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        let mut asked =
+            self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.retain(|(realm, _), _| realm != id);
+    }
 }
 
 impl AuthorizationServers {
@@ -163,7 +173,7 @@ impl AuthorizationServers {
         settings: Arc<Settings>,
         now_ms: Arc<dyn Fn() -> f64 + Send + Sync>,
     ) -> Arc<AuthorizationServers> {
-        Arc::new(AuthorizationServers {
+        let made = Arc::new(AuthorizationServers {
             settings,
             profiles: RealmMap::new(
                 lifecycle,
@@ -175,7 +185,9 @@ impl AuthorizationServers {
             ),
             now_ms,
             asked: Mutex::default(),
-        })
+        });
+        lifecycle.forgotten_by(&made);
+        made
     }
 
     /// `maxProfiles()`.

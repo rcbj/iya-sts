@@ -49,6 +49,8 @@ pub enum Handler {
     /// A read the runtime answers over its registers (`SetupPorts::view`):
     /// `GET /admin-api/groups` and the views ported after it.
     View,
+    /// A read that waits for the store (`SetupPorts::later`).
+    Later,
     /// A family's own act or view (`families.rs`): the certificate
     /// authority's and the enrollment protocols', with their monitors.
     Family,
@@ -83,6 +85,8 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         Operation::GetStatus => Some(Handler::Status),
         Operation::GetApplications => Some(Handler::Applications),
         Operation::CreateApplication
+        | Operation::ImportApplicationLdif
+        | Operation::ExportApplicationLdif
         | Operation::SetApplicationAttribute
         | Operation::AddApplicationValue
         | Operation::RemoveApplicationValue
@@ -116,10 +120,21 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         Operation::GetConsoleDashboard => Some(Handler::ConsoleDashboard),
         Operation::GetConsoleAnnouncements => Some(Handler::Announcements),
         Operation::CreateUser
+        | Operation::DeleteUser
+        | Operation::ImportUserLdif
+        | Operation::ExportUserLdif
+        | Operation::SetUserLocalizedClaims
+        | Operation::SetUserAudSub
         | Operation::DisableUserAccount
         | Operation::EnableUserAccount
         | Operation::SetUserPassword
         | Operation::ResetUserPassword
+        | Operation::DisableUserPasskeys
+        | Operation::DisableUserSecondFactors
+        | Operation::RequireUserSecondFactor
+        | Operation::StopRequiringUserSecondFactor
+        | Operation::CreateUserAppPassword
+        | Operation::RevokeUserAppPassword
         | Operation::IssuePasswordResetLink
         | Operation::IssueActivationLink
         | Operation::SetUserServiceAccount
@@ -137,6 +152,9 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::ClearUserHotpToken
         | Operation::ClearUserYubiOtp
         | Operation::ClearHotpToken
+        | Operation::ClearEmailFactor
+        | Operation::ClearUserEmailFactor
+        | Operation::SetUserMail
         | Operation::ClearYubiOtp
         | Operation::ClearAuthenticatorApp
         | Operation::ClearSecurityKey
@@ -184,6 +202,13 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetKerberosSettings
         | Operation::GetWebauthnSettings
         | Operation::GetBackupCodesSettings
+        | Operation::GetDirectoryApplications
+        | Operation::GetDirectoryRoles
+        | Operation::GetDirectoryPolicies
+        | Operation::GetPivSettings
+        | Operation::GetYubiOtpSettings
+        | Operation::GetSshUserCaSettings
+        | Operation::GetOpenPgpSettings
         | Operation::GetTotpSettings
         | Operation::GetOid4vpSettings
         | Operation::GetOid4vciSettings
@@ -222,8 +247,15 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::PreviewRoleIssuance
         | Operation::GetOwnership
         | Operation::GetServiceAccounts
+        | Operation::GetUserAppPasswords
         | Operation::SetOwnerProtected
         | Operation::GetNewRoleForm
+        | Operation::DeletePushedRequest
+        | Operation::GetPortalPages
+        | Operation::GetPermissionGroups
+        | Operation::GetPermissions
+        | Operation::GetNewGroupForm
+        | Operation::GetNewPolicyForm
         | Operation::SetRoleMembershipMode
         | Operation::SetRoleSelection
         | Operation::SetRoleEligibilityPolicy
@@ -278,6 +310,21 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SavePostLoginPolicy
         | Operation::ResetPostLoginPolicy
         | Operation::GetPolicies
+        | Operation::GetTlsKeyExchange
+        | Operation::GetMail
+        | Operation::SendMailTestMessage
+        | Operation::SendMailVerificationLink
+        | Operation::SaveMailTemplate
+        | Operation::ResetMailTemplate
+        | Operation::GetMailOutbox
+        | Operation::RetryMailDeadLetter
+        | Operation::GetMalwareScanning
+        | Operation::GetAccountReview
+        | Operation::RemoveBrandingLogo
+        | Operation::SaveBranding
+        | Operation::GetBranding
+        | Operation::GetApiExplorer
+        | Operation::GetAccountApi
         | Operation::GetConfigDump
         | Operation::GetXacml
         | Operation::GetXacmlAuthzen
@@ -372,6 +419,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SetXacmlExpressionFunction
         | Operation::EditXacmlFunctionReference
         | Operation::EditXacmlAssignment => Some(Handler::View),
+        Operation::GetUsedAssertions
+        | Operation::GetMdocIaca
+        | Operation::TestMalwareScanning
+        | Operation::UploadBrandingLogo => Some(Handler::Later),
         Operation::GetTlsConnection => Some(Handler::TlsConnection),
         Operation::CreateGroup
         | Operation::AddGroupMember
@@ -421,8 +472,6 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AnswerUserCibaRequest
         | Operation::BeginUserPasskeyEnrolment
         | Operation::FinishUserPasskeyEnrolment
-        | Operation::RequireUserSecondFactor
-        | Operation::StopRequiringUserSecondFactor
         | Operation::ImportUserU2fKey
         | Operation::IssueApplicationSoftwareStatement
         | Operation::RevokeApplicationRegistration
@@ -660,6 +709,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/tokens/:action"
         | "/admin-api/token-lifetimes/:action"
         | "/admin-api/logout/:action"
+        | "/admin-api/mail/:action"
         | "/admin-api/consent/:action"
         | "/admin-api/saml-attributes/:action"
         | "/admin-api/userinfo-claims/:action"

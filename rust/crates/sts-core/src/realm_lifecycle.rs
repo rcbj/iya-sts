@@ -146,6 +146,12 @@ pub struct RetiringState {
     pub finish: String,
 }
 
+/// Holds something of each realm in this process: a cache, a counter, a
+/// ring. A realm made again under a removed one's id finds none of it.
+pub trait ForgetsRealm: Send + Sync {
+    fn forget_realm(&self, id: &str);
+}
+
 /// A refusal as Node's `{ ok: false, errors }` with its code.
 pub type Refused = Refusals;
 
@@ -211,6 +217,9 @@ impl Held {
     }
 }
 
+/// Whether the store still has the realm of an id.
+type Owed = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 type Builder = Arc<dyn Fn(&str, &Arc<Realm>) + Send + Sync>;
 type Watcher = Arc<dyn Fn(&RealmEvent) + Send + Sync>;
 type Purge = Arc<dyn Fn(&str) + Send + Sync>;
@@ -221,9 +230,17 @@ pub struct RealmLifecycle {
     registry: Arc<RealmRegistry>,
     settings: Arc<Settings>,
     mode: Arc<Mode>,
+    // realm: its settings; `remove()` takes them out.
     held: RwLock<HashMap<String, Held>>,
+    // realm: only while it is being removed.
     retiring_here: Mutex<HashSet<String>>,
+    // realm: which ids were removed; made again, an id is taken out.
     retired: Mutex<HashSet<String>>,
+    /// The realms whose stores are being purged: the id is nobody's yet.
+    // realm: only while it is being removed.
+    going: Mutex<HashSet<String>>,
+    /// Whether the store still has a realm that was removed here.
+    owed: RwLock<Option<Owed>>,
     builders: RwLock<Vec<Builder>>,
     watchers: RwLock<Vec<Watcher>>,
     purges: RwLock<Vec<Purge>>,
@@ -299,6 +316,8 @@ impl RealmLifecycle {
             held: RwLock::new(HashMap::new()),
             retiring_here: Mutex::new(HashSet::new()),
             retired: Mutex::new(HashSet::new()),
+            going: Mutex::new(HashSet::new()),
+            owed: RwLock::new(None),
             builders: RwLock::new(Vec::new()),
             watchers: RwLock::new(Vec::new()),
             purges: RwLock::new(Vec::new()),
@@ -351,6 +370,17 @@ impl RealmLifecycle {
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .push(f);
+    }
+
+    /// The same, of what a process holds beside its stores.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn forgotten_by<T: ForgetsRealm + 'static>(&self, holder: &Arc<T>) {
+        let holder = Arc::downgrade(holder);
+        self.on_remove(Arc::new(move |id: &str| {
+            if let Some(holder) = holder.upgrade() {
+                holder.forget_realm(id);
+            }
+        }));
     }
 
     /// An owner's part in a removal.
@@ -531,6 +561,26 @@ impl RealmLifecycle {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .contains(id)
+    }
+
+    /// Whether the ambient work may keep anything of the realm `id` in a
+    /// shared store: not of one removed here, and not where the realm the
+    /// work began in was removed and another made under its id. A store
+    /// hands such work rows of its own, which nobody else reads
+    /// ([`crate::realm_store`]).
+    // Hot path (every read and write of a store): no span.
+    pub fn serves(&self, id: &str) -> bool {
+        if id.is_empty() || id == DEFAULT_ID {
+            return true;
+        }
+        let Some(defined) = self.registry.get(id) else {
+            return self.accepts_rows(id);
+        };
+        let ambient = realm::current();
+        ambient.id != id
+            || ambient.created_at.is_none()
+            || defined.created_at.is_none()
+            || ambient.created_at == defined.created_at
     }
 
     // -----------------------------------------------------------------
@@ -814,6 +864,17 @@ impl RealmLifecycle {
         let errors = self.registry.validate_id(&id);
         if !errors.sentences.is_empty() {
             return Err(errors);
+        }
+        // Its predecessor's stores are being purged, and would be with what
+        // the new realm had put there.
+        if self.is_going(&id) || (!restored && self.is_owed(&id)) {
+            return Err(refused(
+                codes::STS_CORE_0122,
+                vec![format!(
+                    "The trust realm \"{id}\" is being removed. Define it \
+                     again once that is done."
+                )],
+            ));
         }
         let asked = normalize_domain(domain);
         let domain = if asked.is_empty() {
@@ -1392,16 +1453,24 @@ impl RealmLifecycle {
                 state.since_iso
             );
         }
-        self.retiring_here
+        let first = self
+            .retiring_here
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(realm.id.clone());
-        let out = self.retire_marked(&realm, via, initiating_entity).await;
-        self.retiring_here
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&realm.id);
-        out
+        if !first {
+            // Asked for twice in one moment: the other one began it.
+            return Err(refused(
+                codes::STS_CORE_0122,
+                vec![format!(
+                    "The trust realm \"{}\" is already being removed.",
+                    realm.id
+                )],
+            ));
+        }
+        // However it ends, dropped half way included, another may finish it.
+        let _here = Here(self, realm.id.clone());
+        self.retire_marked(&realm, via, initiating_entity).await
     }
 
     async fn retire_marked(
@@ -1517,12 +1586,45 @@ impl RealmLifecycle {
         ))
     }
 
+    fn is_going(&self, id: &str) -> bool {
+        self.going
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(id)
+    }
+
+    /// Whether the store still has the removed realm, as its writer says.
+    fn is_owed(&self, id: &str) -> bool {
+        let of = self
+            .owed
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        of.is_some_and(|of| of(id))
+    }
+
+    /// Who says whether a removal is stored: until it is, the id is not
+    /// defined again.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn owed_by(&self, of: Arc<dyn Fn(&str) -> bool + Send + Sync>) {
+        *self.owed.write().unwrap_or_else(PoisonError::into_inner) = Some(of);
+    }
+
     /// Removes a realm and purges every store of it, at once.
     pub fn remove(&self, id: &str) -> Result<Arc<Realm>, Refused> {
         let Some(realm) = self.registry.get(id).filter(|r| !r.builtin) else {
             return Err(RealmLifecycle::not_defined(id));
         };
-        self.registry.forget(&realm.id);
+        // Marked before it is out of the registry, where another could be
+        // defined under its id; and of two removals one goes on.
+        let mine = self
+            .going
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(realm.id.clone());
+        if !mine || !self.registry.forget(&realm.id) {
+            return Err(RealmLifecycle::not_defined(id));
+        }
         self.held
             .write()
             .unwrap_or_else(PoisonError::into_inner)
@@ -1545,12 +1647,29 @@ impl RealmLifecycle {
                 );
             }
         }
+        self.going
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&realm.id);
         tracing::info!(
             "realms: \"{}\" removed, with everything it held.",
             realm.id
         );
         self.changed(&realm.id, "remove", false, realm.created_at);
         Ok(realm)
+    }
+}
+
+/// A removal under way in this process, until it ends.
+struct Here<'a>(&'a RealmLifecycle, String);
+
+impl Drop for Here<'_> {
+    fn drop(&mut self) {
+        self.0
+            .retiring_here
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.1);
     }
 }
 

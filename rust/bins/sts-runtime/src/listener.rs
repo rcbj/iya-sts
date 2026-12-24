@@ -302,6 +302,8 @@ pub trait ClientHold: Send + Sync {
 pub struct TlsListener {
     pub id: String,
     pub label: String,
+    /// What its connections are counted under.
+    counted_as: String,
     pub realm_listener: Option<String>,
     applied: RwLock<Arc<Applied>>,
     held: AtomicUsize,
@@ -367,6 +369,18 @@ fn weak_hash_error(chain: &[Vec<u8>]) -> String {
 }
 
 /// The TLS facts of a finished handshake.
+/// How a finished handshake agreed its key.
+// Hot path (every handshake): no span.
+pub(crate) fn group_of(ssl: &SslRef) -> sts_tls::key_exchange::Group {
+    let session = ssl.session().and_then(|s| s.to_der().ok());
+    let cipher = ssl.current_cipher().and_then(|c| c.standard_name());
+    sts_tls::key_exchange::group_of(
+        &session.unwrap_or_default(),
+        ssl.version_str(),
+        cipher.unwrap_or(""),
+    )
+}
+
 fn facts_of(ssl: &SslRef) -> TlsFacts {
     // On a SERVER, OpenSSL's peer chain leaves the leaf out; node's
     // `getPeerCertificate(true)` walks leaf first. A resumed session hands
@@ -400,16 +414,8 @@ fn facts_of(ssl: &SslRef) -> TlsFacts {
         .and_then(|c| c.standard_name())
         .unwrap_or("")
         .to_string();
-    let session = ssl
-        .session()
-        .and_then(|s| s.to_der().ok())
-        .unwrap_or_default();
     TlsFacts {
-        group: sts_tls::key_exchange::group_of(
-            &session,
-            ssl.version_str(),
-            &cipher,
-        ),
+        group: group_of(ssl),
         version: ssl.version_str().to_string(),
         cipher,
         alpn: ssl
@@ -480,6 +486,11 @@ impl TlsListener {
         Arc::new(TlsListener {
             id: id.to_string(),
             label: label.to_string(),
+            counted_as: if id == sts_tls::definitions::MAIN {
+                id.to_string()
+            } else {
+                format!("custom:{id}")
+            },
             realm_listener: None,
             applied: RwLock::new(Arc::new(applied)),
             held: AtomicUsize::new(0),
@@ -651,6 +662,11 @@ impl TlsListener {
             return;
         }
         let mut facts = facts_of(tls.ssl());
+        sts_tls::key_exchange::COUNTS.record(
+            &self.counted_as,
+            &self.label,
+            facts.group,
+        );
         if chain_has_refused_curve(&facts.peer_chain)
             || chain_has_refused_curve(&facts.verified_chain)
         {

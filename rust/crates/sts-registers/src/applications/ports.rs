@@ -75,6 +75,10 @@ impl Applications for ApplicationRegistry {
     fn owner_values(&self) -> Vec<Vec<String>> {
         ApplicationRegistry::owner_values(self)
     }
+
+    fn owned_by_any(&self, keys: &[String]) -> bool {
+        ApplicationRegistry::owned_by_any(self, keys)
+    }
 }
 
 // Runs a question in the realm named, as the policy kinds ask it.

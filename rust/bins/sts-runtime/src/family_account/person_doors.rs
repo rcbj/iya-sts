@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Acts of `/admin-api/users` that are done to a person over what
+//! Four acts of `/admin-api/users` that are done to a person over what
 //! their own page is made of: `begin-passkey-enrolment` and
 //! `finish-passkey-enrolment` (#945), `import-u2f-key` (#1955 P7,
-//! `importU2fKeyAction()`), `require-mfa` and `stop-requiring-mfa`
-//! (`credentials.setMfaRequired()`), and `answer-ciba-request`, the test
+//! `importU2fKeyAction()`), and `answer-ciba-request`, the test
 //! control that answers a sign-in request as the person would
 //! (`beginPasskeyEnrolmentAction()`, `finishPasskeyEnrolmentAction()`,
 //! `adminKeyEnrolled()` and the CIBA arm of `credentialAdminAction()` in
@@ -24,9 +23,6 @@ use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
 
 use super::Account;
-
-/// The longest reason an administrator's act keeps, `evidenceOf()`.
-const MOST_EVIDENCE: usize = 500;
 
 fn text(value: &Json) -> String {
     value.as_str().unwrap_or("").to_string()
@@ -64,7 +60,7 @@ fn person_asking(asked: &Asked<'_>) -> Json {
 }
 
 impl Account {
-    /// The acts; `None` for one that is not among them.
+    /// The four acts; `None` for one that is not among them.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn done_to_a_person(
         &self,
@@ -77,9 +73,6 @@ impl Account {
             .unwrap_or_default();
         match asked.action {
             "answer-ciba-request" => Some(self.answer_for(asked, &who)),
-            "require-mfa" | "stop-requiring-mfa" => {
-                Some(self.require_factor(asked, &who))
-            }
             "import-u2f-key" => Some(self.import_for(asked, &who)),
             "begin-passkey-enrolment" | "finish-passkey-enrolment" => {
                 if let Some(refusal) = self.nobody(&who) {
@@ -327,130 +320,6 @@ impl Account {
                  administrator. They have been told; hand the authenticator \
                  over."),
         }))
-    }
-
-    /// `require-mfa` and `stop-requiring-mfa`: whether a second factor is
-    /// required of a person, on their own entry. What the realm requires is
-    /// not touched, and the answer says so where it still requires one.
-    fn require_factor(&self, asked: &Asked<'_>, who: &str) -> Answered {
-        if who.is_empty() {
-            return refusal(
-                codes::STS_ADMIN_0518,
-                "Name the person in `user`.",
-            );
-        }
-        let wanted = asked.action == "require-mfa";
-        let set = self.set_required(who, wanted);
-        let act = match wanted {
-            true => "required a second factor of",
-            false => "stopped requiring a second factor of",
-        };
-        let mut detail = json!({ "username": who, "via": "api" });
-        let evidence = text(&asked.body["evidence"]);
-        let evidence: String =
-            evidence.trim().chars().take(MOST_EVIDENCE).collect();
-        if !evidence.is_empty() {
-            detail["evidence"] = json!(evidence);
-        }
-        let mut row = json!({
-            "category": "admin",
-            "action": match wanted {
-                true => "admin.mfa.required",
-                false => "admin.mfa.unrequired",
-            },
-            "actor": asked.caller.map_or("admin-api", |c| c.name.as_str()),
-            "target": who, "outcome": "success",
-            "summary": format!("{act} {who}"),
-        });
-        if let Err((code, why)) = &set {
-            row["outcome"] = json!("failure");
-            row["errorCode"] = json!(code.as_str());
-            row["summary"] = json!(format!("could not {act} {who}"));
-            detail["errors"] = json!([why]);
-        }
-        row["detail"] = detail;
-        let deps = &self.shared.deps;
-        deps.audit.audit(&row);
-        if let Err((code, why)) = set {
-            return refusal(code, why);
-        }
-        let held = deps.credentials.mechanisms_for(who);
-        let requirement = &held["mfaRequirement"];
-        let message = match wanted {
-            true => {
-                let next = match held["mfaRequired"] == json!(true) {
-                    true => {
-                        "They already hold one, so nothing changes at their \
-                         next sign-in."
-                    }
-                    false => {
-                        "They hold none, so their next sign-in at the \
-                         sign-in screen asks them to enrol an authenticator \
-                         app or a security key before it continues."
-                    }
-                };
-                format!("A second factor is now required of {who}. {next}")
-            }
-            false => {
-                let still = match requirement["byRealm"] == json!(true) {
-                    true => {
-                        " The REALM still requires one (the authentication \
-                         policy)."
-                    }
-                    false => "",
-                };
-                format!(
-                    "A second factor is no longer required of {who} on \
-                     their account.{still}"
-                )
-            }
-        };
-        done(json!({ "ok": true, "username": who, "required": wanted,
-                        "requirement": requirement, "message": message }))
-    }
-
-    // `credentials.setMfaRequired(username, required)`.
-    fn set_required(
-        &self,
-        who: &str,
-        required: bool,
-    ) -> Result<(), (ErrorCode, String)> {
-        let deps = &self.shared.deps;
-        if !deps.credentials.entry_exists(who) {
-            return Err((
-                codes::STS_AUTHN_0061,
-                format!(
-                    "There is nobody called \"{who}\" in this realm's \
-                     directory."
-                ),
-            ));
-        }
-        let value = required.then(|| vec!["TRUE".to_string()]);
-        let written = deps
-            .people
-            .write_attributes(who, &[("stsMfaRequired", value)]);
-        if !matches!(written, Ok(true)) {
-            tracing::error!(
-                "{}credentials: stsMfaRequired for {who} could not be \
-                 written: {written:?}",
-                tag(codes::STS_AUTHN_0170)
-            );
-            return Err((
-                codes::STS_AUTHN_0170,
-                format!(
-                    "The second-factor requirement could not be written \
-                     onto {who}'s entry."
-                ),
-            ));
-        }
-        tracing::info!(
-            "credentials: a second factor is {} {who}.",
-            match required {
-                true => "now REQUIRED of",
-                false => "no longer required of",
-            }
-        );
-        Ok(())
     }
 
     /// `import-u2f-key`: a security key a U2F service registered, onto a

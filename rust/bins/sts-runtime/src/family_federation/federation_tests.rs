@@ -305,7 +305,7 @@ impl Run {
     // The sessions there are once what a write is followed by has been done.
     async fn sessions_come_to(&self, wanted: usize) {
         let store = self.stack.signin.sessions.store().in_realm("default");
-        let live = || store.pick(|_, row| !row["user"].is_null()).len();
+        let live = || store.pick(|_, row| row["authenticated"] == true).len();
         for _ in 0..200 {
             if live() == wanted {
                 return;

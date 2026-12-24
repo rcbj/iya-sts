@@ -118,6 +118,7 @@ const TOLD: [&str; 4] = ["expiring", "expired", "revoked", "chain-missing"];
 pub struct Pins {
     door: Arc<Door>,
     mail: Arc<dyn PinMail>,
+    // realm: holds nothing of a realm.
     sources: Mutex<IndexMap<String, Arc<dyn PinSource>>>,
 }
 

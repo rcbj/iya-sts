@@ -327,13 +327,14 @@ impl<'a> Names<'a> {
         }
         let local = !realm.is_empty() && realm == self.kerberos_realm;
         let mut listing: BTreeSet<String> = BTreeSet::new();
-        for item in self.apps.listing() {
-            let listed = sts_registers::applications::record::values_of(
-                item.record.fields.get("krb5ServicePrincipalName"),
-            );
-            if listed.iter().any(|v| *v == full || (local && v == spn)) {
-                listing.insert(item.record.identifier.clone());
-            }
+        let mut wanted = vec![full.as_str()];
+        if local {
+            wanted.push(spn);
+        }
+        let holding =
+            self.apps.holding_any("krb5ServicePrincipalName", &wanted);
+        for item in holding {
+            listing.insert(text(&item, "identifier").to_string());
         }
         match listing.len() {
             1 => listing.pop_first(),

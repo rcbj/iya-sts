@@ -91,7 +91,7 @@ where
                      ending: {} (seen {} time{}).",
                     tag(codes::STS_CORE_0143),
                     method,
-                    path,
+                    sts_audit::log::redacted_path(path),
                     message,
                     n,
                     if n == 1 { "" } else { "s" }

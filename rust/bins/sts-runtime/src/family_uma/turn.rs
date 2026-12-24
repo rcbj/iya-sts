@@ -149,10 +149,11 @@ pub fn of(
     }
     // What the last to have it wrote is read before anything is counted, or
     // nothing is.
-    if let Err(behind) = wait(rt, deps.persistence.caught_up(unit::time())) {
+    let read = wait(rt, deps.persistence.caught_up(unit::time()));
+    if let Err(why) = read {
         tracing::error!(
-            "{}uma: what other nodes wrote for an owner could not be read: \
-             {behind:?}",
+            "{}uma: what other nodes wrote for an owner could not be read \
+             ({why:?}).",
             tag(codes::STS_UMA_0001)
         );
         return Err(UNSAID);

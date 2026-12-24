@@ -435,6 +435,8 @@ async function refusals() {
   const others = [
     ["STS-CA-0012", "remove", { id: "missing" }],
     ["STS-CA-0008", "simulate", { context: "ada" }],
+    ["STS-CA-0008", "simulate", { context: { password: "x" } }],
+    ["STS-CA-0008", "simulate", { context: { trusted: true } }],
     ["STS-CA-0009", "import", { policies: "all" }],
     ["STS-CA-0017", "clear", { username: "car-nobody" }]
   ];
@@ -443,8 +445,8 @@ async function refusals() {
     await refusedWith(row[0], row[1], row[2]);
     held += 1;
   }
-  check("F2. an unknown policy, a context that is none, a set that is none " +
-        "and nobody are each refused by their code", function () {
+  check("F2. an unknown policy, a context that is none or holds a secret, a " +
+        "set that is none and nobody are each refused by their code", function () {
     assert.strictEqual(held, others.length);
   });
   await K.set(realm, "conditionalAccess.maxPolicies", 2);

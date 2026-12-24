@@ -25,7 +25,9 @@
 //      shell the application's profile (`data-sts-locale-default`); a
 //      person created with no preferredLanguage is given the default's tag,
 //      one created with a language keeps it, a removed one is not put back
-//      by a later write, and a profile with population off gives none;
+//      by a later write, a person an application's SCIM client provisions
+//      is given the application's, and a profile with population off gives
+//      none;
 //      another realm sees none of it.
 //   A. NAMED AUTHENTICATION POLICIES (D12: carries over
 //      tests/named_authn_policies.js A, B, D, E, G and the sign-in half of
@@ -275,6 +277,37 @@ function oidcApp(identifier, fields) {
       oauthResponseType: ["code"] }, fields || {}) };
 }
 
+// An access token for /scim/v2 of an application's client, which is made
+// where there is none.
+async function scimToken(client) {
+  log.debug("Entering scimToken().");
+  const secret = nodeCrypto.randomBytes(24).toString("base64url");
+  if (client !== "loc-app") {
+    await ok("/applications/create", oidcApp(client), "made " + client);
+  }
+  const rows = [["oauthGrantType", "client_credentials"],
+                ["oauthAllowedScope", "scim:read"],
+                ["oauthAllowedScope", "scim:write"]];
+  for (const [attribute, value] of rows) {
+    await ok("/applications/add", { application: client,
+                                    attribute: attribute, value: value },
+             "gave " + client + " " + value);
+  }
+  await ok("/applications/set", { application: client,
+                                  attribute: "oauthClientSecret",
+                                  value: secret }, "gave it a secret");
+  const token = await send(realmBase + "/oauth2/token", { method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded",
+               Authorization: "Basic " +
+                 Buffer.from(client + ":" + secret).toString("base64") },
+    body: new URLSearchParams({ grant_type: "client_credentials",
+      scope: "scim:read scim:write",
+      resource: realmBase + "/resource" }).toString() });
+  assert.strictEqual(token.status, HttpStatus.OK, token.raw.slice(0, 300));
+  log.debug("Leaving scimToken().");
+  return token.body.access_token;
+}
+
 async function localePolicy() {
   log.debug("Entering localePolicy().");
   const save = "/policies/save-locale-policy";
@@ -388,6 +421,30 @@ async function localePolicy() {
   check("a removed language stays removed when the entry is written again",
         function () {
     assert.deepStrictEqual(removed, []);
+  });
+  // The client of loc-app, whose profile is mobile's, and one that names
+  // none.
+  const provisioned = {};
+  for (const client of ["loc-app", "loc-other"]) {
+    const token = await scimToken(client);
+    const made = await send(realmBase + "/scim/v2/Users", { method: "POST",
+      headers: { "Content-Type": "application/scim+json",
+                 Authorization: "Bearer " + token },
+      body: JSON.stringify({
+        schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+        userName: client + "-made",
+        name: { givenName: "Person", familyName: "Policy",
+                formatted: "Person Policy" },
+        emails: [{ value: client + "@" + DOMAIN, primary: true }] }) });
+    assert.strictEqual(made.status, HttpStatus.CREATED,
+                       made.raw.slice(0, 400));
+    provisioned[client] = await languageOf(client + "-made");
+  }
+  check("a person a SCIM client provisions is given the language of the " +
+        "client's own profile, or the default's where it names none",
+        function () {
+    assert.deepStrictEqual(provisioned, { "loc-app": ["sv"],
+                                          "loc-other": ["fr-CA"] });
   });
   await ok(save, { profile: "default", defaultLocale: "fr-CA",
                    populatePreferredLanguage: false },

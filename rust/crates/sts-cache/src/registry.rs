@@ -284,6 +284,7 @@ struct Registered {
 /// The registry. One per process, built by the composition root.
 #[derive(Default)]
 pub struct CacheRegistry {
+    // realm: holds nothing of a realm.
     stores: Mutex<BTreeMap<String, Registered>>,
 }
 
@@ -315,6 +316,22 @@ impl CacheRegistry {
             },
         );
         counter
+    }
+
+    /// [`Self::register`] for a store that was counting before there was a
+    /// registry: the counts are its own.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn register_counted(
+        &self,
+        descriptor: Arc<dyn Descriptor>,
+        counter: Counter,
+    ) {
+        let name = descriptor.name().to_string();
+        let one = Registered {
+            descriptor,
+            counter,
+        };
+        locked(&self.stores).insert(name, one);
     }
 
     pub fn names(&self) -> Vec<String> {
