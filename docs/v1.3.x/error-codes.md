@@ -5992,7 +5992,7 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0360` | The access policy refused a XACML request or a remote PEP request: this service issued the client certificate, and its holder has no entry in the realm or no longer lists the certificate. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
 | `STS-XACML-0363` | The issuance gate refused in product because a fact its decision rests on could not be read: the risk, the registered device, the application's protocols or the registration status. | the token is not issued |
 | `STS-XACML-0364` | The passkey profile that says whether an application requires a device-bound session could not be read. Product takes it as required, development as not required. | — |
-| `STS-XACML-0365` | Whether dynamic roles are on for an application could not be read. Product takes them as on, so a required role is still asked for; development takes them as off. | — |
+| `STS-XACML-0365` | Whether dynamic roles are on for an application could not be read. Product still asks for a required role and development does not; neither carries a stored choice into a token. | — |
 
 ## STS-XPEP
 

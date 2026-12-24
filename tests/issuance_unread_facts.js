@@ -29,6 +29,7 @@ module.exports = {
   describe: 'the issuance gate refuses in product when a fact it rests on ' +
     'cannot be read',
   run: async function (t) {
+    log.debug("Entering run().");
     const config = require('../common/config');
     require('../common/app');
     const gate = require('../common/issuance_gate');
@@ -47,6 +48,8 @@ module.exports = {
       }
     };
     const planted = function () {
+      log.debug("Entering planted().");
+      log.debug("Leaving planted(). Throws.");
       throw new Error('planted');
     };
     // One export replaced while `fn` runs.
@@ -107,18 +110,58 @@ module.exports = {
                 'not', JSON.stringify(development));
       });
 
+      // The realm's own state, and the entry a Kerberos service is.
+      const ticket = Object.assign({}, asked, {
+        kind: gate.ISSUANCE.KERBEROS_TICKET, application: 'HTTP/iuf.example' });
+      [['whether the realm is being removed', require('../common/realms'),
+        'retiringRefusal', asked],
+       ['the application a Kerberos service is',
+        require('../common/applications'), 'get', ticket]]
+        .forEach(function (one) {
+          const answers = ['product', 'development'].map(function (m) {
+            return inMode(m, function () {
+              return withFault(one[1], one[2], function () {
+                return gate.check(one[3]);
+              });
+            });
+          });
+          t.check(answers[0].allowed === false &&
+                  errorCodes.codeOf(answers[0]) === 'STS-XACML-0363' &&
+                  answers[1].allowed === true,
+                  '1. ' + one[0] + ' that cannot be read refuses in ' +
+                  'product and not in development',
+                  JSON.stringify(answers));
+        });
+
+      // One line a minute for each code, and a count of the rest.
+      const interval = require('../common/log_interval');
+      const at = Date.now();
+      const lines = [0, 1, 2, 60 * 1000, 60 * 1000 + 1].map(function (ms) {
+        return interval.due('iuf-one', at + ms);
+      });
+      t.check(lines[0] === '' && lines[1] === null && lines[2] === null &&
+              /2 more/.test(String(lines[3])) && lines[4] === null &&
+              interval.due('iuf-two', at + 1) === '',
+              '4. a fault that repeats is logged once a minute with the ' +
+              'count of the others, each code by itself',
+              JSON.stringify(lines));
+
       const policy = require('../common/passkey_policy');
       const point = pep.XacmlRolePep ? new pep.XacmlRolePep(
         pep.XacmlRolePep.defaultDeps()) : null;
       config.setOverride('authn.deviceBoundSessions', true);
-      const bound = ['product', 'development'].map(function (m) {
-        return inMode(m, function () {
-          return withFault(policy, 'selectionFor', function () {
-            return point.deviceBoundRequiredOf('iuf-app');
+      let bound;
+      try {
+        bound = ['product', 'development'].map(function (m) {
+          return inMode(m, function () {
+            return withFault(policy, 'selectionFor', function () {
+              return point.deviceBoundRequiredOf('iuf-app');
+            });
           });
         });
-      });
-      config.clearOverride('authn.deviceBoundSessions');
+      } finally {
+        config.clearOverride('authn.deviceBoundSessions');
+      }
       t.check(bound[0] === true && bound[1] === false,
               '3. a passkey profile that cannot be read requires a ' +
               'device-bound session in product, and not in development',
@@ -135,6 +178,16 @@ module.exports = {
               '3. dynamic roles are taken as on in product when the switch ' +
               'cannot be read, and as off in development',
               JSON.stringify(selected));
+      const carried = ['product', 'development'].map(function (m) {
+        return inMode(m, function () {
+          return withFault(applications, 'settingFor', function () {
+            return eligibility.carriesFor('iuf-app');
+          });
+        });
+      });
+      t.check(carried[0] === false && carried[1] === false,
+              '3. a stored choice of a dynamic role is carried in neither ' +
+              'mode when the switch cannot be read', JSON.stringify(carried));
     } finally {
       gate.setDecider(pep.decide);
     }

@@ -761,6 +761,13 @@ function jwtCredential(t) {
               'R5b (product). a certificate-bound JWT is accepted on the ' +
               'connection made with its certificate', r.status + ' ' +
               r.errorCode + ' ' + String(r.body).slice(0, 300));
+    } else {
+      r = ask(bst(sign(Object.assign({}, base, {
+        jti: 'wj-r6', cnf: { jkt: 'wj-r6-key' } }))), BACK, about, JWT);
+      t.check(r.status === HttpStatus.OK,
+              'R6 (development). a JWT bound to a key is believed, as any ' +
+              'credential is', r.status + ' ' + r.errorCode + ' ' +
+              String(r.body).slice(0, 300));
     }
   });
   log.debug("Leaving jwtCredential().");

@@ -732,7 +732,9 @@ that names a key (`cnf`) is a credential only with proof of it**
 (`unprovedConfirmation()`, product): one bound to a client certificate on a
 connection made with that certificate, by `mtls.checkBinding()`; one bound to
 any other key is refused, since a SOAP request has no place for the proof
-(`STS-WSTRUST-0088`). A JWT
+(`STS-WSTRUST-0088`). **With several cells, a certificate-bound JWT is refused
+where the request is relayed to its person's home cell**: a relayed request
+carries no socket, so there is no certificate to compare. A JWT
 inside OnBehalfOf / ActAs is NOT read as the requester's
 (`insideAnotherPartysToken()`), and `homeNameOf()` reads its `sub` to place
 the request in a deployment of cells.

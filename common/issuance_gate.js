@@ -74,6 +74,7 @@ const config = require('./config');
 // The error-code registry. A LEAF that requires nothing here, so this file
 // stays one; the one failure below is tagged in the log rather than audited.
 const errorCodes = require('./error_codes');
+const logInterval = require('./log_interval');
 
 // The kinds of issuance a caller may ask about. They become the XACML
 // `action-id` of the request, so this list is a VOCABULARY that policies are
@@ -305,7 +306,10 @@ function check(request) {
   // and logged here, so every issuance site records it whatever code it
   // puts on its own response.
   // -------------------------------------------------------------------------
-  const retiring = retiringRealm();
+  // A FACT THAT COULD NOT BE READ IS NOT A FACT THAT IS ABSENT: each reader
+  // below names itself here when it threw, and product refuses.
+  const faults = [];
+  const retiring = retiringRealm(faults);
   if (retiring) {
     log.info(errorCodes.tag('STS-CORE-0121') + 'issuance_gate: ' +
              String(asked.kind || 'issuance') + ' refused. ' + retiring.why);
@@ -314,6 +318,11 @@ function check(request) {
       allowed: false, decision: 'Deny', retiring: true,
       why: retiring.why, roles: [], required: [], policy: null
     }, 'STS-CORE-0121');
+  }
+  if (faults.length && !require('./mode').failsOpenOnPolicyFault()) {
+    log.debug('Leaving check(). Whether the realm is being removed could ' +
+              'not be read.');
+    return unreadFact(asked, faults);
   }
   const subject = asked.subject || {};
   if (subject.kind === 'user' && subject.name &&
@@ -348,9 +357,6 @@ function check(request) {
   // policy is still asked whenever there are risk facts, told the role
   // question is waived, and only a Deny about risk refuses.
   // -------------------------------------------------------------------------
-  // A FACT THAT COULD NOT BE READ IS NOT A FACT THAT IS ABSENT: each reader
-  // below names itself here when it threw, and product refuses.
-  const faults = [];
   const risk = riskFactsOf(asked, faults);
   // THE AUTHENTICATION A SESSION STANDS ON (#64) rides along whenever the
   // policy IS asked, and does not make it asked: a sign-in that names no
@@ -384,15 +390,11 @@ function check(request) {
   // A KERBEROS SERVICE IS ASKED ABOUT BY ITS ENTRY'S OWN NAME (#747), read
   // once here so that every fact below and the PEP's own reads of the
   // requirement are about the same entry: kerberosEntryOf().
-  const named = kerberosEntryOf(asked);
+  const named = kerberosEntryOf(asked, faults);
   const protocol = protocolFactsOf(named, faults);
   if (faults.length && !require('./mode').failsOpenOnPolicyFault()) {
-    log.error(errorCodes.tag('STS-XACML-0363') + 'issuance_gate: ' +
-              String(asked.kind || 'issuance') + ' refused: ' +
-              faults.join('; '));
-    const unread = noDecision(null);
     log.debug('Leaving check(). A fact could not be read.');
-    return errorCodes.mark(unread, 'STS-XACML-0363');
+    return unreadFact(asked, faults);
   }
   // `mode.js` is required LAZILY: it is a leaf, and the lazy require kept it
   // out of the parent project's Kerberos COPY closure, which reached this
@@ -1029,7 +1031,7 @@ function protocolFactsOf(asked, faults) {
  * @param asked - the issuance request
  * @returns the request itself, or a copy carrying the resolved `application`
  */
-function kerberosEntryOf(asked) {
+function kerberosEntryOf(asked, faults) {
   log.debug('Entering kerberosEntryOf().');
   const given = String(asked.application || '');
   if (asked.kind !== ISSUANCE.KERBEROS_TICKET || !given) {
@@ -1061,7 +1063,10 @@ function kerberosEntryOf(asked) {
   } catch (e) {
     log.debug('Caught in kerberosEntryOf(): ' + ((e && e.message) || e));
     // No registry in this process: the name as asked, which every reader
-    // of it then treats as an unknown application (EVERYBODY).
+    // of it then treats as an unknown application (EVERYBODY). A registry
+    // that is here and cannot be read is a fault, or a service that asks for
+    // a role would be issued to as one nobody registered.
+    noteFault(faults, 'the application a Kerberos service is', e);
     found = '';
   }
   if (!found || found === given) {
@@ -1725,13 +1730,14 @@ function noteFault(faults, what, e) {
 // The ambient realm's retirement refusal, or null. `realms.js` is required
 // LAZILY, for `account_state`'s reason below: this file is a leaf, and the
 // question is only ever asked of a running service. Never throws.
-function retiringRealm() {
+function retiringRealm(faults) {
   log.debug("Entering retiringRealm().");
   let refusal = null;
   try {
     refusal = require('./realms').retiringRefusal();
   } catch (e) {
     log.debug("Caught in retiringRealm(): " + ((e && e.message) || e));
+    noteFault(faults, 'whether the realm is being removed', e);
     refusal = null;
   }
   log.debug("Leaving retiringRealm(). " + !!refusal);
@@ -1773,14 +1779,32 @@ function disabledSubject(name) {
       const faults = [];
       noteFault(faults, 'the registration status', e);
       if (faults.length && !require('./mode').failsOpenOnPolicyFault()) {
-        log.error(errorCodes.tag('STS-XACML-0363') + 'issuance_gate: ' +
-                  'issuance refused: ' + faults.join('; '));
+        const more = logInterval.due('STS-XACML-0363');
+        if (more !== null) {
+          log.error(errorCodes.tag('STS-XACML-0363') + 'issuance_gate: ' +
+                    'issuance refused: ' + faults.join('; ') + more);
+        }
         disabled = true;
       }
     }
   }
   log.debug("Leaving disabledSubject(). " + disabled);
   return disabled;
+}
+
+// The refusal of an issuance one of whose facts could not be read. The line
+// is once a minute (`log_interval.ts`); the refusal is marked every time.
+function unreadFact(asked, faults) {
+  log.debug("Entering unreadFact().");
+  const more = logInterval.due('STS-XACML-0363');
+  if (more !== null) {
+    log.error(errorCodes.tag('STS-XACML-0363') + 'issuance_gate: ' +
+              String(asked.kind || 'issuance') + ' refused: ' +
+              faults.join('; ') + more);
+  }
+  const refused = errorCodes.mark(noDecision(null), 'STS-XACML-0363');
+  log.debug("Leaving unreadFact().");
+  return refused;
 }
 
 // NO DECISION IS NO TOKEN, IN PRODUCT (#1494, ASVS 5.0.0 16.5.3), as at the

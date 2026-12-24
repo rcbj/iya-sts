@@ -976,11 +976,14 @@ class XacmlRolePep {
       // In product a profile that cannot be read is one that requires it
       // (fail closed, as `noDecision()`); in development it requires nothing.
       const required = !require('../common/mode').failsOpenOnPolicyFault();
-      log.error(errorCodes.tag('STS-XACML-0364') +
-        'xacml: the passkey profile of ' + application + ' could not be ' +
-        'read; a device-bound session is ' +
-        (required ? 'required' : 'not required') + ': ' +
-        ((e && e.message) || e));
+      const more = require('../common/log_interval').due('STS-XACML-0364');
+      if (more !== null) {
+        log.error(errorCodes.tag('STS-XACML-0364') +
+          'xacml: the passkey profile of ' + application + ' could not be ' +
+          'read; a device-bound session is ' +
+          (required ? 'required' : 'not required') + ': ' +
+          ((e && e.message) || e) + more);
+      }
       log.debug("Leaving XacmlRolePep.deviceBoundRequiredOf(). Unreadable.");
       return required;
     }

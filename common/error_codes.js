@@ -28708,8 +28708,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-XACML-0365',
     summary: 'Whether dynamic roles are on for an application could not be ' +
-      'read. Product takes them as on, so a required role is still asked ' +
-      'for; development takes them as off.',
+      'read. Product still asks for a required role and development does ' +
+      'not; neither carries a stored choice into a token.',
     spec: '' },
 
   // ===== XPEP ==============================================================

@@ -176,6 +176,16 @@ function checkCodeHolder(t) {
   }) && tokens.oathEvidence('totp', ref, ALICE).hardware === false,
           '1b-iii. and of nothing for anybody else naming that token, or as ' +
           'another kind of credential', JSON.stringify(others));
+  // The credentials module asks for the person whose entry holds the record.
+  const credentials = require('../common/credentials');
+  const real = new credentials.Credentials(
+    credentials.Credentials.defaultDeps());
+  const record = { source: 'pskc-import', token: ref };
+  t.check(real.oathHardware('hotp', record, ALICE) === true &&
+          real.oathHardware('hotp', record, BOB) === false &&
+          real.oathHardware('totp', record, ALICE) === false,
+          '1b-iv. a code is evidence of hardware when its record is its ' +
+          'holder\'s, and not when it is on another entry');
   log.debug("Leaving checkCodeHolder().");
 }
 
