@@ -591,7 +591,9 @@ async function theDocumentDescribesTheGate() {
         // whatever its body says: the gate asks admin:security.
         const secured = post &&
           (/^\/admin-api\/agent-platforms\//.test(path) ||
-           path === "/admin-api/agents/setApprovalPolicy");
+           ["/admin-api/agents/setApprovalPolicy",
+            "/admin-api/agents/setUnassessedRisk",
+            "/admin-api/agent-risk/clearCompromise"].indexOf(path) >= 0);
         const wanted = feed ? "device:compliance"
           : pepFeed ? "xacml:pep-audit"
           : secured ? "admin:security"

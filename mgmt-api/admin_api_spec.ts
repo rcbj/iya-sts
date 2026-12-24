@@ -239,11 +239,14 @@ class AdminApiSpec {
         /^\/admin-api\/policies\/\{action\}$/.test(String(path || ''))) {
       return 'admin:security';
     }
-    // Every write of an agent platform registration, and the act by which an
-    // agent names its approval policy (#3028).
+    // Every write of an agent platform registration, and an agent's acts that
+    // are a security administrator's whatever their body says (#3028).
     if (String(method).toUpperCase() === 'POST' &&
         (/^\/admin-api\/agent-platforms\//.test(String(path || '')) ||
-         String(path || '') === '/admin-api/agents/setApprovalPolicy')) {
+         ['/admin-api/agents/setApprovalPolicy',
+          '/admin-api/agents/setUnassessedRisk',
+          '/admin-api/agent-risk/clearCompromise'].indexOf(
+           String(path || '')) >= 0)) {
       return 'admin:security';
     }
     // A POST the route table marks readsOnly (#2447). The gate asks

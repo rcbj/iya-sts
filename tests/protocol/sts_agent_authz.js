@@ -246,7 +246,7 @@ async function setUp() {
   for (const id of [REALM, NEXT]) {
     await kit.admin(ROOT, '/realms/create', { id: id,
       domain: id + '.example.net', name: 'agent authorization (#3028)',
-      overrides: { 'global.mode': 'development', 'mail.transport': 'off' } });
+      overrides: { 'mail.transport': 'off' } });
     await kit.classify(ROOT + '/realm/' + id);
   }
   world.alice = await person(ALICE);
@@ -275,6 +275,11 @@ async function setUp() {
   await kit.admin(BASE, '/xacml/import-alfa', { name: 'aga-open',
                                                 alfa: OPEN });
   await kit.admin(BASE, '/xacml/set-root', { name: 'aga-open' });
+  // The API its delegations are for.
+  await kit.admin(BASE, '/applications/create', { identifier: 'aga-api-' +
+    STAMP, kind: 'oauth2-client', name: 'aga-api-' + STAMP,
+  protocols: ['oauth2'], fields: { oauthClientId: ['aga-api-' + STAMP],
+    oauthAudience: [API] } });
   world.a = await readyAgent('a', ALICE, world.alice);
   log.debug('Leaving setUp().');
 }
@@ -523,7 +528,7 @@ async function approval() {
     null, { password: w.password });
   const agent = await w.agent('ask', true);
   agent.delegation = await kit.delegate(BASE, w.dn, agent.urn, w.dn, {
-    scopes: [exchangeKit.SCOPE], heldScopes: [exchangeKit.SCOPE],
+    scopes: [w.scope], heldScopes: [w.scope],
     audiences: [w.audience], resources: [w.audience],
     operations: ['read'], approval: 'ciba' });
   // On the API the delegation is for: an approval is of one resource.
@@ -536,7 +541,7 @@ async function approval() {
   };
   const ask = function (another) {
     return evaluate(agent, { resource: w.audience, named: {
-      delegation: agent.delegation.id, scopes: [exchangeKit.SCOPE],
+      delegation: agent.delegation.id, scopes: [w.scope],
       audiences: [w.audience],
       transaction: another || asked } });
   };

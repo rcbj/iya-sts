@@ -116,7 +116,8 @@ class AgentDelegationPages {
       AgentDelegationPages.field(t.html('portalAgents.delegation.agentId'),
         'agent', t.html('portalAgents.delegation.agentHint'), ' required') +
       AgentDelegationPages.field(t.html('portalAgents.delegation.scopes'),
-        'scopes', several, ' required') +
+        'scopes', t.html('portalAgents.delegation.scopesHint'),
+        ' required') +
       AgentDelegationPages.field(
         t.html('portalAgents.delegation.audiences'), 'audiences',
         t.html('portalAgents.delegation.audiencesHint'), ' required') +

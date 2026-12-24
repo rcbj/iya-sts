@@ -257,8 +257,8 @@ function person(who) {
    *
    * @param {string} what - for the message where it goes wrong
    * @param {object} asked - `form`, a selector; `hidden`, what its hidden
-   *   fields hold; `values`, what to write in it; `button`, a selector where
-   *   it has several
+   *   fields hold; `values`, what to write in it, a list where it has
+   *   several boxes of one name; `button`, a selector where it has several
    * @returns {Promise<string>} what the page then says
    */
   async function press(what, asked) {
@@ -268,18 +268,37 @@ function person(who) {
       mark = crypto.randomBytes(8).toString('hex');
       const said = await script(`
         const asked = arguments[0];
-        const form = Array.from(document.querySelectorAll(
+        const forms = Array.from(document.querySelectorAll(
           asked.form || 'form')).filter(function (one) {
           return Object.keys(asked.hidden || {}).every(function (name) {
             const field = one.elements[name];
             return field && field.value === asked.hidden[name];
           });
-        })[0];
+        });
+        // Two forms of a page may do one act, each with fields of its own.
+        const form = forms.filter(function (one) {
+          return Object.keys(asked.values || {}).every(function (name) {
+            return one.elements[name];
+          });
+        })[0] || forms[0];
         if (!form) { return 'there is no such form'; }
         for (const name of Object.keys(asked.values || {})) {
           const field = form.elements[name];
           if (!field) { return 'the form has no ' + name; }
           const value = asked.values[name];
+          if (Array.isArray(value)) {
+            // Several boxes of one name, one value in each. What is left over
+            // of them is emptied.
+            const boxes = field.length === undefined || field.options
+              ? [field] : Array.from(field);
+            if (boxes.length < value.length) {
+              return name + ' has ' + boxes.length + ' boxes';
+            }
+            boxes.forEach(function (box, i) {
+              box.value = i < value.length ? String(value[i]) : '';
+            });
+            continue;
+          }
           if (field.type === 'checkbox') {
             if (field.checked !== value) { field.click(); }
           } else {

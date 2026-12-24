@@ -627,6 +627,7 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering taskOf(). ' + agent);
     const wanted = asked.scopes || (w.grants[agent] || {}).scopes || scopes;
     const body = { message: asked.message, pauseAfter: asked.pauseAfter,
+      pauseAt: asked.pauseAt,
       self: asked.self, assertion: asked.assertion, identity: asked.identity,
       holds: asked.holds, proof: asked.proof, tools: [], peers: [] };
     const routes = [];
@@ -651,7 +652,10 @@ async function make(root, spec, gateway, state) {
           headers: can.takesToken ? at.headers : undefined,
           header: gateway.header, target: at.url,
           scheme: can.checksKey ? 'DPoP' : 'Bearer' }
-          : { headers: at.headers }, meta: asked.meta });
+          : { headers: at.headers }, meta: asked.meta,
+        known: ((asked.known || {})[name] || []).map(function (tool) {
+          return gateway.toolName(w.services[name], tool);
+        }) });
     }
     for (const name of asked.peers || []) {
       // `at.gate` is a gateway that is let in at with a token of its own,
@@ -693,8 +697,10 @@ async function make(root, spec, gateway, state) {
    * @param {object} asked - `person`, or `self` for an agent nobody asked,
    *   or `assertion` for another organization's; `message`; `services`;
    *   `peers`; `scopes`; `details` by service; `meta` by tool;
-   *   `pauseAfter`. For an agent of another organization: `identity`,
-   *   `{ issuer, token }` from `signInAt()`; `holds`, that its token is bound
+   *   `pauseAfter`; `pauseAt: 'call'`, which waits with the model's first
+   *   call to make; `known`, by service, the tools somebody told the agent
+   *   of, which it tries though the gateway did not list them. For an agent
+   *   of another organization: `identity`, `{ issuer, token }` from `signInAt()`; `holds`, that its token is bound
    *   to a key of its own, and `proof`, what is wrong with the proof of it;
    *   `outbound`, the gateway its requests leave by, whose routes are then
    *   `outbound:<its name>-<service>`; `ownModel`, that it asks a model

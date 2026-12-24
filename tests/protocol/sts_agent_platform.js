@@ -39,6 +39,7 @@ const kit = require('./agent_job_kit.js');
 const exchanges = require('./agent_exchange_kit.js');
 const platforms = require('./agent_platform_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
+const facts = require('./service_facts.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -63,6 +64,7 @@ const REALM = ('agf' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
 const BASE = ROOT + '/realm/' + REALM;
 const SECRET = 'Secret-' + kit.stamp() + kit.stamp();
 const PORTAL = 'agf-portal-' + STAMP;
+const PORTAL_SITE = 'https://' + PORTAL + '.example.com/';
 const JWT = exchanges.TYPE + 'jwt';
 
 const job = kit.counter(log);
@@ -83,15 +85,16 @@ function portal(form) {
   log.debug('Leaving portal().');
   return kit.call('POST', BASE + '/oauth2/token', new URLSearchParams(
     Object.assign({ client_id: PORTAL, client_secret: SECRET,
-      scope: exchanges.SCOPE, resource: state.world.audience }, form)));
+      scope: state.world.scope, resource: state.world.audience }, form)));
 }
 
-function present(claims, typ) {
+// `more` is what else the request says.
+function present(claims, typ, more) {
   log.debug('Entering present(). ' + typ);
   log.debug('Leaving present().');
-  return portal({ grant_type: platforms.GRANT,
+  return portal(Object.assign({ grant_type: platforms.GRANT,
     assertion: state.outside.sign(Object.assign({ aud: state.issuer,
-      sub: state.world.username }, claims), { typ: typ || 'JWT' }) });
+      sub: state.world.username }, claims), { typ: typ || 'JWT' }) }, more));
 }
 
 async function setUp() {
@@ -103,11 +106,15 @@ async function setUp() {
   state.outside = platforms.issuer('https://people-' + STAMP +
     '.example.com');
   await kit.admin(BASE, '/applications/create', { identifier: PORTAL,
-    kind: 'oauth2-client', name: PORTAL, protocols: ['oauth2'],
+    kind: 'oauth2-client', name: PORTAL, protocols: ['oauth2', 'oidc'],
     fields: { oauthClientId: [PORTAL], oauthClientSecret: SECRET,
       oauthConfidential: 'TRUE',
       oauthTokenEndpointAuthMethod: 'client_secret_post',
-      oauthAllowedScope: [exchanges.SCOPE],
+      oauthAllowedScope: [state.world.scope, 'openid'],
+      oauthDelegatedPermission: [state.world.scope],
+      oauthAudience: [PORTAL_SITE],
+      appAllowedToDelegateTo: [state.world.tool],
+      appDelegationSemantics: ['delegation', 'impersonation'],
       oauthGrantType: [platforms.GRANT, 'refresh_token',
         'urn:ietf:params:oauth:grant-type:token-exchange'],
       oauthAssertionIssuer: [state.outside.issuer],
@@ -135,6 +142,27 @@ async function undeclared() {
     }, refused('invalid_grant'));
     job.check('2. with no platform registered, a "' + typ +
       '" is refused', function () {});
+  }
+  if (await facts.isProduct(BASE + '/admin-api')) {
+    // With no client there is nobody the tool's permission was granted to.
+    // Only a registered platform's grant is excused from that.
+    const alone = function (typ) {
+      return kit.call('POST', BASE + '/oauth2/token', new URLSearchParams({
+        grant_type: platforms.GRANT, scope: state.world.scope,
+        resource: state.world.audience,
+        assertion: state.outside.sign({ aud: state.issuer,
+          sub: state.world.username }, { typ: typ }) }));
+    };
+    await kit.refusedAs(BASE, 'STS-OAUTH-0155', function () {
+      return alone('JWT');
+    }, refused('invalid_scope'));
+    job.check('2. in product a person\'s assertion with no client gets no ' +
+      'declared permission', function () {});
+    await kit.refusedAs(BASE, 'STS-AGENT-0600', function () {
+      return alone(platforms.WAG);
+    }, refused('invalid_grant'));
+    job.check('2. nor does one that only says it is a platform\'s',
+      function () {});
   }
   const naming = {
     'as its subject': { sub: state.agent.urn },
@@ -206,7 +234,9 @@ async function originAfter(token) {
 async function began() {
   log.debug('Entering began().');
   const origin = { iss: state.outside.issuer, sub: state.world.username };
-  const got = await present({});
+  // For the portal itself, which is how an agent's client may exchange it.
+  const mine = { scope: 'openid', resource: PORTAL_SITE };
+  const got = await present({}, 'JWT', mine);
   const token = got.json.access_token;
   assert.ok(exchanges.issued(got), got.text.slice(0, 300));
   job.check('7. an ordinary client\'s token does not name the other issuer',
@@ -217,8 +247,8 @@ async function began() {
   job.check('7. an agent\'s exchange of it does', function () {
     assert.deepStrictEqual(direct, origin);
   });
-  const again = await portal({ grant_type: 'refresh_token',
-    refresh_token: got.json.refresh_token || '' });
+  const again = await portal(Object.assign({ grant_type: 'refresh_token',
+    refresh_token: got.json.refresh_token || '' }, mine));
   assert.ok(exchanges.issued(again), again.text.slice(0, 300));
   const renewed = await originAfter(again.json.access_token);
   job.check('7. also after the client renewed it', function () {
@@ -226,9 +256,11 @@ async function began() {
       .sts_origin, undefined);
     assert.deepStrictEqual(renewed, origin);
   });
-  const passed = await portal({ grant_type: exchanges.EXCHANGE,
+  const passed = await portal(Object.assign({
+    grant_type: exchanges.EXCHANGE,
     subject_token: again.json.access_token,
-    subject_token_type: exchanges.TYPE + 'access_token' });
+    subject_token_type: exchanges.TYPE + 'access_token',
+    exchange_semantics: 'impersonation' }, mine));
   assert.ok(exchanges.issued(passed), passed.text.slice(0, 300));
   const second = await originAfter(passed.json.access_token);
   job.check('7. or exchanged it itself', function () {
@@ -269,7 +301,7 @@ async function firstUse() {
   const body = { name: 'First use', profile: 'wag',
     issuer: platform.issuer, jwks: JSON.stringify(platform.jwks),
     sponsor: state.world.username, host: machine.id,
-    scopes: [exchanges.SCOPE], audiences: [state.world.audience],
+    scopes: [state.world.scope], audiences: [state.world.audience],
     firstUse: true, operations: ['read'], agentLimit: 2 };
   const register = function (more, headers) {
     return kit.call('POST', BASE + '/admin-api/agent-platforms/register',
@@ -301,7 +333,7 @@ async function firstUse() {
   const redeem = function (sub) {
     const target = BASE + '/oauth2/token';
     return kit.call('POST', target, new URLSearchParams({
-      grant_type: platforms.GRANT, scope: exchanges.SCOPE,
+      grant_type: platforms.GRANT, scope: state.world.scope,
       resource: state.world.audience,
       assertion: platform.sign({ aud: state.issuer, sub: sub },
         { typ: platforms.WAG }) }), { DPoP: holder.proof(target) });
@@ -368,7 +400,7 @@ async function registered() {
   const made = await kit.admin(BASE, '/agent-platforms/register', {
     name: 'Night shift', profile: 'wag', issuer: platform.issuer,
     jwks: JSON.stringify(platform.jwks), sponsor: state.world.username,
-    host: machine.id, scopes: [exchanges.SCOPE],
+    host: machine.id, scopes: [state.world.scope],
     audiences: [state.world.audience] });
   const listed = await kit.call('GET', BASE +
     '/admin-api/agent-platforms?platform=' + made.platform.id);
@@ -393,7 +425,7 @@ async function registered() {
   const redeem = function (claims, header, how) {
     const h = how || {};
     return kit.call('POST', target, new URLSearchParams({
-      grant_type: platforms.GRANT, scope: exchanges.SCOPE,
+      grant_type: platforms.GRANT, scope: state.world.scope,
       resource: state.world.audience,
       assertion: (h.signer || platform).sign(Object.assign({
         aud: state.issuer, sub: 'worker-7' }, claims),
@@ -444,7 +476,7 @@ async function registered() {
     { typ: platforms.WAG });
   const send = function (assertion) {
     return kit.call('POST', target, new URLSearchParams({
-      grant_type: platforms.GRANT, scope: exchanges.SCOPE,
+      grant_type: platforms.GRANT, scope: state.world.scope,
       resource: state.world.audience, assertion: assertion }),
     { DPoP: holder.proof(target) });
   };

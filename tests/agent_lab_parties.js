@@ -30,6 +30,8 @@
 //     redeems names both; and a request leaves by the outbound gateway.
 // 11. A token bound to a key goes in with a fresh proof of that key for that
 //     request, and in no other way.
+// 12. What the realm tells the gateway stops a token issued before, at each of
+//    its doors and without a question; what is not the realm's stops nobody.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -182,6 +184,9 @@ async function refusals(t, w) {
   t.check(listed.json.result.tools.length === 3 && no.json.error &&
     rows[1].why === 'not-permitted',
   '2d. one that asks the realm shows and refuses what it says', no.text);
+  const none = await call(w, good, 'nothing');
+  t.equal(JSON.stringify(none.json.error), JSON.stringify(no.json.error),
+          '2e. in the same words as a tool there is not');
   w.realm.reset();
   await w.at('/_fault', { party: 'service:files', fault: 'down' });
   const gone = await call(w, good, 'find').catch(function (e) {
@@ -351,18 +356,22 @@ async function waiting(t, w) {
   const other = await w.at('/agents/helper/task', { run: held.json.run });
   t.equal(other.status, HttpStatus.BAD_REQUEST,
     '7b. another agent does not go on with it');
-  const next = await w.at('/agents/worker/task', task(w, { pauseAfter: 0 }));
+  const next = await w.at('/agents/worker/task',
+    task(w, { pauseAt: 'call' }));
   w.realm.live = false;
   const on = await w.at('/agents/worker/task', { run: next.json.run });
   w.realm.live = true;
   const twice = await w.at('/agents/worker/task', { run: next.json.run });
-  t.check(on.json.status === 'done' &&
-    /It was refused/.test(on.json.answer) && on.json.steps.filter(
-    function (one) {
+  const last = (on.json.steps || []).slice(-1)[0] || {};
+  t.check(on.json.status === 'failed' && on.json.answer === '' &&
+    on.json.steps.filter(function (one) {
+      return one.step === 'call' && !one.ok;
+    }).length === 1 && last.step === 'model' && !last.ok &&
+    on.json.steps.filter(function (one) {
       return one.step === 'token';
     }).length === 2 && twice.status === HttpStatus.BAD_REQUEST,
-  '7c. going on, it carries the token it had, which is refused; and it ' +
-    'goes on once', on.text);
+  '7c. going on, it carries the token it had, which the service and the ' +
+    'model\'s gateway refuse; and it goes on once', on.text);
   log.debug('Leaving waiting().');
 }
 
@@ -615,13 +624,159 @@ async function bound(t, w) {
   log.debug('Leaving bound().');
 }
 
+// A Security Event Token of the realm's, posted as a transmitter posts it.
+const EVENTS = 'urn:iya:sts:secevent:event-type:';
+const STREAM = 'https://gateway.example/stream';
+
+function push(w, event, more) {
+  log.debug('Entering push(). ' + event.type);
+  const asked = Object.assign({ authorization: 'Bearer stream',
+    typ: 'secevent+jwt', aud: STREAM }, more);
+  const now = Math.floor(Date.now() / 1000);
+  const text = w.realm.sign({ aud: asked.aud, iss: asked.iss || w.realm.base,
+    sub: undefined, exp: undefined, sub_id: event.subject || {
+      format: 'complex', agent: { format: 'uri', uri: base.WORKER },
+      session: event.session
+        ? { format: 'opaque', id: event.session } : undefined },
+    events: { [event.type]: Object.assign({ event_timestamp: now },
+                                          event.said) } },
+  asked.key, asked.typ);
+  log.debug('Leaving push().');
+  return w.at('/signals', text, { authorization: asked.authorization,
+    'content-type': 'application/secevent+jwt' });
+}
+
+async function doors(w, token, more) {
+  log.debug('Entering doors().');
+  const send = async function (path, body, bearer) {
+    log.debug('Entering send(). ' + path);
+    const r = await w.at(path, body, { authorization: 'Bearer ' + bearer,
+                                       'a2a-version': '1.0' });
+    log.debug('Leaving send(). ' + r.status);
+    return r.status;
+  };
+  const out = [
+    await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, token),
+    await send('/ai/v1/chat/completions', { model: 'small',
+      messages: [{ role: 'user', content: 'hi' }] }, token),
+    await send('/a2a/helper', { jsonrpc: '2.0', id: '1',
+      method: 'SendMessage', params: { message: { messageId: '1',
+        role: 'ROLE_USER', parts: [{ text: 'hi' }] } } },
+    w.realm.agent(PEER, more))].join();
+  log.debug('Leaving doors(). ' + out);
+  return out;
+}
+
+async function signals(t, w) {
+  log.debug('Entering signals().');
+  await setup(w);
+  await w.at('/_peers', { peers: [{ name: 'helper', audience: PEER,
+    agent: 'helper', task: { model: { url: w.origin +
+      '/agent-lab/ai/v1', name: 'small',
+    access: { audience: GATEWAY, scope: 'lab.read' } } } }] });
+  const bad = await w.at('/_signals', { audience: STREAM });
+  const listen = function () {
+    log.debug('Entering listen().');
+    log.debug('Leaving listen().');
+    return w.at('/_signals', { audience: STREAM,
+                               authorization: 'Bearer stream' });
+  };
+  t.check(bad.status === HttpStatus.BAD_REQUEST &&
+    (await listen()).json.ok === true, '12a. a stream has an audience and ' +
+    'a word', bad.text);
+  const status = { type: EVENTS + 'agent-status-changed',
+                   said: { current_status: 'suspended' } };
+  const stranger = crypto.generateKeyPairSync('ec',
+    { namedCurve: 'P-256' }).privateKey;
+  const token = w.realm.agent(GATEWAY);
+  const refused = [];
+  for (const more of [{ authorization: 'Bearer other' }, { typ: 'JWT' },
+    { key: stranger }, { iss: 'https://other.example' },
+    { aud: 'https://other.example' }]) {
+    const r = await push(w, status, more);
+    refused.push(r.status + ' ' + r.json.err);
+  }
+  t.equal(refused.join(), ['401 authentication_failed',
+    '400 invalid_request', '400 invalid_key', '400 invalid_issuer',
+    '400 invalid_audience'].join(), '12b. what is not the realm\'s word on ' +
+    'this stream is refused');
+  t.equal(await doors(w, token), '200,200,200', '12c. and stops nobody');
+  const each = {};
+  const cases = {
+    suspended: status,
+    'let go on': { type: EVENTS + 'agent-status-changed',
+                   said: { current_status: 'active' } },
+    compromised: { type: EVENTS + 'agent-runtime-compromised' },
+    'its delegation': { type: EVENTS + 'agent-delegation-changed',
+      said: { delegation_id: 'd-1', change: 'revoked' } },
+    'another delegation': { type: EVENTS + 'agent-delegation-changed',
+      said: { delegation_id: 'd-9', change: 'revoked' } },
+    'its session': { session: 's-1', type: 'https://schemas.openid.net/' +
+      'secevent/caep/event-type/session-revoked' },
+    'another session': { session: 's-9', type: 'https://schemas.openid.net/' +
+      'secevent/caep/event-type/session-revoked' },
+    'a hold': { type: EVENTS + 'agent-hold-changed',
+      said: { change: 'placed' }, subject: { format: 'complex',
+        user: { format: 'iss_sub', iss: w.realm.base, sub: 'alice' },
+        agent_host: { format: 'opaque', id: 'h-1' } } } };
+  for (const name of Object.keys(cases)) {
+    await listen();
+    const taken = await push(w, cases[name]);
+    w.realm.questions.length = 0;
+    w.realm.introspected.length = 0;
+    each[name] = [taken.status, await doors(w, token),
+      w.realm.questions.length + w.realm.introspected.length > 0].join(' ');
+  }
+  const stops = '202 401,401,401 false';
+  const goes = '202 200,200,200 true';
+  t.equal(JSON.stringify(each), JSON.stringify({ suspended: stops,
+    'let go on': goes, compromised: stops, 'its delegation': stops,
+    'another delegation': goes, 'its session': stops,
+    'another session': goes, 'a hold': stops }),
+  '12d. each event stops whom it is about at the three doors, and nobody is ' +
+    'asked');
+  const later = w.realm.agent(GATEWAY, { iat: Math.floor(Date.now() / 1000) +
+    2 });
+  const again = await w.mcp(later, 'tools/list');
+  t.equal(again.status, HttpStatus.OK, '12e. a token issued since is taken');
+  await listen();
+  w.realm.live = false;
+  const shut = (await doors(w, token)).split(',').slice(1).join();
+  await w.at('/_fault', { party: 'gateway', fault: 'signature-only' });
+  const open = [await doors(w, token)];
+  await push(w, status);
+  const old = { exp: Math.floor(Date.now() / 1000) - 120 };
+  open.push(await doors(w, token),
+            await doors(w, w.realm.agent(GATEWAY, old), old));
+  await w.at('/_fault', { party: 'gateway', fault: '' });
+  open.push(await doors(w, token));
+  w.realm.live = true;
+  t.equal(shut, '401,401', '12f. told nothing, the model and the agent ' +
+    'behind the gateway are shut by asking');
+  t.equal(open.join(' '), '200,200,200 200,200,200 401,401,401 401,401,401',
+          '12g. a gateway that checks a signature alone lets the agent on, ' +
+          'told or not, until its token expires');
+  const own = w.realm.agent(w.origin + '/agent-lab/services/files/mcp');
+  const called = [];
+  w.realm.live = false;
+  for (const fault of ['', 'signature-only', '']) {
+    await w.at('/_fault', { party: 'service:files', fault: fault });
+    called.push(!!(await call(w, own, 'find')).json.result);
+  }
+  w.realm.live = true;
+  t.equal(called.join(), 'false,true,false', '12h. and so does a service ' +
+    'that never asks');
+  log.debug('Leaving signals().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const w = await base.world();
   try {
     await setup(w);
     for (const part of [aTask, once, refusals, records, through, model,
-      protocol, peers, waiting, approving, dialling, issuers, outside, bound]) {
+      protocol, peers, waiting, approving, dialling, issuers, outside, bound,
+      signals]) {
       t.log.info('=== ' + part.name + ' ===');
       await part(t, w);
     }

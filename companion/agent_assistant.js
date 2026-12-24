@@ -17,7 +17,9 @@
 //   subjectToken a person's token, or `self: true` for an agent that runs
 //                with nobody present, or `assertion` for one that another
 //                organization vouches for
-//   tools        the MCP endpoints: `[{ name, url, access }]`
+//   tools        the MCP endpoints: `[{ name, url, access }]`. `known` in one
+//                is the names of tools somebody told it of, which it tries
+//                though the endpoint did not list them
 //   model        `{ url, name, access }`, the chat completions base address
 //   peers        other agents, over A2A: `[{ name, card, url, access }]`, each
 //                shown to the model as a tool that takes a `message`
@@ -43,6 +45,10 @@
 //
 // WHAT IT ANSWERS says what each step came to and what each of its tokens
 // SAYS. No token is answered, logged or shown to the model.
+//
+// `pauseAt: "call"` has a task wait once the model has said what to call, and
+// before it is called; `pauseAfter` is a number of turns, so with 0 the model
+// was not asked yet.
 //
 // A task that waits answers `status: "waiting"` and a `run`, and a body of
 // `{ run }` goes on from there. It also waits by itself, where a gateway says
@@ -309,6 +315,13 @@ class AgentAssistant {
             parameters: tool.inputSchema || { type: "object" },
             client: client, meta: (place.meta || {})[tool.name] });
         });
+        (place.known || []).map(String).filter(function (name) {
+          return step.ok && step.names.indexOf(name) < 0;
+        }).forEach(function (name) {
+          run.offered.push({ name: name, place: place.name,
+            description: name, parameters: { type: "object" },
+            client: client });
+        });
       }
       run.steps.push(step);
     }
@@ -464,6 +477,11 @@ class AgentAssistant {
         run.messages.push(message);
         run.calls = (message.tool_calls || []).slice();
         run.answer = run.calls.length ? "" : String(message.content || "");
+      }
+      if (run.asked.pauseAt === "call" && run.calls.length && !run.paused) {
+        run.paused = true;
+        log.debug("Leaving AgentAssistant.go(). Waits with a call to make.");
+        return this.wait(run);
       }
       while (run.calls.length) {
         const call = run.calls[0];

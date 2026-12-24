@@ -314,6 +314,14 @@ A call is two exchanges and one decision:
 3. On a yes, the gateway exchanges that token, as the agent it is itself, for
    one addressed to the one tool, and calls the tool with it.
 
+Each token is for one API and asks for that API's permission: the gateway's
+own (`gateway.scope`) and then the tool's. In product mode a token that asked
+for the permissions of several APIs would be addressed to all of them, and
+both the gateway and the tool refuse one addressed to anybody else. A tool's
+`scope` may be the permission's full identifier; its token carries the name.
+A Transaction Token has no scope that its access token has not, so the gateway
+declares a permission of the tool's name where one is to go through to it.
+
 What must stay true:
 
 * **The gateway enforces and never decides.** `tools/list` asks about each
@@ -360,10 +368,23 @@ the lab's own. `agent_lab.js`'s header lists their paths:
   A task's `proof` has it go wrong on purpose.
 * `agent_outbound.js`: the gateway another organization's requests leave by.
   It forwards to the address its route names and reads nothing.
+* `agent_signals.js`: the lab's end of a Shared Signals push stream (RFC 8935).
+  A verified event stops every token issued up to then for the agent, the
+  delegation or the session it names, before the realm is asked anything. Each
+  door asks it. **A lost event may not let anybody in**: the model door and the
+  A2A front also ask the realm by introspection, and the MCP door asks AuthZEN,
+  so the event only makes the answer sooner. **`POST _fault` with
+  `signature-only`** on `gateway` or `service:{name}` turns all of that off: it
+  is the party that never asks, and shows that a withdrawn agent goes on until
+  its token expires. The gateway still needs a decision for each tool call.
 * `agent_arrivals.js`: what reached each of them. **A job asserts on this,
   never on what an agent said it sent.** A row has a token's claims and never
   the token. A job names the secrets it knows, and each row answers which of
   them were in it.
+
+**A tool that is not there and one that is not permitted are refused in the
+same words**, by the gateway and the service. Two answers would tell a caller
+what discovery hid from it.
 
 An agent's own token requests go to the realm; everything else it dials is an
 origin in `COMPANION_AGENT_ORIGINS` or the companion itself. **People are not

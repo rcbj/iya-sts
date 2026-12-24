@@ -27209,6 +27209,46 @@ const CODES = [
       'an OAuth client of an agent above it in a delegation. Nothing was ' +
       'written (#3028).',
     spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0683',
+    summary: 'An agent, by some party of its token, asked over the ' +
+      'management API to set or reset a setting that limits agents: ' +
+      'its own rules\' settings, XACML\'s, conditional access\'s, ' +
+      'risk\'s, the roles\', the console\'s or the management API\'s. ' +
+      'Nothing was written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0684',
+    summary: 'An agent asked over the management API to change a XACML, ' +
+      'ALFA or conditional access policy, or an attribute source, a ' +
+      'risk dataset or an import that policies read. Nothing was ' +
+      'written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0685',
+    summary: 'An agent asked over SCIM or the management API to change a ' +
+      'role or a group that gives it what it may do. Nothing was ' +
+      'written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0686',
+    summary: 'An agent asked over SCIM or the management API to change who ' +
+      'administers this service: an administrator, one of this ' +
+      'service\'s own applications, or a role or a group that gives ' +
+      'a permission of this service. Nothing was written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0687',
+    summary: 'An agent asked over the management API to undo a revocation, ' +
+      'to reset every setting at once or to remove a realm. Nothing ' +
+      'was written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0688',
+    summary: 'An agent asked for a write of the management API that the ' +
+      'built-in policy about what limits agents does not know. ' +
+      'Nothing was written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0689',
+    summary: 'An agent\'s write was refused because who asked, or what the ' +
+      'write would change, could not be read, or the built-in ' +
+      'policy about what limits agents gave no answer. Nothing was ' +
+      'written (#3028).',
+    spec: 'HTTP 403' },
   { code: 'STS-AGENT-0694',
     summary: 'An OAuth client was not recorded on an agent, because the ' +
       'tokens it already held could not be revoked. Nothing was changed ' +
@@ -27390,6 +27430,15 @@ const CODES = [
     summary: 'A SCIM write carried the governance extension of an Agent in a ' +
       'realm where scim.agentGovernance is off (#3028).',
     spec: '' },
+  // Delegating a scope: 0740 to 0749.
+  { code: 'STS-AGENT-0740',
+    summary: 'A person tried to delegate a scope that no application ' +
+      'declares, which product mode grants to nobody. Declare it as a ' +
+      'permission of the API it is for (oauthPermissionBaseUri and ' +
+      'oauthPermission on that application) and delegate its full ' +
+      'identifier. The log line under this code names the scope (#3028).',
+    spec: '' },
+  // How many agents a person may let act in a row: 0770 to 0789.
   { code: 'STS-AGENT-0770',
     summary: 'A person was refused a delegation in the user portal because ' +
       'it would let more agents act one after another than ' +

@@ -116,17 +116,20 @@ async function test() {
   const above = await R.client('above');
   const owning = await R.client('owning');
   const free = await R.client('free');
+  const audience = 'https://' + R.id + '-tool.example.com/';
+  await R.client('tool', { oauthAudience: [audience],
+    oauthPermissionBaseUri: audience, oauthPermission: ['a.read'] });
   await kit.admin(R.base, '/roles/add-member', { role: 'ADMIN_WRITE',
     kind: 'application', member: own });
   const upper = await kit.agent(R.base, owner.dn, above, 'above another');
   const lower = await kit.agent(R.base, owner.dn, own, 'below another');
   await kit.host(R.base, keeper.dn, own);
   const first = await kit.delegate(R.base, giver.dn, upper.urn, owner.dn, {
-    audiences: ['https://a.example'], scopes: ['a.read'], depth: 2,
+    audiences: [audience], scopes: [audience + 'a.read'], depth: 2,
     delegates: [lower.urn], backupApproverGroup: approving });
   await kit.delegate(R.base, upper.urn, lower.urn, owner.dn, {
-    audiences: ['https://a.example'], scopes: ['a.read'], parent: first.id,
-    expiresAt: FUTURE });
+    audiences: [audience], scopes: [audience + 'a.read'],
+    parent: first.id, expiresAt: FUTURE });
 
   const managing = await R.clientToken(own, MANAGE, R.base + '/admin-api');
   const manage = function (path, body) {

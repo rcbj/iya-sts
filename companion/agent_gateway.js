@@ -21,6 +21,15 @@
 //                  as the agent it is itself, for a token addressed to that
 //                  one tool, and calls the tool with it.
 //
+// A TOOL THERE IS NOT IS REFUSED AS ONE THE REALM DOES NOT PERMIT, in the
+// same words, so that a guess at a name tells the caller nothing.
+//
+// NO CALLER IS LET IN ON ITS TOKEN ALONE. A tool call waits for the realm's
+// decision; a model and another agent have none, so the realm is asked whether
+// the token is still good. What the realm said by itself (`agent_signals.js`)
+// stops a caller before that. `POST _fault`'s `signature-only` is the gateway
+// that does neither, to show what it lets through until a token expires.
+//
 // THE CALLER'S TOKEN GOES NO FURTHER, and neither does a decision: nothing
 // is remembered between two calls, so a delegation revoked between them
 // stops the second.
@@ -70,6 +79,37 @@ class AgentGateway {
     log.debug("Entering AgentGateway.constructor().");
     this.lab = lab;
     log.debug("Leaving AgentGateway.constructor().");
+  }
+
+  /**
+   * Lets a caller in, or not: its token is an agent's for this place, and the
+   * realm has not said since that the agent is to stop.
+   *
+   * @param {string} authorization - the header
+   * @param {string} audience - whose token it has to be
+   * @param {boolean} [asks] - whether the realm is asked about the token now.
+   *   A caller that needs a decision of the realm next is not asked about
+   *   twice
+   * @param {object} [shown] - what it shows of its token's key, as `shown()`
+   * @returns {Promise<object>} as `agentBearer()`
+   */
+  async enter(authorization, audience, asks, shown) {
+    log.debug("Entering AgentGateway.enter().");
+    const read = await this.lab.service.agentBearer(authorization, audience,
+                                                     shown);
+    if (this.lab.faultOf("gateway") === "signature-only") {
+      log.debug("Leaving AgentGateway.enter(). On the token alone.");
+      return read;
+    }
+    let why = read.why || (this.lab.signals.stopped(read) ? "stopped" : "");
+    if (!why && asks) {
+      const now = await this.lab.service.introspect(
+        this.lab.config.gateway.client, read.token);
+      why = now && now.active === true ? "" : now ? "not-active"
+        : "not-established";
+    }
+    log.debug("Leaving AgentGateway.enter(). " + why);
+    return why ? { why: why, caller: read.caller } : read;
   }
 
   /**
@@ -192,17 +232,18 @@ class AgentGateway {
   async call(read, params, headers) {
     log.debug("Entering AgentGateway.call().");
     const tool = this.lab.tool(params.name);
+    let out = { reason: "not-permitted" };
     if (!tool) {
-      log.debug("Leaving AgentGateway.call(). No such tool.");
-      return { error: { code: RPC.PARAMS, message: "No such tool." } };
+      log.debug("AgentGateway.call(): no such tool.");
+    } else {
+      out = read ? await this.invoke(read, tool, params, headers)
+        : await this.forward(tool.name, String(headers.authorization || ""),
+                             params, headers, "");
     }
-    const out = read ? await this.invoke(read, tool, params, headers)
-      : await this.forward(tool.name, String(headers.authorization || ""),
-                           params, headers, "");
     log.debug("Leaving AgentGateway.call(). " + (out.reason || "Called."));
     return out.reason ? { error: { code: RPC.REFUSED,
       message: SAID[out.reason], data: { reason: out.reason,
-        error: out.error || "", tool: tool.name } } }
+        error: out.error || "", tool: String(params.name || "") } } }
       : { result: { structuredContent: out.result, isError: false,
           content: [{ type: "text", text: JSON.stringify(out.result) }] } };
   }
@@ -246,9 +287,8 @@ class AgentGateway {
         message: "Not a JSON-RPC request." } });
     }
     const passes = this.lab.config.mode === "passthrough";
-    const read = passes ? null : await this.lab.service.agentBearer(
-      headers.authorization, this.lab.config.gateway.audience,
-      this.shown(headers, "/mcp"));
+    const read = passes ? null : await this.enter(headers.authorization,
+      this.lab.config.gateway.audience, false, this.shown(headers, "/mcp"));
     if (read && read.why) {
       this.lab.note({ kind: "refusal", ok: false, why: read.why,
                       bearer: headers.authorization });
@@ -290,8 +330,8 @@ class AgentGateway {
    */
   async complete(headers, body) {
     log.debug("Entering AgentGateway.complete().");
-    const read = await this.lab.service.agentBearer(headers.authorization,
-      this.lab.config.gateway.audience,
+    const read = await this.enter(headers.authorization,
+      this.lab.config.gateway.audience, true,
       this.shown(headers, "/ai/v1/chat/completions"));
     const model = this.lab.config.model;
     this.lab.note(Object.assign({ kind: "completion", ok: !read.why,
@@ -330,8 +370,8 @@ class AgentGateway {
       log.debug("Leaving AgentGateway.hand(). The card.");
       return { status: card.status, headers: {}, body: card.json };
     }
-    const read = await this.lab.service.agentBearer(
-      request.headers.authorization, peer.audience);
+    const read = await this.enter(request.headers.authorization,
+                                  peer.audience, true);
     this.lab.note(Object.assign({ kind: "hand-off", ok: !read.why,
       why: read.why || "", peer: name,
       bearer: request.headers.authorization }, read.caller));
@@ -359,7 +399,7 @@ class AgentGateway {
    */
   async check(headers, message) {
     log.debug("Entering AgentGateway.check().");
-    const read = await this.lab.service.agentBearer(headers.authorization,
+    const read = await this.enter(headers.authorization,
       this.lab.config.gateway.audience);
     const m = message || {};
     const tool = m.method === "tools/call" && m.params

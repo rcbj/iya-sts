@@ -1486,6 +1486,14 @@ function restorePersistedField(realmId, field, image) {
 
 function create(given) {
   log.debug("Entering create(). id=" + (given || {}).id);
+  const limited = !(given && (given.restored || given.replicated)) &&
+    require('./protected_fields').limitRefusal({
+      write: 'setting',
+      settings: Object.keys((given || {}).overrides || {}) });
+  if (limited) {
+    log.debug("Leaving create(). It limits agents.");
+    return limited;
+  }
   // Read back or replicated: a stored value no longer valid is skipped,
   // not the realm (restorableOverrides()).
   const spec = given && (given.restored || given.replicated) &&
@@ -1673,6 +1681,19 @@ function update(id, changes) {
                            errorCodes.codeOf(textErrors));
   }
   if (spec.overrides !== undefined) {
+    // The object replaces the realm's, so what it leaves out is changed too.
+    const now = spec.overrides || {};
+    const limited = !spec.replicated &&
+      require('./protected_fields').limitRefusal({ write: 'setting',
+        settings: Object.keys(Object.assign({}, realm.overrides, now))
+          .filter(function (key) {
+            return JSON.stringify(now[key]) !==
+              JSON.stringify(realm.overrides[key]);
+          }) });
+    if (limited) {
+      log.debug("Leaving update(). It limits agents.");
+      return limited;
+    }
     // A REPLICATED UPDATE IS NOT RE-JUDGED AS A WHOLE (2026-11-15, GitHub
     // Actions run #300), for the reason the mode and Kerberos rules below
     // are not asked of it: the process that took the write judged it.
@@ -1863,6 +1884,12 @@ function checkRealmOverrideCode(key, raw) {
  */
 function setOverride(id, key, raw) {
   log.debug("Entering setOverride(). id=" + id + ", key=" + key);
+  const limited = require('./protected_fields').limitRefusal(
+    { write: 'setting', settings: [key] });
+  if (limited) {
+    log.debug("Leaving setOverride(). It limits agents.");
+    return limited;
+  }
   const realm = realms.get(String(id || ''));
   if (!realm) {
     log.debug("Leaving setOverride(). No such realm.");
@@ -1944,6 +1971,12 @@ function setOverride(id, key, raw) {
  */
 function clearOverride(id, key) {
   log.debug("Entering clearOverride(). id=" + id + ", key=" + key);
+  const limited = require('./protected_fields').limitRefusal(
+    { write: 'setting', settings: [key] });
+  if (limited) {
+    log.debug("Leaving clearOverride(). It limits agents.");
+    return limited;
+  }
   const realm = realms.get(String(id || ''));
   if (!realm) {
     log.debug("Leaving clearOverride(). No such realm.");
@@ -3003,6 +3036,12 @@ async function retireMarked(realm, o) {
  */
 function remove(id, options) {
   log.debug("Entering remove(). id=" + id);
+  const limited = !(options && options.replicated) &&
+    require('./protected_fields').limitRefusal({ write: 'realm' });
+  if (limited) {
+    log.debug("Leaving remove(). It limits agents.");
+    return limited;
+  }
   // A REMOVAL ANOTHER PROCESS MADE IS ITS TO WRITE DOWN (#2403's follow-up).
   // Every purge is handed `{ replicated }`, and the two that delete rows
   // from the store (the keystore's and the used-assertion history's) leave

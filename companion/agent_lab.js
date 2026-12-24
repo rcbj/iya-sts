@@ -44,6 +44,9 @@
 //   POST ai/v1/chat/completions, *  a2a/{peer}
 //                                       the gateway, in front of the model
 //                                       and in front of a peer
+//   POST signals                        what the realm tells the gateway
+//                                       (agent_signals.js), and `_signals`,
+//                                       the stream it comes on
 //   GET  landed                         where a sign-in for an application
 //                                       of the lab ends
 //   POST _peers                         names the peers, once a caller knows
@@ -52,7 +55,10 @@
 //   POST _arrived                       what reached each party
 //                                       (agent_arrivals.js)
 //   POST _fault                         `{ party, fault }`: `down`,
-//                                       `cut-off` or ''
+//                                       `cut-off`, `signature-only` or ''.
+//                                       `signature-only` is a gateway or a
+//                                       service that checks a token and never
+//                                       asks whether it still stands
 //
 // SEVERAL LABS AT ONCE. `_setup` may name one, whose paths are then
 // `/agent-lab/labs/{lab}/...`; the paths above are the lab called "default".
@@ -87,6 +93,7 @@ const { AgentIssuers } = require("./agent_issuers.js");
 const { AgentModel } = require("./agent_model.js");
 const { AgentOutbound } = require("./agent_outbound.js");
 const { AgentPeers } = require("./agent_a2a.js");
+const { AgentSignals } = require("./agent_signals.js");
 const agentServices = require("./agent_services.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
@@ -99,7 +106,7 @@ const DEFAULT = "default";
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MODES = ["enforce", "passthrough"];
 const TOOL_MEMBERS = ["audience", "scope", "operation"];
-const FAULTS = ["", "down", "cut-off"];
+const FAULTS = ["", "down", "cut-off", "signature-only"];
 
 /**
  * Whether a request target is the lab's.
@@ -180,6 +187,7 @@ class Lab {
     this.runner = new AgentRunner(this);
     this.origin = String((opts || {}).publicUrl || "") + this.path;
     this.arrivals = new AgentArrivals();
+    this.signals = new AgentSignals(this);
     this.faults = new Map();
     this.services = new agentServices.AgentServices(this);
     this.model = new AgentModel(this);
@@ -213,7 +221,10 @@ class Lab {
     });
     const agents = rows(b.agents).map(function (one) {
       return { name: String(one.name || ""),
-               client: String(one.client || "") };
+               client: String(one.client || ""),
+               // Its own address, for a token another agent hands it. Left
+               // out, it is handed one for the gateway.
+               audience: String(one.audience || "") };
     });
     const mode = String(b.mode || MODES[0]);
     const services = agentServices.read(rows(b.services), origin);
@@ -261,7 +272,10 @@ class Lab {
       agents: agents, discovery: String(b.discovery || "list"),
       services: services.services, model: model,
       gateway: { audience: String(gateway.audience),
-                 client: String(gateway.client) } } };
+                 client: String(gateway.client),
+                 // What an agent asks for at the gateway; left out, it is
+                 // the scope of the tool it is about to call.
+                 scope: String(gateway.scope || "") } } };
   }
 
   /**
@@ -307,7 +321,7 @@ class Lab {
    * What is wrong with a party on purpose.
    *
    * @param {string} party - as `agent_arrivals.js` names it
-   * @returns {string} `down`, `cut-off` or ''
+   * @returns {string} one of `FAULTS`
    */
   faultOf(party) {
     log.debug("Entering Lab.faultOf(). " + party);
@@ -335,6 +349,9 @@ class Lab {
     } else if (path === "/_outbound") {
       const why = this.outbound.setup(rows(b.routes));
       out = { ok: !why, why: why };
+    } else if (path === "/_signals") {
+      const why = this.signals.setup(b);
+      out = { ok: !why, why: why };
     } else if (path === "/_fault") {
       const fault = String(b.fault || "");
       const known = FAULTS.indexOf(fault) >= 0 && !!b.party;
@@ -360,13 +377,14 @@ class Lab {
    */
   async party(path, request) {
     log.debug("Entering Lab.party(). " + path);
-    const found = new RegExp("^/(services|model|peers|issuers|a2a|outbound)" +
-      "(?:/([^/]*)(.*))?$").exec(path) || [];
+    const found = new RegExp("^/(services|model|peers|issuers|a2a|" +
+      "outbound|signals)(?:/([^/]*)(.*))?$").exec(path) || [];
     const name = decodeURIComponent(found[2] || "");
     const rest = found[3] || "";
     const party = { services: "service:" + name, model: "model",
                     peers: "peer:" + name, issuers: "issuer:" + name,
-                    outbound: "outbound:" + name }[found[1]];
+                    outbound: "outbound:" + name,
+                    signals: "signals" }[found[1]];
     let out = null;
     if (party && this.faultOf(party) === "down") {
       this.arrivals.add(party, request).why = "down";
@@ -381,6 +399,8 @@ class Lab {
       out = this.issuers.handle(name, rest, request);
     } else if (found[1] === "outbound" && !rest) {
       out = await this.outbound.handle(name, request);
+    } else if (path === "/signals" && request.method === "POST") {
+      out = await this.signals.receive(request);
     } else if (found[1] === "a2a" && this.peers.peers.has(name)) {
       out = await this.gateway.hand(name, rest, request);
     } else if (path === "/landed" && request.method === "GET") {
@@ -617,7 +637,8 @@ class AgentLab {
         "services/{name}/mcp", "model/v1/chat/completions", "peers/{name}",
         "issuers/{name}/{jwks, authorize, token}",
         "ai/v1/chat/completions", "a2a/{peer}", "POST outbound/{route}",
-        "POST _peers", "POST _outbound", "POST _arrived",
+        "POST signals", "POST _signals", "POST _peers", "POST _outbound",
+        "POST _arrived",
         "POST _fault"].map(function (one) {
         return "<li><code>" + util.esc(one) + "</code></li>";
       }).join("") + "</ul><h2>Scripts</h2><ul>" +
