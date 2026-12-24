@@ -20793,7 +20793,7 @@ op `getIssuedSet`(@js(#{`examples`:#["no-such-set"]}) `parameters/0/schema`: str
   #{
     `operationId`:"revokeToken",
     `summary`:"Revoke one token",
-    `description`:"By `jti`, or by pasting the whole token — what somebody has in their hand when they want a token invalidated is the token, not its identifier. A pasted token's SIGNATURE IS NOT VERIFIED and that is safe rather than sloppy: the only thing read out of it is the `jti`, which is then looked up in this service's own registry, so a forged token yields an identifier this service never issued and revoking one of those invalidates nothing.\n\nThis is the SAME revocation set RFC 7009's /oauth2/revoke writes to, so the token immediately introspects as inactive, is refused by UserInfo with `invalid_token`, and fails the refresh grant with `invalid_grant`.\n\n**Mirrors** `POST /admin/tokens` on the admin console.",
+    `description`:"By `jti`, or by pasting the whole token — what somebody has in their hand when they want a token invalidated is the token, not its identifier. Only the `jti` is read out of a pasted token.\n\n**Revoke a token in the realm that issued it.** A pasted token that this realm neither recorded nor signed is refused, nothing is changed, and the refusal names the realm to do it in where the token's issuer does.\n\nThis is the SAME revocation set RFC 7009's /oauth2/revoke writes to, so the token immediately introspects as inactive, is refused by UserInfo with `invalid_token`, and fails the refresh grant with `invalid_grant`.\n\n**Mirrors** `POST /admin/tokens` on the admin console.",
     `tags`:#["Tokens"],
     `responses`:#{
       `200`:#{
