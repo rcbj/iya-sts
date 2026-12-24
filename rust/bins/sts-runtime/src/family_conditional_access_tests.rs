@@ -608,7 +608,9 @@ async fn owed_over_a_restart(mode: &str, url: &str) {
     let mut ended = std::collections::BTreeSet::new();
     for at in [&one, &two] {
         at.persistence.sync_now().await;
-        assert!(!is_live(at, &id), "{mode}: the session is ended");
+        // The scheduler's job may have taken the reaction first, and be
+        // ending the session still.
+        until("the session is ended", || !is_live(at, &id)).await;
         let rows = realm::run_sync(here.clone(), || at.audit.list());
         let done = rows.into_iter().filter(|row| {
             row.action == "risk.response"
