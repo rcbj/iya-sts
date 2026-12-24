@@ -434,9 +434,11 @@ impl Credentials {
     }
 
     /// The key of a pending enrolment of `kind`, beside the authenticator
-    /// app's in one store. A NUL cannot be in a name.
+    /// app's in one store: no name in that store has a capital letter. Every
+    /// database can store it, which a NUL would not let PostgreSQL do.
     fn code_key(kind: &str, username: &str) -> String {
-        format!("{kind}\u{0}{}", Credentials::pending_key_of(username))
+        let kind = kind.to_ascii_uppercase();
+        format!("{kind} {}", Credentials::pending_key_of(username))
     }
 
     fn hold_pending(&self, kind: &str, name: &str, held: Json) {
@@ -456,7 +458,10 @@ impl Credentials {
 
     fn abandon_code(&self, kind: &str, username: &str) {
         let view = self.d.pending.totp.in_realm(&self.d.env.realm_id());
-        view.delete(&Credentials::code_key(kind, username));
+        let key = Credentials::code_key(kind, username);
+        if view.has(&key) {
+            view.delete(&key);
+        }
     }
 
     /// The counter of one credential raised in the ambient realm.

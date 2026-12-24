@@ -312,6 +312,23 @@ impl Recheck<'_> {
     }
 }
 
+/// The later of two marks. Any of them asks for one more recheck, so of two
+/// people who register at once neither is refused for the other's.
+// Hot path (every registration of a chain): no span.
+pub(super) fn later_mark(mine: &Json, theirs: &Json) -> Json {
+    let when = |row: &Json| {
+        (
+            row["at"].as_i64().unwrap_or(0),
+            string_or(row.get("mark"), ""),
+        )
+    };
+    if when(mine) >= when(theirs) {
+        mine.clone()
+    } else {
+        theirs.clone()
+    }
+}
+
 impl Risk {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn audit(&self, event: Json) {

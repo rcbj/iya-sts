@@ -565,21 +565,42 @@ impl Credentials {
             }
         };
         raw.iter()
-            .filter_map(|v| {
-                let text = v.as_str()?;
-                let mut parsed: Json = serde_json::from_str(text).ok()?;
-                if js::truthy_opt(parsed.get("credentialId"))
-                    && js::truthy_opt(parsed.get("publicKeyJwk"))
-                {
-                    if let Some(o) = parsed.as_object_mut() {
-                        o.shift_remove("role");
-                    }
-                    Some(parsed)
-                } else {
-                    None
-                }
-            })
+            .filter_map(|v| Self::stored_key(v.as_str()?))
             .collect()
+    }
+
+    /// One stored row read; `None` where it is no key.
+    fn stored_key(text: &str) -> Option<Json> {
+        let mut parsed: Json = serde_json::from_str(text).ok()?;
+        if !js::truthy_opt(parsed.get("credentialId"))
+            || !js::truthy_opt(parsed.get("publicKeyJwk"))
+        {
+            return None;
+        }
+        if let Some(o) = parsed.as_object_mut() {
+            o.shift_remove("role");
+        }
+        Some(parsed)
+    }
+
+    /// A person's keys changed in one write, over the keys the entry holds
+    /// at that write: what the directory answered, or `None` where `change`
+    /// asked for none.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn change_keys(
+        &self,
+        username: &str,
+        change: &mut dyn FnMut(&[Json]) -> Option<Vec<Json>>,
+    ) -> Result<Option<Json>, String> {
+        let Some(directory) = &self.d.directory else {
+            return Ok(None);
+        };
+        directory.change_webauthn(&trimmed(username), &mut |rows| {
+            let held: Vec<Json> =
+                rows.iter().filter_map(|r| Self::stored_key(r)).collect();
+            let kept = change(&held)?;
+            Some(kept.iter().map(Json::to_string).collect())
+        })
     }
 
     /// `keyUses(held)`: how many keys count for each use the WebAuthn
@@ -819,22 +840,14 @@ impl Credentials {
         credential_id: &str,
         mutate: impl FnOnce(&mut Json) -> bool,
     ) -> Result<Option<Json>, String> {
-        let Some(directory) = &self.d.directory else {
-            return Ok(None);
-        };
-        let mut keys = self.keys_of(username);
-        let Some(found) = keys.iter_mut().find(|k| {
-            js::string_or_empty(k.get("credentialId")) == credential_id
-        }) else {
-            return Ok(None);
-        };
-        if !mutate(found) {
-            return Ok(None);
-        }
-        let values: Vec<String> = keys.iter().map(Json::to_string).collect();
-        directory
-            .replace_webauthn(&trimmed(username), &values)
-            .map(Some)
+        let mut mutate = Some(mutate);
+        self.change_keys(username, &mut |held| {
+            let mut keys = held.to_vec();
+            let found = keys.iter_mut().find(|k| {
+                js::string_or_empty(k.get("credentialId")) == credential_id
+            })?;
+            mutate.take()?(found).then_some(keys)
+        })
     }
 
     /// The whole set of a person's keys, written at once.

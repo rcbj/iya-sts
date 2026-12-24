@@ -302,11 +302,31 @@ fn key_of(sub: &str, anchor: &str) -> String {
 }
 
 // A hot path, read many times to an answer; no span.
-pub(crate) fn trusted(anchors: &[Anchor]) -> Vec<TrustAnchor> {
-    anchors.iter().map(|one| one.trusted.clone()).collect()
+/// Whether a Trust Anchor is known by no key.
+fn is_bare(anchor: &Anchor) -> bool {
+    let keys = anchor.trusted.jwks.get("keys").and_then(Json::as_array);
+    keys.is_none_or(Vec::is_empty)
 }
 
 impl Entity {
+    /// The Trust Anchors a chain is checked against. A realm of this
+    /// service that has no key yet is given its first one here: made while
+    /// the chain is built, it would sign what these anchors do not know.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) async fn trusted_anchors(&self) -> Vec<TrustAnchor> {
+        let mut anchors = self.anchors();
+        let mut made = false;
+        for one in anchors.iter().filter(|one| is_bare(one)) {
+            if let Some(realm) = &one.local_realm {
+                made |= self.host.signer(realm).await.is_some();
+            }
+        }
+        if made {
+            anchors = self.anchors();
+        }
+        anchors.into_iter().map(|one| one.trusted).collect()
+    }
+
     /// An entity resolved to one of the anchors named, or of the realm's
     /// where none is: kept while its chain lives, and walked for otherwise.
     /// `discover` is whether the walk may fetch from other entities.
@@ -317,7 +337,7 @@ impl Entity {
         anchor_ids: &[String],
         discover: bool,
     ) -> Result<Arc<Resolution>, Denied> {
-        let mut anchors = trusted(&self.anchors());
+        let mut anchors = self.trusted_anchors().await;
         if !anchor_ids.is_empty() {
             anchors.retain(|one| anchor_ids.contains(&one.entity_id));
         }

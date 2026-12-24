@@ -15,6 +15,7 @@ use sts_crypto::keys::JwsKey;
 use sts_directory::EntryExt as _;
 use sts_oidfed::federation_keys::{make, opened, ROTATE_NOW_JOB};
 use sts_oidfed::registration::EXPIRE_JOB;
+use sts_store::persistence::LiveDirectory as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -387,6 +388,38 @@ async fn trusted_through_another(units: bool) {
         assert!(events.contains(told), "{told}: {events}");
     }
     on.stop().await;
+}
+
+/// Trusted by itself, a realm whose keys have all run out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_realm_with_no_key_is_its_own_trust_anchor() {
+    for units in [false, true] {
+        let on = Service::start(plain(units)).await;
+        on.realm("fresh", json!({ "oidfed.realmsAreSubordinates": false }));
+        on.configuration("/realm/fresh").await;
+        let registry = &on.stack.registry;
+        let base = registry.base_dn_of(&registry.get("fresh").unwrap());
+        let key = format!("cn=keys,ou=oidfed,{base}").to_lowercase();
+        let ended = |row: &String| {
+            let row: Json = serde_json::from_str(row).unwrap();
+            let gone = json!({ "state": "retired", "publishedUntil": 1 });
+            with(row, gone).to_string()
+        };
+        on.stack.directory.update_entry("fresh", &key, &mut |held| {
+            let mut entry = held.cloned().unwrap();
+            let rows = entry.attributes.get_mut("stsoidfedkeys").unwrap();
+            *rows = rows.iter().map(ended).collect();
+            Some(Some(entry))
+        });
+        on.stack.persistence.directory_changed(Some(&key));
+
+        let id = format!("{ROOT}/realm/fresh");
+        let asked = [("sub", id.as_str()), ("trust_anchor", id.as_str())];
+        let said = on.get("/realm/fresh/oidfed/resolve", &asked).await;
+        let said = said.signed("resolve-response+jwt");
+        assert_eq!(said["sub"], json!(id));
+        on.stop().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

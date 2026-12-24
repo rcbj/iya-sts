@@ -23,7 +23,7 @@
 //! blocking pool.
 
 use std::collections::HashMap;
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value as Json};
@@ -32,7 +32,7 @@ use sts_cluster::scheduler::ClaimRefused;
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm;
-use sts_core::unit::Ended;
+use sts_core::unit::{self, Ended};
 use tokio::runtime::Handle;
 
 use crate::catalog::Catalog;
@@ -820,6 +820,13 @@ impl Reports {
                 }
             };
             let work = async {
+                // Before it is read: an edit under way is waited for, and
+                // one that comes waits for this.
+                let one = self.defining.clone().lock_owned().await;
+                let _one = unit::hold_once(
+                    Arc::as_ptr(&self.defining) as usize,
+                    || one,
+                );
                 let row = self.definition(id)?;
                 (slot_of(&row) == Some(slot)).then(|| self.due(&row, slot))
             };

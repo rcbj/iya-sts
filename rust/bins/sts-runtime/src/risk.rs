@@ -455,7 +455,10 @@ impl Risk {
             rechecked: RealmMap::new(
                 &parts.lifecycle,
                 &parts.handles,
-                StoreSpec::persisted("devices.androidRecheck"),
+                StoreSpec {
+                    merge_row: Some(Arc::new(android::later_mark)),
+                    ..StoreSpec::persisted("devices.androidRecheck")
+                },
             ),
             settings: parts.settings,
             mode: parts.mode,

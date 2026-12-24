@@ -229,12 +229,28 @@ impl Database {
     /// One table of it is gone from here on: a store that cannot answer.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(crate) async fn lose(&self, table: &str) {
-        let gone = format!("DROP TABLE {table}");
+        self.told(&format!("DROP TABLE {table}")).await;
+    }
+
+    /// Nothing can be stored in a table, or it can again.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) async fn set_away(&self, table: &str, away: bool) {
+        let elsewhere = format!("{table}_away");
+        let mut names = [table, elsewhere.as_str()];
+        if !away {
+            names.reverse();
+        }
+        let [from, to] = names;
+        self.told(&format!("ALTER TABLE {from} RENAME TO {to}"))
+            .await;
+    }
+
+    async fn told(&self, sql: &str) {
         if let Engine::Mariadb = self.engine {
             let mut own = connect_mariadb(&self.url).await;
-            own.query_drop(gone).await.unwrap();
+            own.query_drop(sql).await.unwrap();
         } else {
-            connect(&self.url).await.batch_execute(&gone).await.unwrap();
+            connect(&self.url).await.batch_execute(sql).await.unwrap();
         }
     }
 

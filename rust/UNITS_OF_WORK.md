@@ -249,6 +249,31 @@ out does not begin it again for the next. A read that fails is asked again ten
 times a second. At the limit the unit is not kept, and the refusal says which
 it was: a log that could not be read, or one that was still being read.
 
+**A request does not lose to the service's own housekeeping.** A job that
+writes a row a request writes too gives way, one of four ways. A row that is
+written once, or only ever moves on, has a `merge_row`, so two that take it
+out both succeed (`uma.rpts`, `report.waiting`, `devices.androidRecheck`). A
+sweep takes a row out by `evict()`, outside its unit, and passes over one that
+an operation has written and not ended with (conditional access's signals and
+restrictions). A job that edits a row people edit takes the same lock, held to
+the end of the unit (`report.definitions`). And a job over the people is a
+unit per person, tried again over what was written meanwhile (evidence
+retention). A lock and a mark are one process's: at two nodes the later
+commit of the two is still refused where the store has no merge.
+
+**An index row is not stored before what it was made from.** Outside a unit a
+flush takes whatever is marked by then, so whoever files a row from an entry
+says first that the entry is owed (`directory_changed()`).
+
+**A write that was not stored is not acted on.** Outside a unit a change is in
+memory before it is in the store, and a flush that fails keeps it for the
+next one. Until then no other node has it. So whoever holds a claim for a
+change waits for the store before the claim is given back, and where the
+store refused, either the memory is put back as it was (the Federation
+Entity Keys, which would sign what nobody can verify) or the act has failed
+and the claim is left to run out (conditional access's documents, a resource
+owner's turn, a device's key).
+
 ### 5.4 What is not in the write set
 
 * **Independent stores** keep Node's declaration, at the store: replay caches,
@@ -295,6 +320,10 @@ gives: nothing changes between two `await`s, and anything may change at one.
 A list (a console page, a search) merges the unit's own writes over the shared
 rows. The ordinary request has written nothing, and pays one check.
 
+The directory has two copies that are read as a whole: the administrator's
+and the families'. A request of `/admin-api` brings both up to what is
+committed before it reads, so a page shows what the request before it did.
+
 ### 5.6 Work started by a unit
 
 `tokio::spawn` does not carry a task-local. A task started inside a unit would
@@ -308,9 +337,12 @@ refuses a bare `tokio::spawn` in a crate that writes:
 `outside()`, `checkpoint()` and remote intents keep Node's meaning: commit what
 is written, make the call with no unit open, continue in a new unit.
 
-`outside()` and `step()` are awaited by the request's own task, never by work
-on a crypto thread: the commit waits for that work, so it would wait for
-itself. The console's acts (`Handler::Family`) run on one.
+`outside()` and `step()` are awaited by the request's own task or by the work
+it handed to a blocking thread and waits for (`Shared::waiting()`): a commit
+waits for the operation's work on other threads, and not for the one that asks
+for the commit, which writes nothing meanwhile and goes on in the new unit
+(`Membership` in `unit.rs`). Never by work on a crypto thread, which would keep
+that thread for as long as a partner takes.
 
 ### 5.7 A bulk operation
 

@@ -17,8 +17,16 @@
 //! door wrote a person, their row is filed again in the same unit of work,
 //! so the two stand or fall together. Who recorded a verification before the
 //! index existed is filed by the job's first run in the realm.
+//!
+//! **A ROW IS FILED FROM THE ENTRY AS IT IS, AND THE ENTRY IS LOOKED AT
+//! AGAIN** ([`Due::file_now`]): somebody may write a person between the two,
+//! and a row older than its entry is one no run looks at. Whoever writes the
+//! entry later files it later, so of any number at once the last to file saw
+//! the entry that stands. The job files outside anybody's write, so it asks
+//! again once what the other nodes committed is here
+//! ([`Verifications::settled`]), and marks nothing as done before.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::DateTime;
@@ -30,8 +38,10 @@ use sts_core::log::tag;
 use sts_core::realm;
 use sts_core::realm_store::{OnConflict, RealmMap, RealmView, StoreSpec};
 use sts_core::settings::Settings;
+use sts_core::unit::{self, Ended};
 use sts_directory::directory::Directory;
-use sts_directory::EntryExt;
+use sts_directory::entries::Field;
+use sts_directory::{EntryExt, LiveIndex};
 use sts_mgmt_api::identity_verifications as ida;
 use sts_oauth::identity_assurance::ATTRIBUTE;
 use sts_store::live_directory::EntryWrite;
@@ -56,13 +66,18 @@ const SHARDS: u64 = 32;
 /// `CommonProperties.PEOPLE_PER_RUN`: the rest wait for the next run.
 const PEOPLE_PER_RUN: usize = 2000;
 const TIMEOUT_S: f64 = 900.0;
+/// How often a person is filed again who is written meanwhile.
+const TRIES: usize = 8;
 const BACKFILL_KEY: &str = "$backfill$";
 const CURSOR_KEY: &str = "$cursor$";
 
 /// The index.
 pub(crate) struct Due {
     rows: RealmMap<Json>,
+    people: Arc<LiveIndex>,
     settings: Arc<Settings>,
+    /// Says that an entry, by its key, is still to be stored.
+    owed: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 fn text<'a>(row: &'a Json, name: &str) -> &'a str {
@@ -113,64 +128,81 @@ pub(crate) fn filed_under(row: &Json, key: &str) -> Vec<String> {
     vec![format!("v:{day}:{shard:02}")]
 }
 
-/// Who a person's entry is, and their verifications.
+/// What a person's entry says of their row.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Holder {
-    subject: String,
     username: String,
-    records: Vec<Json>,
+    /// When the oldest evidence was verified; `None` where there is none.
+    oldest: Option<i64>,
 }
 
-impl Holder {
-    /// `None` for an entry that holds none, or that is nobody's.
-    fn of(dn: &str, first: impl Fn(&str) -> Option<String>) -> Option<Holder> {
-        let raw = first(&ATTRIBUTE.to_lowercase())?;
-        let uuid = first("entryuuid").filter(|uuid| !uuid.is_empty())?;
-        let bare = uuid.strip_prefix("urn:uuid:").unwrap_or(&uuid);
-        let username =
-            first("uid").unwrap_or_else(|| Directory::username_of_dn(dn));
-        Some(Holder {
-            subject: format!("urn:uuid:{bare}"),
-            records: ida::records_of(&raw, &username),
-            username,
-        })
-    }
+// A hot path (every write of the directory), so it carries no span.
+fn subject_of(entry: &StoredEntry) -> Option<String> {
+    let uuid = entry.entry_uuid();
+    let bare = uuid.strip_prefix("urn:uuid:").unwrap_or(&uuid);
+    (!bare.is_empty()).then(|| format!("urn:uuid:{bare}"))
+}
 
-    fn stored(entry: &StoredEntry) -> Option<Holder> {
-        Holder::of(&entry.dn, |name| {
-            let held = entry
-                .attributes
-                .iter()
-                .find(|(held, _)| held.eq_ignore_ascii_case(name));
-            held.and_then(|(_, values)| values.first().cloned())
-        })
+// Hot path (every write of a person who holds one): no span.
+fn holder(entry: &StoredEntry) -> Holder {
+    let username = entry
+        .first("uid")
+        .map_or_else(|| Directory::username_of_dn(&entry.dn), str::to_string);
+    let raw = entry.first(&ATTRIBUTE.to_lowercase()).unwrap_or("");
+    let records = ida::records_of(raw, &username);
+    Holder {
+        oldest: ida::oldest_evidence(&records),
+        username,
     }
+}
+
+/// Whose row a write may have moved: a write that leaves the verifications
+/// and the name as they were files nothing, so it does not put the row it
+/// saw over one that another unit of work filed since.
+// A hot path (every write of the directory), so it carries no span.
+fn moved(write: &EntryWrite) -> [Option<String>; 2] {
+    let (before, after) = (write.before.as_deref(), write.after.as_deref());
+    let ida = ATTRIBUTE.to_lowercase();
+    let holds = |one: &StoredEntry| one.first(&ida).is_some();
+    if !before.is_some_and(holds) && !after.is_some_and(holds) {
+        return [None, None];
+    }
+    if let (Some(was), Some(is)) = (before, after) {
+        let same = ["entryuuid", "uid", ida.as_str()]
+            .iter()
+            .all(|name| was.values(name) == is.values(name));
+        if same && was.dn == is.dn {
+            return [None, None];
+        }
+    }
+    [before.and_then(subject_of), after.and_then(subject_of)]
 }
 
 impl Follower for Due {
     // A hot path (every write of the directory), so it carries no span.
     fn wrote(&self, realm: &str, writes: &[EntryWrite]) {
-        // Gone first: a rename is an entry gone and the same one under
+        // Each once: a rename is an entry gone and the same one under
         // another name.
-        let mut rows: BTreeMap<String, Option<Holder>> = BTreeMap::new();
+        let mut who = BTreeSet::new();
         for write in writes {
-            let before = write.before.as_deref().and_then(Holder::stored);
-            if let Some(one) = before {
-                rows.entry(one.subject).or_insert(None);
+            let moved = moved(write);
+            // NO ROW IS STORED BEFORE ITS ENTRY. Outside a unit each is
+            // stored by whichever flush comes next, and a job at another
+            // node that had the row and not the entry would file the person
+            // from the entry it has, over this row, and not look again.
+            if moved.iter().any(Option::is_some) {
+                (self.owed)(&write.key);
             }
-            let after = write.after.as_deref().and_then(Holder::stored);
-            if let Some(one) = after {
-                rows.insert(one.subject.clone(), Some(one));
+            who.extend(moved.into_iter().flatten());
+        }
+        for subject in who {
+            let now = chrono::Utc::now().timestamp_millis();
+            if !self.file_now(realm, &subject, now).1 {
+                tracing::warn!(
+                    "evidence retention: an entry never held still, so its \
+                     row may be older than it is."
+                );
             }
-        }
-        if rows.is_empty() {
-            return;
-        }
-        let now = chrono::Utc::now().timestamp_millis();
-        let view = self.rows.in_realm(realm);
-        for (subject, holder) in rows {
-            let (username, records) = holder
-                .map_or_else(Default::default, |h| (h.username, h.records));
-            self.file(&view, &subject, &username, &records, now);
         }
     }
 }
@@ -185,10 +217,45 @@ impl Due {
             )),
             ..StoreSpec::persisted(HANDLE)
         };
+        let persistence = deps.persistence.clone();
         Arc::new(Due {
             rows: RealmMap::new(&deps.lifecycle, &deps.handles, spec),
+            people: LiveIndex::new(deps.live.clone()),
             settings: deps.settings.clone(),
+            owed: Arc::new(move |key| {
+                persistence.directory_changed(Some(key));
+            }),
         })
+    }
+
+    /// What the entry of a person says now, whatever it is named; nothing
+    /// where there is none.
+    // Hot path (every write of a person who holds one): no span.
+    fn holder_now(&self, realm: &str, subject: &str) -> Holder {
+        let bare = subject.strip_prefix("urn:uuid:").unwrap_or(subject);
+        let written = format!("urn:uuid:{bare}");
+        let filed = |uuid: &str| {
+            let mut held = self.people.holding(realm, Field::Uuid, uuid);
+            held.pop().map(|(_, entry)| holder(&entry))
+        };
+        filed(bare).or_else(|| filed(&written)).unwrap_or_default()
+    }
+
+    /// Files a person from their entry as it is now, until it is still what
+    /// was filed. What was filed, and whether the entry held still.
+    // Hot path (every write of a person who holds one): no span.
+    fn file_now(&self, realm: &str, subject: &str, now: i64) -> (Holder, bool) {
+        let rows = self.rows.in_realm(realm);
+        let mut held = self.holder_now(realm, subject);
+        for _ in 0..TRIES {
+            self.file(&rows, subject, &held, now);
+            let is = self.holder_now(realm, subject);
+            if is == held {
+                return (held, true);
+            }
+            held = is;
+        }
+        (held, false)
     }
 
     /// `retentionDays()` of the ambient realm; 0 keeps evidence.
@@ -216,27 +283,27 @@ impl Due {
 
     /// `file()`: one person's row, from what their entry holds.
     // A hot path (every write of a person who holds one): no span.
-    pub(super) fn file(
+    fn file(
         &self,
         rows: &RealmView<Json>,
         subject: &str,
-        username: &str,
-        records: &[Json],
+        held: &Holder,
         now: i64,
     ) {
-        let Some(oldest) = ida::oldest_evidence(records) else {
+        let Some(oldest) = held.oldest else {
             if rows.has(subject) {
                 rows.delete(subject);
             }
             return;
         };
+        let username = &held.username;
         let verified_day = not_before(day_of(oldest), FLOOR_DAY);
         let floor = self.floor(rows, now);
         let shard = shard_of(subject);
         let is_filed = rows.get(subject).is_some_and(|held| {
             let day = text(&held, "day");
             held["verified"] == oldest
-                && text(&held, "username") == username
+                && text(&held, "username") == username.as_str()
                 && held["shard"] == shard
                 && day >= floor.as_str()
                 && day >= verified_day.as_str()
@@ -305,104 +372,210 @@ fn hint(rows: &RealmView<Json>, day: &str) {
     }
 }
 
+/// Whom a run filed, and from what.
+type Filed = BTreeMap<String, Holder>;
+
+/// What a run made of one person.
+struct Expired {
+    username: String,
+    removed: Vec<String>,
+    filed: Holder,
+}
+
 impl Verifications {
+    /// Files these from their entries as they are, on a thread that may
+    /// wait: many of them are read.
+    async fn file_all(
+        &self,
+        subjects: Vec<String>,
+        now: i64,
+    ) -> Result<Filed, String> {
+        let (due, realm) = (self.due.clone(), realm::current_id());
+        let work = move || {
+            let file = |subject: String| {
+                let filed = due.file_now(&realm, &subject, now).0;
+                (subject, filed)
+            };
+            subjects.into_iter().map(file).collect::<Filed>()
+        };
+        self.shared.waiting(String::new(), work).await
+    }
+
+    /// THE ROWS THIS RUN FILED STAND OVER THE ENTRIES AS EVERY NODE HAS
+    /// THEM. A node that wrote a person before these rows were stored is
+    /// here once this process has caught up, and the person is filed again;
+    /// one that writes them later files them later.
+    async fn settled(&self, mut filed: Filed, now: i64) -> Result<(), String> {
+        let persistence = &self.shared.deps.persistence;
+        for _ in 0..TRIES {
+            if filed.is_empty() {
+                return Ok(());
+            }
+            persistence.settle_writes().await?;
+            let read = persistence.caught_up(unit::time()).await;
+            read.map_err(|why| {
+                format!("what other nodes wrote was not read: {why:?}")
+            })?;
+            let (due, realm) = (self.due.clone(), realm::current_id());
+            let look = move || {
+                filed.retain(|subject, was| {
+                    due.holder_now(&realm, subject) != *was
+                });
+                let rows = due.rows.in_realm(&realm);
+                for (subject, was) in &mut filed {
+                    // Written whatever this process has: what is stored may
+                    // be the row it filed before.
+                    rows.delete(subject);
+                    *was = due.file_now(&realm, subject, now).0;
+                }
+                filed
+            };
+            filed = self.shared.waiting(String::new(), look).await?;
+        }
+        match filed.len() {
+            0 => Ok(()),
+            n => Err(format!("{n} entries never held still")),
+        }
+    }
+
     /// `backfill()`: whoever holds a verification, filed once in a realm.
     /// How many were read.
-    fn file_the_holders(&self, rows: &RealmView<Json>, now: i64) -> usize {
+    async fn file_the_holders(
+        &self,
+        rows: &RealmView<Json>,
+        now: i64,
+    ) -> Result<usize, String> {
         let is_done = rows
             .get(BACKFILL_KEY)
             .is_some_and(|mark| mark["done"] == true);
         if is_done {
-            return 0;
+            return Ok(0);
         }
-        let holders = self.shared.door.read(|tree, r| {
-            tree.realms()[r]
-                .entries
-                .values()
-                .filter_map(|entry| {
-                    Holder::of(&entry.dn, |name| {
-                        entry.first(name).map(str::to_string)
-                    })
-                })
-                .collect::<Vec<Holder>>()
-        });
+        let shared = self.shared.clone();
+        let read = move || {
+            shared.door.read(|tree, r| {
+                let ida = ATTRIBUTE.to_lowercase();
+                tree.realms()[r]
+                    .entries
+                    .values()
+                    .filter(|entry| entry.first(&ida).is_some())
+                    .filter_map(subject_of)
+                    .collect::<Vec<String>>()
+            })
+        };
         // Not read is not nobody: the next run asks again.
-        let Some(holders) = holders else {
+        let Some(who) = self.shared.waiting(String::new(), read).await? else {
             tracing::warn!(
                 "evidence retention: the directory could not be read, so \
                  who holds a verification is filed by a later run."
             );
-            return 0;
+            return Ok(0);
         };
-        for one in &holders {
-            let who = (&one.subject, &one.username);
-            self.due.file(rows, who.0, who.1, &one.records, now);
-        }
+        let count = who.len();
+        let filed = self.file_all(who, now).await?;
+        self.settled(filed, now).await?;
         rows.set(BACKFILL_KEY, json!({ "cursor": "", "done": true }));
-        holders.len()
+        Ok(count)
     }
 
-    /// One person's evidence, off every record of theirs that is due.
+    /// One person's evidence, off every record of theirs that is due, and
+    /// their row from what is left, whether or not the entry moved.
     fn expire(
         &self,
-        who: &str,
+        subject: &str,
         cutoff: i64,
         now: i64,
-    ) -> Result<Vec<String>, String> {
-        let held = |tree: &Directory, r: usize| super::held(tree, r, who);
+    ) -> Result<Expired, String> {
+        let _turn = self.shared.door.turn();
+        let here = realm::current_id();
+        // By whatever name they have by now.
+        let username = self.due.holder_now(&here, subject).username;
+        let held = |tree: &Directory, r| super::held(tree, r, &username);
+        self.shared.door.refresh();
         let records = self.shared.door.read(held).flatten();
         let records = records.unwrap_or_default();
-        if ida::without_evidence(&records, cutoff, now).0.is_empty() {
-            return Ok(Vec::new());
+        let mut removed = Vec::new();
+        if !ida::without_evidence(&records, cutoff, now).0.is_empty() {
+            let done = self.act(Turn::Held, &username, |held| {
+                Ok(ida::without_evidence(held, cutoff, now))
+            });
+            let written;
+            (removed, written) = done?;
+            self.announce(&username, &written);
         }
-        let done = self.act(Turn::Held, who, |held| {
-            Ok(ida::without_evidence(held, cutoff, now))
-        });
-        let (removed, written) = done?;
-        self.announce(who, &written);
-        Ok(removed)
+        Ok(Expired {
+            filed: self.due.file_now(&here, subject, now).0,
+            username,
+            removed,
+        })
+    }
+
+    /// [`Verifications::expire`] in a unit of work of its own, and again
+    /// over what somebody else wrote to the person meanwhile.
+    async fn expired(
+        self: &Arc<Self>,
+        subject: &str,
+        cutoff: i64,
+        now: i64,
+    ) -> Result<Expired, String> {
+        let mut why = String::new();
+        for _ in 0..TRIES {
+            let (me, subject) = (self.clone(), subject.to_string());
+            let work = self.shared.waiting(String::new(), move || {
+                me.expire(&subject, cutoff, now)
+            });
+            let work = async { work.await.and_then(|done| done) };
+            let units = &self.shared.deps.units;
+            match units.run(JOB, work, Result::is_ok).await {
+                Ended::Committed(out) | Ended::RolledBack(out) => return out,
+                Ended::Refused(_, refusal) => {
+                    why = refusal.to_string();
+                    if !refusal.is_of_the_work() {
+                        break;
+                    }
+                }
+            }
+        }
+        Err(why)
     }
 
     /// `expireAsync()` in the ambient realm.
-    fn retain(&self, ctx: &RunContext) -> Json {
+    async fn retain(
+        self: &Arc<Self>,
+        ctx: &RunContext,
+    ) -> Result<Json, String> {
         let rows = self.due.rows.in_realm(&realm::current_id());
         let now = chrono::Utc::now().timestamp_millis();
-        let filed = self.file_the_holders(&rows, now);
+        let filed = self.file_the_holders(&rows, now).await?;
         let days = self.due.days();
         if days == 0 {
-            return json!({ "ok": true, "skipped": "kept",
-                           "backfilled": filed, "removed": 0 });
+            return Ok(json!({ "ok": true, "skipped": "kept",
+                              "backfilled": filed, "removed": 0 }));
         }
         let cutoff = now - days * DAY_MS;
         let cutoff_day = day_of(cutoff);
         let found = self.due.due(&rows, &cutoff_day);
         let (mut people, mut removed, mut failed) = (0, 0, 0);
+        let mut done = Filed::new();
         for (subject, row) in &found.rows {
             // Another node has the run now, and the cursor with it.
             if !(ctx.still_owner)() {
-                return json!({ "ok": false, "removed": removed,
-                               "error": "the run is another node's now" });
+                return Ok(json!({ "ok": false, "removed": removed,
+                    "error": "the run is another node's now" }));
             }
-            let who = text(row, "username");
-            match self.expire(who, cutoff, now) {
-                Ok(gone) => {
-                    // From what is left, whether or not the entry moved.
-                    let held = self
-                        .shared
-                        .door
-                        .read(|tree, r| super::held(tree, r, who));
-                    let held = held.flatten().unwrap_or_default();
-                    self.due.file(&rows, subject, who, &held, now);
-                    if gone.is_empty() {
+            match self.expired(subject, cutoff, now).await {
+                Ok(one) => {
+                    done.insert(subject.clone(), one.filed);
+                    if one.removed.is_empty() {
                         continue;
                     }
                     people += 1;
-                    removed += gone.len();
-                    self.say_expired(who, days, Ok(&gone));
+                    removed += one.removed.len();
+                    self.say_expired(&one.username, days, Ok(&one.removed));
                 }
                 Err(why) => {
                     failed += 1;
-                    self.say_expired(who, days, Err(&why));
+                    self.say_expired(text(row, "username"), days, Err(&why));
                     // Behind the cursor it would never be read.
                     if text(row, "day") < cutoff_day.as_str() {
                         let mut row = row.clone();
@@ -413,18 +586,20 @@ impl Verifications {
                 }
             }
         }
+        // The cursor passes nobody whose row is not known to stand.
+        self.settled(done, now).await?;
         rows.set(CURSOR_KEY, json!({ "day": found.stopped }));
         let held = usize::from(!found.is_complete);
         self.say_run(days, (people, removed, failed), held, &found);
         let cutoff = DateTime::from_timestamp_millis(cutoff)
             .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
-        json!({
+        Ok(json!({
             "ok": true, "days": days, "cutoff": cutoff,
             "backfilled": filed, "backfillDone": rows.has(BACKFILL_KEY),
             "due": found.rows.len(), "people": people, "removed": removed,
             "failed": failed, "held": held, "read": found.rows.len(),
             "cursor": found.stopped,
-        })
+        }))
     }
 
     fn keep_row(&self, mut row: Json) {
@@ -535,19 +710,14 @@ pub(super) fn job(family: &Arc<Verifications>) -> JobSpec {
         let family = family.clone();
         Box::pin(async move {
             family.shared.deps.oauth.reload_directory();
-            let shared = family.shared.clone();
-            let work = move || family.retain(&ctx);
-            shared
-                .waiting(String::new(), work)
-                .await
-                .inspect_err(|why| {
-                    tracing::error!(
-                        "{}evidence retention: the run in the \"{}\" realm \
+            family.retain(&ctx).await.inspect_err(|why| {
+                tracing::error!(
+                    "{}evidence retention: the run in the \"{}\" realm \
                      failed: {why}",
-                        tag(codes::STS_RETAIN_0002),
-                        realm::current_id()
-                    );
-                })
+                    tag(codes::STS_RETAIN_0002),
+                    realm::current_id()
+                );
+            })
         })
     }));
     job

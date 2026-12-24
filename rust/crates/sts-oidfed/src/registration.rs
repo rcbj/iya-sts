@@ -23,7 +23,7 @@ use crate::entity_statement::{
 };
 use crate::properties::MAX_JWKS_KEYS;
 use crate::refused::Denied;
-use crate::resolving::{trusted, Reach};
+use crate::resolving::Reach;
 use crate::text::{as_object, field, said, strings_of};
 use crate::trust_chain::{validate, Broken, Chain, Fetched, Given, Walk};
 
@@ -298,7 +298,7 @@ impl Entity {
         jwts: Vec<String>,
         audience: Option<&str>,
     ) -> Result<Chain, Broken> {
-        let anchors = trusted(&self.anchors());
+        let anchors = self.trusted_anchors().await;
         let audience = audience.map(str::to_string);
         let clock = reach.clock();
         let checked = reach
@@ -320,7 +320,7 @@ impl Entity {
         let got = match presented {
             Some(jwts) => self.validated(&reach, jwts, given.audience).await,
             None => {
-                let anchors = trusted(&self.anchors());
+                let anchors = self.trusted_anchors().await;
                 let mut walk = Walk::default();
                 reach.resolve(client_id, &anchors, given, &mut walk).await
             }

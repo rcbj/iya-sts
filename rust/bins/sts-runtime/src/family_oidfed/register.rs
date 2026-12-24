@@ -152,6 +152,35 @@ impl Register {
         Ok(changed)
     }
 
+    /// The entry a realm's key table is on.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn keys_entry(&self, id: &str) -> Option<Arc<StoredEntry>> {
+        let (one, base) = self.realm(id)?;
+        let dn = Register::dn_of(&Kind::Keys.cn_of(""), &base);
+        self.live.row(&one.id, &dn.to_lowercase())
+    }
+
+    /// Makes that entry `was` again, or none, while it is still `now`;
+    /// whether it did.
+    #[tracing::instrument(level = "debug", skip(self, now, was))]
+    pub fn put_back_keys(
+        &self,
+        id: &str,
+        now: Option<&StoredEntry>,
+        was: Option<&StoredEntry>,
+    ) -> bool {
+        let Some((one, base)) = self.realm(id) else {
+            return false;
+        };
+        let dn = Register::dn_of(&Kind::Keys.cn_of(""), &base);
+        let key = dn.to_lowercase();
+        let done = self.live.swap_entry(&one.id, &key, now, was.cloned());
+        if done {
+            self.persistence.directory_changed(Some(&key));
+        }
+        done
+    }
+
     fn dn_of(cn: &str, base: &str) -> String {
         format!("cn={cn},{CONTAINER},{base}")
     }
