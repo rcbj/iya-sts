@@ -2,6 +2,7 @@
 title: "Hardware devices that are recorded twice can be found and merged"
 kind: changed
 issue: 3195
+pr: 3232
 ---
 
 One hardware device could get two records, so reporting it lost blocked only
