@@ -1531,7 +1531,7 @@ asked at all. See [What is not checked](what-is-not-checked.md) and
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
 | `webauthn.enabled` | `STS_WEBAUTHN_ENABLED` | `true` | yes | Offer WebAuthn ceremonies at all; off does not remove enrolled keys. |
-| `webauthn.rpName` | `STS_WEBAUTHN_RP_NAME` | `IYA STS` | yes | The `rp.name` a browser shows; no security meaning. |
+| `webauthn.rpName` | `STS_WEBAUTHN_RP_NAME` | `Iya-STS` | yes | The `rp.name` a browser shows; no security meaning. |
 | `webauthn.rpId` | `STS_WEBAUTHN_RP_ID` | *(empty: the host)* | yes | Widen the RP ID to a registrable domain suffix of the host. |
 | `webauthn.allowedOrigins` | `STS_WEBAUTHN_ALLOWED_ORIGINS` | *(empty: derived)* | yes | The origins a ceremony is accepted from; empty derives one from the address. |
 | `webauthn.u2fAppIds` | `STS_WEBAUTHN_U2F_APP_IDS` | *(empty: off)* | yes | The legacy U2F AppIDs whose keys may be imported and used as a second factor (see [Passkeys](passkeys.md#moving-security-keys-from-a-u2f-service-the-appid-extension)). |

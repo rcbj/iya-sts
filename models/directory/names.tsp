@@ -644,6 +644,9 @@ namespace IyaSts.Directory;
   // userPassword during the rotation's overlap.
   "stspreviouspassword",
   "oauthclientsecret", "appregistrationaccesstoken", "fedclientsecret",
+  // The RFC 7591 registration as it was answered: one written before
+  // 2026-12-23 holds the two credentials above in the clear.
+  "appregistrationjson",
   "oauthassertionprivatekey", "oauthsamlassertionprivatekey",
   // An application DID's private keys (2026-10-01), sealed like the two
   // above and withheld from every directory read like them.
@@ -660,6 +663,9 @@ namespace IyaSts.Directory;
   "wstrustdecryptionprivatekey",
   "stsassertionprivatekey", "stssamlassertionprivatekey",
   "ststotpcredential", "stsbackupcodes", "stsactivationtoken",
+  // The HOTP and the YubiKey OTP credential (#1955 P4, P5): a shared secret
+  // each, like the authenticator app's above.
+  "stshotpcredential", "stsyubiotpcredential",
   // A person's app passwords (#101): scrypt hashes, a verifier like
   // userPassword and withheld like it.
   "stsapppassword",

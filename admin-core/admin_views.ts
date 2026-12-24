@@ -5500,10 +5500,10 @@ class AdminViews {
       // is a whole logical copy of this service — two realms' pictures are two
       // different services' pictures — and it says `default` rather than
       // nothing in the realm that has no prefix, since a hexagon labelled only
-      // `IYA STS` would be silent about the one thing this box is here to say.
+      // `Iya-STS` would be silent about the one thing this box is here to say.
       return {
         shape: 'sts',
-        label: 'IYA STS',
+        label: 'Iya-STS',
         sublabel: 'realm: ' + (node.realm ? node.realm.name : 'Default') +
                   (node.realm && !node.realm.isDefault ?
                    ' (' + node.realm.id + ')' : ''),
@@ -14282,8 +14282,9 @@ class AdminViews {
             const out: Record<string, any> = {};
             federation.SCHEMA.attributes.forEach(function (field) {
               if (field.sensitive) {
-                out[field.name] = record[field.name] ? '(set — not returned)' :
-                                  '';
+                // A list with nothing in it is not set.
+                out[field.name] = [].concat(record[field.name] || []).length
+                  ? '(set — not returned)' : '';
                 return;
               }
               out[field.name] = record[field.name];

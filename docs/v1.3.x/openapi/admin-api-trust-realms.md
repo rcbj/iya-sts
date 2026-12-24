@@ -409,10 +409,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -541,10 +542,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -670,10 +672,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |

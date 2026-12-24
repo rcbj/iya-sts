@@ -59,6 +59,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
+import CalendarDate = require('../common/calendar_date');
 import model = require('../xacml/xacml_model');
 import xacmlRequest = require('../xacml/xacml_request');
 import templates = require('../xacml/xacml_templates');
@@ -628,7 +629,8 @@ class UmaOwnerPolicy {
     if (g.expires) {
       const at = Date.parse(String(g.expires).length === 10
         ? String(g.expires) + 'T23:59:59Z' : String(g.expires));
-      if (!Number.isFinite(at) || at <= self.deps.now()) {
+      if (!CalendarDate.exists(g.expires) || !Number.isFinite(at) ||
+          at <= self.deps.now()) {
         log.debug("Leaving UmaOwnerPolicy.readShare(). A bad expiry.");
         return refuse('STS-UMA-0305', 'The expiry must be a date in the ' +
                       'future.');

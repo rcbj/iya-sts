@@ -210,6 +210,11 @@ const JOBS = [
   // realm's roster only when that realm's bootstrap window is closed, and
   // then revokes what it granted.
   { file: 'sts_realm_administrators.js', browser: false },
+  // A TOKEN IS JUDGED IN THE REALM THAT ISSUED IT: a service
+  // administrator's token used at two realms, before and after what ends
+  // it. `local: true`: the realms' administrators are ours. It removes its
+  // realm and its people when it passes.
+  { file: 'sts_token_standing.js', browser: false },
   // THE SECURITY ADMINISTRATOR (#645, 2026-11-02): Admin Write refused a
   // Directory → Policies save, a grant of the role and a holder's account;
   // a person holding only the role let through to the save and refused an
@@ -939,6 +944,9 @@ const JOBS = [
   // assertion about its structure would still pass; and that the console's
   // two controls reach the register at all.
   { file: 'sts_pki_revocation.js',       browser: false },
+  // A CERTIFICATE AUTHORITY BUILD THAT ANSWERS AT ONCE (#1651): the run a
+  // worker queued, started by the real leader and polled to its answer.
+  { file: 'sts_pki_async_build.js', browser: false, local: true },
   // EVERY REVOCATION ADDRESS EVERY CERTIFICATE NAMES, FOLLOWED AS WRITTEN, IN
   // EVERY TRUST REALM (2026-09-13). `local: true` on `tests/CLAUDE.md`'s third
   // kind: whether an address inside a certificate answers from where the
@@ -1883,6 +1891,13 @@ const JOBS = [
   // the Extended Subordinate Listing, suspension and each subordinate's
   // history, and the Entity Collection with a crawl through /admin-api.
   { file: 'sts_oidfed_extensions.js',    browser: false },
+  // A peer that is slow to answer holds up no other write of the realm's
+  // register, with an https peer of the job's own.
+  { file: 'sts_oidfed_slow_peer.js', browser: false, local: true },
+  // What answers a policy that asks more of somebody a partner signed in, and
+  // what does not; and conditional access's cap on a remote PEP's token.
+  { file: 'sts_federation_step_up_limits.js', browser: false, local: true },
+  { file: 'sts_pep_identity_restrictions.js', browser: false, local: true },
   // A STATUS REFERENCE ON EVERY PRESENTED CREDENTIAL (#165, 2026-09-23): a
   // foreign credential naming none refused unless its issuer is exempted by
   // certificate thumbprint or the rule is own-only, the ldp_vc query asking
@@ -1967,6 +1982,17 @@ const JOBS = [
   // STS-FED-0270 for a Bluesky server not listing the choice. The realm is
   // removed on a pass.
   { file: 'sts_federation_signing_algs.js', browser: false, local: true },
+  // A partner's genuine answer in the wrong place: used twice, at another
+  // relationship, in another browser, past its window, or addressed
+  // elsewhere, in SAML 1.1, SAML 2.0 and WS-Federation and in both modes.
+  // Its product realm needs a key-encryption key and a store, as every
+  // product and store stack has.
+  { file: 'sts_federation_answer_binding.js', browser: false, local: true },
+  // What the registers keep, take and answer: a registered client's
+  // credentials in no stored document, one policy root under ten promotions
+  // at once, ALFA that would lose a rule refused, one device per key, and a
+  // declared wtrealm. Its product realm needs what the job above needs.
+  { file: 'sts_register_rules.js',       browser: false, local: true },
   // #104 (2026-09-23): the deliberate defects and the loosening SPIFFE
   // switches — refused on write in a product realm, and ignored where they
   // are read once a realm holding them is switched to product (the ID
@@ -2060,6 +2086,10 @@ const JOBS = [
   { file: 'sts_main_port_http2.js', browser: false, local: true,
     optIn: '444',
     exclusive: true },
+  // #3235: DPoP requests signed with ML-DSA-87 are past 16 KiB of headers and
+  // are answered, over HTTP/1.1 and HTTP/2; past 64 KiB is 431. A realm of
+  // its own, and no process-wide setting.
+  { file: 'sts_large_request_headers.js', browser: false, local: true },
   // D12 (#444): the listeners' TLS policy off real handshakes — defaults,
   // disableTls12, tls13CipherSuites, pqcOnly (STS-TLS-0043), the main
   // port's client-certificate toggles, a realm listener's own TLS 1.2 on
@@ -3081,6 +3111,15 @@ const JOBS = [
   // the identity-provider-initiated doors of WS-Federation, SAML 2.0 and
   // SAML 1.1: stepped up once, refused when still unmet (wsfed_initiation
   // g, saml_initiation D).
+  // A risk that rises ends a session through conditional access.
+  { file: 'sts_risk_ends_session.js', browser: false, local: true },
+  // A rise of risk its policy could not decide on, answered at the person's
+  // next sign-in or by the risk.owed-reactions job, once.
+  { file: 'sts_risk_owed_reactions.js', browser: false, local: true },
+  // Received signals the signal-response policy could not decide on, from a
+  // partner by push and by poll and at the portal, answered by the
+  // ssf.owed-signals job, once and in order.
+  { file: 'sts_ssf_owed_signals.js', browser: false, local: true },
   { file: 'sts_risk_initiation.js', browser: false, local: true,
     optIn: '444' },
   // ---------------------------------------------------------------------
@@ -3138,6 +3177,9 @@ const JOBS = [
   // phase 7).
   { file: 'sts_gnap_application_claims.js', browser: false, local: true,
     optIn: '444' },
+  // A conditional access cap on a GNAP application: its access token's
+  // lifetime and rights, and its ID Token's exp. A throwaway realm.
+  { file: 'sts_gnap_restrictions.js',    browser: false, local: true },
   // D12 (#444): the AuthZEN mapping contract, the tab's acts, the
   // evaluation, the batch and the access request profile, each refusal by
   // its code (authzen_map, authzen_evaluation, authzen_admin,
@@ -3221,6 +3263,15 @@ const JOBS = [
     optIn: '444' },
   // D12 (#444): UMA's PAT refusals and the claims interaction endpoint by
   // code (uma_protection 0103, 0105-0107; uma_claims 0400, 0407).
+  // Who an RPT is issued to and what it is upgraded from. Its own realm.
+  { file: 'sts_uma_party.js', browser: false, local: true },
+  // The mail to an owner whose approval a request waits for, from the
+  // `capture` transport's outbox. Its own realm.
+  { file: 'sts_uma_owner_mail.js', browser: false, local: true },
+  // Whom a declared issuer's `<name>@partner.example` names: nobody, at both
+  // assertion grants, the token exchange and a UMA claim_token. Its own
+  // product realm.
+  { file: 'sts_assertion_outside_names.js', browser: false, local: true },
   { file: 'sts_uma_pat_codes.js', browser: false, local: true,
     optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through

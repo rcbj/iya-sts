@@ -238,6 +238,15 @@ async function run(t) {
   refusedWith(upload(b, rpDocument(b, Object.assign({
     validUntil: '2001-01-01T00:00:00Z' }, opts))), 'STS-WSFED-0039',
               'B4. an expired document', b);
+  refusedWith(upload(b, rpDocument(b, Object.assign({
+    validUntil: 'next week' }, opts))), 'STS-WSFED-0039',
+              'B4b. one whose validUntil is not a date', b);
+  refusedWith(upload(b, rpDocument(b, Object.assign({
+    validUntil: '2001-01-01T00:00:00Z', aggregate: true }, opts)).replace(
+      '<md:EntitiesDescriptor ', '<md:EntitiesDescriptor ' +
+      'validUntil="next week" ')), 'STS-WSFED-0039',
+              'B4c. an expired one inside an aggregate whose own ' +
+              'validUntil is not a date', b);
   refusedWith(upload(b, rpDocument(b, { noRole: true })), 'STS-WSFED-0037',
               'B5. no relying party role', b);
   // WS-Federation 1.2 defines no fed:RelyingPartyServiceType (#2993): a

@@ -622,6 +622,13 @@ async function aRealmTokenStaysInItsRealm() {
     assert.strictEqual(revokeOnRoot.status, HttpStatus.FORBIDDEN,
                        "it answered " + revokeOnRoot.status);
   });
+  const releaseOnRoot = await apiAs(token, "POST",
+    R + "/admin-api/pki/release-hold", { ca: "root", serialHex: "01" });
+  check("releasing a hold on the Root's list is refused 403 (#3228)",
+        function () {
+    assert.strictEqual(releaseOnRoot.status, HttpStatus.FORBIDDEN,
+                       "it answered " + releaseOnRoot.status);
+  });
   const workers = await apiAs(token, "POST", R + "/admin-api/config/set",
                               { key: "scheduler.runHistoryCount", value: "2" });
   check("a per-process setting is refused 403", function () {

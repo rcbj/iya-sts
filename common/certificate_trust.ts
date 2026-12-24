@@ -2000,7 +2000,8 @@ class CertificateTrust {
     }
     const resolved = truststores.resolve(row.id, {
       realmId: opts.realmId || realms.currentId(), expandSystem: true,
-      context: Object.assign({ purpose: id }, opts.trustContext || {})
+      context: Object.assign({ purpose: id, variant: opts.variant || '' },
+                             opts.trustContext || {})
     });
     const anchors = resolved.anchors.map(function (pem: string) {
       return pki.certificateFromDer(pki.pemToDer(pem));

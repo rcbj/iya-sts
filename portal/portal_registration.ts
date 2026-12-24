@@ -62,6 +62,7 @@ import RedirectNotice = require('../common/redirect_notice');
 import HttpStatus = require('../common/http_status');
 import RegistrationLock = require('../common/registration_lock');
 import ProtectedFields = require('../common/protected_fields');
+import DirectorySecrets = require('../ldap/directory_secrets');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -88,7 +89,10 @@ const MARKET_ACCEPT_BODY = ModelZod.body('account',
   'postSelfServiceMarketingAccept');
 const SESSION_BODY = ModelZod.body('account', 'postSelfServiceSessionsEnd');
 
-// Names an export must not carry. Compared in lower case.
+// Names an export must not carry BESIDE the directory's own list of secret
+// attributes (`ldap/directory_secrets.ts`), which is asked first: a new
+// credential attribute is listed there and nowhere here. Compared in lower
+// case.
 const SECRET: { [name: string]: boolean } = {
   userpassword: true,
   pwdhistory: true,
@@ -227,7 +231,7 @@ class PortalRegistration {
   static secretName(name: string): boolean {
     helpers.log.debug("Entering PortalRegistration.secretName().");
     const key = String(name || '').toLowerCase();
-    const secret = SECRET[key] === true ||
+    const secret = DirectorySecrets.isSecret(key) || SECRET[key] === true ||
       key.indexOf('password') >= 0 || key.indexOf('secret') >= 0 ||
       key.indexOf('privatekey') >= 0 || key.indexOf('verifytoken') >= 0 ||
       key.indexOf('backupcode') >= 0;

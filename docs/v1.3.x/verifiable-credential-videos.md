@@ -44,9 +44,10 @@ curl -s -X POST "$STS/admin-api/applications/create" -H "Authorization: Bearer $
 
 ## 1. Issuance over OpenID4VCI
 
-* **Video:** [vc-issuance-openid4vci.mp4](videos/vc-issuance-openid4vci.mp4) (6 min 44 s)
+* **Video:** [Verifiable credentials 1 of 2: issuance over OpenID4VCI](https://www.youtube.com/watch?v=jm4Xls0IOrc) (6 min 44 s)
 
-  <video controls preload="metadata" width="100%" src="videos/vc-issuance-openid4vci.mp4"></video>
+  {% include video.html file="vc-issuance-openid4vci.mp4" length="6 min 44 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=jm4Xls0IOrc)
 
 * **The use case** is OpenID4VCI 1.0 Appendix H.6, wallet-initiated: the wallet reads the issuer's metadata, Alice picks a credential, and the wallet asks for it with the authorization code flow and PKCE. It is the one path that reaches every option the debugger has.
 * **What the wallet does, in order:**
@@ -67,9 +68,10 @@ curl -s -X POST "$STS/admin-api/applications/create" -H "Authorization: Bearer $
 
 ## 2. Presentation over OpenID4VP
 
-* **Video:** [vc-presentation-openid4vp.mp4](videos/vc-presentation-openid4vp.mp4) (3 min 47 s)
+* **Video:** [Verifiable credentials 2 of 2: presentation over OpenID4VP](https://www.youtube.com/watch?v=lOC6hKhdod4) (3 min 47 s)
 
-  <video controls preload="metadata" width="100%" src="videos/vc-presentation-openid4vp.mp4"></video>
+  {% include video.html file="vc-presentation-openid4vp.mp4" length="3 min 47 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=lOC6hKhdod4)
 
 * **The verifier** is iya-sts's own, started from the console: Protocols → Verifiable Credentials → **Verifier request** → *Start a verification*. Request **by reference** and response mode **`direct_post.jwt`** are per-start choices on that form, not realm settings. The console then shows the request as a **QR code** for a wallet on another device, the `openid4vp://` URI with a **Copy** button, and a link for a wallet on the same device.
 * **Three rounds:**

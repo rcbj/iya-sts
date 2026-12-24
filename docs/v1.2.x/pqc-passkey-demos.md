@@ -39,7 +39,7 @@ below.
 * **Maturity phase:** Phase 1, PQ awareness.
 * **Video:** [01-register-pqc-yubikey.mp4](videos/01-register-pqc-yubikey.mp4) (1 min 25 s)
 
-  <video controls preload="metadata" width="100%" src="videos/01-register-pqc-yubikey.mp4"></video>
+  {% include video.html file="01-register-pqc-yubikey.mp4" length="1 min 25 s" %}
 
 * **What you see:**
   * The administrator's **WebAuthn** page: the realm offers ML-DSA-87,
@@ -92,7 +92,7 @@ below.
 * **Maturity phase:** Phase 2, PQ governance.
 * **Video:** [02-algorithm-ordering.mp4](videos/02-algorithm-ordering.mp4) (1 min 30 s)
 
-  <video controls preload="metadata" width="100%" src="videos/02-algorithm-ordering.mp4"></video>
+  {% include video.html file="02-algorithm-ordering.mp4" length="1 min 30 s" %}
 
 * **What you see:**
   * An administrator opens **Protocols → WebAuthn** in the console. The
@@ -138,7 +138,7 @@ below.
 * **Maturity phase:** Phase 1, PQ awareness, and Phase 3, PQ migration.
 * **Video:** [03-passkey-reporting.mp4](videos/03-passkey-reporting.mp4) (1 min 30 s)
 
-  <video controls preload="metadata" width="100%" src="videos/03-passkey-reporting.mp4"></video>
+  {% include video.html file="03-passkey-reporting.mp4" length="1 min 30 s" %}
 
 * **What you see:**
   * **Monitoring → Passkeys** (`/admin/passkey-report`), on its *People*
@@ -188,7 +188,7 @@ below.
 * **Maturity phase:** Phase 3, PQ migration.
 * **Video:** [04-dual-registration.mp4](videos/04-dual-registration.mp4) (1 min 19 s)
 
-  <video controls preload="metadata" width="100%" src="videos/04-dual-registration.mp4"></video>
+  {% include video.html file="04-dual-registration.mp4" length="1 min 19 s" %}
 
 * **What you see:**
   * The administrator turns on **Post-quantum passkey alongside a classical
@@ -233,7 +233,7 @@ below.
 * **Maturity phase:** Phase 3, PQ migration, and Phase 4, PQ enforcement.
 * **Video:** [05-post-login-upgrade.mp4](videos/05-post-login-upgrade.mp4) (1 min 23 s)
 
-  <video controls preload="metadata" width="100%" src="videos/05-post-login-upgrade.mp4"></video>
+  {% include video.html file="05-post-login-upgrade.mp4" length="1 min 23 s" %}
 
 * **What you see:**
   * The administrator's **Post-login activity policy**: a named profile for
@@ -277,7 +277,7 @@ below.
 * **Maturity phase:** Phase 4, PQ enforcement.
 * **Video:** [06-enforcement.mp4](videos/06-enforcement.mp4) (1 min 42 s)
 
-  <video controls preload="metadata" width="100%" src="videos/06-enforcement.mp4"></video>
+  {% include video.html file="06-enforcement.mp4" length="1 min 42 s" %}
 
 * **What you see:**
   * The protected application is **Payroll**, a demonstration application

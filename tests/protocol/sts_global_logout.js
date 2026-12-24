@@ -1513,7 +1513,7 @@ async function test() {
 const program = new Command();
 program
   .name("sts_global_logout")
-  .description("Sign one person in through every protocol IYA STS " +
+  .description("Sign one person in through every protocol Iya-STS " +
       "authenticates people with — OIDC and OAuth 2.0 authorization code, " +
       "SAML 2.0, SAML 1.1, WS-Federation, WS-Trust, Kerberos, an X.509 " +
       "client certificate and an LDAP bind, each in a cookie jar of its own " +

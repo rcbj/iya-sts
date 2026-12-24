@@ -535,7 +535,8 @@ encrypted refresh token or a mangled JWT became a key of the persisted
 rcbj's rule (2026-12-17) is that no token is stored or logged unless a
 specification requires it.
 
-It now answers a jti only when it READ one: out of a JWT's payload, out of an
+It now answers a jti only when it READ one: out of the payload of a JWT this
+realm recorded or signed (below), out of an
 encrypted refresh token this realm can open, out of an opaque access token
 this realm issued (`opaque_access_token.jtiOf()`, which looks the handle up
 by its digest), or as a bare value the register or the revoked set already
@@ -546,6 +547,20 @@ mode at debug level, `app.js`'s call log records request bodies, this one
 included (`redactsRequestLog()` is product-only). The cost is that a bare jti this realm has forgotten (the register
 is capped) can no longer be revoked by typing it; pasting the token itself
 still works. `tests/admin_token_paste_kept.js` holds it.
+
+**A JWT of another realm is refused, `STS-ADMIN-1137` (#3219, 2026-12-24)**, at
+revoke, restore and `restore-token`. A revocation counts only in the realm that
+issued the token (`common/token_standing.ts`), so one recorded elsewhere must
+not be answered as done. A JWT is this realm's when the register
+or the revoked set holds its jti, or one of this realm's keys signed it (the
+register is capped). The refusal names the realm to go to, taken from the
+token's own `iss` and only where that has a realm's shape; nothing says whether
+that realm exists. **It is not revoked there from here**: that would let a
+realm's own administrator act on another realm, which `admin-ui/admin_scope.ts`
+refuses. The siblings already say so or count honestly: a bare jti or a handle
+of another realm is `STS-ADMIN-1133`, an artifact or a set not found is
+refused, a session that is not here is refused, and a revocation by person,
+client or kind reports how many it revoked. `tests/token_standing.js` section 5.
 
 ## `properties.ts`: the fixed bounds (2026-12-13)
 

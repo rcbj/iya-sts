@@ -421,6 +421,32 @@ the scripting by Claude Code. Name only what that video used. A new video page
 owes its section there. An unlisted video page is not named on it: its own
 unlisted production page carries the tools.
 
+**The videos are on YouTube, on the channel @iyasec** (rcbj, 2026-12-21:
+the Pages artifact had passed GitHub's 1 GB limit, the MP4s being most of
+it). A page plays one with `{% include video.html file="x.mp4"
+length="N min M s" %}`, never a `<video>` or an `<iframe>` of its own; the
+include reads the video's YouTube id from `_data/videos.yml`, keyed by the
+file name, which `tests/tools/video-ids.js <videos-manifest.json>` writes
+from the uploader's manifest. **Every LINK to a video is plain markdown with
+the id written in it**, `[Watch on YouTube](https://www.youtube.com/watch?v=ID)`
+on the line straight after each player, and the video's title (its YouTube
+title without the trailing ` | iya-sts`) as the text of any other link:
+GitHub's own view of a page, which `_config.yml` calls the case that
+matters most, renders no Liquid, so an include there is raw text and a link
+drawn by one would be no link at all. The test holds every inline id to
+the data file's entry. **A video with no id is drawn from its MP4, and only
+the six YubiKey videos may have none** (rcbj: they are not uploaded, and
+keep their MP4s in `v1.3.x/videos/` and `v1.2.x/videos/`); their links are
+`[x.mp4](videos/x.mp4)`. `introduction-video.md` (#3196), whose video is
+not uploaded either, keeps its own `<video>` tag. **No other MP4 is in the
+repository**: an uploaded video's file was removed from both folders, and
+an old `.../videos/x.mp4` address answers 404 (GitHub Pages cannot redirect
+a file that is not a page). The player is YouTube's
+privacy-enhanced one, in a box of the recordings' shape (1280 by 1040,
+`.video-embed` in `assets/main.scss`). `tests/docs_videos.js` holds it.
+A new video is uploaded first, and its page names it by the file name it
+was uploaded under.
+
 `search.md` stays at this root, outside every version folder, so a frozen
 version's pages are not edited to add a results page. The box on a frozen
 version still searches that version: the script indexes every folder
