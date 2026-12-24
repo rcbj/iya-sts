@@ -11,10 +11,11 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_mgmt_api::account::{refuse, AccountPorts, Asked, Out};
-use sts_oauth::consent::{Agreed, ConsentRegister, APPLIED_ATTRIBUTE};
+use sts_oauth::consent::{
+    Agreed, ConsentRegister, ConsentWords as _, APPLIED_ATTRIBUTE,
+};
 use sts_oauth::consent_withdrawal::Withdrawing;
 use sts_pdp::issuance::Kind;
-use sts_registers::applications::checks::uris::permission_operator_code_problem;
 use sts_registers::applications::tables::Tables;
 use sts_registers::js::locale_compare;
 use sts_registers::ownership::dn_key;
@@ -25,16 +26,6 @@ use crate::family_launch;
 /// `PortalProperties.PER_PAGE` and `SCAN_LIMIT`.
 const PER_PAGE: usize = 20;
 const SCAN_LIMIT: usize = 1000;
-
-/// The scopes the consent catalog describes (`LocalizedText.OIDC_SCOPES`).
-const OIDC_SCOPES: [&str; 6] = [
-    "openid",
-    "profile",
-    "email",
-    "address",
-    "phone",
-    "offline_access",
-];
 
 /// `SIGN_IN_FAMILIES`: the family, what the gate is asked about, and how
 /// the page says it.
@@ -372,6 +363,10 @@ impl Account {
         let newest = |rows: &[Agreed]| rows.iter().map(|r| r.at.clone()).max();
         groups.sort_by_key(|(_, rows)| std::cmp::Reverse(newest(rows)));
         let apps = &self.shared.registers.apps;
+        let words = crate::scope_words::ScopeWords {
+            apps: apps.clone(),
+            catalogs: self.shared.deps.oauth.catalogs.clone(),
+        };
         groups
             .into_iter()
             .map(|(client, rows)| {
@@ -383,7 +378,7 @@ impl Account {
                 let rows: Vec<Json> = rows
                     .iter()
                     .map(|one| {
-                        let words = self.scope_words(&client, &one.scope);
+                        let words = words.of_scope(&client, &one.scope);
                         let mut row =
                             json!({ "scope": one.scope, "at": one.at });
                         if !words.is_empty() {
@@ -395,46 +390,6 @@ impl Account {
                 json!({ "client": client, "name": named, "rows": rows })
             })
             .collect()
-    }
-
-    /// `applications.scopeDescriptions()`: a permission's own words, or an
-    /// administrator's for the scope with the catalog's after them, each
-    /// with its language.
-    fn scope_words(&self, client: &str, scope: &str) -> Vec<Json> {
-        let apps = &self.shared.registers.apps;
-        let described = |fields: &Json, kind: &str, key: &str| -> Vec<Json> {
-            texts(&fields["oauthLocalizedDescription"])
-                .iter()
-                .filter(|value| {
-                    permission_operator_code_problem("", value).is_none()
-                })
-                .filter_map(|value| described_as(value, kind, key))
-                .collect()
-        };
-        if let Some(held) = apps.for_permission(scope) {
-            let fields = &held["application"]["fields"];
-            return described(fields, "permission", &text(&held["name"]));
-        }
-        let mut words = apps
-            .for_client_id(client)
-            .map(|app| described(&app["fields"], "scope", scope))
-            .unwrap_or_default();
-        if OIDC_SCOPES.contains(&scope) {
-            let catalogs = &self.shared.deps.oauth.catalogs;
-            for info in catalogs.catalogs() {
-                let tag = text(&info["tag"]);
-                let held = catalogs.messages_of("consent", &tag);
-                let said = held
-                    .get(&format!("scope.oidc.{scope}"))
-                    .map(text)
-                    .unwrap_or_default();
-                let told = words.iter().any(|row| row["tag"] == json!(tag));
-                if !said.is_empty() && !told {
-                    words.push(json!({ "tag": tag, "text": said }));
-                }
-            }
-        }
-        words
     }
 
     /// `GET /account-api/owned/{kind}`.
@@ -542,20 +497,4 @@ enum Reach {
     NoSignIn,
     Refused,
     Row(Json),
-}
-
-/// `parseDescription()`: "kind key tag text", where it is this one's.
-fn described_as(value: &str, kind: &str, key: &str) -> Option<Json> {
-    let mut rest = value;
-    let mut word = || {
-        let (one, after) = rest.split_once(char::is_whitespace)?;
-        rest = after.trim_start();
-        Some(one)
-    };
-    let (its_kind, its_key, tag) = (word()?, word()?, word()?);
-    let tag = sts_http::i18n::canonical(tag);
-    let said = rest.trim();
-    let mine = its_kind == kind && its_key == key;
-    (mine && !tag.is_empty() && !said.is_empty())
-        .then(|| json!({ "tag": tag, "text": said }))
 }

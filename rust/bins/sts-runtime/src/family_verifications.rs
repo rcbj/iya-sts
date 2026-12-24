@@ -165,7 +165,9 @@ impl Verifications {
         ida::Current::of(made, names)
     }
 
-    // One act on a person's list: `f` answers what it is to be.
+    // One act on a person's list: `f` answers what it is to be. It reads the
+    // person's claims, and with them everything a token would say, so it is
+    // asked while the tree is let go: the turn keeps the list as it is.
     fn act<T>(
         &self,
         who: &str,
@@ -174,11 +176,17 @@ impl Verifications {
         let realm = sts_core::realm::current_id();
         self.shared.door.act_in_turn(
             |dir| {
-                let mut tree = dir.tree();
-                let r = LiveDir::realm_index(&tree, &realm)
-                    .ok_or_else(|| NOT_STORED.to_string())?;
-                let before = held(&tree, r, who).unwrap_or_default();
+                let at = |tree: &Directory| {
+                    LiveDir::realm_index(tree, &realm)
+                        .ok_or_else(|| NOT_STORED.to_string())
+                };
+                let before = {
+                    let tree = dir.tree();
+                    held(&tree, at(&tree)?, who).unwrap_or_default()
+                };
                 let (done, after) = f(&before)?;
+                let mut tree = dir.tree();
+                let r = at(&tree)?;
                 if !write(&mut tree, r, who, &after) {
                     return Err(NOT_STORED.to_string());
                 }

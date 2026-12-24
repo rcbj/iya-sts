@@ -24,6 +24,7 @@ mod gnap;
 mod grants;
 mod lacking;
 mod offers;
+mod own_certificates;
 mod passkeys;
 mod person;
 mod person_doors;
@@ -702,6 +703,8 @@ impl AccountPorts for Account {
             "answerSignInRequest" => self.answer_sign_in(asked),
             "getCertificates" => return self.certificates(asked),
             "changeCertificates" => return self.change_certificates(asked),
+            "getPivCertificate" => return self.piv_certificate(asked),
+            "getSmimeCertificate" => return self.smime_certificate(asked),
             "getConnectedAccounts" => self.connected_accounts(asked),
             "connectAccount" => self.change_connected(asked),
             "getMfa" => self.mfa(asked),

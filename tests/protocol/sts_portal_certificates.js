@@ -37,6 +37,8 @@
 //   6. a certificate enrolled over EST for each: the owner cannot revoke the
 //      other's (not found, and still valid on the other's page), and revokes
 //      their own;
+//   6b. the owner reads the details of their own PIV certificate, and nobody
+//      reads another person's;
 //   7. ACME turned off in the realm: the card goes and the door refuses.
 // ===========================================================================
 
@@ -191,7 +193,7 @@ function kidsOn(text) {
     });
 }
 
-async function enrollOverEst(who) {
+async function enrollOverEst(who, profile) {
   log.debug("Entering enrollOverEst(). who=" + who);
   const pair = await keys.generateKeyPair("ec-p256");
   const csr = await x509.certificationRequest({
@@ -199,7 +201,8 @@ async function enrollOverEst(who) {
     privateKeyPem: pair.privatePem });
   const r = await est.send({
     method: "POST",
-    url: base + "/.well-known/est/tls-client/simpleenroll",
+    url: base + "/.well-known/est/" + (profile || "tls-client") +
+         "/simpleenroll",
     headers: { "Content-Type": "application/pkcs10",
                "Content-Transfer-Encoding": "base64" },
     body: est.requestBody(csr.der),
@@ -428,6 +431,61 @@ async function test() {
               "the certificate is not shown revoked");
   });
 
+  log.info("=== 6b. a certificate of one's own, described ===");
+  await apiPost("/config/set", { key: "est.allowedProfiles",
+                                 value: "tls-client,piv-auth" });
+  let card = null;
+  try {
+    card = await enrollOverEst(OWNER, "piv-auth");
+  } finally {
+    await apiPost("/config/reset", { key: "est.allowedProfiles" });
+  }
+  check("the owner enrolls a PIV certificate", function () {
+    assert.strictEqual(card.status, HttpStatus.OK, "answered " + card.status +
+                       " " + card.body.toString().slice(0, 300));
+  });
+  const known = [ownSerial];
+  const cardSerial = serialsOn((await page(owner)).text)
+    .filter(function (one) {
+      return known.indexOf(one) < 0;
+    })[0] || "";
+  const details = async function (who, serial) {
+    log.debug("Entering details().");
+    const r = await who.api("GET", "/account-api/tokens/certificate?serial=" +
+                                   encodeURIComponent(serial));
+    log.debug("Leaving details().");
+    return r;
+  };
+  const colons = (cardSerial.match(/../g) || []).join(":").toUpperCase();
+  const described = await details(owner, cardSerial);
+  const typed = await details(owner, colons);
+  check("they read its details, by its serial however it is written",
+        function () {
+          assert.strictEqual(described.status, HttpStatus.OK,
+                             JSON.stringify(described.json).slice(0, 300));
+          assert.strictEqual(typed.status, HttpStatus.OK, colons);
+          const cert = described.json.certificate || {};
+          assert.ok(/BEGIN CERTIFICATE/.test(cert.pem || ""),
+                    JSON.stringify(Object.keys(described.json)));
+          assert.deepStrictEqual(described.json.appearances,
+            [{ label: "Your entry", where: "persons" }]);
+        });
+  const notCard = await details(owner, ownSerial);
+  const notTheirs = await details(other, cardSerial);
+  check("a certificate that is not a card's, and the other person's card, " +
+        "are not found", function () {
+          assert.strictEqual(notCard.status, HttpStatus.NOT_FOUND,
+                             "answered " + notCard.status);
+          assert.strictEqual(notTheirs.status, HttpStatus.NOT_FOUND,
+                             "answered " + notTheirs.status);
+        });
+  const mailbox = await owner.api("GET", "/account-api/openpgp/certificate");
+  check("and with no S/MIME certificate there is none to describe",
+        function () {
+          assert.strictEqual(mailbox.status, HttpStatus.NOT_FOUND,
+                             "answered " + mailbox.status);
+        });
+
   log.info("=== 7. ACME turned off ===");
   const off = await apiPost("/config/set", { key: "acme.enabled",
                                              value: "false" });
@@ -447,7 +505,7 @@ async function test() {
     await apiPost("/config/reset", { key: "acme.enabled" });
   }
 
-  assert.ok(checks >= 17,
+  assert.ok(checks >= 21,
     "only " + checks + " checks ran; a section has stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");

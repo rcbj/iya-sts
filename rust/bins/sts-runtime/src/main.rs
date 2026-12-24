@@ -143,6 +143,7 @@ mod person_rules;
 mod person_rules_tests;
 mod pki;
 mod policy_watch;
+mod post_login_piv;
 mod realm_piv;
 mod realm_removal;
 #[cfg(test)]
@@ -151,6 +152,7 @@ mod remote_intents;
 mod request_uris;
 mod saml;
 mod saml_claims;
+mod scope_words;
 mod serial_turn;
 mod sightings;
 #[cfg(test)]

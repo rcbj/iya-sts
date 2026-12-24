@@ -26,10 +26,11 @@
 //      Continue starts the held session: the code reaches the client.
 //   4. With `pivRenewDays` back at 30 the next sign-in is not asked.
 //
-// D5 (the old certificate revoked at the new one's first use) needs a
-// sign-in WITH the new certificate's key over TLS, which this job does not
-// make; it is `tests/post_login_piv.js`'s, in process, as is the
-// classical-issuer trigger, which needs a post-quantum EST Issuing CA.
+//   5. The old certificate still stands, until the person signs in with the
+//      new one over TLS: then the old one is revoked and the new one is not.
+//
+// The classical-issuer trigger, which needs a post-quantum EST Issuing CA, is
+// `tests/post_login_piv.js`'s, in process.
 //
 // OWNED HERE (local: true): this repository's own /authn and /admin-api.
 // ===========================================================================
@@ -40,6 +41,7 @@ const ownPassword = require("./own_password");
 const assert = require("assert");
 const childProcess = require("child_process");
 const fs = require("fs");
+const https = require("https");
 const os = require("os");
 const path = require("path");
 const nodeCrypto = require("crypto");
@@ -134,8 +136,9 @@ async function ok(url, payload, what) {
 // Two S/MIME certificates for the address, made by openssl under a CA of
 // this run: an RSA one and an ML-KEM-768 one (RFC 9935).
 // A certificate request over a fresh P-256 key, as `ykman piv certificates
-// request` hands one over: the key stays here (no card in the suite).
-function request() {
+// request` hands one over: the key stays here (no card in the suite), in
+// `made` for a sign-in with the certificate.
+function request(made) {
   log.debug("Entering request().");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plp2009-"));
   try {
@@ -144,6 +147,9 @@ function request() {
       "-out", "r.csr", "-subj", "/CN=" + BOB], { cwd: dir,
       stdio: ["ignore", "pipe", "pipe"] });
     const out = fs.readFileSync(path.join(dir, "r.csr"), "utf8");
+    if (made) {
+      made.key = fs.readFileSync(path.join(dir, "k.pem"), "utf8");
+    }
     log.debug("Leaving request().");
     return out;
   } finally {
@@ -223,6 +229,41 @@ async function codeAfter(b, location) {
     ? new URL(r.location).searchParams.get("code") : "";
   log.debug("Leaving codeAfter(). " + (code ? "A code." : "None."));
   return code || "";
+}
+
+// One certificate's status, as the EST view reports it.
+async function statusOf(serial) {
+  log.debug("Entering statusOf(). " + serial);
+  const r = await send(realmApi + "/est?per=100");
+  const rows = ((r.body || {}).certificates || {}).rows || [];
+  const row = rows.filter(function (one) {
+    return one.serialHex === serial;
+  })[0];
+  assert.ok(row, "no row for " + serial + ": " + r.raw.slice(0, 400));
+  log.debug("Leaving statusOf(). " + row.status);
+  return row.status;
+}
+
+function tlsSignIn(card) {
+  log.debug("Entering tlsSignIn().");
+  const u = new URL(base + R + "/tls/sign-in");
+  return new Promise(function (resolve, reject) {
+    const req = https.request({ host: u.hostname, port: u.port,
+      path: u.pathname, agent: false, cert: card.cert, key: card.key,
+      headers: { accept: "application/json" } }, function (res) {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", function (c) {
+        text += c;
+      });
+      res.on("end", function () {
+        log.debug("Leaving tlsSignIn(). " + res.statusCode);
+        resolve({ status: res.statusCode, text: text });
+      });
+    });
+    req.on("error", reject);
+    req.end();
+  });
 }
 
 async function test() {
@@ -320,8 +361,9 @@ async function test() {
     "Continue before the enrolment is refused");
 
   log.info("=== 3. a new 9a certificate, then Continue ===");
+  const card = {};
   const enrolled = await authnSignin.stepAct(opened, "post-login/piv",
-    { act: "piv-enrol", slot: "9a", csr: request() },
+    { act: "piv-enrol", slot: "9a", csr: request(card) },
     { headers: { "User-Agent": AGENT } });
   opened = await authnSignin.step(absolute(answer.location),
     { cookie: b.cookie(), headers: { "User-Agent": AGENT } });
@@ -335,6 +377,8 @@ async function test() {
                 /BEGIN CERTIFICATE/.test(issued[0].certificatePem) &&
                 /ykman piv certificates import 9a/.test(issued[0].command),
                 JSON.stringify(opened.view));
+      card.serial = issued[0].serialHex;
+      card.cert = issued[0].certificatePem;
     });
   const done = await authnSignin.stepAct(opened, "post-login/piv",
     { act: "piv-continue" }, { headers: { "User-Agent": AGENT } });
@@ -355,6 +399,26 @@ async function test() {
   answer = await signIn(b);
   check("the next sign-in is not asked", function () {
     assert.strictEqual(answer.next, "redirect", JSON.stringify(answer.json));
+  });
+
+  log.info("=== 5. the old certificate ends at the new one's first use ===");
+  const unused = await statusOf(oldSerial);
+  const signed = await tlsSignIn(card);
+  let used = await statusOf(oldSerial);
+  // The revocation is no part of the sign-in, which does not wait for it.
+  for (let i = 0; i < 40 && used !== "revoked"; i += 1) {
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 250);
+    });
+    used = await statusOf(oldSerial);
+  }
+  const kept = await statusOf(card.serial);
+  check("signing in with the new certificate revokes the old one, which " +
+        "stood until then", function () {
+    assert.strictEqual(signed.status, HttpStatus.OK, signed.text);
+    assert.notStrictEqual(unused, "revoked");
+    assert.strictEqual(used, "revoked");
+    assert.notStrictEqual(kept, "revoked");
   });
   await ok(realmApi + "/policies/reset-postLogin-policy",
            { profile: "default" }, "put the default back");

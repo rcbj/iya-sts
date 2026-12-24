@@ -166,6 +166,55 @@ async fn a_revocation_stands_when_its_request_failed() {
     }
 }
 
+/// A CERTIFICATE IS ISSUED WITH THE ACT IT IS ISSUED IN: a request that was
+/// not stored has issued nothing AND HANDED NOTHING OUT, not even the
+/// certificate its handler had signed; one that was has its record. The
+/// authority it was issued under is everybody's and stands.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_certificate_is_issued_with_its_request() {
+    use sts_pki::authority::signing_key::SigningKeySpec;
+    let (stack, store) = stack(true).await;
+    let authority = stack.pki.get().unwrap().clone();
+    let issued = || {
+        let row = authority.raw_row_for("default").unwrap_or_default();
+        row["issuedKeyPairs"].as_array().map_or(0, Vec::len)
+    };
+    for (fails, how, status, more) in [
+        (true, "200", 503, 0),
+        (false, "500", 500, 0),
+        (false, "200", 200, 1),
+    ] {
+        authority.ensure_scope("default").unwrap();
+        let before = issued();
+        store.fails.store(fails, Ordering::SeqCst);
+        let ca = authority.clone();
+        let routes = axum::Router::new().route(
+            "/issue",
+            axum::routing::get(move || async move {
+                let spec = SigningKeySpec {
+                    identifier: "an-app".into(),
+                    ..SigningKeySpec::default()
+                };
+                let made = ca.issue_signing_key("default", &spec).unwrap();
+                let status = axum::http::StatusCode::from_bytes(how.as_bytes());
+                let answers = Some(made.certificate_pem);
+                let answers = answers.filter(|_| how == "200");
+                (status.unwrap(), answers.unwrap_or_default())
+            }),
+        );
+        let ask = Request::get("/issue").body(Body::empty()).unwrap();
+        let answer = stack.guard(routes).oneshot(ask).await.unwrap();
+        assert_eq!(answer.status().as_u16(), status);
+        store.fails.store(false, Ordering::SeqCst);
+        assert_eq!(issued(), before + more, "{how}, refused: {fails}");
+        let said = text_of(answer).await;
+        let handed_out = said.contains("BEGIN CERTIFICATE");
+        assert_eq!(handed_out, status == 200, "{how}, refused: {fails}");
+        assert!(authority.has_chain("default"));
+    }
+    stack.stop().await;
+}
+
 // ---------------------------------------------------------------------------
 // An authorization code.
 // ---------------------------------------------------------------------------

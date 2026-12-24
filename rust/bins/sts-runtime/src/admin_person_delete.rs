@@ -38,16 +38,18 @@ const DOOR: &str = "POST /admin-api/users/delete";
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn forget_holdings(
     forgetters: &Forgetters,
-    signin: &Arc<sts_authn_api::flow::SignIn>,
+    stack: &sts_authn_api::wiring::SignInStack,
     details: &Arc<sts_oauth::consent::ConsentRegister>,
     identities: &Arc<IdentityRecords>,
 ) {
-    let begun = signin.clone();
+    let begun = stack.signin.clone();
+    let asked = stack.post_login.clone();
     let mut mine = forgetters.holding(
         PENDING,
         Arc::new(move |name| {
             begun.credentials.forget_pending(name);
             begun.keys.abandon_key_enrolment(name);
+            asked.forget_person(name);
         }),
     );
     let allowed = details.clone();

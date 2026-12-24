@@ -198,6 +198,7 @@ mod deliveries;
 
 /// The authorization server, built.
 pub struct OAuthStack {
+    index: Arc<sts_directory::LiveIndex>,
     /// The list a resource server reads a token's revocation from.
     pub token_status: Arc<crate::access_token_status::AccessTokenStatus>,
     trust: Arc<crate::trust::Trust>,
@@ -1448,6 +1449,7 @@ impl OAuthStack {
             sign_on: parts.sessions.clone(),
             client_display: parts.client_display.clone(),
             random_id: Arc::new(random_id),
+            words: Default::default(),
         });
         // `capabilityFor(req, member)`: the document this request's
         // authorization server publishes, its profile applied.
@@ -1583,6 +1585,7 @@ impl OAuthStack {
             now_s: Arc::new(|| chrono::Utc::now().timestamp()),
         };
         Arc::new(OAuthStack {
+            index: parts.index.clone(),
             token_status,
             custom: parts.custom,
             registration,
@@ -2606,6 +2609,13 @@ impl OAuthStack {
         named::with_fapi(own, made).await
     }
 
+    /// The languages the people of a realm have claims in.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn claim_languages(&self, realm: &str) -> Vec<String> {
+        let field = sts_directory::Field::ClaimLanguage;
+        self.index.values(realm, field)
+    }
+
     /// The document itself, the server and its profile in force.
     async fn document(
         self: Arc<Self>,
@@ -2633,8 +2643,11 @@ impl OAuthStack {
             realm_base: &realm_base,
         };
         let mut doc = if oidc {
-            let applied =
-                sts_oauth::metadata::oidc_metadata(&inputs, issuer.as_deref());
+            let applied = sts_oauth::metadata::oidc_metadata(
+                &inputs,
+                issuer.as_deref(),
+                &self.claim_languages(&sts_core::realm::current_id()),
+            );
             self.servers.capabilities_of(&id, applied, "oauth")
         } else {
             self.servers.capabilities_of(
@@ -3036,17 +3049,8 @@ impl OAuthStack {
         let query = request.uri().query().unwrap_or("").to_string();
         let shell = |client: &str, person: &str| {
             let shown = (self.consent.client_display)(client);
-            let logo = shown
-                .get("logoOrigin")
-                .and_then(Json::as_str)
-                .filter(|o| !o.is_empty())
-                .map(str::to_string);
             let html = surfaces.shells().consent(&headers, "", client, person);
-            let options = sts_http::shell::ServeOptions {
-                csp: vec![("style-src".into(), Some("'self'".into()))],
-                images: logo.into_iter().collect(),
-                ..sts_http::shell::ServeOptions::default()
-            };
+            let options = sts_http::surfaces::Shells::client_options(&shown);
             sts_http::shell::serve(&headers, html, &options)
         };
         let asked = sts_oauth::js::fold(&sts_oauth::js::form_decode(&query));
