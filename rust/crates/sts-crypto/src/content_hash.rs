@@ -20,6 +20,16 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
     openssl::sha::sha1(data)
 }
 
+/// `pwnedPasswordDigest(password)`: a password as the Pwned Passwords range
+/// API keys it, its SHA-1 in upper-case hex. No security use of SHA-1:
+/// nothing is signed, stored or compared with it, and only its first five
+/// characters leave the process.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn pwned_password_digest(password: &str) -> String {
+    let digest = sha1(password.as_bytes());
+    digest.iter().map(|b| format!("{b:02X}")).collect()
+}
+
 /// The SHA-256 of `data`, in lower-case hexadecimal.
 #[tracing::instrument(level = "trace", skip_all)]
 pub fn sha256_hex(data: &[u8]) -> String {

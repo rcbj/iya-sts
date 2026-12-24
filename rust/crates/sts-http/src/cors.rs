@@ -730,7 +730,7 @@ pub fn preflight_headers(
              CORS headers — {}.",
             tag(code),
             req.method,
-            req.path,
+            sts_audit::log::redacted_path(&req.path),
             decision.origin,
             decision.why
         );
@@ -768,7 +768,7 @@ pub fn response_headers(
              Access-Control-Allow-Origin — {}.",
             tag(code),
             req.method,
-            req.path,
+            sts_audit::log::redacted_path(&req.path),
             decision.origin,
             decision.why
         );

@@ -51,6 +51,15 @@ struct Built {
 struct Said(std::sync::Mutex<Vec<Json>>);
 
 impl sts_credentials::ports::AccountSignals for Said {
+    fn credential_change_required(&self, facts: &Json) {
+        self.0.lock().unwrap().push(facts.clone());
+    }
+    fn recovery_information_changed(&self, facts: &Json) {
+        self.0.lock().unwrap().push(facts.clone());
+    }
+    fn recovery_activated(&self, facts: &Json) {
+        self.0.lock().unwrap().push(facts.clone());
+    }
     fn credential_changed(&self, facts: &Json) {
         self.0.lock().unwrap().push(facts.clone());
     }

@@ -414,6 +414,7 @@ pub struct SpiffeAuthority {
     pub clock: Arc<dyn Clock>,
     pub random: Arc<dyn Random>,
     /// The served names a held bundle was already reported under.
+    // realm: only which log lines were said.
     pub shadows_told: Mutex<HashSet<String>>,
 }
 

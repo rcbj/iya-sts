@@ -5202,6 +5202,7 @@ dependencies = [
  "serde_json",
  "sts-audit",
  "sts-authn",
+ "sts-cache",
  "sts-core",
  "sts-credentials",
  "sts-crypto",
@@ -5485,6 +5486,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "url",
 ]
 
@@ -5561,6 +5563,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
+ "futures-util",
  "indexmap 2.14.2",
  "regex",
  "serde",
@@ -5989,6 +5992,7 @@ dependencies = [
 name = "sts-registers"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "icu_locale",
  "indexmap 2.14.2",
  "jsonschema",
@@ -6001,6 +6005,7 @@ dependencies = [
  "sts-ldap",
  "sts-model",
  "sts-policy",
+ "sts-store",
  "sts-xacml",
  "tracing",
  "url",
@@ -6092,6 +6097,7 @@ dependencies = [
  "sts-tls",
  "sts-transactions",
  "sts-trust",
+ "sts-uma",
  "sts-ws-federation",
  "sts-ws-trust",
  "sts-xacml",
@@ -6268,6 +6274,19 @@ dependencies = [
  "tokio",
  "tracing",
  "unicode-normalization",
+ "url",
+]
+
+[[package]]
+name = "sts-uma"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+ "sts-core",
+ "sts-pap",
+ "sts-xacml",
+ "tracing",
  "url",
 ]
 

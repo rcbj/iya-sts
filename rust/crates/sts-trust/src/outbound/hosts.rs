@@ -308,6 +308,7 @@ pub struct Hosts {
     mode: Arc<Mode>,
     resolver: Arc<dyn Resolver>,
     /// The realms told that the 1.1.x reading changed their list.
+    // realm: only which log lines were said.
     said: Mutex<BTreeSet<String>>,
 }
 

@@ -113,6 +113,7 @@ pub struct RequestObjects {
     pub pushed: Arc<PushedRequests>,
     pub now_s: Arc<dyn Fn() -> i64 + Send + Sync>,
     /// The `jti`s accepted, `client jti` → expiry (s).
+    // realm: every row runs out by itself.
     pub seen: Mutex<HashMap<String, i64>>,
 }
 

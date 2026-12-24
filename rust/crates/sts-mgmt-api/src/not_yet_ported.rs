@@ -21,18 +21,10 @@ macro_rules! not_yet_ported {
         | Operation::RehomePerson
         | Operation::GetBroadcast
         | Operation::SendBroadcast
-        | Operation::GetAccountApi
         | Operation::GetListeners
         | Operation::SetListeners
         | Operation::SetListenerApplications
         | Operation::GetGeolocation
-        | Operation::GetMail
-        | Operation::SendMailTestMessage
-        | Operation::SendMailVerificationLink
-        | Operation::SaveMailTemplate
-        | Operation::ResetMailTemplate
-        | Operation::GetMailOutbox
-        | Operation::RetryMailDeadLetter
         | Operation::GetCaches
         | Operation::GetDatabase
         | Operation::GetSecrets
@@ -44,35 +36,19 @@ macro_rules! not_yet_ported {
         | Operation::RotateSigningKeys
         | Operation::RotateSigningKeysEmergency
         | Operation::GetMetrics
-        | Operation::GetUserAppPasswords
         | Operation::GetUserSelfIssuedSubjects
         | Operation::GetUserPublishedDids
-        | Operation::ClearUserEmailFactor
-        | Operation::SetUserAudSub
-        | Operation::SetUserMail
-        | Operation::DisableUserPasskeys
-        | Operation::DisableUserSecondFactors
-        | Operation::RequireUserSecondFactor
-        | Operation::StopRequiringUserSecondFactor
         | Operation::RotateServiceAccountPassword
-        | Operation::ExportUserLdif
-        | Operation::ImportUserLdif
         | Operation::EnrolUserSelfIssuedSubject
         | Operation::RemoveUserSelfIssuedSubject
         | Operation::SetUserPreferredSelfIssuedSubject
         | Operation::DeactivateUserPublishedDid
-        | Operation::CreateUserAppPassword
-        | Operation::RevokeUserAppPassword
         | Operation::BeginUserPasskeyUpgrade
         | Operation::ProveUserPasskeyUpgrade
         | Operation::FinishUserPasskeyUpgrade
         | Operation::CancelUserPasskeyUpgrade
-        | Operation::GetDirectoryApplications
         | Operation::GetDirectoryFederations
         | Operation::GetDirectorySpiffe
-        | Operation::GetDirectoryRoles
-        | Operation::GetDirectoryPolicies
-        | Operation::ClearEmailFactor
         | Operation::GetCredentialLineage
         | Operation::GetSamlAssertions
         | Operation::SetSamlAssertions
@@ -90,8 +66,6 @@ macro_rules! not_yet_ported {
         | Operation::SignApplicationDomainLinkage
         | Operation::RefreshApplicationMetadata
         | Operation::LoadProtectedResourceMetadata
-        | Operation::ExportApplicationLdif
-        | Operation::ImportApplicationLdif
         | Operation::BuildPkiRoot
         | Operation::PinPkiKeyPair
         | Operation::UnpinPkiKeyPair
@@ -113,9 +87,6 @@ macro_rules! not_yet_ported {
         | Operation::RotateKerberosTrustKey
         | Operation::RemoveKerberosTrust
         | Operation::PairKerberosTrust
-        | Operation::GetUsedAssertions
-        | Operation::GetPermissions
-        | Operation::GetPermissionGroups
         | Operation::GetPolicyTransfer
         | Operation::ExportPolicies
         | Operation::InspectPolicyExport
@@ -142,7 +113,6 @@ macro_rules! not_yet_ported {
         | Operation::RotateOidfedKey
         | Operation::RevokeOidfedKey
         | Operation::GetOauth2Monitor
-        | Operation::DeletePushedRequest
         | Operation::GetGrants
         | Operation::RevokeGrant
         | Operation::GetClaimProviders
@@ -166,17 +136,6 @@ macro_rules! not_yet_ported {
         | Operation::DenyAuthzenAccessRequest
         | Operation::RevokeAuthzenAccessRequest
         | Operation::CancelAuthzenAccessRequest
-        | Operation::GetUma
-        | Operation::GetUmaMonitor
-        | Operation::EnableUmaResourceServer
-        | Operation::DisableUmaResourceServer
-        | Operation::SetUmaOwnsResources
-        | Operation::DeleteUmaResource
-        | Operation::RevokeUmaRpt
-        | Operation::ShareUmaResource
-        | Operation::UnshareUmaResource
-        | Operation::ApproveUmaRequest
-        | Operation::RefuseUmaRequest
         | Operation::GetPasskeyReport
         | Operation::ExportPasskeyReport
         | Operation::ExportPasskeyAttestationEvidence
@@ -193,10 +152,6 @@ macro_rules! not_yet_ported {
         | Operation::EnableAuditExportDestination
         | Operation::DisableAuditExportDestination
         | Operation::TestAuditExportDestination
-        | Operation::GetBranding
-        | Operation::UploadBrandingLogo
-        | Operation::SaveBranding
-        | Operation::RemoveBrandingLogo
         | Operation::GetScimClients
         | Operation::AddScimClient
         | Operation::UpdateScimClient
@@ -212,28 +167,16 @@ macro_rules! not_yet_ported {
         | Operation::SendAccountCommand
         | Operation::SendTenantCommand
         | Operation::RetryCommandDelivery
-        | Operation::GetMalwareScanning
-        | Operation::TestMalwareScanning
-        | Operation::GetApiExplorer
         | Operation::SetConsoleLanguage
         | Operation::GenerateClientSecret
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
-        | Operation::SetUserLocalizedClaims
-        | Operation::DeleteUser
-        | Operation::GetNewGroupForm
         | Operation::GetApprovals
         | Operation::ApproveHeldAct
         | Operation::RefuseHeldAct
         | Operation::WithdrawHeldAct
         | Operation::GetHardwareTokensSettings
-        | Operation::GetPivSettings
-        | Operation::GetYubiOtpSettings
         | Operation::GetOathTokensSettings
-        | Operation::GetSshUserCaSettings
-        | Operation::GetOpenPgpSettings
         | Operation::RekeyPkiCaIntoHsm
-        | Operation::GetTlsKeyExchange
-        | Operation::GetNewPolicyForm
         | Operation::GetNewAttributeSourceForm
         | Operation::GetNewSecretDestinationForm
         | Operation::GetHardwareTokens
@@ -263,9 +206,6 @@ macro_rules! not_yet_ported {
         | Operation::GetUserSshCertificates
         | Operation::GetEscrowedPivKeys
         | Operation::GetCspReports
-        | Operation::GetAccountReview
-        | Operation::GetPortalPages
-        | Operation::GetMdocIaca
         | Operation::GetRegistrationPending
         | Operation::PostRegistrationApprove
         | Operation::PostRegistrationReject

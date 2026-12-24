@@ -3265,6 +3265,16 @@ const JOBS = [
   // "no risk".
   { file: 'sts_risk_conditional_access.js', browser: false, local: true,
     optIn: '444' },
+  // The uma.* settings (#444): twelve of the fifteen, each one acting on
+  // what a client, a resource owner or an administrator is answered (the
+  // other three are sts_uma_codes.js's).
+  { file: 'sts_uma_settings.js', browser: false, local: true,
+    optIn: '444' },
+  // What else decides a UMA permission (#444): the fine-grained and the
+  // issuance policy, an obligation nobody can discharge, a withdrawal
+  // (uma_grant F, I, X2, R1, N4).
+  { file: 'sts_uma_layers.js', browser: false, local: true,
+    optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through
   // /admin-api, in a development and a product realm — the device grant
   // for a client declaring it (and refused one that does not), PAR required
@@ -3319,6 +3329,10 @@ const JOBS = [
   // a setting's label and description only for a request naming a language,
   // changes nothing else, and never the OpenAPI document.
   { file: 'sts_server_prose.js',         browser: false },
+  // The /admin-api reads no other job asks for (#444): the directory's
+  // lists, the policy forms, feature settings, TLS key exchanges and the
+  // account review.
+  { file: 'sts_admin_reads.js',          browser: false },
   // #64's addresses: an administrator's verified, a person's own change
   // pending until its link is followed, and the recovery-code reset.
   { file: 'sts_email_verification.js',   browser: false },

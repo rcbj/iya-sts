@@ -335,6 +335,9 @@ impl CredentialDirectory for Tape {
     fn read_mfa_required(&self, name: &str) -> Hook<bool> {
         self.hook("readMfaRequired", name).map(|v| js::truthy(&v))
     }
+    fn write_mfa_required(&self, name: &str, required: bool) -> Hook<bool> {
+        Err(format!("no scenario requires a factor: {name} {required}"))
+    }
     fn read_totp(&self, name: &str) -> Hook<Option<String>> {
         self.hook("readTotp", name).map(opt_text)
     }
@@ -513,6 +516,15 @@ impl Observers for Tape {
 }
 
 impl AccountSignals for Tape {
+    fn credential_change_required(&self, facts: &Json) {
+        self.observe(json!({ "kind": "change-required", "facts": facts }));
+    }
+    fn recovery_information_changed(&self, facts: &Json) {
+        self.observe(json!({ "kind": "recovery", "facts": facts }));
+    }
+    fn recovery_activated(&self, facts: &Json) {
+        self.observe(json!({ "kind": "recovered", "facts": facts }));
+    }
     fn credential_changed(&self, facts: &Json) {
         self.observe(json!({ "kind": "changed", "facts": facts }));
     }

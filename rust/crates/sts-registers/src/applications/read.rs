@@ -15,6 +15,11 @@
 
 use serde_json::{json, Map, Value};
 use sts_core::errors::codes;
+use sts_directory::entries::{
+    permission_base_key, APPLICATION_HAS, APPLICATION_VALUES, PERMISSION_BASE,
+};
+use sts_directory::Field;
+use sts_ldap::service_dn::normalize_dn;
 
 use super::checks::SEALED_FIELDS;
 use super::record::{first_of, iso_string, values_of, Fields, Record};
@@ -313,27 +318,36 @@ impl ApplicationRegistry {
     /// recently seen first.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn listing(&self) -> Vec<Item> {
-        let mut items: Vec<(String, Item)> = self
-            .all_applications()
+        self.listed(self.all_applications())
+    }
+
+    /// An entry with its record.
+    // A hot path (every client a request names), so it carries no span.
+    pub(super) fn item_of(&self, entry: StoredApplication) -> Item {
+        if let Some(directory) = &self.directory {
+            directory.record_built();
+        }
+        let record = Record::from_attributes(&entry.attributes);
+        Item { entry, record }
+    }
+
+    // Entries as the listing has them: most recently seen first.
+    fn listed(&self, entries: Vec<StoredApplication>) -> Vec<Item> {
+        let mut items: Vec<(String, Item)> = entries
             .into_iter()
             .map(|entry| {
-                let record = Record::from_attributes(&entry.attributes);
-                let last = if record.last_at != 0 {
-                    iso_string(record.last_at)
+                let item = self.item_of(entry);
+                let last = if item.record.last_at != 0 {
+                    iso_string(item.record.last_at)
                 } else {
                     String::new()
                 };
-                (last, Item { entry, record })
+                (last, item)
             })
             .collect();
         // `String(b.lastSeen).localeCompare(String(a.lastSeen))`, stable.
         items.sort_by(|a, b| crate::js::locale_compare(&b.0, &a.0));
         items.into_iter().map(|(_, i)| i).collect()
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn listing_records(&self) -> Vec<Record> {
-        self.listing().into_iter().map(|i| i.record).collect()
     }
 
     /// `list()`: every application's view, most recently seen first.
@@ -345,18 +359,76 @@ impl ApplicationRegistry {
             .collect()
     }
 
+    /// THE LISTING'S ITEMS THAT AN INDEX PROPOSES, in the listing's order.
+    /// The index is the directory's own (`sts_directory::entries`), changed
+    /// by every write of an entry, so it is as old as the entry: an act sees
+    /// what it wrote and has not committed, whoever comes after a refill
+    /// what another node wrote, and a value taken off is found no more.
+    fn proposed(&self, asked: &[(Field, String)]) -> Vec<Item> {
+        self.listed(self.applications_holding(asked))
+    }
+
     // `lookedUp(index, wanted)`: the views of every item whose
     // `attribute` holds the value, in listing order.
     fn looked_up(&self, attribute: &str, wanted: &str) -> Vec<Value> {
-        self.listing()
+        self.holding_any(attribute, &[wanted])
+    }
+
+    /// The same for any of several values.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn holding_any(&self, attribute: &str, wanted: &[&str]) -> Vec<Value> {
+        let name = attribute.to_lowercase();
+        let items = if APPLICATION_VALUES.contains(&name.as_str()) {
+            let of =
+                |v: &&str| (Field::ApplicationValue, format!("{name}:{v}"));
+            self.proposed(&wanted.iter().map(of).collect::<Vec<_>>())
+        } else {
+            // Asked by no request: whoever adds one adds the attribute there.
+            self.listing()
+        };
+        items
             .iter()
             .filter(|i| {
                 values_of(i.record.fields.get(attribute))
                     .iter()
-                    .any(|v| v == wanted)
+                    .any(|v| wanted.contains(&v.as_str()))
             })
             .map(|i| self.view(&i.record, Some(&i.entry)))
             .collect()
+    }
+
+    /// The applications that have a value of an attribute.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(super) fn having(&self, attribute: &str) -> Vec<Item> {
+        let name = attribute.to_lowercase();
+        let mut items = if APPLICATION_HAS.contains(&name.as_str()) {
+            self.proposed(&[(Field::ApplicationHas, name)])
+        } else {
+            self.listing()
+        };
+        items.retain(|i| !values_of(i.record.fields.get(attribute)).is_empty());
+        items
+    }
+
+    /// The items filed under these owners' DNs.
+    // A hot path (every administrator's request), so it carries no span.
+    pub(super) fn owned_by(&self, owners: &[String]) -> Vec<Item> {
+        let asked: Vec<_> = owners
+            .iter()
+            .map(|dn| (Field::Owner, normalize_dn(Some(dn))))
+            .collect();
+        self.proposed(&asked)
+    }
+
+    /// Whether any of these, a person's DNs in the form
+    /// [`crate::ownership::dn_key`] gives, is an application's owner.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn owned_by_any(&self, keys: &[String]) -> bool {
+        self.owned_by(keys).iter().any(|i| {
+            values_of(i.record.fields.get("appOwner"))
+                .iter()
+                .any(|dn| keys.contains(&crate::ownership::dn_key(dn)))
+        })
     }
 
     fn warn_shared(found: &[Value], what: &str, wanted: &str) {
@@ -471,7 +543,15 @@ impl ApplicationRegistry {
         if wanted.is_empty() {
             return None;
         }
-        for item in self.listing() {
+        // Its base is a beginning of it, and ends in one of these.
+        let bases: Vec<_> = wanted
+            .match_indices(['/', '#', ':'])
+            .map(|(at, end)| {
+                let base = permission_base_key(&wanted[..at + end.len()]);
+                (Field::ApplicationValue, format!("{PERMISSION_BASE}:{base}"))
+            })
+            .collect();
+        for item in self.proposed(&bases) {
             let fields = json!({ "fields": item.record.fields });
             let permissions = crate::app_permissions::permissions_of(&fields);
             let Some(hit) = permissions
@@ -525,8 +605,11 @@ impl ApplicationRegistry {
         if wanted.is_empty() {
             return None;
         }
+        let base = permission_base_key(&wanted);
+        let asked =
+            [(Field::ApplicationValue, format!("{PERMISSION_BASE}:{base}"))];
         let found: Vec<Value> = self
-            .listing()
+            .proposed(&asked)
             .iter()
             .filter(|i| {
                 crate::app_permissions::permission_base_of(
@@ -546,6 +629,16 @@ impl ApplicationRegistry {
             return None;
         }
         self.for_client_id(who).or_else(|| self.get(who))
+    }
+
+    /// The permissions a client holds a grant of, by their identifiers:
+    /// [`ApplicationRegistry::holds_permission`] for all of them at once.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn permissions_held_by(&self, client_id: &str) -> Vec<String> {
+        self.client_or_identifier(client_id)
+            .map_or(Vec::new(), |f| {
+                values_of(f["fields"].get("oauthDelegatedPermission"))
+            })
     }
 
     /// `holdsPermission(clientId, id)`.

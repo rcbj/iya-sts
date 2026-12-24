@@ -29,8 +29,11 @@ const PERMITS: &str = r#"<Policy
   <Rule RuleId="everybody" Effect="Permit"/>
 </Policy>"#;
 
-/// One request's turn: the live entries first, what it wrote put back.
-fn request<T>(stack: &Stack, act: impl FnOnce() -> T) -> T {
+/// One request's turn: the live entries first, what it wrote put back. A
+/// job of the start that has the turn meanwhile would take out what this
+/// one wrote, so the turn is waited for.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn request<T>(stack: &Stack, act: impl FnOnce() -> T) -> T {
     let _turn = stack.admin.a_turn();
     stack.admin.dir.reload();
     let answer = act();
@@ -39,7 +42,8 @@ fn request<T>(stack: &Stack, act: impl FnOnce() -> T) -> T {
 }
 
 /// `POST /admin-api/users/{action}`, as the act answers it.
-fn users(stack: &Stack, body: Json) -> (Json, Option<ErrorCode>) {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn users(stack: &Stack, body: Json) -> (Json, Option<ErrorCode>) {
     let people = stack.admin.services.setup_ports.people().unwrap();
     let done = request(stack, || people.users(&body, "api", "")).unwrap();
     (done.answer, done.code)
@@ -76,7 +80,12 @@ pub(crate) fn view(
     request(stack, || services.setup_ports.view(&asked)).unwrap()
 }
 
-fn values(stack: &Stack, name: &str, attribute: &str) -> Vec<String> {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn values(
+    stack: &Stack,
+    name: &str,
+    attribute: &str,
+) -> Vec<String> {
     stack.admin.dir.reload();
     stack.admin.dir.with(|t| {
         let r = LiveDir::realm_index(t, realm::DEFAULT_ID).unwrap();
@@ -671,5 +680,96 @@ async fn an_operation_with_a_handler_is_answered_over_http() {
     }
     assert!(asked > 200, "{asked}");
     assert!(unanswered.is_empty(), "{unanswered:#?}");
+    stack.stop().await;
+}
+
+#[tokio::test]
+async fn every_factor_is_taken_away_at_once_and_one_is_required() {
+    let scratch = Scratch::new("second-factors");
+    let stack = started(product(&scratch.0)).await;
+    let act = |action: &str, more: Json| {
+        let mut body = json!({ "action": action, "user": "dora" });
+        for (name, value) in more.as_object().unwrap() {
+            body[name.as_str()] = value.clone();
+        }
+        users(&stack, body)
+    };
+    let (made, code) = users(
+        &stack,
+        json!({ "action": "create", "username": "dora",
+                "credential": "password",
+                "password": "Correct-Horse-Battery-7!",
+                "attributes": { "givenName": "Dora", "sn": "Osei",
+                                "mail": "dora@example.org" } }),
+    );
+    assert_eq!(made["ok"], true, "{made} {code:?}");
+    let evidence = json!({ "evidence": "a passport, in person" });
+
+    // Required on the entry, and no longer.
+    let (done, _) = act("require-mfa", json!({}));
+    assert_eq!(done["requirement"]["byUser"], true, "{done}");
+    assert!(done["message"].as_str().unwrap().contains("They hold none"));
+    assert_eq!(values(&stack, "dora", "stsMfaRequired"), ["TRUE"]);
+    let (done, _) = act("stop-requiring-mfa", json!({}));
+    assert_eq!(done["required"], false, "{done}");
+    assert!(values(&stack, "dora", "stsMfaRequired").is_empty());
+    let (_, code) = act("require-mfa", json!({ "user": "nobody-here" }));
+    assert_eq!(code, Some(codes::STS_AUTHN_0061));
+
+    // Nothing held is nothing to disable; and product asks for evidence.
+    assert_eq!(act("disable-mfa", json!({})).1, Some(codes::STS_ADMIN_0916));
+    assert_eq!(
+        act("disable-mfa", evidence.clone()).1,
+        Some(codes::STS_AUTHN_0162)
+    );
+    assert_eq!(
+        act("disable-primary-keys", evidence.clone()).1,
+        Some(codes::STS_AUTHN_0160)
+    );
+    let held = &stack.signin.signin.credentials;
+    let begun = held.begin_totp_enrolment("dora", "https://sts.example.org");
+    let secret = begun.value["secret"].as_str().unwrap();
+    let code = held.totp().code_at(secret, None, None, None, None).unwrap();
+    assert!(held
+        .confirm_totp_enrolment("dora", &json!(code))
+        .unwrap()
+        .ok());
+    let shown = held.begin_backup_codes("dora", None, None);
+    let handle = shown.value["handle"].as_str().unwrap();
+    assert!(held.confirm_backup_codes("dora", handle).ok());
+    let (done, code) = act("disable-mfa", evidence);
+    assert_eq!(done["removed"]["totp"], true, "{done} {code:?}");
+    assert_eq!(done["removed"]["backupCodes"], true);
+    assert_eq!(done["sessionsEnded"], 0);
+    assert!(values(&stack, "dora", "stsTotpCredential").is_empty());
+    assert!(!held.holds_backup_codes("dora"));
+
+    // An app password is shown once, and is in no list and no audit row.
+    let (_, code) = act("create-app-password", json!({ "name": "mail" }));
+    assert_eq!(code, Some(codes::STS_AUTHN_0216));
+    let (made, code) = act(
+        "create-app-password",
+        json!({ "name": "mail", "door_ldap": "on" }),
+    );
+    assert_eq!(made["ok"], true, "{made} {code:?}");
+    assert_eq!(made["doors"], json!(["ldap"]));
+    assert!(made.get("password").is_none());
+    let password = made["appPassword"].as_str().unwrap();
+    let list = view(
+        &stack,
+        "getUserAppPasswords",
+        "",
+        &json!({ "user": "dora" }),
+    );
+    assert_eq!(list.body["total"], 1, "{}", list.body);
+    assert!(!list.body.to_string().contains("hash"));
+    let rows = view(&stack, "getAudit", "", &json!({ "per": "100" })).body;
+    let rows = rows.to_string();
+    assert!(rows.contains("admin.app-password.created"));
+    assert!(!rows.contains(password));
+    let gone = act("revoke-app-password", json!({ "id": made["id"] }));
+    assert_eq!(gone.0["revoked"]["name"], "mail", "{gone:?}");
+    let (_, code) = act("revoke-app-password", json!({ "id": made["id"] }));
+    assert_eq!(code, Some(codes::STS_AUTHN_0219));
     stack.stop().await;
 }

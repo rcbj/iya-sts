@@ -328,6 +328,9 @@ pub trait Records: Send + Sync {
     /// `recordAuthentication(record)`; `request` is the request the record
     /// was made for, which Node hands in as a member.
     fn record_authentication(&self, record: &Value, request: Option<&Request>);
+    /// `noteActivityForReview(username, subject)`: a person's session
+    /// honoured again, or their refresh grant redeemed.
+    fn note_activity(&self, username: &str, subject: &str);
     /// `revokeWhere(test, reason, opts, tags)` for the session `sid`, its
     /// test Node's (`dropSession()`): the session's access tokens where
     /// `revokes_access`, and its refresh tokens the RFC 9700 rule revokes.

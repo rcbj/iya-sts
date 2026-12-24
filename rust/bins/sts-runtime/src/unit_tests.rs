@@ -639,6 +639,7 @@ async fn first_sign_ins_at_once_make_one_person() {
             &stack.lifecycle,
             &sts_core::realm_store::StoreHandles::new(),
         ),
+        review: stack.review.clone(),
         inner: None,
     });
     for round in 0..40 {

@@ -130,6 +130,8 @@ pub trait CredentialDirectory: Send + Sync {
     fn read_account_disabled(&self, name: &str) -> Hook<bool>;
     /// `readMfaRequired(name)`: `stsMfaRequired`.
     fn read_mfa_required(&self, name: &str) -> Hook<bool>;
+    /// `writeMfaRequired(name, required)`.
+    fn write_mfa_required(&self, name: &str, required: bool) -> Hook<bool>;
     /// `readTotp(name)`: `stsTotpSecret`'s JSON.
     fn read_totp(&self, name: &str) -> Hook<Option<String>>;
     /// `writeTotp(name, json)`.
@@ -193,6 +195,14 @@ pub trait AccountSignals: Send + Sync {
     fn credential_compromised(&self, _facts: &Json) -> bool {
         false
     }
+    /// RISC's recovery-information-changed: a set of recovery codes made,
+    /// spent from or cleared.
+    fn recovery_information_changed(&self, facts: &Json);
+    /// RISC's recovery-activated: a recovery used.
+    fn recovery_activated(&self, facts: &Json);
+    /// `credentialChangeRequired(facts)`: RISC's
+    /// account-credential-change-required.
+    fn credential_change_required(&self, facts: &Json);
     /// Whether anybody listens. [`NoSignals`] alone says no.
     fn heard(&self) -> bool {
         true
@@ -203,6 +213,9 @@ pub trait AccountSignals: Send + Sync {
 pub struct NoSignals;
 
 impl AccountSignals for NoSignals {
+    fn recovery_information_changed(&self, _: &Json) {}
+    fn credential_change_required(&self, _: &Json) {}
+    fn recovery_activated(&self, _: &Json) {}
     fn heard(&self) -> bool {
         false
     }

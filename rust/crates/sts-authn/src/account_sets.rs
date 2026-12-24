@@ -126,6 +126,7 @@ pub struct AccountSets {
     tickets: RealmMap<Value>,
     settings: Arc<dyn Settings>,
     clock: Arc<dyn Clock>,
+    // realm: forgotten with it.
     passes: Mutex<HashMap<String, Pass>>,
 }
 
@@ -881,6 +882,13 @@ pub(crate) fn decode_uri_component(text: &str) -> Option<String> {
         i += 3;
     }
     String::from_utf8(out).ok()
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for AccountSets {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.passes().remove(id);
+    }
 }
 
 #[cfg(test)]

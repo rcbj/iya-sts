@@ -136,7 +136,9 @@ struct Registered {
 /// (`ScriptIntegrity.register()`, `forPath()`).
 #[derive(Default)]
 pub struct ScriptBytes {
+    // realm: holds nothing of a realm.
     loaders: RwLock<HashMap<String, Arc<Registered>>>,
+    // realm: only which log lines were said.
     reported: Mutex<HashSet<String>>,
 }
 

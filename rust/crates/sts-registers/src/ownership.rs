@@ -167,11 +167,7 @@ impl Ownership {
         if self.deps.service_accounts.owned_by_any(&keys) {
             return true;
         }
-        self.deps
-            .applications
-            .owner_values()
-            .iter()
-            .any(|owners| Ownership::names(owners, &keys))
+        self.deps.applications.owned_by_any(&keys)
     }
 
     /// `objectOf(kind, name)`: the object, its owners and whether it is

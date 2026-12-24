@@ -11,12 +11,12 @@ use sts_authzen::exchange::{
     DetailDecision, DetailQuestion, ExchangeDecision, ExchangeQuestion,
     ExchangeWorld, PartyFacts, ScopeRefused, ScopeStage,
 };
-use sts_authzen::map::Enforced;
+use sts_authzen::map::{Enforced, Evaluation, Outcome};
 use sts_authzen::search::{Candidates, SearchedApplication};
 use sts_authzen::service::{
     Decided, DecidedBy, Recorded, Settings, Unusable, World,
 };
-use sts_core::errors::known;
+use sts_core::errors::{codes, known};
 use sts_core::realm;
 use sts_core::settings::SettingValue;
 use sts_directory::Directory;
@@ -492,6 +492,26 @@ impl World for Authzen {
             said["errorCode"] = json!(code);
         }
         self.shared.deps.audit.audit(&said);
+    }
+
+    fn decide_uma(
+        &self,
+        asked: &Evaluation,
+        application: &str,
+    ) -> (Outcome, Option<&'static str>) {
+        match self.shared.deps.oauth.uma.family() {
+            Some(uma) => uma.evaluate(asked, application),
+            // Nobody to ask is no answer, and never "no such resource".
+            None => {
+                let outcome = Outcome {
+                    fault: true,
+                    xacml_decision: "Indeterminate".to_string(),
+                    why: "User-Managed Access is not there".to_string(),
+                    ..Outcome::default()
+                };
+                (outcome, Some(codes::STS_AUTHZEN_0028.as_str()))
+            }
+        }
     }
 
     fn count(&self, decision: &str) {

@@ -21,6 +21,7 @@ use tokio::runtime::Handle;
 
 use super::secrets::{detail, or, why};
 use super::Account;
+use crate::account_events::Change;
 
 const APP: &str = "app";
 const TOKEN: &str = "urn:iya:sts:credential-type:hotp-token";
@@ -576,7 +577,12 @@ impl Account {
             let view = self.mfa_view(who, asked.base, held.as_ref());
             return refuse(400, code, why, json!({ "view": view }));
         }
-        tracing::info!("risc: the recovery codes of {who} were generated.");
+        self.shared
+            .deps
+            .signals
+            .say(Change::RecoveryInformation(json!({
+                "username": who, "via": "portal", "changeType": "create",
+                "initiatingEntity": "user" })));
         self.record(asked, row);
         let many = total.to_string();
         let message = format!(

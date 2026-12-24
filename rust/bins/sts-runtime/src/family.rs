@@ -21,7 +21,7 @@ use sts_core::settings::Settings;
 use sts_core::unit::Around;
 use sts_directory::Directory;
 use sts_mgmt_api::families::{Asked, Receiving, Upload};
-use sts_mgmt_api::setup::Answered;
+use sts_mgmt_api::setup::{Answered, Retiring};
 use sts_store::persistence::{MemoryDirectory, Persistence};
 
 use crate::admin_api::{LiveDir, RegisterParts, Registers};
@@ -100,6 +100,18 @@ pub trait Family: Send + Sync {
     /// A file its console page takes, read as it arrives.
     fn receive(&self, upload: Upload) -> Option<Receiving> {
         drop(upload);
+        None
+    }
+
+    /// A read of `/admin-api` that waits for the store, by its
+    /// operationId, at the request's base URL. It is asked in the request's
+    /// realm, and holds no lock.
+    fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        let _ = (operation, base);
         None
     }
 }
@@ -330,6 +342,7 @@ impl Door {
 /// request asks for only once the name is its own here.
 #[derive(Default)]
 pub struct Names {
+    // realm: only while one request runs.
     held: Mutex<std::collections::HashSet<String>>,
     given_back: std::sync::Condvar,
 }
@@ -443,6 +456,7 @@ impl Shared {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(deps: FamilyDeps) -> Arc<Shared> {
         let registers = Registers::over(&RegisterParts {
+            lifecycle: deps.lifecycle.clone(),
             devices: deps.devices.clone(),
             signals: deps.signals.clone(),
             claims: deps.claims.clone(),
@@ -466,6 +480,7 @@ impl Shared {
             &registers,
             &deps.watch,
         ));
+        deps.lifecycle.forgotten_by(&engines.store);
         deps.watch.number(crate::policy_watch::Numbering {
             store: engines.store.clone(),
             door: door.clone(),
@@ -630,6 +645,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         kerberos,
         crate::family_oid4vc::Vc::family(shared.clone()),
         crate::family_gnap::Gnap::family(shared.clone()),
+        crate::family_uma::Uma::family(shared.clone()),
         crate::family_federation::Federation::family(shared.clone()),
         crate::family_conditional_access::ConditionalAccessFamily::family(
             shared.clone(),
@@ -689,6 +705,16 @@ impl Families {
     pub fn receive(&self, upload: Upload) -> Option<Receiving> {
         let of = self.0.iter().find(|f| f.administers("risk"));
         of.and_then(|f| f.receive(upload))
+    }
+
+    /// The family's read that waits for the store.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        self.0.iter().find_map(|f| f.waits(operation, base))
     }
 }
 

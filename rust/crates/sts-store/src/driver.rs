@@ -213,6 +213,12 @@ pub trait Driver: Send + Sync {
         self.save_overrides(overrides)
     }
 
+    /// Hands the store what this process knows of the realms' rows, so
+    /// that nothing is stored for a realm that is gone
+    /// ([`crate::realm_rows`]). A store one process writes has nothing to
+    /// ask, and says so itself: this has no answer an error could be.
+    fn follow_realms(&self, of: crate::realm_rows::RealmsOf);
+
     /// Every key row (`sts_keys`): `(realm, material)`. A store that keeps
     /// no keys answers none.
     fn load_keys(&self) -> StoreFuture<'_, Vec<(String, String)>> {
@@ -464,6 +470,21 @@ pub trait Driver: Send + Sync {
     ) -> StoreFuture<'a, Option<UsedAssertionRow>> {
         Box::pin(async { Ok(None) })
     }
+    /// `listUsedAssertions(realm, opts)`: a page of a realm's live rows, the
+    /// newest first, how many match and how many there are. A store without
+    /// the table fails: an empty page would say that none was used.
+    fn list_used_assertions<'a>(
+        &'a self,
+        _realm: &'a str,
+        _asked: &'a UsedAsked,
+    ) -> StoreFuture<'a, UsedPage> {
+        Box::pin(async move {
+            Err(StoreError::new(format!(
+                "the {} store holds no used assertions",
+                self.name()
+            )))
+        })
+    }
     /// `purgeUsedAssertions(now)`: the expired rows swept.
     fn purge_used_assertions(&self, _now_ms: i64) -> StoreFuture<'_, u64> {
         Box::pin(async { Ok(0) })
@@ -527,6 +548,25 @@ pub struct UsedClaim {
     pub claimed: bool,
     pub live: i64,
     pub existing: Option<UsedAssertionRow>,
+}
+
+/// Which of a realm's used assertions are wanted; '' matches all.
+#[derive(Clone, Debug, Default)]
+pub struct UsedAsked {
+    pub now_ms: i64,
+    pub format: String,
+    pub used_as: String,
+    pub state: String,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+/// A page of them, with the counts over all.
+#[derive(Clone, Debug, Default)]
+pub struct UsedPage {
+    pub rows: Vec<UsedAssertionRow>,
+    pub total: i64,
+    pub live: i64,
 }
 
 /// A shared window's count, as `countWindow()` and `peekWindow()` answer

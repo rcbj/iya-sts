@@ -8,7 +8,7 @@
 //! category twice (the Multiple Decision Profile's scheme 2.3), so indexing
 //! it by category on the way in would lose one.
 
-use crate::model::{Decision, StatusCode};
+use crate::model::{Decision, MissingAttribute, StatusCode};
 use crate::value::Value;
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -49,6 +49,8 @@ pub struct RequestValue {
 pub struct Status {
     pub code: StatusCode,
     pub message: Option<String>,
+    /// Which attribute was not there, where that is why.
+    pub missing: Option<Box<MissingAttribute>>,
 }
 
 impl Status {
@@ -56,6 +58,7 @@ impl Status {
         Status {
             code: StatusCode::Ok,
             message: None,
+            missing: None,
         }
     }
 }

@@ -169,6 +169,9 @@ async fn a_key_pair_is_added_and_its_private_half_is_kept_nowhere() {
 
 struct Listener(Mutex<Vec<Json>>);
 impl sts_credentials::ports::AccountSignals for Listener {
+    fn recovery_information_changed(&self, _: &Json) {}
+    fn credential_change_required(&self, _: &Json) {}
+    fn recovery_activated(&self, _: &Json) {}
     fn certificate_changed(&self, facts: &Json) {
         self.0.lock().unwrap().push(facts.clone());
     }

@@ -6744,6 +6744,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                      return require('./passkey-policy-vectors.js')
                        .build(ROOT);
                    } },
+                 // User-Managed Access without a socket (#444):
+                 // tests/tools/uma-vectors.js.
+                 { file: 'uma-node.json',
+                   build: function () {
+                     return require('./uma-vectors.js')
+                       .build(ROOT);
+                   } },
                  // A person's identity verifications (#444):
                  // tests/tools/identity-verification-vectors.js.
                  { file: 'identity-verifications-node.json',

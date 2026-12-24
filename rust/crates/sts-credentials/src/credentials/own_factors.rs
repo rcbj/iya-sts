@@ -25,6 +25,16 @@ fn id_of(key: &Json) -> String {
     js::string_or_empty(key.get("credentialId"))
 }
 
+// `keySummary(one)`.
+fn key_summary(key: &Json) -> Json {
+    json!({ "credentialId": key["credentialId"],
+            "label": key["label"].as_str().unwrap_or(""),
+            "enrolledAt": match &key["enrolledAt"] {
+                Json::Null => json!(0),
+                at => at.clone(),
+            } })
+}
+
 fn no_store() -> Verdict {
     errors(
         codes::STS_AUTHN_0059,
@@ -252,6 +262,195 @@ impl Credentials {
         }
         tracing::info!("credentials: a passkey was removed for {name}.");
         Verdict::of(json!({ "ok": true, "remaining": kept.len() }))
+    }
+
+    /// `removePrimaryKeys(username)`: every passkey, refused where a person
+    /// with no password would be left no way in.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn remove_primary_keys(&self, username: &str) -> Verdict {
+        if self.d.directory.is_none() {
+            return no_store();
+        }
+        let name = trimmed(username);
+        let keys = self.keys_of(&name);
+        if keys.is_empty() {
+            return errors(
+                codes::STS_AUTHN_0160,
+                format!(
+                    "{name} holds no passkey, so there is no passwordless \
+                     sign-in to disable."
+                ),
+            );
+        }
+        if self.keys_are_the_only_way_in(&name) {
+            return errors(
+                codes::STS_AUTHN_0161,
+                format!(
+                    "{name} has no password, so their passkeys are the only \
+                     way they can sign in. Reset their password (or issue a \
+                     reset link) first, then disable the keys."
+                ),
+            );
+        }
+        if let Err(refusal) = self.write_keys(&name, &[]) {
+            return Verdict::coded(codes::STS_AUTHN_0163, refusal.value);
+        }
+        tracing::info!(
+            "credentials: {} passkey(s) of {name} were removed; they sign in \
+             with their password now.",
+            keys.len()
+        );
+        let removed: Vec<Json> = keys.iter().map(key_summary).collect();
+        Verdict::of(json!({ "ok": true, "username": name,
+                            "removed": removed }))
+    }
+
+    // Whether taking every key away would shut the person out.
+    fn keys_are_the_only_way_in(&self, name: &str) -> bool {
+        !self.has_password(name) && self.d.policies.key_use_allowed("primary")
+    }
+
+    /// `removeSecondFactors(username)`: the authenticator app, the recovery
+    /// codes, the YubiKey OTP and every passkey. A write refused part way
+    /// says what had gone before it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn remove_second_factors(&self, username: &str) -> Verdict {
+        if self.d.directory.is_none() {
+            return no_store();
+        }
+        let name = trimmed(username);
+        let keys = self.keys_of(&name);
+        let had_totp = self.totp_of(&name).is_some();
+        let had_codes = self.holds_backup_codes(&name);
+        let had_yubi = self.yubi_status_of(&name).is_some();
+        if keys.is_empty() && !had_totp && !had_codes && !had_yubi {
+            return errors(
+                codes::STS_AUTHN_0162,
+                format!(
+                    "{name} holds no second factor — no authenticator app, \
+                     no passkey and no recovery codes — so there is nothing \
+                     to disable."
+                ),
+            );
+        }
+        if !keys.is_empty() && self.keys_are_the_only_way_in(&name) {
+            return errors(
+                codes::STS_AUTHN_0161,
+                format!(
+                    "{name} has no password, so their passkeys are the only \
+                     way they can sign in. Reset their password (or issue a \
+                     reset link) first, then disable their second factors."
+                ),
+            );
+        }
+        let mut gone = json!({ "totp": false, "keys": [],
+                               "backupCodes": false, "yubi": false });
+        if let Err(refusal) = self.remove_each(
+            &name,
+            &keys,
+            [had_totp, had_codes, had_yubi],
+            &mut gone,
+        ) {
+            let why = refusal.value["errors"][0].as_str().unwrap_or("");
+            tracing::error!(
+                "{}credentials: removing the second factors of {name} \
+                 stopped part way: {why}",
+                sts_core::log::tag(codes::STS_AUTHN_0163)
+            );
+            return Verdict::coded(
+                codes::STS_AUTHN_0163,
+                json!({ "ok": false, "removed": gone, "errors": [format!(
+                    "The credential store refused a write part way through: \
+                     {why} What was removed before it is listed."
+                )] }),
+            );
+        }
+        tracing::info!(
+            "credentials: every second factor of {name} was removed \
+             (authenticator app: {had_totp}, mfa keys: {}, recovery codes: \
+             {had_codes}).",
+            keys.len()
+        );
+        Verdict::of(json!({ "ok": true, "username": name,
+                            "removed": gone }))
+    }
+
+    fn remove_each(
+        &self,
+        name: &str,
+        keys: &[Json],
+        [totp, codes, yubi]: [bool; 3],
+        gone: &mut Json,
+    ) -> Result<(), Verdict> {
+        let done = |verdict: Verdict| {
+            if verdict.ok() {
+                Ok(json!(true))
+            } else {
+                Err(verdict)
+            }
+        };
+        if !keys.is_empty() {
+            self.write_keys(name, &[])?;
+            gone["keys"] = keys.iter().map(key_summary).collect();
+        }
+        if totp {
+            gone["totp"] = done(self.remove_totp(name))?;
+        }
+        if codes {
+            gone["backupCodes"] = done(self.remove_backup_codes(name))?;
+        }
+        if yubi {
+            gone["yubi"] = done(self.remove_yubi_otp(name, None))?;
+        }
+        self.abandon_totp_enrolment(name);
+        Ok(())
+    }
+
+    /// `setMfaRequired(username, required)`: a second factor asked of the
+    /// person on their own entry, or no longer.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn set_mfa_required(&self, username: &str, required: bool) -> Verdict {
+        let name = trimmed(username);
+        let directory = self.d.directory.as_ref();
+        let Some(directory) = directory.filter(|_| !name.is_empty()) else {
+            return no_store();
+        };
+        if !self.entry_exists(&name) {
+            return errors(
+                codes::STS_AUTHN_0061,
+                format!(
+                    "There is nobody called \"{name}\" in this realm's \
+                     directory."
+                ),
+            );
+        }
+        let written = directory.write_mfa_required(&name, required);
+        if let Err(e) = &written {
+            tracing::error!(
+                "{}credentials: stsMfaRequired for {name} could not be \
+                 written: {e}",
+                sts_core::log::tag(codes::STS_AUTHN_0170)
+            );
+        }
+        if !written.unwrap_or(false) {
+            return errors(
+                codes::STS_AUTHN_0170,
+                format!(
+                    "The second-factor requirement could not be written onto \
+                     {name}'s entry."
+                ),
+            );
+        }
+        tracing::info!(
+            "credentials: a second factor is {} of {name}.",
+            if required {
+                "now REQUIRED"
+            } else {
+                "no longer required"
+            }
+        );
+        Verdict::of(json!({ "ok": true, "username": name,
+                            "required": required }))
     }
 
     /// `renameKey(username, credentialId, label)`; an empty name puts the

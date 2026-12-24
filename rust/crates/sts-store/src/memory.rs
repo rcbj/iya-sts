@@ -16,6 +16,9 @@ impl Driver for MemoryDriver {
     fn name(&self) -> &'static str {
         "memory"
     }
+
+    fn follow_realms(&self, _: crate::realm_rows::RealmsOf) {}
+
     fn open(&self) -> StoreFuture<'_, ()> {
         Box::pin(async { Ok(()) })
     }

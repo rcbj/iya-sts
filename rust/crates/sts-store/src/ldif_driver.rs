@@ -134,6 +134,8 @@ impl Driver for LdifDriver {
         "ldif"
     }
 
+    fn follow_realms(&self, _: crate::realm_rows::RealmsOf) {}
+
     // ONE FILE FOR EVERY REALM's keys (`keys.json`), as the Node driver
     // writes it: ciphertext only, 0600 like every other file here.
     fn load_keys(&self) -> StoreFuture<'_, Vec<(String, String)>> {

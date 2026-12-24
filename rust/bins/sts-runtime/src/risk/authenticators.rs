@@ -151,3 +151,7 @@ impl Authenticators for Risk {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "authenticators_tests.rs"]
+mod tests;

@@ -122,6 +122,10 @@ const JOBS: &[(&str, &str)] = &[
         "one unit for each realm's signals, caps and decision rows",
     ),
     (
+        "bins/sts-runtime/src/account_review.rs|job",
+        "a slice of people and where it stopped, in one unit",
+    ),
+    (
         "bins/sts-runtime/src/family_federation/jobs.rs|job",
         "one relationship's row at a time, read again as it is written",
     ),
@@ -247,6 +251,11 @@ const JOBS: &[(&str, &str)] = &[
     (
         "crates/sts-trust/src/pins.rs|job",
         "one row for a realm, replaced whole",
+    ),
+    (
+        "bins/sts-runtime/src/family_uma.rs|sweep_job",
+        "each row past its life removed by itself: a read asks its life, and \
+         the next run takes what this one left",
     ),
 ];
 

@@ -17,6 +17,7 @@ use hyper::Method;
 use sts_cache::{clip_key, CacheRegistry, Counter, Descriptor, Row, Scope};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::mode::Mode;
+use sts_core::realm_lifecycle::{ForgetsRealm, RealmLifecycle};
 use sts_core::settings::Settings;
 use sts_oauth::par::Refusal;
 use sts_oauth::token_endpoint::Awaited;
@@ -37,16 +38,34 @@ struct Copy {
     until: i64,
 }
 
-/// `requestUriCache`, by realm and by the WHOLE address: the fragment is
+/// A realm as it was made: one made again under the id is another.
+type Instance = (String, Option<i64>);
+
+/// `requestUriCache`, by the realm and by the WHOLE address: the fragment is
 /// what names a version of the content. Held by this process alone, since a
-/// stale copy brought back by a restart is what it must not hand out.
+/// stale copy brought back by a restart is what it must not hand out. A copy
+/// is the realm's the fetch began in, so that one that ends after the realm
+/// was removed is not found by a realm made again under the name.
 struct Copies {
     settings: Arc<Settings>,
-    held: Mutex<HashMap<(String, String), Copy>>,
+    // realm: forgotten with it (`ForgetsRealm`).
+    held: Mutex<HashMap<(Instance, String), Copy>>,
+}
+
+impl ForgetsRealm for Copies {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.lock().retain(|((realm, _), _), _| realm != id);
+    }
+}
+
+fn here() -> Instance {
+    let realm = sts_core::realm::current();
+    (realm.id.clone(), realm.created_at)
 }
 
 impl Copies {
-    fn lock(&self) -> MutexGuard<'_, HashMap<(String, String), Copy>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<(Instance, String), Copy>> {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -54,20 +73,24 @@ impl Copies {
         self.settings.value_of("oauth2.requestUriCacheS").as_int()
     }
 
-    fn keep(&self, uri: &str, content: &str, now: i64) {
-        let realm = sts_core::realm::current_id();
+    fn found(&self, here: &Instance, uri: &str, now: i64) -> Option<String> {
+        let held = self.lock();
+        let one = held.get(&(here.clone(), uri.to_string()))?;
+        (one.until > now).then(|| one.content.clone())
+    }
+
+    fn keep(&self, here: Instance, uri: &str, content: &str, now: i64) {
         let mut held = self.lock();
-        let mut here: Vec<_> = held
-            .iter()
-            .filter(|((r, _), _)| *r == realm)
-            .map(|(key, one)| (one.at, key.clone()))
-            .collect();
-        if here.len() >= MAX_CACHED {
-            here.sort();
-            held.remove(&here[0].1);
+        let mine = || held.iter().filter(|((of, _), _)| *of == here);
+        let is_full = mine().count() >= MAX_CACHED;
+        let oldest = mine().min_by_key(|(_, one)| one.at);
+        if let Some(key) =
+            oldest.map(|(key, _)| key.clone()).filter(|_| is_full)
+        {
+            held.remove(&key);
         }
         held.insert(
-            (realm, uri.to_string()),
+            (here, uri.to_string()),
             Copy {
                 content: content.to_string(),
                 at: now,
@@ -115,18 +138,16 @@ impl Descriptor for Copies {
         }
     }
     fn entries(&self, now: i64) -> Result<Vec<Row>, String> {
-        Ok(self
-            .lock()
-            .iter()
-            .map(|((realm, uri), held)| {
-                Row::timed(
-                    Some(realm.clone()),
-                    clip_key(uri, 0),
-                    Some(held.until),
-                    now,
-                )
-            })
-            .collect())
+        let held = self.lock();
+        let rows = held.iter().map(|(((realm, _), uri), held)| {
+            Row::timed(
+                Some(realm.clone()),
+                clip_key(uri, 0),
+                Some(held.until),
+                now,
+            )
+        });
+        Ok(rows.collect())
     }
     fn ejects(&self) -> bool {
         true
@@ -188,11 +209,13 @@ impl RequestUris {
         outbound: Arc<OutboundDoor>,
         applications: Arc<ApplicationRegistry>,
         caches: &CacheRegistry,
+        lifecycle: &RealmLifecycle,
     ) -> RequestUris {
         let copies = Arc::new(Copies {
             settings: settings.clone(),
             held: Mutex::default(),
         });
+        lifecycle.forgotten_by(&copies);
         RequestUris {
             looked: caches.register(copies.clone()),
             settings,
@@ -334,15 +357,9 @@ impl RequestUris {
     async fn content_of(&self, uri: &str) -> Result<String, Refusal> {
         let keeps = self.copies.seconds() > 0;
         let now = sts_core::time::now_ms_f64() as i64;
+        let here = here();
         if keeps {
-            let key = (sts_core::realm::current_id(), uri.to_string());
-            let held = self
-                .copies
-                .lock()
-                .get(&key)
-                .filter(|one| one.until > now)
-                .map(|one| one.content.clone());
-            if let Some(content) = held {
+            if let Some(content) = self.copies.found(&here, uri, now) {
                 self.looked.hit();
                 return Ok(content);
             }
@@ -359,7 +376,7 @@ impl RequestUris {
             }
         }
         if keeps {
-            self.copies.keep(uri, &content, now);
+            self.copies.keep(here, uri, &content, now);
         }
         Ok(content)
     }
@@ -391,5 +408,52 @@ mod tests {
         // A cache signal of the client's own is no digest.
         assert_eq!(fragment_problem(&at("v2"), "two"), None);
         assert_eq!(fragment_problem("https://rp.example/ro", "two"), None);
+    }
+
+    fn copies() -> Arc<Copies> {
+        let settings = Settings::new(
+            serde_json::json!({ "oauth2": { "requestUriCacheS": 60 } }),
+            Default::default(),
+        );
+        Arc::new(Copies {
+            settings: Arc::new(settings),
+            held: Mutex::default(),
+        })
+    }
+
+    #[test]
+    fn a_realm_made_again_finds_no_copy_of_the_one_before() {
+        let lifecycle = crate::devices::tests_lifecycle();
+        let copies = copies();
+        lifecycle.forgotten_by(&copies);
+        let make = || {
+            let none = serde_json::Map::new();
+            let made = lifecycle.create("acme", "", "", "", &none, false);
+            let made = made.unwrap();
+            (made.id.clone(), made.created_at)
+        };
+        let uri = "https://client.example/request.jwt#1";
+        let old = make();
+        copies.keep(old.clone(), uri, "one", 0);
+        assert!(copies.found(&old, uri, 1).is_some());
+        lifecycle.remove("acme").unwrap();
+        assert!(copies.lock().is_empty());
+        // A fetch that was on its way when the realm went.
+        std::thread::sleep(Duration::from_millis(2));
+        let new = make();
+        assert_ne!(old, new);
+        copies.keep(old, uri, "late", 0);
+        assert!(copies.found(&new, uri, 1).is_none());
+    }
+
+    #[test]
+    fn the_oldest_makes_room() {
+        let copies = copies();
+        let here = ("default".to_string(), None);
+        for n in 0..=MAX_CACHED {
+            copies.keep(here.clone(), &format!("u{n}"), "", n as i64);
+        }
+        assert_eq!(copies.lock().len(), MAX_CACHED);
+        assert!(copies.found(&here, "u0", 1).is_none());
     }
 }

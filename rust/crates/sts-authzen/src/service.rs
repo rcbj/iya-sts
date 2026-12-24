@@ -12,8 +12,8 @@
 //! The Access Request and Approval Profile is not ported, so an approval a
 //! PEP presents is `approval_unverifiable`, as it is in Node with the
 //! profile off: it is audited, answered with its reason, and adds nothing to
-//! the question. UMA is not either: an evaluation about a `uma_resource` is
-//! not applicable, since no resource was ever registered: a denial.
+//! the question. An evaluation about a `uma_resource` is User-Managed
+//! Access's to decide, by the layers its own grant asks.
 
 use serde_json::{json, Map, Value};
 use sts_core::errors::codes;
@@ -100,6 +100,13 @@ pub trait World: ExchangeWorld + Candidates {
         resolve: bool,
     ) -> Result<(Decided, DecidedBy), Unusable>;
     fn audit(&self, row: &Recorded);
+    /// A question about a resource registered under User-Managed Access, and
+    /// the code of one that could not be decided.
+    fn decide_uma(
+        &self,
+        asked: &Evaluation,
+        application: &str,
+    ) -> (Outcome, Option<&'static str>);
     /// The decision monitor's count, for the `authzen` PEP.
     fn count(&self, decision: &str);
     /// The first 16 hex digits of the text's SHA-256, '' where it could not
@@ -383,11 +390,7 @@ impl<'w> Evaluator<'w> {
         application: &str,
     ) -> Result<Judged, Unusable> {
         if asked.resource_type == UMA_RESOURCE_TYPE {
-            let outcome = Outcome {
-                xacml_decision: "NotApplicable".to_string(),
-                why: "no such UMA resource of this resource server".to_string(),
-                ..Outcome::default()
-            };
+            let (outcome, fault) = self.world.decide_uma(asked, application);
             self.world.count(if outcome.fault {
                 "Indeterminate"
             } else {
@@ -395,7 +398,7 @@ impl<'w> Evaluator<'w> {
             });
             return Ok(Judged {
                 outcome,
-                fault: None,
+                fault,
                 by: None,
             });
         }

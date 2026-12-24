@@ -406,6 +406,11 @@ impl Records for Replay {
             .as_u64()
             .unwrap_or(0) as usize
     }
+    fn note_activity(&self, username: &str, subject: &str) {
+        let args = json!([username, subject]);
+        self.answer("stats", "noteActivityForReview", args);
+    }
+
     fn record_account_choice(&self, kind: &str, n: Option<u64>) {
         let args = match n {
             Some(n) => json!([kind, n]),

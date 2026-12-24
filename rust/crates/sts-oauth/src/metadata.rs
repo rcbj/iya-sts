@@ -30,7 +30,7 @@
 //!
 //! WHAT IS NOT HERE: a named server's FAPI profile, FAPI's own
 //! narrowing, client attestation's methods, the device authorization and
-//! CIBA grants and their endpoints, UMA's grant — each answered as Node
+//! CIBA grants and their endpoints — each answered as Node
 //! answers with it switched off, which is its default.
 
 use serde_json::{json, Map, Value as Json};

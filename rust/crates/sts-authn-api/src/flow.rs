@@ -1206,9 +1206,10 @@ impl SignIn {
             self.limits.forget_failures(&username).await;
             if self.facts.setting("risk.breachCheckAtSignIn")
                 != Json::Bool(false)
-                && self.facts.breached(&fields.password)
+                && self.facts.breached(&fields.password).await
             {
                 breached_at_sign_in = true;
+                self.breached_at_sign_in(&username);
                 tracing::info!(
                     "authn: the password \"{}\" signed in with has appeared \
                      in a data breach; it must be changed before the sign-in \
@@ -1223,15 +1224,16 @@ impl SignIn {
         {
             self.stores.pending.delete(&id);
             let change_id = self.facts.random_id(24);
+            let notice = breached_at_sign_in.then(|| {
+                Sentence::say("refusals.password.breachedAtSignIn", &[])
+            });
             self.stores.password_change.set(
                 &change_id,
                 json!({ "authn": record, "username": username,
                         "secondFactor": second_factor,
-                        "notice": if breached_at_sign_in {
-                            "The password you signed in with has appeared in \
-                             a data breach, so it has to be changed now. \
-                             Choose one you have not used anywhere else." }
-                            else { "" },
+                        "notice": notice.as_ref().map_or("", Sentence::text),
+                        "noticeMessage": notice.as_ref()
+                            .map_or(Json::Null, Sentence::message),
                         "expires": num(self.now() + self.mfa_step_ttl_ms()) }),
             );
             let now = self.now();
@@ -2552,6 +2554,23 @@ impl SignIn {
             .succeeded_shared("mfa-code", &call.request.address, &bucket)
             .await;
         self.stores.mfa.delete(id);
+        // ONE SPENT IS TWO EVENTS (#235): the set shrank, and the recovery
+        // was used. Neither is mailed: the person is signing in.
+        self.facts.recovery_information_changed(&json!({
+            "username": username, "initiatingEntity": "user",
+            "via": "sign-in",
+            "reasonAdmin": format!(
+                "{username} spent a recovery code at sign-in; {} of {} \
+                 remain.",
+                verdict.value["remaining"], verdict.value["total"]),
+            "reasonUser": "You used one of your recovery codes." }));
+        self.facts.recovery_activated(&json!({
+            "username": username, "initiatingEntity": "user",
+            "via": "sign-in", "mailNotice": false,
+            "reasonAdmin": format!(
+                "{username} signed in with a recovery code in place of \
+                 their second factor."),
+            "reasonUser": "You signed in with a recovery code." }));
         // A RECOVERY CODE IS A RECOVERY DOOR, AND IT IS RECORDED ON THE
         // ENTRY (Node's fix of 2026-11-14, #444 D12) — before either way on.
         self.note_recovery_door(&username, "recovery-code");
@@ -2875,6 +2894,28 @@ impl SignIn {
     // The forced password change.
     // -------------------------------------------------------------------
 
+    /// A password that verified and is a breached one (#231): its change is
+    /// required, and that is said once for as long as it stands.
+    fn breached_at_sign_in(&self, username: &str) {
+        let already = self.credentials.password_reset_required(username);
+        self.credentials.set_password_reset_required(username, true);
+        if already {
+            return;
+        }
+        self.facts.credential_compromised(&json!({
+            "username": username, "credentialType": "password",
+            "initiatingEntity": "system", "via": "sign-in",
+            "reasonAdmin": format!("The password {username} signed in with \
+                has appeared in a data breach; it must be changed before the \
+                sign-in finishes."),
+            "reasonUser": "The password you signed in with has appeared in a \
+                data breach. Choose a new one." }));
+        self.facts.credential_change_required(&json!({
+            "username": username,
+            "reasonAdmin": format!("The password of {username} has appeared \
+                in a data breach and must be changed.") }));
+    }
+
     /// `passwordChangeStep(res, changeId)`: the step, or Node's refusal
     /// (`oauthError()`'s shape).
     #[tracing::instrument(level = "debug", skip_all)]
@@ -2898,8 +2939,16 @@ impl SignIn {
     /// `passwordChangeView(changeId, step)`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn password_change_view(id: &str, step: &Json) -> Json {
-        json!({ "id": id, "username": text(step.get("username")),
-                "notice": text(step.get("notice")) })
+        let notice = text(step.get("notice"));
+        let mut view = json!({ "id": id,
+            "username": text(step.get("username")), "notice": notice });
+        let message = step.get("noticeMessage").filter(|m| !m.is_null());
+        // The notice in the page's language.
+        if let Some(message) = message.filter(|_| !notice.is_empty()) {
+            view["noticeRefusal"] =
+                json!({ "errors": [notice], "messages": [message] });
+        }
+        view
     }
 
     /// `passwordChangeAct(req, res, changeId, step, body)`.
@@ -2931,6 +2980,8 @@ impl SignIn {
             .get("authn")
             .map(|a| text(a.get("application")))
             .unwrap_or_default();
+        // Before the threads that compute, which may not wait for a service.
+        self.facts.breached(new_password).await;
         let credentials = self.credentials.clone();
         let (name, password) = (username.clone(), new_password.to_string());
         let set = self

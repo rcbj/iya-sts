@@ -15,7 +15,7 @@
 
 mod activation;
 mod certificates;
-mod claim_locales;
+pub(crate) mod claim_locales;
 mod connected;
 mod devices;
 mod factors;
@@ -28,6 +28,7 @@ mod person;
 mod person_doors;
 mod resources;
 mod secrets;
+mod sharing;
 mod signals;
 mod signing_keys;
 mod ssh_certificates;
@@ -115,6 +116,25 @@ impl Ended {
     }
 }
 
+/// `localePolicy.defaultLocaleFor()` for the pages: the language of who
+/// asked for none, by the directory as it is now.
+struct PageLocales(std::sync::Weak<Shared>);
+
+impl sts_http::shell::LocaleDefaults for PageLocales {
+    fn default_locale_for(&self, application: &str, person: &str) -> String {
+        let Some(shared) = self.0.upgrade() else {
+            return "en".to_string();
+        };
+        shared.door.refresh();
+        PersonAttributes::new(
+            shared.door.dir().clone(),
+            shared.deps.settings.clone(),
+            shared.deps.mode.clone(),
+        )
+        .default_locale_for(application, person)
+    }
+}
+
 /// The family.
 pub struct AccountFamily {
     shared: Arc<Shared>,
@@ -144,6 +164,8 @@ impl AccountFamily {
             version: deps.surfaces.shells().surfaces.version.clone(),
             transactions: deps.transactions.clone(),
         };
+        let locales = Arc::new(PageLocales(Arc::downgrade(&shared)));
+        deps.surfaces.set_locales(locales);
         let account = Arc::new(Account {
             shared: shared.clone(),
             counted: ProcessCounter::default(),
@@ -233,6 +255,13 @@ impl Family for AccountFamily {
             .route(&format!("{BASE}/"), all.clone())
             .route(&format!("{BASE}/{{*rest}}"), all)
     }
+}
+
+/// `breached_passwords.screen()` at a person's own door, before the password
+/// is set: this thread may wait for the service.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn screened(deps: &crate::family::FamilyDeps, password: &str) {
+    Handle::current().block_on(deps.signin.facts.breached(password));
 }
 
 impl Account {
@@ -652,6 +681,9 @@ impl AccountPorts for Account {
             "answerDeviceRequest" => self.answer_device(asked),
             "getGnapGrants" => return self.gnap_grants(asked),
             "revokeGnapGrant" => return self.revoke_gnap_grant(asked),
+            "getShared" => return self.shared_resources(asked),
+            "actShared" => return self.act_on_shared(asked),
+            "getSharedWithMe" => return self.shared_with_me(asked),
             "getDevices" => self.devices(asked),
             "actOnDevices" => self.act_on_devices(asked),
             "deviceChallenge" => self.device_challenge(asked),
