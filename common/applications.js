@@ -17166,9 +17166,16 @@ function accessTokenFormatFor(clientId, audiences, config) {
   const attribute = OVERRIDE_ATTRIBUTES[key];
   const asked = [].concat(audiences || []).map(function (audience) {
     const rs = forAudience(audience);
-    // An unusable value is settingFor()'s to report and to ignore.
-    return rs && valuesOf(rs.fields[attribute])[0]
-      ? String(settingFor(rs.identifier, key, config)) : '';
+    const raw = rs ? String(valuesOf(rs.fields[attribute])[0] || '').trim()
+                   : '';
+    if (!raw) {
+      return '';
+    }
+    // Read through settingFor(), which reports an unusable value. One is no
+    // choice at all: settingFor() answers the realm's for it, and counting
+    // that as the resource server's would put the realm before the client.
+    const format = String(settingFor(rs.identifier, key, config));
+    return config.parseAs(key, raw).ok ? format : '';
   }).filter(Boolean);
   if (asked.length) {
     const chosen = asked.indexOf('opaque') >= 0 ? 'opaque' : asked[0];

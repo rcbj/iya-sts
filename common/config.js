@@ -7344,7 +7344,9 @@ const SETTINGS = [
                  'default) or a 256-bit opaque handle (opaque). The claims ' +
                  'of an opaque token stay in this realm; refresh tokens ' +
                  'stay nested JWTs and ID tokens stay JWTs. A token already ' +
-                 'issued keeps the shape it was minted with.' },
+                 'issued keeps the shape it was minted with. An ' +
+                 'application\'s oauthAccessTokenFormat decides before this: ' +
+                 'the resource server\'s, then the client\'s.' },
 
   // JARM (#139, #143): how long a JWT-secured authorization response is good
   // for. JARM section 2.1 recommends a short-lived `exp`, ten minutes at most.
@@ -8647,8 +8649,8 @@ const SETTINGS = [
     description: 'How many opaque access tokens this realm remembers. ' +
                  'When it is full, expired rows are dropped and a further ' +
                  'mint is refused (STS-OAUTH-0979) rather than evicting a ' +
-                 'live token. Applies when oauth2.accessTokenFormat is ' +
-                 'opaque.' },
+                 'live token. Applies when oauth2.accessTokenFormat, or an ' +
+                 'application\'s oauthAccessTokenFormat, is opaque.' },
 
   { key: 'oauth2.allowUndeclaredGrants', group: 'OAuth 2.0 / OIDC',
     label: 'Let a client with no grant list use any grant',

@@ -275,6 +275,36 @@ function childMain() {
          'with the override cleared, accessToken returns a JWT');
     note(headerTyp(jwt) === 'at+jwt', 'and its typ is at+jwt',
          headerTyp(jwt));
+    // An unusable format on a resource server is no choice (#3236). Nothing
+    // can write one, so the settings module given here calls `opaque`
+    // unusable, as it would a value typed into the directory by hand.
+    const applications = require(ROOT_DIR + '/common/applications');
+    const made = [['fmt-rs', { oauthAudience: ['https://fmt-rs.example.net/'],
+                               oauthAccessTokenFormat: 'opaque' }],
+                  ['fmt-client', { oauthClientId: ['fmt-client'],
+                                   oauthAccessTokenFormat: 'jwt' }]]
+      .map(function (one) {
+        return applications.createApplication({ identifier: one[0], protocols: ['oauth2'],
+          fields: one[1] });
+      });
+    const formatWith = function (parseAs) {
+      return applications.accessTokenFormatFor('fmt-client',
+        ['https://fmt-rs.example.net/'], Object.assign({}, configChild, {
+          parseAs: parseAs,
+          value: function (key) {
+            return key === 'oauth2.accessTokenFormat' ? 'opaque'
+              : configChild.value(key);
+          } }));
+    };
+    const usable = formatWith(configChild.parseAs);
+    const unusable = formatWith(function (key, raw) {
+      return raw === 'opaque' ? { ok: false, problem: 'not one of them' }
+        : configChild.parseAs(key, raw);
+    });
+    note(usable === 'opaque' && unusable === 'jwt',
+         'a resource server\'s unusable format is no choice: the client\'s ' +
+         'decides, and not the realm\'s', usable + ' ' + unusable + ' ' +
+         JSON.stringify(made).slice(0, 300));
   } catch (e) {
     note(false, 'the child minted an access token',
          (e && e.stack) || (e && e.message) || String(e));

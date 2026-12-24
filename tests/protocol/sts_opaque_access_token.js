@@ -51,7 +51,7 @@ const ID = "opq-client";
 const SECRET = "opq-secret-" + K.rand(16) + "-0123456789abcdef";
 const PERSON = "opq-ada-" + K.STAMP;
 const PASSWORD = "Opq-" + K.rand(9) + "-pw!";
-const FLOOR = 23;
+const FLOOR = 24;
 
 function check(what, fn) {
   K.check(what, fn);
@@ -61,7 +61,7 @@ async function setUp(realm) {
   log.debug("Entering setUp().");
   await K.app(realm, ID, { oauthClientId: [ID], oauthClientSecret: SECRET,
     oauthTokenEndpointAuthMethod: "client_secret_basic",
-    oauthGrantType: ["password", "client_credentials"],
+    oauthGrantType: ["password", "client_credentials", "refresh_token"],
     oauthAllowedScope: ["openid", "profile"] });
   await K.person(realm, PERSON, PASSWORD);
   log.debug("Leaving setUp().");
@@ -302,6 +302,21 @@ async function test() {
     assert.strictEqual(after.json.active, true, after.text);
     assert.strictEqual(missAfter.status, HttpStatus.UNAUTHORIZED,
                        K.shown(missAfter));
+  });
+  // The other mint: a person's token, and the one its refresh token buys.
+  await setFormat(ID, "opaque");
+  const signedIn = await token(A, "password");
+  const again = await K.send(K.rb(A) + "/oauth2/token", {
+    headers: { Authorization: K.basic(ID, SECRET) },
+    form: { grant_type: "refresh_token",
+            refresh_token: String(signedIn.json.refresh_token) } });
+  check("7j. a person's token follows the client's format, and so does the " +
+        "one a refresh answers", function () {
+    assert.strictEqual(again.status, HttpStatus.OK, K.shown(again));
+    [signedIn, again].forEach(function (one) {
+      assert.ok(/^[A-Za-z0-9_-]{43}$/.test(String(one.json.access_token)),
+                K.shown(one));
+    });
   });
   await setFormat(ID, "jwt");
   await K.set(A, "oauth2.accessTokenFormat", "opaque");
