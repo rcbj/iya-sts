@@ -39,7 +39,7 @@ const NAME = 'agent-authorization';
 const ASKED = Object.freeze({ action: 'issue', scope: 'reports.read',
   audience: 'https://archive.example', door: 'gnap', grant: 'refresh_token',
   principalKind: 'person', approvalKind: 'none', operationClasses: ['read'],
-  asksFor: ['read'], approvedActs: ['read'] });
+  asksFor: ['read'], approvedActs: ['read'], unattended: true });
 
 const FACTS = Object.freeze({
   agentId: 'urn:uuid:11111111-2222-4333-8444-555555555555',
@@ -199,7 +199,8 @@ function catalogue(t, k) {
       SESSION: 'sessionId', HOST: 'hostIds', RISK: 'risk',
       APPROVAL: 'approval', DOOR: 'door', GRANT: 'grant',
       PRINCIPAL_KIND: 'principalKind', APPROVAL_KIND: 'approvalKind',
-      ASKS_FOR: 'asksFor', APPROVED_FOR: 'approvedActs' }],
+      ASKS_FOR: 'asksFor', APPROVED_FOR: 'approvedActs',
+      NOBODY_PRESENT: 'unattended' }],
     [model.CATEGORY.ACTION, { ACTION: 'action',
       OPERATION_CLASS: 'operationClasses' }],
     [model.CATEGORY.RESOURCE, { SCOPE: 'scope', AUDIENCE: 'audience' }]];
@@ -210,11 +211,12 @@ function catalogue(t, k) {
     Object.keys(row[1]).forEach(function (name) {
       const held = [].concat(Object.assign({}, FACTS,
         ASKED)[row[1][name]])[0];
-      denyOn(k, row[0], id[name], name === 'DEPTH' ? model.TYPE.INTEGER
-        : text, String(held));
+      const type = name === 'DEPTH' ? model.TYPE.INTEGER
+        : name === 'NOBODY_PRESENT' ? model.TYPE.BOOLEAN : text;
+      denyOn(k, row[0], id[name], type, String(held));
       says(t, judge(k, ASKED), 'STS-AGENT-0122', '7. denied for its ' + name);
-      denyOn(k, row[0], id[name], name === 'DEPTH' ? model.TYPE.INTEGER
-        : text, name === 'DEPTH' ? '9' : 'another');
+      denyOn(k, row[0], id[name], type, name === 'DEPTH' ? '9'
+        : name === 'NOBODY_PRESENT' ? 'false' : 'another');
       says(t, judge(k, ASKED), '', '7. and not for another ' + name);
       seen.push(name);
     });

@@ -28,6 +28,7 @@
 const http = require('http');
 const nodeCrypto = require('crypto');
 const kit = require('./tools/agent_authz_world');
+const { ownProcess } = require('./tools/own_process');
 
 const log = require('bunyan').createLogger({
   name: 'agent_unattended', level: process.env.LOG_LEVEL || 'info' });
@@ -401,8 +402,8 @@ async function doors(t, w) {
   log.debug('Leaving doors().');
 }
 
-async function run(t) {
-  log.debug('Entering run().');
+async function inside(t) {
+  log.debug('Entering inside().');
   require('../common/protocol_stack');
   const k = kit.registers();
   const server = http.createServer(require('../common/app'));
@@ -420,7 +421,7 @@ async function run(t) {
         try {
           await part(t, w);
         } catch (e) {
-          log.debug('Caught in run(): ' + ((e && e.message) || e));
+          log.debug('Caught in inside(): ' + ((e && e.message) || e));
           t.check(false, part.name + ' ran to its end', e && e.stack);
         }
       }
@@ -428,6 +429,12 @@ async function run(t) {
   } finally {
     server.close();
   }
+  log.debug('Leaving inside().');
+}
+
+function run(t) {
+  log.debug('Entering run().');
+  ownProcess(t, __filename, 52);
   log.debug('Leaving run().');
 }
 
@@ -435,5 +442,6 @@ module.exports = {
   name: 'agent_unattended',
   describe: 'An agent runs with nobody present only on its sponsor\'s ' +
     'delegation (#3028)',
-  run: run
+  run: run,
+  inside: inside
 };

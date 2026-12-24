@@ -18,6 +18,7 @@
 
 const nodeCrypto = require('crypto');
 const kit = require('./tools/agent_authz_world');
+const { ownProcess } = require('./tools/own_process');
 
 const log = require('bunyan').createLogger({
   name: 'agent_run_evidence', level: process.env.LOG_LEVEL || 'info' });
@@ -224,8 +225,8 @@ async function unread(t, k) {
   log.debug('Leaving unread().');
 }
 
-async function run(t) {
-  log.debug('Entering run().');
+async function inside(t) {
+  log.debug('Entering inside().');
   require('../common/protocol_stack');
   const k = kit.registers();
   await kit.inRealm(k, 'evidence', async function () {
@@ -239,11 +240,17 @@ async function run(t) {
       try {
         await part(t, k);
       } catch (e) {
-        log.debug('Caught in run(): ' + ((e && e.message) || e));
+        log.debug('Caught in inside(): ' + ((e && e.message) || e));
         t.check(false, part.name + ' ran to its end', e && e.stack);
       }
     }
   });
+  log.debug('Leaving inside().');
+}
+
+function run(t) {
+  log.debug('Entering run().');
+  ownProcess(t, __filename, 26);
   log.debug('Leaving run().');
 }
 
@@ -251,5 +258,6 @@ module.exports = {
   name: 'agent_run_evidence',
   describe: 'An agent\'s workload counts in the run it was presented in, and ' +
     'the realm\'s policy may demand it (#3028)',
-  run: run
+  run: run,
+  inside: inside
 };
