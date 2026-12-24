@@ -52,6 +52,7 @@ import AgentSponsorshipPages = require('./web_agent_sponsorships');
 import AgentSupervisionPages = require('./web_agent_supervision');
 import AgentAccountabilityPages = require('./web_agent_accountability');
 import AgentEvidencePage = require('./web_agent_evidence');
+import AgentTabs = require('./web_agent_tabs');
 import AccessRequestPages = require('./web_access_requests');
 import AccessRequestFormPages = require('./web_access_request');
 import DevicePages = require('./web_device');
@@ -63,6 +64,7 @@ import ResetPages = require('./web_reset');
 import WebMessages = require('../common/web_messages');
 import PortalShell = require('./web_portal_shell');
 import PortalKit = require('./web_portal_kit');
+import Typed = require('./web_typed');
 
 type Json = any;
 type PortalPage = import('../types/account-api').PortalPage;
@@ -104,7 +106,7 @@ const PAGES: PortalPage[] = [].concat(
   ClaimSourcesPages.PAGES,
   ConnectedAccountsPages.PAGES,
   ActivationPages.PAGES,
-  ResetPages.PAGES);
+  ResetPages.PAGES).map(AgentTabs.page);
 
 /**
  * The portal's pages. A static utility class.
@@ -131,6 +133,12 @@ class PortalPages {
    * runtime does.
    */
   static readonly delegate = DelegatePages;
+  /**
+   * The tabs of Resources I own → Agents, and what was typed in one
+   * (#3272), for a test to draw and to drive.
+   */
+  static readonly agentTabs = AgentTabs;
+  static readonly typed = Typed;
 
   /**
    * The page a path names, or null.

@@ -2031,6 +2031,7 @@ var config = {
     ciba: true,                       // Show Sign-in requests
     accessRequests: true,             // Show Access requests
     accessRequest: true,              // Show Your access requests
+    agents: true,                     // Show Agents
     agentApprovals: true,             // Show Agent approvals
     agentNotifications: true,         // Show Agent notifications
     agentHosts: true,                 // Show Agent hosts

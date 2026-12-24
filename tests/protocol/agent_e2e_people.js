@@ -368,7 +368,9 @@ function person(who) {
           'button[type=submit], button:not([type])');
         if (!button) { return 'the form has no button'; }
         if (button.disabled) { return 'the button is off'; }
-        if (!form.checkValidity()) { return 'the form is not complete'; }
+        if (!button.formNoValidate && !form.checkValidity()) {
+          return 'the form is not complete';
+        }
         const frame = document.querySelector('${FRAME}');
         frame[arguments[1]] = arguments[2];
         button.click();
@@ -414,6 +416,14 @@ function person(who) {
     log.debug('Entering told().');
     log.debug('Leaving told().');
     return { ok: await shows('.shell .ok'), error: await shows('.shell .err') };
+  }
+
+  /** The size of this person's window. */
+  async function size(width, height) {
+    log.debug('Entering size(). ' + width);
+    await begin();
+    await driver.manage().window().setRect({ width: width, height: height });
+    log.debug('Leaving size().');
   }
 
   async function screenshot() {
@@ -652,7 +662,7 @@ function person(who) {
    */
   async function register(fields) {
     log.debug('Entering register(). ' + fields.displayName);
-    await open(CONSOLE);
+    await open(CONSOLE + '/new');
     await press('registering an agent', { hidden: { action: 'create' },
                                           values: fields });
     const problem = (await told()).error;
@@ -726,7 +736,7 @@ function person(who) {
   log.debug('Leaving person().');
   return { name: who.name, username: who.username, password: who.password,
     open: open, at: at, visit: visit, press: press, shows: shows, told: told,
-    screenshot: screenshot, until: until, script: script, grant: grant,
+    screenshot: screenshot, size: size, until: until, script: script, grant: grant,
     delegation: delegation, answer: answer, enrol: enrol,
     register: register, agent: agent, audit: audit, close: close,
     started: function () {

@@ -236,6 +236,15 @@ const VIEWS = {
       credentials: [{ id: '4', ref: '5' }], expiresAt: '6' },
     { kind: 'evidence', submitted: true },
     { kind: 'evidence', refused: '7' }],
+  '/admin/agents/new': [
+    { createFields: [{ name: 'owner', required: true },
+      { name: 'sponsor', required: true },
+      { name: 'displayName', required: false },
+      { name: 'purpose', required: false },
+      { name: 'description', required: false },
+      { name: 'operators', required: false },
+      { name: 'deputy', required: false },
+      { name: 'expiresAt', required: false }] }],
   '/admin/agents': [
     { found: true, agent: AGENT, liveDelegations: [{ id: '1',
       delegator: '2', status: 'active', operations: ['3'],
@@ -380,7 +389,9 @@ function literals(html) {
   const out = shown.map(function (piece) {
     return piece.replace(/&[a-z0-9#]+;/gi, ' ').trim();
   }).filter(function (piece) {
-    return /\p{L}/u.test(piece) && IDENTIFIERS.indexOf(piece) < 0;
+    // A date and time as it is typed is no word.
+    return /\p{L}/u.test(piece) && !/^[\d-]+T[\d:]+Z$/.test(piece) &&
+      IDENTIFIERS.indexOf(piece) < 0;
   });
   log.debug("Leaving literals(). " + out.length);
   return out;

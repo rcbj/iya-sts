@@ -48,7 +48,9 @@ class SamlAssertionsPage {
                        rows: json.rows, seconds: json.seconds,
                        context: json.context };
     const anyOverridden =
-        settings.some(function (setting) { return setting.overridden; });
+        settings.some(function (setting) {
+          return SettingsForms.setHere(setting, json.context);
+        });
 
     const inner = kit.note(t.html('consoleSamlAssertions.leadBefore') +
       '<a href="/admin/config">' +
@@ -112,7 +114,7 @@ class SamlAssertionsPage {
         ? '<div class="ok">' +
           t.html('consoleSamlAssertions.overriddenCount', {
             n: String(settings.filter(function (s) {
-              return s.overridden;
+              return SettingsForms.setHere(s, json.context);
             }).length),
             kept: SettingsForms.overrideKept(json.context, undefined, t) }) +
           ' <form ' +
@@ -299,7 +301,7 @@ class SamlAssertionsPage {
         ? kit.humanSeconds(snapshot.seconds[setting.key])
         : '') + '</td>' +
       '<td>' + per + '</td>' +
-      '<td>' + (setting.overridden
+      '<td>' + (SettingsForms.setHere(setting, snapshot.context)
         ? '<strong>' + kit.esc(SettingsForms.sourceNote(setting,
           snapshot.context || {}, t)) + '</strong>'
         : kit.esc(SettingsForms.sourceNote(setting,

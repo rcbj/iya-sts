@@ -220,5 +220,7 @@
   "evidence.submit": "Enviar la evidencia",
   "evidence.recorded": "Su evidencia ha quedado registrada.",
   "evidence.done": "Su evidencia ha quedado registrada y el enlace ya no se puede usar.",
-  "evidence.again": "Si aún lo necesita, pida un enlace nuevo a quien se lo envió."
+  "evidence.again": "Si aún lo necesita, pida un enlace nuevo a quien se lo envió.",
+  "tabs": "{name, select, all {Agentes} agentApprovals {Aprobaciones} agentNotifications {Notificaciones} agentDelegations {Delegaciones} agentHosts {Anfitriones} agentSponsorships {Patrocinios} agentSupervision {Supervisión} other {{name}}}",
+  "tabWaiting": "{tab}, {n} pendientes"
 }

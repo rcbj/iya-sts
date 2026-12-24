@@ -87,7 +87,7 @@ sessions, the requests that wait for approval and its standing approvals.
 
 ### In the console
 
-**Directory → Agent delegations** draws the same list, with the filter above
+**Directory → Agents → Delegations** draws the same list, with the filter above
 it, and the page of one delegation. The page of an agent links to its
 delegations and lists the agent's newest sessions, the ended ones included.
 
@@ -239,6 +239,9 @@ An agent that nobody ever gave such a delegation has a token of its own, which
 acts for nobody. See [What an agent may do](agents.md#what-an-agent-may-do).
 
 ## Withdrawing it
+
+The states of a delegation are in
+[Object lifecycles](object-lifecycles.md#agent-delegation).
 
 Revoking a delegation revokes every delegation made under it. The next token
 request below it is refused, on every process and node of the cell.

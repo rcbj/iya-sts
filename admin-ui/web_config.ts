@@ -23,6 +23,9 @@
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
 
+// How many settings the finder lists; the rest are counted.
+const FOUND_SHOWN = 20;
+
 /**
  * Draws Configuration from the answer of `GET /admin-api/config`: where every
  * group of settings is drawn, and the form for the rows that belong to no
@@ -58,7 +61,7 @@ class ConfigPage {
 
     // The problem banner stays English: it reports a fault (#539's rule
     // that every error is English), and its items are the view's.
-    const inner = (json.homeProblems.length
+    const inner = ConfigPage.finder(t) + (json.homeProblems.length
         ? '<div class="err"><strong>Some settings are not on any ' +
           'page.</strong><ul>' +
           json.homeProblems.map(function (problem) {
@@ -126,17 +129,146 @@ class ConfigPage {
       '</th>' +
       '<th>' + t.html('consoleConfig.thPage') + '</th></tr></thead><tbody>' +
       snapshot.groups.map(function (group) {
-        return ConfigPage.configHomeRow(group, json.homes, t);
+        return ConfigPage.configHomeRow(group, json.homes, t, stored);
       }).join('') +
       '</tbody></table>') +
 
-      SettingsForms.forms(json.settings, '/admin/config', undefined,
-                          t) +
+      // EACH GROUP IS A TAB (#3256, rcbj, 2026-12-24): two hundred settings
+      // in one column was the page nobody found anything on. The tab that
+      // held them all is still an address.
+      mine.map(function (group, n) {
+        const tab = SettingsForms.groupTab(json.settings, '/admin/config',
+                                           group.group, t);
+        const at = tab.indexOf('</h2>') + '</h2>'.length;
+        return n === 0
+          ? tab.slice(0, at) + '<span id="config-tab-settings"></span>' +
+            tab.slice(at) : tab;
+      }).join('') +
 
       '<div data-metadata>' + kit.note(t.html('consoleConfig.overJson')) +
       '</div>';
 
     return inner;
+  }
+
+  // FINDING A SETTING (#3256). Above the tabs, over the WHOLE table: most
+  // groups are on another page, and a closed tab is not searched by the
+  // browser's own find. The results are drawn by `wireFinder()`.
+  /**
+   * Draws the box that finds a setting.
+   *
+   * @param t - the page's translator
+   * @returns the box, its status line and its empty list
+   */
+  static finder(t): string {
+    return '<div class="cfg-find" data-before-tabs="1"><label ' +
+      'for="config-find">' + t.html('consoleConfig.find') + '</label> ' +
+      '<input type="search" id="config-find" autocomplete="off" size="40" ' +
+      'aria-describedby="config-find-status">' +
+      '<p class="note" id="config-find-status" role="status"></p>' +
+      '<ul id="config-find-results"></ul></div>';
+  }
+
+  /**
+   * Where a group is edited: its tab here, or its own page.
+   *
+   * @param path - the page that draws the group
+   * @param group - the group's name
+   * @returns the address
+   */
+  static homeOf(path: string, group: string): string {
+    return path === '/admin/config'
+      ? '#config-tab-' + SettingsForms.tabOf(group) : path;
+  }
+
+  /**
+   * The settings that hold every word typed, in their key, their label or
+   * their description; one whose key or label holds them comes first.
+   *
+   * @param json - the page's view (`groups`, `homes`)
+   * @param typed - what was typed
+   * @returns `{ key, label, group, page, href }` for each
+   */
+  static matches(json, typed: string): any[] {
+    const words = String(typed || '').toLowerCase().split(/\s+/)
+      .filter(Boolean);
+    const holds = function (text: string): boolean {
+      return words.every(function (word) {
+        return text.toLowerCase().indexOf(word) >= 0;
+      });
+    };
+    const named: any[] = [];
+    const described: any[] = [];
+    if (!words.length) {
+      return named;
+    }
+    (json.groups || []).forEach(function (group) {
+      const home = (json.homes || []).filter(function (one) {
+        return one.group === group.group;
+      })[0];
+      if (!home || !home.pages.length) {
+        return;
+      }
+      group.settings.forEach(function (setting) {
+        const name = setting.key + ' ' + (setting.label || '');
+        const list = holds(name) ? named
+          : holds(name + ' ' + (setting.description || '')) ? described
+          : null;
+        if (list) {
+          const anchor = '#cfg-' + setting.key.replace(/\./g, '-');
+          list.push({ key: setting.key, label: setting.label || '',
+            group: group.group, page: home.labels[0],
+            href: (home.pages[0] === '/admin/config' ? '' : home.pages[0]) +
+              anchor });
+        }
+      });
+    });
+    return named.concat(described);
+  }
+
+  // Text and attributes only: what is typed is never markup.
+  /**
+   * Wires the box: the settings found, listed as links.
+   *
+   * @param doc - the document
+   * @param json - the page's view
+   * @param t - the page's translator
+   * @param prefix - the realm's path, before a console path
+   * @returns nothing
+   */
+  static wireFinder(doc, json, t, prefix: string): void {
+    const box = doc && typeof doc.getElementById === 'function'
+      ? doc.getElementById('config-find') : null;
+    const list = box ? doc.getElementById('config-find-results') : null;
+    const status = box ? doc.getElementById('config-find-status') : null;
+    if (!box || !list || !status) {
+      return;
+    }
+    box.addEventListener('input', function () {
+      const found = ConfigPage.matches(json, box.value);
+      while (list.firstChild) {
+        list.removeChild(list.firstChild);
+      }
+      found.slice(0, FOUND_SHOWN).forEach(function (one) {
+        const item = doc.createElement('li');
+        const link = doc.createElement('a');
+        link.setAttribute('href', one.href.charAt(0) === '#' ? one.href
+          : prefix + one.href);
+        link.textContent = one.key;
+        const about = doc.createElement('span');
+        about.className = 'note';
+        about.textContent = ' ' + one.label + ' (' + one.page +
+          (one.page === one.group ? '' : ', ' + one.group) + ')';
+        item.appendChild(link);
+        item.appendChild(about);
+        list.appendChild(item);
+      });
+      status.textContent = String(box.value).trim() === '' ? ''
+        : found.length > FOUND_SHOWN
+        ? t.text('consoleConfig.foundMore', { n: String(found.length),
+          shown: String(FOUND_SHOWN) })
+        : t.text('consoleConfig.found', { n: String(found.length) });
+    });
   }
 
   // ONE ROW OF THE INDEX: a group, its size, what is overridden in it, and the
@@ -153,23 +285,25 @@ class ConfigPage {
    * @param group - the group, as `config.groups()` describes it
    * @param homes - the view's `homes`: each group's pages and labels
    * @param t - the page's translator
+   * @param context - the settings block's `context`
    * @returns the row as HTML
    */
-  static configHomeRow(group, homes, t) {
+  static configHomeRow(group, homes, t, context) {
     // Where the group is drawn, from the view's `homes` (#446): a page
     // drawn in a browser has no SETTING_HOMES to look in.
     const row = (homes || []).filter(function (one) {
       return one.group === group.group;
     })[0];
     const overridden = group.settings.filter(function (setting) {
-      return setting.overridden;
+      return SettingsForms.setHere(setting, context);
     }).length;
     const fixed = group.settings.filter(function (setting) {
       return !setting.editable;
     }).length;
     const where = row
       ? row.pages.map(function (path, n) {
-          return '<a href="' + kit.esc(path) + '">' +
+          return '<a href="' + kit.esc(ConfigPage.homeOf(path, group.group)) +
+                 '">' +
                  kit.esc(row.labels[n]) + '</a>';
         }).join(t.html('consoleConfig.pagesAnd'))
       // A group with no home is a fault, and a fault is worded in English.

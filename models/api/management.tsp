@@ -4016,6 +4016,8 @@ namespace IyaSts.Api.Management {
     @js(#{
       `description`:"Present beside `csvValues` where the setting describes each value: the value mapped to one sentence."
     }) `csvValueNotes`?: Record<string>;
+    @js(#{`description`:"Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`)."}) `entries`?: { `separator`?: string; `sign`?: string; `repeated`?: string; `key`?: { `kind`?: string; `label`?: string; `suggestions`?: (string)[] }; `value`?: { `kind`?: string; `label`?: string; `values`?: (string)[]; `optional`?: boolean; `above`?: numeric; `unit`?: string } };
+    @js(#{`description`:"The members of `csvValues` that are a second spelling of another member."}) `csvAliases`?: (string)[];
     `selectAll`?: `PresentOrderedSettingWhoseSelect`;
     @js(#{
       `description`:"The lowest value POST /config/set will take, on an int setting that declares one."
@@ -5768,6 +5770,8 @@ namespace IyaSts.Api.Management {
     `csvValues`?: (StringOrNumericOrBooleanEtc)[];
     `ordered`?: boolean;
     `csvValueNotes`?: Record<string>;
+    @js(#{`description`:"Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`)."}) `entries`?: { `separator`?: string; `sign`?: string; `repeated`?: string; `key`?: { `kind`?: string; `label`?: string; `suggestions`?: (string)[] }; `value`?: { `kind`?: string; `label`?: string; `values`?: (string)[]; `optional`?: boolean; `above`?: numeric; `unit`?: string } };
+    @js(#{`description`:"The members of `csvValues` that are a second spelling of another member."}) `csvAliases`?: (string)[];
     `selectAll`?: `WithOnlyWhileOnAloneWhileOnKey`;
     `min`?: numeric;
     `max`?: numeric;
@@ -6160,6 +6164,8 @@ namespace IyaSts.Api.Management {
     `csvValues`?: (string)[];
     `ordered`?: boolean;
     @js(#{`description`:"The sentence beside each of a list's values."}) `csvValueNotes`?: Record<string>;
+    @js(#{`description`:"Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`)."}) `entries`?: { `separator`?: string; `sign`?: string; `repeated`?: string; `key`?: { `kind`?: string; `label`?: string; `suggestions`?: (string)[] }; `value`?: { `kind`?: string; `label`?: string; `values`?: (string)[]; `optional`?: boolean; `above`?: numeric; `unit`?: string } };
+    @js(#{`description`:"The members of `csvValues` that are a second spelling of another member."}) `csvAliases`?: (string)[];
     `selectAll`?: `WithOnlyWhileOnAloneWhileOnKey`;
     `min`?: numeric;
     `max`?: numeric;
@@ -6282,6 +6288,8 @@ namespace IyaSts.Api.Management {
     `csvValues`?: (string)[];
     `ordered`?: boolean;
     @js(#{`description`:"The sentence beside each value."}) `csvValueNotes`?: Record<string>;
+    @js(#{`description`:"Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`)."}) `entries`?: { `separator`?: string; `sign`?: string; `repeated`?: string; `key`?: { `kind`?: string; `label`?: string; `suggestions`?: (string)[] }; `value`?: { `kind`?: string; `label`?: string; `values`?: (string)[]; `optional`?: boolean; `above`?: numeric; `unit`?: string } };
+    @js(#{`description`:"The members of `csvValues` that are a second spelling of another member."}) `csvAliases`?: (string)[];
     `selectAll`?: `RulesKindOnlyWhileOnAloneWhileOn`;
     `min`?: numeric;
     `max`?: numeric;
@@ -7525,6 +7533,8 @@ namespace IyaSts.Api.Management {
     `csvValues`?: (string)[];
     `ordered`?: boolean;
     `csvValueNotes`?: Record<string>;
+    @js(#{`description`:"Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`)."}) `entries`?: { `separator`?: string; `sign`?: string; `repeated`?: string; `key`?: { `kind`?: string; `label`?: string; `suggestions`?: (string)[] }; `value`?: { `kind`?: string; `label`?: string; `values`?: (string)[]; `optional`?: boolean; `above`?: numeric; `unit`?: string } };
+    @js(#{`description`:"The members of `csvValues` that are a second spelling of another member."}) `csvAliases`?: (string)[];
     `selectAll`?: `WithOnlyWhileOnAloneWhileOnKey`;
     `min`?: numeric;
     `max`?: numeric;
@@ -53414,6 +53424,34 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   @js(#{`description`:"LOW, MEDIUM, HIGH or refuse. Empty or `default` is the realm's `agents.unassessedRisk`.",`maxLength`:16})
   `risk`: string
 }
+
+@js(#{
+    `description`:"What Directory → Agents → New agent draws (#3256): the create's fields with which of them are required."
+  }) @component model `NewAgentForm` {
+    `createFields`: (`CreateFormField`)[]
+  }
+
+@endpoint("/admin-api/agents/new",
+  "get",
+  #{
+    `operationId`:"getNewAgentForm",
+    `summary`:"What an agent may be registered with, and which of it is required",
+    `description`:"The create's fields in `createFields`, each with `required` — `owner` and `sponsor` are the two the create refuses without (STS-AGENT-0001, STS-AGENT-0002); the rest are optional. **It registers nothing**: the create is `POST /admin-api/agents/create`.\n\n**Mirrors** `GET /admin/agents/new` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The fields, and which are required.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getNewAgentForm`(`responses/200/content/application~1json/schema`: `NewAgentForm`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
 @endpoint("/admin-api/agents",
   "get",

@@ -13,6 +13,8 @@
 //
 //   * `GET /admin-api/agents` — the register, paged, filtered by a
 //     substring, a lifecycle and an owner. `?agent=<id>` is one agent.
+//   * `GET /admin-api/agents/new` — what a create takes, for the console's
+//     create page (#3256).
 //   * `POST /admin-api/agents/clientTokens` — how many tokens recording an
 //     OAuth client for an agent would revoke, as numbers. The console asks
 //     it and warns; no other caller has to.
@@ -52,6 +54,7 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import CommonProperties = require('../common/properties');
+import CreateForms = require('../admin-core/create_forms');
 
 type Json = any;
 
@@ -414,8 +417,19 @@ class AgentsApi {
           });
         } },
 
+      { method: 'GET', path: BASE + '/agents/new',
+        tag: 'Directory', operationId: 'getNewAgentForm',
+        mirrors: 'GET /admin/agents/new',
+        handler: function (_req, res): void {
+          log.debug("Entering the management API new-agent endpoint.");
+          self.sendJson(res, HttpStatus.OK, {
+            createFields: CreateForms.fieldsOf('agents') });
+          log.debug("Leaving the management API new-agent endpoint.");
+        } },
+
       ApiRows.actions({ method: 'POST', route: BASE + '/agents/:action',
-        tag: 'Directory', mirrors: 'POST /admin/agents',
+        tag: 'Directory',
+        mirrors: 'POST /admin/agents and POST /admin/agents/new',
         handler: function (req, res): Promise<void> {
           log.debug("Entering the management API agents action.");
           const body = AgentsApi.withoutBlanks(parseBody(req) || {});

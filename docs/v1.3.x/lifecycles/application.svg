@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<!-- Drawn by tests/tools/lifecycle_diagrams.js. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 766 284" width="766" height="284"
+     font-family="Helvetica, Arial, sans-serif" font-size="14" role="img"
+     aria-labelledby="title desc">
+  <title id="title">The lifecycle of an application</title>
+  <desc id="desc">Seen to Registered: register. Registered to Withdrawn: withdraw. Seen to Deleted: delete. Registered to Deleted: delete. Withdrawn to Deleted: delete.</desc>
+  <style>
+    .box { fill: #ffffff; stroke: #33475b; stroke-width: 1.5; }
+    .start { fill: #e8f0fb; stroke: #1f5fbf; stroke-width: 2; }
+    .end { fill: #eceff2; stroke: #33475b; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .name { font-weight: bold; fill: #1b2733; }
+    .act, .text { fill: #1b2733; font-size: 13px; }
+    .line { stroke: #33475b; stroke-width: 1.5; }
+    .head { fill: #33475b; }
+  </style>
+  <rect width="766" height="284" fill="#ffffff"/>
+  <text class="name" x="28" y="32">The lifecycle of an application</text>
+  <line class="line" x1="174.0" y1="80.0" x2="310.0" y2="80.0"/>
+  <polygon class="head" points="310.0,80.0 301.0,84.5 301.0,75.5"/>
+  <text class="act" x="242.0" y="73.0" text-anchor="middle">register</text>
+  <line class="line" x1="456.0" y1="80.0" x2="592.0" y2="80.0"/>
+  <polygon class="head" points="592.0,80.0 583.0,84.5 583.0,75.5"/>
+  <text class="act" x="524.0" y="73.0" text-anchor="middle">withdraw</text>
+  <line class="line" x1="151.0" y1="102.0" x2="333.0" y2="182.0"/>
+  <polygon class="head" points="333.0,182.0 322.9,182.5 326.5,174.3"/>
+  <text class="act" x="234.0" y="156.0" text-anchor="end">delete</text>
+  <line class="line" x1="383.0" y1="102.0" x2="383.0" y2="182.0"/>
+  <polygon class="head" points="383.0,182.0 378.5,173.0 387.5,173.0"/>
+  <text class="act" x="390.0" y="147.0" text-anchor="start">delete</text>
+  <line class="line" x1="615.0" y1="102.0" x2="433.0" y2="182.0"/>
+  <polygon class="head" points="433.0,182.0 439.5,174.3 443.1,182.5"/>
+  <text class="act" x="532.0" y="156.0" text-anchor="start">delete</text>
+  <rect class="start" x="28" y="58" width="146" height="44" rx="6"/>
+  <text class="name" x="101" y="85" text-anchor="middle">Seen</text>
+  <rect class="start" x="310" y="58" width="146" height="44" rx="6"/>
+  <text class="name" x="383" y="85" text-anchor="middle">Registered</text>
+  <rect class="box" x="592" y="58" width="146" height="44" rx="6"/>
+  <text class="name" x="665" y="85" text-anchor="middle">Withdrawn</text>
+  <rect class="end" x="310" y="182" width="146" height="44" rx="6"/>
+  <text class="name" x="383" y="209" text-anchor="middle">Deleted</text>
+  <rect class="start" x="28" y="249" width="20" height="14" rx="3"/>
+  <text class="text" x="55" y="261">can be the first state</text>
+  <rect class="end" x="228" y="249" width="20" height="14" rx="3"/>
+  <text class="text" x="255" y="261">cannot be used again</text>
+</svg>

@@ -220,5 +220,7 @@
   "evidence.submit": "Nachweis einreichen",
   "evidence.recorded": "Ihr Nachweis ist aufgezeichnet.",
   "evidence.done": "Ihr Nachweis ist aufgezeichnet, und der Link ist verbraucht.",
-  "evidence.again": "Bitten Sie die Person, die den Link gesendet hat, um einen neuen, falls Sie ihn noch brauchen."
+  "evidence.again": "Bitten Sie die Person, die den Link gesendet hat, um einen neuen, falls Sie ihn noch brauchen.",
+  "tabs": "{name, select, all {Agenten} agentApprovals {Genehmigungen} agentNotifications {Benachrichtigungen} agentDelegations {Delegierungen} agentHosts {Hosts} agentSponsorships {Sponsoring} agentSupervision {Aufsicht} other {{name}}}",
+  "tabWaiting": "{tab}, {n} wartend"
 }

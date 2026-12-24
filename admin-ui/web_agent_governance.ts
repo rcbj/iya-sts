@@ -18,6 +18,7 @@
 // THE DRILL SAYS WHAT IT DOES BEFORE ITS BUTTON: it stops a live agent.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import AgentPeople = require('./web_agent_people');
 
 type Json = any;
 
@@ -128,9 +129,12 @@ class AgentGovernancePage {
    * @param t - the translator
    * @param agent - the agent's view
    * @param live - its live delegations, which a review answers for
-   * @returns the HTML
+   * @param state - optional; the page's state after a search
+   * @returns `change`, `offer`, `quarantine`, `review` and `drill`, each as
+   *   HTML
    */
-  static forms(t: Json, agent: Json, live: Json[]): string {
+  static forms(t: Json, agent: Json, live: Json[],
+               state?: Json): Record<string, string> {
     const word = (name: string, args?: Json): string =>
       AgentGovernancePage.word(t, name, args);
     const esc = WebKit.esc;
@@ -139,6 +143,7 @@ class AgentGovernancePage {
     const form = AgentGovernancePage.form;
     const text = 'type="text" size="32" maxlength="1024"';
     const level = String(agent.autonomyLevel || '');
+    const drafts = (state || {}).drafts || {};
     const rules = input('validFrom', word('validFrom'), agent.validFrom,
       'type="text" size="32" maxlength="64"') +
       '<div class="formrow"><label for="agents-gov-level">' +
@@ -147,11 +152,10 @@ class AgentGovernancePage {
         esc(one) + '"' + (one === level ? ' selected' : '') + '>' +
         (one ? word('level', { value: one }) : word('noLevel')) +
         '</option>').join('') + '</select></div>' +
-      input('deputy', word('deputy'), agent.deputy, text) +
       input('reviewEveryDays', word('everyDays'),
         (agent.review || {}).everyDays || 0,
         'type="number" min="0" max="3650"') +
-      ['operators'].concat(LISTS).map((name) =>
+      LISTS.map((name) =>
         '<fieldset><legend>' + word(name) + '</legend>' +
         (agent[name] || []).concat(['', '']).map((value: string) =>
           '<input type="text" name="' + name + '" size="32" ' +
@@ -166,19 +170,21 @@ class AgentGovernancePage {
         '<option value="' + esc(JSON.stringify({ id: one.id,
           answer: answer })) + '">' + word('answer', { value: answer }) +
         '</option>').join('') + '</select></div>').join('');
-    return WebKit.frame('<h3>' + word('change') + '</h3>' +
+    return { change: WebKit.frame('<h3>' + word('change') + '</h3>' +
       WebKit.note(word('changeNote')) + form(id, 'update', rules,
-        t.html('consoleAgents.update'))) +
-      WebKit.frame('<h3>' + word('sponsorOffer') + '</h3>' +
+        t.html('consoleAgents.update'))),
+      offer: WebKit.frame('<h3>' + word('sponsorOffer') + '</h3>' +
         WebKit.note(word('askNote')) + form(id, 'askSponsor',
-          input('sponsor', t.html('consoleAgents.sponsor'), '', text),
-          word('ask'))) +
-      WebKit.frame('<h3>' + word('quarantine') + '</h3>' +
+          AgentPeople.defaultButton(word('ask')) + '<div class="fg">' +
+          AgentPeople.cell(t, 'offer', t.html('consoleAgents.sponsor'),
+            drafts.askSponsor ? AgentPeople.held(drafts.askSponsor, 'offer')
+              : '', PAGE, (state || {}).finds) + '</div>', word('ask'))),
+      quarantine: WebKit.frame('<h3>' + word('quarantine') + '</h3>' +
         WebKit.note(word('quarantineNote')) +
         (agent.lifecycle === 'quarantined'
           ? form(id, 'releaseQuarantine', reason, word('release'))
-          : form(id, 'quarantine', reason, word('quarantine'), true))) +
-      WebKit.frame('<h3>' + word('review') + '</h3>' +
+          : form(id, 'quarantine', reason, word('quarantine'), true))),
+      review: WebKit.frame('<h3>' + word('review') + '</h3>' +
         WebKit.note(word('reviewNote')) + form(id, 'review', answers +
           '<div class="formrow"><label for="agents-gov-answer">' +
           word('agentAnswer') + '</label><select id="agents-gov-answer" ' +
@@ -186,11 +192,11 @@ class AgentGovernancePage {
             '<option value="' + answer + '">' + word('answer',
               { value: answer }) + '</option>').join('') +
           '</select></div>' + input('note', word('note'), '', text),
-        word('record'))) +
-      WebKit.frame('<h3>' + word('drill') + '</h3>' +
+        word('record'))),
+      drill: WebKit.frame('<h3>' + word('drill') + '</h3>' +
         WebKit.warn(word('drillWarning')) + form(id, 'runDrill',
           input('seconds', word('seconds'), 5,
-                'type="number" min="0" max="30"'), word('runDrill'), true));
+                'type="number" min="0" max="30"'), word('runDrill'), true)) };
   }
 
   /**

@@ -18,5 +18,8 @@
   "thOverridden": "مُتجاوز",
   "thPage": "الصفحة",
   "pagesAnd": " و ",
-  "overJson": "الجدول كله عبر JSON — كل إعداد، أيًا كانت الصفحة التي تحرّره — على <code>/admin/config?format=json</code> و<code>GET /admin-api/config</code>؛ الإجراءات الأربعة على هذه الصفحات هي <code>POST /admin-api/config/set</code> و<code>/set-many</code> و<code>/reset</code> و<code>/reset-all</code>."
+  "overJson": "الجدول كله عبر JSON — كل إعداد، أيًا كانت الصفحة التي تحرّره — على <code>/admin/config?format=json</code> و<code>GET /admin-api/config</code>؛ الإجراءات الأربعة على هذه الصفحات هي <code>POST /admin-api/config/set</code> و<code>/set-many</code> و<code>/reset</code> و<code>/reset-all</code>.",
+  "find": "البحث عن إعداد",
+  "found": "عدد الإعدادات التي عُثر عليها: {n}.",
+  "foundMore": "عدد الإعدادات التي عُثر عليها: {n}. يُعرض أول {shown} منها."
 }

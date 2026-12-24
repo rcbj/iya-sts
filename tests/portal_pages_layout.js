@@ -20,6 +20,7 @@
 delete process.env.CONFIG_FILE;
 
 const PortalKit = require('../portal/web_portal_kit');
+const PortalAgentTabs = require('../portal/web_agent_tabs');
 const PortalShell = require('../portal/web_portal_shell');
 const PortalPages = require('../admin-ui/web_portal_pages');
 const portalPagesAdmin = require('../admin-ui/portal_pages_admin');
@@ -39,7 +40,10 @@ function columnOf(nav) {
       key: section.key,
       title: section.title,
       what: section.what,
-      pages: (section.items || []).map(function (item) {
+      pages: (section.items || []).reduce(function (all, item) {
+        return all.concat(item, item.path === PortalAgentTabs.HOME
+          ? PortalAgentTabs.TABS : []);
+      }, []).map(function (item) {
         return {
           key: PortalShell.offerKeyOf(item.path),
           path: item.path,
@@ -163,8 +167,8 @@ async function run(t) {
       keys.push(page.key);
     });
   });
-  t.equal(keys.length, 40,
-          '1. the column has the forty pages');
+  t.equal(keys.length, 41,
+          '1. the column has the forty-one pages, the tabs of Agents among them');
   t.equal(new Set(keys).size, keys.length,
           '1. and each page key is its own');
 

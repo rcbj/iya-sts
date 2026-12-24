@@ -127,6 +127,8 @@ Scope: `admin:read`.
 | `(shape 1).settings.groups[].group` | string |  |  |
 | `(shape 1).settings.groups[].settings` | list |  |  |
 | `(shape 1).settings.groups[].settings[].appconfigPath` | string |  |  |
+| `(shape 1).settings.groups[].settings[].csvAliases` | list |  |  |
+| `(shape 1).settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `(shape 1).settings.groups[].settings[].csvValueNotes` | map |  |  |
 | `(shape 1).settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `(shape 1).settings.groups[].settings[].csvValues` | list |  |  |
@@ -136,6 +138,21 @@ Scope: `admin:read`.
 | `(shape 1).settings.groups[].settings[].description` | string |  |  |
 | `(shape 1).settings.groups[].settings[].editRefusal` | string |  |  |
 | `(shape 1).settings.groups[].settings[].editable` | boolean |  |  |
+| `(shape 1).settings.groups[].settings[].entries` | object |  |  |
+| `(shape 1).settings.groups[].settings[].entries.key` | object |  |  |
+| `(shape 1).settings.groups[].settings[].entries.key.kind` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.key.label` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.key.suggestions` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.repeated` | string |  |  |
+| `(shape 1).settings.groups[].settings[].entries.separator` | string |  |  |
+| `(shape 1).settings.groups[].settings[].entries.sign` | string |  |  |
+| `(shape 1).settings.groups[].settings[].entries.value` | object |  |  |
+| `(shape 1).settings.groups[].settings[].entries.value.above` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.kind` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.label` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.optional` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.unit` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.values` | object |  | Nested deeper than this page draws. |
 | `(shape 1).settings.groups[].settings[].enumValues` | list |  |  |
 | `(shape 1).settings.groups[].settings[].enumValues[]` | string, or number, or boolean, or null |  |  |
 | `(shape 1).settings.groups[].settings[].env` | list, or string |  |  |

@@ -220,5 +220,7 @@
   "evidence.submit": "提交證據",
   "evidence.recorded": "您的證據已記錄。",
   "evidence.done": "您的證據已記錄，此連結已使用完畢。",
-  "evidence.again": "如果您仍然需要，請向傳送此連結的人索取新的連結。"
+  "evidence.again": "如果您仍然需要，請向傳送此連結的人索取新的連結。",
+  "tabs": "{name, select, all {代理程式} agentApprovals {核准} agentNotifications {通知} agentDelegations {委派} agentHosts {主機} agentSponsorships {發起} agentSupervision {監督} other {{name}}}",
+  "tabWaiting": "{tab}，{n} 項等待處理"
 }

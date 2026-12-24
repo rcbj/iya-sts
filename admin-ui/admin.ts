@@ -1530,54 +1530,18 @@ const SECTIONS = [
       // AGENTS (#3028): a resident container, ou=agents, beside the people
       // who own and sponsor the entries. An agent is not a person, a
       // client, a service account or a device, and nothing here issues a
-      // token for one. Drawn by `admin-ui/web_agents.ts`.
+      // token for one. ONE ENTRY for all of it (#3272): the delegations, the
+      // holds, the platforms, the standing approvals, the risk and the
+      // accountability record are tabs (`admin-ui/web_agent_tabs.ts`).
       { path: '/admin/agents', label: 'Agents',
         blurb: 'Every agent this realm has registered, each an entry of ' +
-               'its own under <code>ou=agents</code>. An agent is not a ' +
-               'person, a client, a service account or a device. It starts ' +
-               'pending. The owner and the sponsor are people, and the ' +
-               'same person may be both. Activate, suspend, resume, ' +
-               'restrict, expire, revoke or terminate it here. None of ' +
-               'that changes a token.' },
-      // AGENT DELEGATIONS (#3028, section 6): who lets which agent do
-      // what. Drawn by `admin-ui/web_agent_delegations.ts`.
-      { path: '/admin/agent-delegations', label: 'Agent delegations',
-        blurb: 'Who lets which agent do what, and until when. Find a ' +
-               'delegation by its agent, by the person who delegated or ' +
-               'sponsors it, and by its state. One delegation shows the ' +
-               'chain above it, its limits, its open sessions, its ' +
-               'approvals and its history. Suspend, resume or revoke it ' +
-               'here, with a reason.' },
-      // AGENT HOLDS (#3028, section 14): whose agents are stopped on which
-      // host. Drawn by `admin-ui/web_agent_holds.ts`.
-      { path: '/admin/agent-holds', label: 'Agent holds',
-        blurb: 'Whose agents are stopped on which agent host, by whom and ' +
-               'why. Find the holds that stop an agent, a delegation or a ' +
-               'platform, place one, and restore one after review.' },
-      // AGENT PLATFORMS (#3028): whose assertions about agents are
-      // redeemed. Drawn by `admin-ui/web_agent_platforms.ts`.
-      { path: '/admin/agent-platforms', label: 'Agent platforms',
-        blurb: 'The outside issuers whose assertions about their own ' +
-               'agents this realm redeems for an access token. With none, ' +
-               'no such assertion is accepted. A registration authorizes ' +
-               'nothing by itself, and only a Security Administrator ' +
-               'changes one.' },
-      // STANDING APPROVALS (#3028, section 13): what people let agents
-      // repeat. Drawn by `admin-ui/web_agent_standing.ts`.
-      { path: '/admin/agent-standing', label: 'Standing approvals',
-        blurb: 'The activities that people let agents repeat without ' +
-               'asking them each time: what is fixed, how many runs were ' +
-               'used and when it ends. Nobody gives one here. Revoke one, ' +
-               'shorten it where the policy <code>agent-approval</code> ' +
-               'allows that, or put back one that ended on an error or on ' +
-               'risk.' },
-      // AGENT RISK (#3028, section 15). Drawn by
-      // `admin-ui/web_agent_risk.ts`.
-      { path: '/admin/agent-risk', label: 'Agent risk',
-        blurb: 'The agents marked as compromised, and the risk level of ' +
-               'one agent with the assessments behind it. An administrator ' +
-               'scores an agent or marks it, which suspends it. Only a ' +
-               'Security Administrator takes a mark off.' },
+               'its own under <code>ou=agents</code>, and what goes with ' +
+               'them, a tab each: who lets which agent do what, the holds ' +
+               'that stop agents on a host, the outside platforms whose ' +
+               'agents this realm accepts, the activities people let an ' +
+               'agent repeat, their risk, and the record of who answers ' +
+               'for them. An agent is not a person, a client, a service ' +
+               'account or a device, and it starts pending.' },
       // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): the dormant and disabled
       // accounts of the realm, a page at a time, out of
       // `common/account_review.ts`'s index; a list to act on, so a
@@ -4239,6 +4203,26 @@ class AdminConsole {
       '.cfg-switch input:checked::after{left:1.25em}' +
       '.cfg-switch input:focus-visible{outline:2px solid #12107c;' +
       'outline-offset:2px}.cfg-ordered-none{color:#b00020;font-weight:600}' +
+      // A LIST DRAWN AS ROWS OR AS CHECK BOXES, AND THE BOX THAT FINDS A
+      // SETTING (#3256). Logical properties, so it reads from the right too;
+      // on a narrow screen the halves of an entry stack.
+      '.cfg-entries ol{list-style:none;margin:0 0 6px;padding:0}' +
+      '.cfg-entry{display:flex;flex-wrap:wrap;gap:6px 10px;' +
+      'align-items:end;padding:6px 0;border-bottom:1px solid #eee}' +
+      '.cfg-entry[hidden]{display:none}' +
+      '.cfg-half{display:flex;flex-direction:column;gap:2px;' +
+      'min-width:0}.cfg-half>:first-child{font-size:.85em}' +
+      '.cfg-half input{max-width:100%}' +
+      '.cfg-entry .note{flex-basis:100%;margin:0}' +
+      '.cfg-boxes,.cfg-flags{border:0;margin:0;padding:0;min-width:0}' +
+      '.cfg-box{display:block;padding:2px 0;overflow-wrap:anywhere}' +
+      '.cfg-idle{color:#8a4b00}.cfg-unsaved-note{color:#8a4b00;' +
+      'font-weight:600}.tabbar a.cfg-unsaved .cfg-unsaved-note{color:inherit;' +
+      'font-size:.85em}.cfg-find{margin:0 0 12px}' +
+      '.cfg-find ul{margin:4px 0;padding-inline-start:18px}' +
+      '.cfg-find input{box-sizing:border-box;max-width:100%;' +
+      'padding:6px 8px;border:1px solid #bbb;border-radius:5px;' +
+      'font-size:.85em;font-family:inherit}' +
       // `number` joined this list with /admin/token-lifetimes, whose four
       // inputs are the console's first. Without it they are the one control in
       // the card drawn in the browser's default chrome, beside a form that

@@ -1709,6 +1709,7 @@ Scope: `account:manage`.
 | `standing[].scopes` | list | yes |  |
 | `standing[].scopes[]` | string |  |  |
 | `standingTotal` | integer |  | How many there are. |
+| `waiting` | integer |  | How many requests wait for an answer. A request that was approved and is not used yet is listed and is not counted. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -10910,7 +10911,7 @@ Scope: `account:manage`.
 | `masking.attributes[]` | string |  |  |
 | `masking.on` | boolean | yes |  |
 | `mode` | string |  |  |
-| `offers` | object |  | Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column. |
+| `offers` | object |  | Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column. `waiting` is how many requests wait for the person on a tab of Agents, absent where it could not be read. |
 | `offers.cards` | object |  |  |
 | `offers.cards.acme` | boolean |  |  |
 | `offers.cards.alfa` | boolean |  |  |
@@ -10943,6 +10944,7 @@ Scope: `account:manage`.
 | `offers.pages.agentNotifications` | boolean |  |  |
 | `offers.pages.agentSponsorships` | boolean |  |  |
 | `offers.pages.agentSupervision` | boolean |  |  |
+| `offers.pages.agents` | boolean |  |  |
 | `offers.pages.appPasswords` | boolean |  |  |
 | `offers.pages.applications` | boolean |  |  |
 | `offers.pages.certificates` | boolean |  |  |
@@ -10976,12 +10978,18 @@ Scope: `account:manage`.
 | `offers.pages.tokensAndKeys` | boolean |  |  |
 | `offers.pages.wallet` | boolean |  |  |
 | `offers.tabs` | object |  |  |
+| `offers.tabs.agentHosts` | boolean |  |  |
+| `offers.tabs.agentSponsorships` | boolean |  |  |
 | `offers.tabs.hardware` | boolean |  |  |
 | `offers.tabs.oath` | boolean |  |  |
 | `offers.tabs.openpgp` | boolean |  |  |
 | `offers.tabs.piv` | boolean |  |  |
 | `offers.tabs.ssh` | boolean |  |  |
 | `offers.tabs.yubiotp` | boolean |  |  |
+| `offers.waiting` | object |  |  |
+| `offers.waiting.agentApprovals` | integer |  |  |
+| `offers.waiting.agentSponsorships` | integer |  |  |
+| `offers.waiting.agentSupervision` | integer |  |  |
 | `realm` | object |  |  |
 | `realm.id` | string |  |  |
 | `realm.prefix` | string |  |  |

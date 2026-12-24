@@ -249,6 +249,22 @@ class PortalAgentSupervision {
   // THE THREE OPERATIONS.
   // -------------------------------------------------------------------------
   /**
+   * How many there are of each kind.
+   *
+   * @returns `{ show, count }` of each, in the order of the page
+   */
+  waiting(): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.waiting().");
+    const held = { hosts: null, userId: '', state: 'held' };
+    const out = WAITING.map((word) => ({ show: word,
+      count: word === 'held' ? this.deps.holds().list(held, 0, 1).total
+        : this.deps.agents().waiting(word, 0, 1).total }));
+    log.debug("Leaving PortalAgentSupervision.waiting().");
+    return out;
+  }
+
+  /**
    * What waits for somebody, one kind at a time, or the agents of a person.
    *
    * @param person - the caller, as the policy is asked about them
@@ -264,9 +280,9 @@ class PortalAgentSupervision {
     const holds = this.deps.holds();
     const held = { hosts: null, userId: '', state: 'held' };
     const counts: Record<string, number> = {};
-    WAITING.forEach(function (word) {
-      counts[word] = word === 'held' ? holds.list(held, 0, 1).total
-        : agents.waiting(word, 0, 1).total;
+    const waiting = this.waiting();
+    waiting.forEach(function (one) {
+      counts[one.show] = one.count;
     });
     const find = String(asked.find || '').trim();
     // The first thing that waits, where nothing was chosen.
@@ -290,8 +306,7 @@ class PortalAgentSupervision {
     }
     log.debug("Leaving PortalAgentSupervision.view(). " + total);
     return { kind: 'supervision', show: show, find: find,
-      waiting: WAITING.map((word) => ({ show: word,
-        count: counts[word] })), rows: rows,
+      waiting: waiting, rows: rows,
       paging: { page: at, pages: pages, per: PER_PAGE, total: total } };
   }
 
@@ -736,5 +751,6 @@ export = {
   installInstance: (instance: PortalAgentSupervision): void =>
     slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
+  waiting: slot.forward('waiting'),
   accountOperations: slot.forward('accountOperations')
 };

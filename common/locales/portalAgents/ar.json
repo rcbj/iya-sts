@@ -220,5 +220,7 @@
   "evidence.submit": "إرسال الدليل",
   "evidence.recorded": "سُجّل دليلك.",
   "evidence.done": "سُجّل دليلك، ولم يعد الرابط صالحًا للاستخدام.",
-  "evidence.again": "إذا كنت لا تزال بحاجة إليه، فاطلب رابطًا جديدًا ممن أرسله."
+  "evidence.again": "إذا كنت لا تزال بحاجة إليه، فاطلب رابطًا جديدًا ممن أرسله.",
+  "tabs": "{name, select, all {الوكلاء} agentApprovals {الموافقات} agentNotifications {الإشعارات} agentDelegations {التفويضات} agentHosts {المضيفون} agentSponsorships {الرعاية} agentSupervision {الإشراف} other {{name}}}",
+  "tabWaiting": "{tab}، {n} في الانتظار"
 }

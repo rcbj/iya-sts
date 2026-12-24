@@ -35,7 +35,7 @@ const PAGE = '/admin/agent-delegations';
 const STATES = ['active', 'suspended', 'expired', 'revoked'];
 
 /**
- * Draws Directory → Agent delegations from its view.
+ * Draws Directory → Agents → Delegations from its view.
  */
 class AgentDelegationsPage {
   /**
@@ -400,8 +400,9 @@ class AgentDelegationsPage {
         v.relationship.history || []))]];
     return '<p><a href="' + PAGE + '">' +
       t.html('console.nav.agent-delegations') + '</a></p>' +
-      WebKit.tabbedPanels('delegation-tabs', panels.map(function (one): Json {
-        // The label is text: tabbedPanels() escapes it.
+      WebKit.subTabbedPanels(t.text('console.nav.agent-delegations'),
+        panels.map(function (one): Json {
+        // The label is text: subTabbedPanels() escapes it.
         return { id: 'delegation-tab-' + one[0], html: one[1],
                  docs: DocLinks.forConsolePage(PAGE),
                  label: t.text('consoleAgentDelegations.tab',

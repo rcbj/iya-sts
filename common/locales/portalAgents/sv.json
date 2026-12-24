@@ -220,5 +220,7 @@
   "evidence.submit": "Skicka in beviset",
   "evidence.recorded": "Ditt bevis är registrerat.",
   "evidence.done": "Ditt bevis är registrerat, och länken är förbrukad.",
-  "evidence.again": "Be den som skickade länken om en ny om du fortfarande behöver den."
+  "evidence.again": "Be den som skickade länken om en ny om du fortfarande behöver den.",
+  "tabs": "{name, select, all {Agenter} agentApprovals {Godkännanden} agentNotifications {Aviseringar} agentDelegations {Delegeringar} agentHosts {Värdar} agentSponsorships {Sponsring} agentSupervision {Tillsyn} other {{name}}}",
+  "tabWaiting": "{tab}, {n} väntar"
 }

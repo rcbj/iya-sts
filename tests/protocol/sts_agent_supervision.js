@@ -12,7 +12,8 @@
 // host. Through the portal, as those people:
 //
 //   1. a group of the usual name shows nobody the page until the realm names
-//      it; then its members have it in the column, and the owner does not;
+//      it; then its members have it among the tabs of Agents, and the
+//      owner does not;
 //   2. a supervisor finds the agent by its owner, suspends it with a reason
 //      and reviews it; the page says that the owner can resume it;
 //   3. a quarantine is not the owner's to lift. Another supervisor sees it
@@ -82,12 +83,12 @@ async function person(name, groups) {
                          password: password });
 }
 
-// Whether the column has the page.
+// Whether the tabs of Agents have the page, seen from another one.
 async function offered(who) {
   log.debug('Entering offered().');
-  await who.open('/portal');
+  await who.open('/portal/agent-notifications');
   const got = await who.script('return !!document.querySelector(' +
-    '".side nav a[href$=\\"" + arguments[0] + "\\"]");', PAGE);
+    '".agenttabs a[href$=\\"" + arguments[0] + "\\"]");', PAGE);
   log.debug('Leaving offered(). ' + got);
   return got;
 }

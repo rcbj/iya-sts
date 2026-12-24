@@ -111,6 +111,7 @@ const CONSOLE: Record<string, string> = {
   '/admin/agent-platforms': 'agents.html#agent-platforms',
   '/admin/agent-standing': 'agent-approvals.html#a-recurring-activity',
   '/admin/agent-risk': 'agents.html#agent-risk',
+  '/admin/agents/new': 'agents.html#registering-an-agent--adminagentsnew',
   '/admin/devices/new':
     'devices.html#registering-a-device--admindevicesnew',
   '/admin/devices/monitor': 'devices.html',
@@ -244,6 +245,8 @@ const CONSOLE: Record<string, string> = {
 // explains a different page than the one it sits on. Checked before the
 // slug of the page.
 const EXACT: Record<string, string> = {
+  // Server configuration's own tabs (#3256).
+  'config-tab-index': 'configuration.html#editing-settings-in-the-console',
   'oauth-tab-metadata': 'oauth-oidc.html',
   'oauth-tab-global-settings': 'oauth-oidc.html',
   'oauth-tab-authorization-servers':
@@ -453,6 +456,7 @@ const PORTAL: Record<string, string> = {
   '/portal/devices': 'devices.html',
   '/portal/tokens-and-keys': 'hardware-tokens.html#seeing-them',
   '/portal/ciba': 'configure-oidc-flows.html',
+  '/portal/agents': 'user-facing-pages.html#agents',
   '/portal/agent-approvals': 'user-facing-pages.html#agent-approvals',
   '/portal/agent-notifications':
     'user-facing-pages.html#agent-notifications',

@@ -220,5 +220,7 @@
   "evidence.submit": "提交证据",
   "evidence.recorded": "您的证据已记录。",
   "evidence.done": "您的证据已记录，此链接已使用完毕。",
-  "evidence.again": "如果您仍然需要，请向发送此链接的人索取新的链接。"
+  "evidence.again": "如果您仍然需要，请向发送此链接的人索取新的链接。",
+  "tabs": "{name, select, all {代理} agentApprovals {审批} agentNotifications {通知} agentDelegations {委托} agentHosts {主机} agentSponsorships {发起} agentSupervision {监督} other {{name}}}",
+  "tabWaiting": "{tab}，{n} 项等待处理"
 }

@@ -220,5 +220,7 @@
   "evidence.submit": "Submit evidence",
   "evidence.recorded": "Your evidence is recorded.",
   "evidence.done": "Your evidence is recorded, and the link is used up.",
-  "evidence.again": "Ask whoever sent the link for a new one if you still need it."
+  "evidence.again": "Ask whoever sent the link for a new one if you still need it.",
+  "tabs": "{name, select, all {Agents} agentApprovals {Approvals} agentNotifications {Notifications} agentDelegations {Delegations} agentHosts {Hosts} agentSponsorships {Sponsorships} agentSupervision {Supervision} other {{name}}}",
+  "tabWaiting": "{tab}, {n} waiting"
 }

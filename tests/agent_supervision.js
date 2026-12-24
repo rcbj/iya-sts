@@ -161,6 +161,12 @@ async function theRole(t, cast) {
   t.check(seen.status === HttpStatus.OK && seen.body.kind === 'supervision',
     '1. a member of the group the realm names reads the page',
     JSON.stringify(seen));
+  const offered = [await Offers.forPerson('sue'),
+                   await Offers.forPerson('own')];
+  t.check(typeof offered[0].waiting.agentSupervision === 'number' &&
+    offered[1].waiting.agentSupervision === undefined,
+  '1. a supervisor is told how much waits, and nobody else is',
+  JSON.stringify(offered.map((one) => one.waiting)));
   t.check((await Offers.forPerson('sue')).pages.agentSupervision === true &&
     (await Offers.forPerson('own')).pages.agentSupervision === false,
   '1. and is offered it, and an agent\'s owner is not');

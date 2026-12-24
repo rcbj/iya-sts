@@ -1430,10 +1430,10 @@ The console's settings page is drawn from that same answer.
 
 **In the console each group is on the page for the protocol it configures** —
 `/admin/kerberos`, `/admin/ldap`, `/admin/saml2`, `/admin/scim`, and so on.
-`/admin/config` holds the five settings that belong to no protocol — the bind
-address, the port, the scheme, the proxy header and the log level — and is
-otherwise the INDEX: every group, its size, what is overridden right now, and
-the page that draws it. Every one of those forms posts to the same endpoint,
+`/admin/config` holds the groups that belong to no protocol, each on a tab of
+its own, and is otherwise the INDEX: every group, its size, what is overridden
+right now, and the page that draws it. [Editing settings in the
+console](#editing-settings-in-the-console) describes the page. Every one of those forms posts to the same endpoint,
 so there is one store however many pages draw the door. The console shows each
 setting's effective value and **which level it came from** (or the trust
 realm's own value) — the question it exists to answer, since the levels are
@@ -1445,6 +1445,40 @@ response headers and bodies, status, elapsed time — and every assertion, JWT a
 SD-JWT VC both before and after signing or encryption, which is the point of
 development mode. The shipped appconfig files set `info`; `STS_LOG_LEVEL=debug` asks for the
 whole record.
+
+## Editing settings in the console
+
+**Server configuration → Configuration** has one tab for the index and one for
+each group it edits: Global, Key material, Web security, Signing algorithms,
+Reporting and Transactions. The address names the open tab.
+
+**Find a setting** above the tabs searches every setting of the service, on
+this page and on every other, by key, name and description. A result opens the
+page and the tab that hold the setting.
+
+A setting that is a list has controls of its own:
+
+| The setting is | It is drawn as | Example |
+|---|---|---|
+| a list of pairs | one line per entry, with **Add an entry** and **Remove** | `risk.signalFactors` |
+| a choice from a fixed list | a check box for each value | `gnap.tokenFormats` |
+| a choice from a fixed list, in order of preference | a check box and an order number for each value | `webauthn.algorithms` |
+
+What is stored has not changed: the setting is the same text the management API
+and the environment variable take.
+
+- **An entry the editor cannot read** is shown as it is stored, and a save
+  keeps it.
+- **An entry with the same key as another** is marked when it has no effect.
+  Which of the two counts depends on the setting, and the line says which.
+- **A part of an entry may not contain the character that separates the
+  entries.** The save is refused, names the entry, and changes nothing.
+
+**A save sends only the settings that were changed.** A setting left alone gets
+no override, and a value another administrator saved in the meantime stays.
+Changes not yet saved are marked *not saved*, on the setting and on its tab.
+They stay when another tab is opened or saved, and when a save is refused.
+Leaving the page or loading it again discards them.
 
 ## Changing one at runtime
 
@@ -2685,12 +2719,13 @@ definition already lets them edit stays editable either way. See
 | `portalPages.ciba` | `STS_PORTAL_PAGES_CIBA` | `true` | yes | Whether the user portal shows Sign-in requests. |
 | `portalPages.accessRequests` | `STS_PORTAL_PAGES_ACCESS_REQUESTS` | `true` | yes | Whether the user portal shows Access requests. |
 | `portalPages.accessRequest` | `STS_PORTAL_PAGES_ACCESS_REQUEST` | `true` | yes | Whether the user portal shows Your access requests. |
-| `portalPages.agentApprovals` | `STS_PORTAL_PAGES_AGENT_APPROVALS` | `true` | yes | Whether the user portal shows Agent approvals. |
-| `portalPages.agentNotifications` | `STS_PORTAL_PAGES_AGENT_NOTIFICATIONS` | `true` | yes | Whether the user portal shows Agent notifications. |
-| `portalPages.agentHosts` | `STS_PORTAL_PAGES_AGENT_HOSTS` | `true` | yes | Whether the user portal shows Agent hosts. |
-| `portalPages.agentDelegations` | `STS_PORTAL_PAGES_AGENT_DELEGATIONS` | `true` | yes | Whether the user portal shows Agent delegations. |
-| `portalPages.agentSponsorships` | `STS_PORTAL_PAGES_AGENT_SPONSORSHIPS` | `true` | yes | Whether the user portal shows Agent sponsorships. |
-| `portalPages.agentSupervision` | `STS_PORTAL_PAGES_AGENT_SUPERVISION` | `true` | yes | Whether the user portal shows Agent supervision, to an Agent Supervisor. |
+| `portalPages.agents` | `STS_PORTAL_PAGES_AGENTS` | `true` | yes | Whether the user portal shows Agents, with all its tabs. |
+| `portalPages.agentApprovals` | `STS_PORTAL_PAGES_AGENT_APPROVALS` | `true` | yes | Whether the user portal shows the Approvals tab of Agents. |
+| `portalPages.agentNotifications` | `STS_PORTAL_PAGES_AGENT_NOTIFICATIONS` | `true` | yes | Whether the user portal shows the Notifications tab of Agents. |
+| `portalPages.agentHosts` | `STS_PORTAL_PAGES_AGENT_HOSTS` | `true` | yes | Whether the user portal shows the Hosts tab of Agents. |
+| `portalPages.agentDelegations` | `STS_PORTAL_PAGES_AGENT_DELEGATIONS` | `true` | yes | Whether the user portal shows the Delegations tab of Agents. |
+| `portalPages.agentSponsorships` | `STS_PORTAL_PAGES_AGENT_SPONSORSHIPS` | `true` | yes | Whether the user portal shows the Sponsorships tab of Agents. |
+| `portalPages.agentSupervision` | `STS_PORTAL_PAGES_AGENT_SUPERVISION` | `true` | yes | Whether the user portal shows the Supervision tab of Agents, to an Agent Supervisor. |
 | `portalPages.device` | `STS_PORTAL_PAGES_DEVICE` | `true` | yes | Whether the user portal shows Sign in a device. |
 | `portalPages.claimSources` | `STS_PORTAL_PAGES_CLAIM_SOURCES` | `true` | yes | Whether the user portal shows Claim sources. |
 | `portalPages.connectedAccounts` | `STS_PORTAL_PAGES_CONNECTED_ACCOUNTS` | `true` | yes | Whether the user portal shows Connected accounts. |

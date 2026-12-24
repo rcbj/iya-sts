@@ -60,6 +60,8 @@ terminated: an act that would record a weaker end is refused, so a terminated
 agent is never shown as merely expired. The act that ended an agent can be
 repeated, which finishes one that answered 503.
 
+[Object lifecycles](object-lifecycles.md#agent) has the diagram.
+
 Resume returns the agent to **active**, or to **restricted** when it was
 suspended or quarantined while restricted, whoever or whatever stopped it: a
 person, a pause rule or a drill. `unrestrict` lifts the restriction, and only
@@ -828,7 +830,7 @@ and the operations the new agent's delegation lists.
 request needs.
 
 Only a **Security Administrator** registers, changes, suspends, resumes or
-removes a platform: on **Directory → Agent platforms**, or with
+removes a platform: on **Directory → Agents → Platforms**, or with
 `/admin-api/agent-platforms` and the `admin:security` scope. The grant, the
 issuer and the tenant of a registration cannot be changed. A suspended
 registration matches no assertion. Registering, changing or resuming a `wag`
@@ -947,7 +949,7 @@ that is suspended stays suspended.
 An administrator scores an agent and marks one. **Only a Security Administrator
 takes a mark off.** The realm's `access-control` policy decides both, and each
 is audited. An owner or an operator cannot, and an agent never can.
-**Directory → Agent risk** (`/admin/agent-risk`) lists the agents that are
+**Directory → Agents → Risk** (`/admin/agent-risk`) lists the agents that are
 marked, and shows one agent's level with the acts.
 
 The mark is kept on the agent's entry (`stsAgentCompromised`), so it survives a
@@ -1017,7 +1019,7 @@ platform.** `agent`, `delegation` and `platform` answer the holds at the hosts
 these run on, and those hosts. The answer says which holds the caller may
 lift and where they may place one.
 
-**Directory → Agent holds** in the console is that list, and it places and
+**Directory → Agents → Holds** in the console is that list, and it places and
 lifts holds. The page of an agent, of a delegation and of a platform leads
 to it. A hold leaves alone what the same agents do for somebody else, or on
 another host. To stop more, suspend the
@@ -1166,16 +1168,48 @@ either of them added is kept. Resuming the agent afterwards works as usual.
 
 ## The console
 
-**Directory → Agents** draws the list and, with `?agent=<id>`, one agent.
-The filter is a GET. Register, update, each lifecycle act, and the
+**Directory → Agents** is one page with a tab for the agents, their
+delegations, the holds, the platforms, the standing approvals, the risk and
+the accountability record. Each tab has an address of its own, such as
+`/admin/agent-holds`, so a link to one opens it.
+
+The first tab draws the list and, with `?agent=<id>`, one agent, with tabs for
+its overview, its people, its credentials, what it may do, stopping and
+reviewing it, and its sessions and audit trail.
+The filter is a GET. Update, each lifecycle act, and the
 credential acts are posted on the page. One agent shows its governance, its
 credentials, its attestation digests and its newest sessions, with a link to
 its [delegations](agent-delegation.md#in-the-console) and the forms for what
 binds it, a request for a new sponsor, the quarantine, a review and a shutdown
 drill. **The drill stops a live agent**, and the page says so before the button.
-**Agent accountability**, linked from the list, is the
+**Accountability** is the
 [accountability record](agent-governance.md#the-accountability-record). A reader who may not write sees the list
 and the agent, and no form.
+
+### Registering an agent — `/admin/agents/new`
+
+**New agent**, above the list, opens the page. The **owner** and the
+**sponsor** are required and are marked. The operators, the deputy, the
+display name, the purpose, the description and the expiry can wait. The agent
+starts [pending](#lifecycle), and the page opens it. `GET
+/admin-api/agents/new` answers the same fields, each with whether the create
+refuses without it, and the create is `POST /admin-api/agents/create`.
+
+### Choosing the people
+
+Every field that names somebody has a search, on this page and on the agent's
+own. Type part of a name and press **Find**. The results come five at a time,
+and **Use** or **Add** puts one in the field. Nothing is written until the
+form is saved.
+
+| Field | Who it can name |
+|---|---|
+| Owner | One person, one group or one application |
+| Sponsor, deputy | One person |
+| Operators | People and groups |
+
+A name that is not in the directory any more is shown with a note, and stays
+until another is chosen.
 
 ## Approving one transaction
 

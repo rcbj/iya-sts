@@ -24,7 +24,7 @@ const PAGE = '/admin/agent-platforms';
 const NS = 'consoleAgentPlatforms.';
 
 /**
- * Draws Directory → Agent platforms from its view.
+ * Draws Directory → Agents → Platforms from its view.
  */
 class AgentPlatformsPage {
   /**

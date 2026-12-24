@@ -18,5 +18,8 @@
   "thOverridden": "Åsidosatta",
   "thPage": "Sida",
   "pagesAnd": " och ",
-  "overJson": "Hela tabellen som JSON — varje inställning, vilken sida som än redigerar den — finns på <code>/admin/config?format=json</code> och <code>GET /admin-api/config</code>; de fyra åtgärderna på de här sidorna är <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> och <code>/reset-all</code>."
+  "overJson": "Hela tabellen som JSON — varje inställning, vilken sida som än redigerar den — finns på <code>/admin/config?format=json</code> och <code>GET /admin-api/config</code>; de fyra åtgärderna på de här sidorna är <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> och <code>/reset-all</code>.",
+  "find": "Sök en inställning",
+  "found": "{n} inställning(ar) hittades.",
+  "foundMore": "{n} inställningar hittades; de första {shown} visas."
 }

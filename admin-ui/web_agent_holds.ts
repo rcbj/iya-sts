@@ -39,7 +39,7 @@ const NAMES = ['agent', 'delegation', 'platform', 'host', 'person'];
 const EVENTS_MAX = 5;
 
 /**
- * Draws Directory → Agent holds from its view.
+ * Draws Directory → Agents → Holds from its view.
  */
 class AgentHoldsPage {
   /**

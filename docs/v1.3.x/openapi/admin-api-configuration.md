@@ -121,6 +121,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -130,6 +132,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |
@@ -438,6 +457,8 @@ Scope: `admin:read`.
 | `groups[].settings` | list |  |  |
 | `groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `groups[].settings[].appconfigPath` | string |  |  |
+| `groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `groups[].settings[].csvAliases[]` | string |  |  |
 | `groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -447,6 +468,23 @@ Scope: `admin:read`.
 | `groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `groups[].settings[].entries.key` | object |  |  |
+| `groups[].settings[].entries.key.kind` | string |  |  |
+| `groups[].settings[].entries.key.label` | string |  |  |
+| `groups[].settings[].entries.key.suggestions` | list |  |  |
+| `groups[].settings[].entries.key.suggestions[]` | string |  |  |
+| `groups[].settings[].entries.repeated` | string |  |  |
+| `groups[].settings[].entries.separator` | string |  |  |
+| `groups[].settings[].entries.sign` | string |  |  |
+| `groups[].settings[].entries.value` | object |  |  |
+| `groups[].settings[].entries.value.above` | number |  |  |
+| `groups[].settings[].entries.value.kind` | string |  |  |
+| `groups[].settings[].entries.value.label` | string |  |  |
+| `groups[].settings[].entries.value.optional` | boolean |  |  |
+| `groups[].settings[].entries.value.unit` | string |  |  |
+| `groups[].settings[].entries.value.values` | list |  |  |
+| `groups[].settings[].entries.value.values[]` | string |  |  |
 | `groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `groups[].settings[].enumValues[]` | string |  |  |
 | `groups[].settings[].env` | string |  | Its environment variable. |
@@ -510,6 +548,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -519,6 +559,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |
@@ -663,6 +720,8 @@ Scope: `admin:write`.
 | `realm` | string, or null |  |  |
 | `setting` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `setting.appconfigPath` | string |  |  |
+| `setting.csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `setting.csvAliases[]` | string |  |  |
 | `setting.csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `setting.csvValueNotes.{key}` | string |  |  |
 | `setting.csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -672,6 +731,23 @@ Scope: `admin:write`.
 | `setting.description` | string |  | What it does and why the default is the default. |
 | `setting.editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `setting.editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `setting.entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `setting.entries.key` | object |  |  |
+| `setting.entries.key.kind` | string |  |  |
+| `setting.entries.key.label` | string |  |  |
+| `setting.entries.key.suggestions` | list |  |  |
+| `setting.entries.key.suggestions[]` | string |  |  |
+| `setting.entries.repeated` | string |  |  |
+| `setting.entries.separator` | string |  |  |
+| `setting.entries.sign` | string |  |  |
+| `setting.entries.value` | object |  |  |
+| `setting.entries.value.above` | number |  |  |
+| `setting.entries.value.kind` | string |  |  |
+| `setting.entries.value.label` | string |  |  |
+| `setting.entries.value.optional` | boolean |  |  |
+| `setting.entries.value.unit` | string |  |  |
+| `setting.entries.value.values` | list |  |  |
+| `setting.entries.value.values[]` | string |  |  |
 | `setting.enumValues` | list |  | Present on `enum` settings only. |
 | `setting.enumValues[]` | string |  |  |
 | `setting.env` | string |  | Its environment variable. |
@@ -746,6 +822,8 @@ Scope: `admin:write`.
 | `realm` | string, or null |  |  |
 | `setting` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `setting.appconfigPath` | string |  |  |
+| `setting.csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `setting.csvAliases[]` | string |  |  |
 | `setting.csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `setting.csvValueNotes.{key}` | string |  |  |
 | `setting.csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -755,6 +833,23 @@ Scope: `admin:write`.
 | `setting.description` | string |  | What it does and why the default is the default. |
 | `setting.editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `setting.editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `setting.entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `setting.entries.key` | object |  |  |
+| `setting.entries.key.kind` | string |  |  |
+| `setting.entries.key.label` | string |  |  |
+| `setting.entries.key.suggestions` | list |  |  |
+| `setting.entries.key.suggestions[]` | string |  |  |
+| `setting.entries.repeated` | string |  |  |
+| `setting.entries.separator` | string |  |  |
+| `setting.entries.sign` | string |  |  |
+| `setting.entries.value` | object |  |  |
+| `setting.entries.value.above` | number |  |  |
+| `setting.entries.value.kind` | string |  |  |
+| `setting.entries.value.label` | string |  |  |
+| `setting.entries.value.optional` | boolean |  |  |
+| `setting.entries.value.unit` | string |  |  |
+| `setting.entries.value.values` | list |  |  |
+| `setting.entries.value.values[]` | string |  |  |
 | `setting.enumValues` | list |  | Present on `enum` settings only. |
 | `setting.enumValues[]` | string |  |  |
 | `setting.env` | string |  | Its environment variable. |
@@ -912,6 +1007,8 @@ Scope: `admin:write`.
 | `realm` | string, or null |  |  |
 | `setting` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `setting.appconfigPath` | string |  |  |
+| `setting.csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `setting.csvAliases[]` | string |  |  |
 | `setting.csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `setting.csvValueNotes.{key}` | string |  |  |
 | `setting.csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -921,6 +1018,23 @@ Scope: `admin:write`.
 | `setting.description` | string |  | What it does and why the default is the default. |
 | `setting.editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `setting.editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `setting.entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `setting.entries.key` | object |  |  |
+| `setting.entries.key.kind` | string |  |  |
+| `setting.entries.key.label` | string |  |  |
+| `setting.entries.key.suggestions` | list |  |  |
+| `setting.entries.key.suggestions[]` | string |  |  |
+| `setting.entries.repeated` | string |  |  |
+| `setting.entries.separator` | string |  |  |
+| `setting.entries.sign` | string |  |  |
+| `setting.entries.value` | object |  |  |
+| `setting.entries.value.above` | number |  |  |
+| `setting.entries.value.kind` | string |  |  |
+| `setting.entries.value.label` | string |  |  |
+| `setting.entries.value.optional` | boolean |  |  |
+| `setting.entries.value.unit` | string |  |  |
+| `setting.entries.value.values` | list |  |  |
+| `setting.entries.value.values[]` | string |  |  |
 | `setting.enumValues` | list |  | Present on `enum` settings only. |
 | `setting.enumValues[]` | string |  |  |
 | `setting.env` | string |  | Its environment variable. |
@@ -995,6 +1109,8 @@ Scope: `admin:write`.
 | `realm` | string, or null |  |  |
 | `setting` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `setting.appconfigPath` | string |  |  |
+| `setting.csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `setting.csvAliases[]` | string |  |  |
 | `setting.csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `setting.csvValueNotes.{key}` | string |  |  |
 | `setting.csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -1004,6 +1120,23 @@ Scope: `admin:write`.
 | `setting.description` | string |  | What it does and why the default is the default. |
 | `setting.editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `setting.editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `setting.entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `setting.entries.key` | object |  |  |
+| `setting.entries.key.kind` | string |  |  |
+| `setting.entries.key.label` | string |  |  |
+| `setting.entries.key.suggestions` | list |  |  |
+| `setting.entries.key.suggestions[]` | string |  |  |
+| `setting.entries.repeated` | string |  |  |
+| `setting.entries.separator` | string |  |  |
+| `setting.entries.sign` | string |  |  |
+| `setting.entries.value` | object |  |  |
+| `setting.entries.value.above` | number |  |  |
+| `setting.entries.value.kind` | string |  |  |
+| `setting.entries.value.label` | string |  |  |
+| `setting.entries.value.optional` | boolean |  |  |
+| `setting.entries.value.unit` | string |  |  |
+| `setting.entries.value.values` | list |  |  |
+| `setting.entries.value.values[]` | string |  |  |
 | `setting.enumValues` | list |  | Present on `enum` settings only. |
 | `setting.enumValues[]` | string |  |  |
 | `setting.env` | string |  | Its environment variable. |
@@ -1079,6 +1212,8 @@ An empty object.
 | `settings` | list |  |  |
 | `settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings[].appconfigPath` | string |  |  |
+| `settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings[].csvAliases[]` | string |  |  |
 | `settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings[].csvValueNotes.{key}` | string |  |  |
 | `settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -1088,6 +1223,23 @@ An empty object.
 | `settings[].description` | string |  | What it does and why the default is the default. |
 | `settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings[].entries.key` | object |  |  |
+| `settings[].entries.key.kind` | string |  |  |
+| `settings[].entries.key.label` | string |  |  |
+| `settings[].entries.key.suggestions` | list |  |  |
+| `settings[].entries.key.suggestions[]` | string |  |  |
+| `settings[].entries.repeated` | string |  |  |
+| `settings[].entries.separator` | string |  |  |
+| `settings[].entries.sign` | string |  |  |
+| `settings[].entries.value` | object |  |  |
+| `settings[].entries.value.above` | number |  |  |
+| `settings[].entries.value.kind` | string |  |  |
+| `settings[].entries.value.label` | string |  |  |
+| `settings[].entries.value.optional` | boolean |  |  |
+| `settings[].entries.value.unit` | string |  |  |
+| `settings[].entries.value.values` | list |  |  |
+| `settings[].entries.value.values[]` | string |  |  |
 | `settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings[].enumValues[]` | string |  |  |
 | `settings[].env` | string |  | Its environment variable. |
@@ -1165,6 +1317,8 @@ An empty object.
 | `settings` | list |  |  |
 | `settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings[].appconfigPath` | string |  |  |
+| `settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings[].csvAliases[]` | string |  |  |
 | `settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings[].csvValueNotes.{key}` | string |  |  |
 | `settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -1174,6 +1328,23 @@ An empty object.
 | `settings[].description` | string |  | What it does and why the default is the default. |
 | `settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings[].entries.key` | object |  |  |
+| `settings[].entries.key.kind` | string |  |  |
+| `settings[].entries.key.label` | string |  |  |
+| `settings[].entries.key.suggestions` | list |  |  |
+| `settings[].entries.key.suggestions[]` | string |  |  |
+| `settings[].entries.repeated` | string |  |  |
+| `settings[].entries.separator` | string |  |  |
+| `settings[].entries.sign` | string |  |  |
+| `settings[].entries.value` | object |  |  |
+| `settings[].entries.value.above` | number |  |  |
+| `settings[].entries.value.kind` | string |  |  |
+| `settings[].entries.value.label` | string |  |  |
+| `settings[].entries.value.optional` | boolean |  |  |
+| `settings[].entries.value.unit` | string |  |  |
+| `settings[].entries.value.values` | list |  |  |
+| `settings[].entries.value.values[]` | string |  |  |
 | `settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings[].enumValues[]` | string |  |  |
 | `settings[].env` | string |  | Its environment variable. |

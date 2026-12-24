@@ -26,7 +26,7 @@ const PAGE = '/admin/agent-risk';
 const NS = 'consoleAgentRisk.';
 
 /**
- * Draws Directory → Agent risk from its view.
+ * Draws Directory → Agents → Risk from its view.
  */
 class AgentRiskPage {
   /**
