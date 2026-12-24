@@ -229,10 +229,20 @@ pub struct Index {
     /// them is paged through (Node's `rowsAfterAsync()` over the store's
     /// own index), alike on every node.
     passkeys: BTreeSet<Arc<str>>,
+    /// The entries beneath a container `ou=users`, in the same order: the
+    /// first people of a realm are asked for while a request waits, and are
+    /// the same ones on every node.
+    people: BTreeSet<Arc<str>>,
 }
 
 /// The attribute of [`Index::passkeys`].
 const PASSKEYS: &str = "stswebauthncredential";
+
+/// Whether an entry is beneath a container `ou=users`, of whichever realm.
+// A HOT PATH: once per entry of a restore, so no span.
+fn is_beneath_users(key: &str) -> bool {
+    above(key).any(|dn| dn.starts_with("ou=users,"))
+}
 
 /// Every normalised DN above `key`, the nearest first: what follows each
 /// comma, as `normalize_dn()` and `isUnder()` read a DN.
@@ -252,6 +262,9 @@ impl Index {
             was_here.unwrap_or_else(|| (Arc::from(key), Vec::new()));
         match here {
             (false, true) => {
+                if is_beneath_users(&key) {
+                    self.people.insert(key.clone());
+                }
                 for dn in above(&key) {
                     match self.beneath.get_mut(dn) {
                         Some(count) => *count += 1,
@@ -262,6 +275,7 @@ impl Index {
                 }
             }
             (true, false) => {
+                self.people.remove(&key);
                 for dn in above(&key) {
                     if let Some(count) = self.beneath.get_mut(dn) {
                         *count -= 1;
@@ -558,6 +572,15 @@ impl Entries {
         keys.map(|key| key.to_string()).collect()
     }
 
+    /// Up to `count` keys of the entries beneath `ou=users`, in order, after
+    /// one that need not be there any more. Which of them is a person is the
+    /// directory's to say. A hot path: no span.
+    pub fn people(&self, after: &str, count: usize) -> Vec<String> {
+        let from = (Bound::Excluded(after), Bound::Unbounded);
+        let keys = self.index.people.range::<str, _>(from).take(count);
+        keys.map(|key| key.to_string()).collect()
+    }
+
     /// How many entries are beneath a normalised DN. A hot path: no span.
     pub fn beneath(&self, key: &str) -> usize {
         self.index.beneath(key)
@@ -627,5 +650,37 @@ mod tests {
         let rest: Vec<String> = page(&all, "uid=a,ou=users,dc=x", 9);
         assert_eq!(rest, ["c", "d"]);
         assert_eq!(all.beneath("ou=users,dc=x"), 3);
+    }
+
+    #[test]
+    fn people_are_paged_in_the_order_of_their_names() {
+        let mut all = Entries::default();
+        let mut put = |dn: &str| {
+            let entry = Entry {
+                dn: dn.to_string(),
+                ..Entry::default()
+            };
+            all.insert(dn.to_string(), entry);
+        };
+        for dn in [
+            "uid=c,ou=users,dc=x",
+            "ou=users,dc=x",
+            "cn=g,ou=groups,dc=x",
+            "uid=a,ou=users,dc=x",
+            "uid=b,ou=staff,ou=users,dc=x",
+        ] {
+            put(dn);
+            put(dn);
+        }
+        let every = [
+            "uid=a,ou=users,dc=x",
+            "uid=b,ou=staff,ou=users,dc=x",
+            "uid=c,ou=users,dc=x",
+        ];
+        assert_eq!(all.people("", 9), every);
+        assert_eq!(all.people("", 2), every[..2]);
+        all.remove(every[0]);
+        assert_eq!(all.people(every[0], 9), every[1..]);
+        assert_eq!(all.people("", 9), every[1..]);
     }
 }

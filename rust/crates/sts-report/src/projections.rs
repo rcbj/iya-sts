@@ -10,6 +10,7 @@
 
 use serde_json::{json, Map, Value as Json};
 use sts_credentials::js::number_opt;
+use sts_xacml::js::js_text;
 
 use crate::js::{self, date_parse, member};
 use crate::rows::Row;
@@ -299,6 +300,28 @@ pub fn policy_mechanisms(
     let mut out = listed("mechanisms", "primary");
     out.extend(listed("secondFactors", "second"));
     out
+}
+
+/// `reportAttributeSourceRows()`: a source's row. Where its database is and
+/// what it is signed in to with are no fields.
+// A hot path: no span.
+pub fn attribute_source(source: &Json) -> Row {
+    let text = |name: &str| js_text(&source[name]);
+    let refresh = match &source["refresh"] {
+        Json::Array(all) => {
+            let all: Vec<String> = all.iter().map(js::text).collect();
+            all.join(",")
+        }
+        _ => text("refresh"),
+    };
+    let is_on = &source["enabled"];
+    row(json!({
+        "id": text("id"), "dialect": text("dialect"),
+        "database": text("database"), "table": text("table"),
+        "keyAttribute": text("keyAttribute"), "mode": refresh,
+        "onFailure": text("onFailure"),
+        "enabled": *is_on == json!(true) || *is_on == json!("true"),
+    }))
 }
 
 /// `reportJobs`: a job's row.
