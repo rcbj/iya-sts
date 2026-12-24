@@ -77,6 +77,18 @@ With all four:
 - a hold on the gateway's host, or a revoked delegation, stops the next call;
 - when the realm cannot be reached, nothing runs.
 
+Three of them also stand in front of other agents, and all four in front of a
+model provider. What each does there, as tested:
+
+| Gateway | Model provider | Who may use the model | Another agent, over A2A | Checks the token for that agent |
+|---|---|---|---|---|
+| agentgateway | yes, with its own key for the provider | a token of the realm | yes | yes, before the message goes on |
+| ContextForge | yes, with its own key for the provider | a token of the realm | yes, with `AUTH_HEADER_NAME` set | no, the agent has to |
+| Bifrost (open source) | yes, with its own key for the provider | a virtual key of Bifrost's | yes | no, the agent has to |
+| Obot | yes, with its own key for the provider | an agent key of Obot's | no | |
+
+The provider receives the gateway's key and nothing of the person's.
+
 **Have the tool introspect the token it receives, on every call.** Three of
 the four keep a token for some time. Introspection is what makes a hold or a
 revocation take effect at once.

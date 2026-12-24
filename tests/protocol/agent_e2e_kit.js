@@ -25,6 +25,9 @@
 //                    really cannot and puts the gap in the report.
 //   s.check(what, f) a check beside the steps.
 //
+// and `s.connect()` proves each gap among `needs`, once the person's grant
+// stands.
+//
 // FOUR WITNESSES HAVE TO AGREE AT A STEP. `facts` says once what is true, and
 // each witness is held to it:
 //
@@ -129,6 +132,25 @@ function stage(scenario, w, report) {
     log.debug('Leaving collect().');
   }
 
+  /** Everything that reached anybody in the last task, for a failure. */
+  s.lately = async function () {
+    log.debug('Entering lately().');
+    const more = await w.arrived();
+    log.debug('Leaving lately().');
+    return rows.slice(mark).concat(more);
+  };
+
+  // What a gateway cannot do is proven while the person's grant stands, so
+  // that nothing else can be what stopped it.
+  s.connect = async function (who, agent, names) {
+    log.debug('Entering connect(). ' + who);
+    await w.connect(who, agent, names);
+    for (const name of scenario.needs || []) {
+      await s.can(name);
+    }
+    log.debug('Leaving connect().');
+  };
+
   /** What reached a party since the last task began. */
   s.reached = async function (party) {
     log.debug('Entering reached(). ' + party);
@@ -175,6 +197,13 @@ function stage(scenario, w, report) {
     })[0];
     log.debug('Leaving tokenFor().');
     return step ? step.claims : null;
+  };
+
+  /** A message for a peer with no token for it: `{ answer, row }`. */
+  s.stranger = function (peer) {
+    log.debug('Entering stranger(). ' + peer);
+    log.debug('Leaving stranger().');
+    return adapters.stranger(s, peer);
   };
 
   /**
@@ -308,23 +337,38 @@ function stage(scenario, w, report) {
       (outcome || 'refused') + (asked.code ? ' ' + asked.code : '') +
       ') row with ' + want.join(', ') + ' for ' + JSON.stringify(query) +
       ': ' + JSON.stringify((r.json.events || []).slice(0, 5)));
-    const row = found[0];
+    // A session has a decision for each tool it was shown and each it called.
+    // The row meant is the one about this tool being called.
+    const seen = [];
+    let row = found[0];
     let why = '';
-    const decision = (row.detail || {}).decisionId;
-    if (decision) {
-      const d = await kit.call('GET', w.base +
-        '/admin-api/agent-decisions?id=' +
-        encodeURIComponent(decision));
-      const one = d.json.decision || (d.json.decisions || [])[0] || {};
-      assert.ok(one.decision, 'the decision ' + decision +
-        ' cannot be read: ' + d.text.slice(0, 300));
-      why = one.decision + ', because ' + one.why + ' (policy ' +
-        (one.policy || {}).name + ', revision ' +
-        (one.policy || {}).revision + ')';
-      if (facts.tool) {
-        assert.strictEqual(one.resource, w.resource(facts.tool));
+    for (const one of found) {
+      const id = (one.detail || {}).decisionId;
+      if (!id) {
+        break;
+      }
+      const d = await kit.call('GET', w.base + '/admin-api/agent-decisions?' +
+        'id=' + encodeURIComponent(id));
+      const made = (d.json || {}).decision || {};
+      assert.ok(made.decision, 'the decision ' + id + ' cannot be read: ' +
+        d.text.slice(0, 300));
+      seen.push(made.decision + ' ' + made.operation + ' ' + made.resource);
+      const tool = facts.tool && w.serviceOf(facts.tool).tools.filter(
+        function (it) {
+          return it.name === facts.tool;
+        })[0];
+      if (!tool || (made.resource === w.resource(facts.tool) &&
+          made.operation === tool.operation)) {
+        const policy = made.policy || {};
+        row = one;
+        why = made.decision + ', because ' + made.why + (policy.name
+          ? ' (policy ' + policy.name + ', revision ' + policy.revision + ')'
+          : ' (no policy had to be asked)');
+        break;
       }
     }
+    assert.ok(why || !seen.length, 'no decision is about calling ' +
+      facts.tool + ': ' + seen.join('; '));
     log.debug('Leaving auditAgrees().');
     return { row: row, query: query, why: why };
   }
@@ -437,7 +481,8 @@ function stage(scenario, w, report) {
       } else {
         const found = await auditAgrees(facts, step.audit);
         out.audit = found.row;
-        lines.push(['Iya-STS decided', found.why || found.row.summary]);
+        lines.push([found.why ? 'Iya-STS decided' : 'Iya-STS recorded',
+          found.why || found.row.summary]);
         lines.push(['Audit log', found.row.action + ', ' +
           found.row.outcome + (found.row.errorCode ? ', ' +
             found.row.errorCode : '') + ', row ' + found.row.seq + '.']);
@@ -496,10 +541,6 @@ async function once(scenario, gateway) {
     }
     s = stage(scenario, w, report);
     await scenario.run(s);
-    // Said before the run ends whether or not the scenario asked.
-    for (const name of scenario.needs || []) {
-      await s.can(name);
-    }
     await s.reached();
   } catch (e) {
     log.debug('Caught in once(): ' + ((e && e.message) || e));
@@ -517,8 +558,14 @@ async function once(scenario, gateway) {
         }
       }
     }
+    const lately = s ? await s.lately().catch(function (x) {
+      log.warn('what arrived is not known: ' + x.message);
+      return [];
+    }) : [];
+    log.info('what arrived in the last task: ' + JSON.stringify(lately));
     // An error may quote what it was given. The log has all of it.
-    report.add({ kind: 'failed', heading: 'It failed here',
+    report.add({ kind: 'failed', heading: 'It failed here', claims: {
+      'What arrived in the last task': lately },
       say: String(e.message).replace(/eyJ[A-Za-z0-9_.-]+/g, '(a token)')
         .slice(0, 3000) });
   }

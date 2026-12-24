@@ -245,16 +245,17 @@ class AgentPeers {
  * Asks an agent something, by its card.
  *
  * @param {Function} send - `(url, options)` answering `{ status, text }`
- * @param {string} at - the card's address
+ * @param {object} peer - `card`, the card's address; `url`, where it is
+ *   asked when the gateway in front leaves the card's address as it was
  * @param {object} headers - what lets the caller in
  * @param {string} text - what is asked
  * @returns {Promise<object>} `{ status, text }`, or `{ status, error }`
  */
-async function ask(send, at, headers, text) {
+async function ask(send, peer, headers, text) {
   log.debug("Entering ask().");
   const said = Object.assign({ "A2A-Version": VERSION,
                                Accept: "application/json" }, headers);
-  const got = await send(at, { headers: said });
+  const got = await send(peer.card, { headers: said });
   if (got.status !== HttpStatus.OK) {
     log.debug("Leaving ask(). No card.");
     return { status: got.status, error: "no card: " +
@@ -269,7 +270,7 @@ async function ask(send, at, headers, text) {
     log.debug("Leaving ask(). No way to ask.");
     return { status: got.status, error: "the card offers no JSON-RPC 1.0" };
   }
-  const r = await send(way.url, { method: "POST",
+  const r = await send(peer.url || way.url, { method: "POST",
     headers: Object.assign({ "Content-Type": "application/json" }, said),
     body: JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(),
       method: "SendMessage", params: { message: { role: "ROLE_USER",

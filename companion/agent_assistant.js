@@ -19,7 +19,7 @@
 //                organization vouches for
 //   tools        the MCP endpoints: `[{ name, url, access }]`
 //   model        `{ url, name, access }`, the chat completions base address
-//   peers        other agents, over A2A: `[{ name, card, access }]`, each
+//   peers        other agents, over A2A: `[{ name, card, url, access }]`, each
 //                shown to the model as a tool that takes a `message`
 //   pauseAfter   how many calls to make before it waits, for what happens
 //                in the middle of a task
@@ -131,15 +131,22 @@ class AgentAssistant {
    *
    * @param {object} run - the run
    * @param {string} place - what the token is for, for the record
-   * @param {object} access - `{ headers }` or `{ audience, scope, details }`
+   * @param {object} access - `{ headers }` or `{ audience, scope, details }`.
+   *   `header`, one or a list, is where the token goes when not only in
+   *   `Authorization`, and
+   *   `gate` another access, for a gateway that has to be let in at too
    * @returns {Promise<object>} `{ headers }` or `{ error }`
    */
   async enter(run, place, access) {
     log.debug("Entering AgentAssistant.enter(). " + place);
     const given = access || {};
-    if (!given.audience) {
-      log.debug("Leaving AgentAssistant.enter(). The gateway's own.");
-      return { headers: Object.assign({}, given.headers) };
+    const gate = given.gate ? await this.enter(run, "gate " + place, given.gate)
+      : { headers: {} };
+    if (gate.error || !given.audience) {
+      log.debug("Leaving AgentAssistant.enter(). " + (gate.error ||
+                "The gateway's own."));
+      return gate.error ? gate
+        : { headers: Object.assign({}, gate.headers, given.headers) };
     }
     const held = JSON.stringify([given.audience, given.scope || "",
       given.details || null, given.subjectToken || ""]);
@@ -155,8 +162,11 @@ class AgentAssistant {
       run.tokens.set(held, got.token);
     }
     log.debug("Leaving AgentAssistant.enter().");
-    return { headers: Object.assign({}, given.headers, {
-      Authorization: "Bearer " + run.tokens.get(held) }) };
+    const headers = Object.assign({}, gate.headers, given.headers);
+    [].concat(given.header || "Authorization").forEach(function (name) {
+      headers[String(name)] = "Bearer " + run.tokens.get(held);
+    });
+    return { headers: headers };
   }
 
   /**
@@ -296,7 +306,7 @@ class AgentAssistant {
     } else if (tool.peer) {
       const entered = await this.enter(run, tool.place, tool.peer.access);
       const said = entered.error ? { error: entered.error }
-        : await a2a.ask(this.dial.bind(this), tool.peer.card,
+        : await a2a.ask(this.dial.bind(this), tool.peer,
                         entered.headers, String(args.message || ""));
       Object.assign(step, { ok: !said.error, status: said.status,
         error: said.error || "", result: said.text || null });

@@ -22,6 +22,31 @@ stop()
   kill -s TERM -- -1 2>/dev/null
   exit 0
 }
+# One configuration's gateway. A product that ends by itself is started again
+# with what it has: one of them starts its own database and does not always
+# wait for it.
+start()
+{
+  trap - TERM INT
+  set -ea
+  . /gateway/environment
+  set +a
+  for state in ${GATEWAY_STATE:-}
+  do
+    rm -rf "${state:?}"/* "${state:?}"/.[!.]*
+  done
+  if [ -n "${GATEWAY_CONFIG:-}" ]
+  then
+    cp /gateway/config.json "${GATEWAY_CONFIG}"
+  fi
+  set +e
+  while :
+  do
+    "$@"
+    echo "wait.sh: the gateway ended ($?); starting it again" >&2
+    sleep 2
+  done
+}
 trap stop TERM INT
 while :
 do
@@ -30,21 +55,7 @@ do
     sleep 1
   done
   now="$(generation)"
-  (
-    trap - TERM INT
-    set -ea
-    . /gateway/environment
-    set +a
-    for state in ${GATEWAY_STATE:-}
-    do
-      rm -rf "${state:?}"/* "${state:?}"/.[!.]*
-    done
-    if [ -n "${GATEWAY_CONFIG:-}" ]
-    then
-      cp /gateway/config.json "${GATEWAY_CONFIG}"
-    fi
-    exec "$@"
-  ) &
+  start "$@" &
   while [ "$(generation)" = "${now}" ]
   do
     sleep 1

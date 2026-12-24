@@ -24,6 +24,7 @@
 //   modelTakesToken   and lets an agent in there by a token of the realm's
 //   a2a               it stands in front of an agent others ask, over A2A
 //   a2aCarries        and that agent receives a token addressed to it
+//   a2aChecks         and a message without one goes no further
 //
 // AN ADAPTER is how the kit uses one: `setUp()` configures it for a world,
 // `connect()` does what it needs of a person after they delegated, `place()`,
@@ -53,19 +54,20 @@ const log = require('bunyan').createLogger({ name: 'agent_e2e_gateways',
 
 const CAPABILITIES = {
   lab: { takesToken: true, exchanges: true, asksAuthzen: true, model: true,
-         modelTakesToken: true, a2a: true, a2aCarries: true },
+         modelTakesToken: true, a2a: true, a2aCarries: true,
+         a2aChecks: true },
   agentgateway: { takesToken: true, exchanges: true, asksAuthzen: true,
                   model: true, modelTakesToken: true, a2a: true,
-                  a2aCarries: true },
+                  a2aCarries: true, a2aChecks: true },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
-                  a2aCarries: false },
+                  a2aCarries: true, a2aChecks: false },
   bifrost: { takesToken: false, exchanges: false, asksAuthzen: false,
              model: true, modelTakesToken: false, a2a: true,
-             a2aCarries: true },
+             a2aCarries: true, a2aChecks: false },
   obot: { takesToken: false, exchanges: false, asksAuthzen: false,
-          model: false, modelTakesToken: false, a2a: false,
-          a2aCarries: false }
+          model: true, modelTakesToken: false, a2a: false,
+          a2aCarries: false, a2aChecks: false }
 };
 
 // Each capability, as a report says it.
@@ -76,7 +78,8 @@ const WORDS = {
   model: 'stand in front of a model provider',
   modelTakesToken: 'let an agent in to a model by a token of the realm\'s',
   a2a: 'stand in front of an agent that others ask',
-  a2aCarries: 'hand that agent a token addressed to it'
+  a2aCarries: 'hand that agent a token addressed to it',
+  a2aChecks: 'refuse a message for that agent that has no token for it'
 };
 
 function secret() {
@@ -233,30 +236,75 @@ async function modelDoorShut(s) {
     'itself.';
 }
 
-// The gateway carries an A2A message, and its own caller's token is all it
-// has for the agent behind it.
-async function anotherAudience(s) {
-  log.debug('Entering anotherAudience().');
-  const peer = s.peers[Object.keys(s.peers)[0]];
-  if (!peer) {
-    log.debug('Leaving anotherAudience(). No peer in this scenario.');
-    return 'This scenario asks no other agent.';
-  }
-  log.debug('Leaving anotherAudience().');
-  return peer.name;
+/**
+ * A message for a peer, through the gateway, with something in the place of
+ * the peer's token that is no token at all.
+ *
+ * @param {object} s - the scenario's side of the world
+ * @param {string} name - the peer
+ * @returns {Promise<object>} `{ answer, row }`: what came back, and the row at
+ *   the peer where the message reached it
+ */
+async function stranger(s, name) {
+  log.debug('Entering stranger(). ' + name);
+  const peer = s.peers[name];
+  await s.reached();
+  const at = s.gateway.peerPlace(s, peer);
+  const before = (await s.reached('peer:' + peer.name)).length;
+  const agent = Object.keys(s.grants)[0];
+  const headers = Object.assign({ Authorization: 'Bearer nothing',
+                                  'A2A-Version': '1.0' },
+                                at.headers);
+  const access = at.gate ? { audience: s.audience, header: s.gateway.gateHeader,
+    scope: s.grants[agent].scopes.join(' '), headers: headers }
+    : { headers: headers };
+  const send = async function (method, url, body) {
+    log.debug('Entering send(). ' + method);
+    const r = await s.at('/agents/' + agent + '/call', { url: url,
+      method: method, body: body, access: access,
+      subjectToken: at.gate ? await s.signIn(s.grants[agent].person)
+        : undefined });
+    log.debug('Leaving send(). ' + r.json.status);
+    return r.json;
+  };
+  const url = at.url || JSON.parse((await send('GET', at.card)).text)
+    .supportedInterfaces[0].url;
+  const r = await send('POST', url, { jsonrpc: '2.0', id: '1',
+    method: 'SendMessage', params: { message: { messageId: '1',
+      role: 'ROLE_USER', parts: [{ text: 'Hello.' }] } } });
+  const row = (await s.reached('peer:' + name))[before] || null;
+  log.debug('Leaving stranger(). ' + !!row);
+  return { answer: r, row: row };
+}
+
+async function passesOn(s) {
+  log.debug('Entering passesOn().');
+  const name = Object.keys(s.peers)[0];
+  assert.ok(name, 'a scenario that needs a2aChecks has a peer');
+  const got = await stranger(s, name);
+  assert.ok(got.row && !got.row.ok && got.row.why, 'the gateway stopped it: ' +
+    JSON.stringify(got.answer).slice(0, 400));
+  log.debug('Leaving passesOn().');
+  return 'A message for ' + name + ' with no token of the realm\'s in it was ' +
+    'passed on, and ' + name + ' refused it (' + got.row.why + ').';
 }
 
 // Nothing in the product takes the message.
 async function noPeer(s) {
   log.debug('Entering noPeer().');
+  const base = gateways.gatewayUrl(s.gateway.name);
+  const answers = [];
+  for (const path of ['/.well-known/agent-card.json',
+    '/a2a/any/.well-known/agent-card.json']) {
+    const r = await kit.call('GET', base + path, undefined,
+      s.gateway.place(s, services(s)[0]).headers);
+    assert.ok(!(r.json || {}).supportedInterfaces, path + ' is a card: ' +
+      r.text.slice(0, 300));
+    answers.push(path + ' ' + r.status);
+  }
   log.debug('Leaving noPeer().');
-  return s.gateway.title;
-}
-
-async function noModel(s) {
-  log.debug('Entering noModel().');
-  log.debug('Leaving noModel().');
-  return s.gateway.title;
+  return 'Its documentation names no agent-to-agent endpoint, and where one ' +
+    'would be there is no agent card (' + answers.join(', ') + ').';
 }
 
 const NOTHING = async function () {
@@ -409,20 +457,25 @@ function agentgatewayConfiguration(w) {
         baseUrl: w.lab + '/model/v1', model: w.model.name,
         apiKey: { file: '/gateway/model-key' } } }] };
   }
-  if (peers.length) {
-    const companion = new URL(w.companion);
-    configuration.routes = peers.map(function (peer) {
+  const companion = new URL(w.companion);
+  // The first answers with this world's name, which is how the kit knows that
+  // the file it wrote is the one being read.
+  configuration.routes = [{ name: 'configured', gateways: 'agents',
+    matches: [{ path: { exact: '/' + w.id } }], policies: {
+      directResponse: { status: HttpStatus.OK,
+                        bodyExpression: JSON.stringify(w.id) } } }].concat(
+    peers.map(function (peer) {
       return { name: peer.name, gateways: 'agents',
         matches: [{ path: { pathPrefix: '/' + peer.name } }],
-        policies: Object.assign({ a2a: {},
+        policies: { a2a: {},
           urlRewrite: { path: { prefix: new URL(w.lab).pathname +
-            '/peers/' + peer.name } } }, { jwtAuth: Object.assign(
-          jwt(peer.audience), { mode: 'optional' }),
-        authorization: { rules: [{ require: 'request.method == "GET" || ' +
-          'has(jwt.sub)' }] }, backendAuth: { passthrough: {} } }),
+            '/peers/' + peer.name } },
+          // The card is for anybody. A message needs a token for this peer.
+          jwtAuth: Object.assign(jwt(peer.audience), { mode: 'optional' }),
+          authorization: { rules: [{ require: 'request.method == "GET" || ' +
+            'has(jwt.sub)' }] }, backendAuth: { passthrough: {} } },
         backends: [{ host: companion.host }] };
-    });
-  }
+    }));
   log.debug('Leaving agentgatewayConfiguration().');
   return configuration;
 }
@@ -468,23 +521,10 @@ const agentgateway = {
       gateways.place(AGW, 'model-key', w.model.key);
     }
     agentgateway.configure(w);
-    // A file it read before says nothing of this one: it is asked with a
-    // path only this configuration has the key set for.
-    const first = services(w)[0];
     await gateways.until('agentgateway answers with its configuration', 90,
       async function () {
-        const doors = [gateways.gatewayUrl(AGW) + '/' + first.name + '/mcp'];
-        if (w.model) {
-          doors.push(agentgateway.modelPlace(w).url + '/chat/completions');
-        }
-        for (const door of doors) {
-          const r = await kit.call('POST', door, { jsonrpc: '2.0', id: 1,
-            method: 'ping' });
-          if (r.status !== HttpStatus.UNAUTHORIZED) {
-            return false;
-          }
-        }
-        return true;
+        const r = await kit.call('GET', agentgateway.at(3001) + '/' + w.id);
+        return r.status === HttpStatus.OK && r.text === w.id;
       });
     log.debug('Leaving setUp().');
   },
@@ -525,6 +565,8 @@ const agentgateway = {
 const CF = 'contextforge';
 const CF_ADMIN = 'admin@example.com';
 
+const CF_HEADER = 'X-Gateway-Authorization';
+
 const contextforge = {
   name: CF, tag: 'cf', title: 'ContextForge',
   // It knows a person by an address, which it takes from `username`. A
@@ -532,6 +574,11 @@ const contextforge = {
   // entry.
   addressed: true,
   overrides: { 'oauth2.consentRequired': false },
+  // Where it looks for its caller's token. Not `Authorization`, which it then
+  // leaves for the agent behind it. What it exchanges for a tool it takes
+  // from `Authorization` all the same, so a caller there sends it in both.
+  gateHeader: CF_HEADER,
+  header: ['Authorization', CF_HEADER],
   limits: ['It keeps an exchanged token until it expires, so a service has ' +
     'to ask the realm whether the token still stands.',
   'It asks nobody whether a tool may be called; the service asks AuthZEN.'],
@@ -558,11 +605,13 @@ const contextforge = {
       PLATFORM_ADMIN_PASSWORD: state.password,
       MCP_REQUIRE_AUTH: 'true', SSO_ENABLED: 'true',
       SSO_API_TOKEN_AUTH_ENABLED: 'true', LLMCHAT_ENABLED: 'true',
-      MCPGATEWAY_A2A_ENABLED: 'true',
+      MCPGATEWAY_A2A_ENABLED: 'true', AUTH_HEADER_NAME: CF_HEADER,
+      ENABLE_HEADER_PASSTHROUGH: 'true',
+      ENABLE_SENSITIVE_HEADER_PASSTHROUGH: 'true',
       SSRF_ALLOWED_NETWORKS: JSON.stringify(inside) });
     let admin = '';
     Object.assign(state, manager(CF, function () {
-      return { Authorization: 'Bearer ' + admin };
+      return { [CF_HEADER]: 'Bearer ' + admin };
     }));
     admin = await gateways.until('contextforge lets its administrator in',
       240, async function () {
@@ -596,6 +645,14 @@ const contextforge = {
               'urn:ietf:params:oauth:token-type:access_token' }, client)
         })).id;
     }
+    state.peers = {};
+    for (const name of Object.keys(w.peers)) {
+      state.peers[name] = (await state.managed('POST', '/a2a', { agent: {
+        name: name, endpoint_url: w.lab + '/peers/' + name,
+        agent_type: 'jsonrpc', protocol_version: '1.0',
+        passthrough_headers: ['Authorization'] },
+      visibility: 'public' })).id;
+    }
     if (w.model) {
       const provider = await state.managed('POST', '/llm/providers', {
         name: 'provider', provider_type: 'openai_compatible',
@@ -614,12 +671,14 @@ const contextforge = {
     const state = w.product;
     const person = w.people[who];
     const wanted = (w.grants[agent] || {}).scopes || w.scopes;
+    const said = {};
     const refresh = async function (name) {
       log.debug('Entering refresh(). ' + name);
       const r = await w.at('/agents/' + agent + '/call', {
         url: gateways.gatewayUrl(CF) + '/gateways/' + state.gateways[name] +
           '/tools/refresh',
-        access: { audience: w.audience, scope: wanted.join(' ') },
+        access: { audience: w.audience, scope: wanted.join(' '),
+                  header: contextforge.header },
         subjectToken: await w.signIn(who) });
       log.debug('Leaving refresh(). ' + r.json.status);
       return r.json;
@@ -638,12 +697,16 @@ const contextforge = {
       encodeURIComponent(person.username) + '/roles',
     { role_id: state.role, scope: 'global' });
     for (const name of names) {
-      const filled = await refresh(name);
+      const filled = said[name] = await refresh(name);
       assert.strictEqual(filled.status, HttpStatus.OK, 'the catalog of ' +
         name + ': ' + JSON.stringify(filled).slice(0, 500));
     }
     const tools = await state.managed('GET', '/tools');
     for (const name of names) {
+      assert.ok(tools.some(function (one) {
+        return (one.gatewayId || one.gateway_id) === state.gateways[name];
+      }), 'the catalog of ' + name + ' is empty: ' + JSON.stringify(
+        [tools, said[name], await w.arrived()]).slice(0, 3000));
       state.known[name] = (await state.managed('POST', '/servers', { server: {
         name: name + ' for ' + who, associated_tools: tools.filter(
           function (one) {
@@ -672,12 +735,20 @@ const contextforge = {
     log.debug('Leaving toolName().');
     return service.name + '-' + tool;
   },
+  peerPlace: function (w, peer) {
+    log.debug('Entering peerPlace().');
+    log.debug('Leaving peerPlace().');
+    return { card: gateways.gatewayUrl(CF) + '/v1/a2a/' +
+      w.product.peers[peer.name] + '/card',
+    url: gateways.gatewayUrl(CF) + '/a2a/' + peer.name + '/jsonrpc',
+    gate: true };
+  },
   modelPlace: function () {
     log.debug('Entering modelPlace().');
     log.debug('Leaving modelPlace().');
     return { url: gateways.gatewayUrl(CF) + '/v1' };
   },
-  proofs: { asksAuthzen: asksNobody, a2aCarries: anotherAudience }
+  proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn }
 };
 
 // ---------------------------------------------------------------------------
@@ -690,7 +761,9 @@ const bifrost = {
   limits: ['It lets an agent in by a key of its own, so the realm never ' +
     'sees the agent: the delegation is to the gateway, and the person signs ' +
     'in for it.',
-  'It asks nobody whether a tool may be called; the service asks AuthZEN.'],
+  'It asks nobody whether a tool may be called; the service asks AuthZEN.',
+  'Where it stands in front of a model it offers the model every tool its ' +
+    'key may call, whether or not the agent did.'],
   clientFields: function () {
     log.debug('Entering clientFields().');
     log.debug('Leaving clientFields().');
@@ -712,6 +785,7 @@ const bifrost = {
       client: { enforce_auth_on_inference: true,
         mcp_server_auth_mode: 'headers', mcp_external_client_url: url,
         mcp_oauth_private_allowlist: [hostOf(w.companion), hostOf(w.root)],
+        a2a_external_client_url: url,
         a2a_private_allowlist: [hostOf(w.companion)],
         allowed_origins: [url] },
       governance: { auth_config: { is_enabled: true,
@@ -733,6 +807,13 @@ const bifrost = {
             scopes: w.exchangeScopes || scopesOf(service) },
           tools_to_execute: ['*'] };
       }) } };
+    if (Object.keys(w.peers).length) {
+      out.agents = Object.keys(w.peers).map(function (name) {
+        return { name: name, agent_card_url: w.lab + '/peers/' + name +
+          '/.well-known/agent-card.json', enabled: true,
+        allow_by_default: true };
+      });
+    }
     if (w.model) {
       out.providers = { lab: { keys: [{ name: 'lab', weight: 1,
         value: 'env.BIFROST_MODEL_KEY', models: ['*'] }],
@@ -777,7 +858,7 @@ const bifrost = {
   connect: async function (w, who, agent, names) {
     log.debug('Entering connect(). ' + who);
     const state = w.product;
-    const back = gateways.gatewayUrl(BF) + '/api/oauth/callback';
+    const back = gateways.gatewayUrl(BF);
     for (const name of names) {
       const begun = await state.managed('POST', '/api/mcp/client/' + name +
         '/initiate-verification', {});
@@ -819,6 +900,15 @@ const bifrost = {
     log.debug('Leaving toolName().');
     return service.name + '-' + tool;
   },
+  // It takes its own key out of a request and passes every other header on, so
+  // the peer's token is in `Authorization` and its key is not.
+  peerPlace: function (w, peer) {
+    log.debug('Entering peerPlace().');
+    const at = gateways.gatewayUrl(BF) + '/agents/a2a/' + peer.name;
+    log.debug('Leaving peerPlace().');
+    return { card: at + '/.well-known/agent-card.json',
+      headers: { 'x-bf-vk': w.product.key } };
+  },
   modelPlace: function (w) {
     log.debug('Entering modelPlace().');
     log.debug('Leaving modelPlace().');
@@ -826,7 +916,8 @@ const bifrost = {
       w.model.name, headers: { 'x-bf-vk': w.product.key } };
   },
   proofs: { takesToken: doorShut, exchanges: neverExchanged,
-    asksAuthzen: asksNobody, modelTakesToken: modelDoorShut }
+    asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
+    a2aChecks: passesOn }
 };
 
 // ---------------------------------------------------------------------------
@@ -921,8 +1012,19 @@ const obot = {
                                       { displayName: 'agent' });
     state.agent = agent.id;
     state.key = (await state.managed('POST', '/api/agents/' + agent.id +
-      '/api-keys', { name: 'agent', mcpServerIds: ['*'] })).key;
+      '/api-keys', { name: 'agent', mcpServerIds: ['*'],
+        canAccessLLMProxy: true })).key;
     w.secrets['the gateway\'s key for the agent'] = state.key;
+    await state.managed('POST', '/api/llm-gateway/admin/providers', {
+      provider: 'lab', network_config: { base_url: w.lab + '/model',
+                                         allow_private_network: true },
+      custom_provider_config: { base_provider_type: 'openai',
+        allowed_requests: { chat_completion: true, list_models: true } } });
+    await state.managed('POST', '/api/llm-gateway/admin/providers/lab/keys',
+      { name: 'lab', value: w.model.key, models: ['*'], weight: 1 });
+    await state.managed('POST', '/api/model-access-policies', {
+      displayName: 'agents', subjects: [{ type: 'agent', id: agent.id }],
+      models: [{ id: '*' }] });
     for (const service of services(w)) {
       state.entries[service.name] = (await state.managed('POST',
         '/api/mcp-catalogs/default/entries', { name: service.name,
@@ -1018,10 +1120,20 @@ const obot = {
     log.debug('Leaving toolName().');
     return service.name + '_' + tool;
   },
+  modelPlace: function (w) {
+    log.debug('Entering modelPlace().');
+    log.debug('Leaving modelPlace().');
+    return { url: gateways.gatewayUrl(OBOT) + '/api/llm-proxy/v1',
+      name: 'lab/' + w.model.name,
+      headers: { Authorization: 'Bearer ' + w.product.key } };
+  },
   proofs: { takesToken: doorShut, exchanges: neverExchanged,
-    asksAuthzen: asksNobody, model: noModel, modelTakesToken: noModel,
-    a2a: noPeer, a2aCarries: noPeer }
+    asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
+    a2a: noPeer, a2aCarries: noPeer, a2aChecks: noPeer }
 };
+
+// What an adapter owes for a capability it has.
+const PLACES = { model: 'modelPlace', a2a: 'peerPlace' };
 
 const ALL = [lab, agentgateway, contextforge, bifrost, obot];
 ALL.forEach(function (one) {
@@ -1029,9 +1141,12 @@ ALL.forEach(function (one) {
   Object.keys(WORDS).forEach(function (name) {
     // A cell that says no without a proof would be a claim.
     assert.strictEqual(typeof one.can[name], 'boolean');
+    assert.ok(!one.can[name] || !PLACES[name] || one[PLACES[name]], one.name +
+      ' has no ' + PLACES[name] + '()');
     assert.ok(one.can[name] || one.proofs[name], one.name + ' has no proof ' +
       'that it cannot: ' + name);
   });
 });
 
-module.exports = { CAPABILITIES: CAPABILITIES, WORDS: WORDS, all: ALL };
+module.exports = { CAPABILITIES: CAPABILITIES, WORDS: WORDS, all: ALL,
+  stranger: stranger };

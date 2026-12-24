@@ -53,8 +53,8 @@ function esc(value) {
 /**
  * One run's page.
  *
- * @param {object} about - `scenario`, `paper`, `title`, `gateway`, `gatewayTitle`,
- *   `version`, `limits`
+ * @param {object} about - `scenario`, `paper`, `title`, `gateway`,
+ *   `gatewayTitle`, `version`, `limits`
  * @param {Function} secrets - answers the run's secrets, by name
  * @returns {object} `{ directory, add, fail, picture }`
  */

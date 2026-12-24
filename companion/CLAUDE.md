@@ -344,6 +344,10 @@ the lab's own. `agent_lab.js`'s header lists their paths:
 * `agent_model.js`: a model provider in the OpenAI shape. It is a table of
   rules the setup gives, and takes its own key alone.
 * `agent_assistant.js`: an agent that asks that model what to do and does it.
+  `POST agents/{name}/call` has it make one request instead, with a token of
+  its own and no model. An `access` says how it is let in somewhere: headers,
+  or a token it asks for. `header` puts that token in another header, and
+  `gate` is a second token for a gateway in front of a peer that has its own.
   `agent_a2a.js`: an agent that others ask, over A2A 1.0.
 * `agent_issuers.js`: another organization's issuer.
 * `agent_arrivals.js`: what reached each of them. **A job asserts on this,
