@@ -70,6 +70,7 @@ import clusterClaims = require('../cluster/cluster_claims');
 import errorCodes = require('../common/error_codes');
 import config = require('../common/config');
 import stsCrypto = require('../common/crypto');
+import holderLock = require('../common/holder_lock');
 
 const { log } = helpers;
 
@@ -106,6 +107,8 @@ interface UmaStoreDeps {
                 mark(target: Json, code: string): Json };
   config: { value(key: string): Json };
   stores: UmaStores;
+  // The owner's lock, or null where this process is the only one.
+  ownerLock(): { withLock(spec: any, fn: () => Promise<any>): any } | null;
 }
 
 // The states of a permission ticket (#1168's decision 5).
@@ -120,6 +123,35 @@ const CLAIM_SKEW_S = 120;
 // How many dead rows one write prunes at most: bounded, so a backlog is
 // cleaned over several writes rather than in one.
 const PRUNE_BUDGET = 64;
+
+// ONE CHANGE TO ONE OWNER'S ROWS AT A TIME, ON EVERY NODE. An owner's
+// document is read, changed and stored whole, and the limits per owner are a
+// count and a write: two nodes at once each stored theirs over the other's,
+// so a share taken back could return, and both passed a limit one of them
+// reached.
+const OWNER_LOCK = holderLock.create(undefined, {
+  scope: 'uma.owner-change',
+  ttlMs: 30000,
+  safetyMs: 5000,
+  waitMs: 5000,
+  status: 409,
+  codes: { busy: 'STS-UMA-0005', store: 'STS-UMA-0006',
+           commit: 'STS-UMA-0007' },
+  says: {
+    busy: function (): string {
+      log.debug("Entering OWNER_LOCK.says.busy().");
+      log.debug("Leaving OWNER_LOCK.says.busy().");
+      return 'Another change to this owner\'s sharing is still being made. ' +
+             'Nothing was changed; try again.';
+    },
+    store: function (): string {
+      log.debug("Entering OWNER_LOCK.says.store().");
+      log.debug("Leaving OWNER_LOCK.says.store().");
+      return 'The shared store could not be asked, so nothing was changed. ' +
+             'Try again shortly.';
+    }
+  }
+});
 
 // The index keys. A resource is filed under its owner and its resource
 // server; an RPT under each resource, each owner and its requesting party.
@@ -225,7 +257,13 @@ class UmaStore {
       errorCodes: errorCodes,
       config: config,
       stores: { resources: resources, ownerPolicies: ownerPolicies,
-                tickets: tickets, pcts: pcts, rpts: rpts, pending: pending }
+                tickets: tickets, pcts: pcts, rpts: rpts, pending: pending },
+      ownerLock: function () {
+        log.debug("Entering ownerLock().");
+        const shared = require('../persistence/persistence').clusterStore();
+        log.debug("Leaving ownerLock(). " + !!shared);
+        return shared ? OWNER_LOCK : null;
+      }
     };
   }
 
@@ -838,6 +876,46 @@ class UmaStore {
   }
 
   /**
+   * Runs one change to an owner's document, resources or waiting requests,
+   * the only one at a time on every node. Where this process is the only
+   * one, a change runs from its read to its write without giving way, and
+   * there is nothing to hold.
+   *
+   * @param owner - the owner's subject or application
+   * @param act - the change
+   * @returns act's answer, or a promise of it; `{ ok: false, code, status,
+   *   why }` when the lock could not be had (STS-UMA-0005, STS-UMA-0006)
+   */
+  aloneFor(owner: string, act: () => Json): any {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering UmaStore.aloneFor().");
+    const lock = this.deps.ownerLock();
+    if (!lock) {
+      log.debug("Leaving UmaStore.aloneFor(). Alone.");
+      return act();
+    }
+    let ran = false;
+    log.debug("Leaving UmaStore.aloneFor(). Under the lock.");
+    return Promise.resolve(lock.withLock(
+      { kind: 'owner', purpose: 'change', holderKind: 'owner',
+        holder: String(owner || ''), noun: 'sharing change' },
+      function (): Promise<Json> {
+        ran = true;
+        return Promise.resolve(act());
+      })).then(function (result: Json): Json {
+      if (ran) {
+        return result;
+      }
+      const code = String((result && result.errorCode) || 'STS-UMA-0006');
+      // error-code: none — STS-UMA-0005 or STS-UMA-0006, the lock's own.
+      return errorCodes.mark({ ok: false, code: code,
+        status: Number((result && result.status) ||
+                       503),
+        why: String(((result && result.errors) || [])[0] || '') }, code);
+    });
+  }
+
+  /**
    * Gives a claim back when what it guarded did not happen.
    *
    * @param handle - the claim's handle
@@ -1008,6 +1086,7 @@ export = {
   pendingOf: slot.forward('pendingOf'),
   deletePending: slot.forward('deletePending'),
   spend: slot.forward('spend'),
+  aloneFor: slot.forward('aloneFor'),
   unspend: slot.forward('unspend'),
   sweep: slot.forward('sweep'),
   resetForTests: slot.forward('resetForTests')

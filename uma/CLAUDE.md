@@ -335,6 +335,24 @@ presented at once from every try issues exactly one RPT (the cluster claim),
 and a PCT is honoured for its client on every try and for another client on
 none.
 
+### One change to one owner at a time
+
+An owner's document is read, changed and stored whole, and the limits per
+owner (`uma.maxResourcesPerOwner`, `uma.maxPendingPerOwner`) are a count and a
+write. `uma_store.ts`'s `aloneFor(owner, act)` runs each under
+`common/holder_lock.js`, in the scope `uma.owner-change`: the portal's acts,
+the console's owner acts, a registration and a request put to the owner. Where
+no store is shared the act runs at once, as it always did, and its answer is no
+promise. Busy is STS-UMA-0005, a store that cannot be asked STS-UMA-0006.
+
+`/uma/claims` spends the ticket as the grant does, so visits at once on two
+nodes make one new ticket of one.
+
+A pushed `claim_token` this realm signed has to BE an ID Token
+(`isIdToken()`): a logout token is audienced to the same client and names the
+same person. An RPT its client revoked is not upgraded, and a policy that
+permits everybody issues nothing where nobody is named.
+
 ## What is deliberately not here
 
 * `uma_profiles_supported` is empty until a profile is implemented end to

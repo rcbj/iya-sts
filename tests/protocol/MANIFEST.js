@@ -2935,6 +2935,9 @@ const JOBS = [
     optIn: '444' },
   // D12 (#444): UMA's PAT refusals and the claims interaction endpoint by
   // code (uma_protection 0103, 0105-0107; uma_claims 0400, 0407).
+  // Who an RPT is issued to and what it is upgraded from. Its own realm.
+  { file: 'sts_uma_party.js', browser: false, local: true,
+    optIn: '444' },
   // The mail to an owner whose approval a request waits for, from the
   // `capture` transport's outbox. Its own realm.
   { file: 'sts_uma_owner_mail.js', browser: false, local: true },
