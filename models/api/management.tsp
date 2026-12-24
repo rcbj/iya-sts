@@ -53137,8 +53137,14 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
 
 @hoisted model AgentSchemasView {
   `versions`: AgentSchemaVersion[];
-  @js(#{`description`:"How much of what one agent may hold its versions take. Over 100 no version is stored, and an operation that needs one is refused."})
+  @js(#{`description`:"How much of what one agent may hold its versions take. Past 75 a delegation makes no new version, and past 100 nobody can register one."})
   `fullPercent`: integer;
+  @js(#{`description`:"True once the versions are close enough to what one agent may hold to plan for it."})
+  `nearlyFull`: boolean;
+  @js(#{`description`:"How many versions one agent may hold for requests, and how many for answers. The last quarter is kept for versions that somebody registers."})
+  `maxVersions`: integer;
+  @js(#{`description`:"How many characters all versions of one agent may take."})
+  `maxCharacters`: integer;
   @js(#{`description`:"True while a consequential transaction that does not say why is only recorded. Registering a version for `*` makes it a refusal."})
   `reasonOnlyRecorded`: boolean;
   @js(#{`description`:"True when a stored version could not be read, or is not what its digest says. The agent's transactions are then refused."})

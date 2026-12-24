@@ -114,7 +114,8 @@ async function registration(t, k) {
       'https://json-schema.org/draft/2020-12/schema',
   'A. in the write that made it, as JSON Schema 2020-12');
   t.check(JSON.stringify(k.agents.list({ agent: it.id }).agent)
-    .indexOf('chema') < 0, 'A. and whoever registers it is told nothing of them');
+    .indexOf('chema') < 0, 'A. and whoever registers it is told nothing ' +
+    'of them');
   // Another act on the agent writes the whole entry.
   world.must(k.agents.act('update', { id: it.id, purpose: 'other' },
                           'the-admin'), 'update');
@@ -514,14 +515,65 @@ async function bounds(t, k) {
   try {
     const full = await schemasOf().register(w.agent.id,
       { operation: 'delete_records' }, 'x');
-    says(t, full, 'temporarily_unavailable', 'STS-AGENT-0856',
-      'I. a full agent takes no other version, and says which it is');
+    says(t, full, 'invalid_request', 'STS-AGENT-0856',
+      'I. a full agent takes no other version');
+    t.check(full.errors[0].indexOf(String(
+      properties.AGENT_SCHEMA_TOTAL_MAX)) >= 0, 'I. and is told its bounds');
   } finally {
     properties.AGENT_SCHEMA_MAX = before;
   }
   t.equal(k.agents.one(w.agent.id).requestSchemas.join(),
     entry.requestSchemas.join(), 'I. and none of the others made room');
+  await room(t, k);
   log.debug('Leaving bounds().');
+}
+
+// What a delegation makes stops before the bound, and a request makes nothing.
+async function room(t, k) {
+  log.debug('Entering room().');
+  const approvals = require('../common/agent_approvals');
+  const properties = require('../common/properties');
+  const w = world.ready(k, terms());
+  world.must(await schemasOf().ensure(w.agent.urn), 'ensure');
+  const held = () => {
+    const one = k.agents.one(w.agent.id);
+    return one.requestSchemas.concat(one.responseSchemas).join();
+  };
+  const full = held();
+  for (let i = 0; i < 24; i += 1) {
+    await approvals.settle(asking(w, [
+      { actions: ['made-up-' + i] }, { identifier: HOME + '/' + i },
+      { details: { reason: 'r' + i, ['d' + i]: 'x' } },
+      { identifier: 'https://r' + i + '.example' }][i % 4]));
+  }
+  t.equal(held(), full, 'I. many different requests store no version');
+  const before = properties.AGENT_SCHEMA_MAX;
+  const now = k.agents.one(w.agent.id);
+  properties.AGENT_SCHEMA_MAX = 1 + Math.max(now.requestSchemas.length,
+                                             now.responseSchemas.length);
+  try {
+    world.grant(k, another(k), w.agent.urn, terms({
+      operations: ['archive'], operationClasses: [] }));
+    const wanting = () => approvals.settle(asking(w, {
+      actions: ['archive'] }, { relationshipId: k.delegations.delegatorsOf(
+      w.agent.urn).relationships.filter((one) => one.operations.indexOf(
+      'archive') >= 0)[0].id }));
+    says(t, await wanting(), 'invalid_request', 'STS-AGENT-0856',
+      'I. past three quarters a delegation makes no version');
+    t.equal(held(), full, 'I. and the versions are as they were');
+    says(t, await approvals.settle(asking(w)), 'authorization_pending',
+      'STS-AGENT-0492', 'I. an operation that has its version goes on');
+    const said = await k.agents.act('registerSchema', { id: w.agent.id,
+      operation: 'archive' }, 'the-admin');
+    t.check(said.ok === true && versions(k, w, 'archive')[0].by ===
+      'the-admin', 'I. a security administrator uses the room that is kept',
+    JSON.stringify(said));
+    says(t, await wanting(), 'authorization_pending', 'STS-AGENT-0492',
+      'I. which is the way out for that operation');
+  } finally {
+    properties.AGENT_SCHEMA_MAX = before;
+  }
+  log.debug('Leaving room().');
 }
 
 async function body(t) {

@@ -320,7 +320,9 @@ class CommonProperties {
   // given, one schema a caller registers, and how deep and how many members
   static readonly AGENT_SCHEMA_MAX = 256;
   static readonly AGENT_SCHEMA_TOTAL_MAX = 262144;
-  static readonly AGENT_SCHEMA_WARN_PERCENT = 80;
+  static readonly AGENT_SCHEMA_WARN_PERCENT = 60;
+  // Where the versions made for a delegation stop
+  static readonly AGENT_SCHEMA_GENERATED_PERCENT = 75;
   static readonly AGENT_SCHEMA_TEXT_MAX = 16384;
   // The resources one generated schema names, and how many versions of one
   // operation are generated before the delegation alone says which.

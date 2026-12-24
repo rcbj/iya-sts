@@ -62,7 +62,8 @@ const OPERATION = 'delete_record';
 const REQUESTS = 'stsAgentRequestSchema';
 const NO_ACCESS = 50;
 const AT_ONCE = 8;
-const CHECKS = 23;
+const MANY = 30;
+const CHECKS = 24;
 const TOOL = { type: 'object', properties: {
   count: { type: 'integer', minimum: 1, maximum: 50 },
   table: { type: 'string', enum: ['orders', 'carts'] } },
@@ -198,6 +199,13 @@ async function reasons(portal, agent) {
       assert.deepStrictEqual(row.details,
         [{ name: 'reason', value: 'Copies', checked: false }]);
     });
+  const before = JSON.stringify(await schemas(agent.id));
+  await Promise.all(Array.from({ length: MANY }, (_one, i) =>
+    agent.ask('many-' + i, { ['d' + i]: 'x' })));
+  const after = JSON.stringify(await schemas(agent.id));
+  job.check('2. and many different requests store no version', function () {
+    assert.strictEqual(after, before);
+  });
   log.debug('Leaving reasons().');
   return made[0];
 }

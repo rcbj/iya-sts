@@ -27579,12 +27579,14 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0856',
     summary: 'An agent holds as many versions of its JSON Schemas as it ' +
-      'can, so a new one was not stored. An operation that needs ' +
-      'it is refused. Register another agent for its next ' +
-      'operations (#3267).',
-    spec: 'HTTP 503 temporarily_unavailable at the token endpoint' },
+      'can, so a new one was not stored: 75 percent for those a ' +
+      'delegation makes, all of it for those a security administrator ' +
+      'registers. An operation that needs it is refused. Register a ' +
+      'version for that operation (#3267).',
+    spec: 'HTTP 409 on /admin-api; RFC 6749 invalid_request (400); ' +
+      'RFC 9635 invalid_request (400)' },
   { code: 'STS-AGENT-0857',
-    summary: 'The versions of an agent\'s JSON Schemas take 80 percent or ' +
+    summary: 'The versions of an agent\'s JSON Schemas take 60 percent or ' +
       'more of what one agent can hold. Nothing is refused yet ' +
       '(#3267).',
     spec: '' },

@@ -1223,8 +1223,8 @@ agent repeats the same request until it is answered.
 | `expired_token` | Nobody answered in time, or the approval was not used in time |
 | `invalid_grant` | The approval was already spent |
 | `invalid_authorization_details` | A transaction that is not whole, that the delegation does not cover, or that is not what [its schema](#what-a-request-must-hold) says |
-| `temporarily_unavailable` | Status 503. The schemas could not be read, or are full. Nothing was spent, and the same request can be sent again |
-| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, or an agent that may not act |
+| `temporarily_unavailable` | Status 503. The schemas could not be read. Nothing was spent, and the same request can be sent again |
+| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, an agent that may not act, or one that holds [as many schema versions as it can](#limits) |
 
 **An approval covers what the person saw and nothing else**: the agent, the
 delegation, the execution session, the scopes, the audiences and every member
@@ -1347,11 +1347,26 @@ operation `*`, with no schema, makes it a refusal.
 
 ### Limits
 
-One agent holds up to 256 versions in each of the two attributes, and 262144
-characters in all. From 80 percent the agent's page and the log warn. A full
-agent keeps working for every operation that has its schema. One that needs a
-new version is refused with `temporarily_unavailable`, and no version is
-removed to make room: **register another agent for its next operations**.
+One agent holds up to 256 versions for requests, 256 for answers, and 262144
+characters in all. These are fixed and no setting. **The last quarter is kept
+for versions that somebody registers**, so whoever delegates many operations to
+an agent cannot keep a stricter version out. **What is stored comes from the
+delegations and never from a request**: however many different transactions an
+agent names, it gets no further version by that.
+
+From 60 percent the agent's page and the log warn. Past 75 percent an operation
+that has its version goes on as before, and one that needs a new version is
+refused: with 409 by the management API, and with `invalid_request` by the
+token endpoint and by GNAP. No version is removed to make room.
+
+1. **Register a version for that operation** with `registerSchema`. It uses the
+   room that was kept. One for `*` needs room for a version of every operation
+   it changes.
+2. **When that room is used too, only another agent is left, and it starts from
+   nothing.** It has another id. The first agent's delegations, approvals,
+   standing approvals, credentials, risk and history stay with the first agent:
+   each delegation has to be granted again by whoever may grant it. The first
+   agent keeps working for the operations that have their version.
 
 ### What is a standard's, and what is Iya-STS's
 
