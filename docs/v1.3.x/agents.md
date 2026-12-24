@@ -426,6 +426,18 @@ a token until it expires. One that asks only the token status list accepts, for
 as long, a token that another node was issuing at that moment, because that
 token is not on the list. Introspection refuses both.
 
+**The console asks first.** When you record an OAuth client on an agent's page,
+or rotate a credential to another client, the console shows how many live
+access and refresh tokens it found and how many people they are for, and
+records the client only if you confirm. A client with no tokens is recorded
+without a question. The number is a guide: a token issued while the question is
+open is revoked too, and a GNAP token that is not a JWT is not counted. When the
+number begins with "at least", the client has more records than were read. When
+the tokens cannot be counted, the console says so and still asks. A program
+reads the same numbers from `POST /admin-api/agents/clientTokens`, with the
+scope that recording takes. The management API, SCIM and LDAP record a client
+without asking.
+
 The credential starts **active** only when a reader sees the agent as
 active or restricted. Otherwise it starts **inactive**. It stays inactive
 until an administrator activates that credential, and only once the agent

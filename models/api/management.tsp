@@ -53108,6 +53108,25 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `errors`: string[]
 }
 
+@hoisted model AgentClientTokensAsk {
+  @js(#{`description`:"The agent, by the id this service assigned.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"The OAuth client that would be recorded.",`maxLength`:1024})
+  `ref`: string;
+  @js(#{`description`:"The credential that would be rotated. Without one the client would be a new credential.",`maxLength`:128})
+  `credential`?: string
+}
+
+@hoisted model AgentClientTokensBody {
+  `ok`: boolean;
+  @js(#{`description`:"The live access and refresh tokens that were found.",`minimum`:0})
+  `tokens`: integer;
+  @js(#{`description`:"How many people those tokens are for. A token the client holds for itself is for nobody.",`minimum`:0})
+  `people`: integer;
+  @js(#{`description`:"True when the client has more records than were read, so both numbers are the least there are."})
+  `more`: boolean
+}
+
 @hoisted model AgentActOk {
   `ok`: boolean;
   `message`: string;
@@ -53268,6 +53287,31 @@ op `getAgents`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
   @js(#{`maxLength`:128}) `parameters/5/schema`: string,
   `responses/200/content/application~1json/schema`: AgentListBody,
   `responses/404/content/application~1json/schema`: AgentMissingBody,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/clientTokens",
+  "post",
+  #{
+    `operationId`:"countAgentClientTokens",
+    `summary`:"The tokens recording a client for an agent would revoke (#3028)",
+    `description`:"How many live access and refresh tokens an OAuth client holds, and for how many people, before `issueCredential` or `rotateCredential` records it for an agent and revokes them. Numbers only, and nothing is changed. It is a POST, and takes the write scope, because it asks what the act asks. The console asks and warns; those operations do not require it. The access-control policy decides it as it decides the act. A client the caller may not record is answered as one that does not exist. The numbers are what is held now: a token issued before the act is revoked too, and a GNAP token that is not a JWT is not counted.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The numbers.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The agent may not take a credential now, or has no such credential.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent, or that client cannot be recorded for it.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The tokens could not be counted. It does not mean there are none.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `countAgentClientTokens`(`requestBody/content/application~1json/schema`: AgentClientTokensAsk,
+  `responses/200/content/application~1json/schema`: AgentClientTokensBody,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/503/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 

@@ -7871,6 +7871,13 @@ const ENDPOINTS: EndpointEntry[] = [
           'an owner. An agent is not a person, a client, a service ' +
           'account or a device. One id is one agent. Mirrors GET ' +
           '/admin/agents.' },
+  { path: '/admin-api/agents/clientTokens', group: 'Management API',
+    name: 'Tokens a client would lose', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). How many live access and refresh tokens ' +
+          'recording an OAuth client for an agent would revoke, and for ' +
+          'how many people, as numbers only. The console asks it before ' +
+          'it records one, with the scope that recording takes. It ' +
+          'changes nothing. Mirrors POST /admin/agents.' },
   { path: '/admin-api/agents/:action', group: 'Management API',
     name: 'Agent acts', specs: ['openapi'],
     effect: 'registers an agent, moves its lifecycle, or records a ' +
