@@ -224,8 +224,9 @@ impl Requests {
             &task["terms"],
             whole(&task["requestedUntil"]),
             now,
-            self.number("accessRequestMaxApprovalS"),
-            is_emergency.then(|| self.number("accessRequestEmergencyS")),
+            self.number("authzen.accessRequestMaxApprovalS"),
+            is_emergency
+                .then(|| self.number("authzen.accessRequestEmergencyS")),
         );
         let id = format!("apr_{}", crate::oauth::random_id(24));
         let mut approval = json!({ "id": id, "approvedAt": now,

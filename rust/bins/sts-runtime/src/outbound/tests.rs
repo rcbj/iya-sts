@@ -476,3 +476,32 @@ async fn a_connection_waits_for_a_place_and_gives_it_back() {
     assert_eq!(door.sockets.held().total, 0);
     assert!(door.sockets.held().per.is_empty());
 }
+
+#[tokio::test]
+async fn a_local_api_is_asked_over_its_socket() {
+    let (router, served) = router();
+    let at = std::env::temp_dir().join(format!("l{}.sock", std::process::id()));
+    if at.exists() {
+        std::fs::remove_file(&at).unwrap();
+    }
+    let listening = tokio::net::UnixListener::bind(&at).unwrap();
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(async move { axum::serve(listening, router).await.unwrap() });
+    let socket = at.to_str().unwrap();
+
+    let (_stack, door_on) = door(&[("federation.maxResponseBytes", "1024")]);
+    let answer = door_on.get_local(socket, "/v1/a%2Fb?x=1").await.unwrap();
+    let said: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+    assert_eq!(said["target"], "/v1/a%2Fb?x=1");
+    assert_eq!(said["host"], "docker");
+    let large = door_on.get_local(socket, "/large").await.unwrap_err();
+    assert_eq!(large.how, How::TooLarge);
+    let nobody = door_on.get_local("/nowhere.sock", "/").await.unwrap_err();
+    assert_eq!(nobody.how, How::Network);
+
+    let before = served.load(Ordering::SeqCst);
+    let (_stack, off) = door(&[("federation.outbound", "false")]);
+    assert_eq!(off.get_local(socket, "/").await.unwrap_err().how, How::Off);
+    assert_eq!(served.load(Ordering::SeqCst), before);
+    std::fs::remove_file(&at).unwrap();
+}

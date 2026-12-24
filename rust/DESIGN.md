@@ -1456,3 +1456,12 @@ On the cutover release's list (D21) as well.
   servers share. The Rust server disables the account and keeps the request,
   as Node does, and runs no job that removes it: that waits for the inactive
   state of an account (#3183).
+
+### 11.12 A difference while image signatures are not verified
+
+For as long as the Sigstore verifier is not ported (the eight
+`spiffe.dockerSigstore…` settings nothing reads):
+
+* **With `spiffe.dockerSigstoreEnabled` on, the `docker` workload attestor
+  refuses a process in any container**, and with it the connection. It has no
+  verifier, and an image nobody verified must not have selectors.

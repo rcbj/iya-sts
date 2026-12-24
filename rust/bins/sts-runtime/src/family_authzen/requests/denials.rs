@@ -76,7 +76,7 @@ impl Requests {
             hash: String::new(),
             terms: asked.terms.clone(),
             at: now,
-            until: now + self.number("accessRequestDenialLifetimeS"),
+            until: now + self.number("authzen.accessRequestDenialLifetimeS"),
         };
         denied.hash = binding_hash(&binding_input(
             &denied.subject,
@@ -124,7 +124,7 @@ impl Requests {
     // holds and not on one more: a few at once may pass it together.
     fn record(&self, denied: &Denied) -> bool {
         let stores = self.stores();
-        let most = self.number("accessRequestMaxDenials");
+        let most = self.number("authzen.accessRequestMaxDenials");
         let held = stores.denials.len();
         let is_full =
             most > 0 && i64::try_from(held).unwrap_or(i64::MAX) >= most;
