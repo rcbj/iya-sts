@@ -322,8 +322,8 @@ async function main() {
     w.host = await kit.host(BASE, w.aliceDn, CLIENT);
     w.other = (await kit.admin(BASE, '/agent-hosts/create', {
       displayName: 'another host', owners: [w.aliceDn] })).host;
-    w.delegation = (await kit.delegate(BASE, w.alice.username, w.agent.urn,
-      w.alice.username, { audiences: [AUDIENCE],
+    w.delegation = (await kit.delegate(BASE, w.aliceDn, w.agent.urn,
+      w.aliceDn, { audiences: [AUDIENCE],
                           operations: ['ledger.read'] })).id;
     await incident(w, w.admin);
     await delegation(w, w.admin);
