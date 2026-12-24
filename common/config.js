@@ -22280,8 +22280,9 @@ const SETTINGS = [
                  'delegated or impersonated, in any protocol — the common ' +
                  'form of Active Directory\'s Protected Users. The console\'s ' +
                  'Admin Read, Admin Write and Security Administrator ' +
-                 'rosters are always protected besides. A person or application can also be protected on ' +
-                 'its own entry (stsNotDelegated, appNotDelegated).' },
+                 'rosters are always protected besides. A person or ' +
+                 'application can also be protected on its own entry ' +
+                 '(stsNotDelegated, appNotDelegated).' },
   { key: 'delegation.actorRole', group: 'Delegation',
     label: 'Role a person needs to act for somebody',
     env: 'STS_DELEGATION_ACTOR_ROLE', type: 'string',
