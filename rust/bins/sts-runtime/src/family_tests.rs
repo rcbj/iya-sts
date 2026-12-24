@@ -35,7 +35,10 @@ struct World {
 
 async fn world(atomic: bool) -> World {
     let settings = Settings::new(
-        json!({ "persistence": { "mode": "memory", "atomicUnits": atomic } }),
+        // The account review's backfill files the people of a new store in an
+        // operation of its own, which may commit in the middle of a test's.
+        json!({ "persistence": { "mode": "memory", "atomicUnits": atomic },
+            "scheduler": { "disabledJobs": ["account.review-backfill"] } }),
         crate::test_environment::dials_nobody(),
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
