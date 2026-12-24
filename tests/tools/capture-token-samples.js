@@ -393,16 +393,28 @@ async function signals(family, alg) {
     }
     await admin(path, body);
   }
-  const got = await send('POST', '/ssf/poll', headers, JSON.stringify(
-    { stream_id: id, maxEvents: 50, returnImmediately: true }));
-  Object.keys(got.json.sets || {}).forEach(function (jti) {
-    const type = Object.keys(decode(got.json.sets[jti]).payload.events)[0];
-    const kind = 'set:' + type.split('/').slice(-3).join('/');
-    // The first of each type is the one the page shows.
-    if (!(samples[kind] && samples[kind][family])) {
-      record(kind, family, got.json.sets[jti], alg);
-    }
-  });
+  // An event is queued after the act that caused it has been answered, so
+  // the stream is asked again until the last one is there.
+  const last = 'set:risc/event-type/account-enabled';
+  for (let i = 0; i < 20 && !(samples[last] && samples[last][family]);
+       i += 1) {
+    const got = await send('POST', '/ssf/poll', headers, JSON.stringify(
+      { stream_id: id, maxEvents: 50, returnImmediately: true }));
+    Object.keys(got.json.sets || {}).forEach(function (jti) {
+      const type = Object.keys(decode(got.json.sets[jti]).payload.events)[0];
+      const kind = 'set:' + type.split('/').slice(-3).join('/');
+      // The first of each type is the one the page shows.
+      if (!(samples[kind] && samples[kind][family])) {
+        record(kind, family, got.json.sets[jti], alg);
+      }
+    });
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 250);
+    });
+  }
+  if (!(samples[last] && samples[last][family])) {
+    throw new Error('account-enabled never reached the stream');
+  }
   await send('DELETE', '/ssf/stream?stream_id=' + encodeURIComponent(id),
              headers);
   log.debug("Leaving signals().");
