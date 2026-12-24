@@ -2065,10 +2065,9 @@ here — had it created, marked and joined. `admin-ui/CLAUDE.md` holds that a gr
 nothing by being a group; the exceptions are exactly what `ldap_server.js`'s
 `federatedGroupAuthority()` asks about, before the existing-or-create split:
 
-* a group a SETTING names — `admin.readGroup`, `admin.writeGroup` (in a realm, its own
-  roster), `roles.remotePepGroup`, `roles.xacmlUserGroup` — from
-  `common/ownership.ts`'s `GRANTING_GROUP_SETTINGS`, the one list ownership's own
-  protection reads;
+* a group a SETTING names — a console roster (in a realm, its own) or the group of a
+  built-in role held through one — from `common/roles.js`'s `GROUP_SETTINGS` (#3274),
+  the one list ownership's own protection reads;
 * a group an entry names, by cn or DN, in `roleMemberGroup`, `owner`, `appOwner`,
   `stsServiceAccountOwner`, `appDelegationSubjectGroup` or `fedSubjectGroup` — a dangling
   value included, since re-creating a deleted group would restore what it named;
