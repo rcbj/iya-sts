@@ -119,6 +119,11 @@ async function setUp() {
         'urn:ietf:params:oauth:grant-type:token-exchange'],
       oauthAssertionIssuer: [state.outside.issuer],
       oauthJwks: JSON.stringify(state.outside.jwks) } });
+  // The tool accepts this client, so that in product mode too an exchange it
+  // is refused is refused for what check 6 is about.
+  await kit.admin(BASE, '/applications/add', {
+    application: state.world.tool, attribute: 'appAllowedToActOnBehalfOf',
+    value: PORTAL });
   state.agent = await state.world.agent('local');
   const about = await kit.call('GET', BASE +
     '/.well-known/openid-configuration');

@@ -403,8 +403,8 @@ class AdminApiSpec {
     return {
       openapi: '3.1.0',
       info: {
-        title: consoleDocument ? 'IYA STS admin console operations'
-                               : 'IYA STS management API',
+        title: consoleDocument ? 'Iya-STS admin console operations'
+                               : 'Iya-STS management API',
         version: opts.version || '0.0.0',
         description: (consoleDocument ? CONSOLE_PARAGRAPH + '\n\n' : '') +
                      this.describe(authRequired),
@@ -555,7 +555,7 @@ const CONSOLE_PARAGRAPH =
   '/admin-api/openapi.json.';
 
 const DESCRIPTION_OPENING =
-  'The management API of IYA STS: everything the /admin console ' +
+  'The management API of Iya-STS: everything the /admin console ' +
   'shows and everything it can change, over JSON, with no browser.';
 
 // ---------------------------------------------------------------------------

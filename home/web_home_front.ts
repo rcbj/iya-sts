@@ -185,7 +185,7 @@ class WebHomeFront {
    * @returns the title, as text
    */
   static title(view: Json): string {
-    return String((view && view.name) || 'IYA STS');
+    return String((view && view.name) || 'Iya-STS');
   }
 
   /**

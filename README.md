@@ -1,11 +1,11 @@
-<p align="center"><img src="docs/logo.png" alt="IYA STS — Security Token Service" width="453"></p>
+<p align="center"><img src="docs/logo.png" alt="Iya-STS — Security Token Service" width="453"></p>
 
 # iya-sts
 
 An **identity provider and security token service** that speaks the protocol
 families below from one process, with a certificate authority of its own.
 
-It started as IYA STS inside the [OAuth2/OIDC Debugger](https://idptools.com)
+It started as Iya-STS inside the [OAuth2/OIDC Debugger](https://idptools.com)
 project's test suite, and it runs in one of two modes, per trust realm
 (`global.mode`):
 
@@ -71,7 +71,7 @@ One identity layer. Multiple protocols. Multiple trust relationships. Modern app
 iya-sts is built for organizations that don't want to replace their entire identity infrastructure just to build what's next.
 
 # OpenID Connect Certification
-<p align="left"><img src="docs/v1.3.x/oid-l-certification-mark-l-cmyk-150dpi-90mm.jpg" alt="IYA STS — Security Token Service"></p>
+<p align="left"><img src="docs/v1.3.x/oid-l-certification-mark-l-cmyk-150dpi-90mm.jpg" alt="Iya-STS — Security Token Service"></p>
 
 **Iya-STS v1.0.0**, from Iya CyberSecurity Solutions, has achieved OpenID Connect Provider (OP) certification through the OpenID Foundation across all seven published OP conformance profiles and all four OpenID Connect logout profiles.
 

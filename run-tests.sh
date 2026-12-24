@@ -2563,7 +2563,7 @@ recoverModeVerdict()
   return 0
 }
 
-echo "Bringing up ${COMPOSE_PROJECT}: IYA STS, the remote PEP and the"
+echo "Bringing up ${COMPOSE_PROJECT}: Iya-STS, the remote PEP and the"
 echo "test runner."
 if [ -n "${STS_TEST_ARGS}" ];
 then
@@ -2976,11 +2976,11 @@ do
   touch "${MODE_MARKER}"
   if ! docker_compose "${COMPOSE_FILE_ARGS[@]}" up -d "${UP_SERVICES[@]}";
   then
-    echo "IYA STS would not start in mode ${MODE}. Nothing was run." >&2
+    echo "Iya-STS would not start in mode ${MODE}. Nothing was run." >&2
     MODE_RC=1
   elif ! waitForStsHealthy;
   then
-    echo "IYA STS never became healthy in mode ${MODE}. Nothing was" >&2
+    echo "Iya-STS never became healthy in mode ${MODE}. Nothing was" >&2
     echo "run — see the container log captured below." >&2
     MODE_RC=1
   elif stsModeIsCells "${MODE}" && ! waitForStsHealthy "${STS2_CONTAINER_NAME}";

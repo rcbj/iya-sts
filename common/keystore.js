@@ -6132,6 +6132,31 @@ async function reserveEncryptions(label, tier, options) {
 }
 
 /**
+ * Whether this process may seal `count` more values now, from its block and
+ * its advance, under the current data key of a class: what a caller that can
+ * wait asks before it seals, so that it waits (`reserveEncryptions()`) where
+ * `seal()` would refuse it (#3293). True without a key, or where nothing is
+ * reserved in a store: `seal()` answers for those.
+ *
+ * @param label - the data class
+ * @param tier - the tier
+ * @param options - `{ realm, count }`: the ambient realm and one by default
+ * @returns true when it may
+ */
+function holdsEncryptions(label, tier, options) {
+  log.debug("Entering holdsEncryptions().");
+  const realm = options && options.realm !== undefined
+    ? options.realm : realms.currentId();
+  const want = Math.max(1, Math.floor(Number(options && options.count) || 1));
+  const rec = activeDek(dekScopeFor(tier), dekRealm(realm), dekClass(label));
+  const held = !rec || !usageBounded(rec) || !!rec.derived ||
+    (Number(rec.lease) || 0) +
+      Math.max(0, advanceSize() - (Number(rec.advanced) || 0)) >= want;
+  log.debug("Leaving holdsEncryptions(). " + held);
+  return held;
+}
+
+/**
  * Reserves a block under the current key of each slot named, for a pass
  * about to re-seal into them, and waits for the rows.
  *
@@ -10724,6 +10749,7 @@ module.exports = {
   dataKeys: dataKeys,
   // Encryptions per data key (ASVS 5.0.0 11.3.4).
   reserveEncryptions: reserveEncryptions,
+  holdsEncryptions: holdsEncryptions,
   sealWasRefused: sealWasRefused,
   reservationOutage: reservationOutageOf,
   encryptionsArriving: encryptionsArriving,
