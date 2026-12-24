@@ -18,7 +18,8 @@
 //    a batch, a member that is there twice and a body over the gateway's
 //    limit: none of them reaches the server.
 // 3. A call that needs an approval is refused, and the agent is told so; it
-//    is approved in the portal, runs once, and is refused again.
+//    is approved in the portal, runs once, and is refused again. Approved
+//    again and called twenty times at once, it runs once.
 // 4. With external authorization turned off in the realm, nothing gets
 //    through. Nor does it when Iya-STS stops while the gateway is connected
 //    to it (the second port asks through a relay, which is cut).
@@ -42,6 +43,7 @@ const log = require('bunyan').createLogger({ name: 'ext_authz_gateway_kit',
 
 const PATH = '/files/mcp';
 const OVER = 70000;
+const AT_ONCE = 20;
 
 // A relay of bytes to this service. `stop()` ends what is open and leaves
 // nobody at the address, as a service that stopped does; `start()` puts it
@@ -107,6 +109,7 @@ async function play(gateway, jobLog) {
 
   async function steps() {
     log.debug('Entering steps().');
+    jobLog.info(name + ' ' + gateways.version(name));
     const w = await extAuthz.realm(root, 'xag', PATH);
     tools = await toolServers.start();
     tools.serve({ issuer: w.base, introspect: w.world.introspect,
@@ -150,6 +153,8 @@ async function play(gateway, jobLog) {
                   r.text.slice(0, 300));
         assert.ok(r.text.indexOf('STS-') < 0, 'a code was sent');
       });
+      jobLog.info('    the caller got ' + r.status + ' ' +
+        r.text.slice(0, 160));
       return r;
     };
     const raw = function (token, text) {
@@ -222,6 +227,25 @@ async function play(gateway, jobLog) {
       return payer.call('pay', args);
     }, HttpStatus.FORBIDDEN, 'access_denied');
 
+    const many = client(await w.approved(asks, 'pay', args));
+    const before = tools.ran.length;
+    const answers = await Promise.all(Array.from({ length: AT_ONCE },
+      function () {
+        return many.call('pay', args);
+      }));
+    job.check('3. approved again and called twenty times at once, it runs ' +
+      'once', function () {
+      assert.strictEqual(tools.ran.length, before + 1);
+      assert.strictEqual(answers.filter(function (one) {
+        return one.ok;
+      }).length, 1);
+      assert.ok(answers.every(function (one) {
+        return one.ok || one.status === HttpStatus.FORBIDDEN;
+      }), answers.map(function (one) {
+        return one.status;
+      }).join());
+    });
+
     const second = client(token, 3001);
     await calls('4. the second port asks too', second, 'look', {}, token);
     await relay.stop();
@@ -247,7 +271,7 @@ async function play(gateway, jobLog) {
     await stops('5. a revoked delegation stops the next call', function () {
       return mcp.call('look');
     }, HttpStatus.UNAUTHORIZED, 'invalid_token');
-    assert.ok(job.checks >= 16, 'only ' + job.checks + ' checks ran');
+    assert.ok(job.checks >= 18, 'only ' + job.checks + ' checks ran');
     await w.remove();
     log.debug('Leaving steps().');
   }

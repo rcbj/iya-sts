@@ -770,6 +770,7 @@ function kept(tools, secrets) {
 }
 
 module.exports = { gatewayUrl: gatewayUrl, play: play, place: place,
+  declines: declines,
   start: start, version: version, directory: directory, template: template, until: until,
   mcp: mcp, realm: realm, carries: carries, kept: kept,
   sessions: sessions,
