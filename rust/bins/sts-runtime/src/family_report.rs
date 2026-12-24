@@ -15,6 +15,8 @@
 
 mod jobs;
 mod passkeys;
+#[cfg(test)]
+mod passkeys_tests;
 mod ports;
 mod sources;
 
