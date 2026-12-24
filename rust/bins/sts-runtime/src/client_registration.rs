@@ -17,7 +17,7 @@ use sts_http::HttpLayer;
 use sts_oauth::authorization_servers as named;
 use sts_oauth::registration::{Documents, RegistrationAsk, Registrations};
 use sts_oauth::token_endpoint::Awaited;
-use sts_registers::applications::registration::StatementFacts;
+use sts_registers::applications::registration::{By, StatementFacts};
 use sts_registers::applications::ApplicationRegistry;
 
 use crate::family::Shared;
@@ -68,7 +68,7 @@ impl Registrations for Writes {
         statement: Option<StatementFacts>,
     ) -> Awaited<'_, Result<bool, String>> {
         Box::pin(self.act(move |apps| {
-            apps.register(&client_id, &record, statement.as_ref())
+            apps.register(&client_id, &record, By::Itself(statement.as_ref()))
         }))
     }
 

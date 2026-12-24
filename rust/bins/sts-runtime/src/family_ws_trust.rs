@@ -551,6 +551,19 @@ impl WsTrust {
                     }));
                 }
                 Record::Act(act) => self.acted(act),
+                Record::Assertion {
+                    version,
+                    id,
+                    subject,
+                    audience,
+                    expires_at_ms,
+                } => self.saml.note_assertion(
+                    version,
+                    json!({
+                        "id": id, "subject": subject, "audience": audience,
+                        "expiresAt": expires_at_ms, "signed": true,
+                    }),
+                ),
             }
         }
     }

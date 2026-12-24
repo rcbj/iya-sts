@@ -491,6 +491,7 @@ impl Risk {
         }
     }
 
+    // A hot path (every request that asks for a risk): no span.
     pub(crate) fn shared(&self) -> Option<Arc<Shared>> {
         self.service.shared()
     }

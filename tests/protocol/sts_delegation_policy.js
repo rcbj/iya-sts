@@ -433,6 +433,41 @@ async function oauthRefused(r, error, type) {
   log.debug("Leaving oauthRefused().");
 }
 
+// GET /admin-api/tokens/credential: a token of the second hop, back to the
+// one of the first and on to what that was exchanged for.
+async function lineage(second, first) {
+  log.debug("Entering lineage().");
+  const r = await call("GET", realmApi + "/tokens/credential?id=" +
+                       encodeURIComponent(second));
+  check("O19. the token's lineage: each exchange behind it, and what the " +
+        "first was given", function () {
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    const rows = r.json.generations;
+    assert.deepStrictEqual(rows.slice(0, 2).map(function (one) {
+      return [one.identifier, one.generation, one.producedByExchange,
+              one.holder, one.originLabel];
+    }), [[second, 0, true, BACK, ""], [first, 1, true, MID, ""]]);
+    assert.strictEqual(r.json.counts.exchanges, 2, r.text.slice(0, 300));
+    assert.strictEqual(r.json.counts.generations, rows.length);
+    assert.strictEqual(r.json.held, true);
+    assert.strictEqual(r.json.truncated, false);
+    // The line rests on what Alice was issued, or ends at a credential
+    // handed in with no identifier.
+    assert.ok(r.json.origins.length + r.json.walls.length >= 1,
+              r.text.slice(0, 300));
+    assert.ok(/^<svg/.test(r.json.svg), String(r.json.svg).slice(0, 60));
+  });
+  const none = await call("GET", realmApi +
+                          "/tokens/credential?id=no-such-credential");
+  check("O20. one that is not held is a line of one that says so",
+        function () {
+    assert.strictEqual(none.status, HttpStatus.OK, none.text.slice(0, 300));
+    assert.strictEqual(none.json.held, false);
+    assert.deepStrictEqual(none.json.origins, ["no-such-credential"]);
+  });
+  log.debug("Leaving lineage().");
+}
+
 async function tokenExchange() {
   log.debug("Entering tokenExchange().");
   log.info("=== O. RFC 8693 token exchange ===");
@@ -596,6 +631,7 @@ async function tokenExchange() {
               claims.act.iss === claims.iss &&
               claims.act.act.iss === claims.iss, JSON.stringify(claims));
   });
+  await lineage(claims.jti, claimsOf(hop1).jti);
   // A subject token CARRYING a scope (the first hop, scope `api`): a WS-Trust
   // JWT carries none, so there is nothing to compare and nothing is refused.
   r = await exchange(BACK, hop1, { subject_token_type: ACCESS,
@@ -732,7 +768,7 @@ async function test() {
   const kept = await tokenExchange();
   await actorRole(kept);
   await policyResource();
-  const expected = (PRODUCT ? 3 : 2) + 11 + 19;
+  const expected = (PRODUCT ? 3 : 2) + 11 + 21;
   assert.ok(checks >= expected, "only " + checks + " of " + expected +
             " checks ran; a section has stopped being called.");
   log.info(checks + " check(s) passed.");

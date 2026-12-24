@@ -128,6 +128,7 @@ fn stack_over(
         authenticators: Arc::new(sts_authn_api::passkey_wiring::NoMetadata),
         risk: None,
         backchannel: None,
+        session_management: None,
         devices: None,
         binding: None,
         gate: Arc::new(gate),

@@ -112,7 +112,6 @@ keys.secureHeapBytes
 
 [unchecked] OAuth agent | a request that is not signed is answered when the setting requires one
 oauth2.httpSignatureMaxAgeS
-oauth2.httpSignatureResponseAlg
 oauth2.httpSignatures
 
 [unchecked] OAuth agent | an authorization taken away leaves the tokens it gave
@@ -134,7 +133,6 @@ listenerMain.maxRequestsPerSocket
 ldap.timeLimit
 
 [feature] Kerberos agent | the acts that add or rotate a trust
-krb5.allowPasswordTrustKeys
 
 [unchecked] Kerberos agent | the certificate of a card used without its PIN is not refused at PKINIT
 piv.cardAuthSignIn
@@ -154,8 +152,6 @@ cluster.secretRotationDays
 keys.credentialSignerRotationIntervalDays
 keys.encryptionKeyOverlapDays
 keys.encryptionKeyRotationIntervalDays
-krb5.krbtgtRotationIntervalDays
-krb5.serviceKeyRotationIntervalDays
 signing.credentialRotationIntervalDays
 signing.retiredKeyGraceDays
 signing.revokedKeyGraceLimitHours
@@ -221,7 +217,6 @@ oid4vci.offerUsername
 oid4vci.requestEncryptionKeyBits
 
 [fixed] Villanelle | a zcap token is signed by the one suite built in
-gnap.zcapCryptosuite
 
 [fixed] units agent | the pool and its waits are those built in
 persistence.changeLogRetentionS
@@ -285,8 +280,6 @@ did.personMaxPerPerson
 openpgp.algorithms
 openpgp.challengeLifetimeS
 openpgp.minRsaBits
-openpgp.pqcAlongsideClassical
-openpgp.pqcOnly
 openpgp.signatureSkewS
 openpgp.wkd
 openpgp.wkdDomains
@@ -394,34 +387,6 @@ scimClient.sweepS
 scimClient.timeoutMs
 
 [feature] Villanelle | OpenID Federation
-oidfed.authorityHints
-oidfed.clientRegistrationTypes
-oidfed.clockSkewS
-oidfed.collectionCacheS
-oidfed.collectionCrawlS
-oidfed.collectionMaxAgeS
-oidfed.collectionMaxEntities
-oidfed.collectionMaxFetches
-oidfed.contacts
-oidfed.fetchMaxBytes
-oidfed.fetchTimeoutMs
-oidfed.keyOverlapDays
-oidfed.keyRotationDays
-oidfed.listPageMax
-oidfed.logoUri
-oidfed.maxAuthorityHints
-oidfed.maxChainDepth
-oidfed.maxFetchesPerResolution
-oidfed.organizationName
-oidfed.organizationUri
-oidfed.policyUri
-oidfed.realmsAreSubordinates
-oidfed.registrationLifetimeS
-oidfed.resolveCacheMax
-oidfed.resolveCacheS
-oidfed.signingAlg
-oidfed.statementLifetimeS
-oidfed.trustMarkLifetimeS
 
 [feature] Villanelle | the AuthZEN API and its access requests
 authzen.accessRequestActor
@@ -589,8 +554,6 @@ pki.policyExportAlgorithm
 pki.rootRenewalLeadDays
 pki.sshGroupPrincipals
 pki.sshUserCaAlgorithms
-pki.sshUserCaPqcAlongsideClassical
-pki.sshUserCaPqcOnly
 pki.sshUserCertificateExtensions
 
 [feature] trust agent | stapling, shared tickets and the renewal of the listener's certificate
@@ -624,8 +587,6 @@ mode.refusesDefaultDatabasePassword
 mode.requiresCellKek
 
 [unchecked] trust agent | no job replaces a key for its age
-mode.rotatesSigningKeys
-mode.rotatesKerberosKeys
 
 [unchecked] OAuth agent | an authorization taken away leaves the tokens it gave
 mode.revokesTokensOnAuthorizationChange

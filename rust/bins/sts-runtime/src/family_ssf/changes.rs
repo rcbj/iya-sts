@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use indexmap::IndexSet;
+use serde_json::json;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm::{self, Realm};
@@ -68,6 +69,13 @@ enum Due {
     SessionsRevoked(Json),
     Risk(Json),
     Withdrawn(Withdrawn),
+    ServiceKey {
+        kind: &'static str,
+        rotated: String,
+        reason: &'static str,
+    },
+    /// What the event says of the realm's tickets.
+    Tickets(Json),
     Policies(PoliciesMoved),
     Entry(Written),
     Members(Arc<Members>),
@@ -113,6 +121,8 @@ impl Due {
             }
             Due::Grant(ended) => format!("p {}", ended.username),
             Due::Withdrawn(of) => format!("a {}", of.identifier),
+            Due::ServiceKey { kind, .. } => format!("k {kind}"),
+            Due::Tickets(_) => "k".to_string(),
             Due::Policies(of) => format!("a {}", of.application),
             Due::Entry(written) => format!("p {}", written.username),
             Due::Verified { username, .. }
@@ -284,6 +294,7 @@ impl Here {
                 },
             ),
             Due::Withdrawn(of) => self.scope_withdrawn(rt, &of),
+            Due::Tickets(values) => self.tickets_invalidated(rt, &values),
             Due::Policies(of) => self.policies_moved(rt, &of),
             Due::Entry(written) => {
                 let account = self.entry_written(rt, &written);
@@ -301,6 +312,20 @@ impl Here {
             Due::Assurance { username, level } => {
                 self.assurance(rt, &username, &level)
             }
+            Due::ServiceKey {
+                kind,
+                rotated,
+                reason,
+            } => self
+                .service_key_changed(rt, kind, &rotated, reason)
+                .or_else(|e| {
+                    tracing::error!(
+                        "{}ssf: the event of a {kind} key could not be \
+                         sent: {e}",
+                        tag(codes::STS_SSF_0123)
+                    );
+                    Ok(Emitted::default())
+                }),
         }
     }
 }
@@ -509,6 +534,24 @@ impl Hears for Hearing {
                 scope,
                 audience,
             }),
+            Change::ServiceKey {
+                kind,
+                rotated,
+                reason,
+            } => Due::ServiceKey {
+                kind,
+                rotated: rotated.join(", "),
+                reason,
+            },
+            Change::TicketsInvalidated {
+                kerberos_realm,
+                kvno,
+                reason,
+            } => Due::Tickets(json!({
+                "realm": realm::current_id(),
+                "kerberos_realm": kerberos_realm,
+                "kvno": kvno, "reason": reason,
+            })),
             Change::PoliciesOfPoint {
                 application,
                 pep,

@@ -283,12 +283,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "UNTIL FILLED: no session is bound to a device.",
     ),
     (
-        "crates/sts-authn-api/src/wiring.rs|Observers for Unconfigured",
-        "password",
-        "The limiter counts a refused password, and the risk history is told \
-         of it through `failure`.",
-    ),
-    (
         "crates/sts-authn-api/src/wiring.rs|SignInFacts for Facts",
         "client_display",
         "A name for the screen; empty draws the id.",
@@ -701,6 +695,10 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "crates/sts-store/src/live_directory.rs|rows",
         "without the lifecycle no realm is being removed, so its rows are shown",
+    ),
+    (
+        "crates/sts-authn-api/src/wiring.rs|tell",
+        "a password that was accepted already, told to who derives Kerberos keys from it: without that family nobody has any",
     ),
     (
         "crates/sts-logout/src/wiring.rs|clear_sign_out",

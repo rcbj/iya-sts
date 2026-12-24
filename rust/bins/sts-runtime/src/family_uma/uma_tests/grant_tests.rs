@@ -373,6 +373,10 @@ async fn two_nodes(which: Database, atomic: bool) {
     let form = [("grant_type", UMA), ("ticket", &ticket), ("pct", &pct)];
     two.token(&one.realm, "client", &form).await.is(200);
     two.stop().await;
+    // The database is one for many runs, and holds so many realms.
+    let gone = json!({ "id": id });
+    one.at.manage("", "realms/remove", gone).await;
+    one.at.on.stack.persistence.flush().await.unwrap();
     one.at.stop().await;
     std::fs::remove_file(kek).unwrap();
 }

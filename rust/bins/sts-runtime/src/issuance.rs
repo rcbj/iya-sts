@@ -29,12 +29,7 @@ pub struct TokenIssuance {
 
 impl IssuanceGate for TokenIssuance {
     fn check(&self, question: &Question<'_>) -> Result<Caps, Refused> {
-        let Some(kind) = Kind::named(question.kind) else {
-            return Err(Refused::policy(format!(
-                "\"{}\" is nothing the issuance gate knows.",
-                question.kind
-            )));
-        };
+        let kind = question.kind;
         let subject = question.subject;
         let mut asked = json!({
             "application": question.application,
@@ -66,7 +61,8 @@ impl IssuanceGate for TokenIssuance {
         {
             asked["session"] = held;
         }
-        let answer = self.policies.issuance(&realm::current_id(), kind, &asked);
+        let here = realm::current_id();
+        let answer = self.policies.issuance(&here, kind, &asked);
         if answer.allowed {
             return Ok(answer.detail.get("conditionalAccess").and_then(
                 |found| Restrictions::of_json(&found["restrictions"]),

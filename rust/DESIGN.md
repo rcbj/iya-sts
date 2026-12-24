@@ -1344,7 +1344,27 @@ On the cutover release's list (D21) as well.
   own in Rust and is tried again on a conflict; RFC 7644 section 3.12 gives an
   operation no status for "try later".
 
-### 11.7 A deliberate difference in what a rising risk sets off
+### 11.7 Deliberate differences on the wire of a listener
+
+On the cutover release's list (D21) as well.
+
+* **A TLS 1.3 handshake without the certificate a listener requires ends with
+  the `certificate_required` alert** (RFC 8446 section 6.2), so a client learns
+  why. Node closes the connection without one. The connection is refused by
+  both; `tests/tools/service_trust.js` takes either for the refusal.
+* **An HTTP/1.0 request is answered with an HTTP/1.0 status line**, as hyper
+  does it. Node writes HTTP/1.1, which RFC 9110 section 2.5 prefers; both are
+  complete answers to such a client, and `sts_listener_tls_policy.js` takes
+  either.
+* **A ticket offered under another server name gets a full handshake.** The
+  session id context names the server name, so OpenSSL does not resume it.
+  For TLS 1.2 that is what RFC 6066 section 3 asks of a server: Node hears of
+  the name only after OpenSSL has resumed, and closes the connection
+  (STS-TLS-0052, #507), so neither answers on the resumed session. For TLS
+  1.3, where RFC 8446 section 4.2.11 leaves the choice to the client, Node
+  resumes. The same job takes either.
+
+### 11.8 A deliberate difference in what a rising risk sets off
 
 On the cutover release's list (D21) as well.
 

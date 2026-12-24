@@ -151,6 +151,11 @@ pub trait Clients: Send + Sync {
     fn registered_client_name(&self, _client_id: &str) -> String {
         String::new()
     }
+    /// `applications.redirectOriginsOfRealm()`: who may put the OP iframe
+    /// in a frame.
+    fn redirect_origins_of_realm(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// The entry's display name (`entry.name`), or the client_id.
     fn name_of(&self, client_id: &str) -> String {
         client_id.to_string()
@@ -561,6 +566,11 @@ impl Clients for RegisterClients {
         ] {
             config[member] = flag(fields, field);
         }
+        // Named only where it is so: its request objects are held to more.
+        let manner = fields.get("appFederationRegistration");
+        if sts_oidfed::registration::is_automatic(manner) {
+            config["federation_registration"] = json!("automatic");
+        }
         // #290's eleven (`clientResponseMembersOf()`): a member that is not
         // set is ABSENT, which each reader takes as "not registered".
         if let Some(out) = config.as_object_mut() {
@@ -844,6 +854,11 @@ impl Clients for RegisterClients {
             .get(client_id.trim())
             .map(|e| values_of(e["fields"].get("oauthGlobalConsentWithdrawn")))
             .unwrap_or_default()
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn redirect_origins_of_realm(&self) -> Vec<String> {
+        self.registry.redirect_origins_of_realm()
     }
 
     #[tracing::instrument(level = "debug", skip(self))]

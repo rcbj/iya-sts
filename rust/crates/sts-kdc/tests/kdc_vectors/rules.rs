@@ -654,6 +654,7 @@ struct Held {
     development: bool,
     fleeting: bool,
     refuses: bool,
+    unread: bool,
 }
 
 impl GraceRealm for Held {
@@ -678,7 +679,11 @@ impl GraceRealm for Held {
         Ok(())
     }
     fn catch_up(&self) -> BoxFuture<'_, Result<(), String>> {
-        Box::pin(async { Ok(()) })
+        let read = match self.unread {
+            true => Err("the other nodes' writes are not read".to_string()),
+            false => Ok(()),
+        };
+        Box::pin(async move { read })
     }
     fn outdated(&self) -> Result<Vec<String>, String> {
         Ok(self.names.clone())
@@ -804,6 +809,17 @@ async fn the_grace_job_says_what_nodes_does() {
         ..Held::default()
     };
     assert!(run(&refuses, &job, &at).await.is_err());
+    // Nor is one begun by a process that has not read what the others
+    // stored: it may have begun there already.
+    let unread = Held {
+        unread: true,
+        ..Held::default()
+    };
+    assert_eq!(
+        run(&unread, &job, &at).await.unwrap(),
+        "another process is recording the start"
+    );
+    assert_eq!(unread.writes.load(Ordering::SeqCst), 0);
     let held = Held {
         names: vec!["alice".to_string(), "bob".to_string()],
         ..Held::default()

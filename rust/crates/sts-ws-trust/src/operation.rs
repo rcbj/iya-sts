@@ -163,6 +163,16 @@ pub enum Record {
     },
     /// Somebody acted for somebody, or was refused it.
     Act(Box<Act>),
+    /// A SAML assertion was made (`stats.recordAssertion()`, which Node's
+    /// two builders call for WS-Trust as for every other family).
+    Assertion {
+        /// `2.0` or `1.1`.
+        version: &'static str,
+        id: String,
+        subject: String,
+        audience: String,
+        expires_at_ms: i64,
+    },
 }
 
 /// The person a token was issued to, who is signed in by it.
@@ -822,6 +832,16 @@ impl Exchange<'_> {
                 self.mint().build(&order).await.map_err(Stopped::Failed)?;
             Minted::Token(token_type, built)
         };
+        if let Some((version, id)) = minted.assertion() {
+            records.push(Record::Assertion {
+                version,
+                id: id.to_string(),
+                subject: parties.subject.clone(),
+                audience: audience.to_string(),
+                expires_at_ms: self.service.now.timestamp_millis()
+                    + minutes * 60_000,
+            });
+        }
         let clear = self.issued(read, &minted, minutes);
         let body = self.protected(read, clear).await?;
         if !audience.is_empty() {
@@ -905,6 +925,20 @@ impl Minted {
         match self {
             Minted::Token(token_type, _) => token_type,
             Minted::Kerberos(_) => &rst.token_type_asked,
+        }
+    }
+
+    /// The version and the identifier of a SAML assertion.
+    fn assertion(&self) -> Option<(&'static str, &str)> {
+        let Minted::Token(_, one) = self else {
+            return None;
+        };
+        if self.is(term("wst.tokenType", "saml2")) {
+            Some(("2.0", &one.id))
+        } else if self.is(term("wst.tokenType", "saml11")) {
+            Some(("1.1", &one.id))
+        } else {
+            None
         }
     }
 
