@@ -23,6 +23,10 @@ class ScimProperties {
   static readonly SCIM_QUERY_MAX = 4096;
   // scim/scim.ts
   static readonly SCIM_FILTER_ESCAPES_MAX = 8;
+  // scim/scim_filter.ts: the conditions of a filter written without its
+  // groups, and how deep its groups may nest
+  static readonly SCIM_FILTER_TERMS_MAX = 512;
+  static readonly SCIM_FILTER_DEPTH_MAX = 32;
   // scim/scim_auth.ts
   static readonly MAX_COUNTS_PER_NONCE = 1024;
   // scim/scim_client.ts
