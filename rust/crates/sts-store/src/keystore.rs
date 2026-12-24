@@ -1535,13 +1535,25 @@ impl DataKeys {
                 e
             )
         })?;
+        self.load_from(&rows, fatal).await
+    }
+
+    /// The data keys among key rows somebody has read. Who opens the other
+    /// rows of a read takes these from the same one: a realm another node
+    /// makes between two reads has a row under a key the first did not show.
+    #[tracing::instrument(level = "debug", skip(self, rows))]
+    pub(crate) async fn load_from(
+        &self,
+        rows: &[(String, String)],
+        fatal: bool,
+    ) -> Result<usize, String> {
         self.state().reloaded_at = Some(Instant::now());
         let mut adopted = 0;
         for (row_key, material) in rows {
             if !row_key.starts_with(DEK_ROW_PREFIX) {
                 continue;
             }
-            match self.adopt(&row_key, &material, fatal) {
+            match self.adopt(row_key, material, fatal) {
                 Ok(n) => adopted += n,
                 Err(e) if fatal => return Err(e),
                 Err(e) => tracing::error!("keystore: {}.", e),

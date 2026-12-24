@@ -82,6 +82,10 @@ impl Service {
         for (key, value) in more.as_object().unwrap() {
             operator[key] = value.clone();
         }
+        if operator["persistence"]["mode"] != "memory" {
+            // Such a store keeps the people of every run before this one.
+            operator["ldap"]["maxEntries"] = json!(1_000_000);
+        }
         let settings = Arc::new(Settings::new(operator, HashMap::new()));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
