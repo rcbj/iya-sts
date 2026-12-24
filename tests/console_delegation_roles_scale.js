@@ -123,6 +123,12 @@ function child() {
            JSON.stringify(chooser.slice));
       ldap.createUser('cdr-h2', { invent: false });
       record('cdr-h2', 'cdr-h2-1');
+      // The first sign-in of somebody nobody made an entry for.
+      const before = ldap.existingUserEntry('cdr-h3');
+      require(ROOT + '/authn/authn').startSession({
+        req: { headers: {} }, append: function () {},
+        setHeader: function () {}, getHeader: function () {} },
+      'cdr-h3', ['pwd'], '1', 'the sign-in page');
       const listed = await counting(['userKeys'], function () {
         return Promise.resolve(views.rbacListJson({
           query: { personq: 'cdr-h' }, headers: {} }));
@@ -130,12 +136,15 @@ function child() {
       const rows = (listed.value.candidates || []).filter(function (c) {
         return /^cdr-h/.test(c.username);
       });
-      note(listed.calls.userKeys >= 1 && rows.length === 1 &&
-           rows[0].username === 'cdr-h2' && rows[0].seen === true &&
-           rows[0].inDirectory === true,
+      note(listed.calls.userKeys >= 1 && !before &&
+           rows.map(function (c) {
+             return c.username;
+           }).join() === 'cdr-h2,cdr-h3' && rows.every(function (c) {
+             return c.seen === true && c.inDirectory === true;
+           }),
            'H3. held whole, the roles candidates are the directory\'s ' +
-           'people: one who was seen is marked, and somebody seen with no ' +
-           'entry is not offered',
+           'people, marked as seen, somebody whose first sign-in made the ' +
+           'entry among them; a name seen with no entry is not offered',
            JSON.stringify({ calls: listed.calls, rows: rows }));
     });
 
