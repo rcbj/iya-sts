@@ -89,6 +89,7 @@ import mode = require('./mode');
 import credentials = require('./credentials');
 import claimAttributes = require('./claim_attributes');
 import errorCodes = require('./error_codes');
+import CalendarDate = require('./calendar_date');
 // WHAT A CHANGE HERE SAYS OVER SHARED SIGNALS (#238, #243): the moved
 // `verified_claims` and the person's identity assurance level. A library
 // that requires nothing of this service but the logger and reads `ssf.ts`
@@ -361,7 +362,7 @@ class IdentityAssurance {
     const ok = typeof value === 'string' &&
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
         .test(value) &&
-      !isNaN(Date.parse(value));
+      CalendarDate.exists(value) && !isNaN(Date.parse(value));
     helpers.log.debug("Leaving IdentityAssurance.isDateTime(). " + ok);
     return ok;
   }
@@ -378,7 +379,7 @@ class IdentityAssurance {
     helpers.log.debug("Entering IdentityAssurance.isDate().");
     const ok = typeof value === 'string' &&
       /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-      !isNaN(Date.parse(value + 'T00:00:00Z'));
+      CalendarDate.exists(value);
     helpers.log.debug("Leaving IdentityAssurance.isDate(). " + ok);
     return ok;
   }
