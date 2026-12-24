@@ -5,25 +5,26 @@
 //! realm's DID documents and the status lists (`oid4vc/*.ts`). What a
 //! request means is `sts-oid4vc`'s; this is where its ports meet the
 //! runtime's directory, registers, keys and stores.
-//!
-//! A port with nothing behind it in this runtime REFUSES and says so where
-//! it is implemented: a person's hosted did:web is one.
 
 #[cfg(test)]
 mod admin_tests;
 mod claims_admin;
+mod dids_admin;
 pub(crate) mod fetched;
 mod issuer;
 pub(crate) mod keys;
 #[cfg(test)]
 mod ldp_tests;
+pub(crate) mod person_dids;
 pub(crate) mod ports;
 mod publish;
 mod redeemed;
+mod sign_in;
 mod sign_out;
 mod status_admin;
 mod stores;
 mod token_lists;
+mod vc_api;
 mod verifier;
 mod verifier_config;
 mod verifier_ports;
@@ -35,7 +36,7 @@ mod wire_tests;
 #[cfg(test)]
 pub(crate) use stores::example_row;
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use axum::extract::Request as HttpRequest;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -176,8 +177,11 @@ pub struct Vc {
     pub(crate) algorithms: Algorithms,
     pub(crate) people: ports::Directory,
     lists: publish::ServedLists,
+    /// The credentials the VC API gave a status.
+    api_issued: vc_api::Issued,
     fetched: fetched::Fetched,
     rules: Arc<Rules>,
+    me: Weak<Vc>,
 }
 
 impl Vc {
@@ -192,6 +196,8 @@ impl Vc {
         );
         let fetched = fetched::Fetched::default();
         fetched.register(&d.caches);
+        let api_issued = vc_api::Issued::new(&d.lifecycle, &d.handles);
+        api_issued.register(&d.caches);
         let keys = Keys::over(d);
         let stores = Arc::new(stores);
         let offers = Arc::new(redeemed::Redeemed {
@@ -221,7 +227,8 @@ impl Vc {
         if shared.wallet.set(wallet).is_err() {
             tracing::debug!("the portal has its wallet already");
         }
-        let vc = Arc::new(Vc {
+        let vc = Arc::new_cyclic(|me| Vc {
+            me: me.clone(),
             stores,
             issues: ports::Issues(d.artifacts.clone()),
             keys,
@@ -229,6 +236,7 @@ impl Vc {
             algorithms,
             people: ports::Directory::new(d),
             lists: publish::ServedLists::default(),
+            api_issued,
             fetched,
             rules: Arc::new(Rules::new(
                 d.settings.clone(),
@@ -379,6 +387,10 @@ impl Family for Vc {
 
     fn opened(&self, services: &Opened) {
         self.keys.opened(services);
+        services.authn.set_wallet(Arc::new(sign_in::SignInDoor {
+            vc: self.me.clone(),
+            signin: services.authn.signin.clone(),
+        }));
     }
 
     fn waits<'a>(
@@ -419,6 +431,7 @@ impl Family for Vc {
         const LINKAGE: &str = "/.well-known/did-configuration.json";
         route!(get, LINKAGE, Vc::did_configuration);
         route!(get, "/applications/{id}/did.json", Vc::application_did);
+        route!(get, "/users/{rid}/did.json", Vc::person_did);
         route!(get, AGGREGATION_PATH, Vc::access_token_lists);
         route!(get, LIST_PATH, Vc::access_token_list);
         route!(get, "/oid4vci/status-lists", Vc::status_aggregation);
@@ -430,10 +443,26 @@ impl Family for Vc {
         const HELD: &str = "/oid4vp/verifier-certificate";
         route!(get, HELD, Vc::verifier_certificate);
         route!(post, "/oid4vp/response", Vc::vp_response);
+        const ISSUE: &str = "/vc-api/issuers/{issuer}/credentials/issue";
+        const PROVE: &str = "/vc-api/holders/{holder}/presentations/prove";
+        const CHECK_VC: &str = "/vc-api/credentials/verify";
+        const CHECK_VP: &str = "/vc-api/presentations/verify";
+        route!(post, ISSUE, Vc::vc_api_issue);
+        route!(get, "/vc-api/issuers", Vc::vc_api_issuers);
+        route!(post, CHECK_VC, Vc::vc_api_verify_credential);
+        route!(post, CHECK_VP, Vc::vc_api_verify_presentation);
+        route!(post, PROVE, Vc::vc_api_prove);
+        route!(post, "/vc-api/credentials/derive", Vc::vc_api_derive);
+        route!(post, "/vc-api/credentials/status", Vc::vc_api_change_status);
+        route!(get, "/vc-api/resolve", Vc::vc_api_resolve);
+        route!(get, "/vc-api/dereference", Vc::vc_api_dereference);
         all
     }
 
     fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        if asked.family == dids_admin::FAMILY {
+            return Some(self.person_dids_admin(asked));
+        }
         if !asked.action.is_empty() {
             return match asked.family {
                 "oid4vc/verifier-request" => {

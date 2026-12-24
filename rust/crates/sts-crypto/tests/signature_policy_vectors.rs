@@ -147,6 +147,38 @@ fn every_jws_refusal_is_nodes() {
     );
 }
 
+/// An algorithm an administrator chose in another setting (#2686).
+#[test]
+fn an_algorithm_another_setting_chose_is_signed_with_as_node_does() {
+    let Some(doc) = vectors("signature-policy-chosen-node.json") else {
+        return;
+    };
+    let by = doc["chosenBy"].as_str();
+    let mut failures = Vec::new();
+    let mut only_when_chosen = 0;
+    for scenario in doc["scenarios"].as_array().unwrap() {
+        let policy = policy_under(&scenario["settings"]);
+        for case in scenario["causes"].as_array().unwrap() {
+            let surface = case["surface"].as_str().unwrap();
+            let surface = Surface::from_name(surface).unwrap();
+            let alg = case["alg"].as_str().unwrap();
+            let chosen = policy.sign_cause_chosen(surface, alg, by);
+            let plain = policy.sign_cause(surface, alg);
+            only_when_chosen +=
+                usize::from(chosen.is_none() && plain.is_some());
+            let ours = cause_of(chosen);
+            if ours != case["sign"] {
+                failures.push(format!(
+                    "{}: {surface:?} {alg}: {ours}, Node {}",
+                    scenario["name"], case["sign"]
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert!(only_when_chosen > 0);
+}
+
 #[test]
 fn the_realms_lists_answer_as_node_and_every_jws_is_asked() {
     let Some(doc) = vectors("signature-policy-node.json") else {

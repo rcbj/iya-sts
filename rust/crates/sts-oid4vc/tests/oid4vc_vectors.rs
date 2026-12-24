@@ -433,7 +433,7 @@ impl CoseSigner for PemSigner {
             external: &[],
         };
         let key = CoseSigningKey::Private(&key);
-        Ok(cose_sign1_sign(cose_alg, key, &message, &AcceptAll)?)
+        Ok(cose_sign1_sign(cose_alg, key, &message, &AcceptAll, None)?)
     }
 }
 

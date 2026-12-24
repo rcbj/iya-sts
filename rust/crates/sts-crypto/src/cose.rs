@@ -114,13 +114,15 @@ fn md_named(name: &str) -> MessageDigest {
 
 /// `coseSign1Sign()`: the signature over the Sig_structure. A broken
 /// algorithm (RS1) is never signed with, and the realm's sign cause is
-/// asked after that. It blocks for a post-quantum signature;
+/// asked after that, `chosen_by` being the setting the algorithm was chosen
+/// in where that is not the realm's own list (`signContext`). It blocks for a post-quantum signature;
 /// `coseSign1SignAsync()` is this under `spawn_blocking`.
 pub fn cose_sign1_sign(
     cose_alg: i64,
     key: CoseSigningKey,
     message: &Sign1,
     policy: &dyn SignaturePolicy,
+    chosen_by: Option<&str>,
 ) -> CryptoResult<Vec<u8>> {
     let spec = cose_signature_alg(cose_alg)
         .filter(|spec| !spec.insecure)
@@ -130,7 +132,11 @@ pub fn cose_sign1_sign(
                 cose_alg
             ))
         })?;
-    refused(policy.sign_cause(Surface::Cose, &cose_alg.to_string()))?;
+    refused(policy.sign_cause_chosen(
+        Surface::Cose,
+        &cose_alg.to_string(),
+        chosen_by,
+    ))?;
     let tbs = message.to_be_signed();
     let wrong = || {
         CryptoError::new(format!(

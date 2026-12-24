@@ -140,39 +140,9 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "The write half of a port asked here for reads; nothing is written.",
     ),
     (
-        "bins/sts-runtime/src/family_oid4vc/ports.rs|People for Directory",
-        "proven enrolled owner_of",
-        "UNTIL FILLED: nobody enrolled a DID, so no proof matches one.",
-    ),
-    (
         "bins/sts-runtime/src/family_oid4vc/ports.rs|KemRecipients for NoKem",
         "fits need",
         "UNTIL FILLED: no such key is offered, and none fits.",
-    ),
-    (
-        "bins/sts-runtime/src/family_oid4vc/ports.rs|HostedKeys for NoneHosted",
-        "proof_key",
-        "UNTIL FILLED: a proof by a did:web published here is refused.",
-    ),
-    (
-        "bins/sts-runtime/src/family_oid4vc/ports.rs|RealmDids for OwnDids",
-        "hosted",
-        "UNTIL FILLED: a person's did:web is not found.",
-    ),
-    (
-        "bins/sts-runtime/src/family_oid4vc/verifier_ports.rs|IssuerSignatures for IssuerKeys",
-        "hosted_key",
-        "None sends the caller to the published document.",
-    ),
-    (
-        "bins/sts-runtime/src/family_oid4vc/verifier_ports.rs|SubjectRegister for NoSubjects",
-        "owner_of list pin",
-        "UNTIL FILLED: no self-issued subject is anybody's, so none signs in.",
-    ),
-    (
-        "bins/sts-runtime/src/family_oid4vc/verifier_ports.rs|WebDids for OthersDids",
-        "hosted_key",
-        "None sends the caller to the published document.",
     ),
     (
         "bins/sts-runtime/src/family_policy.rs|PolicyDirectory for PolicyReads",

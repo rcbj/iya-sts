@@ -1779,6 +1779,7 @@ impl Stack {
             load: self.load.clone(),
             scheduler: Arc::downgrade(&self.scheduler),
             challenges: self.enroll.est.challenges(),
+            authn: self.signin.api.clone(),
         });
         if self.pki.set(authority).is_err() {
             tracing::debug!("pki: the authority was already made.");

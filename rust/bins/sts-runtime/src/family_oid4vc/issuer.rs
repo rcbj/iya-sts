@@ -32,6 +32,7 @@ use sts_oid4vc::jwt_vc::{self, NewJwtVc};
 use sts_oid4vc::ldp_vc::{self, NewLdpVc};
 use sts_oid4vc::mdoc_issue::{
     element_for_oidc, name_of, post_quantum_algs, MdocIssuer, NewMdoc,
+    CHOSEN_BY,
 };
 use sts_oid4vc::offers::{key_of, random_id, Offers};
 use sts_oid4vc::ports::{JosePolicy as _, Settings as _};
@@ -44,7 +45,7 @@ use sts_oid4vc::{js, VcError, VcResult};
 use sts_pki::x509::read::Certificate;
 
 use super::keys::{RealmJose, CREDENTIAL, SIGNED_METADATA};
-use super::ports::{ByStatus, NoKem, NoneHosted, Trusted};
+use super::ports::{ByStatus, NoKem, Trusted};
 use super::stores::Stores;
 use super::{
     answer, compact, last_segment, now_ms, plain, pretty, refused, Arrived, Vc,
@@ -686,7 +687,7 @@ impl Vc {
                 issuer: &issuer,
                 nonces: &nonces,
                 attesters: &me.trusted(),
-                hosted: &NoneHosted,
+                hosted: &*me.shared.dids,
                 resolver: &Resolver::new(&dids),
             }
             .verify(&proofs, batch)
@@ -1045,7 +1046,7 @@ impl Vc {
             signer_alg: &pair.alg,
             status: Some((idx, &uri)),
         };
-        let made = issuer.issue(new, &pair.signer).await?;
+        let made = issuer.issue(new, &pair.signer.chosen_in(CHOSEN_BY)).await?;
         Ok(Built {
             credential: Json::String(made.credential),
             recorded: made.signed_object,

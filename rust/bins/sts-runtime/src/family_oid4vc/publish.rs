@@ -22,7 +22,7 @@ use sts_oid4vc::js;
 use sts_oid4vc::ldp_vc::BbsKeys as _;
 use sts_oid4vc::mdoc_issue::{post_quantum_algs, MdocIssuer};
 use sts_oid4vc::multikey::{bbs_multikey_of, multikey_of, public_jwk_of};
-use sts_oid4vc::ports::HeldKey;
+use sts_oid4vc::ports::{HeldKey, VersionAsked};
 use sts_oid4vc::status::{self, Statuses};
 use sts_oid4vc::status_codec::{
     bitstring_subject, encoded_list, StatusList, StatusListToken, CWT_TYPE,
@@ -37,6 +37,8 @@ use super::{
     NO_STORE,
 };
 
+/// The setting the credentials' algorithm is chosen in.
+const CREDENTIAL_ALG: &str = "oid4vci.credentialSigningAlgorithm";
 const DID_JSON: &str = "application/did+json";
 const VC_JWT_TYPE: &str = "application/vc+jwt";
 const LINKAGE_CONTEXT: &str =
@@ -172,6 +174,7 @@ impl Vc {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn own_dids(&self, base: &str) -> VcResult<OwnDids> {
         Ok(OwnDids {
+            people: self.shared.dids.clone(),
             base: base.to_string(),
             did: self.realm_did().await?,
         })
@@ -263,6 +266,42 @@ impl Vc {
                                    "error_description": e.message });
                 let out = pretty(404, JSON, &body);
                 sts_http::mark(out, e.code.unwrap_or(codes::STS_VC_0114))
+            }
+        }
+    }
+
+    /// `GET /users/{rid}/did.json`: the document of a DID this realm
+    /// published for a person, at the version asked for. No answer is kept:
+    /// it names keys.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn person_did(&self, asked: &Arrived) -> Response {
+        let inside = asked.path.trim_end_matches("/did.json");
+        let rid = last_segment(inside);
+        let query = sts_oauth::authorize::query_of(&asked.query);
+        // One given twice is not a text, and is not read.
+        let given = |name: &str| {
+            let one = query.get(name).and_then(Json::as_str);
+            one.map(str::to_string)
+        };
+        let version = VersionAsked {
+            version_id: given("versionId"),
+            version_time: given("versionTime"),
+        };
+        let dids = self.shared.dids.clone();
+        let read = move || dids.served(&rid, &version);
+        match self.blocking(&asked.address, read).await {
+            Ok(served) => {
+                let out =
+                    pretty(served.status, served.content_type, &served.body);
+                match served.code {
+                    Some(code) => sts_http::mark(out, code),
+                    None => out,
+                }
+            }
+            Err(e) => {
+                tracing::error!("person-did: a document was not read: {e}");
+                let body = json!({ "error": "server_error" });
+                pretty(500, JSON, &body)
             }
         }
     }
@@ -373,7 +412,8 @@ impl Vc {
             if cwt {
                 self.cwt_refusal(&alg).map_err(NoList::NotAcceptable)?;
                 let kid = key.kid().to_string();
-                let made = token.sign_cwt(&alg, None, &kid, &key).await?;
+                let signer = key.chosen_in(CREDENTIAL_ALG);
+                let made = token.sign_cwt(&alg, None, &kid, &signer).await?;
                 return Ok(Bytes::from(made));
             }
             let mut header =
@@ -397,7 +437,8 @@ impl Vc {
             ));
         }
         let policy = sts_crypto::signature_policy::installed();
-        match policy.sign_cause(Surface::Cose, alg) {
+        match policy.sign_cause_chosen(Surface::Cose, alg, Some(CREDENTIAL_ALG))
+        {
             Some(cause) => Err(VcError::coded(cause.message, cause.code)),
             None => Ok(()),
         }
@@ -466,7 +507,9 @@ impl Vc {
                 },
             };
             let chain = Some(&pair.signer_der[..]);
-            let signed = token.sign_cwt(&pair.alg, chain, "", &pair.signer);
+            let signer =
+                pair.signer.chosen_in(sts_oid4vc::mdoc_issue::CHOSEN_BY);
+            let signed = token.sign_cwt(&pair.alg, chain, "", &signer);
             Ok(Bytes::from(signed.await?))
         };
         let kind = format!("tsl-mdoc-cwt|{alg}");
