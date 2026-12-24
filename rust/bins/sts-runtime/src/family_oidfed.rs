@@ -69,6 +69,7 @@ pub struct Oidfed {
     /// takes it once it has asked everybody it asks.
     turn: Arc<tokio::sync::Mutex<()>>,
     /// The algorithms said once to be replaced, by realm.
+    // realm: only which log lines were said.
     said: Mutex<HashSet<String>>,
 }
 
@@ -241,11 +242,15 @@ impl Oidfed {
         instead
     }
 
+    /// Which state of which realm of that id: one removed and made again is
+    /// another, whatever ends for the first after it is gone.
     // A hot path, one row read; no span.
     fn generation(&self, id: &str) -> String {
+        let made = self.shared.deps.registry.get(id);
+        let made = made.and_then(|one| one.created_at).unwrap_or_default();
         let row = self.generations.in_realm(id).get(GENERATION);
-        row.and_then(|row| row["id"].as_str().map(str::to_string))
-            .unwrap_or_default()
+        let drawn = row.as_ref().and_then(|row| row["id"].as_str());
+        format!("{made}:{}", drawn.unwrap_or_default())
     }
 
     /// Lets go of what was resolved about one entity, or about all.

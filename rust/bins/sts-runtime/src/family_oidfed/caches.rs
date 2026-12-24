@@ -26,6 +26,8 @@ struct Kept<T> {
 
 /// Bounded lists of what is kept, by realm, the oldest first.
 struct Lists<T> {
+    // realm: forgotten with it, and what is kept later is of a generation
+    // that no realm made again has.
     realms: Mutex<HashMap<String, Vec<Kept<T>>>>,
     counter: OnceLock<Counter>,
 }

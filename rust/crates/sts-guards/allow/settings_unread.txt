@@ -104,15 +104,8 @@ ldap.workerDirectoryTimeoutMs
 keys.pkcs11SynchronousSign
 keys.secureHeapBytes
 
-[unchecked] OAuth agent | no request is ever answered 429 at /oauth2/par
-
-[unchecked] OAuth agent | authorization_details that were not pushed are accepted
-
-[unchecked] OAuth agent | UserInfo and the other protected endpoints ask for no step-up
-
 [unchecked] OAuth agent | a request that is not signed is answered when the setting requires one
 oauth2.httpSignatureMaxAgeS
-oauth2.httpSignatureResponseAlg
 oauth2.httpSignatures
 
 [unchecked] OAuth agent | an authorization taken away leaves the tokens it gave
@@ -164,10 +157,6 @@ signing.rotationIntervalDays
 [unchecked] directory agent | a value whose shape is not this service's is relayed unchecked
 security.freeFormCredentials
 
-[strict] OAuth agent | every request_uri that would be fetched is refused
-
-[strict] OAuth agent | an unregistered redirect_uri is refused at PAR
-
 [strict] OAuth agent | a client attestation is refused, being an unknown method
 oauth2.clientAttestationChallengeCacheSize
 oauth2.clientAttestationChallengeRequired
@@ -175,8 +164,6 @@ oauth2.clientAttestationChallengeTtlS
 oauth2.clientAttestationMaxAgeS
 oauth2.clientAttestationPopMaxAgeS
 oauth2.clientAttestationTrustedKeys
-
-[strict] OAuth agent | nobody registers a client: /oauth2/register is not served
 
 [strict] OAuth agent | a Kerberos token is neither taken nor given in an exchange
 oauth2.tokenExchangeKerberosInput
@@ -220,9 +207,6 @@ oauth2.signedMetadataCacheS
 oid4vci.offerUsername
 oid4vci.requestEncryptionKeyBits
 
-[fixed] Villanelle | a zcap token is signed by the one suite built in
-gnap.zcapCryptosuite
-
 [fixed] units agent | the pool and its waits are those built in
 persistence.changeLogRetentionS
 persistence.connectTimeoutMs
@@ -247,8 +231,6 @@ keys.plaintextTtlS
 
 [fixed] SAML agent | the lifetime is that built in
 saml11.assertionCacheTtlS
-
-[feature] SAML agent | WS-Federation
 
 [fixed] directory agent | the time a wait or a list may take is that built in
 federation.releaseIndexTtlMs
@@ -289,8 +271,6 @@ did.personMaxPerPerson
 openpgp.algorithms
 openpgp.challengeLifetimeS
 openpgp.minRsaBits
-openpgp.pqcAlongsideClassical
-openpgp.pqcOnly
 openpgp.signatureSkewS
 openpgp.wkd
 openpgp.wkdDomains
@@ -411,10 +391,6 @@ report.syncMaxBytes
 report.syncMaxMs
 report.syncMaxRows
 
-[feature] directory agent | device-bound sessions
-
-[feature] directory agent | connected accounts
-
 [feature] directory agent | the forwarded copy of CSP reports
 cspReports.forwardUrl
 
@@ -435,36 +411,6 @@ scimClient.skipTlsVerification
 scimClient.summaryS
 scimClient.sweepS
 scimClient.timeoutMs
-
-[feature] Villanelle | OpenID Federation
-oidfed.authorityHints
-oidfed.clientRegistrationTypes
-oidfed.clockSkewS
-oidfed.collectionCacheS
-oidfed.collectionCrawlS
-oidfed.collectionMaxAgeS
-oidfed.collectionMaxEntities
-oidfed.collectionMaxFetches
-oidfed.contacts
-oidfed.fetchMaxBytes
-oidfed.fetchTimeoutMs
-oidfed.keyOverlapDays
-oidfed.keyRotationDays
-oidfed.listPageMax
-oidfed.logoUri
-oidfed.maxAuthorityHints
-oidfed.maxChainDepth
-oidfed.maxFetchesPerResolution
-oidfed.organizationName
-oidfed.organizationUri
-oidfed.policyUri
-oidfed.realmsAreSubordinates
-oidfed.registrationLifetimeS
-oidfed.resolveCacheMax
-oidfed.resolveCacheS
-oidfed.signingAlg
-oidfed.statementLifetimeS
-oidfed.trustMarkLifetimeS
 
 [feature] Villanelle | the AuthZEN API and its access requests
 authzen.accessRequestActor
@@ -488,10 +434,6 @@ authzen.accessRequestSignals
 authzen.accessRequestStandingCallbacks
 authzen.callbackAttempts
 authzen.callbackBackoffS
-
-[feature] Villanelle | UMA
-
-[feature] Villanelle | the remote policy enforcement points' surface and the PIP
 
 [feature] Villanelle | announcements
 ssf.announcementMaxChars
@@ -557,10 +499,6 @@ persistence.databaseTlsClientKeyFile
 persistence.globalDatabaseReadUrl
 persistence.globalDatabaseUrl
 
-[feature] OAuth agent | back-channel logout, its queue
-
-[feature] OAuth agent | the notifications of CIBA, their queue
-
 [feature] OAuth agent | Provider Commands
 oauth2.commandAttempts
 oauth2.commandAutomatic
@@ -597,8 +535,6 @@ oauth2.enterpriseClaimsAlways
 oauth2.accessTokenStatusListLifetimeS
 oauth2.accessTokenStatusListSigningAlg
 
-[feature] OAuth agent | FAPI 1.0 Advanced
-
 [feature] OAuth agent | the VC API, the trusted list and the wallet of another device
 oid4vci.trustedListLifetimeH
 oid4vci.trustedListTerritory
@@ -632,8 +568,6 @@ pki.policyExportAlgorithm
 pki.rootRenewalLeadDays
 pki.sshGroupPrincipals
 pki.sshUserCaAlgorithms
-pki.sshUserCaPqcAlongsideClassical
-pki.sshUserCaPqcOnly
 pki.sshUserCertificateExtensions
 
 [feature] trust agent | stapling, shared tickets and the renewal of the listener's certificate
@@ -667,7 +601,6 @@ mode.refusesDefaultDatabasePassword
 mode.requiresCellKek
 
 [unchecked] trust agent | no job replaces a key for its age
-mode.rotatesSigningKeys
 mode.rotatesKerberosKeys
 
 [unchecked] OAuth agent | an authorization taken away leaves the tokens it gave
@@ -682,13 +615,9 @@ mode.redactsRequestLog
 [feature] OAuth agent | what the page of scopes says of the mode, and the did claim
 mode.grantsUndeclaredScopes
 
-[feature] directory agent | what the page of delegation says of the mode
-
 [feature] directory agent | a person's DID and picture under an address of their own
 mode.mintsPersonDidsOnRequestAddress
 mode.mintsPhotoAddressesOnRequestAddress
-
-[feature] directory agent | the attestation of a device's key
 
 [feature] units agent | the operations of the directory's own listener
 mode.requiresConfidentialDirectoryBinds
@@ -699,8 +628,6 @@ mode.limitsDebuggerDestinations
 
 [feature] directory agent | where a rotated password is written
 mode.acceptsFileSecretDestinations
-
-[feature] Villanelle | the listeners of the policy enforcement points
 
 [feature] trust agent | stapling
 mode.staplesOcsp
