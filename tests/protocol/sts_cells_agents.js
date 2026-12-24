@@ -18,9 +18,11 @@
 // 2. The realm permits the transfer. The agent, its host and a delegation
 //    are made at cell A and name the owner.
 // 3. The agent works at cell A: a token of its own, and one for the owner
-//    after they approved the payment. They signed in with their home's
-//    password, and the transfer lets cell A hold that session; so cell A
-//    decides the exchange, and the approval waits on the portal there.
+//    after they approved the payment. The request waits at cell A and the
+//    owner's portal is at home, so cell B asks cell A for it and sends the
+//    answer there (`common/cell_approvals.ts`). While the realm permits only
+//    the transfer to cell A, the list says how many wait there, and the owner
+//    opens that cell's own page. With both permitted it is one list.
 // 4. A hold on the owner's agents at that host stops both, and lifted, both
 //    work.
 // 5. Somebody else who is homed at cell B is disabled there: at the next
@@ -124,6 +126,22 @@ async function refusedByRule(realm, w, client) {
   log.debug('Leaving refusedByRule().');
 }
 
+// Permits transfers in the realm, and waits until both cells have read it.
+async function permit(realm, transfers) {
+  log.debug('Entering permit(). ' + transfers.join());
+  await cellsKit.setSetting(realm.a, 'cells.permittedTransfers',
+                            transfers.join(','));
+  for (const base of [realm.a, realm.b]) {
+    await reaches('both cells read the permitted transfers',
+      async function () {
+        const value = JSON.stringify(await cellsKit.settingAt(base,
+          'cells.permittedTransfers') || '');
+        return transfers.every((one) => value.indexOf(one) >= 0);
+      });
+  }
+  log.debug('Leaving permit().');
+}
+
 async function registered(realm, w, client, ownerDn) {
   log.debug('Entering registered().');
   const agent = await kit.agent(realm.a, OWNER, client, 'cells ' + STAMP);
@@ -161,7 +179,7 @@ async function itself(w, agent) {
   return r;
 }
 
-async function uses(realm, w, agent) {
+async function uses(realm, w, agent, transfers) {
   log.debug('Entering uses().');
   const own = await itself(w, agent);
   job.check('3. cell A issues the agent a token of its own', function () {
@@ -169,9 +187,15 @@ async function uses(realm, w, agent) {
   });
   let made = 0;
   let portal = null;
+  const LIST = '/account-api/agent-approvals';
+  const list = async function (query) {
+    const r = await portal.api('GET', LIST + (query || ''));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    return r.json;
+  };
   // One payment, approved in the browser the owner signed in with, and
-  // what the exchange at cell A answers.
-  const pay = async function () {
+  // what the exchange at cell A answers. `find` reads the owner's list.
+  const pay = async function (find) {
     made += 1;
     const id = 'cells-' + made;
     const signed = await ownersToken(realm, w);
@@ -185,20 +209,42 @@ async function uses(realm, w, agent) {
     }
     portal = portal || await portalSignin.signInToThePortal(realm.a, OWNER,
       null, { cookie: signed.cookie });
-    const page = await portal.page('/portal/agent-approvals');
-    const row = ((page.json && page.json.rows) || []).filter((one) =>
-      one.transactionId === id)[0];
-    assert.ok(row, 'nothing waits: ' + page.text.slice(0, 300));
-    const said = await portal.api('POST', '/account-api/agent-approvals',
-                                  { action: 'approve', id: row.id });
+    const rows = await find(list);
+    const row = rows.filter((one) => one.transactionId === id)[0];
+    assert.ok(row && row.region, 'nothing waits: ' +
+              JSON.stringify(rows).slice(0, 300));
+    const said = await portal.api('POST', LIST,
+      { action: 'approve', id: row.id, region: row.region });
     assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
     return go();
   };
-  const paid = await pay();
-  job.check('3. and one for the owner, who approved the payment there',
+  const paid = await pay(async function (read) {
+    const home = await read();
+    const there = (home.elsewhere || [])[0] || {};
+    job.check('3. the owner\'s list at home says that something waits at ' +
+      'cell A, and not what', function () {
+      assert.ok(home.rows.length === 0 && there.reason === 'withheld' &&
+        there.waiting === 1 && there.view === true &&
+        JSON.stringify(home).indexOf('Acme') < 0, JSON.stringify(home));
+    });
+    return (await read('?region=' + encodeURIComponent(there.region))).rows;
+  });
+  job.check('3. they open that page, approve, and the token is issued',
     function () {
       assert.ok(worlds.issued(paid), paid.text.slice(0, 400));
     });
+  await permit(realm, [transfers.toA, transfers.toB]);
+  const again = await pay(async function (read) {
+    const home = await read();
+    job.check('3. with both transfers permitted it is one list', function () {
+      assert.ok(home.rows.length >= 1 && !home.elsewhere,
+                JSON.stringify(home).slice(0, 400));
+    });
+    return home.rows;
+  });
+  job.check('3. and an approval from it is good too', function () {
+    assert.ok(worlds.issued(again), again.text.slice(0, 400));
+  });
   const live = await w.introspect(paid.json.access_token);
   job.check('3. which is good at cell A', function () {
     assert.strictEqual(live.active, true, JSON.stringify(live));
@@ -267,7 +313,7 @@ async function withdrawn(realm, w, agent, pay, portal) {
                              agent.delegation)).relationship;
       return row && row.status === 'revoked';
     });
-  const refused = await pay();
+  const refused = await pay(() => []);
   job.check('6. withdrawn at home, nothing is issued for the owner at ' +
     'cell A', function () {
     assert.ok(!worlds.issued(refused) &&
@@ -311,22 +357,21 @@ async function test() {
 
   log.info('=== 1. the transfer rules ===');
   await refusedByRule(realm, w, client);
-  const transfer = cells.jurisdictions.b + '>' + cells.jurisdictions.a;
-  await cellsKit.setSetting(realm.a, 'cells.permittedTransfers', transfer);
-  await reaches('cell B reads the permitted transfer, and knows the client',
+  const transfers = {
+    toA: cells.jurisdictions.b + '>' + cells.jurisdictions.a,
+    toB: cells.jurisdictions.a + '>' + cells.jurisdictions.b };
+  await permit(realm, [transfers.toA]);
+  await reaches('cell B knows the client',
     async function () {
-      const value = await cellsKit.settingAt(realm.b,
-                                             'cells.permittedTransfers');
       const known = await get(realm.b, '/applications?application=' +
                               encodeURIComponent(client));
-      return JSON.stringify(value || '').indexOf(transfer) >= 0 &&
-        known.found;
+      return known.found;
     });
 
   log.info('=== 2. registered and delegated at cell A ===');
   const agent = await registered(realm, w, client, row.dn);
   log.info('=== 3. used, with an approval ===');
-  const pay = await uses(realm, w, agent);
+  const pay = await uses(realm, w, agent, transfers);
   log.info('=== 4. held ===');
   await held(realm, w, agent, row.dn);
   log.info('=== 5. disabled at home ===');
@@ -336,7 +381,7 @@ async function test() {
     { password: w.password, publicBase: realm.a });
   await withdrawn(realm, w, agent, pay, portal);
 
-  assert.strictEqual(job.checks, 11, 'only ' + job.checks + ' checks ran');
+  assert.strictEqual(job.checks, 14, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' check(s) passed.');
   log.info('Test completed successfully.');
   log.debug('Leaving test().');

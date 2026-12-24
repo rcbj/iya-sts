@@ -2890,6 +2890,17 @@ signed is the digest the page drew**, sent back with the form, so a record that
 changed in between is a 409. An old or a weak sign-in answers 403 with
 `stepUp`, as an approval does.
 
+## `portal_agent_approvals.ts`: answers from two sides (#3259, 2026-12-24)
+
+`decided()` is the whole of an answer (the policy, the engine, the codes) and
+knows no request and no response, because two callers use it: this cell's own
+handler, and `common/cell_approvals.ts` for a person homed in another cell.
+**A rule about who may answer goes there and never in `answer()`**, or a person
+homed elsewhere escapes it. `answer()` picks the cell by the form's `region`,
+and `said()` and `refused()` put the outcome in the person's words. `page()`
+merges what other cells send, which is drawn there; `view.elsewhere` is what is
+missing and why, and the page may not say "nothing waits" while it has an entry.
+
 ## `portal_agent_delegations.ts`: a person's own delegations (#3028, 2026-12-23)
 
 **None of the three agent pages decides who may.** `portal_agent_door.ts`

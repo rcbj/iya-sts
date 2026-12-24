@@ -121,6 +121,8 @@ interface Context {
   unanswered: string;
   // Above 0 while a read that is not had is only not shown.
   quiet: number;
+  // Whether the operation has asked another cell to act: it is not run again.
+  acted?: boolean;
 }
 
 /** Whom a request is about. */
@@ -442,6 +444,19 @@ class CellPeople {
     });
     log.debug("Leaving CellPeople.unknown(). " + out);
     return out;
+  }
+
+  /**
+   * Says that this request has asked another cell to act, so that `guard()`
+   * does not run its operation again.
+   */
+  acted(): void {
+    log.debug("Entering CellPeople.acted().");
+    const context = this.als.getStore();
+    if (context) {
+      context.acted = true;
+    }
+    log.debug("Leaving CellPeople.acted().");
   }
 
   /**
@@ -833,7 +848,8 @@ class CellPeople {
         res.send = send;
         const status = res.statusCode;
         const refused = status >= HttpStatus.BAD_REQUEST;
-        if (rounds > 0 && context.missed.size && (reads || refused)) {
+        if (rounds > 0 && !context.acted && context.missed.size &&
+            (reads || refused)) {
           rounds--;
           self.ask(context).then(function () {
             res.status(HttpStatus.OK);
@@ -853,7 +869,7 @@ class CellPeople {
           });
           return res;
         }
-        if (again && context.missed.size && refused) {
+        if (again && !context.acted && context.missed.size && refused) {
           // Missed in the last round too, and never asked about.
           context.unanswered = context.unanswered || UNASKED;
         }

@@ -51,7 +51,9 @@ type Json = any;
 const REFRESH_KEPT = ['page', 'per', 'stepup', 'gnapstepup', 'enrolled',
                       // `named` (#470's nickname prompt) went 2026-10-28.
                       // The DID `/portal/self-issued/did` shows (2026-10-20).
-                      'subject'];
+                      'subject',
+                      // Whose approvals the page shows (#3259).
+                      'region'];
 
 /**
  * The portal's frame. A static utility class; it holds no state.

@@ -64,6 +64,45 @@ class AgentApprovalPages {
   }
 
   /**
+   * The field that says which region an answer is for, where that is not the
+   * person's home (#3259).
+   *
+   * @param row - the request or the standing approval
+   * @returns the HTML
+   */
+  static region(row: Json): string {
+    return row.region ? '<input type="hidden" name="region" value="' +
+      kit.esc(row.region) + '">' : '';
+  }
+
+  /**
+   * What is held in other regions and is not in the list, each with the
+   * reason, and a region's own page where it can be opened.
+   *
+   * @param view - the page's view
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static elsewhere(view: Json, t: Json): string {
+    const rows: Json[] = (view && view.elsewhere) || [];
+    return rows.map(function (one: Json): string {
+      const say = function (key: string): string {
+        return t.html('portalAgents.approvals.' + key,
+          { waiting: one.waiting, standing: one.standing });
+      };
+      return '<div class="card agent-elsewhere" data-reason="' +
+        kit.esc(one.reason) + '" data-waiting="' + kit.esc(one.waiting) +
+        '" role="' + (one.reason === 'silent' ? 'alert' : 'note') + '"><p>' +
+        say(one.reason) + (one.reason === 'withheld' && !one.view
+          ? ' ' + say('withheldClosed') : '') + '</p>' +
+        (one.view ? '<p><a data-region="' + kit.esc(one.region) + '" href="' +
+          kit.esc(AgentApprovalPages.TASKS + kit.queryOf({
+            region: one.region })) + '">' + say('openRegion') + '</a></p>'
+          : '') + '</div>';
+    }).join('');
+  }
+
+  /**
    * The details the agent sent, in a table of their own: a name the agent
    * chose is never read as one of the lines this service wrote.
    *
@@ -162,7 +201,8 @@ class AgentApprovalPages {
           cell(kit.esc(t.date(Date.parse(row.endsAt)))) +
           cell(kit.esc(row.chosenBy)) +
           cell(AgentApprovalPages.button('revoke', row.id,
-            t.html('portalAgents.standing.revoke'))) + '</tr>';
+            t.html('portalAgents.standing.revoke'),
+            AgentApprovalPages.region(row))) + '</tr>';
       }).join('') + '</table></div>' : '';
   }
 
@@ -191,6 +231,7 @@ class AgentApprovalPages {
     });
     const first = row.agents[0] || {};
     const waiting = row.state === 'pending';
+    const region = AgentApprovalPages.region(row);
     return '<div class="card agent-approval" data-id="' + kit.esc(row.id) +
       '"><h3>' + (row.payee ? t.html('portalAgents.approvals.pay', {
         agent: first.name || first.id || row.agentId,
@@ -198,7 +239,9 @@ class AgentApprovalPages {
         : t.html('portalAgents.approvals.act', {
           agent: first.name || first.id || row.agentId,
           operation: row.operation, resource: row.resource })) +
-      '</h3>' + group('checked',
+      '</h3>' + (region ? '<p class="sub agent-region">' +
+        t.html('portalAgents.approvals.regionHeld') + '</p>' : '') +
+      group('checked',
       line('agent', agents[0] || row.agentId) + line('for', row.subject) +
       (agents.length > 1 ? line('through', agents.slice(1)) : '') +
       line('operation', row.operation) + line('resource', row.resource) +
@@ -221,14 +264,15 @@ class AgentApprovalPages {
           ? 'needsPasskey' : 'needsSignIn')) + '</p>' : '') +
       (waiting ? AgentApprovalPages.button('approve', row.id,
         t.html('portalAgents.approvals.approve'),
-        AgentApprovalPages.repeat(row, t)) : '') +
+        region + AgentApprovalPages.repeat(row, t)) : '') +
       AgentApprovalPages.button('deny', row.id, waiting
         ? t.html('portalAgents.approvals.deny')
-        : t.html('portalAgents.approvals.withdraw')) +
+        : t.html('portalAgents.approvals.withdraw'), region) +
       AgentApprovalPages.button('deny', row.id, waiting
         ? t.html('portalAgents.approvals.denyAndEnd')
         : t.html('portalAgents.approvals.withdrawAndEnd'),
-      '<input type="hidden" name="endSession" value="yes">', 'deny-end') +
+      region + '<input type="hidden" name="endSession" value="yes">',
+      'deny-end') +
       '<p class="sub">' + t.html('portalAgents.approvals.endLead') +
       '</p></div>';
   }
@@ -257,8 +301,13 @@ class AgentApprovalPages {
     return '<div class="card"><h2>' +
       t.html('portalAgents.approvals.heading') + '</h2><p class="sub">' +
       t.html('portalAgents.approvals.lead') + '</p>' +
-      (rows.length ? '' : '<p class="sub">' +
-        t.html('portalAgents.approvals.empty') + '</p>') + '</div>' +
+      (view.region ? '<p class="agent-region-page">' +
+        t.html('portalAgents.approvals.regionPage') + ' <a href="' +
+        kit.esc(AgentApprovalPages.TASKS) + '">' +
+        t.html('portalAgents.approvals.regionBack') + '</a></p>' : '') +
+      (rows.length || (view.elsewhere || []).length ? ''
+        : '<p class="sub">' + t.html('portalAgents.approvals.empty') +
+          '</p>') + '</div>' + AgentApprovalPages.elsewhere(view, t) +
       rows.map(function (row: Json): string {
         return AgentApprovalPages.task(row, t);
       }).join('') + AgentApprovalPages.standing(view, t) +
