@@ -63,6 +63,12 @@ function world() {
       audit: audit }, w.counters ? { counters: w.counters } : {}));
     const book = new Approvals({ store: rows, audit: audit,
       approvers: {
+        agents: function () {
+          return ['urn:uuid:one'];
+        },
+        nameOf: function () {
+          return '';
+        },
         of: function () {
           return { person: 'alice', group: '' };
         },

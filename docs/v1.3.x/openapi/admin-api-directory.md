@@ -2634,6 +2634,8 @@ Scope: `admin:read`.
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
+| `session.agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `session.agents[]` | string |  |  |
 | `session.audience` | string | yes |  |
 | `session.delegationId` | string | yes |  |
 | `session.endReason` | string | yes | Why it is not live. Empty while it is. |
@@ -2644,6 +2646,8 @@ Scope: `admin:read`.
 | `session.openedAt` | string | yes | When it opened, ISO 8601. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
+| `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `sessions[].agents[]` | string |  |  |
 | `sessions[].audience` | string | yes |  |
 | `sessions[].delegationId` | string | yes |  |
 | `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
@@ -2750,6 +2754,8 @@ Scope: `admin:write`.
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
+| `session.agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `session.agents[]` | string |  |  |
 | `session.audience` | string | yes |  |
 | `session.delegationId` | string | yes |  |
 | `session.endReason` | string | yes | Why it is not live. Empty while it is. |
@@ -2760,6 +2766,8 @@ Scope: `admin:write`.
 | `session.openedAt` | string | yes | When it opened, ISO 8601. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
+| `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `sessions[].agents[]` | string |  |  |
 | `sessions[].audience` | string | yes |  |
 | `sessions[].delegationId` | string | yes |  |
 | `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
@@ -2869,6 +2877,8 @@ Scope: `admin:write`.
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
+| `session.agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `session.agents[]` | string |  |  |
 | `session.audience` | string | yes |  |
 | `session.delegationId` | string | yes |  |
 | `session.endReason` | string | yes | Why it is not live. Empty while it is. |
@@ -2879,6 +2889,8 @@ Scope: `admin:write`.
 | `session.openedAt` | string | yes | When it opened, ISO 8601. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
+| `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `sessions[].agents[]` | string |  |  |
 | `sessions[].audience` | string | yes |  |
 | `sessions[].delegationId` | string | yes |  |
 | `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |

@@ -54401,6 +54401,8 @@ op `removeAgentPlatform`(
 @hoisted model AgentSessionView {
   `id`: string;
   `agentId`: string;
+  @js(#{`description`:"The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last."})
+  `agents`: string[];
   `delegationId`: string;
   `audience`: string;
   @js(#{`description`:"Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent."})

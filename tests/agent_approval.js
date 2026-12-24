@@ -40,6 +40,8 @@ const log = require('bunyan').createLogger({ name: 'agent_approval',
 
 const Approvals = approvals.constructor;
 const AGENT = 'urn:uuid:11111111-1111-4111-8111-111111111111';
+// The agent that acts for the person, through AGENT.
+const ACTING = 'urn:uuid:77777777-7777-4777-8777-777777777777';
 const OTHER = 'urn:uuid:22222222-2222-4222-8222-222222222222';
 const GROUP = 'cn=payers,ou=groups,dc=example,dc=com';
 const HOUR = 3600;
@@ -95,6 +97,12 @@ function world(over) {
     approvers: {
       of: function () {
         return w.who;
+      },
+      agents: function (id) {
+        return id === w.rel ? [ACTING, AGENT] : [];
+      },
+      nameOf: function (id) {
+        return id === ACTING ? 'Helper' : '';
       },
       available: function (name) {
         return w.gone.indexOf(name) < 0;
@@ -270,7 +278,8 @@ function hashes(t) {
 }
 
 // What the message a person is sent says, rendered as the mail is: that
-// something waits, and nothing of the action, the agent or the session.
+// something waits, which agents it came through, and nothing of the action
+// or the session.
 function told(t, w, transaction, step) {
   log.debug('Entering told().');
   const sent = w.mails[w.mails.length - 1];
@@ -280,7 +289,10 @@ function told(t, w, transaction, step) {
   const all = [mail.subject, mail.text, mail.html].join('\n');
   t.check(all.indexOf('alice') >= 0 && all.indexOf('svc') >= 0,
     step + ' the mail is rendered for the person', all);
-  const secret = [AGENT, w.rel, 'session-1'].concat(
+  t.check(mail.text.indexOf('Helper > ' + AGENT) >= 0 &&
+    mail.html.indexOf('Helper &gt; ' + AGENT) >= 0,
+  step + ' it names who acts for them, and whom that went through', all);
+  const secret = [w.rel, 'session-1'].concat(
     [transaction.transaction_id, transaction.identifier, transaction.payee,
      transaction.amount], transaction.actions.filter(function (one) {
       // `pay` is part of ordinary words.
@@ -293,8 +305,8 @@ function told(t, w, transaction, step) {
     return said.indexOf(one) >= 0;
   }), step + ' and says nothing of the action', said);
   t.check(!template.links.length && !/https?:|href/.test(all) &&
-    JSON.stringify(template.values) === '["user"]' &&
-    JSON.stringify(sent.values) === '{"user":"alice"}',
+    JSON.stringify(template.values) === '["user","agents"]' &&
+    Object.keys(sent.values).join() === 'user,agents',
   step + ' nor leads anywhere', said);
   log.debug('Leaving told().');
 }
@@ -320,7 +332,8 @@ async function asking(t) {
     row.payee === 'Acme Ltd' && row.amount === '125.00' &&
     row.currency === 'EUR' && row.transactionId === 'inv-1' &&
     row.operation === 'pay' && row.resource === PAYMENT.identifier &&
-    row.agentId === AGENT && row.relationshipId === w.rel &&
+    row.agentId === AGENT && row.agents.join() === [ACTING, AGENT].join() &&
+    row.relationshipId === w.rel &&
     row.sessionId === 'session-1' && row.risk === 'LOW' &&
     row.scopes.join() === 'pay,read', 'C. they see all of it',
   JSON.stringify(row));
@@ -381,6 +394,11 @@ async function answering(t) {
     /^agent\.approval\.(approved|denied)$/.test(audited[1]) &&
     w.audits[1].actor === 'alice' && w.audits[1].detail.asked === 'alice' &&
     audited.length === 2, 'D. the log says who was asked and who answered',
+  JSON.stringify(w.audits));
+  t.check(w.audits.every(function (one) {
+    return one.target === AGENT && one.detail.actingAgent === ACTING &&
+      one.detail.agents === ACTING + ', ' + AGENT;
+  }), 'D. and which agent acts for them, not only the one that asked',
   JSON.stringify(w.audits));
   log.debug('Leaving answering().');
 }

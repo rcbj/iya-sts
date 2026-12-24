@@ -145,7 +145,8 @@ function engineOf(policy) {
   const key = 'portal-request-' + engines;
   store.put(key, { key: key, id: 'r', hash: 'h', state: 'pending',
     agentId: real.agent.urn, relationshipId: 'rel', sessionId: 'session-1',
-    asked: ['alice'], widened: false, person: 'alice', group: '',
+    agents: [real.agent.urn], asked: ['alice'], widened: false,
+    person: 'alice', group: '',
     approval: policy, scopes: [], audiences: [], transaction: {
       transaction_id: 'x', actions: ['delete'],
       identifier: 'https://a.example/r' }, askedAt: Date.now(),
@@ -154,6 +155,12 @@ function engineOf(policy) {
     delegationId: 'rel', agentId: real.agent.id, live: true,
     endedAt: '' } };
   made.book = new Approvals({ store: store, approvers: {
+    agents: function () {
+      return ['urn:uuid:one'];
+    },
+    nameOf: function () {
+      return '';
+    },
     of: function () {
       return { person: 'alice', group: '' };
     },
@@ -188,6 +195,7 @@ function world(policy) {
               result: { ok: true, state: 'approved' }, sent: null,
               headers: {}, offer: { days: 90, runs: 100, choose: true },
               row: { id: 'r', state: 'pending', agentId: 'urn:uuid:b',
+                     agents: ['urn:uuid:a', 'urn:uuid:b'],
                      operation: 'delete', resource: 'https://a.example/r',
                      details: [{ name: 'reason', value: '<i>old' },
                                { name: 'size', value: '40' }],

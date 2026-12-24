@@ -182,11 +182,14 @@ class PortalAgentApprovals {
   private task(row: Json): Json {
     const { log } = this.deps;
     log.debug("Entering PortalAgentApprovals.task().");
+    const self = this;
     const repeat = row.state === 'pending'
       ? this.deps.approvals().offer(row) : null;
     log.debug("Leaving PortalAgentApprovals.task().");
-    return Object.assign({ agentName: this.nameOf(row.agentId) }, row,
-      repeat ? { repeat: repeat } : {});
+    return Object.assign({ agentName: this.nameOf(row.agentId) }, row, {
+      agents: row.agents.map(function (id: string): Json {
+        return { id: id, name: self.nameOf(id) };
+      }) }, repeat ? { repeat: repeat } : {});
   }
 
   /**

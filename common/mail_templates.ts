@@ -767,19 +767,22 @@ const BUILT_IN: TemplateSpec[] = [
   // leads nowhere.
   { id: 'agent-approval-waiting', category: 'security',
     title: 'An agent\'s request waits for approval',
-    values: ['user'],
+    values: ['user', 'agents'],
     links: [],
     subject: 'An agent\'s request waits for your approval on {{service}}',
     text: 'Hello {{user}},\n\nAn agent wants to do something that needs ' +
           'approval, and you are one of the people who can answer. Sign ' +
           'in to the user portal and open Agent approvals to see the ' +
           'operation, the resource and the details, and approve or deny ' +
-          'it.\n\nNothing happens unless somebody approves it.\n',
+          'it.\n\nIt came through these agents, in this order: ' +
+          '{{agents}}\n\nNothing happens unless somebody approves it.\n',
     html: '<p>Hello <strong>{{user}}</strong>,</p><p>An agent wants to do ' +
           'something that needs approval, and you are one of the people ' +
           'who can answer. Sign in to the user portal and open Agent ' +
           'approvals to see the operation, the resource and the details, ' +
-          'and approve or deny it.</p><p>Nothing happens unless somebody ' +
+          'and approve or deny it.</p><p>It came through these agents, in ' +
+          'this order: <strong>{{agents}}</strong></p>' +
+          '<p>Nothing happens unless somebody ' +
           'approves it.</p>' },
   // #3028, section 23: what became of an agent, a request to sponsor one, an
   // agent nobody sponsors, and a review that is due. None carries a link.
