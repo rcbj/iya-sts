@@ -1018,7 +1018,7 @@ function newEntry(binding, lib, modulePath) {
   const entry = { binding: binding, lib: lib, initialized: false,
                   modulePath: String(modulePath || ''), tokens: new Set(),
                   inflight: 0, drainWaiters: [], recovering: null, epoch: 0,
-                  control: null, holds: 0 };
+                  control: null, holds: new Set() };
   entry.adoptedGeneration = sharedGeneration(entry);
   entry.control = new Pkcs11Control(entry, bindingPathOf(binding));
   entry.channel = outageChannel(entry);
@@ -1350,55 +1350,92 @@ function giveReinitLock(entry) {
 }
 
 // ---------------------------------------------------------------------------
-// THE HOLDS. `tryEnterModule()` answers the generation the hold was taken
-// under, or -1 while somebody has the lock; the hold is counted BEFORE the
-// lock is looked at again, and the holder of the lock takes it before it
-// looks at the holds, so one of the two always sees the other.
+// THE HOLDS. A hold is `{ gen, era }`: the module's generation it was taken
+// under, and the ERA of the count it is in. `tryEnterModule()` answers one, or
+// null while somebody has the lock; it is counted BEFORE the lock is looked
+// at again, and the holder of the lock takes it before it looks at the holds,
+// so one of the two always sees the other.
+//
+// THE ERA IS IN THE SAME INT AS THE COUNT, the upper sixteen bits of it.
+// Counting holds out (`moduleQuiet()`) starts the next era at 0, and a hold is
+// given back only to the era it was taken in, both in one compare-exchange: a
+// call that returns after it was counted out, or a thread that exits with it,
+// takes nothing off the count of the calls that began since. The generation
+// could not be what is compared: it is another int, and it moves after the
+// count does.
 // ---------------------------------------------------------------------------
+const HOLDS_MASK = 0xffff;
 const HOLDING = new Set();
 let exitHeard = false;
+
+function holdsWord(entry) {
+  log.debug('Entering holdsWord().');
+  const word = Atomics.load(REINIT_TABLE, reinitSlotOf(entry) + 3);
+  log.debug('Leaving holdsWord(). ' + word);
+  return word;
+}
+
+// The hold is this thread's from here to `leaveModule()`.
+function heldBy(entry, word) {
+  log.debug('Entering heldBy().');
+  const hold = { gen: sharedGeneration(entry), era: word >>> 16 };
+  entry.holds.add(hold);
+  HOLDING.add(entry);
+  if (!exitHeard) {
+    exitHeard = true;
+    process.once('exit', function () {
+      // A worker that exits inside an operation gives its holds back.
+      HOLDING.forEach(function (one) {
+        Array.from(one.holds).forEach(function (h) {
+          leaveModule(one, h);
+        });
+      });
+    });
+  }
+  log.debug('Leaving heldBy(). ' + hold.gen);
+  return hold;
+}
 
 function tryEnterModule(entry) {
   log.debug('Entering tryEnterModule().');
   const slot = reinitSlotOf(entry);
   if (Atomics.load(REINIT_TABLE, slot + 1) === 0) {
-    Atomics.add(REINIT_TABLE, slot + 3, 1);
+    const word = Atomics.add(REINIT_TABLE, slot + 3, 1);
     if (Atomics.load(REINIT_TABLE, slot + 1) === 0) {
-      entry.holds++;
-      HOLDING.add(entry);
-      if (!exitHeard) {
-        exitHeard = true;
-        process.once('exit', function () {
-          // A worker that exits inside an operation gives its holds back.
-          HOLDING.forEach(function (one) {
-            dropHolds(one, one.holds);
-          });
-        });
-      }
-      const gen = sharedGeneration(entry);
-      log.debug('Leaving tryEnterModule(). ' + gen);
-      return gen;
+      const hold = heldBy(entry, word);
+      log.debug('Leaving tryEnterModule(). Entered.');
+      return hold;
     }
-    dropHolds(entry, 1);
+    dropHold(entry, word >>> 16);
   }
   log.debug('Leaving tryEnterModule(). Locked.');
-  return -1;
+  return null;
 }
 
-// Takes holds off the count, never below zero: the ones counted out by
-// `moduleQuiet()` may still be given back.
-function dropHolds(entry, count) {
-  log.debug('Entering dropHolds(). ' + count);
+// Takes one off the count of an era, and nothing off a later one's.
+function dropHold(entry, era) {
+  log.debug('Entering dropHold(). ' + era);
   const at = reinitSlotOf(entry) + 3;
   for (;;) {
     const was = Atomics.load(REINIT_TABLE, at);
-    const next = Math.max(0, was - count);
-    if (Atomics.compareExchange(REINIT_TABLE, at, was, next) === was) {
+    if (was >>> 16 !== era || (was & HOLDS_MASK) === 0) {
+      log.debug('Leaving dropHold(). Counted out.');
+      return;
+    }
+    if (Atomics.compareExchange(REINIT_TABLE, at, was, was - 1) === was) {
       break;
     }
   }
   Atomics.notify(REINIT_TABLE, at);
-  log.debug('Leaving dropHolds().');
+  log.debug('Leaving dropHold().');
+}
+
+// Whether a hold is still counted.
+function holdStands(entry, hold) {
+  log.debug('Entering holdStands().');
+  const out = !!hold && holdsWord(entry) >>> 16 === hold.era;
+  log.debug('Leaving holdStands(). ' + out);
+  return out;
 }
 
 /**
@@ -1407,7 +1444,7 @@ function dropHolds(entry, count) {
  * taken to be gone, and the lock is freed (STS-KEYS-0213).
  *
  * @param entry - the module
- * @returns a promise of the generation the hold was taken under
+ * @returns a promise of the hold
  */
 async function enterModule(entry) {
   log.debug('Entering enterModule().');
@@ -1415,10 +1452,10 @@ async function enterModule(entry) {
   let holder = 0;
   let deadline = 0;
   for (;;) {
-    const gen = tryEnterModule(entry);
-    if (gen >= 0) {
-      log.debug('Leaving enterModule(). ' + gen);
-      return gen;
+    const hold = tryEnterModule(entry);
+    if (hold) {
+      log.debug('Leaving enterModule().');
+      return hold;
     }
     const was = Atomics.load(REINIT_TABLE, at);
     if (was === 0) {
@@ -1443,31 +1480,34 @@ async function enterModule(entry) {
   }
 }
 
-// The same, for the blocking door: -1 when the module is still being
+// The same, for the blocking door: null when the module is still being
 // initialised after `ms`. A thread that has a hold already is let in whoever
 // has the lock: they are waiting for that hold, and this thread could not give
 // it back while it blocked.
 function enterModuleSync(entry, ms) {
   log.debug('Entering enterModuleSync().');
   const at = reinitSlotOf(entry) + 1;
-  let held = entry.holds > 0 ? Atomics.load(REINIT_TABLE, at + 2) : 0;
-  while (held > 0) {
-    const was = Atomics.compareExchange(REINIT_TABLE, at + 2, held, held + 1);
-    if (was === held) {
-      entry.holds++;
-      const gen = sharedGeneration(entry);
-      log.debug('Leaving enterModuleSync(). Beside its own. ' + gen);
-      return gen;
+  let own = Array.from(entry.holds).find(function (h) {
+    return holdStands(entry, h);
+  });
+  while (own) {
+    const word = holdsWord(entry);
+    if (!holdStands(entry, own)) {
+      own = null;
+    } else if (word >>> 16 === own.era && Atomics.compareExchange(
+      REINIT_TABLE, at + 2, word, word + 1) === word) {
+      const beside = heldBy(entry, word);
+      log.debug('Leaving enterModuleSync(). Beside its own.');
+      return beside;
     }
-    held = was;
   }
   const deadline = Date.now() + ms;
   for (;;) {
-    const gen = tryEnterModule(entry);
+    const hold = tryEnterModule(entry);
     const left = deadline - Date.now();
-    if (gen >= 0 || left <= 0) {
-      log.debug('Leaving enterModuleSync(). ' + gen);
-      return gen;
+    if (hold || left <= 0) {
+      log.debug('Leaving enterModuleSync(). ' + !!hold);
+      return hold;
     }
     const was = Atomics.load(REINIT_TABLE, at);
     if (was !== 0) {
@@ -1476,13 +1516,15 @@ function enterModuleSync(entry, ms) {
   }
 }
 
-function leaveModule(entry) {
+// Gives a hold back, once.
+function leaveModule(entry, hold) {
   log.debug('Entering leaveModule().');
-  entry.holds = Math.max(0, entry.holds - 1);
-  if (!entry.holds) {
-    HOLDING.delete(entry);
+  if (entry.holds.delete(hold)) {
+    if (!entry.holds.size) {
+      HOLDING.delete(entry);
+    }
+    dropHold(entry, hold.era);
   }
-  dropHolds(entry, 1);
   log.debug('Leaving leaveModule().');
 }
 
@@ -1500,14 +1542,19 @@ async function moduleQuiet(entry) {
   for (;;) {
     const was = Atomics.load(REINIT_TABLE, at);
     const left = deadline - Date.now();
-    if (was > 0 && left <= 0) {
-      Atomics.store(REINIT_TABLE, at, 0);
-      log.warn(errorCodes.tag('STS-KEYS-0213') + 'pkcs11: ' + was + ' ' +
+    const count = was & HOLDS_MASK;
+    if (count > 0 && left <= 0) {
+      // The next era, with nobody in it.
+      if (Atomics.compareExchange(REINIT_TABLE, at, was,
+                                  ((was >>> 16) + 1) << 16) !== was) {
+        continue;
+      }
+      log.warn(errorCodes.tag('STS-KEYS-0213') + 'pkcs11: ' + count + ' ' +
                'call(s) of other threads have been inside "' +
                entry.modulePath + '" for more than ' + REINIT_QUIET_WAIT_MS +
                ' ms; the module is initialised again without them.');
     }
-    if (was === 0 || left <= 0) {
+    if (count === 0 || left <= 0) {
       log.debug('Leaving moduleQuiet().');
       return;
     }
@@ -1523,9 +1570,10 @@ function moduleQuietSync(entry, ms) {
   for (;;) {
     const was = Atomics.load(REINIT_TABLE, at);
     const left = deadline - Date.now();
-    if (was === 0 || left <= 0) {
-      log.debug('Leaving moduleQuietSync(). ' + was);
-      return was === 0;
+    const count = was & HOLDS_MASK;
+    if (count === 0 || left <= 0) {
+      log.debug('Leaving moduleQuietSync(). ' + count);
+      return count === 0;
     }
     Atomics.wait(REINIT_TABLE, at, was, left);
   }
@@ -1843,11 +1891,11 @@ class Pkcs11Token {
     log.debug('Entering Pkcs11Token.connect().');
     this.entry = libraryFor(this.binding, this.modulePath);
     this.entry.tokens.add(this);
-    const gen = this.enterSync('connecting', REINIT_LOCK_WAIT_MS);
+    const hold = this.enterSync('connecting', REINIT_LOCK_WAIT_MS);
     try {
-      catchUp(this.entry, gen);
+      catchUp(this.entry, hold.gen);
       this.slot = this.findSlot();
-      this.slotGen = gen;
+      this.slotGen = hold.gen;
       this.idle.push(this.openSessionSync());
       try {
         this.mechanisms = new Map(CONTROL_OPS.mechanisms(this.entry.lib,
@@ -1859,7 +1907,7 @@ class Pkcs11Token {
                   ((e && e.message) || e));
       }
     } finally {
-      leaveModule(this.entry);
+      leaveModule(this.entry, hold);
     }
     log.debug('Leaving Pkcs11Token.connect().');
     return this;
@@ -1940,11 +1988,11 @@ class Pkcs11Token {
   async refindSlot() {
     log.debug('Entering Pkcs11Token.refindSlot().');
     this.slotGen = -1;
-    const gen = await enterModule(this.entry);
+    const hold = await enterModule(this.entry);
     try {
-      await this.slotNow(gen);
+      await this.slotNow(hold.gen);
     } finally {
-      leaveModule(this.entry);
+      leaveModule(this.entry, hold);
     }
     log.debug('Leaving Pkcs11Token.refindSlot().');
   }
@@ -1953,14 +2001,14 @@ class Pkcs11Token {
   enterSync(what, ms) {
     log.debug('Entering Pkcs11Token.enterSync().');
     // This thread's own re-initialisation cannot end while it blocks.
-    const gen = enterModuleSync(this.entry, this.entry.recovering ? 0 : ms);
-    if (gen < 0) {
+    const hold = enterModuleSync(this.entry, this.entry.recovering ? 0 : ms);
+    if (!hold) {
       throw refusal('STS-KEYS-0212', what + ' on ' + this.describe() +
         ' was asked while another thread of this process is initialising ' +
         'the module again');
     }
     log.debug('Leaving Pkcs11Token.enterSync().');
-    return gen;
+    return hold;
   }
 
   /**
@@ -2069,9 +2117,9 @@ class Pkcs11Token {
   closeInModule(session) {
     log.debug('Entering Pkcs11Token.closeInModule().');
     const entry = this.entry;
-    const close = function (gen) {
+    const close = function (hold) {
       log.debug('Entering close().');
-      const asked = session.gen === gen
+      const asked = session.gen === hold.gen
         ? entry.control.call('close', [session.h]) : Promise.resolve();
       log.debug('Leaving close().');
       return asked.catch(function (e) {
@@ -2080,12 +2128,12 @@ class Pkcs11Token {
         log.debug('Caught in Pkcs11Token.closeInModule(): ' +
                   ((e && e.message) || e));
       }).then(function () {
-        leaveModule(entry);
+        leaveModule(entry, hold);
       });
     };
-    const gen = tryEnterModule(entry);
-    if (gen >= 0) {
-      close(gen);
+    const now = tryEnterModule(entry);
+    if (now) {
+      close(now);
     } else {
       enterModule(entry).then(close);
     }
@@ -2141,18 +2189,20 @@ class Pkcs11Token {
 
   // A session is lent inside a hold on the module, which goes with it — to
   // the next operation too, where it is handed on — until `unlend()`.
-  lend(_session) {
+  lend(session, hold) {
     log.debug('Entering Pkcs11Token.lend().');
+    session.hold = hold;
     this.lent++;
     inflightMoved(this.entry, 1);
     log.debug('Leaving Pkcs11Token.lend().');
   }
 
-  unlend(_session) {
+  unlend(session) {
     log.debug('Entering Pkcs11Token.unlend().');
     this.lent = Math.max(0, this.lent - 1);
     inflightMoved(this.entry, -1);
-    leaveModule(this.entry);
+    leaveModule(this.entry, session.hold);
+    session.hold = null;
     log.debug('Leaving Pkcs11Token.unlend().');
   }
 
@@ -2184,14 +2234,15 @@ class Pkcs11Token {
         continue;
       }
       // The hold the operation has on the module, from here to `unlend()`.
-      let gen = tryEnterModule(this.entry);
-      if (gen < 0) {
-        gen = await enterModule(this.entry);
+      let hold = tryEnterModule(this.entry);
+      if (!hold) {
+        hold = await enterModule(this.entry);
         if (this.entry.recovering) {
-          leaveModule(this.entry);
+          leaveModule(this.entry, hold);
           continue;
         }
       }
+      const gen = hold.gen;
       let session = null;
       try {
         catchUp(this.entry, gen);
@@ -2203,18 +2254,18 @@ class Pkcs11Token {
           session = await this.openSessionAsync();
         }
       } catch (e) {
-        leaveModule(this.entry);
+        leaveModule(this.entry, hold);
         // What it was refused under, so that an outage somebody has already
         // mended is not mended again.
         /** @type {any} */ (e).stsGen = gen;
         throw e;
       }
       if (session) {
-        this.lend(session);
+        this.lend(session, hold);
         log.debug('Leaving Pkcs11Token.acquire(). Idle or opened.');
         return session;
       }
-      leaveModule(this.entry);
+      leaveModule(this.entry, hold);
       const waiters = this.waiters;
       if (waiters.length >= this.queueLimit) {
         log.warn(errorCodes.tag('STS-KEYS-0215') + 'pkcs11: ' +
@@ -2261,7 +2312,9 @@ class Pkcs11Token {
 
   release(session) {
     log.debug('Entering Pkcs11Token.release().');
-    if (!this.current(session)) {
+    // From before the module was initialised again, or counted out by a thread
+    // that is about to: not handed on, since the hold is gone.
+    if (!this.current(session) || !holdStands(this.entry, session.hold)) {
       this.unlend(session);
       this.forgetSession(session);
       this.wakeOne();
@@ -2377,7 +2430,7 @@ class Pkcs11Token {
     // nothing to finalize (`reinitializeEntry()`).
     const since = seenEpoch !== undefined && seenEpoch !== this.entry.epoch;
     if (REINITIALIZE_ON.has(ckr) && !since) {
-      if (this.entry.holds > 0 || this.entry.recovering) {
+      if (this.entry.holds.size > 0 || this.entry.recovering) {
         reinitializeEntry(this.entry, ckr !== CK.CKR_CRYPTOKI_NOT_INITIALIZED,
                           seenEpoch, seenGen)
           .catch(function (e) {
@@ -2575,11 +2628,12 @@ class Pkcs11Token {
   // A session the blocking door took, given back: the blocking one is kept,
   // an idle one goes back to the pool (or to a waiter, with this door's hold
   // on the module).
-  giveBackSync(session) {
+  giveBackSync(session, hold) {
     log.debug('Entering Pkcs11Token.giveBackSync().');
-    const next = session === this.blocking ? null : this.waiters.shift();
+    const next = session === this.blocking || !holdStands(this.entry, hold)
+      ? null : this.waiters.shift();
     if (next) {
-      this.lend(session);
+      this.lend(session, hold);
       next(session);
       log.debug('Leaving Pkcs11Token.giveBackSync(). Handed on.');
       return;
@@ -2587,7 +2641,7 @@ class Pkcs11Token {
     if (session !== this.blocking) {
       this.idle.push(session);
     }
-    leaveModule(this.entry);
+    leaveModule(this.entry, hold);
     log.debug('Leaving Pkcs11Token.giveBackSync().');
   }
 
@@ -2624,19 +2678,19 @@ class Pkcs11Token {
                     this.describe() + ' is being initialised again');
     }
     for (let attempt = 0; attempt < 2; attempt++) {
-      const gen = this.enterSync(what, REINIT_LOCK_WAIT_SYNC_MS);
+      const hold = this.enterSync(what, REINIT_LOCK_WAIT_SYNC_MS);
       let session;
       try {
-        catchUp(this.entry, gen);
-        this.slotNowSync(gen);
+        catchUp(this.entry, hold.gen);
+        this.slotNowSync(hold.gen);
         session = this.takeIdle() || this.blockingSession();
       } catch (e) {
-        leaveModule(this.entry);
+        leaveModule(this.entry, hold);
         throw e;
       }
       try {
         const out = fn(this.entry.lib, session.h);
-        this.giveBackSync(session);
+        this.giveBackSync(session, hold);
         log.debug('Leaving Pkcs11Token.runSync().');
         return out;
       } catch (e) {
@@ -2644,7 +2698,7 @@ class Pkcs11Token {
           log.debug('Caught in Pkcs11Token.runSync(): ' +
                     ((e && e.message) || e) + '; reconnecting once.');
           this.dropSync(session, REINITIALIZE_ON.has(ckrOf(e)));
-          leaveModule(this.entry);
+          leaveModule(this.entry, hold);
           try {
             this.recoverSync(e, what, session.epoch, session.gen);
           } catch (r) {
@@ -2656,7 +2710,7 @@ class Pkcs11Token {
           }
           continue;
         }
-        this.giveBackSync(session);
+        this.giveBackSync(session, hold);
         log.debug('Leaving Pkcs11Token.runSync(). Refused.');
         throw errorCodes.codeOf(e) ? e : refusal(codeFor(e),
           what + ' failed on ' + this.describe(), e);
@@ -4055,6 +4109,16 @@ module.exports = {
   // The process's generation of a module (`reinitializeEntry()`), for a
   // test that counts re-initialisations across threads.
   sharedGeneration: sharedGeneration,
+  // The holds on a module, for the test that gives one back late (#2794).
+  enterModule: enterModule,
+  leaveModule: leaveModule,
+  moduleQuiet: moduleQuiet,
+  holdStands: holdStands,
+  holdsNow: function (entry) {
+    log.debug('Entering holdsNow().');
+    log.debug('Leaving holdsNow().');
+    return holdsWord(entry) & HOLDS_MASK;
+  },
   openToken: openToken,
   forgetLibraries: forgetLibraries
 };

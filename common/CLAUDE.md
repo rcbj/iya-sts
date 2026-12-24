@@ -9170,8 +9170,14 @@ SLH-DSA has no mechanism here. `docs/v1.3.x/hsm.md` is the operator half.
   for you; the blocking door may, since it cannot give its own back. A hold not
   given back in 15 s (a module that never answers, a worker terminated inside
   a call) is counted out under `STS-KEYS-0213`, which accepts the overlap
-  rather than an outage with no end. The bound is on OTHER threads' calls: a
-  thread still waits for its own without one (`drained()`), as before.
+  rather than an outage with no end. **The count has an ERA in the upper half
+  of the same int**, and counting out starts the next one: a hold is given
+  back only to its own era, so a stuck call that returns late, or its thread's
+  exit, takes nothing off the count of a call that began since; and a session
+  whose hold was counted out is not handed to a waiting call. The generation
+  would not do: it is another int and moves later. The bound is on OTHER
+  threads' calls: a thread still waits for its own without one (`drained()`),
+  as before.
   **Two things the retry learned with it**: the slot is found again whenever
   the generation moved or the module says CKR_SLOT_ID_INVALID, the mechanism
   list included (it was read outside the retry, and a failure was reported as

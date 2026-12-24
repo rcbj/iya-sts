@@ -262,7 +262,7 @@ async function overlapMain() {
       fake.slowAsyncOnly(400);
     }
     const held = fake ? signed(t, k, 'held')
-      : t.generateKeyPairAsync({ kty: 'RSA', bits: 3072 }, 'long',
+      : t.generateKeyPairAsync({ kty: 'RSA', bits: 4096 }, 'long',
                                nodeCrypto.randomBytes(8));
     held.catch(function (e) {
       log.debug('Caught in overlapMain(): ' + ((e && e.message) || e));
@@ -277,17 +277,22 @@ async function overlapMain() {
       }
       out.late = await signed(t, k, 'late');
       out.held = !!(await held);
+      // The key pair of SoftHSM2 may be made before `a` has the lock.
+      await until(shared, 7);
     }
   } else {
     await until(shared, 6);
-    if (fake) {
-      fake.loseDevice();
-    } else {
-      await t.recover({ code: 0x30, message: 'test outage' }, undefined,
-                      gen0);
+    try {
+      if (fake) {
+        fake.loseDevice();
+      } else {
+        await t.recover({ code: 0x30, message: 'test outage' }, undefined,
+                        gen0);
+      }
+      out.after = await signed(t, k, 'after');
+    } finally {
+      Atomics.store(shared, 7, 1);
     }
-    out.after = await signed(t, k, 'after');
-    Atomics.store(shared, 7, 1);
   }
   out.overlaps = Atomics.load(shared, 5);
   out.moved = pk.sharedGeneration(t.entry) - gen0;
@@ -376,14 +381,108 @@ async function oneThread() {
   return out;
 }
 
+// A HOLD THAT COMES BACK AFTER IT WAS COUNTED OUT (#2794), each step made in
+// its order: the hold taken, counted out, a new one taken, the old one given
+// back. And the same by the exit of the thread that had it (`lateExitMain()`).
+// And a session whose hold was counted out is not handed to a waiting call.
+async function lateHolds() {
+  log.debug('Entering lateHolds().');
+  require(ROOT + '/common/crypto_impl/properties').REINIT_QUIET_WAIT_MS = 100;
+  const pk = require(ROOT + '/common/crypto_impl/pkcs11');
+  const out = {};
+  const entry = pk.newEntry({ modulePath: '/fake/late.so', lib: null });
+  const first = await pk.enterModule(entry);
+  out.taken = pk.holdsNow(entry);
+  await pk.moduleQuiet(entry);
+  out.countedOut = pk.holdsNow(entry);
+  const second = await pk.enterModule(entry);
+  pk.leaveModule(entry, first);
+  out.afterLate = pk.holdsNow(entry);
+  pk.leaveModule(entry, second);
+  pk.leaveModule(entry, second);
+  out.afterOwn = pk.holdsNow(entry);
+
+  // A thread takes one, is counted out and exits.
+  const word = new Int32Array(new SharedArrayBuffer(4));
+  const w = new workerThreads.Worker(__filename, {
+    workerData: { pkcs11Reconnect: true, scene: 'exit', word: word.buffer } });
+  const gone = new Promise(function (resolve) {
+    w.once('exit', resolve);
+  });
+  await until(word, 0);
+  out.exitTaken = pk.holdsNow(entry);
+  await pk.moduleQuiet(entry);
+  const third = await pk.enterModule(entry);
+  w.postMessage('exit');
+  await gone;
+  out.exitAfter = pk.holdsNow(entry);
+  pk.leaveModule(entry, third);
+
+  // One that exits with a hold that still counts gives it back.
+  const again = new Int32Array(new SharedArrayBuffer(4));
+  const v = new workerThreads.Worker(__filename, {
+    workerData: { pkcs11Reconnect: true, scene: 'exit',
+                  word: again.buffer } });
+  const goneToo = new Promise(function (resolve) {
+    v.once('exit', resolve);
+  });
+  await until(again, 0);
+  out.ownTaken = pk.holdsNow(entry);
+  v.postMessage('exit');
+  await goneToo;
+  out.ownAfter = pk.holdsNow(entry);
+
+  // A session's own road: its call answers after it was counted out and
+  // before the generation moves, with another call waiting for a session.
+  const fake = require(ROOT + '/tests/tools/fake-pkcs11.js').fakeBinding({
+    modulePath: '/fake/handed.so', tokens: [{ label: 'sts', pin: '1234' }] });
+  const t = pk.openToken(fake, { modulePath: '/fake/handed.so',
+    tokenLabel: 'sts', pin: '1234', maxSessions: 1 });
+  let answer = null;
+  const running = t.run('held', function () {
+    return new Promise(function (resolve) {
+      answer = resolve;
+    });
+  });
+  while (!answer) {
+    await new Promise(setImmediate);
+  }
+  const waiting = t.run('waiting', async function () {
+    // Counted, for as long as it is in the module.
+    return pk.holdsNow(t.entry);
+  });
+  await new Promise(setImmediate);
+  out.queued = t.waiters.length;
+  await pk.moduleQuiet(t.entry);
+  answer(true);
+  await running;
+  out.handedHolds = await waiting;
+  t.close();
+  log.debug('Leaving lateHolds().');
+  return out;
+}
+
+async function lateExitMain() {
+  log.debug('Entering lateExitMain().');
+  const pk = require(ROOT + '/common/crypto_impl/pkcs11');
+  const word = new Int32Array(workerThreads.workerData.word);
+  await pk.enterModule(pk.newEntry({ modulePath: '/fake/late.so',
+                                     lib: null }));
+  workerThreads.parentPort.once('message', function () {
+    process.exit(0);
+  });
+  Atomics.store(word, 0, 1);
+  log.debug('Leaving lateExitMain().');
+}
+
 // THE CHILD PROCESS: the engine loaded here first, then two threads.
 async function childMain(which, scene) {
   log.debug('Entering childMain(). ' + which + ' ' + scene);
   const pk = require(ROOT + '/common/crypto_impl/pkcs11');
   const out = { which: which };
-  if (scene === 'one') {
-    process.stdout.write('PKCS11-RECONNECT ' +
-                         JSON.stringify(await oneThread()) + '\n');
+  if (scene === 'one' || scene === 'late') {
+    process.stdout.write('PKCS11-RECONNECT ' + JSON.stringify(
+      await (scene === 'one' ? oneThread() : lateHolds())) + '\n');
     log.debug('Leaving childMain(). One thread.');
     return;
   }
@@ -525,6 +624,31 @@ function hungRows(t) {
   log.debug('Leaving hungRows().');
 }
 
+function lateRows(t) {
+  log.debug('Entering lateRows().');
+  const child = runChild('fake', 'late');
+  if (!t.check(!!child.got, 'fake: the late-hold child reported',
+               leftBy(child))) {
+    log.debug('Leaving lateRows(). No report.');
+    return;
+  }
+  const g = child.got;
+  const detail = JSON.stringify(g);
+  t.check(g.taken === 1 && g.countedOut === 0 && g.afterLate === 1, 'L1. a ' +
+          'hold given back after it was counted out takes nothing off the ' +
+          'one taken since', detail);
+  t.check(g.afterOwn === 0, 'L2. a hold that counts is given back, and only ' +
+          'once', detail);
+  t.check(g.exitTaken === 1 && g.exitAfter === 1, 'L3. nor does the exit of ' +
+          'a thread whose hold was counted out', detail);
+  t.check(g.ownTaken === 1 && g.ownAfter === 0, 'L4. the exit of a thread ' +
+          'whose hold still counts gives it back', detail);
+  t.check(g.queued === 1 && g.handedHolds === 1, 'L5. a session whose hold ' +
+          'was counted out is not handed on: the call that waited for it is ' +
+          'counted while it is in the module', detail);
+  log.debug('Leaving lateRows().');
+}
+
 function oneThreadRows(t) {
   log.debug('Entering oneThreadRows().');
   const child = runChild('fake', 'one');
@@ -581,6 +705,7 @@ function run(t) {
   }
   overlapRows(t, 'fake', 'O');
   hungRows(t);
+  lateRows(t);
   oneThreadRows(t);
   if (softHsmHere()) {
     overlapRows(t, 'softhsm', 'S');
@@ -605,8 +730,8 @@ function run(t) {
 
 if (!workerThreads.isMainThread && workerThreads.workerData &&
     workerThreads.workerData.pkcs11Reconnect) {
-  (workerThreads.workerData.scene === 'outage' ? workerMain()
-    : overlapMain()).catch(function (e) {
+  ({ outage: workerMain, exit: lateExitMain }[
+    workerThreads.workerData.scene] || overlapMain)().catch(function (e) {
     log.debug('Caught in the worker: ' + ((e && e.message) || e));
     workerThreads.parentPort.postMessage({ error: String((e && e.stack) ||
                                                           e) });
