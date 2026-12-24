@@ -1383,6 +1383,7 @@ export = {
   registerOp: (name: string, handler: OpHandler, opts?: OpOptions): void =>
     channel.registerOp(name, handler, opts),
   opNames: (): string[] => channel.opNames(),
+  upToDate: (): Promise<boolean> => CellChannel.upToDate(),
   call: (cellId: string, name: string, body: any,
          opts?: CallOptions): Promise<any> =>
     channel.call(cellId, name, body, opts),

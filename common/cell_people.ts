@@ -220,7 +220,12 @@ class CellPeople {
     log.debug("Entering CellPeople.install().");
     const self = this;
     require('./cell_channel').registerOp(STANDING_OP,
-      function (body: Json, ctx: Json) {
+      async function (body: Json, ctx: Json) {
+        // Somebody disabled at home a moment ago was disabled by another
+        // process. Without that read, nobody can be said to stand.
+        if (!(await require('./cell_channel').upToDate())) {
+          throw new Error('this cell has not read what it stored');
+        }
         return self.answer(body, String((ctx && ctx.peer) || ''));
       });
     log.debug("Leaving CellPeople.install().");

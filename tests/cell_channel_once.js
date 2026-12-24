@@ -18,6 +18,8 @@
 //   C. no node at all: the error says that it was not sent
 //   D. a call without `once` still goes to the next node after either
 //   E. a signal ends the wait
+//   F. an operation first reads what its cell stored: once, for a bounded
+//      time, and whether people stand is not said without it
 //
 // Two listeners on two loopback addresses stand for the peer's nodes. They
 // verify nothing: what is asked is who was handed the call.
@@ -67,6 +69,50 @@ function nodeOf(leaf, seen, name) {
   });
   log.debug('Leaving nodeOf().');
   return server;
+}
+
+async function reads(t) {
+  log.debug('Entering reads().');
+  const { CellChannel } = require('../common/cell_channel');
+  const store = function (syncNow) {
+    return { clusterStore: () => ({}), syncNow: syncNow };
+  };
+  const began = Date.now();
+  const said = [];
+  for (const one of [store(async () => ({ caughtUp: true })),
+    store(async () => ({ caughtUp: false, coordinating: false })),
+    { clusterStore: () => null },
+    store(async () => ({ caughtUp: false, coordinating: true })),
+    store(() => Promise.reject(new Error('no store'))),
+    store(() => new Promise(function () {}))]) {
+    said.push(await CellChannel.upToDate(one, 50));
+  }
+  t.equal(said.join(), 'true,true,true,false,false,false',
+    'F. read, nobody to hear from, no shared store; behind, no store, late');
+  t.check(Date.now() - began < 5000, 'F. and it does not wait for ever');
+
+  const channel = require('../common/cell_channel');
+  const kept = { registerOp: channel.registerOp, upToDate: channel.upToDate };
+  let handler = null;
+  let error = null;
+  try {
+    channel.registerOp = function (name, fn) {
+      handler = fn;
+    };
+    channel.upToDate = async () => false;
+    require('../common/cell_people').install();
+    await handler({ realm: 'default', people: [{ kind: 'name',
+      value: 'somebody' }] }, { peer: 'cella' });
+  } catch (e) {
+    log.debug('Caught in reads(): ' + ((e && e.message) || e));
+    error = e;
+  } finally {
+    Object.assign(channel, kept);
+  }
+  t.check(error && /not read what it stored/.test(error.message),
+    'F. whether people stand is not said by a process that is behind',
+    error && error.message);
+  log.debug('Leaving reads().');
 }
 
 async function run(t) {
@@ -153,6 +199,7 @@ async function run(t) {
     config.value = value;
     Object.assign(cells, kept);
   }
+  await reads(t);
   log.debug('Leaving run().');
 }
 
