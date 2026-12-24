@@ -356,6 +356,15 @@ pub static OPERATIONS: &[Operation] = &[
     ),
     op(
         "POST",
+        "/authn-api/mfa/:id/post-login/skip",
+        "skipPostLoginActivity",
+        A::Mfa,
+        Some("skip"),
+        H::MfaAct,
+        Some(codes::STS_AUTHN_0474),
+    ),
+    op(
+        "POST",
         "/authn-api/mfa/:id/post-login/mail",
         "answerPostLoginMail",
         A::Mfa,
@@ -371,15 +380,6 @@ pub static OPERATIONS: &[Operation] = &[
         Some("piv"),
         H::MfaAct,
         None,
-    ),
-    op(
-        "POST",
-        "/authn-api/mfa/:id/post-login/skip",
-        "skipPostLoginActivity",
-        A::Mfa,
-        Some("skip"),
-        H::MfaAct,
-        Some(codes::STS_AUTHN_0474),
     ),
     op(
         "POST",
