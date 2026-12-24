@@ -26,6 +26,7 @@ delete process.env.CONFIG_FILE;
 
 const nodeCrypto = require('crypto');
 const HttpStatus = require('../common/http_status');
+const harness = require('./tools/two_node_store');
 
 const log = require('bunyan').createLogger({ name: 'agent_session_doors',
   level: process.env.LOG_LEVEL || 'info' });
@@ -151,8 +152,8 @@ async function call(row, sent) {
   return out;
 }
 
-async function run(t) {
-  log.debug('Entering run().');
+async function body(t) {
+  log.debug('Entering body().');
   require('../common/protocol_stack');
   const { ResponseModels } = require('../common/response_models');
   const adminApi = require('../mgmt-api/admin_api');
@@ -173,12 +174,13 @@ async function run(t) {
   for (const [id, sent] of CALLS) {
     const op = found.find((one) => one.id === id) || {};
     const row = adminApi.ROUTES.find((one) => one.operationId === id);
-    if (!t.check(!!row, '2. ' + id + ' has a handler')) {
+    t.check(!!row, '2. ' + id + ' has a handler');
+    if (!row) {
       continue;
     }
     const answer = await call(row, sent(w));
-    const body = JSON.parse(answer.text);
-    const sessions = [].concat(body.session || [], body.sessions || []);
+    const said = JSON.parse(answer.text);
+    const sessions = [].concat(said.session || [], said.sessions || []);
     const problem = models.problemOf(installed, { method: op.method,
       baseUrl: '', path: op.path }, { statusCode: answer.status,
       get: function () {
@@ -193,12 +195,24 @@ async function run(t) {
       JSON.stringify([w.urn])), what + ' names the agents of each',
     JSON.stringify(sessions).slice(0, 600));
   }
+  log.debug('Leaving body().');
+}
+
+// In a process of its own: the composition root refuses to install where an
+// earlier test file has used one of its modules.
+function run(t) {
+  log.debug('Entering run().');
+  harness.runInChild(t, __filename, 1 + 4 * CALLS.length);
   log.debug('Leaving run().');
+}
+
+if (require.main === module && process.env[harness.OUT]) {
+  harness.childMain(require('./tools/delegators_hold_all').during(body));
 }
 
 module.exports = {
   name: 'agent_session_doors',
   describe: 'Every operation that answers an execution session answers what ' +
     'its model says, with the agents it came through (#3028)',
-  run: require('./tools/delegators_hold_all').during(run)
+  run: run
 };
