@@ -165,12 +165,13 @@ class AgentPlatformsPage {
         t.html(NS + (p.firstUse === true ? 'yes' : 'no')) + '</td><td>' +
         page.statusText(t, p.status) + '</td></tr>';
     }).join('');
-    const table = '<table class="grid"><caption>' + t.html(NS + 'page') +
+    const table = '<div class="wide">' +
+      '<table class="grid"><caption>' + t.html(NS + 'page') +
       '</caption><thead><tr>' + heads.map(function (name: string): string {
         return '<th>' + t.html(NS + name) + '</th>';
       }).join('') + '</tr></thead><tbody>' + (body || '<tr><td colspan="' +
         heads.length + '">' + t.html(NS + 'empty') + '</td></tr>') +
-      '</tbody></table>';
+      '</tbody></table></div>';
     return WebKit.frame(table) + (c.security ? WebKit.frame(page.form('',
       'register', page.fields(t, null), t.html(NS + 'register'))) : '');
   }
@@ -195,7 +196,7 @@ class AgentPlatformsPage {
       return value ? '<code>' + esc(String(value)) + '</code>' : '';
     };
     const wag = p.profile !== 'id-jag';
-    const table = '<table class="grid"><tbody>' +
+    const table = '<div class="wide"><table class="grid"><tbody>' +
       row('name', esc(p.name)) +
       row('profile', page.profileText(t, p.profile)) +
       row('issuer', code(p.issuer)) +
@@ -214,7 +215,7 @@ class AgentPlatformsPage {
         row('delegationDays', esc(String(p.delegationDays || '')))
         : row('federation', code(p.federation))) +
       row('status', page.statusText(t, p.status)) +
-      row('createdBy', esc(p.createdBy)) + '</tbody></table>';
+      row('createdBy', esc(p.createdBy)) + '</tbody></table></div>';
     const back = '<p><a href="' + PAGE + '">' +
       t.html('console.nav.agent-platforms') + '</a></p>';
     const acts = c.security ? WebKit.frame(page.form(id, 'update',

@@ -64,14 +64,15 @@ class AgentRiskPage {
    */
   static table(t: Json, caption: string, heads: string[],
                rows: string[][]): string {
-    return '<table class="grid"><caption>' + t.html(NS + caption) +
+    return '<div class="wide">' +
+      '<table class="grid"><caption>' + t.html(NS + caption) +
       '</caption><thead><tr>' + heads.map(function (one: string): string {
         return '<th>' + t.html(NS + one) + '</th>';
       }).join('') + '</tr></thead><tbody>' + (rows.map(function (cells:
         string[]): string {
         return '<tr><td>' + cells.join('</td><td>') + '</td></tr>';
       }).join('') || '<tr><td colspan="' + String(heads.length) + '">' +
-        t.html(NS + 'none') + '</td></tr>') + '</tbody></table>';
+        t.html(NS + 'none') + '</td></tr>') + '</tbody></table></div>';
   }
 
   /**
@@ -91,12 +92,12 @@ class AgentRiskPage {
     };
     const yes = (value: unknown): string =>
       t.html(NS + (value === true ? 'yes' : 'no'));
-    const table = '<table class="grid"><tbody>' +
+    const table = '<div class="wide"><table class="grid"><tbody>' +
       row('agent', '<a href="/admin/agents?agent=' +
         esc(encodeURIComponent(id)) + '"><code>' + esc(id) + '</code></a>') +
       row('level', '<code>' + esc(risk.level) + '</code>') +
       row('unassessed', yes(risk.unassessed)) +
-      row('compromised', yes(risk.compromised)) + '</tbody></table>';
+      row('compromised', yes(risk.compromised)) + '</tbody></table></div>';
     const scores = AgentRiskPage.table(t, 'assessments', ['at', 'level',
       'score', 'source', 'signals', 'reason', 'counts'],
     (risk.assessments || []).map(function (one: Json): string[] {

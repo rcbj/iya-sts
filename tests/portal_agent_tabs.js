@@ -32,6 +32,7 @@ const PortalShell = require('../portal/web_portal_shell');
 const AgentTabs = require('../portal/web_agent_tabs');
 const Typed = require('../portal/web_typed');
 const messages = require('../common/web_messages');
+const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({ name: 'portal_agent_tabs',
   level: process.env.LOG_LEVEL || 'info' });

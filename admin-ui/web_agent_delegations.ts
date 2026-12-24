@@ -97,13 +97,14 @@ class AgentDelegationsPage {
   static table(t: Json, caption: string, heads: string[], rows: string[],
                empty: string): string {
     const word = AgentDelegationsPage.word;
-    return '<table class="grid" id="delegation-' + caption + '"><caption>' +
+    return '<div class="wide">' +
+      '<table class="grid" id="delegation-' + caption + '"><caption>' +
       word(t, caption) + '</caption><thead><tr>' +
       heads.map(function (name: string): string {
         return '<th>' + word(t, 'head', { name: name }) + '</th>';
       }).join('') + '</tr></thead><tbody>' + (rows.join('') ||
         '<tr><td colspan="' + heads.length + '">' + word(t, empty) +
-        '</td></tr>') + '</tbody></table>';
+        '</td></tr>') + '</tbody></table></div>';
   }
 
   /**
@@ -299,14 +300,15 @@ class AgentDelegationsPage {
       ['approval', word(t, 'approval', { value: String(row.approval) })],
       ['backup', esc(row.backupApproverGroup || '—')],
       ['classes', AgentDelegationsPage.texts(row.operationClasses)]];
-    return '<table class="grid" id="delegation-facts"><tbody>' +
+    return '<div class="wide">' +
+      '<table class="grid" id="delegation-facts"><tbody>' +
       cells.map(function (one): string {
         return '<tr><th>' + word(t, 'head', { name: one[0] }) + '</th><td>' +
           one[1] + '</td></tr>';
       }).join('') + '<tr><th>' + word(t, 'holds') + '</th><td>' +
       '<a href="/admin/agent-holds?delegation=' +
       esc(encodeURIComponent(String(row.id))) + '">' +
-      word(t, 'showHolds') + '</a></td></tr></tbody></table>';
+      word(t, 'showHolds') + '</a></td></tr></tbody></table></div>';
   }
 
   /**

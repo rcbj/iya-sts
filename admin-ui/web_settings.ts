@@ -118,6 +118,18 @@ class SettingsForms {
   }
 
   /**
+   * The first button of a settings form: Enter in a box presses it, where it
+   * would press the first row's Reset.
+   *
+   * @param label - the form's Save, as HTML
+   * @returns the HTML
+   */
+  static defaultButton(label: string): string {
+    return '<button type="submit" class="default-submit" tabindex="-1" ' +
+      'aria-hidden="true">' + label + '</button>';
+  }
+
+  /**
    * Whether a setting was set where the page is, so that a Reset there puts
    * it back. In a realm that is the realm's own value: `overridden` is the
    * process's, which a Reset in a realm refuses.
@@ -527,9 +539,9 @@ class SettingsForms {
     //
     // It also fixes what pressing ENTER in a text box does. A form with no
     // hidden `action` and two named submit buttons would submit the FIRST one
-    // on Enter — a Reset — so the hidden `action=set-many` stays and the
-    // buttons carry no name at all: Enter posts to the form's own action and
-    // saves.
+    // on Enter, a Reset, and leaving the name out does not change that: Enter
+    // presses the first submit button, `formaction` and all. So
+    // `defaultButton()` comes first (#3256).
     //
     // `form-action` is deliberately absent from this service's CSP (see
     // `common/app.js`), so nothing here is relaxed to allow it.
@@ -627,7 +639,9 @@ class SettingsForms {
       '<input type="hidden" name="action" value="set-many">' +
       '<input type="hidden" name="from" value="' +
       kit.esc(from || '/admin/config') +
-      '"><table><tr><th>' + t.html('consoleSettings.section.setting') +
+      '">' + (anyEditable ? SettingsForms.defaultButton(
+        t.html('consoleSettings.section.save', { group: group.group })) : '') +
+      '<table><tr><th>' + t.html('consoleSettings.section.setting') +
       '</th><th>' + t.html('consoleSettings.section.value') + '</th><th>' +
       t.html('consoleSettings.section.source') + '</th><th></th>' +
       '</tr>' +

@@ -50,6 +50,7 @@ class ConfigPage {
     // and whether an override is written down.
     const stored = (json.settings && json.settings.context) || {};
     const overridden = snapshot.overridden.length;
+    const own = snapshot.realmSettings || [];
     // What this page still edits: the groups with no protocol to belong to
     // (`Global`, `Key material`, `Web security`). Asked for by path rather
     // than by name, like every other page, so that moving one somewhere else
@@ -103,7 +104,14 @@ class ConfigPage {
                         editable: String(snapshot.editableCount) }) +
       '</h2>' +
 
-      (overridden
+      // A realm's own values are reset row by row: some of them are what the
+      // realm was created with, and one button would clear those too.
+      (stored.inRealm
+        ? (own.length
+          ? '<div class="ok">' + t.html('consoleConfig.realmSettings',
+            { n: String(own.length) }) + ' ' + kit.codeList(own) + '</div>'
+          : kit.note(t.html('consoleConfig.realmSettingsNone')))
+        : (overridden
         ? '<div class="ok">' +
           t.html('consoleConfig.overridesInForce',
                  { n: String(overridden) }) + ' ' +
@@ -113,8 +121,7 @@ class ConfigPage {
           'value="reset-all"><button class="secondary">' +
           t.html('consoleConfig.resetAll') + '</button></form></div>'
         : kit.note(t.html('consoleConfig.noOverrides'))) +
-
-      kit.note(t.html('consoleConfig.resetAllHere'))) +
+        kit.note(t.html('consoleConfig.resetAllHere')))) +
 
       // THE INDEX AND THE GLOBAL SETTINGS ARE TABS (2026-10-12); what is
       // overridden, and where a value survives, are Metadata.
