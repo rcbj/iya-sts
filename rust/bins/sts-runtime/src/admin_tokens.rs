@@ -183,6 +183,16 @@ fn group(rows: Vec<Json>) -> Vec<Json> {
         .collect()
 }
 
+/// A token's record with the members its model has: the register keeps more
+/// than an answer may carry.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn as_answered(row: &mut Json) {
+    if let Some(members) = row.as_object_mut() {
+        let named = sts_mgmt_api::document::issued_members();
+        members.retain(|name, _| named.contains(name));
+    }
+}
+
 /// `issuedList()`'s rows of what is no token, in the order recorded. A kind
 /// no family names is left out: nothing could filter by it.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -219,10 +229,7 @@ impl ConsoleTokens {
             row["expiresAtMs"] = json!(exp * 1000.0);
             row["identifier"] = json!(text(row, "jti"));
             row["revocationReach"] = json!("protocol");
-            if let Some(members) = row.as_object_mut() {
-                let named = sts_mgmt_api::document::issued_members();
-                members.retain(|name, _| named.contains(name));
-            }
+            as_answered(row);
         }
         rows.extend(artifact_rows(&self.artifacts));
         for (order, row) in rows.iter_mut().enumerate() {

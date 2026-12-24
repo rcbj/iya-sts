@@ -244,6 +244,7 @@ impl UserRows<'_> {
             let now_ms = sts_core::time::now_ms_f64();
             let mut row = self.issued_token(held, now_ms);
             row["order"] = json!(0);
+            crate::admin_api::tokens::as_answered(&mut row);
             return Some(row);
         }
         let all = crate::admin_api::tokens::artifact_rows(self.artifacts);
