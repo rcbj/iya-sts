@@ -915,6 +915,15 @@ impl HttpLayer {
         self.address_rules().client_address(peer, headers)
     }
 
+    /// Whether the connection is one of `global.edgeProxies`.
+    // Hot path: no span.
+    pub fn peer_in_edge_proxies(
+        &self,
+        peer: Option<&client_address::Peer>,
+    ) -> bool {
+        self.address_rules().peer_in_edge_proxies(peer)
+    }
+
     /// What the listener's process decides for one request, decided as its
     /// realm has it: a realm may be in product mode where the process is
     /// not, or the other way round (`common/app.js` enters the realm before

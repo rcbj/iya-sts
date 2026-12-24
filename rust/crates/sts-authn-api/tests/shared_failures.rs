@@ -143,6 +143,7 @@ async fn guess(
         request: Default::default(),
         base: "https://sts.example.com".into(),
         prefix: String::new(),
+        certificate: None,
     };
     let at = Instant::now();
     match s.signin.screen_act(&call, record, &fields).await {
@@ -222,6 +223,7 @@ async fn one_use_of_a_tokens_code_wins_over_two_nodes() {
             request: Default::default(),
             base: "https://sts.example.com".into(),
             prefix: String::new(),
+            certificate: None,
         };
         // An address of its own, so the budget per address is not spent.
         call.request.address = format!("192.0.2.{n}");

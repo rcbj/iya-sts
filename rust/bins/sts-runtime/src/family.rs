@@ -196,6 +196,8 @@ pub struct FamilyDeps {
     pub sessions: Arc<sts_authn::Sessions>,
     /// The sign-in screen's logic, for a door that answers one.
     pub signin: Arc<sts_authn_api::flow::SignIn>,
+    /// The breached passwords.
+    pub breached: Arc<sts_authn_api::breached::BreachedPasswords>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
     /// Where the KDC hears a password that is in hand.
     pub passwords: Arc<sts_authn_api::wiring::PasswordSlot>,
@@ -774,6 +776,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_piv::Piv::family(shared.clone()),
         crate::family_authorizations::Authorizations::family(shared.clone()),
         crate::family_ca_renewal::CaRenewal::family(shared.clone()),
+        crate::family_certificate::CertificateSignIn::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
         crate::family_report::ReportFamily::family(shared.clone())?,

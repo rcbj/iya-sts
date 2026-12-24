@@ -126,10 +126,6 @@ const DETAILS_MAX_BYTES: usize = 2048;
 const SIGNED_HEADER_MAX: usize = 4096;
 const SIGNED_KID_MAX: usize = 256;
 
-fn some(list: &Vec<Json>) -> bool {
-    !list.is_empty()
-}
-
 /// `claimNames()`: the names of a claim, as many as are kept.
 fn names(claim: Option<&Json>) -> Vec<String> {
     let fits =
@@ -245,10 +241,7 @@ impl TokenRegister {
     /// Names who writes the bit of a revoked token in the access-token
     /// status list, once, at start.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn mark_revoked_with(
-        &self,
-        marker: Box<dyn Fn(&str, bool) + Send + Sync>,
-    ) {
+    pub fn mark_revoked_with(&self, marker: crate::revocation::Marker) {
         self.revoked.set_marker(marker);
     }
 
@@ -513,7 +506,8 @@ impl TokenRegister {
         let read = if iat > 0 { iat * 1000 } else { now_ms };
         record["claimsAt"] = json!(read.min(now_ms));
         let details = payload.get("authorization_details");
-        let details = details.filter(|d| d.as_array().is_some_and(some));
+        let details =
+            details.filter(|d| d.as_array().is_some_and(|d| !d.is_empty()));
         let written = details.map(Json::to_string).unwrap_or_default();
         let length = written.encode_utf16().count();
         let kept = details.filter(|_| length <= DETAILS_MAX_BYTES);

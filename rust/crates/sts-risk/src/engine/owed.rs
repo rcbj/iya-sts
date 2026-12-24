@@ -14,7 +14,9 @@ use sts_core::realm;
 use sts_store::risk::Owed;
 
 use super::{Answered, Change, Engine};
-use crate::properties::{OWED_FIRST_MS, OWED_PAGE, OWED_REST_MS, OWED_SLOW_MS};
+use crate::properties::{
+    OWED_FIRST_ATTEMPT_MS, OWED_FIRST_MS, OWED_PAGE, OWED_REST_MS, OWED_SLOW_MS,
+};
 use crate::refusal::Refusal;
 
 /// What one look at everything that is owed came to.
@@ -44,6 +46,15 @@ impl Change {
 }
 
 impl Engine {
+    /// Whether a change is so new that whoever made it is answering it now.
+    /// Two that answer one at once take each reaction once, by its claim,
+    /// but each a part of them, and the audit log then has two halves of
+    /// one response. Another node's clock may be ahead of this one's.
+    // Hot path (every standing): no span.
+    pub(super) fn being_answered(&self, one: &Owed) -> bool {
+        (self.ports.now_ms() - one.at).abs() < OWED_FIRST_ATTEMPT_MS
+    }
+
     /// Answers a change that was written down, in the ambient realm, which
     /// is the change's.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -98,6 +109,7 @@ impl Engine {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn answer_all_owed(&self) -> Result<OwedRun, Refusal> {
         let mut run = OwedRun::default();
+        let mut left = false;
         let mut after = (String::new(), String::new());
         loop {
             let history = self.history();
@@ -113,6 +125,11 @@ impl Engine {
                     continue;
                 };
                 for one in of.changes {
+                    if self.being_answered(&one) {
+                        left = true;
+                        run.owed += 1;
+                        continue;
+                    }
                     let to = (of.realm.as_str(), of.subject.as_str());
                     let done = self.answer_owed(to, one);
                     let done = realm::run(home.clone(), done).await;
@@ -124,15 +141,16 @@ impl Engine {
                 }
             }
         }
-        self.look_again(run);
+        self.look_again(run, left);
         Ok(run)
     }
 
-    // Soon where the last look got somewhere, less often where it did not.
-    fn look_again(&self, run: OwedRun) {
+    // Soon where the last look got somewhere or left something alone, less
+    // often where it did not.
+    fn look_again(&self, run: OwedRun, left: bool) {
         let next = if run.owed == 0 {
             OWED_REST_MS
-        } else if run.answered > 0 {
+        } else if run.answered > 0 || left {
             OWED_FIRST_MS
         } else {
             match self.owed_every_ms() {

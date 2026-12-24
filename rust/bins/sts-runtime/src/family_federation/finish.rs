@@ -347,6 +347,7 @@ impl Turn<'_> {
             request: (*self.arrived.session_request()).clone(),
             base: self.arrived.base.clone(),
             prefix: self.arrived.prefix.clone(),
+            certificate: None,
         };
         let to = self.deps().signin.location_of(&call, target);
         sts_http::redirect_with(StatusCode::SEE_OTHER, &to)

@@ -246,14 +246,20 @@ fn escape_value(value: &str) -> String {
 /// where it cannot be read back.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn subject_of(cert: &Entry) -> String {
-    let Some(name) = sts_pki::x509::read::Certificate::from_der(&cert.der)
-        .ok()
-        .map(|c| c.subject_der)
-    else {
-        return String::new();
-    };
+    let read = sts_pki::x509::read::Certificate::from_der(&cert.der);
+    read.map_or(String::new(), |c| written(&c.subject_der))
+}
+
+/// The issuer, written the same.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn issuer_of(cert: &Entry) -> String {
+    let read = sts_pki::x509::read::Certificate::from_der(&cert.der);
+    read.map_or(String::new(), |c| written(&c.issuer_der))
+}
+
+fn written(name: &[u8]) -> String {
     let mut rdns: Rdns = Vec::new();
-    for line in sts_pki::path::entry::name_lines(&name) {
+    for line in sts_pki::path::entry::name_lines(name) {
         if line.chars().all(is_js_space) {
             continue;
         }

@@ -62,6 +62,7 @@ use sts_trust::Fault;
 mod client_truststore;
 mod clients;
 pub(crate) mod pin_sources;
+pub(crate) mod sign_in;
 mod signers;
 
 pub(crate) use clients::{common_name_of, slot_holder, Identity};
@@ -964,7 +965,7 @@ impl Trust {
         from.settings
             .add_write_rule(Arc::new(InternalHostsWriteRule));
         from.settings.add_write_rule(Arc::new(HostListRule));
-        sts_trust::write_rules::KeySettingRules::install(&from.settings);
+        sts_trust::write_rules::KeySettingRules::install(from.settings);
         from.settings.add_write_rule(Arc::new(ProfilesRule {
             settings: from.settings.clone(),
             builds: Arc::new(LibraryBuilds),

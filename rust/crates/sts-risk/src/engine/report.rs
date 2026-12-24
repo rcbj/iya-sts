@@ -34,6 +34,17 @@ pub const BANDS: [&str; 6] = [
     "≥ 100",
 ];
 
+/// The realm's people by place.
+#[derive(Clone, Debug, Default)]
+pub struct Geography {
+    pub rows: Vec<Place>,
+    /// The oldest assessment counted; 0 where the live sessions were.
+    pub since: i64,
+    /// How many are live, where they were counted.
+    pub live_sessions: Option<usize>,
+    pub in_database: bool,
+}
+
 type Counts = BTreeMap<String, i64>;
 
 /// A window's assessments, counted (`metricsOf()`).
@@ -438,7 +449,7 @@ impl Engine {
         &self,
         window_ms: Option<i64>,
         continents: Vec<(String, String)>,
-    ) -> Result<(Vec<Place>, Option<usize>), Refusal> {
+    ) -> Result<Geography, Refusal> {
         let realm = realm::current_id();
         let now = self.ports.now_ms();
         let sessions = window_ms.is_none().then(|| {
@@ -446,14 +457,20 @@ impl Engine {
             let of_realm = all.filter(|one| one.realm.id == realm);
             of_realm.map(|one| one.id).collect::<Vec<String>>()
         });
-        let live = sessions.as_ref().map(Vec::len);
+        let live_sessions = sessions.as_ref().map(Vec::len);
+        let since = window_ms.map_or(0, |ms| now - ms.max(HOUR_MS));
         let ask = GeographyAsk {
-            since: window_ms.map_or(0, |ms| now - ms.max(HOUR_MS)),
+            since,
             sessions,
             continents,
         };
         let rows = self.history().geography(&realm, &ask).await;
-        Ok((rows.map_err(Refusal::store)?, live))
+        Ok(Geography {
+            rows: rows.map_err(Refusal::store)?,
+            since,
+            live_sessions,
+            in_database: self.in_database(),
+        })
     }
 
     /// `purge()`: what is past its retention, a batch at a time.

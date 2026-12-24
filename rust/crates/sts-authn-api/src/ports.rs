@@ -304,3 +304,40 @@ pub enum WalletOperation {
     Status,
     DcApi,
 }
+
+/// THE CLIENT CERTIFICATE OF A REQUEST'S CONNECTION, for the sign-in screen
+/// (`tls_server.js`'s `screenCertificateOffer()` and
+/// `screenCertificateHolder()`): one is made for each request by whoever has
+/// the connection, and asked in the request's realm.
+pub trait ConnectionCertificate: Send + Sync + std::fmt::Debug {
+    /// Whom the screen offers to go on as. It dials nothing.
+    fn offered(&self) -> Option<String>;
+    /// Whom it signs in, or why it signs in nobody.
+    fn holder(
+        &self,
+    ) -> BoxFuture<'_, Result<CertificateHolder, (ErrorCode, Sentence)>>;
+}
+
+/// A request's own.
+pub type OnConnection = std::sync::Arc<dyn ConnectionCertificate>;
+
+/// Who makes one for a request.
+pub trait CertificateDoor: Send + Sync {
+    fn on(
+        &self,
+        found: &axum::http::Extensions,
+        address: &str,
+    ) -> Option<OnConnection>;
+}
+
+/// Whom a certificate signs in, and what it earns.
+pub struct CertificateHolder {
+    pub username: String,
+    pub amr: Vec<String>,
+    pub smart_card: bool,
+    /// The credential its session is recorded under.
+    pub credential: Json,
+    /// Keeps what the certificate verified of its holder
+    /// (`recordVerification()`). The sign-in stands whatever comes of it.
+    pub keep: BoxFuture<'static, ()>,
+}

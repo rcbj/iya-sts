@@ -219,6 +219,10 @@ pub struct Received {
     pub body: Bytes,
 }
 
+/// The headers a signature adds, once it is made.
+pub type Signing =
+    Pin<Box<dyn Future<Output = Vec<(&'static str, String)>> + Send>>;
+
 /// Signs an answer as it leaves (RFC 9421), a request of which armed it.
 pub trait ReplySigner: Send + Sync {
     /// The headers to add to an answer of this status, headers and body.
@@ -229,7 +233,7 @@ pub trait ReplySigner: Send + Sync {
         status: u16,
         headers: Vec<(String, String)>,
         body: Bytes,
-    ) -> Pin<Box<dyn Future<Output = Vec<(&'static str, String)>> + Send>>;
+    ) -> Signing;
 }
 
 /// Keeps the request [`received`] answers.

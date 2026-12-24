@@ -343,6 +343,7 @@ impl Call<'_> {
             request: self.session_request(),
             base: self.arrived.base.clone(),
             prefix: self.arrived.prefix.clone(),
+            certificate: None,
         };
         let signin = &self.world.parts.shared.deps.signin;
         let location = signin.location_of(&call, to);
