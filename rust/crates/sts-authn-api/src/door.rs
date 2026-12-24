@@ -34,13 +34,14 @@ use axum::response::Response;
 use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::Request;
 use sts_core::errors::{codes, ErrorCode};
-use sts_core::sentence::Sentence;
+use sts_core::sentence::{Param, Sentence};
 use sts_credentials::webauthn::policy::with_own_selection;
 
 use crate::body;
 use crate::flow::{Answer, Call, Fields, Outcome, SignIn, LOGIN_PATH};
 use crate::model;
 use crate::operations::{self, Access, Handler, Operation, OPERATIONS};
+use crate::ports::WalletOperation;
 
 /// The API's base path (`authn.AUTHN_API_PATH`).
 pub const API: &str = "/authn-api";
@@ -105,6 +106,9 @@ pub struct AuthnApi {
     /// is built (a late binding, as the sign-out's); empty, they are not
     /// answered here.
     pub consent: std::sync::OnceLock<Arc<dyn crate::ports::ConsentPages>>,
+    /// The wallet sign-in's operations, filled by the Verifier's family (a
+    /// late binding, as the others).
+    pub wallet: std::sync::OnceLock<Arc<dyn crate::ports::WalletPages>>,
     /// The transaction registry (`transactions.rs`).
     pub transactions: Arc<sts_transactions::Transactions>,
 }
@@ -239,6 +243,80 @@ impl AuthnApi {
         if self.consent.set(pages).is_err() {
             tracing::warn!("authn-api: the consent screen was filled twice.");
         }
+    }
+
+    /// Fills the wallet sign-in's operations (once).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_wallet(&self, pages: Arc<dyn crate::ports::WalletPages>) {
+        if self.wallet.set(pages).is_err() {
+            tracing::warn!("authn-api: the wallet sign-in was filled twice.");
+        }
+    }
+
+    /// `AuthnApi.wallet()`: `/authn-api/wallet…`, an act bound and its body
+    /// read before the operation is asked.
+    async fn wallet_door(
+        &self,
+        op: &Operation,
+        id: &str,
+        query: &str,
+        arrived: &Arrived,
+        call: &Call,
+    ) -> Outcome {
+        let Some(pages) = self.wallet.get() else {
+            return Outcome::Unported("wallet");
+        };
+        // `VcSignin.parsed()`, of the page's query and of the path.
+        let state = json!({ "type": "object", "properties": { "state": {
+            "type": "string", "minLength": 1, "maxLength": 4096 } } });
+        let asked = sts_mgmt_api::request::parse_query(query);
+        let asked = Json::Object(asked.into_iter().collect());
+        let checked = if op.id == "getWalletStart" {
+            body::check_parsed(&asked, "query", &query_schema(op))
+        } else if op.path.contains(":state") {
+            body::check_parsed(&json!({ "state": id }), "params", &state)
+        } else {
+            Ok(Map::new())
+        };
+        let checked = match checked {
+            Ok(value) => value,
+            Err(p) => {
+                let why = Sentence::say(
+                    "refusals.wallet.notSignInRequest",
+                    &[("detail", Param::from(p.detail))],
+                );
+                let mut body = json!({ "ok": false, "next": "refused",
+                                       "errors": [] });
+                Sentence::put(&[why], &mut body);
+                let out = Answer::json(400, body);
+                return Outcome::Answered(out.marked(codes::STS_VC_0069));
+            }
+        };
+        let mut body = Map::new();
+        if op.method == "POST" {
+            if let Err(a) = self.bound(arrived, &call.request) {
+                return Outcome::Answered(a);
+            }
+            body = match self.body_of(arrived, op) {
+                Ok(b) => b,
+                Err(a) => return Outcome::Answered(a),
+            };
+        }
+        let asked = crate::ports::WalletAsked {
+            state: id.to_string(),
+            query: checked,
+            body,
+            csrf: self.csrf_of(&call.request),
+            origin: header_of(&arrived.headers, "origin"),
+        };
+        let act = match op.id {
+            "startWalletSignIn" => WalletOperation::Start,
+            "getWalletWait" => WalletOperation::WaitView,
+            "walletStatus" => WalletOperation::Status,
+            "answerWalletDcApi" => WalletOperation::DcApi,
+            _ => WalletOperation::StartView,
+        };
+        Outcome::Answered(pages.answer(act, call, &asked).await)
     }
 
     /// `AuthnApi.consent()`: `GET` and `POST /authn-api/consent/{id}` — the
@@ -1172,10 +1250,9 @@ impl AuthnApi {
             Handler::AccountsGet | Handler::AccountsPost => {
                 self.accounts_door(op, id, arrived, call)
             }
-            // The wallet's operations are OpenID4VP's (phase 9), the
-            // sign-out's the logout slice's, the consent screen's the
-            // OAuth slice's.
-            Handler::Wallet => Outcome::Unported("wallet"),
+            Handler::Wallet => {
+                self.wallet_door(op, id, query, arrived, call).await
+            }
             Handler::LogoutView
             | Handler::LogoutAct
             | Handler::LogoutAccountsView

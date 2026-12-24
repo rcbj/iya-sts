@@ -224,3 +224,43 @@ pub trait ConsentPages: Send + Sync {
         Box::pin(async {})
     }
 }
+
+/// What a wallet operation is asked with: the query and the body already
+/// held to the model, and an act already bound to its browser.
+#[derive(Debug, Clone, Default)]
+pub struct WalletAsked {
+    /// The transaction a path names, or empty.
+    pub state: String,
+    pub query: serde_json::Map<String, Json>,
+    pub body: serde_json::Map<String, Json>,
+    pub csrf: String,
+    /// The `Origin` the request was sent with.
+    pub origin: String,
+}
+
+/// THE WALLET SIGN-IN'S OPERATIONS (#574, `oid4vc/vc_signin.ts`'s
+/// `startView()`, `start()`, `waitView()`, `status()` and `dcApi()`), which
+/// Node's door reaches by a lazy `require()`: the Verifier is built after
+/// this one, so it is a late binding,
+/// [`crate::door::AuthnApi::set_wallet`]. What follows an answer is this
+/// crate's (`flow/wallet.rs`).
+pub trait WalletPages: Send + Sync {
+    fn answer<'a>(
+        &'a self,
+        act: WalletOperation,
+        call: &'a crate::flow::Call,
+        asked: &'a WalletAsked,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = crate::flow::Answer> + Send + 'a>,
+    >;
+}
+
+/// One of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WalletOperation {
+    StartView,
+    Start,
+    WaitView,
+    Status,
+    DcApi,
+}

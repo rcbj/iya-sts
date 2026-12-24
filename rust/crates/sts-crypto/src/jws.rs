@@ -957,6 +957,63 @@ pub fn generate_eddsa_key(curve: &str) -> CryptoResult<JwsKey> {
     Ok(made)
 }
 
+/// `SIGNING_JWK_PAIR_ALGS`: what [`generate_signing_jwk_pair`] makes where
+/// post-quantum signing was not asked for.
+pub const SIGNING_JWK_PAIR_ALGS: [&str; 3] = ["ES256", "ES384", "EdDSA"];
+
+/// `PQ_SIGNING_JWK_PAIR_ALGS`: ML-DSA and its composites. SLH-DSA is not
+/// here: a signature of one takes hundreds of milliseconds.
+#[tracing::instrument(level = "debug")]
+pub fn pq_signing_jwk_pair_algs() -> Vec<String> {
+    let ml_dsa = ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"];
+    let mut out: Vec<String> = ml_dsa.map(str::to_string).to_vec();
+    out.extend(crate::algorithms::Registry::get().composite_jose_names());
+    out
+}
+
+/// `generateSigningJwkPair()`: a new key's public and private JWK, without
+/// a `kid`, which is the caller's thumbprint of it.
+#[tracing::instrument(level = "debug")]
+pub fn generate_signing_jwk_pair(alg: &str) -> CryptoResult<(Json, Json)> {
+    let post_quantum = pq_signing_jwk_pair_algs();
+    let offered = SIGNING_JWK_PAIR_ALGS.contains(&alg)
+        || post_quantum.iter().any(|one| one == alg);
+    if !offered {
+        return Err(CryptoError::new(format!(
+            "the algorithm must be one of {}, {}, not {alg}.",
+            SIGNING_JWK_PAIR_ALGS.join(", "),
+            post_quantum.join(", ")
+        )));
+    }
+    let key = generate_key(alg)?;
+    let mut public = key
+        .public_jwk()?
+        .ok_or_else(|| CryptoError::new("the key has no public form"))?;
+    let mut private = match &key.material {
+        Material::Akp {
+            private: Some(raw), ..
+        } => {
+            let mut jwk = public.clone();
+            jwk["priv"] = Json::from(b64::encode(raw));
+            jwk
+        }
+        Material::Private(key) => {
+            let pem = key.private_key_to_pem_pkcs8()?;
+            let pem = String::from_utf8_lossy(&pem);
+            crate::keys::private_jwk_of_pem(&pem)?
+        }
+        _ => return Err(CryptoError::new("the key has no private form")),
+    };
+    // An AKP key names its algorithm itself.
+    if public.get("alg").is_none() {
+        for jwk in [&mut public, &mut private] {
+            jwk["alg"] = Json::from(alg);
+            jwk["use"] = Json::from("sig");
+        }
+    }
+    Ok((public, private))
+}
+
 /// A fresh key for `alg`: an HMAC secret of the hash's size, RSA-2048, a key
 /// on the alg's curve, Ed25519 for EdDSA, and the RFC 9964 AKP layouts —
 /// an ML-DSA seed, an SLH-DSA secret key, a composite's seed followed by its
@@ -1862,6 +1919,27 @@ pub fn ec_alg_for_crv(crv: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_signing_pair_is_two_halves_of_one_key() {
+        let quantum = pq_signing_jwk_pair_algs();
+        let classical = SIGNING_JWK_PAIR_ALGS.map(str::to_string);
+        for alg in classical.iter().chain(&quantum) {
+            let (public, private) = generate_signing_jwk_pair(alg).unwrap();
+            assert_eq!(public["alg"], alg.as_str());
+            for name in ["d", "priv"] {
+                assert!(public.get(name).is_none(), "{alg} publishes {name}");
+            }
+            let read = JwsKey::from_jwk(&private).unwrap();
+            let again = read.public_jwk().unwrap().unwrap();
+            for name in ["x", "y", "pub"] {
+                assert_eq!(again.get(name), public.get(name), "{alg} {name}");
+            }
+        }
+        for alg in ["RS256", "HS256", "SLH-DSA-SHA2-128s", "none"] {
+            assert!(generate_signing_jwk_pair(alg).is_err(), "{alg}");
+        }
+    }
 
     fn generated(alg: &str) -> JwsKey {
         generate_key(alg).unwrap()

@@ -228,6 +228,16 @@ fn url_parts(text: &str) -> Option<(&str, &str, &str, &str)> {
     Some((did, path, query, fragment))
 }
 
+/// The document of a DID that is its own key, made of the identifier alone.
+/// `None` for a DID of any other method.
+#[tracing::instrument(level = "debug")]
+pub fn self_contained_document(did: &str) -> Option<VcResult<Json>> {
+    if let Some(multikey) = did.strip_prefix("did:key:") {
+        return Some(did_key_document(did, multikey));
+    }
+    did.starts_with("did:jwk:").then(|| did_jwk_document(did))
+}
+
 /// `VcDidResolver`, over the DIDs one realm answers for.
 pub struct Resolver<'a> {
     realm: &'a dyn RealmDids,
@@ -255,18 +265,14 @@ impl<'a> Resolver<'a> {
                 ),
             )));
         }
-        let own = |made: VcResult<Json>| match made {
-            Ok(document) => Ok(Found {
-                document: Some(document),
-                metadata: None,
-            }),
-            Err(e) => Err(failed("invalidDid", e.message)),
-        };
-        if let Some(multikey) = did.strip_prefix("did:key:") {
-            return Ok(own(did_key_document(did, multikey)));
-        }
-        if did.starts_with("did:jwk:") {
-            return Ok(own(did_jwk_document(did)));
+        if let Some(made) = self_contained_document(did) {
+            return Ok(match made {
+                Ok(document) => Ok(Found {
+                    document: Some(document),
+                    metadata: None,
+                }),
+                Err(e) => Err(failed("invalidDid", e.message)),
+            });
         }
         if !did.starts_with("did:web:") {
             return Ok(Err(failed(

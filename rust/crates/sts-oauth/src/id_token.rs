@@ -53,6 +53,8 @@ pub struct CoreIdTokens {
     /// Where each one is recorded, as every other token issued is.
     pub register: Arc<TokenRegister>,
     pub encryption: crate::id_token_encryption::ClientEncryption,
+    /// The `did` claim, decided after every other.
+    pub did: Arc<crate::did_claim::DidClaim>,
 }
 
 fn s(v: Option<&Json>) -> String {
@@ -385,6 +387,14 @@ impl CoreIdTokens {
         if !state.is_empty() {
             p.insert("s_hash".into(), json!(Self::half(&state, &alg)));
         }
+        let username = s(user.get("username"));
+        let scope = s(issuing.get("scope"));
+        let whose = crate::did_claim::Asked {
+            username: &username,
+            client: &client_id,
+            scope: &scope,
+        };
+        self.did.apply(&mut p, &whose, "ID Token");
         match self.sealed(&p, &alg, &registered).await {
             Ok((signed, token)) => {
                 self.record(p, &signed, issuing);

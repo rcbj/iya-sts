@@ -45,7 +45,7 @@
 //! request sent on THIS request (its `claims` and `claim` parameters are
 //! ignored rather than refused; the token's request is answered, through
 //! [`crate::requested_claims`], `verified_claims` among it), the Claims
-//! Providers, the `did` claim, a step-up
+//! Providers, a step-up
 //! requirement on this service's own resource (RFC 9470, off unless
 //! configured), FAPI 2.0 HTTP Signatures, opaque access tokens (#501, off
 //! by default: a handle is read as a foreign token), and a claim the
@@ -740,6 +740,16 @@ impl UserInfo {
             }
         };
         body.insert("sub".into(), json!(client_sub));
+        // Decided again on every call: a consent withdrawn since the token
+        // was issued takes it out now.
+        let whose = crate::did_claim::Asked {
+            username: &name,
+            client: &client_id,
+            scope: &scope,
+        };
+        self.tokens
+            .did
+            .apply(&mut body, &whose, "UserInfo response");
         let registered = self.tokens.clients.client_config_of(&client_id);
         let protected = self
             .protect(Json::Object(body), &registered, &ask.base, &client_id)

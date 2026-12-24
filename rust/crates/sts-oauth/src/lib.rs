@@ -80,6 +80,7 @@ pub mod custom_claims;
 pub mod delegation_acts;
 pub mod delegation_policy;
 pub mod device_authorization;
+pub mod did_claim;
 pub mod dpop;
 pub mod dpop_reservation;
 pub mod dpop_stores;

@@ -305,6 +305,7 @@ impl Spiffe {
             units: services.units.clone(),
             load: services.load.clone(),
             challenges: services.challenges.clone(),
+            authn: services.authn.clone(),
         };
         let made = Arc::new(made);
         let bundles = Bundles(Arc::downgrade(&made));

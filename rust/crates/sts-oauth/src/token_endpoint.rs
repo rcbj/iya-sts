@@ -321,6 +321,8 @@ pub struct TokenEndpoint {
     /// The policies of the applications that enforce fine-grained
     /// authorization; empty, a detail one governs is refused.
     pub fine: Arc<crate::fine_grained::FineGrainedSlot>,
+    /// The `did` claim, which UserInfo answers as the ID Token does.
+    pub did: Arc<crate::did_claim::DidClaim>,
     /// Where the clients seen here are written; empty, nowhere.
     /// The named authorization servers, whose tokens may be signed with an
     /// algorithm of their own.

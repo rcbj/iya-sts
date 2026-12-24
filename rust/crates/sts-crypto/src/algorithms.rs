@@ -444,6 +444,7 @@ impl Registry {
 
     /// `provisionalCoseIds()`: the composites with a COSE identifier, every
     /// one of which is provisional (#2635), in Node's order.
+    #[tracing::instrument(level = "trace", skip_all)]
     pub fn provisional_cose_names(&self) -> Vec<&str> {
         self.cose_ids("cose")
             .into_iter()
@@ -454,6 +455,7 @@ impl Registry {
     }
 
     /// `compositeJoseNames()`, in the registry's order.
+    #[tracing::instrument(level = "trace", skip_all)]
     pub fn composite_jose_names(&self) -> Vec<String> {
         self.rows
             .iter()

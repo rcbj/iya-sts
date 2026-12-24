@@ -167,7 +167,7 @@ struct No {
     status: u16,
     code: ErrorCode,
     message: String,
-    more: Option<(&'static str, Json)>,
+    more: Option<Box<(&'static str, Json)>>,
     headers: Vec<(&'static str, String)>,
 }
 
@@ -193,7 +193,7 @@ impl No {
         let mut body = json!({
             "errors": [{ "message": self.message }], "message": self.message,
         });
-        if let Some((name, value)) = self.more {
+        if let Some((name, value)) = self.more.map(|one| *one) {
             body[name] = value;
         }
         let mut out = pretty(self.status, JSON, &body);
@@ -294,7 +294,7 @@ fn conforms(what: &str, checked: &Report) -> Result<(), No> {
         .iter()
         .map(|one| json!({ "where": one.member, "message": one.message }));
     Err(No {
-        more: Some(("problems", problems.collect())),
+        more: Some(Box::new(("problems", problems.collect()))),
         ..no(
             400,
             codes::STS_VC_0102,

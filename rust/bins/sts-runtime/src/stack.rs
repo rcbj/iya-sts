@@ -1616,6 +1616,7 @@ impl Stack {
             units: self.units.clone(),
             load: self.load.clone(),
             challenges: self.enroll.est.challenges(),
+            authn: self.signin.api.clone(),
         });
         if self.pki.set(authority).is_err() {
             tracing::debug!("pki: the authority was already made.");

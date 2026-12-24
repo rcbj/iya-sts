@@ -615,6 +615,12 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetUserVerifications
         | Operation::RecordUserVerification
         | Operation::RemoveUserVerification
+        | Operation::GetUserSelfIssuedSubjects
+        | Operation::GetUserPublishedDids
+        | Operation::EnrolUserSelfIssuedSubject
+        | Operation::RemoveUserSelfIssuedSubject
+        | Operation::SetUserPreferredSelfIssuedSubject
+        | Operation::DeactivateUserPublishedDid
         | Operation::GetNewDeviceForm => Some(Handler::Family),
         Operation::PostAdminTransactions
         | Operation::PostAdminTransactionsStatus

@@ -29,6 +29,7 @@ use sts_oauth::identity_assurance::{ATTRIBUTE, VERIFIABLE_CLAIMS};
 use crate::account_events::Change;
 use crate::admin_api::LiveDir;
 use crate::family::{Family, Shared};
+use crate::family_oid4vc::person_dids::Turn;
 
 pub(crate) mod retention;
 
@@ -116,7 +117,14 @@ impl Verifications {
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
         let due = retention::Due::declare(&shared.deps);
         shared.deps.signals.followed_by(due.clone());
-        Arc::new(Verifications { shared, due })
+        let me = Arc::new(Verifications {
+            shared: shared.clone(),
+            due,
+        });
+        if shared.verifications.set(Arc::downgrade(&me)).is_err() {
+            tracing::debug!("identity-assurance: declared twice.");
+        }
+        me
     }
 
     fn frameworks(&self) -> Vec<String> {
@@ -168,24 +176,69 @@ impl Verifications {
     // One act on a person's list: `f` answers what it is to be.
     fn act<T>(
         &self,
+        turn: Turn,
         who: &str,
         mut f: impl FnMut(&[Json]) -> Result<(T, Vec<Json>), String>,
     ) -> Result<(T, Written), String> {
         let realm = sts_core::realm::current_id();
-        self.shared.door.act_in_turn(
-            |dir| {
-                let mut tree = dir.tree();
-                let r = LiveDir::realm_index(&tree, &realm)
+        let act = |dir: &Arc<LiveDir>| {
+            let read = |tree: &Directory| -> Result<_, String> {
+                let r = LiveDir::realm_index(tree, &realm)
                     .ok_or_else(|| NOT_STORED.to_string())?;
-                let before = held(&tree, r, who).unwrap_or_default();
+                Ok((r, held(tree, r, who).unwrap_or_default()))
+            };
+            // `f` reads the person's claims through a view of its own, so
+            // the tree is let go of while it does; it is asked again where
+            // the list moved meanwhile.
+            loop {
+                let (_, before) = read(&dir.tree())?;
                 let (done, after) = f(&before)?;
+                let mut tree = dir.tree();
+                let (r, now) = read(&tree)?;
+                if now != before {
+                    continue;
+                }
                 if !write(&mut tree, r, who, &after) {
                     return Err(NOT_STORED.to_string());
                 }
-                Ok((done, Written { before, after }))
-            },
-            || NOT_STORED.to_string(),
-        )
+                return Ok((done, Written { before, after }));
+            }
+        };
+        let not_stored = || NOT_STORED.to_string();
+        match turn {
+            Turn::Held => self.shared.door.act_in_turn(act, not_stored),
+            Turn::Wanted => self.shared.door.act(act, not_stored),
+        }
+    }
+
+    /// `recordAutomatic()`: what a sign-in verified of the claims it was
+    /// `presented`. A sign-in stands whether or not this is kept.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn record_automatic(
+        &self,
+        who: &str,
+        by: &ida::Verified<'_>,
+        presented: &Map<String, Json>,
+    ) {
+        let settings = &self.shared.deps.settings;
+        let on = "oauth2.idaAutomaticVerifications";
+        if settings.value_of(on) != SettingValue::Bool(true) {
+            return;
+        }
+        let frameworks = self.frameworks();
+        let framework = frameworks.first().map(String::as_str);
+        let now = chrono::Utc::now().timestamp_millis();
+        let done = self.act(Turn::Wanted, who, |held| {
+            ida::automatic(by, presented, framework, held, now, |names| {
+                self.current(who, names)
+            })
+        });
+        match done {
+            Ok((_, written)) => self.announce(who, &written),
+            Err(why) => tracing::debug!(
+                "identity-assurance: nothing recorded for {who}: {why}"
+            ),
+        }
     }
 
     /// `announce()`: what the write moved is said once it is kept.
@@ -249,7 +302,7 @@ impl Verifications {
         let by = asked.caller.map_or("", |c| c.name.as_str());
         let frameworks = self.frameworks();
         let now = chrono::Utc::now().timestamp_millis();
-        let done = self.act(who, |held| {
+        let done = self.act(Turn::Held, who, |held| {
             ida::record(who, &input, by, &frameworks, held, now, |names| {
                 self.current(who, names)
             })
@@ -295,7 +348,7 @@ impl Verifications {
     fn remove(&self, asked: &Asked<'_>, who: &str) -> Answered {
         let id = string_or(asked.body.get("id"), "");
         let id = trim(&id);
-        let done = self.act(who, |held| {
+        let done = self.act(Turn::Held, who, |held| {
             let kept = ida::without(held, id).ok_or_else(|| {
                 format!(
                     "no verification with that id is recorded for \"{who}\"."

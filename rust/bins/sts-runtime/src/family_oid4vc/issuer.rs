@@ -43,7 +43,7 @@ use sts_oid4vc::status::tsl_mdoc_uri;
 use sts_oid4vc::{js, VcError, VcResult};
 
 use super::keys::{RealmJose, CREDENTIAL, SIGNED_METADATA};
-use super::ports::{ByStatus, NoKem, NoneHosted, Trusted};
+use super::ports::{ByStatus, NoKem, Trusted};
 use super::stores::Stores;
 use super::{
     answer, compact, last_segment, now_ms, plain, pretty, refused, Arrived, Vc,
@@ -648,7 +648,7 @@ impl Vc {
                 issuer: &issuer,
                 nonces: &nonces,
                 attesters: &me.trusted(),
-                hosted: &NoneHosted,
+                hosted: &*me.shared.dids,
                 resolver: &Resolver::new(&dids),
             }
             .verify(&proofs, batch)

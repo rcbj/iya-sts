@@ -47,6 +47,7 @@ use crate::ports::{PostLogin, SignInFacts};
 mod partners;
 mod passkeys;
 pub mod roles;
+pub mod wallet;
 pub use passkeys::POST_LOGIN_PATH;
 
 /// The screen.

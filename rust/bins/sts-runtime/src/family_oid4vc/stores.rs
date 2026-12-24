@@ -31,7 +31,7 @@ use sts_oid4vc::ports::{Claimed, OneTimeValues};
 use sts_oid4vc::proofs::{NonceStore, NONCE_CLAIM};
 use sts_oid4vc::status::{Entries, Row, RowEdit};
 use sts_oid4vc::vp_answer::TransactionStore;
-use sts_oid4vc::vp_request::{Transaction, RESPONSE_KID};
+use sts_oid4vc::vp_request::{FetchedBy, Transaction, RESPONSE_KID};
 
 /// `vc_verifier_config.state`: what the Verifier asks for.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -326,6 +326,20 @@ impl Stores {
     ) -> Vec<Transaction> {
         let all = self.transactions.entries().into_iter();
         all.map(|(_, one)| one).filter(|one| wanted(one)).collect()
+    }
+
+    /// Who fetched a sign-in's request: the first who did, whoever asks
+    /// again.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn note_fetch(&self, state: &str, by: FetchedBy) {
+        let mut by = Some(by);
+        self.transactions.update(state, |tx| {
+            if let Some(one) = &mut tx.sign_in {
+                if one.fetched_by.is_none() {
+                    one.fetched_by = by.take();
+                }
+            }
+        });
     }
 
     fn forget(&self, old: &Transaction) {

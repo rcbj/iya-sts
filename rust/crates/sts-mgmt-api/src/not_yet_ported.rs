@@ -54,8 +54,6 @@ macro_rules! not_yet_ported {
         | Operation::RotateSigningKeysEmergency
         | Operation::GetMetrics
         | Operation::GetUserAppPasswords
-        | Operation::GetUserSelfIssuedSubjects
-        | Operation::GetUserPublishedDids
         | Operation::ClearUserEmailFactor
         | Operation::SetUserAudSub
         | Operation::SetUserMail
@@ -66,10 +64,6 @@ macro_rules! not_yet_ported {
         | Operation::RotateServiceAccountPassword
         | Operation::ExportUserLdif
         | Operation::ImportUserLdif
-        | Operation::EnrolUserSelfIssuedSubject
-        | Operation::RemoveUserSelfIssuedSubject
-        | Operation::SetUserPreferredSelfIssuedSubject
-        | Operation::DeactivateUserPublishedDid
         | Operation::CreateUserAppPassword
         | Operation::RevokeUserAppPassword
         | Operation::BeginUserPasskeyUpgrade

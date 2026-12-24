@@ -99,9 +99,12 @@ pub enum Field {
     /// A certificate sign-in binding (`stsCertificateBinding`), in its
     /// canonical form.
     CertificateBinding,
+    /// A self-issued subject a person has (`stsSelfIssuedSubject`), as
+    /// written: a DID or a key's thumbprint. The value is JSON.
+    SelfIssued,
 }
 
-const FIELDS: usize = 22;
+const FIELDS: usize = 23;
 
 /// The attribute [`Field::DecryptionKey`] files.
 const DECRYPTION_CERTIFICATE: &str = "wstrustdecryptioncertificate";
@@ -342,6 +345,12 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     let bindings = entry.values("stscertificatebinding").iter();
     for one in bindings.filter_map(|v| binding_value_of(v)) {
         put(Field::CertificateBinding, one);
+    }
+    for v in entry.values("stsselfissuedsubject") {
+        let held: Option<serde_json::Value> = serde_json::from_str(v).ok();
+        if let Some(one) = held.as_ref().and_then(|v| v["subject"].as_str()) {
+            put(Field::SelfIssued, one.to_string());
+        }
     }
     put(Field::CommonName, Directory::group_name(entry));
     let key = normalize_dn(Some(&entry.dn));

@@ -28,6 +28,7 @@ mod person;
 mod person_doors;
 mod resources;
 mod secrets;
+mod self_issued;
 mod signals;
 mod signing_keys;
 mod ssh_certificates;
@@ -671,6 +672,10 @@ impl AccountPorts for Account {
             "enrolKey" => self.enrol_key(asked),
             "removeKey" => self.drop_key(asked),
             "renameKey" => self.name_key(asked),
+            "getSelfIssued" => self.self_issued(asked),
+            "getSelfIssuedDidDocument" => self.self_issued_document(asked),
+            "removeSelfIssued" => self.change_self_issued(asked),
+            "actOnPublishedDid" => self.act_on_published_did(asked),
             "getSigningKeys" => return self.signing_keys(asked),
             "changeSigningKeys" => return self.change_signing_keys(asked),
             "getOfferableCredentials" => return self.offerable(asked),

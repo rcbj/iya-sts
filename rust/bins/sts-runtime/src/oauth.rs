@@ -1201,6 +1201,7 @@ impl OAuthStack {
             effects.clone(),
             ciba.clone(),
         );
+        let did: Arc<sts_oauth::did_claim::DidClaim> = Arc::default();
         let tokens = Arc::new(TokenEndpoint {
             settings: settings.clone(),
             mode: mode.clone(),
@@ -1245,6 +1246,7 @@ impl OAuthStack {
             crypto: parts.crypto.clone(),
             clock: Arc::new(SystemClock),
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                did: did.clone(),
                 encryption,
                 custom: Some(parts.custom.clone()),
                 register: register.clone(),
@@ -1310,6 +1312,7 @@ impl OAuthStack {
             consents: Some(consents.clone()),
             offers: Default::default(),
             fine: Default::default(),
+            did,
             servers: Some(servers.clone()),
             sightings: Default::default(),
         });

@@ -2194,6 +2194,16 @@ const JOBS = [
   // D12 (#444): a group's owners through /admin-api and an LDAP delete.
   { file: 'sts_group_owners.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): credentials bound to a did:jwk or a did:key at issuance and
+  // presentation, each `kid` a key proof may not use, and the `did` claim's
+  // setting; what sts_did_claim.js does not ask.
+  { file: 'sts_did_holder_binding.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): who holds the key of a person's published did:web (realm,
+  // download), its history by versionId and versionTime, the limit, and what
+  // is refused; what sts_person_did.js does not ask.
+  { file: 'sts_person_did_custody.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): audit export to a syslog collector and a webhook the job runs
   // (OUTBOUND_TEST_HOST), its acts and refusals; the client address on rows.
   { file: 'sts_audit_export.js', browser: false, local: true,

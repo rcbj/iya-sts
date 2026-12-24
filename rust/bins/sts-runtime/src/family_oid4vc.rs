@@ -5,21 +5,22 @@
 //! realm's DID documents and the status lists (`oid4vc/*.ts`). What a
 //! request means is `sts-oid4vc`'s; this is where its ports meet the
 //! runtime's directory, registers, keys and stores.
-//!
-//! A port with nothing behind it in this runtime REFUSES and says so where
-//! it is implemented: a person's hosted did:web is one.
 
 #[cfg(test)]
 mod admin_tests;
 mod claims_admin;
+mod did_claim;
+mod dids_admin;
 pub(crate) mod fetched;
 mod issuer;
 pub(crate) mod keys;
 #[cfg(test)]
 mod ldp_tests;
+pub(crate) mod person_dids;
 pub(crate) mod ports;
 mod publish;
 mod redeemed;
+mod sign_in;
 mod sign_out;
 mod status_admin;
 mod stores;
@@ -35,7 +36,7 @@ mod wire_tests;
 #[cfg(test)]
 pub(crate) use stores::example_row;
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use axum::extract::Request as HttpRequest;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -178,6 +179,7 @@ pub struct Vc {
     api_issued: vc_api::Issued,
     fetched: fetched::Fetched,
     rules: Arc<Rules>,
+    me: Weak<Vc>,
 }
 
 impl Vc {
@@ -195,6 +197,7 @@ impl Vc {
         let api_issued = vc_api::Issued::new(&d.lifecycle, &d.handles);
         api_issued.register(&d.caches);
         let keys = Keys::over(d);
+        did_claim::fill(&shared);
         let stores = Arc::new(stores);
         let offers = Arc::new(redeemed::Redeemed {
             settings: d.settings.clone(),
@@ -223,7 +226,8 @@ impl Vc {
         if shared.wallet.set(wallet).is_err() {
             tracing::debug!("the portal has its wallet already");
         }
-        Arc::new(Vc {
+        Arc::new_cyclic(|me| Vc {
+            me: me.clone(),
             stores,
             issues: ports::Issues(d.artifacts.clone()),
             keys,
@@ -238,7 +242,7 @@ impl Vc {
                 d.mode.clone(),
                 d.registry.clone(),
             )),
-            shared,
+            shared: shared.clone(),
         })
     }
 
@@ -372,6 +376,10 @@ impl Family for Vc {
 
     fn opened(&self, services: &Opened) {
         self.keys.opened(services);
+        services.authn.set_wallet(Arc::new(sign_in::SignInDoor {
+            vc: self.me.clone(),
+            signin: services.authn.signin.clone(),
+        }));
     }
 
     fn routes(self: Arc<Self>) -> axum::Router {
@@ -403,6 +411,7 @@ impl Family for Vc {
         const LINKAGE: &str = "/.well-known/did-configuration.json";
         route!(get, LINKAGE, Vc::did_configuration);
         route!(get, "/applications/{id}/did.json", Vc::application_did);
+        route!(get, "/users/{rid}/did.json", Vc::person_did);
         route!(get, "/oid4vci/status-lists", Vc::status_aggregation);
         route!(get, "/oid4vci/status-lists/1", Vc::token_status_list);
         route!(get, "/oid4vci/status-lists/mdoc", Vc::mdoc_status_list);
@@ -429,6 +438,9 @@ impl Family for Vc {
     }
 
     fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        if asked.family == dids_admin::FAMILY {
+            return Some(self.person_dids_admin(asked));
+        }
         if !asked.action.is_empty() {
             return match asked.family {
                 "oid4vc/verifier-request" => {

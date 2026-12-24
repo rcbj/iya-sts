@@ -25,7 +25,7 @@ use sts_oid4vc::ports::{
 use sts_oid4vc::sd_jwt::{IssuerSignatures, SdJwtVerifier};
 use sts_oid4vc::siop::{
     self, Enrolled, Enrolment, Expected, IdTokenReport, NewSubject, Pinning,
-    Proof, Siop, SubjectRegister, WebDids,
+    PinningRegister, Proof, Siop, SubjectRegister, WebDids,
 };
 use sts_oid4vc::vp_answer::{
     self, Answers, Disowned, Facts, IssuedRegister, Later, LdpPresentations,
@@ -35,6 +35,7 @@ use sts_oid4vc::vp_jwt::VpRequest;
 use sts_oid4vc::vp_request::{
     self, DcApi, MdocQuestion, NewRequest, NewSignIn, Requests, ResponseKeys,
     ResponseMode, ResponseType, SignIn, SignedClient, Transaction, Verdict,
+    Wallet,
 };
 
 use super::*;
@@ -250,11 +251,15 @@ fn transaction_of(v: &Json) -> Transaction {
                     origin: or_text(&one["origin"]),
                     encrypted: one["encrypted"] == true,
                     kids: texts(&one["kids"]),
+                    request: String::new(),
                 },
             ),
             response_code_digest: String::new(),
             outcome: None,
             completed: false,
+            wallet: Wallet::default(),
+            fetched_by: None,
+            via_dc_api: false,
         }),
     }
 }
@@ -972,6 +977,9 @@ impl SubjectRegister for Subjects {
                 .collect(),
         )
     }
+}
+
+impl PinningRegister for Subjects {
     fn pin(&self, username: &str, subject: &str, thumbprint: &str) -> Pinning {
         let mut held = self.held.lock().unwrap();
         let values = held.get_mut(username).unwrap();
@@ -1298,6 +1306,9 @@ fn sign_in_transaction() -> Transaction {
             response_code_digest: String::new(),
             outcome: None,
             completed: false,
+            wallet: Wallet::default(),
+            fetched_by: None,
+            via_dc_api: false,
         }),
         completion_uri: String::new(),
     }
@@ -1319,6 +1330,20 @@ async fn outcome_of(rows: bool) -> Outcome {
     let read = read.unwrap().unwrap();
     assert!(read.verified());
     vp_answer::sign_in_outcome(Some(&read), &desk.world, &desk.world)
+}
+
+// Node's cases give an enrolment the subject alone; here it is the key that
+// was proved, without which nothing is enrolled.
+fn proven(outcome: &Outcome, enrol: &Json) -> Outcome {
+    let mut held = serde_json::to_value(outcome).unwrap();
+    if enrol.is_object() {
+        held["Ok"]["proved"] = json!({
+            "subject": held["Ok"]["subject"], "jwk": {}, "thumbprint": "t",
+            "alg": "ES256",
+        });
+    }
+    // As the store gives it back.
+    serde_json::from_value(held).unwrap()
 }
 
 #[tokio::test]
@@ -1347,10 +1372,13 @@ async fn browsers_come_back_as_nodes_do() {
             response_code_digest: or_text(&held["responseCodeHash"]),
             outcome: match held["outcome"]["ok"].as_bool() {
                 None => None,
-                Some(true) => Some(good.clone()),
+                Some(true) => Some(proven(&good, &held["enrol"])),
                 Some(false) => Some(bad.clone()),
             },
             completed: held["completed"] == true,
+            wallet: Default::default(),
+            fetched_by: None,
+            via_dc_api: false,
         });
         let shelf = Shelf::default();
         shelf.put(&tx);

@@ -40,6 +40,7 @@ use sts_store::model::StoredEntry;
 use super::Verifications;
 use crate::account_events::Follower;
 use crate::family::FamilyDeps;
+use crate::family_oid4vc::person_dids::Turn;
 
 /// The store's handle, which is Node's.
 pub(crate) const HANDLE: &str = "identity_assurance.evidenceDue";
@@ -347,8 +348,9 @@ impl Verifications {
         if ida::without_evidence(&records, cutoff, now).0.is_empty() {
             return Ok(Vec::new());
         }
-        let done =
-            self.act(who, |held| Ok(ida::without_evidence(held, cutoff, now)));
+        let done = self.act(Turn::Held, who, |held| {
+            Ok(ida::without_evidence(held, cutoff, now))
+        });
         let (removed, written) = done?;
         self.announce(who, &written);
         Ok(removed)

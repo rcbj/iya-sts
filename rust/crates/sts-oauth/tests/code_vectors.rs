@@ -771,6 +771,7 @@ async fn the_code_flow() {
                     keys: Arc::new(NoAssertionKeys),
                 },
                 custom: None,
+                did: Arc::default(),
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),
@@ -803,6 +804,7 @@ async fn the_code_flow() {
             consents: None,
             offers: none_offered(),
             fine: Arc::default(),
+            did: Arc::default(),
             servers: None,
             sightings: Default::default(),
         };

@@ -23,6 +23,7 @@ use sts_oauth::js::{iso_instant, node_segment_json, truthy};
 use crate::checks::Checks;
 use crate::js;
 use crate::multikey::{public_jwk_of, resolve_verification_method};
+use crate::person_did::ProvedKey;
 use crate::ports::{Claimed, OneTimeValues, Settings};
 use crate::properties::{
     CLAIM_SKEW_MS, MAX_SUBJECTS, REPORTED_NAME_MAX, SKEW_S,
@@ -171,6 +172,10 @@ pub trait SubjectRegister: Send + Sync {
     fn owner_of(&self, subject: &str) -> String;
     /// `None` where the realm has no such person.
     fn list(&self, username: &str) -> Option<Vec<Enrolled>>;
+}
+
+/// The same register where a sign-in may pin a key as well.
+pub trait PinningRegister: SubjectRegister {
     /// Pins a key where none is, in one step.
     fn pin(&self, username: &str, subject: &str, thumbprint: &str) -> Pinning;
 }
@@ -202,7 +207,8 @@ pub fn client_metadata(algs: &[String]) -> Map<String, Json> {
     out
 }
 
-fn is_thumbprint(text: &str) -> bool {
+#[tracing::instrument(level = "trace", skip_all)]
+pub(crate) fn is_thumbprint(text: &str) -> bool {
     text.len() == 43
         && text
             .bytes()
@@ -457,7 +463,7 @@ pub struct Siop<'a> {
     /// The realm's accept lists.
     pub policy: &'a dyn SignaturePolicy,
     pub key_policy: KeyPolicy,
-    pub register: &'a dyn SubjectRegister,
+    pub register: &'a dyn PinningRegister,
     pub dids: &'a dyn WebDids,
     pub once: &'a dyn OneTimeValues,
     /// `mode.pinsSelfIssuedKeysOnFirstUse()`, which product answers no.
@@ -843,18 +849,7 @@ pub fn sign_in_outcome(
         Outcome::refused(Refused::new(code, key, params))
     };
     let Some(verified) = report.verified() else {
-        return Outcome::refused(match &report.refused {
-            // The sentence is not the catalog's: it is what fills the
-            // refusal.
-            Some((code, why)) => {
-                Refused::new(*code, "", vec![("reason", why.clone())])
-            }
-            None => Refused::new(
-                codes::STS_VC_0090,
-                "refusals.wallet.idTokenNotVerified",
-                Vec::new(),
-            ),
-        });
+        return not_verified(report);
     };
     let subject = &verified.subject;
     let username = register.owner_of(subject);
@@ -882,19 +877,30 @@ pub fn sign_in_outcome(
     }
 }
 
+fn not_verified(report: &IdTokenReport) -> Outcome {
+    Outcome::refused(match &report.refused {
+        // The sentence is not the catalog's: it is what fills the refusal.
+        Some((code, why)) => {
+            Refused::new(*code, "", vec![("reason", why.clone())])
+        }
+        None => Refused::new(
+            codes::STS_VC_0090,
+            "refusals.wallet.idTokenNotVerified",
+            Vec::new(),
+        ),
+    })
+}
+
 /// Whom a verified ID Token enrols its subject for: the person who asked.
 /// It is no sign-in.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn enrolment_outcome(report: &IdTokenReport, username: &str) -> Outcome {
     match report.verified() {
-        Some(one) => {
-            Outcome::signs_in(person(username.to_string(), &one.subject))
-        }
-        None => Outcome::refused(Refused::new(
-            codes::STS_VC_0090,
-            "refusals.wallet.idTokenNotVerified",
-            Vec::new(),
-        )),
+        Some(one) => Outcome::signs_in(Person {
+            proved: Some(ProvedKey::of(one)),
+            ..person(username.to_string(), &one.subject)
+        }),
+        None => not_verified(report),
     }
 }
 
@@ -906,11 +912,14 @@ fn person(username: String, subject: &str) -> Person {
         acr: "1".into(),
         key_storage: "".into(),
         format: "siopv2".to_string(),
+        holder_key: String::new(),
+        proved: None,
     }
 }
 
 /// `slice(0, most)`, in UTF-16 units and whole characters.
-fn cut(text: &str, most: usize) -> String {
+#[tracing::instrument(level = "trace", skip_all)]
+pub(crate) fn cut(text: &str, most: usize) -> String {
     let mut left = most;
     text.chars()
         .take_while(|c| {
