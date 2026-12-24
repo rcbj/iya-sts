@@ -610,11 +610,12 @@ function release(scopeId, caId, serialHex) {
   pki.saveRow(id, row);
   if (id === pki.SERVICE_SCOPE && String(caId) === 'root') {
     // And off a row an earlier release kept it on, or the next start would
-    // put it back (#3228).
+    // put it back (#3228). Saved in the caller's operation, as the row above
+    // is, so both are committed or neither.
     ['', pki.PROCESS_SCOPE].forEach(function (from) {
       dropRootHolds(from, function (one) {
         return normalSerial(one.serialHex) === normalSerial(serialHex);
-      });
+      }, pki.saveRow);
     });
   }
   log.info('pki: the hold on certificate ' + normalSerial(serialHex) +
@@ -745,8 +746,8 @@ function holdsLeftBehind(id) {
 }
 
 // Takes the holds `which` answers true for off the Root's entries of a row
-// that is not the Root's.
-function dropRootHolds(id, which) {
+// that is not the Root's, and saves the row with `save`.
+function dropRootHolds(id, which, save) {
   log.debug("Entering dropRootHolds().");
   const row = rowFor(id);
   const list = (row && row.revoked && row.revoked.root) || [];
@@ -755,7 +756,7 @@ function dropRootHolds(id, which) {
   });
   if (kept.length !== list.length) {
     row.revoked = Object.assign({}, row.revoked, { root: kept });
-    pki.recordOnRow(id, row);
+    save(id, row);
   }
   log.debug("Leaving dropRootHolds(). " + (list.length - kept.length));
 }
@@ -842,7 +843,7 @@ async function adoptUnderClaim(claimedAt) {
       const done = holdsLeftBehind(id);
       dropRootHolds(id, function (one) {
         return done.indexOf(one) >= 0;
-      });
+      }, pki.recordOnRow);
     });
     failed = await rootAdoptionCommitted();
   }
