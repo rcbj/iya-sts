@@ -37,7 +37,7 @@ const NAME_USER = 'Name the user.';
 const NAME_AGENT = 'Name the agent.';
 const NAME_HOLD = 'Name the hold.';
 const NO_HOLD = 'No such hold.';
-const FULL = 'This realm has no room for another hold. Restore one ' +
+const FULL = 'This realm has no room for another hold. Lift one ' +
   'first.';
 const HELD = 'That agent is held on this host.';
 const CODE_HOST = 'STS-AGENT-0215';
