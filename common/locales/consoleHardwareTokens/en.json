@@ -24,6 +24,7 @@
   "maybeDuplicate": "This device may have a second record:",
   "duplicateWhat": "The same serial number is on another record, and one of the two names no maker or spells it another way. If they are one device, merge them: everything on both is kept on one record. If either was reported lost, the credentials on the other are retired. A merge cannot be undone. If they are two devices, leave them.",
   "merge": "Merge",
+  "mergeConfirm": "They are one device. This cannot be undone.",
   "oath.noMaker": "The seed file named no maker.",
   "oath.maker": "Maker's name",
   "oath.nameMaker": "Name the maker",

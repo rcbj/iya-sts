@@ -603,6 +603,10 @@
     "en": "1818ef5b269a52cd",
     "text": "管理员合并了同一设备的两条硬件令牌记录"
   },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "管理员填写了一个硬件令牌的制造商"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "某个硬件令牌已从某人的条目中移除，其在该令牌上的凭据也已离开登记簿"

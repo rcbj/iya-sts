@@ -603,6 +603,10 @@
     "en": "1818ef5b269a52cd",
     "text": "Två poster för en och samma maskinvarutoken slogs ihop av en administratör"
   },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "Tillverkaren av en maskinvarutoken angavs av en administratör"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "En maskinvarutoken togs bort från en persons post, och personens autentiseringsuppgifter på den lämnade registret"

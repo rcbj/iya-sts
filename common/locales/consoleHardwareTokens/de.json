@@ -24,6 +24,7 @@
   "maybeDuplicate": "Dieses Gerät hat möglicherweise einen zweiten Eintrag:",
   "duplicateWhat": "Dieselbe Seriennummer steht in einem anderen Eintrag, und einer der beiden nennt keinen Hersteller oder schreibt ihn anders. Wenn es sich um ein Gerät handelt, führen Sie die Einträge zusammen: Alles aus beiden bleibt in einem Eintrag erhalten. Wurde einer als verloren gemeldet, werden die Anmeldedaten des anderen zurückgezogen. Eine Zusammenführung kann nicht rückgängig gemacht werden. Sind es zwei Geräte, lassen Sie die Einträge, wie sie sind.",
   "merge": "Zusammenführen",
+  "mergeConfirm": "Es ist ein und dasselbe Gerät. Dies kann nicht rückgängig gemacht werden.",
   "oath.noMaker": "Die Seed-Datei nannte keinen Hersteller.",
   "oath.maker": "Name des Herstellers",
   "oath.nameMaker": "Hersteller angeben",

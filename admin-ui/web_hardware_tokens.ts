@@ -122,6 +122,30 @@ class HardwareTokensPage {
   }
 
   /**
+   * That a file named no maker (#3195), and the form that names it.
+   *
+   * @param t - the translator
+   * @param key - the token's key
+   * @param action - the act, or '' where it cannot be named here
+   * @returns the HTML
+   */
+  static makerNote(t: Json, key: string, action: string): string {
+    const esc = WebKit.esc;
+    const label = esc(t.text('consoleHardwareTokens.oath.maker'));
+    return '<br><strong>' + t.html('consoleHardwareTokens.oath.noMaker') +
+      '</strong>' + (action
+        ? ' <form method="post" action="' + PAGE + '" class="inline">' +
+          '<input type="hidden" name="action" value="' + action + '">' +
+          '<input type="hidden" name="key" value="' + esc(key) + '">' +
+          '<input type="text" name="manufacturer" size="16" ' +
+          'maxlength="128" required aria-label="' + label +
+          '" placeholder="' + label + '">' +
+          '<button type="submit">' +
+          t.html('consoleHardwareTokens.oath.nameMaker') +
+          '</button></form>' : '');
+  }
+
+  /**
    * That a token's device may have a second record (#3195), and in the list
    * of them a Merge for each: the record that names a maker stays.
    *
@@ -139,7 +163,7 @@ class HardwareTokensPage {
     return '<br><strong>' +
       t.html('consoleHardwareTokens.maybeDuplicate') + '</strong>' +
       others.map(function (other: string): string {
-        const swap = /^(unknown\/|aaguid:)/.test(String(r.key));
+        const swap = !r.namesMaker;
         return '<br><code>' + esc(other) + '</code>' + (c.write
           ? ' <form method="post" action="' + PAGE + '" class="inline">' +
             '<input type="hidden" name="action" value="merge">' +
@@ -147,6 +171,9 @@ class HardwareTokensPage {
             esc(swap ? other : r.key) + '">' +
             '<input type="hidden" name="duplicate" value="' +
             esc(swap ? r.key : other) + '">' +
+            // The browser asks for the tick: a merge cannot be undone.
+            '<label><input type="checkbox" required> ' +
+            t.html('consoleHardwareTokens.mergeConfirm') + '</label> ' +
             '<button class="danger" type="submit">' +
             t.html('consoleHardwareTokens.merge') + '</button></form>' : '');
       }).join('');
@@ -186,6 +213,8 @@ class HardwareTokensPage {
         (r.sameSerialCheck === 'unchecked' ? '<br><small>' +
           t.html('consoleHardwareTokens.sameSerialUnchecked') + '</small>'
           : '') +
+        (r.vendor === 'unknown' ? HardwareTokensPage.makerNote(t, r.key,
+          c.write ? 'name-maker' : '') : '') +
         HardwareTokensPage.duplicateNote(t, r, c) +
         '</td><td>' + HardwareTokensPage.lossForms(t, r, c) + '</td></tr>';
     }).join('');
@@ -577,20 +606,8 @@ class HardwareTokensPage {
           t.html('consoleHardwareTokens.oath.remove') + '</button></form>'
         : '';
       // #3195: a file that named no maker.
-      const maker = r.vendor ? '' : '<br><strong>' +
-        t.html('consoleHardwareTokens.oath.noMaker') + '</strong>' +
-        (r.status === 'unassigned' && c.write
-          ? ' <form method="post" action="' + PAGE + '" class="inline">' +
-            '<input type="hidden" name="action" value="name-oath-maker">' +
-            '<input type="hidden" name="key" value="' + esc(r.key) + '">' +
-            '<input type="text" name="manufacturer" size="16" ' +
-            'maxlength="128" required aria-label="' +
-            esc(t.text('consoleHardwareTokens.oath.maker')) +
-            '" placeholder="' +
-            esc(t.text('consoleHardwareTokens.oath.maker')) + '">' +
-            '<button type="submit">' +
-            t.html('consoleHardwareTokens.oath.nameMaker') +
-            '</button></form>' : '');
+      const maker = r.vendor ? '' : HardwareTokensPage.makerNote(t, r.key,
+        r.status === 'unassigned' && c.write ? 'name-oath-maker' : '');
       return '<tr><td>' + esc(r.model || r.vendor) + '<br><small><code>' +
         esc(r.key) + '</code></small>' + maker + '</td><td><code>' +
         esc(r.kind) +

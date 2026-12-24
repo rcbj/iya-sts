@@ -24,6 +24,7 @@
   "maybeDuplicate": "Es posible que este dispositivo tenga un segundo registro:",
   "duplicateWhat": "El mismo número de serie está en otro registro, y uno de los dos no indica el fabricante o lo escribe de otra forma. Si son un solo dispositivo, combínelos: todo lo de ambos se conserva en un registro. Si uno se notificó como perdido, se retiran las credenciales del otro. La combinación no se puede deshacer. Si son dos dispositivos, déjelos como están.",
   "merge": "Combinar",
+  "mergeConfirm": "Son un solo dispositivo. Esto no se puede deshacer.",
   "oath.noMaker": "El archivo de semillas no indicaba el fabricante.",
   "oath.maker": "Nombre del fabricante",
   "oath.nameMaker": "Indicar el fabricante",

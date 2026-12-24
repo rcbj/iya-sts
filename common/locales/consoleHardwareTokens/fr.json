@@ -24,6 +24,7 @@
   "maybeDuplicate": "Cet appareil a peut-être un second enregistrement :",
   "duplicateWhat": "Le même numéro de série figure sur un autre enregistrement, et l’un des deux n’indique pas de fabricant ou l’écrit autrement. S’il s’agit d’un seul appareil, fusionnez-les : tout ce que contiennent les deux est conservé dans un seul enregistrement. Si l’un a été signalé perdu, les identifiants de l’autre sont retirés. Une fusion est irréversible. S’il s’agit de deux appareils, laissez-les tels quels.",
   "merge": "Fusionner",
+  "mergeConfirm": "Il s’agit d’un seul appareil. Cette action est irréversible.",
   "oath.noMaker": "Le fichier de semences n’indiquait pas de fabricant.",
   "oath.maker": "Nom du fabricant",
   "oath.nameMaker": "Indiquer le fabricant",

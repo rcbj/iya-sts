@@ -235,7 +235,7 @@ async function test() {
         "inventory refuses a caller with no token", function () {
     const paths = Object.keys((doc.json && doc.json.paths) || {});
     ["/oath", "/import-pskc", "/assign-oath", "/name-oath-maker",
-     "/remove-oath", "/merge"]
+     "/remove-oath", "/merge", "/name-maker"]
       .forEach(function (p) {
         assert.ok(paths.indexOf(OPERATION + p) >= 0,
                   OPERATION + p + " is not in the document");
@@ -450,13 +450,47 @@ async function test() {
                            { key: gone + "/1", username: person });
     const bareMerge = await post("merge", { key: kept, duplicate: gone },
                                  { bare: true });
+    // The job that marks them runs every few minutes; here, now.
+    const queued = await send("POST", "/admin-api/scheduler/run",
+      { json: { job: "hardware-tokens.entries" } });
+    let seen = null;
+    let maybe = null;
+    for (let i = 0; i < 120 && !seen; i += 1) {
+      maybe = await send("GET", OPERATION + "?status=duplicate&per=300");
+      seen = ((maybe.json || {}).tokens || []).filter(function (r) {
+        return r.key === gone && r.duplicateOf.indexOf(kept) >= 0;
+      })[0] || null;
+      if (!seen) {
+        await new Promise(function (resolve) {
+          setTimeout(resolve, 500);
+        });
+      }
+    }
     const wrongWay = await post("merge", { key: gone, duplicate: kept });
     const noSuch = await post("merge",
       { key: kept, duplicate: "unknown/none-" + RUN });
     const merged = await post("merge", { key: kept, duplicate: gone });
     const left = await send("GET", OPERATION + "?q=" +
                             encodeURIComponent(both.toUpperCase()));
-    const maybe = await send("GET", OPERATION + "?status=duplicate");
+    const repeated = await post("merge", { key: kept, duplicate: gone });
+    const relabelled = await post("name-maker",
+      { key: kept, manufacturer: "Other Vendor" });
+    const unnamed = "L-" + RUN;
+    await load(unnamed, true);
+    await post("assign-oath",
+               { key: "unknown/" + unnamed + "/1", username: person });
+    const makerNamed = await post("name-maker",
+      { key: "unknown/" + unnamed, manufacturer: "Run Vendor" });
+    const noMaker = await post("name-maker",
+      { key: "unknown/" + unnamed, manufacturer: "--" });
+    check("the maker of a device's record is named once", function () {
+      assert.strictEqual(makerNamed.status, HttpStatus.OK, makerNamed.raw);
+      assert.strictEqual(makerNamed.json.token.namesMaker, true);
+      assert.strictEqual(makerNamed.json.token.vendor, "run-vendor");
+      assert.strictEqual(relabelled.status, HttpStatus.CONFLICT,
+                         relabelled.raw);
+      assert.strictEqual(noMaker.status, HttpStatus.BAD_REQUEST, noMaker.raw);
+    });
     check("two records of one device are merged by an administrator, and " +
           "one is left", function () {
       assert.strictEqual(one.status, HttpStatus.OK, one.raw.slice(0, 400));
@@ -471,10 +505,12 @@ async function test() {
       assert.deepStrictEqual(left.json.tokens.map(function (r) {
         return r.key;
       }), [kept], left.raw.slice(0, 600));
-      assert.strictEqual(maybe.status, HttpStatus.OK,
-                         maybe.raw.slice(0, 300));
+      assert.ok(seen, "the pair was never listed: the job answered " +
+                queued.status + " " + queued.raw.slice(0, 300) +
+                ", the list " + maybe.raw.slice(0, 600));
+      assert.strictEqual(repeated.status, HttpStatus.OK, repeated.raw);
       assert.ok(!/STS-[A-Z]+-\d{4}/.test([noName, nobody, twiceNamed,
-        wrongWay, noSuch, merged].map(function (r) {
+        wrongWay, noSuch, merged, relabelled, noMaker].map(function (r) {
         return r.raw;
       }).join(" ")));
     });

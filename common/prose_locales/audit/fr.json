@@ -603,6 +603,10 @@
     "en": "1818ef5b269a52cd",
     "text": "Deux enregistrements de jeton matériel d’un même appareil ont été fusionnés par un administrateur"
   },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "Le fabricant d’un jeton matériel a été indiqué par un administrateur"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Un jeton matériel a été retiré de l’entrée d’une personne, et ses identifiants sur ce jeton ont quitté le registre"

@@ -603,6 +603,10 @@
     "en": "1818ef5b269a52cd",
     "text": "دمج أحد المسؤولين سجلَّي رمز مادي لجهاز واحد"
   },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "حدد أحد المسؤولين صانع رمز مادي"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "أُزيل رمز مادي من إدخال شخص، وغادرت بيانات اعتماده عليه السجل"

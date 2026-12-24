@@ -14968,8 +14968,16 @@ this directory has to know beside it:
   earlier release wrote is indexed as written until the `serials` pass has
   read it. `unknown` is the maker of an import that named none and joins
   nothing: `mayBeOne()` says it may be another record's device, which lists it
-  (`twins`) and never merges it. **`twins` is settled by the entries job, not at
-  the write**: two nodes writing at once would each see no other. `merge()`
+  (`twins`) and never merges it, and refuses either to a new person while the
+  other is held or lost (`unnamedRefusal()`, both ways round; `nameMaker()` is
+  the way out, on the inventory's row or the device's record). **`twins` is
+  settled by the entries job, not at the write**: two nodes writing at once
+  would each see no other. **It carries a count, because every flush merges
+  with the stored row**: a mark that only said `check` came back from the store
+  after every answer, and the list stayed empty on postgres while the
+  in-memory tests passed. Anything a merge must let go of needs the same.
+  `merge()` takes the device's lock and **a loss report does not, since it must
+  never wait**, so a merge reads both records again after its commit. It
   keeps `mergedKeys`, so a session or a certificate naming the old key still
   finds the record (`byKey()`), and `mergedVendors`, which a block and an
   unblock cover too. Both are on the entry's value, or a rebuild would lose

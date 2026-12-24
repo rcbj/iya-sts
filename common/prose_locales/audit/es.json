@@ -603,6 +603,10 @@
     "en": "1818ef5b269a52cd",
     "text": "Un administrador combinó dos registros de token de hardware de un mismo dispositivo"
   },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "Un administrador indicó el fabricante de un token de hardware"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Se quitó un token de hardware de la entrada de una persona, y sus credenciales en él salieron del registro"

@@ -79,8 +79,8 @@ interface HardwareTokensApiDeps {
 }
 
 // The acts, in the order the unknown-action sentence names them.
-const ACTIONS = ['lost', 'unblock', 'merge', 'enrol-piv', 'recover-key',
-                 'revoke-ssh', 'issue-ssh'];
+const ACTIONS = ['lost', 'unblock', 'merge', 'name-maker', 'enrol-piv',
+                 'recover-key', 'revoke-ssh', 'issue-ssh'];
 
 const BASE = '/admin-api';
 
@@ -366,9 +366,10 @@ class HardwareTokensApi {
     const code = errorCodes.codeOf(result);
     helpers.log.debug("Leaving HardwareTokensApi.lossStatus().");
     return ['STS-HWTOKEN-0006', 'STS-HWTOKEN-0022',
-            'STS-HWTOKEN-0031'].indexOf(code) >= 0 ? HttpStatus.CONFLICT
-      : (['STS-HWTOKEN-0020', 'STS-HWTOKEN-0021',
-          'STS-HWTOKEN-0030'].indexOf(code) >= 0 ? HttpStatus.BAD_REQUEST
+            'STS-HWTOKEN-0031', 'STS-HWTOKEN-0033'].indexOf(code) >= 0
+      ? HttpStatus.CONFLICT
+      : (['STS-HWTOKEN-0020', 'STS-HWTOKEN-0021', 'STS-HWTOKEN-0030',
+          'STS-HWTOKEN-0032'].indexOf(code) >= 0 ? HttpStatus.BAD_REQUEST
                                                  : HttpStatus.NOT_FOUND);
   }
 
@@ -447,6 +448,51 @@ class HardwareTokensApi {
         errors: ['The two hardware tokens could not be merged.'] });
     });
     log.debug("Leaving HardwareTokensApi.merge().");
+  }
+
+  // What an answer adds where naming a maker lets a token go (#3195).
+  private static ofOthers(others: string[]): string {
+    helpers.log.debug("Entering HardwareTokensApi.ofOthers().");
+    helpers.log.debug("Leaving HardwareTokensApi.ofOthers().");
+    return others.length ? ' Its serial number is also on ' +
+      others.join(', ') + ', which is now taken for another maker\'s device. ' +
+      'If it is the same device, report this one too.' : '';
+  }
+
+  /**
+   * Answers `name-maker` (#3195): the maker of a record that names none.
+   *
+   * @param res - the response
+   * @param actor - the token's subject
+   * @param body - the parsed body, `{ key, manufacturer }`
+   */
+  nameMaker(res: Json, actor: string, body: Json): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering HardwareTokensApi.nameMaker().");
+    const self = this;
+    this.deps.loadTokens().nameMaker({ key: String(body.key || ''),
+      manufacturer: String(body.manufacturer || ''), actor: actor, via: 'api'
+    }).then(function (result: Json): void {
+      if (!result.ok) {
+        // error-code: none — the act's own code, read off the result
+        codes.mark(res, codes.codeOf(result) || 'STS-HWTOKEN-0005');
+        self.sendJson(res, HardwareTokensApi.lossStatus(result), {
+          ok: false, errors: result.errors || [String(result.error || '')] });
+        return;
+      }
+      self.sendJson(res, HttpStatus.OK, { ok: true,
+        message: 'The maker of hardware token ' + result.token.key + ' is ' +
+          result.token.vendor + '.' +
+          HardwareTokensApi.ofOthers(result.others),
+        token: result.token });
+    }, function (e: any): void {
+      log.error(codes.tag('STS-HWTOKEN-0013') + 'the naming of a maker ' +
+                'failed: ' + ((e && e.message) || e));
+      codes.mark(res, 'STS-HWTOKEN-0013');
+      self.sendJson(res, HttpStatus.INTERNAL_SERVER_ERROR, { ok: false,
+        errors: ['The maker could not be named.'] });
+    });
+    log.debug("Leaving HardwareTokensApi.nameMaker().");
   }
 
   // A TOKEN AN ADMINISTRATOR GAVE A PERSON IS A CREDENTIAL ADDED (#2163),
@@ -562,7 +608,9 @@ class HardwareTokensApi {
       } else if (action === 'name-oath-maker') {
         self.sendJson(res, HttpStatus.OK, { ok: true,
           message: 'The maker of token ' + result.token.key + ' is ' +
-                   result.token.vendor + '.', token: result.token });
+                   result.token.vendor + '.' +
+                   HardwareTokensApi.ofOthers(result.others),
+          token: result.token });
       } else {
         self.sendJson(res, 200, { ok: true,
           message: 'Token ' + result.key + ' is removed from the ' +
@@ -1052,10 +1100,11 @@ class HardwareTokensApi {
                       "action. An unblock.");
             return;
           }
-          if (action === 'merge') {
-            self.merge(res, actor, body);
+          if (action === 'merge' || action === 'name-maker') {
+            self[action === 'merge' ? 'merge' : 'nameMaker'](res, actor,
+                                                             body);
             log.debug("Leaving the management API hardware tokens " +
-                      "action. A merge.");
+                      "action. A record's.");
             return;
           }
           if (action !== 'lost') {
@@ -1140,6 +1189,7 @@ class HardwareTokensApi {
           { action: 'unblock', operationId: 'unblockHardwareToken' },
           // #3195: two records of one device.
           { action: 'merge', operationId: 'mergeHardwareTokens' },
+          { action: 'name-maker', operationId: 'nameHardwareTokenMaker' },
           // #1955 P4: the imported OATH token inventory.
           { action: 'import-pskc', operationId: 'importPskcSeedFile' },
           { action: 'assign-oath', operationId: 'assignOathToken' },

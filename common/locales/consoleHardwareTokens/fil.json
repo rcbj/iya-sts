@@ -24,6 +24,7 @@
   "maybeDuplicate": "Maaaring may ikalawang record ang device na ito:",
   "duplicateWhat": "Nasa ibang record ang parehong serial number, at ang isa sa dalawa ay walang nakasaad na gumawa o iba ang baybay nito. Kung iisang device ang mga ito, pagsamahin ang mga ito: mananatili sa isang record ang lahat ng nasa dalawa. Kung iniulat na nawala ang isa, babawiin ang mga credential ng isa pa. Hindi na mababawi ang pagsasama. Kung dalawang device ang mga ito, hayaan lang ang mga ito.",
   "merge": "Pagsamahin",
+  "mergeConfirm": "Iisang device ang mga ito. Hindi na ito mababawi.",
   "oath.noMaker": "Walang nakasaad na gumawa sa seed file.",
   "oath.maker": "Pangalan ng gumawa",
   "oath.nameMaker": "Pangalanan ang gumawa",

@@ -209,6 +209,66 @@ async function checkNoMaker(t, product) {
   log.debug("Leaving checkNoMaker().");
 }
 
+// The other way round: the nameless token was there first.
+async function checkNameless(t) {
+  log.debug("Entering checkNameless().");
+  t.log.info('=== 1b. another device, where a nameless token was first ===');
+  const nameMaker = function (key, maker) {
+    log.debug("Entering nameMaker().");
+    log.debug("Leaving nameMaker().");
+    return tokens.nameMaker({ key: key, manufacturer: maker, actor: ADMIN,
+                              via: 'api' });
+  };
+  const serial = '7100' + parseInt(RUN, 16);
+  const key = 'unknown/' + serial;
+  await load(serial, 'k1', '');
+  const own = await assign(key + '/k1', BEN);
+  t.equal(code(own) + '|' + code(await passkey(ANN, serial)),
+          '|STS-HWTOKEN-0029', '1m. A DEVICE WITH THE NUMBER OF BEN\'S ' +
+          'NAMELESS TOKEN IS REFUSED TO ANN');
+  t.equal(code(await oath.nameMaker({ key: key + '/k1',
+    manufacturer: 'Another Maker', actor: ADMIN })), 'STS-OATH-0041',
+          '1n. a token already assigned is not named in the inventory');
+  t.equal(code(await nameMaker(key, 'unknown')) + ' ' +
+          code(await nameMaker('unknown/none-' + RUN, MAKER)),
+          'STS-HWTOKEN-0032 STS-HWTOKEN-0005', '1o. nor by a word that ' +
+          'names nobody, nor one that is not there');
+  const named = await nameMaker(key, 'Another Maker');
+  t.check(named.ok && named.token.key === key && named.token.namesMaker &&
+          (await passkey(ANN, serial)).ok, '1p. ITS MAKER NAMED on its ' +
+          'record, Ann registers hers', JSON.stringify(named));
+  t.equal(code(await nameMaker(key, MAKER)), 'STS-HWTOKEN-0033',
+          '1q. and it is not named twice');
+
+  const stolen = '7200' + parseInt(RUN, 16);
+  put(BEN, stolen, 'unknown');
+  await lose('unknown/' + stolen);
+  t.equal(code(await passkey(ANN, stolen)), 'STS-HWTOKEN-0029',
+          '1r. A NAMELESS TOKEN REPORTED STOLEN: its number is refused to ' +
+          'Ann');
+  const after = await nameMaker('unknown/' + stolen, 'Another Maker');
+  const asked = function (vendor) {
+    log.debug("Entering asked().");
+    log.debug("Leaving asked().");
+    return code(blocks.refusalFor({ vendor: vendor, serial: stolen }));
+  };
+  t.check(after.ok && asked('another-maker') === 'STS-HWTOKEN-0018' &&
+          asked('unknown') === 'STS-HWTOKEN-0018' &&
+          (await passkey(ANN, stolen)).ok, '1s. named, it is blocked under ' +
+          'its maker, and Ann\'s is another device', JSON.stringify(after));
+  await tokens.unblock({ key: 'unknown/' + stolen, reason: 'found',
+                         actor: ADMIN });
+  t.equal(asked('another-maker') + asked('unknown'), '',
+          '1t. and unblocked under both names');
+  const twice = '7300' + parseInt(RUN, 16);
+  put(ANN, twice, MAKER);
+  put(ANN, twice, 'unknown');
+  t.equal(code(await nameMaker('unknown/' + twice, MAKER)),
+          'STS-HWTOKEN-0033', '1u. one whose maker has a record of that ' +
+          'number is merged instead');
+  log.debug("Leaving checkNameless().");
+}
+
 async function checkCase(t) {
   log.debug("Entering checkCase().");
   t.log.info('=== 2. one serial number, two cases ===');
@@ -275,7 +335,8 @@ async function checkListed(t) {
   const raced = '8300' + parseInt(RUN, 16);
   const row = function (vendor) {
     return { vendor: vendor, serial: raced, holder: '', credentials: [],
-             evidence: [], status: 'active', lost: null, twins: 'check',
+             evidence: [], status: 'active', lost: null,
+             twins: { n: 1, state: 'check' },
              registeredAt: '2026-11-01T10:00:00.000Z' };
   };
   register.restore('default', 'example-keys/' + raced, row('example-keys'));
@@ -400,11 +461,118 @@ async function checkRefused(t) {
           '6c. A MERGE THAT COULD NOT BE COMMITTED LEAVES BOTH RECORDS',
           JSON.stringify(half));
   const both = await Promise.all([merge(kept, gone), merge(kept, gone)]);
-  t.check(both.filter(function (one) {
+  const audited = function (key) {
+    log.debug("Entering audited().");
+    log.debug("Leaving audited().");
+    return audit.list({}).filter(function (r) {
+      return r.action === 'hardware-token.merge' &&
+        (r.detail || {}).merged === key;
+    }).length;
+  };
+  t.check(both.some(function (one) {
     return one.ok;
-  }).length === 1 && tokens.byKey(kept).credentials.length === 2,
+  }) && both.every(function (one) {
+    return one.ok || code(one) === 'STS-HWTOKEN-0031';
+  }) && tokens.byKey(kept).credentials.length === 2 && audited(gone) === 1,
           '6d. done again it is finished, once, by two at once',
           JSON.stringify(both.map(code)));
+  t.check((await merge(kept, gone)).ok && audited(gone) === 1,
+          '6e. asked once more, it answers that it is done');
+
+  const two = '9100' + parseInt(RUN, 16);
+  put(ANN, two, MAKER);
+  put(BEN, two, 'Another Maker');
+  t.equal(code(await merge('example-keys/' + two, 'another-maker/' + two)),
+          'STS-HWTOKEN-0030', '6f. TWO MAKERS\' DEVICES ARE NOT MERGED');
+
+  // What happens while the merge waits: for its lock, or for its commit.
+  const during = async function (number, when, act) {
+    log.debug("Entering during().");
+    put(ANN, number, MAKER, 'k-' + number);
+    put(ANN, number, 'unknown', 'g-' + number);
+    const deps = Cls.defaultDeps();
+    let once = true;
+    const first = async function () {
+      if (once) {
+        once = false;
+        await act('example-keys/' + number, 'unknown/' + number);
+      }
+    };
+    const one = new Cls(Object.assign({}, deps, when === 'lock'
+      ? { loadLock: function () {
+        const locks = deps.loadLock();
+        return { release: locks.release, acquire: async function (spec) {
+          await first();
+          return locks.acquire(spec);
+        } };
+      } } : { committed: async function () {
+        await first();
+        return deps.committed();
+      } }));
+    log.debug("Leaving during().");
+    return one.merge({ key: 'example-keys/' + number,
+      duplicate: 'unknown/' + number, actor: ADMIN, via: 'api' });
+  };
+  const named = await during('9200' + parseInt(RUN, 16), 'lock',
+    function (kept, gone) {
+      const row = JSON.parse(JSON.stringify(register.read('', gone).value));
+      row.vendor = 'another-maker';
+      register.restore('default', gone, row);
+    });
+  t.equal(code(named), 'STS-HWTOKEN-0030', '6g. A RECORD THAT CHANGED WHILE ' +
+          'THE LOCK WAS AWAITED is judged as it is now');
+  const lostKept = '9300' + parseInt(RUN, 16);
+  // A report made at another node, which saw only what was on it then.
+  const lostElsewhere = function (key, ref) {
+    log.debug("Entering lostElsewhere().");
+    const row = JSON.parse(JSON.stringify(register.read('', key).value));
+    row.status = 'lost';
+    row.lost = { reason: 'stolen', at: new Date().toISOString(), by: ADMIN,
+                 via: 'test', retired: [{ kind: 'hotp', ok: true,
+                                          ref: ref }] };
+    register.restore('default', key, row);
+    log.debug("Leaving lostElsewhere().");
+  };
+  const ended = await during(lostKept, 'commit', function (kept) {
+    lostElsewhere(kept, 'k-' + lostKept);
+  });
+  t.check(ended.ok && ended.token.blocked &&
+          ended.retired.concat(ended.notRetired).map(function (r) {
+            return r.ref;
+          }).join() === 'g-' + lostKept, '6h. THE RECORD THAT STAYS REPORTED ' +
+          'LOST MEANWHILE: what came to it is retired too',
+          JSON.stringify(ended));
+  const lostHere = '9500' + parseInt(RUN, 16);
+  const reached = await during(lostHere, 'commit', lose);
+  t.check(reached.ok && reached.token.blocked &&
+          !tokens.byKey('example-keys/' + lostHere).credentials.some(
+            function (c) {
+              return tokens.evidenceFor('hotp', c.ref).hardware;
+            }), '6h-ii. and here, where the report reaches both',
+          JSON.stringify(reached));
+  const lostGone = '9400' + parseInt(RUN, 16);
+  const stopped = await during(lostGone, 'commit', function (kept, gone) {
+    lostElsewhere(gone, 'g-' + lostGone);
+  });
+  t.check(code(stopped) === 'STS-HWTOKEN-0031' &&
+          !!tokens.byKey('unknown/' + lostGone) &&
+          audited('unknown/' + lostGone) === 1,
+          '6i. THE OTHER ONE REPORTED LOST MEANWHILE is left there, and the ' +
+          'audit says how far it got', JSON.stringify(stopped));
+  const finished = await merge('example-keys/' + lostGone,
+                               'unknown/' + lostGone);
+  t.check(finished.ok && finished.token.blocked, '6j. and merged again, the ' +
+          'device is lost', JSON.stringify(finished));
+
+  // The old key asked at a node that does not hold the record.
+  const other = new Cls(Cls.defaultDeps());
+  other.mergedInto = function () {
+    return '';
+  };
+  const old = await other.markLost({ key: gone, reason: 'lost',
+    actor: ADMIN, via: 'api', initiatingEntity: 'admin' });
+  t.check(old.ok && old.token.key === kept, '6k. a report by the old key ' +
+          'finds the record in the store', JSON.stringify(old));
   log.debug("Leaving checkRefused().");
 }
 
@@ -471,6 +639,7 @@ async function run(t) {
       { hotpSecondFactor: true }));
     product(true);
     await checkNoMaker(t, product);
+    await checkNameless(t);
     await checkCase(t);
     await checkListed(t);
     await checkMerge(t);

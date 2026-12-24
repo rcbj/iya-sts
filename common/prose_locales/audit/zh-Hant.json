@@ -603,6 +603,10 @@
     "en": "1818ef5b269a52cd",
     "text": "管理員合併了同一裝置的兩筆硬體權杖記錄"
   },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "管理員填寫了一個硬體權杖的製造商"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "某個硬體權杖已從某人的項目中移除，其在該權杖上的憑證也已離開登記簿"

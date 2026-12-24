@@ -742,6 +742,8 @@ const ACTIONS = [
   { action: 'hardware-token.merge', category: 'directory',
     label: 'Two hardware token records of one device were merged by an ' +
            'administrator' },
+  { action: 'hardware-token.name-maker', category: 'directory',
+    label: 'The maker of a hardware token was named by an administrator' },
   { action: 'hardware-token.entry-removed', category: 'directory',
     label: 'A hardware token was removed from a person\'s entry, ' +
            'and their credentials on it left the register' },

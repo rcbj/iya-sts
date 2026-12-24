@@ -24,6 +24,7 @@
   "maybeDuplicate": "Den här enheten kan ha en andra post:",
   "duplicateWhat": "Samma serienummer finns i en annan post, och en av de två anger ingen tillverkare eller stavar den på ett annat sätt. Om det är en och samma enhet ska du slå ihop dem: allt i båda behålls i en post. Om en av dem har anmälts som förlorad dras den andras inloggningsuppgifter in. En sammanslagning kan inte ångras. Om det är två enheter låter du dem vara.",
   "merge": "Slå ihop",
+  "mergeConfirm": "Det är en och samma enhet. Detta kan inte ångras.",
   "oath.noMaker": "Seed-filen angav ingen tillverkare.",
   "oath.maker": "Tillverkarens namn",
   "oath.nameMaker": "Ange tillverkaren",

@@ -25759,7 +25759,8 @@ const CODES = [
     summary: 'The lost-key act named a hardware token that is not in the ' +
       'realm\'s register, or (at the portal) not held by the caller ' +
       '(#1955); or a report or an unblock named a passkey or a token ' +
-      'nobody there holds (#3147).',
+      'nobody there holds (#3147), or a merge or the naming of a maker one ' +
+      'that is not there (#3195).',
     spec: 'HTTP 404 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0006',
     summary: 'The lost-key act named a hardware token already reported ' +
@@ -25798,9 +25799,9 @@ const CODES = [
       'the page\'s (#1955).',
     spec: 'HTTP 400 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0013',
-    summary: 'The hardware token list, a report or an unblock failed with ' +
-      'an unexpected error at /admin-api; the log line has the stack ' +
-      '(#1955).',
+    summary: 'The hardware token list, a report, an unblock, a merge or ' +
+      'the naming of a maker failed with an unexpected error at ' +
+      '/admin-api; the log line has the stack (#1955, #3195).',
     spec: 'HTTP 500' },
   { code: 'STS-HWTOKEN-0014',
     summary: 'The directory offered the token entries library no ' +
@@ -25892,15 +25893,16 @@ const CODES = [
       'the realm\'s, set in the default profile only (#3168).',
     spec: '' },
   { code: 'STS-HWTOKEN-0029',
-    summary: 'An imported one-time code token whose file named no maker ' +
-      'was not given to a person: its serial number is on a device that was ' +
-      'reported lost, or that somebody else holds in a realm where a device ' +
-      'has one holder. Name the token\'s maker, and assign it then (#3195).',
+    summary: 'A device was not given to a person, because it or another ' +
+      'with its serial number was imported by a file that named no maker, ' +
+      'and the other one was reported lost, or is somebody else\'s in a ' +
+      'realm where a device has one holder. Name the maker of the one that ' +
+      'has none (#3195).',
     spec: '' },
   { code: 'STS-HWTOKEN-0030',
     summary: 'Two hardware token records were not merged: their serial ' +
-      'numbers are different, one record was named twice, the record to ' +
-      'keep names no maker and the other does, or they have more ' +
+      'numbers or makers are different, one record was named twice, the ' +
+      'record to keep names no maker and the other does, or they have more ' +
       'credentials between them than one record holds (#3195).',
     spec: '' },
   { code: 'STS-HWTOKEN-0031',
@@ -25908,6 +25910,16 @@ const CODES = [
       'end: another change to the device was under way, or the store or a ' +
       'holder\'s directory entry could not be written. Merging them again ' +
       'finishes it (#3195).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0032',
+    summary: 'A maker\'s name given for a hardware token has no letter or ' +
+      'digit in it, or is "unknown"; nothing was changed (#3195).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0033',
+    summary: 'The maker of a hardware token was not named: the token has ' +
+      'one, that maker\'s device with the same serial number is on record ' +
+      'already (merge the two), or another change to it was under way ' +
+      '(#3195).',
     spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',

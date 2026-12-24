@@ -26,6 +26,8 @@
 //   F  CONCURRENCY: twenty tokens written at both nodes at once
 //   G  a device another person registered at the other node a moment ago is
 //      refused here (#3168), and one this person holds is not
+//   H  whether a device has two records (#3195) is answered once, the store
+//      holding the question when the answer is written
 //
 // What one process does is `hardware_tokens.js`'s.
 // ===========================================================================
@@ -36,7 +38,7 @@ const log = require('bunyan').createLogger({ name: 'hardware_token_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'hardware_tokens.register';
-const ASSERTIONS = 17;
+const ASSERTIONS = 20;
 const RUN = Date.now().toString(36);
 const WHO = 'htn-carol-' + RUN;
 
@@ -103,6 +105,11 @@ function sectionA(t, merge) {
       { sinceLoss: '' })] }),
     // Made at two nodes at once, each its first write.
     row({ registeredAt: at(1), holder: 'u2', credentials: [cred('e', 1)] }),
+    // Whether its device has another record, asked and answered.
+    row({ twins: { n: 1, state: 'check' } }),
+    row({ rev: 2, twins: { n: 2, state: 'yes' } }),
+    row({ rev: 2, twins: { n: 2, state: '' } }),
+    row({ twins: { n: 3, state: 'check' } }),
     // A row written before the merge.
     row({ rev: undefined, credentials: [cred('f', 0)] })].map(copy);
   const bad = [];
@@ -377,6 +384,38 @@ async function body(t, node) {
   t.equal(refs(node.stored(HANDLE, 'example-keys/g2-' + RUN)),
           ['daves', 'g-' + RUN + '-1'].join(','),
           'G. the store holds what that person has on it, and no more');
+
+  // H.
+  const mark = function (key) {
+    log.debug("Entering mark().");
+    log.debug("Leaving mark().");
+    return JSON.stringify(node.stored(HANDLE, key).twins);
+  };
+  const pair = await make('h-' + RUN);
+  const nameless = seed('h-' + RUN, 'nameless', 'unknown');
+  const alone = await make('h2-' + RUN);
+  await node.minted.flush();
+  const asked = copy(node.stored(HANDLE, pair));
+  await tokens.syncEntries();
+  await node.minted.flush();
+  t.equal([pair, nameless.token.key, alone].map(mark).join(' '),
+          '{"n":2,"state":"yes"} {"n":2,"state":"yes"} {"n":2,"state":""}',
+          'H. THE STORE HOLDS THE ANSWER, not the question it held before');
+  const listed = (await tokens.list({ status: 'duplicate' })).tokens
+    .map(function (r) {
+      return r.key;
+    });
+  t.check(listed.indexOf(pair) >= 0 &&
+          listed.indexOf(nameless.token.key) >= 0 &&
+          listed.indexOf(alone) < 0, 'H. and the two are listed',
+          listed.join(' '));
+  add('theirs')(asked);
+  asked.rev += 1;
+  node.write(HANDLE, pair, asked);
+  seed('h-' + RUN, 'mine');
+  await node.minted.flush();
+  t.equal(mark(pair), '{"n":2,"state":"yes"}', 'H. an older copy written by ' +
+          'the other node does not ask again');
   log.debug("Leaving body().");
 }
 

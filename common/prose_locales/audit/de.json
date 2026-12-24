@@ -603,6 +603,10 @@
     "en": "1818ef5b269a52cd",
     "text": "Zwei Einträge eines Hardware-Tokens für dasselbe Gerät wurden von einem Administrator zusammengeführt"
   },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "Der Hersteller eines Hardware-Tokens wurde von einem Administrator angegeben"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Ein Hardware-Token wurde vom Eintrag einer Person entfernt, und ihre Anmeldedaten darauf verließen das Register"

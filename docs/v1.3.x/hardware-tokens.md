@@ -119,7 +119,9 @@ tokens, and **Directory → Hardware tokens → OATH tokens** marks each one.
 Name the maker there, or give it with the import for every key that names none.
 Until then such a token is not given to anybody (`STS-HWTOKEN-0029`) while its
 serial number is on a device that was reported lost, or, in product mode, that
-somebody else holds.
+somebody else holds. It works the other way round too: while such a token is
+held, or was reported lost, a device with its serial number is refused to other
+people. Name the maker of a token already assigned on the first tab.
 
 **Devices that may be recorded twice are listed for you to merge.** Choose
 **May be recorded twice** as the status in **Directory → Hardware tokens**. It
@@ -129,7 +131,8 @@ there after a few minutes. **Merge** keeps the record that names the maker and
 moves every credential of the other to it.
 
 - **Merge only records of one device.** Two makers can use the same serial
-  number, and a merge cannot be undone.
+  number, and a merge cannot be undone. Records that name two different makers
+  are refused.
 - **If either record was reported lost, the device is lost:** the credentials
   on the other record are retired first, as a report retires them.
 - A merge of two people's credentials gives a device that two people hold. It
@@ -137,11 +140,14 @@ moves every credential of the other to it.
 - Nothing is merged unless an administrator does it.
 
 After an upgrade to 1.3.0 the records already there are read once, by the job
-that blocks the devices reported lost before.
+that blocks the devices reported lost before. Until it has finished, a serial
+number an earlier release recorded in mixed case is found only as it was
+written, or all in one case.
 
 **A loss report covers every record of the device** that names the same maker
 or model. A record an earlier release filed under a model alone, and one from
-a seed file, share neither: merge them, or report each of them lost.
+a seed file, share neither: merge them where they are listed as recorded
+twice, or report each of them lost.
 So do records whose makers' names differ by more than a legal form, such as
 "Example" in a seed file and "Example Technologies Co., Ltd." in the device's
 certificate.

@@ -150,6 +150,7 @@
   "audit.actions.hardware-token.lost.label": "A hardware token was reported lost and its credentials retired",
   "audit.actions.hardware-token.unblock.label": "A lost or stolen hardware token was unblocked by an administrator",
   "audit.actions.hardware-token.merge.label": "Two hardware token records of one device were merged by an administrator",
+  "audit.actions.hardware-token.name-maker.label": "The maker of a hardware token was named by an administrator",
   "audit.actions.hardware-token.entry-removed.label": "A hardware token was removed from a person's entry, and their credentials on it left the register",
   "audit.actions.hardware-token.entry-refused.label": "A token written onto a person's entry was refused and put back as recorded",
   "audit.actions.oath-token.import.label": "A vendor's PSKC seed file was imported, or refused",

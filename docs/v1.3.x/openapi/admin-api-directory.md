@@ -1182,6 +1182,7 @@ Scope: `admin:read`.
 | `tokens[].lostAt` | string | yes |  |
 | `tokens[].lostBy` | string | yes |  |
 | `tokens[].model` | string | yes |  |
+| `tokens[].namesMaker` | boolean | yes | Whether the record names the device's maker (#3195). One from a seed file that named none does not: name it with `nameHardwareTokenMaker`. |
 | `tokens[].possibleDuplicate` | boolean | yes | Whether the device may have a second record in this realm (#3195): the same serial number, and one of the two names no maker, or their makers' names are spellings of one. A few minutes pass before a new record says so. |
 | `tokens[].registeredAt` | string | yes |  |
 | `tokens[].sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |
@@ -1202,7 +1203,7 @@ Scope: `admin:read`.
 
 **Assign an imported OATH token to a person (#1955)**
 
-Gives an unassigned token to a named person: its secret becomes their credential of its kind (an HOTP token their one-time code token, a TOTP token their authenticator, replacing an app), the hardware token register records it with evidence `pskc-import`, so its codes earn amr `hwk` beside `otp` while the token is active, and the inventory drops its copy of the secret. 404 for no such token, 409 for one already assigned or retired, or one whose maker has to be named first because its serial number is on a device that was reported lost or that somebody else holds (#3195), 400 for a name with no entry or a kind the authentication policy has off.
+Gives an unassigned token to a named person: its secret becomes their credential of its kind (an HOTP token their one-time code token, a TOTP token their authenticator, replacing an app), the hardware token register records it with evidence `pskc-import`, so its codes earn amr `hwk` beside `otp` while the token is active, and the inventory drops its copy of the secret. 404 for no such token, 409 for one already assigned or retired, or one that cannot be told apart from a device that was reported lost or that somebody else holds, because one of the two names no maker (#3195), 400 for a name with no entry or a kind the authentication policy has off.
 
 **Mirrors** `POST /admin/hardware-tokens` on the admin console.
 
@@ -1870,6 +1871,7 @@ Scope: `admin:write`.
 | `token.lostAt` | string | yes |  |
 | `token.lostBy` | string | yes |  |
 | `token.model` | string | yes |  |
+| `token.namesMaker` | boolean | yes | Whether the record names the device's maker (#3195). One from a seed file that named none does not: name it with `nameHardwareTokenMaker`. |
 | `token.possibleDuplicate` | boolean | yes | Whether the device may have a second record in this realm (#3195): the same serial number, and one of the two names no maker, or their makers' names are spellings of one. A few minutes pass before a new record says so. |
 | `token.registeredAt` | string | yes |  |
 | `token.sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |
@@ -1944,7 +1946,7 @@ Scope: `admin:write`.
 
 **Merge two records of one hardware token (#3195)**
 
-One device may be on two records: a seed file that named no maker, or a maker's name spelled two ways. This keeps `key` and moves everything on `duplicate` to it: the credentials, the evidence and the holders. `duplicate` is then gone, and its key is still answered for by the one kept. **If either record was reported lost, the device is lost: the credentials on the other are retired first, as a report retires them.** It cannot be undone. 404 for a record that is not in the register; 400 where the serial numbers differ, or where `duplicate` names a maker and `key` does not; 409 where another change to the device was under way: send it again.
+One device may be on two records: a seed file that named no maker, or a maker's name spelled two ways. This keeps `key` and moves everything on `duplicate` to it: the credentials, the evidence and the holders. `duplicate` is then gone, and its key is still answered for by the one kept. Two records that name two makers are refused: they are two devices. **If either record was reported lost, the device is lost: the credentials on the other are retired first, as a report retires them.** It cannot be undone; asked again, it answers as it did. 404 for a record that is not in the register; 400 where the serial numbers or the makers differ, or where `duplicate` names a maker and `key` does not; 409 where another change to the device was under way: send it again.
 
 **Mirrors** `POST /admin/hardware-tokens` on the admin console.
 
@@ -2009,6 +2011,7 @@ Scope: `admin:write`.
 | `token.lostAt` | string | yes |  |
 | `token.lostBy` | string | yes |  |
 | `token.model` | string | yes |  |
+| `token.namesMaker` | boolean | yes | Whether the record names the device's maker (#3195). One from a seed file that named none does not: name it with `nameHardwareTokenMaker`. |
 | `token.possibleDuplicate` | boolean | yes | Whether the device may have a second record in this realm (#3195): the same serial number, and one of the two names no maker, or their makers' names are spellings of one. A few minutes pass before a new record says so. |
 | `token.registeredAt` | string | yes |  |
 | `token.sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |
@@ -2077,13 +2080,139 @@ Scope: `admin:write`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
+## POST /admin-api/hardware-tokens/name-maker
+
+`nameHardwareTokenMaker`
+
+**Name the maker of a hardware token (#3195)**
+
+For a token whose record names no maker, because the seed file it came from named none. Until it does, another device with the same serial number is refused to other people while this one is held or was reported lost. The token's `key` stays as it is. A token reported lost is then blocked under the maker's name too. 404 for no such token, 400 for a name with no letter or digit in it, 409 for a token that names its maker, or where that maker's device has a record already: merge the two.
+
+**Mirrors** `POST /admin/hardware-tokens` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `key` | string | yes | The token, `unknown/<serial>`. |
+| `manufacturer` | string | yes | The maker's name. |
+
+**200**: The maker is named.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `token` | object | yes |  |
+| `token.attested` | boolean | yes |  |
+| `token.blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
+| `token.credentials` | list | yes |  |
+| `token.credentials[].addedAt` | string | yes |  |
+| `token.credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
+| `token.credentials[].holder` | string | yes | Who registered it, by username. |
+| `token.credentials[].kind` | string | yes | `fido`, `x509`, or since #1955 P4 `hotp` or `totp` (an imported OATH token), and since P5 `yubico-otp` (later `ssh`, `openpgp`). |
+| `token.credentials[].label` | string | yes |  |
+| `token.credentials[].ref` | string | yes | The credential id, the certificate's serial in lower-case hex, or an imported OATH token's inventory key. |
+| `token.credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
+| `token.credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
+| `token.credentials[].source` | string | yes | The evidence source it was recorded from. |
+| `token.duplicateOf` | list | yes | Those records, by `key`, for `mergeHardwareTokens`. Filled only in a list asked for with `status` `duplicate`. |
+| `token.duplicateOf[]` | string |  |  |
+| `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `openpgp-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
+| `token.evidenceSources[]` | string |  |  |
+| `token.firmware` | string | yes |  |
+| `token.formFactor` | string | yes |  |
+| `token.holder` | string | yes | Who holds it, by username; empty for an entry since deleted. |
+| `token.key` | string | yes | `<vendor>/<serial>`, what `reportHardwareTokenLost` names. |
+| `token.lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
+| `token.lostAt` | string | yes |  |
+| `token.lostBy` | string | yes |  |
+| `token.model` | string | yes |  |
+| `token.namesMaker` | boolean | yes | Whether the record names the device's maker (#3195). One from a seed file that named none does not: name it with `nameHardwareTokenMaker`. |
+| `token.possibleDuplicate` | boolean | yes | Whether the device may have a second record in this realm (#3195): the same serial number, and one of the two names no maker, or their makers' names are spellings of one. A few minutes pass before a new record says so. |
+| `token.registeredAt` | string | yes |  |
+| `token.sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |
+| `token.sameSerial[]` | string |  |  |
+| `token.sameSerialCheck` | one of empty, `more`, `unchecked` | yes | What `sameSerial` leaves out: empty for nothing, `more` where the serial number is on more records than were read, `unchecked` where the register could not be read just now. |
+| `token.serial` | string | yes |  |
+| `token.shared` | boolean | yes | Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder. |
+| `token.status` | string | yes | `active` or `lost`. |
+| `token.unblockReason` | string | yes | The reason they gave, or empty. |
+| `token.unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
+| `token.unblockedBy` | string | yes | Who unblocked it, or empty. |
+| `token.updatedAt` | string | yes |  |
+| `token.vendor` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**404**: No such token in this realm's register.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**409**: The token already names its maker, or that maker's device with this serial number has a record: merge the two.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
 ## POST /admin-api/hardware-tokens/name-oath-maker
 
 `nameOathTokenMaker`
 
 **Name the maker of an imported OATH token (#3195)**
 
-For an unassigned token whose seed file named no maker. With it the token is told apart from another maker's device with the same serial number, and joined to its own. The token's `key` stays as it is. An assigned token is refused: merge its hardware token's record instead (`mergeHardwareTokens`). 404 for no such token, 400 for a name with no letter or digit in it, 409 for a token that names its maker or is not unassigned, or where the inventory has that maker's token already.
+For an unassigned token whose seed file named no maker. With it the token is told apart from another maker's device with the same serial number, and joined to its own. The token's `key` stays as it is. An assigned token is refused: name the maker of its hardware token instead (`nameHardwareTokenMaker`). 404 for no such token, 400 for a name with no letter or digit in it, 409 for a token that names its maker or is not unassigned, or where the inventory has that maker's token already.
 
 **Mirrors** `POST /admin/hardware-tokens` on the admin console.
 
@@ -2727,6 +2856,7 @@ Scope: `admin:write`.
 | `token.lostAt` | string | yes |  |
 | `token.lostBy` | string | yes |  |
 | `token.model` | string | yes |  |
+| `token.namesMaker` | boolean | yes | Whether the record names the device's maker (#3195). One from a seed file that named none does not: name it with `nameHardwareTokenMaker`. |
 | `token.possibleDuplicate` | boolean | yes | Whether the device may have a second record in this realm (#3195): the same serial number, and one of the two names no maker, or their makers' names are spellings of one. A few minutes pass before a new record says so. |
 | `token.registeredAt` | string | yes |  |
 | `token.sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |

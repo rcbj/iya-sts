@@ -566,7 +566,8 @@ class OathTokens {
    * Names the maker of an unassigned token whose seed file named none.
    *
    * @param spec - `{ key, manufacturer, actor, via }`
-   * @returns a promise of `{ ok, token }`, or a refusal
+   * @returns a promise of `{ ok, token, others }`, `others` the hardware
+   *   tokens with the same number that are not that maker's, or a refusal
    */
   async nameMaker(spec: Json): Promise<Json> {
     const { log } = this.deps;
@@ -596,6 +597,8 @@ class OathTokens {
         ' is already in the inventory with that maker, serial number and ' +
         'key id. Remove one of the two.');
     }
+    const others: string[] = await this.deps.loadHardwareTokens()
+      .othersOfNumber({ vendor: maker, serial: read.serial });
     // The assignment's own claim, so neither writes over the other.
     const taken = await this.deps.loadClaims().claim({ scope: ASSIGN_SCOPE,
       value: key + ' ' + String(read.importedAt || ''),
@@ -607,7 +610,7 @@ class OathTokens {
       }
       log.debug("Leaving OathTokens.nameMaker(). Not unassigned.");
       return this.refuse('STS-OATH-0041', 'Token ' + key + ' is not waiting ' +
-        'to be assigned, so its maker cannot be named here.');
+        'to be assigned. Name the maker on its hardware token instead.');
     }
     const next = Object.assign({}, row, { vendor: maker });
     this.put(key, next);
@@ -616,7 +619,7 @@ class OathTokens {
       'OATH token ' + key + ' was named: ' + maker,
       { key: key, manufacturer: maker, via: s.via || '' });
     log.debug("Leaving OathTokens.nameMaker(). Named now.");
-    return { ok: true, token: this.view(key, next) };
+    return { ok: true, token: this.view(key, next), others: others };
   }
 
   // Whether this device was reported lost and an administrator released it.
@@ -654,7 +657,9 @@ class OathTokens {
     let rows: Json[] = [];
     const asked = serial.toLowerCase();
     // Without its case (#3195); as written and in capitals too, for a row
-    // an earlier release wrote.
+    // an earlier release wrote. One it wrote in both cases is found only as
+    // written, as it was there: nothing reads those rows again, and the
+    // register and the blocks still refuse such a token when it is assigned.
     for (const one of new Set([asked, serial, serial.toUpperCase()])) {
       try {
         rows = rows.concat(await inventory.lookupEntriesAsync('s:' + one));
