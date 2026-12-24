@@ -275,15 +275,16 @@ impl Account {
             encoded(&token)
         );
         let minutes = minutes.to_string();
-        let sent = deps.mail.send_to_pseudonym_address(
-            &SendRequest::from_json(&json!({
-                "username": name, "template": "pseudonym-verification",
-                "values": { "username": name, "address": address,
-                            "expiresMinutes": minutes },
-                "links": { "link": at },
-                "via": "the portal", "actor": who,
-            })),
-        );
+        let sent =
+            deps.mail
+                .mail
+                .send_to_pseudonym_address(&SendRequest::from_json(&json!({
+                    "username": name, "template": "pseudonym-verification",
+                    "values": { "username": name, "address": address,
+                                "expiresMinutes": minutes },
+                    "links": { "link": at },
+                    "via": "the portal", "actor": who,
+                })));
         if !sent.ok {
             // The address waits all the same, and another link can be asked
             // for.
@@ -295,7 +296,7 @@ impl Account {
                 format!("No verification link was sent: {why}."),
             ));
         }
-        deps.mail.send_after_commit(sent.queued);
+        deps.mail.mail.send_after_commit(sent.queued);
         Ok(self.text(
             who,
             "portalPseudonyms.done.pending",

@@ -705,7 +705,7 @@ impl Uma {
         let resource = named("name").or_else(|| named("_id"));
         let life = self.stores.number("uma.pendingLifetimeS");
         let uses = MailUses::new(
-            deps.mail.clone(),
+            deps.mail.mail.clone(),
             deps.settings.clone(),
             Arc::new(|| chrono::Utc::now().timestamp_millis()),
         );
@@ -719,7 +719,7 @@ impl Uma {
             "dedupKey": format!("uma-approval:{pending}"),
         });
         uses.uma_approval_requested(&username, &facts, &mut made);
-        deps.mail.send_after_commit(made.queued);
+        deps.mail.mail.send_after_commit(made.queued);
     }
 
     // `submit()`: the owner is asked, and the client told to come back.

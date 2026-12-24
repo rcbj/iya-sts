@@ -191,6 +191,6 @@ impl Account {
     /// `Mail.available()`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn mails(&self) -> bool {
-        self.shared.deps.mail.available()
+        self.shared.deps.mail.mail.available()
     }
 }
