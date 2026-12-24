@@ -102,7 +102,8 @@ async fn once_at_two_nodes(url: &str, units: bool) {
             other.ask(&two, "GET", &back)
         );
         let held = [&x, &y].iter().filter(|d| d.session().is_some()).count();
-        assert_eq!(held, 1, "{n}: {} {}", x.status, y.status);
+        let said = [&x, &y].map(|d| format!("{}: {}", d.status, d.text));
+        assert_eq!(held, 1, "{n}: {said:?}");
         one.tells(&two).await;
         two.tells(&one).await;
 

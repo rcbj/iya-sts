@@ -49,6 +49,8 @@ mod claims;
 mod connection;
 #[path = "admin_consents.rs"]
 mod consents;
+#[path = "admin_error_codes.rs"]
+mod error_codes;
 #[path = "admin_factors.rs"]
 mod factors;
 #[path = "admin_fga.rs"]
@@ -249,6 +251,8 @@ pub struct LiveDir {
     pub(crate) devices: Arc<crate::devices::Register>,
     // The small containers read on every request, by realm and `ou`.
     containers: Mutex<HashMap<(String, String), Contained>>,
+    // Where the turns at writing this copy are.
+    turns: std::sync::OnceLock<crate::serial_turn::Serial>,
 }
 
 /// The attributes a group lists people in.
@@ -278,7 +282,25 @@ impl LiveDir {
             tree: tree.clone(),
             copy: LiveCopy::written_back(settings, registry, live, tree),
             containers: Mutex::default(),
+            turns: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Says at which lock the turns at writing this copy are.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn written_at(&self, serial: &crate::serial_turn::Serial) {
+        let here = self.turns.get_or_init(|| serial.clone());
+        debug_assert!(Arc::ptr_eq(here, serial), "two locks for one copy");
+    }
+
+    /// Whether somebody has the turn at this copy. Whoever writes without
+    /// one loses it: the end of another's turn takes out what nobody has
+    /// written back yet ([`LiveDir::drop_unwritten`]). A copy with no lock
+    /// named is nobody's but its owner's, who keeps its own order: the
+    /// scope gating's (`Gating::look`), or a unit test's.
+    // A hot path (every act that writes an entry asks it): no span.
+    fn is_in_turn(&self) -> bool {
+        self.turns.get().is_none_or(|s| s.try_lock().is_err())
     }
 
     /// Whoever asks which groups a person is in decides something by the
@@ -329,7 +351,7 @@ impl LiveDir {
 
     /// The copy itself, held until the guard is dropped.
     // A hot path (every act that writes an entry takes it): no span.
-    pub(crate) fn tree(&self) -> std::sync::MutexGuard<'_, Directory> {
+    pub(crate) fn tree(&self) -> sts_directory::shared::TreeGuard<'_> {
         self.tree.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -398,6 +420,7 @@ impl LiveDir {
         if touched.is_empty() {
             return true;
         }
+        debug_assert!(self.is_in_turn(), "a write without a turn at it");
         let owed = self.forget_devices(&mut tree, &touched);
         if !owed.is_empty() {
             touched.extend(self.copy.touched.take());
@@ -2375,6 +2398,7 @@ struct Setup {
     documents: Arc<ApplicationDocuments>,
     node: crate::admin_node::NodeViews,
     scheduler: scheduler::ConsoleScheduler,
+    audit: Arc<sts_audit::AuditLog>,
     settings: Arc<Settings>,
     families: Arc<crate::admin_families::AdminFamilies>,
     /// A new realm's subtree, applications and native roles
@@ -2522,6 +2546,8 @@ impl SetupPorts for Setup {
     ) -> Option<sts_mgmt_api::setup::Answered> {
         let answered = self.node.answer(asked);
         let answered = answered.or_else(|| self.scheduler.answer(asked));
+        let answered =
+            answered.or_else(|| error_codes::answer(&self.audit, asked));
         let mut answered = answered.or_else(|| self.views.answer(asked))?;
         if asked.operation_id == "getUsers" && answered.body["known"] == true {
             // The key pairs are the enrollment register's, which is made
@@ -3286,6 +3312,7 @@ impl AdminStack {
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {
+                audit: parts.audit.clone(),
                 documents: Arc::new(ApplicationDocuments {
                     slot: parts.documents.clone(),
                     apps: apps.clone(),
@@ -3434,6 +3461,8 @@ impl AdminStack {
             eddsa_curve: String::new(),
             now: Arc::new(|| chrono::Utc::now().timestamp()),
         });
+        let serial = Arc::new(tokio::sync::Mutex::new(()));
+        dir.written_at(&serial);
         Arc::new(AdminStack {
             services,
             dir,
@@ -3441,7 +3470,7 @@ impl AdminStack {
             points,
             first,
             registers,
-            serial: Arc::new(tokio::sync::Mutex::new(())),
+            serial,
             announcements,
         })
     }
@@ -3458,6 +3487,22 @@ impl AdminStack {
         out
     }
 
+    /// The turn, for a test that works on the copy as a request does and is
+    /// none.
+    #[cfg(test)]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn a_turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        // Two seconds of a job that has it, such as the one that publishes
+        // the revocation lists; a caller that has it itself goes on.
+        (0..2000).find_map(|_| {
+            let one = self.serial.clone().try_lock_owned();
+            one.inspect_err(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            })
+            .ok()
+        })
+    }
+
     /// Seeds what a start finds missing (`admin_first_start.rs`), once the
     /// store is open and before anything is served.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -3465,6 +3510,7 @@ impl AdminStack {
         &self,
         units: &Arc<sts_core::unit::Units>,
     ) -> Result<(), String> {
+        let _one = self.serial.lock().await;
         self.first.run(units).await
     }
 

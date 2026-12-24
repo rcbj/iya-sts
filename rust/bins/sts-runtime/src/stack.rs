@@ -125,6 +125,8 @@ pub struct Stack {
     pub admin: Arc<crate::admin_api::AdminStack>,
     /// The directory's back-link repair, which a test runs by itself.
     pub back_links: Arc<crate::admin_api::back_links::BackLinkRepair>,
+    /// The revocation lists the directory answers with.
+    pub crls: Arc<crate::crl_directory::CrlDirectory>,
     /// `tls.listenerKeys` (#162, #264): each node's own listener key, kept
     /// where minted state persists, keyed `<unit>@<node>`.
     pub listener_keys: SharedMap<Json>,
@@ -198,13 +200,23 @@ impl CommitLog for PersistenceCommits {
         self.0.upgrade().map_or(0, |p| p.write_position())
     }
 
-    fn through(&self, _position: u64) -> BoxFuture<'_, Result<(), String>> {
+    fn through(
+        &self,
+        since: u64,
+        _position: u64,
+    ) -> BoxFuture<'_, Result<(), String>> {
         let p = self.0.upgrade();
         Box::pin(async move {
             let Some(p) = p else {
                 return Ok(());
             };
-            p.settle_writes().await
+            p.settle_writes().await?;
+            // A scheduled flush may have taken this request's write first
+            // and found that the store can never hold it.
+            if p.lost_since(since) {
+                return Err(sts_store::minted::DROPPED.to_string());
+            }
+            Ok(())
         })
     }
 }
@@ -387,10 +399,14 @@ async fn guarded(
     // a refusal keeps what it recorded (a failed attempt counted, a code
     // spent), and a failure keeps nothing.
     let name = format!("{} {}", request.method(), request.uri().path());
-    let ended = guard
-        .units
-        .run(&name, next.run(request), |r| !sts_http::undoes(r))
-        .await;
+    let work = async {
+        let response = next.run(request).await;
+        if sts_http::let_nobody_act(&response) {
+            sts_core::unit::let_nobody_act();
+        }
+        response
+    };
+    let ended = guard.units.run(&name, work, |r| !sts_http::undoes(r)).await;
     let response = match ended {
         Ended::Committed(response) | Ended::RolledBack(response) => response,
         // Never the success of an operation that was undone.
@@ -1350,6 +1366,19 @@ impl Stack {
             &handles,
         );
         scheduler.register(back_links.clone().job())?;
+        // The revocation lists at their ldap:// addresses.
+        let crls = Arc::new(crate::crl_directory::CrlDirectory {
+            admin: admin_stack.clone(),
+            units: units.clone(),
+            settings: settings.clone(),
+            crypto: threads.crypto.clone(),
+            numbers: Arc::new(crate::crl_directory::CrlNumbers::new(Arc::new(
+                sts_store::counters::StoreCounters::new(&persistence),
+            ))),
+            saved: Arc::default(),
+            authority: OnceLock::new(),
+        });
+        scheduler.register(crls.clone().job())?;
         // SAML 2.0 (`10a`, #444 phase 7): its stores under Node's handles,
         // declared before the store opens.
         let saml = crate::saml::SamlStack::declare(
@@ -1491,6 +1520,7 @@ impl Stack {
             certifier,
             admin: admin_stack,
             back_links,
+            crls,
             listener_keys,
             watch,
             node_name,
@@ -1569,6 +1599,7 @@ impl Stack {
             self.registry.clone(),
             self.trust.authorities_changed(),
             self.certifier.branches(),
+            self.crls.saved.clone(),
         );
         let realm_ids: Vec<String> =
             realms.iter().map(|r| r.id.clone()).collect();
@@ -1580,6 +1611,9 @@ impl Stack {
             .map_err(|e| e.to_string())?;
         self.trust.certificates_of(authority.clone());
         self.certifier.opened(authority.clone());
+        if self.crls.authority.set(authority.clone()).is_err() {
+            tracing::debug!("pki: the lists' authority was already there.");
+        }
         // The default realm's keys are certified before anything is served;
         // another realm's when its keys are first asked for.
         if self.persistence.key_sets().is_some() {
@@ -1667,6 +1701,7 @@ impl Stack {
                     .value_of("pki.publishCrlToDirectory")
                     .as_bool(),
                 self.threads.crypto.clone(),
+                self.crls.numbers.clone(),
             ));
             // ACME, EST and SCEP (23e-g): one registration, issuing through
             // the authority's `issue_enrolled()`.
@@ -1995,8 +2030,10 @@ mod tests {
                 "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 2, "cryptoQueueLimit": QUEUE },
                 // This counts the crypto queue, and the first run of
-                // `spiffe.authority-rotation` would have a place in it.
+                // `spiffe.authority-rotation` would have a place in it, as
+                // would the signing of the revocation lists.
                 "spiffe": { "enabled": false },
+                "pki": { "publishCrlToDirectory": false },
             })))
             .unwrap(),
         );
@@ -2065,8 +2102,10 @@ mod tests {
                 "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 1, "cryptoQueueLimit": 64 },
                 // This counts the crypto queue, and the first run of
-                // `spiffe.authority-rotation` would have a place in it.
+                // `spiffe.authority-rotation` would have a place in it, as
+                // would the signing of the revocation lists.
                 "spiffe": { "enabled": false },
+                "pki": { "publishCrlToDirectory": false },
             })))
             .unwrap(),
         );

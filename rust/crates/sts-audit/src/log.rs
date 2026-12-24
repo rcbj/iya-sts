@@ -42,6 +42,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{self, codes};
+use sts_core::order::{holding, Placed, Rank};
 use sts_core::settings::{keys, Settings};
 
 use crate::js;
@@ -523,11 +524,13 @@ impl AuditLog {
         }
     }
 
-    fn rings(&self) -> MutexGuard<'_, HashMap<String, RealmRing>> {
-        match self.rings.lock() {
+    fn rings(&self) -> Placed<MutexGuard<'_, HashMap<String, RealmRing>>> {
+        let order = holding(Rank::Audit);
+        let rings = match self.rings.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
-        }
+        };
+        Placed::new(rings, order)
     }
 
     fn max_events(&self) -> i64 {

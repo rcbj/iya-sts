@@ -71,6 +71,9 @@ use crate::schema::POSTGRES;
 use crate::shadow::{AppconfigDelta, RealmsDelta};
 use crate::side::{filed, IndexRow, SessionIndex, SESSIONS_HANDLE};
 
+#[path = "sealed_postgres.rs"]
+mod sealed;
+
 /// The database's clock, in milliseconds.
 const DB_NOW: &str = crate::dialect::POSTGRES_NOW;
 
@@ -898,6 +901,10 @@ fn minted_row(row: &Row) -> MintedRow {
 }
 
 impl Driver for PostgresDriver {
+    fn sealed_engine(&self) -> Option<&dyn crate::sealed_rows::SealedEngine> {
+        Some(self)
+    }
+
     fn name(&self) -> &'static str {
         "postgres"
     }

@@ -31,6 +31,7 @@ const PERMITS: &str = r#"<Policy
 
 /// One request's turn: the live entries first, what it wrote put back.
 fn request<T>(stack: &Stack, act: impl FnOnce() -> T) -> T {
+    let _turn = stack.admin.a_turn();
     stack.admin.dir.reload();
     let answer = act();
     stack.admin.dir.write_back();

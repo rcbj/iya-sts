@@ -15,6 +15,7 @@ pub mod log;
 pub mod mode;
 pub mod model_schema;
 mod mtls_base;
+pub mod order;
 pub mod ordered;
 pub mod realm;
 pub mod realm_lifecycle;
@@ -32,5 +33,6 @@ pub mod windows;
 /// Where [`cells`] takes its locks from: `std` here, `loom` in the model
 /// that runs the same source (`sts-store/tests/unit_model.rs`).
 mod sync {
+    pub use crate::order::{holding, Placed, Rank};
     pub use std::sync::{Mutex, MutexGuard, RwLock};
 }

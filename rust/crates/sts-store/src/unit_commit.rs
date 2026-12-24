@@ -85,11 +85,8 @@ impl Committer for Commits {
             // committed, not of what has reached this one by its next pull.
             // Before the turn, which applying a change takes.
             if !work.provided.is_empty() {
-                let read = persistence.sync_now().await;
-                if read.is_some_and(|r| r.coordinating && !r.caught_up) {
-                    return Err(Refusal::not_stored(
-                        "what other nodes committed could not be read",
-                    ));
+                if let Err(behind) = persistence.caught_up(work.time).await {
+                    return Err(Refusal::not_stored(behind.to_string()));
                 }
             }
             me.waiting().push(Waiting { work, tell });

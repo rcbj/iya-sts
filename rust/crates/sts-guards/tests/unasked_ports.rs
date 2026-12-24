@@ -613,6 +613,12 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "a default: nothing to read ahead.",
     ),
     (
+        "crates/sts-store/src/sealed_mariadb.rs|SealedEngine for MariadbDriver",
+        "unindexed",
+        "There is none: MariaDB's schema began with the index of the data \
+         keys.",
+    ),
+    (
         "crates/sts-transactions/src/lib.rs|TokenSessions for NoSessions",
         "session_of",
         "Lets nothing through: a token without a session is given no \
@@ -633,6 +639,14 @@ const UNASKED: &[(&str, &str, &str)] = &[
 /// `file|function`, the slots it reads that may be empty, and why the answer
 /// it gives then lets nobody in.
 const UNFILLED: &[(&str, &str)] = &[
+    (
+        "bins/sts-runtime/src/crl_directory.rs|known",
+        "filled as the hierarchy is opened, before anything is served; without an authority there is no list to publish",
+    ),
+    (
+        "bins/sts-runtime/src/crl_directory.rs|publish_lists",
+        "filled as the hierarchy is opened, before anything is served; without an authority there is no list to publish",
+    ),
     (
         "crates/sts-logout/src/wiring.rs|clear_sign_out",
         "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",

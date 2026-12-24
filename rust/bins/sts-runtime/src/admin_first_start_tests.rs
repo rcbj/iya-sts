@@ -201,7 +201,10 @@ async fn a_product_realm_is_opened_once_and_then_left_alone() {
         let dn = format!("{gone},{}", tree.realms()[0].base);
         tree.remove_entry(0, &dn, "a test").unwrap();
     }
-    first.admin.dir.write_back();
+    {
+        let _turn = first.admin.a_turn();
+        first.admin.dir.write_back();
+    }
     first.persistence.flush().await.unwrap();
     first.stop().await;
 
@@ -222,13 +225,16 @@ async fn a_product_realm_is_opened_once_and_then_left_alone() {
     assert!(entry(&second, "default", gone).is_some());
     // Nobody may have read it yet.
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
-    second
-        .admin
-        .first
-        .seeder
-        .give_password("default", &name, "Another-Password-1!", false)
-        .unwrap()
-        .unwrap();
+    {
+        let _turn = second.admin.a_turn();
+        second
+            .admin
+            .first
+            .seeder
+            .give_password("default", &name, "Another-Password-1!", false)
+            .unwrap()
+            .unwrap();
+    }
     second.persistence.flush().await.unwrap();
     second.stop().await;
 
@@ -347,6 +353,7 @@ fn arrived(stack: &Stack, whole: bool) -> usize {
 async fn a_node_that_has_the_realm_goes_on_when_another_holds_the_claim() {
     let (stack, claims, first) = waiting(usize::MAX, false);
     let theirs = arrived(&stack, true);
+    let _turn = stack.admin.a_turn();
     first.run(&stack.units).await.unwrap();
     assert_eq!(claims.asked.load(Ordering::SeqCst), 1);
     // What is there is the winner's, and nothing beside it.
@@ -357,6 +364,7 @@ async fn a_node_that_has_the_realm_goes_on_when_another_holds_the_claim() {
 #[tokio::test]
 async fn a_node_with_nothing_waits_and_does_what_a_dead_winner_did_not() {
     let (stack, claims, first) = waiting(3, false);
+    let _turn = stack.admin.a_turn();
     first.run(&stack.units).await.unwrap();
     assert_eq!(claims.asked.load(Ordering::SeqCst), 4);
     assert!(entry(&stack, "default", "uid=alice,ou=users").is_some());
@@ -367,6 +375,7 @@ async fn a_node_with_nothing_waits_and_does_what_a_dead_winner_did_not() {
 async fn a_node_with_a_part_of_the_realm_waits_for_the_rest() {
     let (stack, claims, first) = waiting(2, false);
     arrived(&stack, false);
+    let _turn = stack.admin.a_turn();
     first.run(&stack.units).await.unwrap();
     assert_eq!(claims.asked.load(Ordering::SeqCst), 3);
     let (who, _) = administrator(&stack, "default");
@@ -376,6 +385,7 @@ async fn a_node_with_a_part_of_the_realm_waits_for_the_rest() {
 #[tokio::test]
 async fn a_store_that_cannot_be_asked_is_not_written_to() {
     let (stack, claims, first) = waiting(0, true);
+    let _turn = stack.admin.a_turn();
     first.run(&stack.units).await.unwrap();
     assert_eq!(claims.asked.load(Ordering::SeqCst), 1);
     assert_eq!(first.builder.dir.with(|t| t.realms()[0].entries.len()), 0);
@@ -399,7 +409,10 @@ async fn a_realm_made_here_is_at_the_public_base_url() {
         .unwrap();
     let before = chrono::Utc::now().timestamp();
     let first = &stack.admin.first;
-    first.builder.build("acme").unwrap();
+    {
+        let _turn = stack.admin.a_turn();
+        first.builder.build("acme").unwrap();
+    }
     let after = chrono::Utc::now().timestamp();
     let base = "https://sts.example.org/realm/acme";
     let console =
