@@ -657,7 +657,8 @@ async function make(root, spec, gateway, state) {
           return gateway.toolName(w.services[name], tool);
         }) });
     }
-    for (const name of asked.peers || []) {
+    // A gateway that stands in front of no agent has no address for one.
+    for (const name of can.a2a ? asked.peers || [] : []) {
       // `at.gate` is a gateway that is let in at with a token of its own,
       // beside the one for the peer.
       const peer = w.peers[name];

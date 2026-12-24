@@ -374,12 +374,16 @@ async function notAddressed(s) {
   const gate = at.gate ? { header: s.gateway.header } : {};
   const send = async function (method, url, body) {
     log.debug('Entering send(). ' + method);
+    // A card is anybody's to read where the gateway has no door of its own,
+    // and that door refuses a wrong token at the card already.
+    const shown = !!body || !!at.gate;
     const r = await s.at('/agents/assistant/call', { url: url,
-      method: method, body: body, subjectToken: await s.signIn('alice'),
-      access: Object.assign({ audience: s.audience, scope: 'payroll.read',
-        headers: Object.assign({ 'A2A-Version': '1.0' }, at.headers) },
-      gate) });
-    assert.ok(r.json.claims, 'no token for the gateway: ' +
+      method: method, body: body,
+      subjectToken: shown ? await s.signIn('alice') : undefined,
+      access: Object.assign(shown ? { audience: s.audience,
+        scope: 'payroll.read' } : {}, { headers: Object.assign({
+        'A2A-Version': '1.0' }, at.headers) }, shown ? gate : {}) });
+    assert.ok(!shown || r.json.claims, 'no token for the gateway: ' +
               r.text.slice(0, 400));
     log.debug('Leaving send(). ' + r.json.status);
     return r.json;
