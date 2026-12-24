@@ -74,6 +74,7 @@ import WebWebAuthn = require('../common/web_webauthn');
 import WebMessages = require('../common/web_messages');
 import WebAccounts = require('../common/web_accounts');
 import WebFooter = require('../common/web_footer');
+import WebPageState = require('../common/web_page_state');
 
 type Json = any;
 
@@ -96,9 +97,8 @@ const REFRESH_EARLY = 30;
 const POPUP_STATE_PREFIX = 'popup.';
 const POPUP_CHANNEL = 'sts-console-signin';
 // What a page held when a sign-in had to leave it (#508), kept across the
-// redirect and put back after, for at most RESTORE_MAX_AGE_MS.
+// redirect and put back after (`common/web_page_state.ts`).
 const RESTORE_KEY = 'sts-console-restore';
-const RESTORE_MAX_AGE_MS = 30 * 60 * 1000;
 // What `sendOnce()` answers when the request needs a sign-in first.
 const NEEDS_SIGN_IN = { needsSignIn: true };
 // What it answers for a request the tab's account changed under (#561):
@@ -367,7 +367,7 @@ class ConsoleRuntime extends SpaClient {
     this.env.history.replaceState(null, '', this.prefix + to);
     await this.route();
     // What the page held when the sign-in had to leave it (#508).
-    this.restorePageState();
+    await this.restorePageState();
     // AN ACCOUNT THIS TAB ADDED TO THE BROWSER is announced, so the other
     // tabs' menus are read again (#561); a reload as the same account is
     // not a change.
@@ -445,7 +445,7 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async leaveToSignIn(): Promise<void> {
-    this.savePageState();
+    await this.savePageState();
     await this.beginSignIn(this.hereWithFragment());
   }
 
@@ -785,163 +785,16 @@ class ConsoleRuntime extends SpaClient {
 
   // --- what the page held, across a redirect (#508) ------------------------
 
-  /**
-   * Whether a form control's value may be kept across a sign-in: never a
-   * password, a file, a hidden field, a button, or a control named or
-   * marked for a secret.
-   *
-   * @param el - the control
-   * @returns true when it is kept
-   */
-  static keepsField(el: Json): boolean {
-    const name = String((el && el.name) || '');
-    const type = String((el && el.type) || '').toLowerCase();
-    if (!name || el.disabled) {
-      return false;
-    }
-    if (['password', 'file', 'hidden', 'submit', 'button', 'reset',
-         'image'].indexOf(type) >= 0) {
-      return false;
-    }
-    // WHAT PEOPLE TYPE STAYS OUT OF STORAGE (ASVS 5.0.0 14.3.3): names and mail
-    // are personal data, and this survives until the page returns. Choices
-    // carry none of it.
-    if (['checkbox', 'radio', 'select-one', 'select-multiple']
-      .indexOf(type) < 0) {
-      return false;
-    }
-    const auto = el.getAttribute
-      ? String(el.getAttribute('autocomplete') || '') : '';
-    if (/new-password|current-password|one-time-code/.test(auto) ||
-        (el.getAttribute && el.getAttribute('data-sensitive') !== null &&
-         el.getAttribute('data-sensitive') !== undefined)) {
-      return false;
-    }
-    return !/secret|passw|private|credential|token|otp/i.test(name);
-  }
-
-  /**
-   * What one form holds, as kept across a sign-in.
-   *
-   * @param form - the form
-   * @param pending - whether it is the form being sent
-   * @returns `{ action, pending, fields }`
-   */
-  static formSnapshot(form: Json, pending: boolean): Json {
-    const fields: Json[] = [];
-    const els = (form && form.elements) || [];
-    for (let i = 0; i < els.length; i++) {
-      const el = els[i];
-      if (!ConsoleRuntime.keepsField(el)) {
-        continue;
-      }
-      const type = String(el.type || '').toLowerCase();
-      if (type === 'checkbox' || type === 'radio') {
-        fields.push({ name: el.name, value: String(el.value),
-                      checked: !!el.checked });
-      } else if (el.multiple && el.options) {
-        const values: string[] = [];
-        for (let j = 0; j < el.options.length; j++) {
-          if (el.options[j].selected) {
-            values.push(String(el.options[j].value));
-          }
-        }
-        fields.push({ name: el.name, values: values });
-      } else {
-        fields.push({ name: el.name, value: String(el.value || '') });
-      }
-    }
-    return { action: String((form.getAttribute &&
-                             form.getAttribute('action')) || ''),
-             pending: !!pending, fields: fields };
-  }
-
-  /**
-   * Puts kept values back into the forms drawn: the same form by its place
-   * and its address, the same control by its name and order.
-   *
-   * @param forms - the forms drawn, in document order
-   * @param saved - `formSnapshot()`'s answers, in the same order
-   * @returns `{ restored, unplaced }`, counts of values
-   */
-  static restoreForms(forms: Json[], saved: Json[]): Json {
-    let restored = 0;
-    let unplaced = 0;
-    (saved || []).forEach(function (kept, i) {
-      const form = forms[i];
-      const action = form && form.getAttribute
-        ? String(form.getAttribute('action') || '') : '';
-      if (!form || action !== String(kept.action || '')) {
-        unplaced += (kept.fields || []).length;
-        return;
-      }
-      const byName: Json = {};
-      const els = form.elements || [];
-      for (let j = 0; j < els.length; j++) {
-        if (ConsoleRuntime.keepsField(els[j])) {
-          (byName[els[j].name] = byName[els[j].name] || []).push(els[j]);
-        }
-      }
-      const used: Json = {};
-      (kept.fields || []).forEach(function (field) {
-        const named = byName[field.name] || [];
-        if (field.checked !== undefined) {
-          const box = named.filter(function (el) {
-            return String(el.value) === String(field.value);
-          })[0];
-          if (!box) {
-            unplaced++;
-            return;
-          }
-          box.checked = !!field.checked;
-          restored++;
-          return;
-        }
-        const at = used[field.name] || 0;
-        used[field.name] = at + 1;
-        const el = named[at];
-        if (!el) {
-          unplaced++;
-          return;
-        }
-        if (field.values && el.options) {
-          for (let k = 0; k < el.options.length; k++) {
-            el.options[k].selected =
-              field.values.indexOf(String(el.options[k].value)) >= 0;
-          }
-        } else {
-          el.value = String(field.value || '');
-        }
-        restored++;
-      });
-    });
-    return { restored: restored, unplaced: unplaced };
-  }
-
+  // The rule is `common/web_page_state.ts`'s; the sentences are here.
   /**
    * Keeps what the page holds in sessionStorage, for after a redirect.
    *
    * @returns nothing
    */
-  savePageState(): void {
-    const doc = this.env.document;
-    if (!this.view || !this.subject || !doc || !doc.querySelectorAll) {
-      return;
-    }
-    const forms = doc.querySelectorAll('form');
-    const kept: Json[] = [];
-    for (let i = 0; i < forms.length; i++) {
-      kept.push(ConsoleRuntime.formSnapshot(forms[i],
-                                            forms[i] === this.submitting));
-    }
-    try {
-      this.env.sessionStorage.setItem(RESTORE_KEY, JSON.stringify({
-        prefix: this.prefix, path: this.here(), subject: this.subject,
-        at: this.env.now ? this.env.now() : Date.now(), forms: kept }));
-    } catch (e) {
-      // NO ROOM, or storage refused: the sign-in still goes, and the page
-      // comes back without what was typed, as it did before #508.
-      return;
+  async savePageState(): Promise<void> {
+    if (this.view) {
+      await WebPageState.save(this.env, RESTORE_KEY, {
+        prefix: this.prefix, path: this.here(), subject: this.subject });
     }
   }
 
@@ -951,23 +804,13 @@ class ConsoleRuntime extends SpaClient {
    *
    * @returns nothing
    */
-  restorePageState(): void {
-    let saved: Json = null;
-    try {
-      saved = JSON.parse(this.env.sessionStorage.getItem(RESTORE_KEY) ||
-                         'null');
-    } catch (e) {
-      // Not JSON: nothing this page kept, and nothing to put back.
-      saved = null;
-    }
-    this.env.sessionStorage.removeItem(RESTORE_KEY);
-    const now = this.env.now ? this.env.now() : Date.now();
-    if (!saved || saved.prefix !== this.prefix ||
-        saved.path !== this.here() ||
-        now - Number(saved.at || 0) > RESTORE_MAX_AGE_MS) {
+  async restorePageState(): Promise<void> {
+    const done = await WebPageState.take(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject });
+    if (done.state === 'none') {
       return;
     }
-    if (!saved.subject || saved.subject !== this.subject) {
+    if (done.state === 'other') {
       // In English where no catalog has it yet (drawReauthBar()).
       const t = this.t;
       this.noteOnPage(kit.warn(t.has('consoleRuntime.otherPerson.typed')
@@ -976,25 +819,15 @@ class ConsoleRuntime extends SpaClient {
           'before was not put back.'));
       return;
     }
-    const doc = this.env.document;
-    const forms = doc && doc.querySelectorAll ? doc.querySelectorAll('form')
-                                              : [];
-    const list: Json[] = [];
-    for (let i = 0; i < forms.length; i++) {
-      list.push(forms[i]);
-    }
-    const done = ConsoleRuntime.restoreForms(list, saved.forms);
-    if (!done.restored && !done.unplaced) {
-      return;
-    }
     // In English where no catalog has it yet (drawReauthBar()).
     const t = this.t;
     const said = t.has('consoleRuntime.restored');
-    this.noteOnPage('<div class="ok">' +
-      (said ? t.html('consoleRuntime.restored')
-            : 'You are signed in again. What you had typed on this page was ' +
-              'put back, and nothing was sent: press the button again to ' +
-              'send it.') +
+    this.noteOnPage('<div class="' + (done.unplaced ? 'err' : 'ok') + '">' +
+      (done.unplaced && !done.restored ? ''
+        : (said ? t.html('consoleRuntime.restored')
+                : 'You are signed in again. What you had typed on this page ' +
+                  'was put back, and nothing was sent: press the button ' +
+                  'again to send it.')) +
       (done.unplaced
         ? (said ? t.html('consoleRuntime.restored.unplaced',
                          { n: done.unplaced })
