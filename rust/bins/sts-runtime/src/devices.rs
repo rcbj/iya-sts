@@ -649,10 +649,10 @@ impl Follower for Register {
         (grants, tokens)
     }
 
-    // The status list of Android attestations is not in this runtime yet,
-    // so there is no download to ask for.
     fn android_registered(&self, what: &str) {
-        tracing::debug!("devices: an Android chain was registered: {what}");
+        if let Some(shared) = self.shared() {
+            shared.deps.risk.note_registration(what);
+        }
     }
 }
 

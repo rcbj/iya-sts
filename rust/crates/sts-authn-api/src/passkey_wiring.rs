@@ -9,7 +9,7 @@
 //! |---|---|
 //! | `PolicySource` | the settings and mode, and the stored passkey profiles read by `sts-policy`'s passkey kind over the live directory's `ou=passkeyPolicies` |
 //! | `KeyPorts` | the live directory's `stsWebauthnCredential` and user-handle attributes (`writeWebauthn()`, `readWebauthnUserHandle()`, `writeWebauthnUserHandle()`, `webauthnUserHandleOwner()`), a process's claims and counters, and the ceremony log |
-//! | `AttestationPorts` | the WebAuthn policy's attestation settings; no FIDO metadata BLOB, no Android status list and no revocation service is loaded in this runtime, so each answers as Node does with none loaded |
+//! | `AttestationPorts` | the WebAuthn policy's attestation settings; the FIDO metadata, the Android status list and revocation are the runtime's ([`Authenticators`]) |
 //! | `AuditSink` | the audit log (`sts-audit`) the runtime hands in, else the log |
 //! | `PostLogin` | a process's progress rows; no post-login policy is read here, so none is ever due |
 //!
@@ -578,6 +578,7 @@ pub struct LocalCoordination {
 
 /// The key doors' ports.
 pub struct KeyStore {
+    pub authenticators: Arc<dyn Authenticators>,
     pub directory: Arc<DirectoryPorts>,
     pub ceremonies: Arc<Ceremonies>,
     pub coordination: Arc<LocalCoordination>,
@@ -670,10 +671,12 @@ impl KeyPorts for KeyStore {
     }
 
     fn authenticator_compromised(&self, facts: &Json) {
-        tracing::info!("risk: an authenticator compromised: {}", facts);
+        self.authenticators.compromised(facts);
     }
 
-    fn android_registration(&self, _what: &str) {}
+    fn android_registration(&self, what: &str) {
+        self.authenticators.android_registered(what);
+    }
 
     fn writes_keys(&self) -> bool {
         true
@@ -750,28 +753,28 @@ fn handle_attribute(lane: &str) -> &'static str {
     }
 }
 
-/// What an attestation is held to outside itself: the FIDO metadata,
-/// Google's Android status list and the chain's revocation.
-pub trait Outside: Send + Sync {
-    fn metadata(&self) -> &dyn Metadata;
-    fn android_status(&self) -> &dyn AndroidStatus;
-    fn revocation(&self) -> &dyn Revocation;
+/// What is known of authenticators from outside this service: their makers'
+/// metadata, Google's status list and a chain's revocation. The risk
+/// datasets are where the first two are kept.
+pub trait Authenticators: Metadata + AndroidStatus + Revocation {
+    /// A passkey with an Android chain was registered (`noteRegistration()`).
+    fn android_registered(&self, what: &str);
+    /// An authenticator presents itself as one that is compromised
+    /// (`riskEngine.noteAuthenticatorCompromise()`).
+    fn compromised(&self, facts: &Json);
 }
 
-impl<T: Metadata + AndroidStatus + Revocation> Outside for T {
-    fn metadata(&self) -> &dyn Metadata {
-        self
-    }
-    fn android_status(&self) -> &dyn AndroidStatus {
-        self
-    }
-    fn revocation(&self) -> &dyn Revocation {
-        self
-    }
-}
-
-/// No list and no revocation check: for a stack that attests nothing.
+/// A process that holds none of it.
 pub struct NoMetadata;
+
+impl Authenticators for NoMetadata {
+    fn android_registered(&self, what: &str) {
+        tracing::info!("risk: a key with an Android chain: {what}");
+    }
+    fn compromised(&self, facts: &Json) {
+        tracing::info!("risk: an authenticator compromised: {}", facts);
+    }
+}
 
 impl Metadata for NoMetadata {
     fn lookup_authenticator_by(
@@ -800,7 +803,7 @@ impl Revocation for NoMetadata {
 pub struct AttestationOver {
     pub webauthn: Arc<WebauthnPolicy>,
     pub env: Arc<Environment>,
-    pub outside: Arc<dyn Outside>,
+    pub authenticators: Arc<dyn Authenticators>,
 }
 
 impl AttestationPorts for AttestationOver {
@@ -817,15 +820,15 @@ impl AttestationPorts for AttestationOver {
     }
 
     fn metadata(&self) -> &dyn Metadata {
-        self.outside.metadata()
+        self.authenticators.as_ref()
     }
 
     fn revocation(&self) -> &dyn Revocation {
-        self.outside.revocation()
+        self.authenticators.as_ref()
     }
 
     fn android_status(&self) -> &dyn AndroidStatus {
-        self.outside.android_status()
+        self.authenticators.as_ref()
     }
 
     fn refuses_unchecked_android_revocation(&self) -> bool {

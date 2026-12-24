@@ -11,7 +11,6 @@
 //! **WHAT IS NOT HERE REFUSES**, before a browser is sent
 //! anywhere and again when an answer arrives:
 //!
-//! * a sign-in whose risk has to be decided on: there is no risk engine;
 //! * a group a partner names: nobody is put into one.
 
 mod admin;

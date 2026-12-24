@@ -879,6 +879,38 @@ const MDS_ALGORITHMS: &[&str] = &[
     "ES512", "EdDSA",
 ];
 
+/// The signing chain a BLOB's header carries, the leaf first: what its path
+/// is built of. `Err` is why it has none.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn fido_mds_chain(token: &str) -> Result<(Json, Vec<Vec<u8>>), String> {
+    let parts: Vec<&str> = token.trim().split('.').collect();
+    if parts.len() != 3 {
+        return Err(format!(
+            "the BLOB is not a compact JWS (it has {} part(s), not 3)",
+            parts.len()
+        ));
+    }
+    let header: Json = serde_json::from_slice(&node_base64(parts[0]))
+        .map_err(|_| "the BLOB's header is not JSON".to_string())?;
+    let x5c: Vec<Vec<u8>> = header["x5c"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| node_base64(c.as_str().unwrap_or("")))
+        .collect();
+    if x5c.is_empty() {
+        return Err("the BLOB's header carries no x5c: MDS3 section 3.1.7 \
+                    signs it with a certificate chain"
+            .to_string());
+    }
+    Ok((header, x5c))
+}
+
+/// Why a BLOB has no anchor to be verified to.
+pub const NO_FIDO_MDS_ANCHOR: &str = "no FIDO MDS trust anchor: none is \
+    configured (risk.mdsTrustAnchors) and GlobalSign Root CA - R3 is not in \
+    this node's root store";
+
 /// `verifyFidoMdsBlob()`: the x5c chain to `anchors`, the signature under
 /// the leaf with an algorithm section 3.1.7 allows, and a payload that is a
 /// BLOB. `override_signature` lets an administrator load one whose anchor,
@@ -889,56 +921,60 @@ pub fn verify_fido_mds_blob(
     now_ms: i64,
     override_signature: bool,
 ) -> Json {
-    let text = token.trim();
-    let parts: Vec<&str> = text.split('.').collect();
-    if parts.len() != 3 {
-        return json!({ "ok": false, "reason": format!("the BLOB is not a compact JWS (it has {} part(s), not 3)", parts.len()) });
-    }
-    let Some(header) =
-        serde_json::from_slice::<Json>(&node_base64(parts[0])).ok()
-    else {
-        return json!({ "ok": false, "reason": "the BLOB's header is not JSON" });
-    };
-    let x5c: Vec<Vec<u8>> = header
-        .get("x5c")
-        .and_then(Json::as_array)
-        .map(|a| {
-            a.iter()
-                .map(|c| node_base64(c.as_str().unwrap_or("")))
-                .collect()
-        })
-        .unwrap_or_default();
-    if x5c.is_empty() {
-        return json!({ "ok": false, "reason": "the BLOB's header carries no x5c: MDS3 section 3.1.7 signs it with a certificate chain" });
-    }
-    let mut failure = String::new();
-    let mut verified: Option<Json> = None;
-    let mut path_chain: Vec<Vec<u8>> = Vec::new();
-    if anchors.is_empty() {
-        failure = "no FIDO MDS trust anchor: none is configured (risk.mdsTrustAnchors) and GlobalSign Root CA - R3 is not in this node's root store".to_string();
-    } else {
+    let path = fido_mds_chain(token).and_then(|(_, x5c)| {
+        if anchors.is_empty() {
+            return Err(NO_FIDO_MDS_ANCHOR.to_string());
+        }
         let options = PathOptions {
             now_ms,
             ..PathOptions::default()
         };
         let verdict =
             path::verify_path_to_anchors(&x5c[0], &x5c[1..], anchors, &options);
-        if !verdict.ok {
-            failure = format!(
-                "the BLOB's signing chain does not verify: {}",
-                verdict.reason
-            );
-        } else {
-            path_chain = verdict.chain;
+        if verdict.ok {
+            return Ok(verdict.chain);
+        }
+        Err(format!(
+            "the BLOB's signing chain does not verify: {}",
+            verdict.reason
+        ))
+    });
+    verify_fido_mds_signature(token, path, true, override_signature)
+}
+
+/// The same, where the caller built the path: the anchored chain, or why
+/// there is none. FIDO signs with RSA-2048 (#3005), which `rfc_rsa_floor`
+/// admits; without it the key is held to this service's floor for a peer
+/// (`risk.mdsAcceptRsa2048`).
+#[tracing::instrument(level = "debug", skip(token, path))]
+pub fn verify_fido_mds_signature(
+    token: &str,
+    path: Result<Vec<Vec<u8>>, String>,
+    rfc_rsa_floor: bool,
+    override_signature: bool,
+) -> Json {
+    let text = token.trim();
+    let (header, x5c) = match fido_mds_chain(text) {
+        Ok(read) => read,
+        Err(why) => return json!({ "ok": false, "reason": why }),
+    };
+    let parts: Vec<&str> = text.split('.').collect();
+    let mut failure = String::new();
+    let mut verified: Option<Json> = None;
+    let mut path_chain: Vec<Vec<u8>> = Vec::new();
+    match path {
+        Err(why) => failure = why,
+        Ok(chain) => {
+            path_chain = chain;
             let leaf_pem =
                 Entry::from_der(&x5c[0]).map(|e| e.pem).unwrap_or_default();
             let checked =
                 jose_keys::JwsKey::from_pem(&leaf_pem).and_then(|key| {
-                    // FIDO'S KEY, NOT A PARTNER'S (#3005): MDS3 signs with
-                    // RSA-2048, and nobody deploying this chooses otherwise.
-                    // `risk.mdsAcceptRsa2048` off, which holds it to the
-                    // peer floor, is read by no caller here yet.
-                    let key = key.held_to_rfc_floor();
+                    let key = if rfc_rsa_floor {
+                        key.held_to_rfc_floor()
+                    } else {
+                        key
+                    };
                     jws::verify_compact(
                         text,
                         &key,
@@ -952,7 +988,11 @@ pub fn verify_fido_mds_blob(
             match checked {
                 Ok(v) => verified = v.claims,
                 Err(e) => {
-                    failure = format!("the BLOB's signature does not verify under its signing certificate: {}", e.0)
+                    failure = format!(
+                        "the BLOB's signature does not verify under its \
+                         signing certificate: {}",
+                        e.0
+                    );
                 }
             }
         }

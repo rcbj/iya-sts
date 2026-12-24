@@ -25,6 +25,46 @@ async fn every_slot_is_filled_but_those_known_to_be_missing() {
     stack.stop().await;
 }
 
+/// Risk says which of its slots are empty, and a runtime as it is built,
+/// before it is started and so before a request, has none of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn risk_is_given_what_it_acts_through_before_anything_is_served() {
+    let settings = sts_core::settings::Settings::new(
+        json!({ "persistence": { "mode": "memory" } }),
+        crate::test_environment::dials_nobody(),
+    );
+    let stack = Stack::build(std::sync::Arc::new(settings)).unwrap();
+    stack.risk.ready().unwrap();
+    let lifecycle = sts_core::realm_lifecycle::RealmLifecycle::new(
+        stack.registry.clone(),
+        stack.settings.clone(),
+        stack.mode.clone(),
+    );
+    let alone = crate::risk::Risk::declare(crate::risk::Parts {
+        settings: stack.settings.clone(),
+        mode: stack.mode.clone(),
+        registry: stack.registry.clone(),
+        lifecycle,
+        handles: sts_core::realm_store::StoreHandles::new(),
+        persistence: stack.persistence.clone(),
+        driver: None,
+        store: "memory",
+        audit: stack.audit.clone(),
+        trust: stack.trust.clone(),
+        threads: stack.threads.clone(),
+        caches: std::sync::Arc::new(sts_cache::CacheRegistry::new()),
+    });
+    // Each of the three is missed.
+    let missing = || alone.ready().unwrap_err();
+    assert_eq!(missing(), "risk has nothing to act through");
+    alone.joined_to(&stack.risk.shared().unwrap());
+    assert_eq!(missing(), "nobody reviews a risk");
+    alone.reviewed_by(&stack.conditional);
+    assert_eq!(missing(), "risk has no scheduler");
+    alone.scheduled_by(&stack.scheduler);
+    alone.ready().unwrap();
+}
+
 /// The entries' follower is a slot of its own: empty, it is named.
 #[test]
 fn nobody_following_the_entries_is_said() {

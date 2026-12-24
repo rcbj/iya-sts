@@ -477,7 +477,7 @@ impl SignIn {
         let verdict = self.webauthn.sign_in_verdict(
             key,
             username,
-            self.metadata.metadata(),
+            self.metadata.as_ref(),
         );
         if verdict.ok() {
             return None;

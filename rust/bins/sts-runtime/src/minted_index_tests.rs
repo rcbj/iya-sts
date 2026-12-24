@@ -5,7 +5,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
@@ -53,7 +52,8 @@ fn declarations() -> Vec<String> {
 /// is written: each one this runtime writes has to file its rows.
 #[tokio::test]
 async fn every_store_node_looks_up_is_filed() {
-    let settings = Settings::new(json!({}), HashMap::new());
+    let settings =
+        Settings::new(json!({}), crate::test_environment::dials_nobody());
     let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
     let ours: Vec<String> = stack
         .handles
@@ -173,7 +173,7 @@ async fn beside_node() -> Option<(crate::stack::Stack, String)> {
                 "persistence": { "mode": engine, "databaseUrl": url,
                                  "databaseTlsRejectUnauthorized": false,
                                  "atomicUnits": atomic, "dataDir": dir } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();

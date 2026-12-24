@@ -21,7 +21,7 @@ use sts_core::sentence::Sentence;
 use sts_credentials::evidence::Evidence;
 
 use super::{
-    num, number, text, truthy, Answer, Call, SignIn, EMAIL_CODE_PATH,
+    num, number, text, truthy, Answer, Call, OnRisk, SignIn, EMAIL_CODE_PATH,
     EMAIL_LINK_PATH, MFA_SETUP_PATH, TOTP_PATH, WEBAUTHN_PATH,
 };
 
@@ -175,17 +175,32 @@ impl SignIn {
         record: &Json,
         wallet: &WalletEvidence,
     ) -> Result<Answer, WalletRefused> {
-        if let Some(step) =
-            self.second_factor_after_wallet(call, record, wallet)?
-        {
-            return Ok(step);
-        }
         let username = &wallet.username;
         let mut said = wallet.detail.clone();
         said.insert(
             "application".into(),
             json!(text(record.get("application"))),
         );
+        let mut about = said.clone();
+        about.insert("credential".into(), wallet.credential.clone());
+        // A key may answer next, and prove the device.
+        about.insert("deviceAwaited".into(), json!(true));
+        let assessment = self.sessions.assess_sign_in(
+            &call.request,
+            username,
+            wallet.via,
+            &about,
+        );
+        let mut on_risk =
+            OnRisk::of(self, assessment, &wallet.amr, &wallet.acr);
+        if let Some(step) =
+            self.second_factor_after_wallet(call, record, wallet, &mut on_risk)?
+        {
+            return Ok(step);
+        }
+        if !on_risk.assessment.is_null() {
+            said.insert("risk".into(), on_risk.assessment);
+        }
         let evidence = Evidence {
             amr: wallet.amr.clone(),
             acr: wallet.acr.clone(),
@@ -225,20 +240,50 @@ impl SignIn {
         call: &Call,
         record: &Json,
         wallet: &WalletEvidence,
+        assessed: &mut OnRisk,
     ) -> Result<Option<Answer>, WalletRefused> {
         let username = wallet.username.as_str();
         let application = text(record.get("application"));
         let enrolled = self.mechanisms_for(username);
+        let holds_key = number(enrolled.get("mfaKeys")) > 0.0;
+        let ask = |facts: Option<&Json>| {
+            self.facts.gate_session(&application, username, true, facts)
+        };
+        // The risk first: a factor the policy names on it is needed whatever
+        // else is, and whoever holds none that answers it is refused rather
+        // than offered one to enrol.
+        let on_risk = assessed.facts.as_ref().map(|facts| ask(Some(facts)));
+        if let Some(gate) = &on_risk {
+            assessed.decide(gate, false);
+            let key = assessed.factor == "security-key";
+            if assessed.refused || (key && !holds_key) {
+                let code = if assessed.refused {
+                    codes::STS_RISK_0016
+                } else {
+                    codes::STS_RISK_0018
+                };
+                assessed.settle(self, gate, code);
+                let why = "refusals.wallet.authenticationFailed";
+                return Err(refused(code, why));
+            }
+        }
+        let risk_factor = assessed.factor.clone();
+        let key_on_risk = risk_factor == "security-key";
         let requirement = self.credentials.mfa_requirement_for(username);
         let required = truthy(requirement.get("required"));
         let forced = truthy(record.get("forceMfa"));
-        let needed = wallet.acr != "mfa"
-            && (forced || required || truthy(enrolled.get("mfaRequired")));
+        let needed = !risk_factor.is_empty()
+            || (wallet.acr != "mfa"
+                && (forced || required || truthy(enrolled.get("mfaRequired"))));
         if !needed {
             return Ok(None);
         }
-        let gate = self.facts.gate_session(&application, username, true);
-        if gate.get("allowed") != Some(&Json::Bool(true)) {
+        let gate = on_risk.unwrap_or_else(|| ask(None));
+        // One that asks for a factor is answered by it, and asked again when
+        // the session starts.
+        if risk_factor.is_empty()
+            && gate.get("allowed") != Some(&Json::Bool(true))
+        {
             return Err(WalletRefused {
                 code: codes::STS_VC_0064,
                 why: super::gate_sentence(&gate),
@@ -260,10 +305,16 @@ impl SignIn {
             }
         };
         let holds_code = truthy(enrolled.get("oneTimeCode"));
-        let holds_key = number(enrolled.get("mfaKeys")) > 0.0;
         let password = self.facts.authn_allows("password", "second-factor")
             && may("password");
-        let configured = text(enrolled.get("secondFactor"));
+        let configured = match text(enrolled.get("secondFactor")) {
+            _ if key_on_risk => "webauthn".to_string(),
+            // An e-mail answers no risk.
+            held if !risk_factor.is_empty() && held.starts_with("email-") => {
+                String::new()
+            }
+            held => held,
+        };
         // Another factor they hold, where the application does not take the
         // one they are configured for; then the password. Where neither is
         // taken the one they hold would be proved and another enrolled,
@@ -272,12 +323,12 @@ impl SignIn {
         if !factor.is_empty() && !may(&factor) {
             factor = if holds_key && may("webauthn") {
                 "webauthn".into()
-            } else if holds_code && may("totp") {
+            } else if holds_code && !key_on_risk && may("totp") {
                 "totp".into()
             } else {
                 String::new()
             };
-            if factor.is_empty() && !password {
+            if factor.is_empty() && (key_on_risk || !password) {
                 tracing::info!(
                     "{}authn: \"{username}\" holds no second factor \
                      \"{application}\" allows ({}); refused.",
@@ -297,7 +348,7 @@ impl SignIn {
         let expires = num(self.now() + self.mfa_step_ttl_ms());
         // Only for somebody who holds nothing: enrolling for a person whose
         // own factor was not asked for is the bypass.
-        if required && configured.is_empty() {
+        if required && configured.is_empty() && risk_factor.is_empty() {
             let offered = self.enrolment_offered_for(&allowed);
             if offered.0 || offered.1 {
                 self.stores.pending.delete(&text(record.get("id")));
@@ -312,7 +363,7 @@ impl SignIn {
                         "requiredBy": if by_user { "account" }
                                       else { "realm" },
                         "firstAmr": wallet.amr, "mfaAllowed": allowed,
-                        "expires": expires }),
+                        "risk": assessed.assessment, "expires": expires }),
                 );
                 return Ok(Some(self.step_answer(
                     call,
@@ -342,7 +393,9 @@ impl SignIn {
             });
         }
         self.stores.pending.delete(&text(record.get("id")));
-        let alternate = if factor == "webauthn" && holds_code {
+        let alternate = if key_on_risk {
+            ""
+        } else if factor == "webauthn" && holds_code {
             "totp"
         } else if factor == "totp" && holds_key {
             "webauthn"
@@ -354,12 +407,14 @@ impl SignIn {
             .map_or(0.0, |held| number(held.get("remaining")));
         let mut step = json!({ "authn": record, "username": username,
             "challenge": challenge, "factor": factor,
-            "alternate": alternate, "backup": codes_left > 0.0,
+            "alternate": alternate, "backup": !key_on_risk && codes_left > 0.0,
             "passwordless": false, "firstAmr": wallet.amr,
-            "passwordAlternate": factor != "password" && password,
+            "passwordAlternate": factor != "password" && password
+                && !key_on_risk,
             // Held by nobody here yet (`mechanisms_for()`).
             "email": "",
-            "riskKey": false, "mfaAllowed": allowed, "thenEnrol": false,
+            "risk": assessed.assessment, "riskKey": key_on_risk,
+            "mfaAllowed": allowed, "thenEnrol": false,
             "expires": expires });
         self.narrow_step(&mut step);
         let path = match factor.as_str() {

@@ -1374,3 +1374,21 @@ On the cutover release's list (D21) as well.
   (STS-TLS-0052, #507), so neither answers on the resumed session. For TLS
   1.3, where RFC 8446 section 4.2.11 leaves the choice to the client, Node
   resumes. The same job takes either.
+
+### 11.8 A deliberate difference in what a rising risk sets off
+
+On the cutover release's list (D21) as well.
+
+* **A reaction to a person's risk that could not be decided is owed, not
+  dropped.** The change is written with the level, in one transaction, under
+  `owed` in the row's `actions` (no change of schema). It is decided
+  again at the person's next standing and by the job `risk.owed-reactions`, by
+  whichever node gets there, each reaction once.
+* What counts as not decided: a store or policy that does not answer, a policy
+  that does not load, and one that is Indeterminate where it could have been
+  Permit. **A policy an administrator disabled is an answer**, as in Node:
+  nothing is owed to it.
+* Of what is ended late, a session that began after the change is spared, as
+  the sign-in that made the change always was.
+* `reevaluate()` of conditional access gives an error where the risk could not
+  be read or the sessions not ended.

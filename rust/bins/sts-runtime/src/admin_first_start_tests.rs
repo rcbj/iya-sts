@@ -6,7 +6,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -41,7 +40,17 @@ impl Drop for Scratch {
 
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) async fn started(operator: Json) -> Stack {
-    let settings = Settings::new(operator, HashMap::new());
+    started_in(operator, crate::test_environment::dials_nobody()).await
+}
+
+/// The same in an environment of the test's own, for one that gives the
+/// service a peer to dial.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) async fn started_in(
+    operator: Json,
+    env: std::collections::HashMap<String, String>,
+) -> Stack {
+    let settings = Settings::new(operator, env);
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
     stack.admin.dir.reload();
@@ -302,7 +311,8 @@ impl Claims for Elsewhere {
 /// A stack that was not started, its claims held elsewhere.
 fn waiting(held: usize, broken: bool) -> (Stack, Arc<Elsewhere>, FirstStart) {
     let operator = json!({ "persistence": { "mode": "memory" } });
-    let settings = Settings::new(operator, HashMap::new());
+    let settings =
+        Settings::new(operator, crate::test_environment::dials_nobody());
     let stack = Stack::build(Arc::new(settings)).unwrap();
     let claims = Arc::new(Elsewhere {
         asked: AtomicUsize::new(0),

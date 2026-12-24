@@ -24,16 +24,7 @@ macro_rules! not_yet_ported {
         | Operation::GetListeners
         | Operation::SetListeners
         | Operation::SetListenerApplications
-        | Operation::GetRisk
-        | Operation::GetRiskMetrics
         | Operation::GetGeolocation
-        | Operation::UploadRiskDataset
-        | Operation::ImportRiskDataset
-        | Operation::ActivateRiskDataset
-        | Operation::ReloadRiskDatasetVersion
-        | Operation::RollbackRiskDataset
-        | Operation::AcceptRiskProviderTerms
-        | Operation::DeleteRiskDatasetVersion
         | Operation::GetCaches
         | Operation::GetDatabase
         | Operation::GetSecrets
