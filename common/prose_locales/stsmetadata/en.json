@@ -658,7 +658,6 @@
   "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": "changes an agent host",
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": "NON-SPEC (#3028). Its sessions and holds go with it, and its agents are refused for want of a host. Mirrors POST /admin/agent-hosts/delete.",
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": "deletes an agent host",
-  "stsmetadata.endpoints./admin-api/agent-hosts/open-session.what": "NON-SPEC (#3028). Always refused: a host session is opened by the host's own authentication, never by a request body. Mirrors POST /admin/agent-hosts/open-session.",
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": "NON-SPEC (#3028). The ended id stays in the unique count. Mirrors POST /admin/agent-hosts/end-session.",
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": "ends one agent-host session",
   "stsmetadata.endpoints./admin-api/agent-holds.what": "NON-SPEC (#3028). The restriction holds on this realm's agent hosts, held ones first. ?host= is one host. Mirrors GET /admin/agent-holds.",
