@@ -83,10 +83,11 @@ const OWN_PLAYER = {
   'introduction-video.md': 'introducing-iya-sts.mp4'
 };
 
-// False while the MP4s of the uploaded videos are still in the
-// repository. True once they are removed: then an MP4 with a YouTube id
-// under a videos/ folder fails.
-const MP4S_REMOVED = false;
+// True since the MP4s of the uploaded videos were removed: an MP4 with a
+// YouTube id under a videos/ folder fails, so one is never added back
+// (the Pages artifact has a 1 GB limit, and the renamed-version redirects
+// copy a version's files a second time).
+const MP4S_REMOVED = true;
 
 const INCLUDE = /\{%-?\s*include\s+(video(?:-link)?\.html)\s+([^%]*?)\s*-?%\}/g;
 const WATCH = 'https://www.youtube.com/watch?v=';
