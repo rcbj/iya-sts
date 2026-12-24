@@ -5380,6 +5380,26 @@ const CODES = [
       'exempt every host of a top-level domain from the internal-address ' +
       'check (#2403). Such an entry set elsewhere is ignored.',
     spec: 'the setting write\'s refusal' },
+  { code: 'STS-PKI-0338',
+    summary: 'Revocations of certificates the Root issued were found on the ' +
+      'row of a realm, where an earlier release kept one asked for without ' +
+      'the service scope. No published list carries them. Each is named; a ' +
+      'service administrator revokes it again on the Root\'s list if it ' +
+      'should be revoked (#3228).',
+    spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0339',
+    summary: 'Revocations of certificates the Root issued, which an earlier ' +
+      'release kept on the default realm\'s row or the process branch\'s, ' +
+      'were put on the Root\'s list at start, each with its own date and ' +
+      'reason and an audit row (#3228). Not a failure.',
+    spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0340',
+    summary: 'Putting the revocations an earlier release kept off the ' +
+      'Root\'s list on it did not finish: the claims table or the store did ' +
+      'not answer, or the write was not committed. The message says whether ' +
+      'the list was changed; a write that failed is retried, and the next ' +
+      'start looks again (#3228).',
+    spec: 'none (logged at start)' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
