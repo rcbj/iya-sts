@@ -196,7 +196,7 @@ exchange, WS-Trust and the KDC do (`common/CLAUDE.md` rule 3az, `docs/v1.1.0/del
   asking the same question: `appDelegationSemantics` (impersonation must be in
   the CLIENT's set — empty is delegation only), `appAllowedToDelegateTo`,
   `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `stsNotDelegated` /
-  `appNotDelegated`, `delegation.protectedGroups`, the console roster.
+  `appNotDelegated`, `delegation.protectedGroups`, a console role.
   `gnapSkipInteraction` now means what its name says — the client may skip the
   PAGE — and no longer means it may act for anybody.
 * **The parties.** Impersonation: actor the client, subject the person the

@@ -24416,6 +24416,16 @@ const CODES = [
       'signer refused. Recorded on the audit log and on the PEP\'s row; the ' +
       'PEP converges on its next poll.',
     spec: 'none — an audit row; nothing is dialled' },
+  { code: 'STS-XACML-0361',
+    summary: 'Whether a person or an application holds a console role, or ' +
+      'may be acted for, could not be read; they are treated as holding ' +
+      'one until it can be. Logged once, not for each question.',
+    spec: '' },
+  { code: 'STS-XACML-0362',
+    summary: 'The entry of a console role names a client that confers it ' +
+      '(roleConferredBy). It confers nothing; take the value off the entry. ' +
+      'Logged once for each entry.',
+    spec: '' },
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +

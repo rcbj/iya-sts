@@ -3782,7 +3782,10 @@ async function answerAsReq(request, fast) {
   // #186: PROTECTED is read off the client's ENTRY — stsNotDelegated /
   // appNotDelegated, or a protected group (delegation.protectedGroups, the
   // console roster): Active Directory's NOT_DELEGATED and Protected Users.
-  if (wantsForwardable && krb5Delegation().isProtected(client.name, asRealm)) {
+  // A SERVICE THAT HOLDS A CONSOLE ROLE keeps its own forwardable (#3283),
+  // as it needs one to act for users; forwarding it is refused in the TGS.
+  if (wantsForwardable && krb5Delegation().isProtected(client.name, asRealm,
+                                                       true)) {
     log.info('krb5: ' + client.name.join('/') + ' is protected from ' +
       'delegation (NOT_DELEGATED or a protected group), so its TGT is NOT ' +
       'forwardable however it was asked for');

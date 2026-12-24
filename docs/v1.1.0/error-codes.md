@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5798** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5800** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -86,7 +86,7 @@ is an ordinary outcome.
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
 * [Device register (`STS-DEVICE`)](#sts-device) — 53
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 225
+* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 227
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 141
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 99
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
@@ -5249,6 +5249,8 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0301` | issue-pep-credential named a service account that does not hold REMOTE_PEPS (it is not in the group roles.remotePepGroup names), so the key would authenticate an entry no PEP door admits (#1827, phase 3). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-XACML-0302` | issue-pep-credential certified and registered the new key, and revokePrevious could not revoke one of the entry's other RFC 7523 keys; the new key works, and the old one still does too (#1827, phase 3). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-XACML-0353` | A change nudge to a remote PEP was not sent because the realm could not sign it (#2397): the nudge is a JWS signed with the realm's signing key in the first JOSE algorithm of the realm's signature policy that the PEP verifies (RS, PS or ES), and the signer refused. Recorded on the audit log and on the PEP's row; the PEP converges on its next poll. | none — an audit row; nothing is dialled |
+| `STS-XACML-0361` | Whether a person or an application holds a console role, or may be acted for, could not be read; they are treated as holding one until it can be. Logged once, not for each question. | — |
+| `STS-XACML-0362` | The entry of a console role names a client that confers it (roleConferredBy). It confers nothing; take the value off the entry. Logged once for each entry. | — |
 
 ## STS-XPEP
 

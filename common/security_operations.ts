@@ -31,7 +31,12 @@
 //   * `holder` — acting on the account of a person who HOLDS the role: a
 //     password reset, a disable, a deletion, a cleared factor, a certificate
 //     issued in their name. Without it, Admin Write could reset a Security
-//     Administrator's password and sign in as them.
+//     Administrator's password and sign in as them. AN APPLICATION THAT
+//     HOLDS THE ROLE is one too (#3283), for what it authenticates with: its
+//     secrets, its keys, its certificates, and the attributes that say which
+//     of them is taken (`APPLICATION_CREDENTIALS`); and for making or
+//     deleting the entry the role names, which sets them all. The rest of its
+//     entry stays Admin Write's.
 //
 // XACML, ALFA, fine-grained authorization, AuthZEN, delegation policy and the
 // `xacml.*` switches are NOT here, by rcbj's decision: they stay Admin
@@ -77,6 +82,26 @@ const PATHS = Object.freeze(['/admin/policies', '/admin/config',
   '/admin/rbac', '/admin/roles', '/admin/groups', '/admin/applications',
   '/admin/users', '/admin/mfa', '/admin/pki']);
 
+// WHAT AN APPLICATION AUTHENTICATES WITH (#3283): the attributes, lower-cased,
+// an entry's or the first part of several, with the two names it does it
+// under, by either of which a role lists it, and the actions of
+// `/admin/applications` that make, show, change or take away one of them.
+// `tests/console_role_question.js` holds the first to the directory's list
+// of secrets.
+const APPLICATION_CREDENTIALS = Object.freeze(['oauthclientsecret',
+  'oauthtokenendpointauth', 'oauthjwks', 'oauthassertion',
+  'oauthsamlassertion', 'oauthtlsclient', 'appregistrationaccesstoken',
+  'krb5servicekey', 'appenrolled', 'appacmeeabkey', 'appscepchallenge',
+  'gnapmacaroonkey', 'gnapkey', 'gnapsymmetrickey', 'gnapmtlstrust',
+  'spiffeworkloadid', 'ldapbinddn',
+  'didpublickeyjwk', 'didprivatekeys', 'oauthclientid', 'appidentifier']);
+const CREDENTIAL_ACTIONS = Object.freeze(['regenerate-secret',
+  'rotate-secret', 'add-secret', 'remove-secret', 'reveal-secret',
+  'issue-tls-client-certificate', 'revoke-tls-client-certificate',
+  'issue-signing-certificate', 'revoke-signing-certificate',
+  'add-certificate', 'remove-certificate', 'generate-did-key', 'create',
+  'import-ldif', 'forget', 'revoke-registration']);
+
 // The role's names at the doors that spell it: the roster's id and the
 // register's entry.
 const ROSTER_ROLE = 'security';
@@ -106,6 +131,8 @@ interface SecurityHooks {
   // Whether a person holds the role by membership (never through the open
   // window).
   holdsSecurity(username: string): boolean;
+  // Whether an application is a member of the role.
+  applicationHoldsSecurity(identifier: string): boolean;
   // The values an object holds now for one attribute; [] when it has none or
   // there is no such object.
   applicationValues(identifier: string, attribute: string): string[];
@@ -371,7 +398,9 @@ class SecurityOperations {
         answer = String(body.target || '').trim() === 'person'
           ? SecurityOperations.holderChange(String(body.identifier || ''),
                                             hooks)
-          : null;
+          : (String(body.target || '').trim() === 'application'
+            ? SecurityOperations.applicationHolderChange(
+              String(body.identifier || ''), hooks) : null);
         break;
       default:
         answer = null;
@@ -541,6 +570,7 @@ class SecurityOperations {
       return identifier ? hooks.applicationValues(identifier, attribute) : [];
     };
     let changed: string[] = [];
+    let names = [identifier];
     if (action === 'set' || action === 'add' || action === 'remove') {
       const attribute = String(body.attribute || '').trim();
       if (refs.indexOf(attribute.toLowerCase()) >= 0) {
@@ -556,6 +586,9 @@ class SecurityOperations {
           changed = [attribute];
         }
       }
+      if (/^(oauthclientid|appidentifier)$/i.test(attribute)) {
+        names.push(String(body.value === undefined ? '' : body.value));
+      }
     } else if (action === 'import-ldif') {
       // AN LDIF FILE NAMING A POLICY creates an application that names it.
       const file = body.file && typeof body.file === 'object'
@@ -564,9 +597,12 @@ class SecurityOperations {
       changed = refs.filter(function (attribute) {
         return SecurityOperations.ldifNames(file, attribute);
       });
+      names = SecurityOperations.ldifApplications(file);
     } else {
       changed = SecurityOperations.changedReferences('application', body,
         current, action === 'create');
+      names = names.concat(
+        SecurityOperations.bodyValues(body, 'oauthClientId') || []);
       const covered = typeof hooks.fieldsCoveredBy === 'function'
         ? hooks.fieldsCoveredBy(body).map(function (one) {
           return String(one).toLowerCase();
@@ -583,7 +619,83 @@ class SecurityOperations {
               changed.length);
     return changed.length
       ? { kind: 'reference', detail: 'it changes the policy the application ' +
-          (identifier || '(new)') + ' names in ' + changed.join(', ') } : null;
+          (identifier || '(new)') + ' names in ' + changed.join(', ') }
+      : (SecurityOperations.changesCredential(action, body, current)
+        ? names.reduce(function (found: SecurityChange | null, name) {
+          return found ||
+            SecurityOperations.applicationHolderChange(name, hooks);
+        }, null)
+        : null);
+  }
+
+  /**
+   * Tells whether an attribute of an application is one it authenticates
+   * with, or one that says which of them is taken.
+   *
+   * @param attribute - the attribute, any case
+   * @returns true when it is
+   */
+  static isApplicationCredential(attribute: unknown): boolean {
+    log.debug("Entering SecurityOperations.isApplicationCredential().");
+    const wanted = String(attribute || '').trim().toLowerCase();
+    log.debug("Leaving SecurityOperations.isApplicationCredential().");
+    return APPLICATION_CREDENTIALS.some(function (one) {
+      return wanted.indexOf(one) === 0;
+    });
+  }
+
+  // Whether a write of an application is one of a credential of it. A grid
+  // Save names every field it drew, so an attribute counts only where its
+  // values would differ; an action that names one attribute is explicit.
+  private static changesCredential(action: string, body: Record<string, any>,
+                                   current: (attribute: string) => string[]):
+      boolean {
+    log.debug("Entering SecurityOperations.changesCredential(). " + action);
+    let out = CREDENTIAL_ACTIONS.indexOf(action) >= 0;
+    if (action === 'set' || action === 'add' || action === 'remove') {
+      out = SecurityOperations.isApplicationCredential(body.attribute);
+    } else if (action === 'update-fields') {
+      const named: string[] = [];
+      const note = function (name: unknown): void {
+        log.debug("Entering note().");
+        const clean = String(name || '').trim().replace(/\.\d+$/, '');
+        if (named.indexOf(clean) < 0 &&
+            SecurityOperations.isApplicationCredential(clean)) {
+          named.push(clean);
+        }
+        log.debug("Leaving note().");
+      };
+      [].concat(body.present === undefined ? [] : body.present)
+        .forEach(function (one: unknown) {
+          String(one).split(/[\s,]+/).forEach(note);
+        });
+      Object.keys(body.fields && typeof body.fields === 'object'
+        ? body.fields : {}).forEach(note);
+      Object.keys(body).forEach(function (key) {
+        note(key.toLowerCase().indexOf(FIELD_PREFIX) === 0
+          ? key.slice(FIELD_PREFIX.length) : key);
+      });
+      out = named.some(function (attribute) {
+        return SecurityOperations.differ(current(attribute),
+          SecurityOperations.bodyValues(body, attribute) || []);
+      });
+    }
+    log.debug("Leaving SecurityOperations.changesCredential(). " + out);
+    return out;
+  }
+
+  private static applicationHolderChange(identifier: string,
+                                         hooks: SecurityHooks):
+      SecurityChange | null {
+    log.debug("Entering SecurityOperations.applicationHolderChange().");
+    const name = String(identifier || '').trim();
+    const holds = !!name && hooks.applicationHoldsSecurity(name) === true;
+    log.debug("Leaving SecurityOperations.applicationHolderChange(). " +
+              holds);
+    return holds ? { kind: 'holder', detail: 'the application ' + name +
+                     ' holds the Security Administrator\'s role, so what it ' +
+                     'authenticates with is a Security Administrator\'s to ' +
+                     'change' } : null;
   }
 
   // Whether an LDIF file gives an entry a policy in one attribute, read by
@@ -601,6 +713,27 @@ class SecurityOperations {
     });
     log.debug("Leaving SecurityOperations.ldifNames(). " + answer);
     return answer;
+  }
+
+  // The applications an LDIF file would make, by the names a role may list
+  // one by, read by the same parser.
+  private static ldifApplications(file: string): string[] {
+    log.debug("Entering SecurityOperations.ldifApplications().");
+    const names: string[] = [];
+    require('../persistence/persistence_ldif').fromLdif(file, log)
+      .forEach(function (entry: any) {
+        Object.keys(entry.attributes).forEach(function (name) {
+          if (['appidentifier', 'oauthclientid', 'cn'].indexOf(
+              name.split(';')[0].toLowerCase()) >= 0) {
+            [].concat(entry.attributes[name]).forEach(function (one) {
+              names.push(String(one));
+            });
+          }
+        });
+      });
+    log.debug("Leaving SecurityOperations.ldifApplications(). " +
+              names.length);
+    return names;
   }
 
   private static personChange(action: string, body: Record<string, any>,

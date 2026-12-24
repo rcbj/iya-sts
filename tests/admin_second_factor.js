@@ -25,6 +25,10 @@
 //   E. Somebody who is not an administrator is never offered one.
 //   F. AT ELEVATED RISK (#226's console, never locked out): the offer is
 //      made, recorded as STS-RISK-0039, and Ignore reaches the console.
+//      SOMEBODY WHO IS ONLY A SECURITY ADMINISTRATOR is led to set one up
+//      and is signed in once they have (#3283).
+//   G. A TRUST REALM (#2236): the administrator is found on the roster of
+//      the realm signed in to, not the default realm's.
 //
 // In a child process, because it loads the whole stack and changes settings
 // and policies the rest of the in-process suite must not see.
@@ -286,6 +290,21 @@ function childMain() {
          'D1. always: the set-up step has no Ignore button, and an Ignore ' +
          'posted anyway is refused (STS-AUTHN-0270)',
          requiredPage.status + ' ' + pushed.status);
+    // Somebody whose only role is Security Administrator (#3283): the same
+    // step, and it takes the enrolment, so nobody is shut out by it.
+    ldap.createUser('asf-dora', { invent: false });
+    adminRbac.grant('asf-dora', 'security', { via: 'test', actor: 'test' });
+    const doraPage = await passwordStep(browser(port, CHROME), authorizeAt,
+                                        'asf-dora');
+    const doraSetup = (doraPage.view && doraPage.view.setup) || {};
+    note(doraPage.status === 200 &&
+         doraPage.view && doraPage.view.page === 'setup' &&
+         !doraSetup.optional && doraSetup.state === 'choose' &&
+         JSON.stringify(doraSetup) === JSON.stringify(
+           requiredPage.view.setup),
+         'D2. somebody who is only a Security Administrator is led to the ' +
+         'same set-up step, with the same mechanisms to choose from',
+         JSON.stringify([doraSetup, requiredPage.view.setup]).slice(0, 600));
     policyWith({});
 
     // --- E. not an administrator -------------------------------------------
@@ -332,6 +351,59 @@ function childMain() {
            atRisk: atRisk.length,
            at: String((riskyDone.headers || {}).location || '').slice(0, 80),
            page: String(riskyPage.text).slice(0, 120) }));
+
+    // --- G. a trust realm's own roster (#2236) ------------------------------
+    // Who is an administrator for the offer is asked of the roster of the
+    // realm signed in to. Until #2236 the default realm's was read, so a
+    // trust realm's own administrators were never offered one and a person
+    // named like a default-realm administrator (asf-alice) was.
+    const realms = require(ROOT + '/common/realms');
+    const G_RUN = require('crypto').randomBytes(3).toString('hex');
+    const trust = realms.create({ id: 'asf' + G_RUN, name: 'asf ' + G_RUN });
+    note(trust.ok, 'precondition: a trust realm',
+         JSON.stringify(trust.errors || []));
+    if (trust.ok) {
+      let asked = false;
+      try {
+        await realms.run(trust.realm, async function () {
+          const RADMIN = 'asf-radmin-' + G_RUN;
+          ['asf-alice', RADMIN].forEach(function (name) {
+            ldap.createUser(name, { invent: false });
+          });
+          adminRbac.grant(RADMIN, 'write', { via: 'test', actor: 'test',
+                                             realm: trust.realm.id });
+          const twin = credentials.mfaRequirementFor('asf-alice');
+          const own = credentials.mfaRequirementFor(RADMIN);
+          // The realm's first administrator, where one is required (#3283).
+          const FIRST = String(config.value('admin.bootstrapUsername') || '');
+          ldap.createUser(FIRST, { invent: false });
+          adminRbac.grant(FIRST, 'security', { via: 'test', actor: 'test',
+                                               realm: trust.realm.id });
+          policyWith({ requireSecondFactorForAdministrators: 'always' });
+          const first = credentials.mfaRequirementFor(FIRST);
+          note(first.required !== first.offered && (first.offered ||
+               first.byAdministrator),
+               'G2. and its first administrator, as a Security ' +
+               'Administrator, is offered one or led to set one up',
+               JSON.stringify(first));
+          policyWith({});
+          note(!twin.offered && !twin.required && own.offered &&
+               !own.required,
+               'G1. in a trust realm, its own roster member is offered a ' +
+               'second factor, and a person named like a default-realm ' +
+               'administrator is not',
+               JSON.stringify({ twin: twin, own: own }));
+          asked = true;
+        });
+      } finally {
+        // Kept when anything failed, to be looked at.
+        if (asked && findings.every(function (row) {
+          return row.ok;
+        })) {
+          realms.remove(trust.realm.id);
+        }
+      }
+    }
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));

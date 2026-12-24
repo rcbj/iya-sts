@@ -300,10 +300,9 @@ interface CredentialsDeps {
   // `persistence/persistence.js`, loaded where it is used — see
   // `sharedStore()`.
   loadPersistence(): typeof import('../persistence/persistence');
-  // #246: the console roles a person holds (`admin-ui/admin_rbac.ts`), loaded
-  // where it is used — the console is built at 18, long after this module,
-  // and requiring it here would close a cycle through the directory.
-  consoleRolesOf(username: string): { read: boolean; write: boolean };
+  // #246: whether a person holds a console role (`common/roles.js`, #3283),
+  // loaded where it is used.
+  holdsConsoleRole(username: string): boolean;
 }
 
 // ===========================================================================
@@ -911,33 +910,19 @@ class Credentials {
       claims: claims,
       counters: counters,
       capabilities: capabilities,
-      consoleRolesOf: function consoleRolesOf(username: string) {
-        helpers.log.debug("Entering consoleRolesOf().");
-        let held = { read: false, write: false };
-        try {
-          const rbac = require('../admin-ui/admin_rbac');
-          const roles = rbac.rolesOf(username) || {};
-          // MEMBERSHIP OF THE ROSTER'S GROUPS, not `read`/`write`: those are
-          // also true for EVERYBODY while the roster is empty (the console's
-          // open-console rule), and nobody is an administrator for #246 by
-          // a rule that makes everybody one.
-          const groups = Array.isArray(roles.groups) ? roles.groups : [];
-          held = {
-            read: groups.some(function (g: any) {
-              return g.role === 'read' || g.role === 'write';
-            }),
-            write: groups.some(function (g: any) {
-              return g.role === 'write';
-            })
-          };
-        } catch (e) {
-          // No console in this process (a test that loads only this module),
-          // or a directory that cannot answer: nobody is an administrator.
-          helpers.log.debug("Caught in consoleRolesOf(): " +
-                            ((e && e.message) || e));
-        }
-        helpers.log.debug("Leaving consoleRolesOf().");
-        return held;
+      // A CONSOLE ROLE HELD BY MEMBERSHIP, any of the three (#246, #3283):
+      // never through the open console, which gives everybody one while the
+      // roster is empty, and nobody is an administrator for #246 by a rule
+      // that makes everybody one. Asked in the ambient realm, the one the
+      // person signs in to (#2236): a trust realm's own administrators are
+      // its own roster's, and a default-realm administrator signs in through
+      // the default realm, which is the ambient one then. Where it cannot be
+      // read the answer is yes. Required lazily: the register's directory is
+      // filled after this module is.
+      holdsConsoleRole: function holdsConsoleRole(username: string) {
+        helpers.log.debug("Entering holdsConsoleRole().");
+        helpers.log.debug("Leaving holdsConsoleRole().");
+        return require('./roles').holdsConsoleRole('user', username);
       },
       loadPersistence: function () {
         return require('../persistence/persistence');
@@ -12260,8 +12245,7 @@ class Credentials {
     let byAdministrator = false;
     let offered = false;
     if (forAdmins !== 'if-held') {
-      const roles = this.deps.consoleRolesOf(name);
-      if (roles.read || roles.write) {
+      if (this.deps.holdsConsoleRole(name)) {
         const builtIn = this.deps.realms.currentId() === 'default' &&
           name === require('./bootstrap_name').current();
         byAdministrator = forAdmins === 'always' && !builtIn;
@@ -12343,17 +12327,10 @@ class Credentials {
    */
   delegationFactsFor(username) {
     const { log } = this.deps;
-    const directory = this.directory;
     log.debug("Entering Credentials.delegationFactsFor().");
-    const name = String(username || '').trim();
-    if (!name || !directory ||
-        typeof directory.readDelegationFacts !== 'function') {
-      log.debug("Leaving Credentials.delegationFactsFor(). No store.");
-      return null;
-    }
     let facts = null;
     try {
-      facts = directory.readDelegationFacts(name);
+      facts = this.delegationFactsOf(username);
     } catch (e) {
       log.debug("Caught in Credentials.delegationFactsFor(): " +
                 ((e && e.message) || e));
@@ -12361,6 +12338,27 @@ class Credentials {
     }
     log.debug("Leaving Credentials.delegationFactsFor().");
     return facts;
+  }
+
+  /**
+   * `delegationFactsFor()` for a caller that must know when they cannot be
+   * read (#3283): it throws then, and does not answer null.
+   *
+   * @param username - the person, by any name the directory locates one by
+   * @returns the facts, or null with no store
+   */
+  delegationFactsOf(username) {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug("Entering Credentials.delegationFactsOf().");
+    const name = String(username || '').trim();
+    if (!name || !directory ||
+        typeof directory.readDelegationFacts !== 'function') {
+      log.debug("Leaving Credentials.delegationFactsOf(). No store.");
+      return null;
+    }
+    log.debug("Leaving Credentials.delegationFactsOf().");
+    return directory.readDelegationFacts(name);
   }
 
   /**
@@ -13182,6 +13180,7 @@ export = {
   setMfaRequired: slot.forward('setMfaRequired'),
   // #108: the person's half of the delegation policy.
   delegationFactsFor: slot.forward('delegationFactsFor'),
+  delegationFactsOf: slot.forward('delegationFactsOf'),
   delegationFlaggedPersons: slot.forward('delegationFlaggedPersons'),
   setNotDelegated: slot.forward('setNotDelegated'),
   setMayAct: slot.forward('setMayAct'),
