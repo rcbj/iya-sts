@@ -178,7 +178,7 @@ class AgentsPage {
         AgentsPage.stateText(t, agent.effectiveLifecycle) + '</td><td>' +
         esc(agent.expiresAt || '—') + '</td></tr>';
     }).join('');
-    const table = '<table class="grid"><caption>' +
+    const table = '<div class="wide"><table class="grid"><caption>' +
       t.html('consoleAgents.page') + '</caption><thead><tr><th>' +
       t.html('consoleAgents.id') + '</th><th>' +
       t.html('consoleAgents.displayName') + '</th><th>' +
@@ -190,7 +190,7 @@ class AgentsPage {
       t.html('consoleAgents.expires') + '</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="8">' +
         t.html('consoleAgents.empty') + '</td></tr>') +
-      '</tbody></table>';
+      '</tbody></table></div>';
     return (c.write ? WebKit.createLink(NEW, t.html('consoleAgents.newAgent'))
         : '') + WebKit.frame(form + nav.head + table + nav.foot);
   }
@@ -282,7 +282,7 @@ class AgentsPage {
         esc(change.actor) + ' ' + esc(change.at) +
         (change.reason ? ' ' + esc(change.reason) : '')
       : '—';
-    const table = '<table class="grid"><tbody>' +
+    const table = '<div class="wide"><table class="grid"><tbody>' +
       AgentsPage.row(t.html('consoleAgents.id'),
         '<code>' + esc(agent.id) + '</code>') +
       AgentsPage.row(t.html('consoleAgents.displayName'),
@@ -324,7 +324,7 @@ class AgentsPage {
         (agent.createdAt ? ' <code>' + esc(agent.createdAt) + '</code>' :
           '')) +
       AgentsPage.row(t.html('consoleAgents.reason'), changeCell) +
-      '</tbody></table>';
+      '</tbody></table></div>';
     const forms = c.write ? GovernancePage.forms(t, agent, live, state)
                           : null;
     // A sub-tab each. The acts keep the reader on the one they pressed.
@@ -474,7 +474,7 @@ class AgentsPage {
     }).join('');
     const empty = '<tr><td colspan="7">' +
       t.html('consoleAgents.noCredentials') + '</td></tr>';
-    return '<table class="grid"><caption>' +
+    return '<div class="wide"><table class="grid"><caption>' +
       t.html('consoleAgents.credentials') + '</caption><thead><tr><th>' +
       t.html('consoleAgents.id') + '</th><th>' +
       t.html('consoleAgents.kind') + '</th><th>' +
@@ -484,7 +484,7 @@ class AgentsPage {
       t.html('consoleAgents.authority') + '</th><th>' +
       t.html('consoleAgents.rotatedFrom') +
       '</th></tr></thead><tbody>' + (body || empty) +
-      '</tbody></table>';
+      '</tbody></table></div>';
   }
 
   /**
@@ -507,7 +507,7 @@ class AgentsPage {
     }).join('');
     const empty = '<tr><td colspan="6">' +
       t.html('consoleAgents.noAttestations') + '</td></tr>';
-    return '<table class="grid"><caption>' +
+    return '<div class="wide"><table class="grid"><caption>' +
       t.html('consoleAgents.attestations') +
       '</caption><thead><tr><th>' +
       t.html('consoleAgents.id') + '</th><th>' +
@@ -516,7 +516,7 @@ class AgentsPage {
       t.html('consoleAgents.presented') + '</th><th>' +
       t.html('consoleAgents.expires') + '</th><th>' +
       t.html('consoleAgents.fresh') + '</th></tr></thead><tbody>' +
-      (body || empty) + '</tbody></table>';
+      (body || empty) + '</tbody></table></div>';
   }
 
   /**
@@ -537,14 +537,15 @@ class AgentsPage {
         esc(one.endedAt || one.expiresAt) + '</td><td>' +
         AgentsPage.yesNo(t, one.live) + '</td></tr>';
     }).join('');
-    return '<table class="grid" id="agent-sessions"><caption>' +
+    return '<div class="wide">' +
+      '<table class="grid" id="agent-sessions"><caption>' +
       t.html('consoleAgents.sessions') + '</caption><thead><tr>' +
       ['id', 'sessionDelegation', 'sessionFor', 'sessionOpened',
        'sessionEnds', 'usable'].map(function (name: string): string {
         return '<th>' + t.html('consoleAgents.' + name) + '</th>';
       }).join('') + '</tr></thead><tbody>' + (rows ||
         '<tr><td colspan="6">' + t.html('consoleAgents.noSessions') +
-        '</td></tr>') + '</tbody></table>';
+        '</td></tr>') + '</tbody></table></div>';
   }
 
   /**

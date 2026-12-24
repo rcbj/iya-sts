@@ -95,7 +95,7 @@ class AgentGovernancePage {
     const review = agent.review || {};
     const last = review.last;
     const drill = agent.lastDrill;
-    return '<table class="grid"><caption>' + word('heading') +
+    return '<div class="wide"><table class="grid"><caption>' + word('heading') +
       '</caption><tbody>' +
       row(word('validFrom'), agent.validFrom) +
       '<tr><th>' + word('autonomyLevel') + '</th><td>' +
@@ -120,7 +120,7 @@ class AgentGovernancePage {
           (drill.longestMs === null || drill.longestMs === undefined ? ''
             : '<br>' + word('drillLongest',
               { count: Number(drill.longestMs) })) : '—') +
-      '</td></tr></tbody></table>';
+      '</td></tr></tbody></table></div>';
   }
 
   /**
@@ -272,13 +272,14 @@ class AgentGovernancePage {
       }) : word('unverifiable')) : word('unsigned')) + '</p><p>' + (check
         ? word('checked', { value: String(check.state || '') })
         : '<a href="' + RECORD + '?check=true">' + word('check') + '</a>') +
-      '</p>') + WebKit.frame(nav.head + '<table class="grid"><caption>' +
+      '</p>') + WebKit.frame(nav.head + '<div class="wide">' +
+      '<table class="grid"><caption>' +
       word('recordHeading') + '</caption><thead><tr>' +
       heads.map((one) => '<th>' + one + '</th>').join('') +
       '</tr></thead><tbody>' + (rows.length ? rows.map((row) =>
         AgentGovernancePage.recordRow(t, row)).join('') : '<tr><td ' +
         'colspan="' + heads.length + '">' + t.html('consoleAgents.empty') +
-        '</td></tr>') + '</tbody></table>' + nav.foot);
+        '</td></tr>') + '</tbody></table></div>' + nav.foot);
   }
 }
 

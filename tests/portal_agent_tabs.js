@@ -31,6 +31,7 @@ const PortalShell = require('../portal/web_portal_shell');
 const AgentTabs = require('../portal/web_agent_tabs');
 const Typed = require('../portal/web_typed');
 const messages = require('../common/web_messages');
+const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({ name: 'portal_agent_tabs',
   level: process.env.LOG_LEVEL || 'info' });
@@ -267,7 +268,7 @@ function portal(offers) {
     operationQuery: async (_operation, query) => query,
     apiJson: async function (_method, at) {
       seen.asked.push(at);
-      return { status: 200, json: tasks(0) };
+      return { status: HttpStatus.OK, json: tasks(0) };
     },
     put: function (_title, html) {
       seen.drawn.push(html);
