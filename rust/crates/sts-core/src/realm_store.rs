@@ -906,6 +906,21 @@ where
         row.map(|v| V::clone(&v))
     }
 
+    /// The row as it is committed, whatever the current unit wrote.
+    // Hot path (a store's own operations): no span.
+    pub fn committed(&self, key: &str) -> Option<V> {
+        self.part.get(key).map(|v| V::clone(&v))
+    }
+
+    /// The rows the current unit wrote, as it sees them: none outside one.
+    // Hot path (a store's own operations): no span.
+    pub fn written(&self) -> Vec<(String, V)> {
+        let changes = self.staged().map(|mine| mine.changes());
+        let held = changes.unwrap_or_default().into_iter();
+        held.filter_map(|(key, row)| row.map(|v| (key, V::clone(&v))))
+            .collect()
+    }
+
     pub fn set(&self, key: &str, value: V) {
         let row = Some(Arc::new(value));
         match self.staged() {

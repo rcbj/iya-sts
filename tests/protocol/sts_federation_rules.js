@@ -46,13 +46,10 @@
 //      partner sent that nothing wrote are listed on the relationship's
 //      view.
 //
-// NOT HERE: the provision-idle job (a clock), the windowed directory (a
-// worker's process state) and the in-process calls of
-// `applyFederatedGroups()` for a role or policy name (3–6), which need a
-// role or an XACML policy naming a group the partner then sends — owed to a
-// follow-up with the XACML family (phase 8). The SAML 2.0, SAML 1.1,
-// WS-Federation and OAuth 2.0 creates of `federation_jit.js` are owed: each
-// needs the partner realm's own protocol walked as this job walks OIDC.
+// NOT HERE: a name a role, a group or a policy here gives something to
+// (`sts_federation_group_authority.js`); the creates of the other protocols
+// and the idle sweep (`sts_federation_newcomers.js`); the windowed directory
+// (a worker's process state).
 //
 // OWNED HERE (local: true). Its realms are removed only on a private probe.
 // ===========================================================================
@@ -156,7 +153,10 @@ async function federatedSignIn(who) {
         }).join("; ");
         const opened = await authnSignin.screen(screenBase, next,
                                                 { cookie: jar });
-        const a = await authnSignin.submit(screenBase, next,
+        // `signIn()` rather than `submit()`: somebody put into a group of the
+        // partner's own console roster (G) is an administrator there, and is
+        // offered a second factor first.
+        const a = await authnSignin.signIn(screenBase, next,
           { action: "login", username: who, password: PASSWORD },
           { screen: opened, cookie: jar });
         (a.setCookies || []).concat(opened.setCookies || []).forEach(
@@ -397,9 +397,9 @@ async function groupsAndMaps() {
     return person.indexOf("cn=" + g.toLowerCase() + ",") >= 0;
   };
   const listed = async function (g) {
+    // By its DN: the answer also repeats what was asked for.
     const gr = await api(SP, "/groups?q=" + encodeURIComponent(g));
-    return gr.text.indexOf('"' + g + '"') >= 0 ||
-           gr.text.indexOf("cn=" + g + ",") >= 0;
+    return gr.text.toLowerCase().indexOf("cn=" + g.toLowerCase() + ",") >= 0;
   };
   const plain = { joined: inGroup(plainGroup), made: await listed(plainGroup) };
   const ros = { joined: inGroup(roster), made: await listed(roster) };

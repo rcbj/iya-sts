@@ -3102,6 +3102,20 @@ const JOBS = [
   // federation_consumer_providers N3-N8).
   { file: 'sts_federation_subject_codes.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): the newcomer a SAML 2.0, SAML 1.1, WS-Federation or OAuth
+  // 2.0 partner's sign-in makes, SAML 1.1's TARGET, an OAuth 2.0 partner's
+  // JWT access token and the idle sweep (federation_jit). Dialled at
+  // OUTBOUND_TEST_HOST; it waits a minute for the sweep.
+  { file: 'sts_federation_newcomers.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): a partner's group name that a role, a group or a policy
+  // here gives something to (federation_group_authority 3-6).
+  { file: 'sts_federation_group_authority.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): what the portal and the reports application do with a
+  // signal about somebody who holds their token (signal_response C, G).
+  { file: 'sts_ssf_own_surfaces.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): Discord, GitHub and Google through their own profiles
   // against provider-shaped servers on the runner, and the portal's
   // disconnect of the only way in (federation_consumer_providers A, D, E,

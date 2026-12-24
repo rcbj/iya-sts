@@ -45,7 +45,11 @@ async fn is_active(at: &Service, pat: &str, token: &str) -> bool {
 }
 
 async fn with_people(uma: Json) -> Service {
-    let at = Service::start(settings(uma)).await;
+    started_with_people(settings(uma)).await
+}
+
+async fn started_with_people(operator: Json) -> Service {
+    let at = Service::start(operator).await;
     at.server("", "rs").await;
     let grants = json!({ "oauthGrantType": [UMA, "password"] });
     at.application("", "client", json!(["oauth2", "oidc"]), grants)
@@ -270,6 +274,73 @@ fn an_administrator_sees_it_all_and_ends_it() {
         // A person's document is theirs.
         let person = json!({ "owner": "olive", "share": "x" });
         ask("owner-unshare", person).await.is(400);
+        at.stop().await;
+    });
+}
+
+/// The approval messages in the outbox, once `count` of them were handed to
+/// the transport.
+async fn told(at: &Service, count: usize) -> Vec<Json> {
+    let is_out = |row: &&Json| row["state"] == "captured";
+    let all = async {
+        // Each look is a request of its own.
+        loop {
+            let all = at.get("/admin-api/mail/outbox?per=100").await.is(200);
+            let mut of_uma = all["rows"].as_array().unwrap().clone();
+            of_uma.retain(|row| row["template"] == "uma-approval");
+            if of_uma.iter().filter(is_out).count() >= count {
+                return of_uma;
+            }
+        }
+    };
+    let within = std::time::Duration::from_secs(20);
+    tokio::time::timeout(within, all).await.unwrap()
+}
+
+#[test]
+fn an_owner_is_told_by_mail_that_a_request_waits() {
+    many().block_on(async {
+        let mut operator = settings(json!({ "maxPendingPerOwner": 2 }));
+        operator["mail"] = json!({ "transport": "capture" });
+        let at = started_with_people(operator).await;
+        let pat = at.pat_of("", "rs", "olive").await;
+        let photo = at.register(&pat, "", "holiday-photo").await;
+        let olive = Browser::portal(&at.on, "default", "olive").await;
+        for (who, ask_me) in [("pat", true), ("quinn", false)] {
+            let share = json!({ "action": "share", "resource": photo,
+                "scope": ["view"], "recipientKind": "person",
+                "recipient": who, "askMe": ask_me });
+            let (status, done) =
+                olive.ask("POST", "/shared", Some(share)).await;
+            assert_eq!(status, 200, "{done}");
+        }
+        let of = (photo.as_str(), "view");
+        asks(&at, &pat, of, "pat")
+            .await
+            .is_refused(403, "request_submitted");
+        let one = told(&at, 1).await;
+        assert_eq!(one.len(), 1, "{one:?}");
+        assert_eq!(one[0]["to"], "olive@people.example");
+        let id = one[0]["id"].as_str().unwrap();
+        let path = format!("/admin-api/mail/outbox?message={id}");
+        let shown = at.get(&path).await.is(200)["message"].to_string();
+        for said in ["pat", "holiday-photo", "view", "/portal/shared"] {
+            assert!(shown.contains(said), "{said} in {shown}");
+        }
+
+        // One decided at once is told to nobody; another that waits is
+        // another message; one too many waits for nobody.
+        asks(&at, &pat, of, "quinn").await.is(200);
+        asks(&at, &pat, of, "pat")
+            .await
+            .is_refused(403, "request_submitted");
+        assert_eq!(told(&at, 2).await.len(), 2);
+        asks(&at, &pat, of, "pat")
+            .await
+            .is_refused(403, "request_denied");
+        assert_eq!(told(&at, 2).await.len(), 2);
+        let (_, view) = olive.ask("GET", "/shared", None).await;
+        assert_eq!(view["pending"].as_array().unwrap().len(), 2, "{view}");
         at.stop().await;
     });
 }
