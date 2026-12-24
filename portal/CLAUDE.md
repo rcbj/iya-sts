@@ -1154,6 +1154,31 @@ authorization request and the sign-out's address are the bytes they were.
 * **THE LIST IS FETCHED ONLY WHERE THE SHELL SAYS SO** (`data-sts-accounts`,
   `common/CLAUDE.md` 3cl `web_accounts.ts`).
 
+## An act a sign-in interrupted is said to be unsent (2026-12-24, #3028)
+
+An act answered `stepUp` sends the page's own window to sign in, and nothing
+sends the act again. The page came back in silence, so an approval looked
+given while it still waited; CIBA and GNAP approvals always did this. Every
+act that leaves goes through `leaveInAct()` now, and the page says ONCE that
+nothing was sent (`browser.notSentAct`, `#not-sent`). The mechanism is the
+console's, `common/web_page_state.ts`; the portal adds no second one.
+
+* **Only an act under way counts** (`pressedAct`, set by `submit()`). A
+  step-up a link asked for, and a GET that met the end of the session after
+  the act was done, lost nothing and say nothing.
+* **The record belongs to the sign-in the page left for**: `beginSignIn()`
+  drops it unless told `kept`, so a sign-in given up is not mentioned by the
+  next one. Another person, realm or page is told nothing.
+* **The button is named only while the page shows those words.**
+* **A choice is put back only on the request it was made on, on both ways
+  out** (a `stepUp`, and permission asked for with no window). The forms of
+  requests that wait differ in their hidden ids alone, so `WebPageState`
+  compares the form and not its place (`common/CLAUDE.md`); one that cannot be
+  told to be the same stays as drawn, and the sentence says to check the page.
+
+`tests/portal_not_sent.js`; in a browser, `sts_agent_e2e_approval.js`, and
+`sts_agent_e2e_recurring.js` with `window.open` taken away.
+
 ## A Refresh button beside Sign out (2026-10-09, #538)
 
 Every signed-in page draws **Refresh** to the left of Sign out

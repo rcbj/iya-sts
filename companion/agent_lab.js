@@ -766,8 +766,8 @@ class AgentLab {
       out = { status: HttpStatus.CONFLICT,
               body: { ok: false, why: "the lab is not set up" } };
     } else if (about) {
-      out = lab.services.metadata((/^\/services\/([^/]+)\/mcp\/?$/.exec(under) ||
-        [])[1]);
+      out = lab.services.metadata(
+        (/^\/services\/([^/]+)\/mcp\/?$/.exec(under) || [])[1]);
     } else if (req.method === "GET" && under === "/_calls") {
       out = { status: HttpStatus.OK, body: { ok: true, calls: lab.calls } };
     } else {

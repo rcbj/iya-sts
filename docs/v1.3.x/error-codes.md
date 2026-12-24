@@ -5751,6 +5751,8 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0739` | A SCIM write carried the governance extension of an Agent in a realm where scim.agentGovernance is off (#3028). | — |
 | `STS-AGENT-0740` | A person tried to delegate a scope that no application declares, which product mode grants to nobody. Declare it as a permission of the API it is for (oauthPermissionBaseUri and oauthPermission on that application) and delegate its full identifier. The log line under this code names the scope (#3028). | — |
 | `STS-AGENT-0741` | The reason given with a suspension, a resumption or a revocation of a delegation was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
+| `STS-AGENT-0742` | The reason given with the placing or the restoring of a restriction hold was not one line of text of at most 1024 characters, so nothing changed (#3028). | — |
+| `STS-AGENT-0743` | The restriction holds of an agent or a delegation were not listed: the credentials, the hosts or the chain that say where the agent runs could not be read (#3028). | — |
 | `STS-AGENT-0770` | A person was refused a delegation in the user portal because it would let more agents act one after another than agents.personDelegationDepth allows (#3028). | — |
 | `STS-AGENT-0790` | An agent asked to act with nobody present on a delegation that does not let it, or no longer does. The sponsor of the agent grants a delegation with the term unattended (#3028). | — |
 | `STS-AGENT-0791` | An agent that its sponsor once let run with nobody present asked for a token of its own, or used one. It acts on such a delegation or not at all (#3028). | — |

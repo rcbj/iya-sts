@@ -83,6 +83,9 @@ function person(who) {
   let driver = null;
   let steps = null;
   let signedIn = false;
+  const unsent = [];
+  const presses = [];
+  let windowless = '';
 
   function script(text) {
     log.debug('Entering script().');
@@ -294,6 +297,16 @@ function person(who) {
     log.debug('Entering press(). ' + what);
     let mark = '';
     const once = async function () {
+      const note = await shows('#not-sent');
+      if (note) {
+        unsent.push(note);
+      }
+      presses.push(await script('const f = document.querySelector(' +
+        'arguments[0]); const said = document.querySelector(".shell .ok");' +
+        ' return { said: said ? said.innerText : "", ticked: Array.from(' +
+        'f ? f.elements : []).filter(function (one) { return one.checked; })' +
+        '.map(function (one) { return one.name; }) };',
+      asked.form || 'form'));
       mark = crypto.randomBytes(8).toString('hex');
       const said = await script(`
         const asked = arguments[0];
@@ -481,9 +494,10 @@ function person(who) {
                           button: button });
     };
     await once();
-    if (await present(css + ' ' + button)) {
-      // It asked for the passkey first. The page is back, and what waits
-      // still waits: the person answers it now.
+    for (let i = 0; i < 2 && await present(css + ' ' + button); i++) {
+      // It asked for the passkey first, or for permission with no window to
+      // ask in. The page is back, and what waits still waits: the person
+      // answers it now.
       await once();
     }
     await until('it was answered', async function () {
@@ -491,6 +505,27 @@ function person(who) {
     });
     log.debug('Leaving answer().');
     return shown;
+  }
+
+  /**
+   * Takes `window.open` away from this person's browser, or gives it back.
+   *
+   * @param {boolean} gone - whether it is gone from the next page on
+   */
+  async function noWindows(gone) {
+    log.debug('Entering noWindows(). ' + gone);
+    await begin();
+    if (gone) {
+      await driver.sendDevToolsCommand('Page.enable', {});
+      windowless = (await driver.sendAndGetDevToolsCommand(
+        'Page.addScriptToEvaluateOnNewDocument',
+        { source: 'window.open = undefined;' })).identifier;
+    } else {
+      await driver.sendDevToolsCommand(
+        'Page.removeScriptToEvaluateOnNewDocument',
+        { identifier: windowless });
+    }
+    log.debug('Leaving noWindows().');
   }
 
   /**
@@ -616,6 +651,17 @@ function person(who) {
     },
     signedIn: function () {
       return signedIn;
+    },
+    // What the portal said of an act that a sign-in interrupted, each time
+    // this person pressed a button and it was there to read.
+    unsent: function () {
+      return unsent.slice();
+    },
+    noWindows: noWindows,
+    // Each press: the page's word before it, and the boxes ticked in the
+    // form before this person ticked any.
+    presses: function () {
+      return presses.slice();
     } };
 }
 

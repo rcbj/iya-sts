@@ -18,6 +18,8 @@
   "agentLimit": "Most agents registered at first use",
   "delegationDays": "Days a first-use delegation lasts",
   "federation": "Federation relationship (Identity Assertion Authorization Grant only)",
+  "holds": "Holds",
+  "showHolds": "Show or place a hold at its host",
   "status": "State",
   "createdBy": "Registered by",
   "active": "Active",
