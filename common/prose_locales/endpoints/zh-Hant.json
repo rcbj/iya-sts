@@ -463,6 +463,18 @@
     "en": "31e2cc7e078de787",
     "text": "單一群組：讀取、取代、修改、刪除"
   },
+  "endpoints.route./scim/v2/Agents.name": {
+    "en": "af9f23d022ffa2e0",
+    "text": "代理程式：列出和建立"
+  },
+  "endpoints.route./scim/v2/Agents/.search.name": {
+    "en": "8a39fd19c4c56a4c",
+    "text": "代理程式：透過 POST 搜尋"
+  },
+  "endpoints.route./scim/v2/Agents/:id.name": {
+    "en": "437a3ad48a172284",
+    "text": "單一代理程式：讀取、取代、修改、刪除"
+  },
   "endpoints.route./scim/v2/.search.name": {
     "en": "ad4bb06fc5614a1c",
     "text": "跨兩種資源類型搜尋"
@@ -1411,25 +1423,117 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agents/clientTokens.name": {
+    "en": "3949787431e823e4",
+    "text": "用戶端將失去的權杖"
+  },
   "endpoints.route./admin-api/agents/:action.name": {
     "en": "4428fe2e3dc992ed",
     "text": "代理程式動作"
   },
-  "endpoints.route./admin-api/agent-standing/enable.name": {
-    "en": "2ba6e88d90f7871f",
-    "text": "啟用長期核准"
+  "endpoints.route./admin-api/agent-delegations.name": {
+    "en": "b1522cb8f4096811",
+    "text": "代理程式委派"
   },
-  "endpoints.route./admin-api/agent-standing/grant.name": {
-    "en": "2f2423b11f3f4c1f",
-    "text": "授予長期核准"
+  "endpoints.route./admin-api/agent-delegations/:action.name": {
+    "en": "81602e71e8cc8d76",
+    "text": "代理程式委派動作"
   },
-  "endpoints.route./admin-api/agent-standing/run.name": {
-    "en": "5a5b46f327a276ba",
-    "text": "執行一項長期核准"
+  "endpoints.route./admin-api/agent-platforms.name": {
+    "en": "1dd516651d749372",
+    "text": "代理程式平台"
+  },
+  "endpoints.route./admin-api/agent-platforms/:action.name": {
+    "en": "d4937ff584d6c080",
+    "text": "代理程式平台動作"
+  },
+  "endpoints.route./admin-api/agent-sessions.name": {
+    "en": "1cd9b23c49955617",
+    "text": "代理程式工作階段"
+  },
+  "endpoints.route./admin-api/agent-sessions/open.name": {
+    "en": "ecdb32e6b3f2564c",
+    "text": "開啟代理程式工作階段"
+  },
+  "endpoints.route./admin-api/agent-sessions/terminate.name": {
+    "en": "a7fecdb60f431ce2",
+    "text": "終止代理程式工作階段"
+  },
+  "endpoints.route./admin-api/agent-decisions.name": {
+    "en": "1f2bd48d796c98e2",
+    "text": "代理程式決定"
+  },
+  "endpoints.route./admin-api/agent-accountability.name": {
+    "en": "ee44c1b732c7b649",
+    "text": "代理程式問責記錄"
+  },
+  "endpoints.route./admin-api/agent-audit-trail.name": {
+    "en": "a6c2bcac772bc297",
+    "text": "代理程式稽核軌跡"
+  },
+  "endpoints.route./admin-api/agent-standing.name": {
+    "en": "2de7b3d3e6800f9f",
+    "text": "長期核准"
   },
   "endpoints.route./admin-api/agent-standing/revoke.name": {
-    "en": "ce62f117047fc8a1",
+    "en": "811321ba360fe3f6",
     "text": "撤銷長期核准"
+  },
+  "endpoints.route./admin-api/agent-standing/restore.name": {
+    "en": "9903bb74c05fad31",
+    "text": "恢復長期核准"
+  },
+  "endpoints.route./admin-api/agent-standing/schedule.name": {
+    "en": "b9cc708596940756",
+    "text": "縮短長期核准"
+  },
+  "endpoints.route./admin-api/agent-risk.name": {
+    "en": "971ebfc75e43baf6",
+    "text": "代理程式風險"
+  },
+  "endpoints.route./admin-api/agent-risk/:action.name": {
+    "en": "47b6e44e59fe81f1",
+    "text": "代理程式風險動作"
+  },
+  "endpoints.route./admin-api/agent-hosts.name": {
+    "en": "cee7dfa862b82044",
+    "text": "代理程式主機"
+  },
+  "endpoints.route./admin-api/agent-hosts/create.name": {
+    "en": "46b2a532d9f7965b",
+    "text": "建立代理程式主機"
+  },
+  "endpoints.route./admin-api/agent-hosts/update.name": {
+    "en": "b547b6fcb889a5f8",
+    "text": "變更代理程式主機"
+  },
+  "endpoints.route./admin-api/agent-hosts/delete.name": {
+    "en": "f76040a1eed9e72d",
+    "text": "刪除代理程式主機"
+  },
+  "endpoints.route./admin-api/agent-hosts/end-session.name": {
+    "en": "1350a70ed4b10638",
+    "text": "結束代理程式主機工作階段"
+  },
+  "endpoints.route./admin-api/agent-holds.name": {
+    "en": "1fbdefcf318de2c8",
+    "text": "代理程式限制保留"
+  },
+  "endpoints.route./admin-api/agent-holds/place.name": {
+    "en": "6937d1164d06deb9",
+    "text": "在主機上對代理程式設定限制保留"
+  },
+  "endpoints.route./admin-api/agent-holds/restore.name": {
+    "en": "67ecf99b9ccad8a3",
+    "text": "恢復被限制保留的代理程式"
+  },
+  "endpoints.route./admin-api/agent-holds/check.name": {
+    "en": "53a7eaa03f36d5b3",
+    "text": "檢查限制保留"
+  },
+  "endpoints.route./admin-api/agent-evidence/offer.name": {
+    "en": "e35a99238ecb8de2",
+    "text": "提供工作負載證據連結"
   },
   "endpoints.route./admin-api/hardware-tokens.name": {
     "en": "386404ef0cf5e649",

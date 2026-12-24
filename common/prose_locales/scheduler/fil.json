@@ -23,6 +23,54 @@
     "en": "09aece75f51ba3f5",
     "text": "Inililipat sa expired ang bawat aksyon ng administrator na hinawakan para sa ikalawang administrator (#2166) na lumampas na sa takdang oras, isinusulat ang hilera nito sa audit, tinatapos bilang failed ang aksyon na tumigil ang node habang tumatakbo ito, at inaalis ang natapos na isang linggo matapos itong matapos. Ang pagbasa mismo ang naglalapat ng takdang oras, kaya hindi kailanman pinapatakbo ang expired na aksyon sa pagitan ng dalawang takbo."
   },
+  "sched.jobs.agents.approvals.title": {
+    "en": "8426877414387e93",
+    "text": "Mga kahilingan ng ahente para sa pag-apruba"
+  },
+  "sched.jobs.agents.approvals.describe": {
+    "en": "55c0a4bb4a750a17",
+    "text": "Inihaharap sa kahaliling grupo ang transaksyong hindi sinagot ng unang tagapag-apruba nito, itinatala ang mga kahilingang nag-expire, at binubura ang mga lampas na sa panahon ng pag-iingat (#3028)."
+  },
+  "sched.jobs.agents.decisions-retention.title": {
+    "en": "019658998147deeb",
+    "text": "Pag-iingat ng mga pasya tungkol sa ahente"
+  },
+  "sched.jobs.agents.decisions-retention.describe": {
+    "en": "1a89dfab544fb15e",
+    "text": "Binubura ang mga naitalang pasya tungkol sa mga ahente na lampas na sa panahon ng pag-iingat (#3028)."
+  },
+  "sched.jobs.agents.host-counters.title": {
+    "en": "ba09446bc9434693",
+    "text": "Pag-iingat ng mga counter ng host ng ahente"
+  },
+  "sched.jobs.agents.host-counters.describe": {
+    "en": "31c0d7ed8e53b52e",
+    "text": "Sa bawat process, para sa bawat realm: inaalis ang sariling mga counter row ng process na ito para sa mga host ng ahenteng binura at sa mga session ng host na hindi na iniingatan (#3028)."
+  },
+  "sched.jobs.agents.pause.title": {
+    "en": "f1481bbfe47132b1",
+    "text": "Mga pause rule ng ahente"
+  },
+  "sched.jobs.agents.pause.describe": {
+    "en": "c25b841b3267abe3",
+    "text": "Sinususpinde o kini-quarantine ang bawat ahenteng nakatugon sa isa sa mga pause rule nito (#3028)."
+  },
+  "sched.jobs.agents.records-retention.title": {
+    "en": "4a557bafe03e271b",
+    "text": "Pag-iingat ng mga session ng ahente"
+  },
+  "sched.jobs.agents.records-retention.describe": {
+    "en": "6e987717a0736280",
+    "text": "Itinatala ang mga execution session ng ahente na natapos kasabay ng kanilang delegasyon, ahente o oras, at binubura ang mga natapos na session, exchange binding, correlation row, abiso at napalitang pagtatasa ng panganib na lampas na sa panahon ng pag-iingat (#3028)."
+  },
+  "sched.jobs.agents.reviews.title": {
+    "en": "5f2e1d38f83ccf33",
+    "text": "Mga pagsusuri ng ahente"
+  },
+  "sched.jobs.agents.reviews.describe": {
+    "en": "5d2a6fa6da169458",
+    "text": "Pinaaalalahanan ang mga taong may pananagutan sa ahente dalawang linggo bago ang takdang pagsusuri nito, at iniuulat ang pagsusuring lampas na sa takda (#3028)."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Mga attribute source: nakaiskedyul na refresh"

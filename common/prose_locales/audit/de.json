@@ -991,6 +991,10 @@
     "en": "134b88075c58eab3",
     "text": "Ein Operator hat einen U2F-Sicherheitsschlüssel für jemanden importiert"
   },
+  "audit.actions.admin.security.setting.label": {
+    "en": "1740e9ce7b70288f",
+    "text": "Eine Einstellung, die nur ein Sicherheitsadministrator ändert, wurde geändert"
+  },
   "audit.actions.admin.password.reset.label": {
     "en": "079b0b2fbe1a3633",
     "text": "Ein Operator hat das Passwort von jemandem zurückgesetzt"
@@ -1194,6 +1198,238 @@
   "audit.actions.spiffe.entry.delete.label": {
     "en": "53297b800cad6afc",
     "text": "Ein Registrierungseintrag wurde gelöscht"
+  },
+  "audit.actions.agent.lifecycle.label": {
+    "en": "8ca5bc58a5f175c6",
+    "text": "Ein KI-Agent wurde registriert, oder sein Lebenszyklus hat sich geändert"
+  },
+  "audit.actions.agent.reassign.label": {
+    "en": "b61e58613e29f152",
+    "text": "Ein KI-Agent erhielt einen anderen Eigentümer oder Sponsor"
+  },
+  "audit.actions.agent.update.label": {
+    "en": "1609046a015e3f1b",
+    "text": "Beschreibung, Zweck, Ablauf oder Fähigkeiten eines KI-Agenten wurden geändert"
+  },
+  "audit.actions.agent.operators.label": {
+    "en": "9bb4022429a162ca",
+    "text": "Die Betreiber eines KI-Agenten wurden geändert"
+  },
+  "audit.actions.agent.decisions.dropped.label": {
+    "en": "c902f916265bbdbc",
+    "text": "Entscheidungen über Agenten wurden vorzeitig entfernt"
+  },
+  "audit.actions.agent.review.label": {
+    "en": "da16afa846a0e7c2",
+    "text": "Ein Agent und seine Delegierungen wurden überprüft"
+  },
+  "audit.actions.agent.review.due.label": {
+    "en": "9987cd5fe2b4f5e7",
+    "text": "Die Überprüfung eines Agenten ist fällig"
+  },
+  "audit.actions.agent.accountability.signed.label": {
+    "en": "eab640efcfcc371c",
+    "text": "Das Verantwortungsverzeichnis der Agenten wurde unterzeichnet"
+  },
+  "audit.actions.agent.drill.label": {
+    "en": "5ae0f29a11489e5b",
+    "text": "An einem Agenten wurde eine Abschaltübung durchgeführt"
+  },
+  "audit.actions.agent.paused.label": {
+    "en": "e367b74700944318",
+    "text": "Eine Pausenregel hat einen Agenten gestoppt"
+  },
+  "audit.actions.agent.sponsor.offer.label": {
+    "en": "ac6cabc437d58793",
+    "text": "Eine Person wurde gebeten, Sponsor eines KI-Agenten zu werden, dessen Sponsor ausgeschieden ist, oder niemand konnte gefragt werden"
+  },
+  "audit.actions.agent.sponsor.answer.label": {
+    "en": "b502a3b8998063fd",
+    "text": "Eine Person hat das Sponsoring eines KI-Agenten angenommen oder abgelehnt"
+  },
+  "audit.actions.agent.credential.label": {
+    "en": "526e50868f08b23d",
+    "text": "Ein Berechtigungsnachweis eines KI-Agenten wurde ausgestellt, rotiert oder geändert"
+  },
+  "audit.actions.agent.attestation.label": {
+    "en": "355897f3f662ab17",
+    "text": "Für einen KI-Agenten wurde eine Workload-Attestierung aufgezeichnet"
+  },
+  "audit.actions.agent.risk.assessed.label": {
+    "en": "ed9ca4c97aed6dd7",
+    "text": "Das Risiko eines KI-Agenten wurde bewertet"
+  },
+  "audit.actions.agent.risk.compromised.label": {
+    "en": "21d76782f9832673",
+    "text": "Ein KI-Agent wurde als kompromittiert markiert"
+  },
+  "audit.actions.agent.risk.cleared.label": {
+    "en": "b0330749e0ee3c02",
+    "text": "Die Kompromittierungsmarkierung eines KI-Agenten wurde entfernt"
+  },
+  "audit.actions.agent.evidence.offered.label": {
+    "en": "a8f0a756a8449d58",
+    "text": "Ein Link für einen Workload-Nachweis wurde einer Person per E-Mail gesendet"
+  },
+  "audit.actions.agent.delegation.cascaded.label": {
+    "en": "60194ca7e65f0864",
+    "text": "Eine Delegierung wurde zusammen mit ihrem Agenten oder Sponsor ausgesetzt oder widerrufen"
+  },
+  "audit.actions.agent.platform.label": {
+    "en": "918f3d816a528bbe",
+    "text": "Die Registrierung einer Agentenplattform wurde geändert"
+  },
+  "audit.actions.agent.workload.label": {
+    "en": "c618d2734b4335df",
+    "text": "Ein KI-Agent hat seine Workload-Identität vorgelegt"
+  },
+  "audit.actions.agent.workload.refused.label": {
+    "en": "86e4fbcd74a74f8a",
+    "text": "Eine von einem KI-Agenten vorgelegte Workload-Identität wurde abgelehnt"
+  },
+  "audit.actions.agent.administration.refused.label": {
+    "en": "2978c0d8eb178ad7",
+    "text": "Ein Schreibvorgang im Agentenregister wurde abgelehnt"
+  },
+  "audit.actions.delegation.administration.refused.label": {
+    "en": "63069dadd41ddabc",
+    "text": "Ein Schreibvorgang an einer Agentendelegierung wurde abgelehnt"
+  },
+  "audit.actions.delegation.grant.label": {
+    "en": "2a6f2eee9c480be6",
+    "text": "Eine Agentendelegierung wurde erteilt"
+  },
+  "audit.actions.delegation.suspend.label": {
+    "en": "ff6a9192de750cd2",
+    "text": "Eine Agentendelegierung wurde ausgesetzt"
+  },
+  "audit.actions.delegation.resume.label": {
+    "en": "f5b1e26567c310f7",
+    "text": "Eine Agentendelegierung wurde fortgesetzt"
+  },
+  "audit.actions.delegation.sponsor.label": {
+    "en": "b0025d536dcbaf2a",
+    "text": "Eine andere Person wurde Sponsor einer Agentendelegierung"
+  },
+  "audit.actions.delegation.narrow.label": {
+    "en": "080400c21c5c836f",
+    "text": "Eine Überprüfung hat eine Agentendelegierung eingeschränkt"
+  },
+  "audit.actions.delegation.complete.label": {
+    "en": "1cfd7e2f7b63cf46",
+    "text": "Die Vorgänge einer Agentendelegierung wurden aufgeführt"
+  },
+  "audit.actions.delegation.revoke.label": {
+    "en": "91063e9e63fd74f7",
+    "text": "Eine Agentendelegierung wurde widerrufen"
+  },
+  "audit.actions.agent.session.opened.label": {
+    "en": "88ee87e2a770f599",
+    "text": "Eine Ausführungssitzung eines Agenten wurde geöffnet"
+  },
+  "audit.actions.agent.session.terminated.label": {
+    "en": "d1bcd292d2ea795f",
+    "text": "Eine Ausführungssitzung eines Agenten wurde beendet"
+  },
+  "audit.actions.agent.host.created.label": {
+    "en": "f41aff036c69eca8",
+    "text": "Ein Agentenhost wurde erstellt"
+  },
+  "audit.actions.agent.host.updated.label": {
+    "en": "5f34574048cc8bcf",
+    "text": "Ein Agentenhost wurde geändert"
+  },
+  "audit.actions.agent.host.deleted.label": {
+    "en": "d3f28161a8395c41",
+    "text": "Ein Agentenhost wurde gelöscht"
+  },
+  "audit.actions.agent.host.session-ended.label": {
+    "en": "9efbbb45155ec198",
+    "text": "Eine Agentenhost-Sitzung wurde beendet"
+  },
+  "audit.actions.agent.hold.placed.label": {
+    "en": "23ef31a686108b2f",
+    "text": "Ein Agent wurde auf einem Host gesperrt"
+  },
+  "audit.actions.agent.hold.restored.label": {
+    "en": "a019830625c566dd",
+    "text": "Eine Agentensperre wurde aufgehoben"
+  },
+  "audit.actions.agent.approval.requested.label": {
+    "en": "a9396d04ed248a3f",
+    "text": "Ein Agent bat eine Person, eine Transaktion zu genehmigen"
+  },
+  "audit.actions.agent.approval.escalated.label": {
+    "en": "ddc76f29aedd35c0",
+    "text": "Eine unbeantwortete Agententransaktion wurde einer Gruppe vorgelegt"
+  },
+  "audit.actions.agent.approval.approved.label": {
+    "en": "cae9026e4289d708",
+    "text": "Eine Person hat die Transaktion eines Agenten genehmigt"
+  },
+  "audit.actions.agent.approval.denied.label": {
+    "en": "158900c68eb5cbaf",
+    "text": "Eine Person hat die Transaktion eines Agenten abgelehnt"
+  },
+  "audit.actions.agent.approval.cancelled.label": {
+    "en": "4cd1b70c4e2a13a5",
+    "text": "Eine Person hat eine Genehmigung zurückgezogen, bevor sie verbraucht wurde"
+  },
+  "audit.actions.agent.approval.expired.label": {
+    "en": "dcbfa458e96b72a6",
+    "text": "Niemand hat rechtzeitig auf die Transaktion eines Agenten geantwortet"
+  },
+  "audit.actions.agent.approval.spent.label": {
+    "en": "bb8da57dc8e1fb19",
+    "text": "Eine Genehmigung wurde für das Token eines Agenten verbraucht"
+  },
+  "audit.actions.agent.notice.failed.label": {
+    "en": "c2b41386b673e32b",
+    "text": "Jemand wurde nicht über eine Agentensperre benachrichtigt"
+  },
+  "audit.actions.agent.standing.granted.label": {
+    "en": "b8974164d1ce62ca",
+    "text": "Eine Person hat einem Agenten erlaubt, eine Handlung zu wiederholen"
+  },
+  "audit.actions.agent.standing.ended.label": {
+    "en": "15984b3659fea80b",
+    "text": "Eine dauerhafte Genehmigung ist beendet"
+  },
+  "audit.actions.agent.standing.revoked.label": {
+    "en": "2193af1e0948f9da",
+    "text": "Eine dauerhafte Genehmigung wurde widerrufen"
+  },
+  "audit.actions.agent.standing.restored.label": {
+    "en": "c8d897bb5736428e",
+    "text": "Eine dauerhafte Genehmigung wurde nach einer Überprüfung wiederhergestellt"
+  },
+  "audit.actions.agent.standing.shortened.label": {
+    "en": "49efd625a2335cea",
+    "text": "Der Zeitplan einer dauerhaften Genehmigung wurde verkürzt"
+  },
+  "audit.actions.agent.transaction-token.issued.label": {
+    "en": "dbe9a70f73143cfa",
+    "text": "Ein Transaction Token wurde ausgestellt"
+  },
+  "audit.actions.agent.transaction-token.replaced.label": {
+    "en": "41e7c047c19584b6",
+    "text": "Ein Transaction Token wurde ersetzt"
+  },
+  "audit.actions.agent.session.administration.refused.label": {
+    "en": "232084621657ff2b",
+    "text": "Ein Schreibvorgang an einer Agentensitzung wurde abgelehnt"
+  },
+  "audit.actions.agent.host.administration.refused.label": {
+    "en": "e0e153f188d0e02a",
+    "text": "Ein Schreibvorgang an einem Agentenhost wurde abgelehnt"
+  },
+  "audit.actions.agent.hold.administration.refused.label": {
+    "en": "8159eb5a9281a4a0",
+    "text": "Ein Schreibvorgang an einer Agentensperre wurde abgelehnt"
+  },
+  "audit.actions.agent.risk.administration.refused.label": {
+    "en": "7ef03eba412a7ce4",
+    "text": "Ein Schreibvorgang am Risiko eines Agenten wurde abgelehnt"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

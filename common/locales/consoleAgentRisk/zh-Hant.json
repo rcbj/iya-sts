@@ -1,0 +1,21 @@
+{
+  "lead": "代理程式的風險等級及其依據。原則 <code>agent-authorization</code> 決定某個等級的作用。被標記為已遭入侵的代理程式一律會被拒絕，無論原則如何規定。請在「代理程式」頁面上開啟一個代理程式，為其評分或進行標記。",
+  "marked": "被標記為已遭入侵的代理程式",
+  "assessments": "評估",
+  "agent": "代理程式",
+  "at": "時間",
+  "level": "等級",
+  "unassessed": "尚無人評估",
+  "compromised": "已標記為遭入侵",
+  "score": "評分",
+  "source": "來源",
+  "signals": "觀察到的情況",
+  "reason": "原因",
+  "counts": "目前是否計入",
+  "none": "無。",
+  "assess": "記錄此評分",
+  "compromise": "標記為已遭入侵並暫停",
+  "clearCompromise": "移除標記",
+  "yes": "是",
+  "no": "否"
+}

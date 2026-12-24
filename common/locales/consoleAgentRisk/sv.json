@@ -1,0 +1,21 @@
+{
+  "lead": "En agents risknivå och vad den bygger på. Policyn <code>agent-authorization</code> avgör vad en nivå innebär. En agent som är märkt som komprometterad avvisas vad en policy än säger. Öppna en agent på sidan Agenter för att poängsätta eller märka den.",
+  "marked": "Agenter märkta som komprometterade",
+  "assessments": "Bedömningar",
+  "agent": "Agent",
+  "at": "När",
+  "level": "Nivå",
+  "unassessed": "Ingen har bedömt den",
+  "compromised": "Märkt som komprometterad",
+  "score": "Poäng",
+  "source": "Vem som säger det",
+  "signals": "Vad som observerats",
+  "reason": "Orsak",
+  "counts": "Räknas nu",
+  "none": "Inga.",
+  "assess": "Registrera den här poängen",
+  "compromise": "Märk som komprometterad och stäng av",
+  "clearCompromise": "Ta bort märkningen",
+  "yes": "ja",
+  "no": "nej"
+}

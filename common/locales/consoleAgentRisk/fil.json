@@ -1,0 +1,21 @@
+{
+  "lead": "Ang antas ng panganib ng isang ahente, at kung ano ang pinagbabatayan nito. Ang patakarang <code>agent-authorization</code> ang nagpapasya kung ano ang epekto ng isang antas. Tinatanggihan ang ahenteng minarkahang nakompromiso, anuman ang sabihin ng patakaran. Buksan ang isang ahente sa pahinang Mga ahente para bigyan ito ng score o markahan ito.",
+  "marked": "Mga ahenteng minarkahang nakompromiso",
+  "assessments": "Mga pagtatasa",
+  "agent": "Ahente",
+  "at": "Kailan",
+  "level": "Antas",
+  "unassessed": "Wala pang nagtatasa rito",
+  "compromised": "Minarkahang nakompromiso",
+  "score": "Score",
+  "source": "Sino ang nagsabi",
+  "signals": "Ano ang nakita",
+  "reason": "Dahilan",
+  "counts": "Binibilang ngayon",
+  "none": "Wala.",
+  "assess": "Itala ang score na ito",
+  "compromise": "Markahang nakompromiso at i-suspend",
+  "clearCompromise": "Alisin ang marka",
+  "yes": "oo",
+  "no": "hindi"
+}

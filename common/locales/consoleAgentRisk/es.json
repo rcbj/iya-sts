@@ -1,0 +1,21 @@
+{
+  "lead": "El nivel de riesgo de un agente y en qué se basa. La política <code>agent-authorization</code> decide qué efecto tiene un nivel. Un agente marcado como comprometido se rechaza diga lo que diga una política. Abra un agente en la página Agentes para puntuarlo o marcarlo.",
+  "marked": "Agentes marcados como comprometidos",
+  "assessments": "Evaluaciones",
+  "agent": "Agente",
+  "at": "Cuándo",
+  "level": "Nivel",
+  "unassessed": "Nadie lo ha evaluado",
+  "compromised": "Marcado como comprometido",
+  "score": "Puntuación",
+  "source": "Quién lo afirma",
+  "signals": "Qué se observó",
+  "reason": "Motivo",
+  "counts": "Cuenta ahora",
+  "none": "Ninguno.",
+  "assess": "Anotar esta puntuación",
+  "compromise": "Marcar como comprometido y suspender",
+  "clearCompromise": "Quitar la marca",
+  "yes": "sí",
+  "no": "no"
+}

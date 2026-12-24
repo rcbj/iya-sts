@@ -39,6 +39,7 @@
   "heldOf": "；自本进程启动以来记录了 {recorded} 个事件，保留 {held} 个",
   "someDropped": "，<strong>已丢弃 {dropped} 个</strong>——日志最多保留 {max} 个事件，并优先丢弃最旧的。如果因此丢失了您需要的内容，请在本页底部的设置中调高 <code>audit.maxEvents</code>。",
   "noneDropped": "。上限为 {max} 个事件，目前尚未丢弃任何事件。",
+  "droppedEarly": " 此领域有 <strong>{dropped}</strong> 个事件在 <code>audit.retentionDays</code> 的 {days} 天期满之前被丢弃。",
   "seqNote": "<strong>#</strong> 列是序号，在本服务的所有进程中唯一且从不重复使用——即使经过丢弃和重启也是如此——并在每个进程内递增。正因如此它才是事件的稳定名称，而行号会在有内容被丢弃时悄悄指向另一个事件。它并非跨进程的统一顺序：多个工作线程或集群节点各自从自己的号段中编号。要读取新内容，请按时间（<code>at</code>）继续，并以 <code>seq</code> 作为次要排序。<code>?format=json</code> 包含 <code>oldestSeq</code> 和 <code>newestSeq</code>，即所保留的最旧和最新事件的序号。",
   "whereRowsComeFrom": "记录来自哪里",
   "sixCategories": "六个类别、五个记录点，而不是每个功能一个记录点。每一个都是本服务本来就有的汇集点：",
