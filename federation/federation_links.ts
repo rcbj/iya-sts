@@ -259,9 +259,9 @@ export = class FederationLinks {
   // The local half of a name an entry is CREATED under (#358). A partner's
   // `urn:uuid:` subject is this service's own subject form, so it becomes
   // `sub-<uuid>` the way `usernameFor()` files one — and it is NOT passed
-  // through `identityKeyOf()`, which splits on the last `@`. Two partners
-  // asserting `alice@a.example` and `alice@b.example` must not collapse
-  // into one `rel~alice`. `fedUsernameSource` still chooses the name a
+  // through `FederationMap.lookupName()`, which cuts at the last `@`. Two
+  // partners asserting `alice@a.example` and `alice@b.example` must not
+  // collapse into one `rel~alice`. `fedUsernameSource` still chooses the name a
   // link-at-first-sign-in confirm looks up, and the name `any-existing`
   // matches; it does not choose this.
   /**

@@ -103,7 +103,7 @@
 // state about themselves at length.
 //
 // It requires `helpers.js`, `config.js`, `applications.js`, `error_codes.js`
-// and `admin_stats.js` (for `identityKeyOf()`, so that `alice`,
+// and `admin_stats.js` (for `personKeyOf()`, so that `alice`,
 // `urn:uuid:<entryUUID>` and `alice@REALM` are one person here exactly as they
 // are one entry in the directory), and NOTHING requires it back — so it closes
 // no cycle and moves no route. Since #172 it reaches `oauth-oidc/oauth2_bcp.js`
@@ -159,7 +159,7 @@ import applications = require('./applications');
 // NON-ENUMERABLY on the result (`errorCodes.mark()`), so the JSON a console or
 // `/admin-api` caller serialises from it is unchanged.
 import errorCodes = require('./error_codes');
-// For identityKeyOf() only. A LIBRARY REQUIRING A LIBRARY (rule 3e's test):
+// For personKeyOf() only. A LIBRARY REQUIRING A LIBRARY (rule 3e's test):
 // admin_stats.js registers no route and does not require this file, so this
 // closes no cycle and moves nothing in the router.
 import stats = require('./admin_stats');
@@ -616,7 +616,7 @@ class Consent {
     const { log, stats } = this.deps;
     log.debug("Entering Consent.identityOf().");
     log.debug("Leaving Consent.identityOf().");
-    return stats.identityKeyOf(value);
+    return stats.personKeyOf(value);
   }
 
   // THE SCOPES IN A `scope` PARAMETER, deduplicated, in the order they were
@@ -885,7 +885,7 @@ class Consent {
       log.debug("Leaving Consent.consentsOf(). No directory is installed.");
       return [];
     }
-    const key = stats.identityKeyOf(username);
+    const key = stats.personKeyOf(username);
     if (!key) {
       log.debug("Leaving Consent.consentsOf(). No identity.");
       return [];
@@ -933,7 +933,7 @@ class Consent {
       return { ok: true, stored: false, scopes: [] };
     }
     try {
-      const key = stats.identityKeyOf(username);
+      const key = stats.personKeyOf(username);
       if (!key || !who || !list.length) {
         log.debug("Leaving Consent.noteApplied(). Nothing to record.");
         return { ok: true, stored: false, scopes: [] };
@@ -1002,7 +1002,7 @@ class Consent {
       log.debug("Leaving Consent.appliedConsentsOf(). No directory hooks.");
       return [];
     }
-    const key = stats.identityKeyOf(username);
+    const key = stats.personKeyOf(username);
     if (!key) {
       log.debug("Leaving Consent.appliedConsentsOf(). No identity.");
       return [];
@@ -1208,7 +1208,7 @@ class Consent {
     const { log, errorCodes, stats } = this.deps;
     const self = this;
     log.debug("Entering Consent.record().");
-    const key = stats.identityKeyOf(username);
+    const key = stats.personKeyOf(username);
     const who = String(clientId || '').trim();
     const list = (Array.isArray(scopes) ? scopes : self.scopesOf(scopes))
       .filter(Boolean);
@@ -1273,7 +1273,7 @@ class Consent {
     const { log, applications, errorCodes, stats } = this.deps;
     const self = this;
     log.debug("Entering Consent.revoke().");
-    const key = stats.identityKeyOf(username);
+    const key = stats.personKeyOf(username);
     const who = String(clientId || '').trim();
     const leaf = String(scope || '').trim();
     if (!this.directory) {
@@ -1333,7 +1333,7 @@ class Consent {
     const { log, errorCodes, stats } = this.deps;
     const self = this;
     log.debug("Entering Consent.forget().");
-    const key = stats.identityKeyOf(username);
+    const key = stats.personKeyOf(username);
     if (!this.directory) {
       log.debug("Leaving Consent.forget(). No directory.");
       return errorCodes.mark({ ok: false, errors: ['This service has no ' +
@@ -1511,7 +1511,7 @@ class Consent {
     const { log, stats } = this.deps;
     const self = this;
     log.debug("Entering Consent.withdrawalsOf().");
-    const key = stats.identityKeyOf(username);
+    const key = stats.personKeyOf(username);
     if (!this.directory || !key) {
       log.debug("Leaving Consent.withdrawalsOf(). No directory or no " +
                 "identity.");
@@ -1571,7 +1571,7 @@ class Consent {
     const { log, errorCodes, stats } = this.deps;
     const self = this;
     log.debug("Entering Consent.noteWithdrawn().");
-    const key = stats.identityKeyOf(username);
+    const key = stats.personKeyOf(username);
     if (!this.directory || !key || !pairs.length) {
       log.debug("Leaving Consent.noteWithdrawn(). Nothing to write.");
       return { ok: false, stored: false };
@@ -1748,7 +1748,7 @@ class Consent {
               asked.clientId);
     const clientId = String(asked.clientId || '').trim();
     const wanted = (asked.scopes || []).filter(Boolean);
-    const person = asked.username ? stats.identityKeyOf(asked.username) : '';
+    const person = asked.username ? stats.personKeyOf(asked.username) : '';
     if (!clientId || !wanted.length) {
       log.debug("Leaving Consent.revokeIssuedUnder(). Nothing named.");
       return 0;
@@ -1854,7 +1854,7 @@ class Consent {
     const { log, errorCodes, stats } = this.deps;
     const self = this;
     log.debug("Entering Consent.revokeApplication().");
-    const key = stats.identityKeyOf(username);
+    const key = stats.personKeyOf(username);
     const who = String(clientId || '').trim();
     if (!this.directory) {
       log.debug("Leaving Consent.revokeApplication(). No directory.");

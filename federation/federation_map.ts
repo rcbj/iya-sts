@@ -96,14 +96,6 @@ import vcClaims = require('./../oid4vc/vc_claims');
 // that names one is dropped under. Both leaves.
 import SourcedAttributes = require('./../common/sourced_attributes');
 import errorCodes = require('./../common/error_codes');
-// `identityKeyOf()`, and ONLY that. See usernameFor() below, where the reason
-// is argued: the local name a foreign subject becomes has to be the SAME name
-// the identity funnel and the directory will file them under, and that
-// function is where this service decides it. A plain require in the ordinary
-// direction — `admin_stats.js` requires `federation.js`, not this file, so
-// there is no cycle — and it registers no route, so nothing moves.
-import stats = require('./../common/admin_stats');
-
 // One mapping: an incoming name, the LDAP attribute it becomes, and where
 // that was decided.
 interface MapRow {
@@ -137,7 +129,7 @@ interface UsernameChoice {
 interface FederationMapDeps {
   log: typeof helpers.log;
   config: { value(key: string): any };
-  identityKeyOf(value: string): string;
+  isHeld(name: string): boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -182,7 +174,8 @@ class FederationMap {
   /**
    * Builds the mapper over the given dependencies.
    *
-   * @param deps - the logger, the settings and `identityKeyOf()`
+   * @param deps - the logger, the settings and `isHeld()`, whether an entry
+   *   here answers to a whole name
    */
   constructor(private readonly deps: FederationMapDeps) {
     deps.log.debug("Entering FederationMap.constructor().");
@@ -203,10 +196,31 @@ class FederationMap {
     return {
       log: helpers.log,
       config: config,
-      identityKeyOf: function (value: string): string {
-        return stats.identityKeyOf(value);
+      isHeld: function (name: string): boolean {
+        return !!helpers.subjectForName(name);
       }
     };
+  }
+
+  /**
+   * Returns the name a partner's value is looked up under where no entry
+   * here holds the whole value: the part before its last `@`. A DN and a DID
+   * are taken whole.
+   *
+   * @param value - the value the partner sent
+   * @returns the name
+   */
+  static lookupName(value: string): string {
+    const { log } = helpers;
+    log.debug("Entering FederationMap.lookupName().");
+    let text = String(value || '').trim();
+    if (text.indexOf(helpers.LEGACY_SUBJECT_PREFIX) === 0) {
+      text = text.slice(helpers.LEGACY_SUBJECT_PREFIX.length);
+    }
+    const at = /^[A-Za-z][A-Za-z0-9-]*=/.test(text) ||
+               /^did:[a-z0-9]+:/i.test(text) ? -1 : text.lastIndexOf('@');
+    log.debug("Leaving FederationMap.lookupName().");
+    return at > 0 ? text.slice(0, at) : text;
   }
 
   private static addDefault(log: FederationMapDeps['log'], incoming: string,
@@ -550,18 +564,18 @@ class FederationMap {
   // THREE STEPS, IN THIS ORDER, AND THE ORDER IS THE WHOLE OF IT:
   //
   //   1. CHOOSE, from the configured attribute or from the subject;
-  //   2. NORMALISE, through `identityKeyOf()` — the same `identityOf()` every
-  //      other family here is filed by;
+  //   2. NORMALISE: the whole value where an entry here holds it, and
+  //      otherwise the part before its last `@` (`lookupName()`, #3215);
   //   3. PREFIX, if `federation.usernamePrefix` says so.
   //
   // SINCE #358 THIS RESULT IS NOT THE UID AN ENTRY IS CREATED UNDER.
   // `subjectDecision()` creates `<relationship>~<subject>`
   // (`FederationLinks.provisionedName()`), and the prefix is not applied.
   // This function is the name a link-at-first-sign-in confirm looks up, and
-  // the name `any-existing` matches. `identityKeyOf()` still folds those, so
-  // `alice@a.example` and `alice@b.example` both look up `alice` unless the
-  // prefix separates them. A created namespaced uid that still contains `@`
-  // is kept whole by `recordAuthentication()` and `subjectForName()`.
+  // the name `any-existing` matches, so `alice@a.example` and
+  // `alice@b.example` both look up `alice` where nobody here is called
+  // either, unless the prefix separates them. A created uid that contains
+  // `@` is a whole name everywhere (`helpers.personKeyOf()`).
   //
   // **STEP 2 WAS MISSING AND IT WAS A REAL DEFECT**, found the first time this
   // was pointed at another instance of this service. A foreign `sub` is an
@@ -573,14 +587,14 @@ class FederationMap {
   //
   // The doubling is the symptom and not the bug. The bug is that the identity
   // funnel ALREADY normalises — `recordAuthentication()` runs `presented`
-  // through `identityOf()`, which is what makes `alice`, `urn:sts:user:alice`
-  // and `alice@REALM` one person and one directory entry — so an unnormalised
-  // name reaching the SESSION means the session and the directory disagree
-  // about who signed in. `/admin/users` said `alice` while the tokens said
-  // something else, and that split is exactly what the one-entry-per-person
-  // rule exists to prevent. It would have happened with any partner whose
-  // subject carried an `@`, not only with one that shares this service's URN
-  // format.
+  // through the directory's own names, which is what makes `alice` and
+  // `urn:sts:user:alice` one person and one directory entry — so an
+  // unnormalised name reaching the SESSION means the session and the
+  // directory disagree about who signed in. `/admin/users` said `alice` while
+  // the tokens said something else, and that split is exactly what the
+  // one-entry-per-person rule exists to prevent. It would have happened with
+  // any partner whose subject carried an `@`, not only with one that shares
+  // this service's URN format.
   //
   // **THE PREFIX IS APPLIED AFTER NORMALISATION**, which is what makes it work
   // at all: `fed-alice` separates a federated person from a local one, and
@@ -591,7 +605,8 @@ class FederationMap {
   /**
    * Chooses the confirm-lookup name, and the name `any-existing` matches:
    * from `fedUsernameSource` or the subject, a `urn:uuid:` subject as
-   * `sub-<uuid>`, every other value through `identityKeyOf()`, then
+   * `sub-<uuid>`, every other value whole where an entry here holds it and
+   * otherwise the part before its last `@` (`lookupName()`), then
    * `federation.usernamePrefix` when one is set.
    *
    * An entry a sign-in creates is not this name. That uid is
@@ -607,7 +622,7 @@ class FederationMap {
   usernameFor(record: RelationshipLike | null | undefined,
               flat: Record<string, string[]>,
               subject?: unknown): UsernameChoice {
-    const { log, config, identityKeyOf } = this.deps;
+    const { log, config, isHeld } = this.deps;
     log.debug("Entering FederationMap.usernameFor(). source=" +
               ((record && record.fedUsernameSource) || '(the subject)'));
     const source = String((record && record.fedUsernameSource) || '').trim();
@@ -643,7 +658,7 @@ class FederationMap {
     //
     // **EXCEPT A `urn:uuid:` SUBJECT, WHICH IS NOT RESOLVED HERE
     // (2026-09-14).** That is this service's own subject form now
-    // (`urn:uuid:<entryUUID>`), and `identityOf()` answers it by looking the
+    // (`urn:uuid:<entryUUID>`), and `personKeyOf()` answers it by looking the
     // UUID up in THIS realm's directory. A partner's subject is a value in the
     // PARTNER's namespace: it names an entry over there, and resolving it here
     // would either find nobody (and file the person under a raw URN nothing
@@ -651,17 +666,17 @@ class FederationMap {
     // hold that value. So it becomes a local name of its own — `sub-<uuid>`,
     // stable for as long as the partner's subject is, and in no namespace a
     // local person can be in.
+    const prefix = String(config.value('federation.usernamePrefix') || '');
+    // THE WHOLE NAME FIRST (#3215): the part before the '@' is the name to
+    // look up only where no entry here holds the whole one.
     const normalised = /^urn:uuid:/i.test(raw)
       ? 'sub-' + raw.slice('urn:uuid:'.length).toLowerCase()
-      : identityKeyOf(raw);
+      : (raw.indexOf('@') > 0 && isHeld(prefix + raw)
+        ? raw : FederationMap.lookupName(raw));
     if (normalised !== raw) {
       log.debug('usernameFor(): the partner\'s subject "' + raw + '" is ' +
-                'filed here as "' +
-                normalised + '" — the same normalisation every other family ' +
-                'goes through, so the session and the directory name one ' +
-                'person.');
+                'looked up here as "' + normalised + '".');
     }
-    const prefix = String(config.value('federation.usernamePrefix') || '');
     const username = prefix && normalised ? prefix + normalised : normalised;
     log.debug("Leaving FederationMap.usernameFor(). username=" + username +
               ' from ' + from);

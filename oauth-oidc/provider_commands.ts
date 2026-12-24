@@ -1468,7 +1468,7 @@ class ProviderCommands {
     const out: Json = {};
     try {
       const stats = this.deps.stats();
-      const key = String(stats.identityKeyOf(username) || username);
+      const key = String(stats.personKeyOf(username) || username);
       // This person's records, through the register's index (#820 part 3).
       // Each register row read through the `IssuedToken` concept (#1579).
       stats.tokenList(username).forEach(function (record: Json) {
@@ -1476,7 +1476,7 @@ class ProviderCommands {
         const who = String(token.username || '');
         const client = String(token.clientId || '');
         if (client && who && (who === username ||
-            String(stats.identityKeyOf(who) || who) === key)) {
+            String(stats.holderKeyOf(who, '') || who) === key)) {
           out[client] = true;
         }
       });

@@ -5124,8 +5124,8 @@
     "text": "Prefijo para nombres de usuario federados"
   },
   "federation.usernamePrefix|description": {
-    "en": "81424ee1cba2373a",
-    "text": "Se antepone al nombre que busca una confirmación `link-at-first-sign-in`, y al nombre que hace coincidir `any-existing`, después de elegir ese valor y reducirlo a la parte anterior a la última `@`. VACÍO de forma predeterminada, de modo que un sujeto del socio `alice@partner.example` confirma a la `alice` local. Establézcalo (por ejemplo `fed-`) cuando esa búsqueda no deba encontrar a una persona local. Una entrada que crea un inicio de sesión con `link-at-first-sign-in` o `jit-namespaced` es `<relationship>~<subject>` en cualquier caso, y este prefijo no forma parte de ese nombre."
+    "en": "cae754eed9206602",
+    "text": "Se antepone al nombre que busca una confirmación `link-at-first-sign-in`, y al nombre que hace coincidir `any-existing`, después de elegir ese valor y reducirlo a la parte anterior a la última `@`. Un valor que una entrada de aquí tiene completo no se reduce. VACÍO de forma predeterminada, de modo que un sujeto del socio `alice@partner.example` confirma a la `alice` local. Establézcalo (por ejemplo `fed-`) cuando esa búsqueda no deba encontrar a una persona local. Una entrada que crea un inicio de sesión con `link-at-first-sign-in` o `jit-namespaced` es `<relationship>~<subject>` en cualquier caso, y este prefijo no forma parte de ese nombre."
   },
   "federation.loginButtons|label": {
     "en": "712a94d0c664c839",
