@@ -23,6 +23,18 @@
     "en": "b0da5c4d2cc617e2",
     "text": "在上述每一個入口，都以該人目錄項目上雜湊過的 `userPassword` 驗證。沒有設定 `userPassword` 的人完全無法登入。OAuth 2.0 密碼授權在產品模式下不存在，產品模式隱含 RFC 9700 模式（第 2.4 節）。WS-Trust 要求認證，且只在斷言由此領域簽署且位於其 Conditions 範圍內時才接受。"
   },
+  "mode.requirements.outside-names.what": {
+    "en": "26a6d1192c4fff87",
+    "text": "外部方提供的名稱只有作為整體才指向此處的人員"
+  },
+  "mode.requirements.outside-names.development": {
+    "en": "54f17a2cecf54745",
+    "text": "已宣告的判斷提示簽發者或受信任的 Kerberos 領域所提供的 bob@partner.example，會以 @ 之前的部分比對，因此就是此領域的 bob。"
+  },
+  "mode.requirements.outside-names.product": {
+    "en": "08b6dd6642afa106",
+    "text": "它指向名稱正好是該完整字串的人員，或在來自簽發者時指向 bob@ 加上此領域自己的網域名稱；否則不指向任何人：判斷提示或票證會被拒絕。"
+  },
   "mode.requirements.credential-issuer-tokens.what": {
     "en": "44c70d0922c9471b",
     "text": "OpenID4VCI 端點只接受此領域能驗證的存取權杖"
