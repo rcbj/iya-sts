@@ -78,7 +78,8 @@ const ALLOWED = [
     where: /^docs\/v1\.[12]\.x\/openapi\/admin-(console-)?api\.md$/,
     line: /^The management API of / },
   { why: 'the release note says how to keep the older defaults',
-    where: /^docs\/(_release_notes\/v1\.3\.0\/3255-.*|release-notes\/v1\.3\.0)\.md$/,
+    where: new RegExp('^docs/(_release_notes/v1\\.3\\.0/3255-.*|' +
+      'release-notes/v1\\.3\\.0)\\.md$'),
     line: /^(STS_WEBAUTHN_RP_NAME|OID4VCI_ISSUER_DISPLAY_NAME)=/ },
   { why: 'the pages of 1.0.0 are frozen', where: /^docs\/v1\.0\.0\//,
     line: /./ }
