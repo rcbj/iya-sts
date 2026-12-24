@@ -229,7 +229,7 @@ impl Node {
         let plan = self.reports.validate(&document, None).unwrap();
         let job = self.reports.submit(&Submit {
             owner: OWNER,
-            application: false,
+            owner_kind: "user",
             owner_realm: "",
             document: &document,
             parameters: None,

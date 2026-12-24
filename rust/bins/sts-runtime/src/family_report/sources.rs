@@ -126,8 +126,9 @@ pub(super) fn read(
 /// `reportReadAuthzen()`: one AuthZEN search (#1176), asked as the report's
 /// owner of the realm's policies, and a row for each entity they permit.
 ///
-/// The caller is a name, and in this realm the name of an owner who lives in
-/// another is somebody else's, so theirs is refused.
+/// The caller is a name, so whoever is not recorded as a person of this realm
+/// is refused, and so is a query answered in its own request, which is read
+/// as nobody.
 #[tracing::instrument(level = "debug", skip_all)]
 fn searched(
     here: &Here,
@@ -136,30 +137,14 @@ fn searched(
     offer: &mut Offer<'_, '_, '_>,
 ) -> Read {
     let settings = &here.shared.deps.settings;
-    let refused = |error: &str, why: String| -> Read {
-        let no = Refusal::new(codes::STS_REPORT_0055, error, why);
-        Err(no.logged().into())
-    };
     if !settings.value_of("authzen.searchEnabled").as_bool() {
         let why = "The AuthZEN search APIs are off in this realm \
                    (authzen.searchEnabled).";
-        return refused("unavailable", why.to_string());
+        let no = Refusal::new(codes::STS_REPORT_0055, "unavailable", why);
+        return Err(no.logged().into());
     }
-    let (owner, lives) = (&offer.control.owner, &offer.control.owner_realm);
-    let is_elsewhere =
-        !lives.is_empty() && *lives != sts_core::realm::current_id();
-    if owner.is_empty() || is_elsewhere {
-        let who = if owner.is_empty() {
-            "unknown"
-        } else {
-            "of another realm"
-        };
-        let why = format!(
-            "An AuthZEN search runs as the report's owner, who has to be a \
-             person of this realm; this report's owner is {who}."
-        );
-        return refused("forbidden", why);
-    }
+    let owner = offer.control.owner;
+    owner.person_of(&sts_core::realm::current_id())?;
     let (kind, found) = match plan.source.as_str() {
         "authzenSubjects" => (Kind::Subject, "subjectId"),
         "authzenResources" => (Kind::Resource, "resourceId"),
@@ -183,7 +168,9 @@ fn searched(
         body["action"] = json!({ "name": name });
     }
     let caller = Caller {
-        who: Who::Entry { dn: owner.clone() },
+        who: Who::Entry {
+            dn: owner.username.to_string(),
+        },
         door: "report",
         iss: String::new(),
         act: None,

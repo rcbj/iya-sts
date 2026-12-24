@@ -78,7 +78,8 @@ pub struct Reports {
 /// A job asked for.
 pub struct Submit<'a> {
     pub owner: &'a str,
-    pub application: bool,
+    /// `user` or `application`; anything else is recorded as ''.
+    pub owner_kind: &'a str,
     pub owner_realm: &'a str,
     pub document: &'a Json,
     pub parameters: Option<&'a Map<String, Json>>,
@@ -508,7 +509,7 @@ impl Reports {
         let row = json!({
             "id": new_id(),
             "owner": ask.owner,
-            "ownerKind": kind(ask.application),
+            "ownerKind": known_kind(ask.owner_kind),
             "ownerRealm": ask.owner_realm,
             "document": ask.document,
             "parameters": ask.parameters,
@@ -853,7 +854,17 @@ fn picked(map: &RealmMap<Json>, wanted: impl Fn(&Json) -> bool) -> Vec<Json> {
     rows.into_iter().map(|(_, row)| row).collect()
 }
 
-fn kind(application: bool) -> &'static str {
+/// A kind nobody gave is not a person's: an AuthZEN search asks the policy
+/// about a person.
+fn known_kind(said: &str) -> &'static str {
+    match said {
+        "user" => "user",
+        "application" => "application",
+        _ => "",
+    }
+}
+
+pub(crate) fn kind(application: bool) -> &'static str {
     if application {
         "application"
     } else {
