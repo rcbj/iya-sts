@@ -86,19 +86,62 @@ impl Drop for Alone {
     }
 }
 
-/// Takes `id` of a claim's scope, or says why it could not be had.
+/// Why a claim was not had.
+pub(crate) enum NotAlone {
+    /// Somebody else has it still.
+    Held,
+    /// Whether anybody has it could not be found out, already logged.
+    Unknown(String),
+}
+
+impl std::fmt::Display for NotAlone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            NotAlone::Held => "another node is still busy",
+            NotAlone::Unknown(why) => why,
+        })
+    }
+}
+
+/// What a claim is taken with, and `refresh`, which brings the caller's copy
+/// of the directory up to what the other nodes stored.
+pub(crate) struct Claiming<'a> {
+    pub claims: &'a Arc<dyn Claims>,
+    pub persistence: &'a Arc<Persistence>,
+    pub refresh: &'a dyn Fn(),
+    /// The longest it waits for whoever has it.
+    pub patience: Duration,
+}
+
+/// [`alone`] over the families' own copy of the directory.
 #[tracing::instrument(level = "debug", skip(shared, rt))]
-pub(crate) fn alone(
+fn alone_in(
     shared: &Shared,
     rt: &Handle,
     scope: &str,
     id: &str,
-) -> Result<Alone, String> {
-    let deps = &shared.deps;
+) -> Result<Alone, NotAlone> {
+    let with = Claiming {
+        claims: &shared.deps.claims,
+        persistence: &shared.deps.persistence,
+        refresh: &|| shared.door.refresh(),
+        patience: PATIENCE,
+    };
+    alone(&with, rt, scope, id)
+}
+
+/// Takes `id` of a claim's scope, or says why it could not be had.
+#[tracing::instrument(level = "debug", skip(with, rt))]
+pub(crate) fn alone(
+    with: &Claiming<'_>,
+    rt: &Handle,
+    scope: &str,
+    id: &str,
+) -> Result<Alone, NotAlone> {
+    let (claims, persistence) = (with.claims, with.persistence);
     let here = realm::current_id();
-    let patience = deps.persistence.may_wait(unit::time()).min(PATIENCE);
+    let patience = persistence.may_wait(unit::time()).min(with.patience);
     let until = Instant::now() + patience;
-    let claims = &deps.claims;
     let claim = rt.block_on(async {
         loop {
             match claims.claim(scope, id, &here, CLAIM_MS).await {
@@ -111,10 +154,11 @@ pub(crate) fn alone(
                          somebody could not be asked: {why}",
                         tag(codes::STS_CLUSTER_0013)
                     );
-                    return Err("the store could not be asked".to_string());
+                    let why = "the store could not be asked".to_string();
+                    return Err(NotAlone::Unknown(why));
                 }
                 Err(ClaimRefused::Held) if Instant::now() >= until => {
-                    return Err("another node is still busy".to_string());
+                    return Err(NotAlone::Held);
                 }
                 Err(ClaimRefused::Held) => tokio::time::sleep(AGAIN).await,
             }
@@ -122,27 +166,27 @@ pub(crate) fn alone(
     })?;
     let mut mine = Alone {
         claims: claims.clone(),
-        persistence: deps.persistence.clone(),
+        persistence: persistence.clone(),
         rt: rt.clone(),
         handle: Some(claim.handle.clone()),
     };
     // It has to be stored too while the claim is this operation's.
     let time = unit::time().at_most(READ_WITHIN);
-    rt.block_on(deps.persistence.caught_up(time))
-        .map_err(|behind| behind.to_string())?;
-    shared.door.refresh();
+    rt.block_on(persistence.caught_up(time))
+        .map_err(|behind| NotAlone::Unknown(behind.to_string()))?;
+    (with.refresh)();
     if unit::inside() {
         // What is written is stored when the operation is, or never.
         mine.handle = None;
-        let (claims, handle, rt) =
+        let (held, handle, on) =
             (claims.clone(), claim.handle.clone(), rt.clone());
         unit::after_commit(move || {
-            let _in = rt.enter();
+            let _in = on.enter();
             unit::background("the claim of who is written", async move {
-                claims.release(&handle).await
+                held.release(&handle).await
             });
         });
-        let (claims, handle) = (deps.claims.clone(), claim.handle);
+        let (claims, handle) = (claims.clone(), claim.handle);
         unit::compensate(move || async move {
             claims.release(&handle).await;
             Ok(())
@@ -155,7 +199,7 @@ impl Federation {
     /// [`Alone`] in one relationship, or why it could not be had.
     #[tracing::instrument(level = "debug", skip(self, rt))]
     pub(super) fn alone(&self, rt: &Handle, id: &str) -> Result<Alone, String> {
-        alone(&self.shared, rt, CLAIM, id)
+        alone_in(&self.shared, rt, CLAIM, id).map_err(|no| no.to_string())
     }
 
     /// `writeFederationLink()`: the value given to a person, or taken away.

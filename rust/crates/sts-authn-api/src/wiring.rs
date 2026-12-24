@@ -421,7 +421,20 @@ impl authn_ports::People for DirectoryPorts {
         } else {
             username
         };
-        let sub = self.subject_for_name(typed);
+        let mut sub = self.subject_for_name(typed);
+        // The whole of what was typed names nobody: where no password is
+        // checked, what is before the '@' is asked for (`identityKeyOf()`).
+        // Where one is, it was checked for the whole name or not at all, so
+        // nobody else's name is looked for.
+        if sub.is_empty()
+            && !sts_directory::funnel::names_whole(typed)
+            && self.mode.predicate("verifiesCredentials") == Some(false)
+        {
+            let key = sts_directory::funnel::plain_identity_key(typed);
+            if key != typed {
+                sub = self.subject_for_name(&key);
+            }
+        }
         let filed = if sub.is_empty() {
             String::new()
         } else {

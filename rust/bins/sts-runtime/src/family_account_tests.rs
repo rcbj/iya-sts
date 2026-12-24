@@ -327,8 +327,8 @@ async fn a_names_link_is_spent_once() {
     assert_eq!(names("dora"), (vec!["Dora@Mail.example".to_string()], 0));
 
     // Somebody else has that name now, however it is written.
-    waits("emil", "dora@mail.EXAMPLE", "his", soon);
-    let (status, no) = post(body("emil", "his")).await;
+    waits("emil", "dora@mail.EXAMPLE", "theirs", soon);
+    let (status, no) = post(body("emil", "theirs")).await;
     assert_eq!(status, 400, "{no}");
     assert!(names("emil").0.is_empty());
     waits("emil", "emil@mail.example", "late", 1.0);
@@ -336,4 +336,55 @@ async fn a_names_link_is_spent_once() {
     assert_eq!(status, 400, "{no}");
     assert!(names("emil").0.is_empty());
     stack.stop().await;
+}
+
+/// A NAME IS ONE PERSON'S, WHICHEVER NODE GIVES IT. While another node makes
+/// it somebody's, an administrator here does not give it to anybody; once
+/// that node is done they do, and give the claim back in their turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_name_another_node_is_making_is_not_given() {
+    for units in [false, true] {
+        let operator = json!({
+            "persistence": { "mode": "memory", "atomicUnits": units },
+            "adminApi": { "authRequired": false } });
+        let settings = Arc::new(Settings::new(operator, HashMap::new()));
+        let stack = Stack::build(settings).unwrap();
+        stack.start().await.unwrap();
+        let router = stack.router();
+        let post = |path: &'static str, body: Json| {
+            let router = router.clone();
+            async move { said(&router, "POST", path, "", body).await }
+        };
+        let body = json!({ "username": "dora", "credential": "none",
+                           "invent": false });
+        let (status, made) = post("/admin-api/users/create", body).await;
+        assert_eq!(status, 200, "{made}");
+        const NAMES: &str = "/admin-api/users/set-pseudonyms";
+        let give = json!({ "user": "dora", "add": "The.Captain" });
+        let asked = || {
+            let claims = stack.claims.clone();
+            async move {
+                let scope = "directory.username";
+                claims
+                    .claim(scope, "the.captain", "default", 60_000.0)
+                    .await
+            }
+        };
+        let theirs = asked().await.ok().unwrap();
+        let (status, no) = post(NAMES, give.clone()).await;
+        assert_eq!(status, 400, "{no}");
+        stack.claims.release(&theirs.handle).await;
+        let (status, done) = post(NAMES, give).await;
+        assert_eq!(status, 200, "{done}");
+        assert_eq!(done["pseudonyms"], json!(["The.Captain"]));
+        // It is given back once the name is stored.
+        let within = std::time::Duration::from_secs(5);
+        let free = tokio::time::timeout(within, async {
+            while asked().await.is_err() {
+                tokio::task::yield_now().await;
+            }
+        });
+        assert!(free.await.is_ok(), "units {units}");
+        stack.stop().await;
+    }
 }

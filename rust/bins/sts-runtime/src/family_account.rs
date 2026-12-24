@@ -674,7 +674,7 @@ impl AccountPorts for Account {
             "getLocalizedClaims" => self.localized_claims(asked),
             "postLocalizedClaims" => self.change_localized_claims(asked),
             "getPseudonyms" => self.pseudonyms(asked),
-            "postPseudonyms" => return self.change_pseudonyms(asked),
+            "postPseudonyms" => self.change_pseudonyms(asked),
             "getPseudonymVerification" => self.verify_pseudonym(asked, false),
             "verifyPseudonym" => self.verify_pseudonym(asked, true),
             "getDelegate" => self.delegate(asked),
