@@ -1,0 +1,664 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: ext_authz.ts
+//
+// ---------------------------------------------------------------------------
+// EXTERNAL AUTHORIZATION, THE FORM MANY GATEWAYS SPEAK, OVER AUTHZEN (#3257).
+//
+//   POST /envoy.service.auth.v3.Authorization/Check      gRPC, unary
+//
+// A gateway sends the HTTP request it holds and gets a yes or a no. This is
+// an ADAPTER, as AuthZEN is one over the XACML engine: the request becomes
+// one AuthZEN evaluation, and `authzen.ts` answers it as it answers
+// `POST /access/v1/evaluation`, with the same admission of the caller, the
+// same application scope, the same agent decision, the same policies, the
+// same audit row and the same decision record.
+//
+// NOTHING IS PERMITTED HERE. What this file can say by itself is no: the
+// request cannot be read one way only (`ext_authz_request.ts`), no rule of
+// the application names a question for it (`ext_authz_rules.ts`), or its
+// token is not good (`ext_authz_token.ts`). `initialize` of an MCP server has
+// no yes of its own either.
+//
+// WHERE IT ANSWERS. On the main listener, which speaks HTTP/2, as an ordinary
+// route: dispatched to a request worker, counted, budgeted and logged like
+// `/access/v1`. gRPC here is five bytes in front of each message and a status
+// in the trailers, so no second server is needed, and none is started.
+//
+// WHICH REALM. A gateway cannot put a realm in this path. So it is the realm
+// that issued the client certificate, or the one of the realm's own listener;
+// `/realm/<id>/envoy...` works where a gateway can be told it. Never a
+// header. The certificate is only how the realm is chosen: the caller is then
+// authenticated in that realm, as at `/access/v1`.
+//
+// TWO KINDS OF NO, and a gateway treats them apart. It may be set to let a
+// request through when it could not ask. So whatever is about the REQUEST is
+// a proper denial, with an HTTP status for the client: 401, 403, or 503 when
+// the answer could not be established. A gRPC error is only for the gateway
+// itself: this is off, it may not ask, its message is not one.
+//
+// AN APPROVED CALL IS GOOD ONCE. A person approves one transaction, and the
+// agent's token for it carries the transaction. A gateway that asks AuthZEN
+// itself exchanges that token and the tool holds the call against it. Here
+// the gateway passes the token on as it is. So the yes that needed the
+// approval is claimed, once for the cluster, and a tool's arguments have to
+// be what the person was shown.
+//
+// WHAT A CLIENT IS TOLD is a word and a sentence. The code and the reason go
+// on the audit row.
+// ---------------------------------------------------------------------------
+
+import path = require('path');
+import helpers = require('../common/helpers');
+import InstanceSlot = require('../common/instance_slot');
+import LazyModule = require('../common/lazy_module');
+import HttpStatus = require('../common/http_status');
+import AuthzenProperties = require('./properties');
+import ExtAuthzRules = require('./ext_authz_rules');
+import ExtAuthzRequest = require('./ext_authz_request');
+import ExtAuthzToken = require('./ext_authz_token');
+
+const { log } = helpers;
+
+type Json = any;
+
+type ProtoLoader = typeof import('@grpc/proto-loader');
+
+// Loaded by the first check, in the process that answers it.
+const loader: ProtoLoader = LazyModule.of('@grpc/proto-loader', function () {
+  return require('@grpc/proto-loader') as ProtoLoader;
+}, log);
+
+const CHECK_PATH = '/envoy.service.auth.v3.Authorization/Check';
+
+const SERVICE = 'envoy.service.auth.v3.Authorization';
+
+const PROTO = path.join(__dirname, 'protos', 'ext_authz.proto');
+
+const GRPC_TYPE = /^application\/grpc(\+proto)?\s*(;|$)/i;
+
+// A message's flag and its length.
+const PREFIX = 5;
+
+const APPROVAL = 'urn:sts:xacml:obligation:agent-approval';
+
+const REQUEST_ID = /^[\x21-\x7e]{1,128}$/;
+
+/** gRPC's own numbers. */
+const GRPC = Object.freeze({ OK: 0, INVALID_ARGUMENT: 3,
+  PERMISSION_DENIED: 7, RESOURCE_EXHAUSTED: 8, UNIMPLEMENTED: 12,
+  INTERNAL: 13, UNAVAILABLE: 14, UNAUTHENTICATED: 16 });
+
+/** What a gateway's client is told. */
+const SAID = Object.freeze({
+  token_required: 'An access token is needed.',
+  invalid_token: 'The access token is not good for this.',
+  access_denied: 'The policy did not permit the request.',
+  request_refused: 'The request cannot be checked',
+  approval_required: 'A person has to approve this first. Ask for a token ' +
+    'for it, with an agent_transaction in authorization_details, and send ' +
+    'the request again with that token.',
+  temporarily_unavailable: 'Whether this is permitted could not be ' +
+    'established. Try again.'
+});
+
+type Said = keyof typeof SAID;
+
+/** A no, before it is written. */
+interface Denial {
+  said: Said;
+  // For the audit row, where AuthZEN did not write one.
+  code?: string;
+  why?: string;
+  // Said to the client as well: it names no value.
+  tell?: boolean;
+  approval?: { action: string, resource: string };
+}
+
+/** What this door is built from. */
+interface ExtAuthzDeps {
+  config: Json;
+  errorCodes: Json;
+  audit: Json;
+  realms: Json;
+  token: ExtAuthzToken;
+  authzen(): Json;
+  scopedTo(caller: Json, asked: string): Json;
+  application(id: string): Json;
+  identity(socket: Json): Json;
+  relay(req: Json, res: Json, token: string): boolean;
+  claim(options: Json): Promise<Json>;
+}
+
+/**
+ * The external authorization door.
+ */
+class ExtAuthz {
+  static readonly CHECK_PATH = CHECK_PATH;
+
+  static readonly CALL_SCOPE = 'ext-authz-approved-call';
+
+  private codec: Json = null;
+
+  /**
+   * Builds the door over its dependencies.
+   *
+   * @param deps - the settings, the audit log, the realms, the token reader,
+   *   and loaders for the AuthZEN surface, the directory and the claims
+   */
+  constructor(private readonly deps: ExtAuthzDeps) {
+    log.debug("Entering ExtAuthz.constructor().");
+    log.debug("Leaving ExtAuthz.constructor().");
+  }
+
+  /**
+   * The dependencies built from the real modules.
+   *
+   * @returns the dependencies
+   */
+  static defaultDeps(): ExtAuthzDeps {
+    log.debug("Entering ExtAuthz.defaultDeps().");
+    log.debug("Leaving ExtAuthz.defaultDeps().");
+    return {
+      config: require('../common/config'),
+      errorCodes: require('../common/error_codes'),
+      audit: require('../common/audit'),
+      realms: require('../common/realms'),
+      token: new ExtAuthzToken(ExtAuthzToken.defaultDeps()),
+      authzen: function (): Json {
+        return require('./authzen');
+      },
+      scopedTo: function (caller: Json, asked: string): Json {
+        const { AuthzenCaller } = require('./authzen_caller');
+        return new AuthzenCaller(AuthzenCaller.defaultDeps())
+          .applicationOf(caller, asked);
+      },
+      application: function (id: string): Json {
+        return require('../common/applications').get(id);
+      },
+      identity: function (socket: Json): Json {
+        return require('../common/tls_client_certificates').identityOf(
+          require('../common/revocation_status').fromSocket(socket));
+      },
+      relay: function (req: Json, res: Json, token: string): boolean {
+        return require('../common/cell_placement').relayByToken(req, res,
+          token, 'ext-authz:token');
+      },
+      claim: function (options: Json): Promise<Json> {
+        return require('../cluster/cluster_claims').claim(options);
+      }
+    };
+  }
+
+  /**
+   * Whether the door is open in this realm.
+   *
+   * @returns true when `authzen.extAuthz` is on and the AuthZEN API answers
+   */
+  enabled(): boolean {
+    log.debug("Entering ExtAuthz.enabled().");
+    const on = this.deps.config.value('authzen.extAuthz') === true &&
+      this.deps.authzen().enabled() && !!this.deps.authzen().apiObject();
+    log.debug("Leaving ExtAuthz.enabled(). " + on);
+    return on;
+  }
+
+  /**
+   * The realm a check with no realm in its path is for.
+   *
+   * @param req - the request, its client certificate settled
+   * @returns the realm, or null for the default one
+   */
+  realmOf(req: Json): Json {
+    log.debug("Entering ExtAuthz.realmOf().");
+    const { realms } = this.deps;
+    const own = req.socket && req.socket.stsRealmListener;
+    let id = String(own || '');
+    if (!id) {
+      try {
+        const named = this.deps.identity(req.socket);
+        id = named && named.issuedHere ? String(named.realm || '') : '';
+      } catch (e) {
+        // The door refuses a certificate it cannot read.
+        log.debug("Caught in ExtAuthz.realmOf(): " +
+                  ((e && (e as Error).message) || e));
+      }
+    }
+    const realm = id && id !== realms.DEFAULT_ID ? realms.get(id) : null;
+    log.debug("Leaving ExtAuthz.realmOf(). " + (realm ? id : 'Default.'));
+    return realm || null;
+  }
+
+  /**
+   * Reads the bytes of a check, ahead of the service's body parsers.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param next - called once the bytes are on `rawBody`
+   */
+  intake(req: Json, res: Json, next: () => void): void {
+    log.debug("Entering ExtAuthz.intake().");
+    const self = this;
+    if (!GRPC_TYPE.test(String(req.headers['content-type'] || ''))) {
+      this.deps.errorCodes.mark(res, 'STS-AUTHZEN-0182');
+      res.statusCode = HttpStatus.UNSUPPORTED_MEDIA_TYPE;
+      res.setHeader('Cache-Control', 'no-store');
+      res.end();
+      req.resume();
+      log.debug("Leaving ExtAuthz.intake(). Not gRPC.");
+      return;
+    }
+    if (!this.enabled()) {
+      this.fail(res, GRPC.UNIMPLEMENTED, 'STS-AUTHZEN-0183',
+                'External authorization is turned off in this realm.');
+      req.resume();
+      log.debug("Leaving ExtAuthz.intake(). Off.");
+      return;
+    }
+    const most = PREFIX +
+      Number(this.deps.config.value('authzen.extAuthzMaxMessageBytes'));
+    const tooLarge = function (): void {
+      self.fail(res, GRPC.RESOURCE_EXHAUSTED, 'STS-AUTHZEN-0184',
+                'The message is larger than this realm takes.');
+      req.resume();
+    };
+    if (Number(req.headers['content-length'] || 0) > most) {
+      tooLarge();
+      log.debug("Leaving ExtAuthz.intake(). Declared too large.");
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    req.on('data', function (chunk: Buffer): void {
+      const before = bytes;
+      bytes += chunk.length;
+      if (bytes <= most) {
+        chunks.push(chunk);
+      } else if (before <= most) {
+        chunks.length = 0;
+        tooLarge();
+      }
+    });
+    req.on('end', function (): void {
+      if (bytes <= most) {
+        // Not on `body`, which the debug log writes out: it holds a token.
+        req.rawBody = Buffer.concat(chunks);
+        req._body = true;
+        next();
+      }
+    });
+    log.debug("Leaving ExtAuthz.intake(). Reading.");
+  }
+
+  // The message coders, loaded once.
+  private coder(): Json {
+    log.debug("Entering ExtAuthz.coder().");
+    if (!this.codec) {
+      const definition: Json = loader.loadSync(PROTO, { keepCase: true,
+        longs: String, defaults: true, oneofs: true });
+      this.codec = definition[SERVICE].Check;
+    }
+    log.debug("Leaving ExtAuthz.coder().");
+    return this.codec;
+  }
+
+  // The one message of a body, or null.
+  private messageOf(body: Buffer): Json {
+    log.debug("Entering ExtAuthz.messageOf().");
+    let out: Json = null;
+    // A compressed message (flag 1) is not taken, and a second one neither.
+    if (Buffer.isBuffer(body) && body.length >= PREFIX && body[0] === 0 &&
+        body.readUInt32BE(1) === body.length - PREFIX) {
+      try {
+        out = this.coder().requestDeserialize(body.subarray(PREFIX));
+      } catch (e) {
+        log.debug("Caught in ExtAuthz.messageOf(): " +
+                  ((e && (e as Error).message) || e));
+      }
+    }
+    log.debug("Leaving ExtAuthz.messageOf(). " + !!out);
+    return out;
+  }
+
+  // Answers with a gRPC error and no message. It is about the gateway.
+  // error-code: none — the helper's definition; each caller passes its code.
+  private fail(res: Json, status: number, code: string, message: string):
+      void {
+    log.debug("Entering ExtAuthz.fail(). " + code);
+    this.deps.errorCodes.mark(res, code);
+    res.statusCode = HttpStatus.OK;
+    res.setHeader('Content-Type', 'application/grpc');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('grpc-status', String(status));
+    res.setHeader('grpc-message', encodeURIComponent(message)
+      .replace(/%20/g, ' '));
+    res.end();
+    log.debug("Leaving ExtAuthz.fail().");
+  }
+
+  // Answers with one CheckResponse.
+  private send(res: Json, answer: Json): void {
+    log.debug("Entering ExtAuthz.send().");
+    const message = this.coder().responseSerialize(answer);
+    const prefix = Buffer.alloc(PREFIX);
+    prefix.writeUInt32BE(message.length, 1);
+    res.statusCode = HttpStatus.OK;
+    res.setHeader('Content-Type', 'application/grpc');
+    res.setHeader('Cache-Control', 'no-store');
+    // HTTP/1.1 has trailers only in a chunked answer. That is a worker's, to
+    // the front process.
+    if (Number(res.req && res.req.httpVersionMajor) < 2) {
+      res.setHeader('Transfer-Encoding', 'chunked');
+    }
+    res.addTrailers({ 'grpc-status': String(GRPC.OK) });
+    res.end(Buffer.concat([prefix, message]));
+    log.debug("Leaving ExtAuthz.send().");
+  }
+
+  // Answers no.
+  private deny(res: Json, denial: Denial): void {
+    log.debug("Entering ExtAuthz.deny(). " + denial.said);
+    const said = denial.said;
+    const status = said === 'token_required' || said === 'invalid_token'
+      ? HttpStatus.UNAUTHORIZED
+      : (said === 'temporarily_unavailable' ? HttpStatus.SERVICE_UNAVAILABLE
+        : HttpStatus.FORBIDDEN);
+    const headers = [['content-type', 'application/json'],
+                     ['cache-control', 'no-store']];
+    if (status === HttpStatus.UNAUTHORIZED) {
+      headers.push(['www-authenticate', said === 'invalid_token'
+        ? 'Bearer error="invalid_token"' : 'Bearer']);
+    }
+    const body: Json = { error: said, message: SAID[said] +
+      (said === 'request_refused'
+        ? (denial.tell ? ': ' + denial.why : '') + '.' : '') };
+    if (denial.approval) {
+      body.approval = { actions: [denial.approval.action],
+                        identifier: denial.approval.resource };
+    }
+    this.send(res, {
+      status: { code: status === HttpStatus.SERVICE_UNAVAILABLE
+        ? GRPC.UNAVAILABLE : (status === HttpStatus.UNAUTHORIZED
+          ? GRPC.UNAUTHENTICATED : GRPC.PERMISSION_DENIED), message: said },
+      denied_response: { status: { code: status },
+        headers: headers.map(function (one) {
+          return { header: { key: one[0], value: one[1] } };
+        }), body: JSON.stringify(body) } });
+    log.debug("Leaving ExtAuthz.deny().");
+  }
+
+  // The caller, authenticated and admitted at the AuthZEN door, or null when
+  // the gRPC error is written. That door writes its refusal on a response, so
+  // it is given one to write on.
+  private callerOf(req: Json, res: Json): Json {
+    log.debug("Entering ExtAuthz.callerOf().");
+    const { errorCodes } = this.deps;
+    const written: Json = { statusCode: HttpStatus.OK, locals: {} };
+    ['set', 'setHeader', 'type', 'send'].forEach(function (name) {
+      written[name] = function (): Json {
+        return written;
+      };
+    });
+    written.status = function (status: number): Json {
+      written.statusCode = status;
+      return written;
+    };
+    const caller = this.deps.authzen().admit(req, written);
+    if (!caller) {
+      const status = written.statusCode;
+      // error-code: none — the AuthZEN door's own code, marked there.
+      this.fail(res, status === HttpStatus.UNAUTHORIZED
+        ? GRPC.UNAUTHENTICATED : (status === HttpStatus.FORBIDDEN
+          ? GRPC.PERMISSION_DENIED : GRPC.UNAVAILABLE),
+      String(errorCodes.codeOf(written) || 'STS-AUTHZEN-0024'),
+      'This caller may not ask for decisions in this realm.');
+    }
+    log.debug("Leaving ExtAuthz.callerOf(). " + !!caller);
+    return caller;
+  }
+
+  /**
+   * Answers one check.
+   *
+   * @param req - the request, its bytes read by `intake()`
+   * @param res - the response
+   */
+  async check(req: Json, res: Json): Promise<void> {
+    log.debug("Entering ExtAuthz.check().");
+    const caller = this.callerOf(req, res);
+    if (!caller) {
+      log.debug("Leaving ExtAuthz.check(). Not admitted.");
+      return;
+    }
+    const message = this.messageOf(req.rawBody);
+    const attributes = message && message.attributes;
+    const http = attributes && attributes.request && attributes.request.http;
+    if (!http) {
+      this.fail(res, GRPC.INVALID_ARGUMENT, 'STS-AUTHZEN-0185',
+                'This is not one uncompressed CheckRequest about an HTTP ' +
+                'request.');
+      log.debug("Leaving ExtAuthz.check(). No request.");
+      return;
+    }
+    const read = ExtAuthzRequest.read(http);
+    // The realm's registers about a token are where it was minted.
+    if (!read.why && this.deps.relay(req, res,
+        ExtAuthzToken.presented(read.headers as Json).token)) {
+      log.debug("Leaving ExtAuthz.check(). Another cell's.");
+      return;
+    }
+    const extensions = attributes.context_extensions || {};
+    const scoped = this.deps.scopedTo(caller,
+                                      String(extensions.application || ''));
+    if (!scoped.application) {
+      this.fail(res, GRPC.PERMISSION_DENIED, String(scoped.code),
+                'This caller may not ask about that application, or has to ' +
+                'name one in context_extensions.application.');
+      log.debug("Leaving ExtAuthz.check(). No application.");
+      return;
+    }
+    const sent = String((read.headers || {})['x-request-id'] || '');
+    const id = REQUEST_ID.test(sent) ? sent : '';
+    let denial: Denial | null;
+    try {
+      denial = read.why
+        ? { said: 'request_refused', code: 'STS-AUTHZEN-0192',
+            why: read.why, tell: true }
+        : await this.judge(req, attributes, http, read, caller,
+                           scoped.application, id);
+    } catch (e) {
+      log.error(this.deps.errorCodes.tag('STS-AUTHZEN-0197') + 'authzen: a ' +
+                'gateway\'s check could not be answered: ' +
+                ((e && (e as Error).message) || e));
+      denial = { said: 'temporarily_unavailable', code: 'STS-AUTHZEN-0197',
+                 why: 'a fault' };
+    }
+    if (denial && denial.code) {
+      this.deps.audit.audit({ action: 'authzen.decision',
+        actor: caller.name, protocol: 'AuthZEN', errorCode: denial.code,
+        summary: 'POST ' + CHECK_PATH + ' answered no before a policy was ' +
+          'asked, or in spite of it: ' + denial.why + '; application "' +
+          scoped.application + '"' + (id ? ', request ' + id : '') + '.' });
+    }
+    if (denial) {
+      this.deny(res, denial);
+    } else {
+      // Nothing is added to the request and nothing is taken from it.
+      this.send(res, { status: { code: GRPC.OK }, ok_response: {} });
+    }
+    log.debug("Leaving ExtAuthz.check(). " + !denial);
+  }
+
+  // The question the request is, asked: null for a yes.
+  private async judge(req: Json, attributes: Json, http: Json, read: Json,
+      caller: Json, application: string, id: string):
+      Promise<Denial | null> {
+    log.debug("Entering ExtAuthz.judge().");
+    const entry = this.deps.application(application);
+    const held = ExtAuthzRules.listOf(entry && entry.fields
+      ? entry.fields.appExtAuthzRule : null);
+    if (!entry || held.problems.length) {
+      log.debug("Leaving ExtAuthz.judge(). No rules to read.");
+      return { said: 'temporarily_unavailable', code: 'STS-AUTHZEN-0193',
+        why: entry ? 'a gateway rule of the application cannot be used'
+          : 'the application\'s entry could not be read' };
+    }
+    const asker = await this.deps.token.read(req, http, read,
+      ExtAuthz.certificateOf(attributes.source), entry);
+    if (asker.refused) {
+      log.debug("Leaving ExtAuthz.judge(). The token.");
+      return { said: asker.refused === 'none' ? 'token_required'
+        : (asker.refused === 'token' ? 'invalid_token'
+          : 'temporarily_unavailable'), code: asker.code, why: asker.why };
+    }
+    const asked: Json = { path: read.path, method: read.method };
+    const body = ExtAuthzRules.readsBody(held.rules, asked)
+      ? ExtAuthzRequest.message(http, read.headers) : {};
+    if (body.message) {
+      asked.rpc = body.message.method;
+      asked.tool = body.message.tool;
+    }
+    if (body.why || (asked.tool && !ExtAuthzRules.TOOL.test(asked.tool))) {
+      log.debug("Leaving ExtAuthz.judge(). The body.");
+      return { said: 'request_refused', code: 'STS-AUTHZEN-0192', tell: true,
+               why: body.why || 'a tool whose name is not a plain one' };
+    }
+    const named = ExtAuthzRules.named(held.rules, asked);
+    if (!named.rule || (read.query && !named.rule.query)) {
+      log.debug("Leaving ExtAuthz.judge(). No question.");
+      return { said: 'request_refused', code: 'STS-AUTHZEN-0194', tell: true,
+        why: named.rule ? 'a query, where the rule allows none'
+          : (named.why === 'case' ? 'letter case that is not the rule\'s'
+            : 'no gateway rule is for it') };
+    }
+    const out = await this.ask(named.rule.action, named.rule.type,
+      String(named.id), asker, caller, application, id,
+      body.message && asked.tool ? body.message.args : null);
+    log.debug("Leaving ExtAuthz.judge(). " + !out);
+    return out;
+  }
+
+  // Asks AuthZEN, and reads its answer: null for a yes.
+  private async ask(action: string, type: string, resource: string,
+      asker: Json, caller: Json, application: string, id: string,
+      args: Json): Promise<Denial | null> {
+    log.debug("Entering ExtAuthz.ask().");
+    const context: Json = { application: application,
+                            supported_obligations: ['custom'] };
+    if (asker.agent) {
+      context.sts_agent = asker.agent;
+    }
+    const result = await this.deps.authzen().evaluateInside({
+      subject: asker.subject, action: { name: action },
+      resource: { type: type, id: resource }, context: context },
+    caller, id, 'POST ' + CHECK_PATH);
+    if (result.error) {
+      log.debug("Leaving ExtAuthz.ask(). " + result.code);
+      return result.error.status >= HttpStatus.INTERNAL_SERVER_ERROR
+        ? { said: 'temporarily_unavailable' }
+        : { said: 'access_denied', code: result.code,
+            why: 'AuthZEN did not take the question' };
+    }
+    const handed = ((result.context || {}).obligations || [])
+      .map(function (one: Json): string {
+        return String((one.properties || {}).xacml_obligation || one.type);
+      });
+    if (result.decision !== true) {
+      log.debug("Leaving ExtAuthz.ask(). No.");
+      return handed.indexOf(APPROVAL) < 0 ? { said: 'access_denied' }
+        : { said: 'approval_required',
+            approval: { action: action, resource: resource } };
+    }
+    // A yes with something to carry out, which no gateway is told by this
+    // protocol: it is not one.
+    if (handed.length) {
+      log.debug("Leaving ExtAuthz.ask(). An obligation.");
+      return { said: 'access_denied', code: 'STS-AUTHZEN-0195',
+        why: 'the yes had an obligation that this protocol cannot hand on' };
+    }
+    const transaction = (asker.agent || {}).transaction;
+    const about = !!transaction && [].concat(transaction.actions)
+      .map(String).indexOf(action) >= 0 && transaction.identifier === resource;
+    const out = about ? await this.once(transaction, asker, args) : null;
+    log.debug("Leaving ExtAuthz.ask(). " + !out);
+    return out;
+  }
+
+  // Holds an approved transaction to the call it was approved for, once.
+  private async once(transaction: Json, asker: Json, args: Json):
+      Promise<Denial | null> {
+    log.debug("Entering ExtAuthz.once().");
+    if (args && !ExtAuthzRequest.isApproved(transaction, args)) {
+      log.debug("Leaving ExtAuthz.once(). Another call.");
+      return { said: 'access_denied', code: 'STS-AUTHZEN-0196',
+               why: 'the arguments are not what the person approved' };
+    }
+    const left = Number(asker.claims.exp) * 1000 - Date.now();
+    const claimed = await this.deps.claim({ scope: ExtAuthz.CALL_SCOPE,
+      value: JSON.stringify([asker.agent.delegation, asker.agent.session,
+                             transaction.transaction_id]),
+      ttlMs: left + AuthzenProperties.EXT_AUTHZ_CLAIM_SLACK_S * 1000 });
+    log.debug("Leaving ExtAuthz.once(). " + claimed.ok);
+    return claimed.ok === true ? null : (claimed.reason === 'used'
+      ? { said: 'access_denied', code: 'STS-AUTHZEN-0196',
+          why: 'the approved call was already made' }
+      : { said: 'temporarily_unavailable', code: 'STS-AUTHZEN-0197',
+          why: 'whether the approved call was already made could not be ' +
+            'read' });
+  }
+
+  // The certificate the gateway says its client showed, or ''.
+  private static certificateOf(source: Json): string {
+    log.debug("Entering ExtAuthz.certificateOf().");
+    let out = '';
+    try {
+      out = decodeURIComponent(String((source || {}).certificate || ''));
+    } catch (e) {
+      log.debug("Caught in ExtAuthz.certificateOf(): " +
+                ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving ExtAuthz.certificateOf(). " + !!out);
+    return out;
+  }
+
+  /**
+   * Registers the route.
+   *
+   * @param app - the express app
+   */
+  registerRoutes(app: Json): void {
+    log.debug("Entering ExtAuthz.registerRoutes().");
+    const self = this;
+    app.post(CHECK_PATH, function (req: Json, res: Json): Promise<void> {
+      return self.check(req, res);
+    });
+    log.debug("Leaving ExtAuthz.registerRoutes().");
+  }
+}
+
+const slot = new InstanceSlot<ExtAuthz>(
+  'authzen/ext_authz',
+  () => new ExtAuthz(ExtAuthz.defaultDeps()),
+  null,
+  helpers.log);
+
+slot.buildNowUnlessDeferred();
+
+/**
+ * External authorization over AuthZEN, registered by
+ * `common/protocol_stack.ts`.
+ * @namespace
+ */
+export = {
+  registerRoutes: (target: any): void => slot.get().registerRoutes(target),
+  ExtAuthz: ExtAuthz,
+  installInstance: (instance: ExtAuthz): void => slot.install(instance),
+  instanceOrigin: (): string => slot.origin(),
+  CHECK_PATH: CHECK_PATH,
+  enabled: slot.forward('enabled'),
+  intake: slot.forward('intake'),
+  realmOf: slot.forward('realmOf')
+};

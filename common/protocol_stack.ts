@@ -2477,6 +2477,12 @@ class ProtocolStack {
     this.build('authzen/authzen', require('../authzen/authzen'),
                'AuthzenSurface');
     this.register(app, require('../authzen/authzen'), 'authzen/authzen');
+    // EXTERNAL AUTHORIZATION (#3257), the form gateways speak, over the
+    // surface just built: its one route, and `common/app.js` asks it for the
+    // realm and the bytes of a check.
+    this.build('authzen/ext_authz', require('../authzen/ext_authz'),
+               'ExtAuthz');
+    this.register(app, require('../authzen/ext_authz'), 'authzen/ext_authz');
 
     // GNAP (RFC 9635 + RFC 9767), 2026-09-12 — 23d. After `authn` (the resource
     // owner signs in through `beginAuthentication()`), after `oauth2` (the ID

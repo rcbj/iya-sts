@@ -1183,6 +1183,7 @@ class CellChannel {
         }
       });
       res.writeHead(response.statusCode, out);
+      require('./grpc_trailers').relay(response, res);
       response.pipe(res);
       return new Promise<void>(function (resolve) {
         response.on('end', function () {
