@@ -254,7 +254,7 @@ async function aForeignPathRefusesOnlyAWrongSignature(t) {
   // CA issue a classical leaf, so absence is the issuer's business there.
   const issuer = pki.issuerFor(REALM, 'tier:issuing');
   const intermediate = pki.issuerFor(REALM, 'tier:intermediate');
-  const root = pki.issuerFor(REALM, 'tier:root');
+  const root = pki.serviceRoot();
   const anchors = [pki.certificateFromDer(derOf(root.certificatePem))];
   const intermediates = [derOf(issuer.certificatePem),
                          derOf(intermediate.certificatePem)];

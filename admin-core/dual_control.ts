@@ -378,7 +378,12 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   // Replacing a trust anchor: an imported CA, the client-certificate
   // truststore, the signer truststore.
   { operationId: 'importPkiCa',
-    what: 'Import a CA in place of one built here', alsoIn: scopeRealm },
+    what: 'Import a CA in place of one built here',
+    // The Root is the service's, whatever scope is named (#3269).
+    alsoIn: function (body: Json): string {
+      return String((body || {}).useCase || '').trim() === 'root'
+        ? realms.DEFAULT_ID : scopeRealm(body);
+    } },
   { operationId: 'addTrustAnchors',
     what: 'Add a client-certificate trust anchor' },
   { operationId: 'removeTrustAnchor',
