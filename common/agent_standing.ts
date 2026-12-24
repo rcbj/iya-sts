@@ -1161,6 +1161,20 @@ class AgentStanding {
   }
 
   /**
+   * The standing approvals of one delegation, for an administrator's page.
+   *
+   * @param relationshipId - the delegation
+   * @returns the approvals, newest first
+   */
+  listOf(relationshipId: unknown): Json[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.listOf().");
+    log.debug("Leaving AgentStanding.listOf().");
+    return this.ordered(store.keys('relationship:' +
+      String(relationshipId || '')));
+  }
+
+  /**
    * The standing approvals a person gave, and those agents that act for
    * them have.
    *

@@ -200,6 +200,12 @@ Security Administrator says what an agent nobody has scored counts as, in
 `agents.unassessedRisk` or on one agent. `/admin-api/agent-risk` shows and sets
 the scores, and marks an agent as compromised.
 
+**Directory → Agent delegations** in the console finds a delegation by its
+agent, by the person who delegated or sponsors it and by its state, shows one
+with its chain, limits, open sessions, approvals and history, and suspends,
+resumes or revokes it with a reason. `GET /admin-api/agent-delegations` answers
+that list, and a page of the newest when nothing is named.
+
 A restriction hold covers every agent of one person on one host. An owner or
 an operator of the host may place and restore it without being an
 administrator, and an agent may not. A hold already restored is refused. The

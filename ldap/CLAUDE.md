@@ -1351,6 +1351,11 @@ names it; a rename and a realm restored or removed do not. Give a new writer's
 `touchDirectory()` its DN: `tests/agent_hot_path_reads.js` deletes a group and
 measures the next request.
 
+**The console's list is a page of the same index** (`pageDelegationEntries()`):
+it keeps each row's status, expiry and `createTimestamp`, so a filter reads
+only the entries of the page. At most the newest 10,000 of one party are looked
+through, and with no party named the newest 200, which are kept in order.
+
 A REVOKE IS NEVER MERGED AWAY: `directory_merge.js` keeps a stored `revoked`
 over a suspend or a resume that raced it, with its history.
 

@@ -59,10 +59,43 @@ covers `https://api.example.com/v1/reports` and not
 delegation, of one above it or of the agent is disabled or gone, nothing is
 issued on it, and the tokens it gave are not active.
 
-`suspend`, `resume` and `revoke` take the delegation's `id`, and
-`GET /admin-api/agent-delegations?relationship=<id>` reads one with its
-history. The full list of members is in the
+`suspend`, `resume` and `revoke` take the delegation's `id` and, if you like, a
+`reason`: one line of at most 1024 characters. The reason is kept in the
+delegation's history and in the audit log, and decides nothing.
+The full list of members is in the
 [management API reference](openapi/).
+
+### Finding one
+
+`GET /admin-api/agent-delegations` answers a page of delegations, newest first.
+
+| Parameter | Lists the delegations |
+|---|---|
+| `agent` | that this agent received or passed on. Its id |
+| `person` | that this person delegated or sponsors. A username or a distinguished name |
+| `state` | that are `active`, `suspended`, `expired` or `revoked` now |
+| `page`, `per` | of one page |
+
+**With no `agent` and no `person`, only the newest 200 of the realm are
+listed.** For one agent or one person the newest 10,000 are searched. `more`
+is `true` when there are older ones.
+
+`?relationship=<id>` reads one delegation: its limits and what it passes on
+now, its history, the chain above it, what was passed on from it, its open
+sessions, the requests that wait for approval and its standing approvals.
+
+### In the console
+
+**Directory → Agent delegations** draws the same list, with the filter above
+it, and the page of one delegation. The page of an agent links to its
+delegations and lists the agent's newest sessions, the ended ones included.
+
+An administrator who may write can suspend, resume or revoke a delegation on
+its page, with a reason. The history shows the reason in quotation marks beside
+who gave it. A reader who may not write sees the same and no form. The
+administrators of a trust realm see the delegations of that realm.
+
+Revoking is final, and revokes what was passed on.
 
 ### In the user portal
 

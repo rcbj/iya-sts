@@ -790,10 +790,12 @@ references the IdP"). In product, an assertion or a JWT presented in
 `wsse:Security` is accepted only when one of its audiences is
 (`credentialAudienceProblem()`):
 
-* an audience its holder's APPLICATION registers — the subject's
+* one of its holder's APPLICATION — the subject's
   application by identifier or client_id (a service account is the
   application of its name), the audience resolving to it through the
-  AppliesTo lookup (`appliesToApplication()`); this is the token a tier was
+  AppliesTo lookup (`appliesToApplication()`): a `wstrustAppliesTo` value,
+  the `samlEntityId` or the identifier. An `oauthAudience` does not count,
+  and the operator's text names the three; this is the token a tier was
   issued for itself; or
 * one of the names this IdP answers to (`idpAudiences()`): the WS-Trust
   issuer name GET /sts reports, the realm's SAML entityID, the realm's OAuth
