@@ -34,7 +34,9 @@
 
 use std::sync::Arc;
 
-use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
+use deadpool_postgres::{
+    ConfigConnectImpl, Manager, ManagerConfig, Pool, RecyclingMethod,
+};
 use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
 use postgres_openssl::MakeTlsConnector;
 use serde_json::{json, Map, Value as Json};
@@ -60,6 +62,7 @@ use crate::driver::{
     MintedWrite, PurgeKind, RiskModels, StoreError, StoreFuture, StoreResult,
     RISK_MODELS,
 };
+use crate::in_hand::{Dialer, Driven};
 use crate::merge::{merge_entry, Outcome};
 use crate::model::{
     DirectoryChange, DirectoryOutcome, DirectoryUpsert, StoredEntry,
@@ -351,6 +354,10 @@ fn answer_lost(e: &tokio_postgres::Error) -> bool {
 /// The postgres store.
 pub struct PostgresDriver {
     pool: Pool,
+    /// How its connections are made, for the close to end those that are
+    /// out.
+    dialer: Dialer,
+    config: tokio_postgres::Config,
     /// This process's name in the change log, and the claim on a stable
     /// one (`origin.rs`).
     origin: Origin,
@@ -523,9 +530,13 @@ impl PostgresDriver {
                 Ok(())
             });
         }
-        let manager = Manager::from_config(
-            config,
-            connector,
+        let dialer = Dialer {
+            dials: Arc::new(ConfigConnectImpl { tls: connector }),
+            driven: Driven::default(),
+        };
+        let manager = Manager::from_connect(
+            config.clone(),
+            dialer.clone(),
             ManagerConfig {
                 recycling_method: RecyclingMethod::Fast,
             },
@@ -536,6 +547,8 @@ impl PostgresDriver {
             .map_err(err)?;
         Ok(PostgresDriver {
             pool,
+            dialer,
+            config,
             origin: Origin::new()?,
             keys: crate::codec::EntryKeys::default(),
             txns: TxnNumbers::new()?,
@@ -1869,7 +1882,22 @@ impl Driver for PostgresDriver {
 
     fn close(&self) -> StoreFuture<'_, ()> {
         Box::pin(async move {
+            // Those that nobody has end with the pool.
             self.pool.close();
+            let left = self.dialer.driven.end().await;
+            if left.is_empty() {
+                return Ok(());
+            }
+            self.dialer
+                .end_on_the_server(&self.config, &left)
+                .await
+                .map_err(err)?;
+            tracing::warn!(
+                "postgres: {} connection(s) were still in use as the store \
+                 closed and were ended. What they had not committed is \
+                 undone.",
+                left.len()
+            );
             Ok(())
         })
     }

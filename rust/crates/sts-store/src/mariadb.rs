@@ -103,6 +103,7 @@ use crate::driver::{
     MintedWrite, PurgeKind, RiskModels, StoreError, StoreFuture, StoreResult,
     RISK_MODELS,
 };
+use crate::in_hand::{Held, InHand, PATIENCE};
 use crate::merge::{merge_entry, Outcome};
 use crate::model::{
     DirectoryChange, DirectoryOutcome, DirectoryUpsert, StoredEntry,
@@ -873,6 +874,10 @@ pub struct MariadbDriver {
     /// with every connection of that one held or waiting on a row the flush
     /// has locked, the flush would wait for a connection for ever.
     side: Pool,
+    /// The connections that are out, and how the close reaches the server
+    /// to end them.
+    in_hand: InHand,
+    dials: Opts,
     origin: Origin,
     keys: crate::codec::EntryKeys,
     /// What numbers this process's transactions in the change log, and what
@@ -934,8 +939,11 @@ impl MariadbDriver {
             .init(SESSION.iter().map(|s| s.to_string()).collect())
             .pool_opts(of_at_most(pool_max.max(2))?);
         let side = opts.clone().pool_opts(of_at_most(SIDE_CONNECTIONS)?);
+        let opts = Opts::from(opts);
         Ok(MariadbDriver {
-            pool: Pool::new(Opts::from(opts)),
+            pool: Pool::new(opts.clone()),
+            in_hand: InHand::default(),
+            dials: opts,
             side: Pool::new(Opts::from(side)),
             origin: Origin::new()?,
             keys: crate::codec::EntryKeys::default(),
@@ -947,8 +955,50 @@ impl MariadbDriver {
     }
 
     // Hot path (every statement): no span.
-    pub(crate) async fn conn(&self) -> StoreResult<Conn> {
-        self.pool.get_conn().await.map_err(err)
+    pub(crate) async fn conn(&self) -> StoreResult<Held<Conn>> {
+        let conn = self.pool.get_conn().await.map_err(err)?;
+        let id = conn.id();
+        Ok(self.in_hand.hold(conn, id))
+    }
+
+    // Hot path (every write): no span.
+    pub(crate) async fn begin(&self) -> StoreResult<Held<Tx>> {
+        let begun = self.pool.start_transaction(TxOpts::default()).await;
+        let tx = begun.map_err(err)?;
+        let id = tx.id();
+        Ok(self.in_hand.hold(tx, id))
+    }
+
+    // Ends on the server the connections that were not given back, and
+    // waits until it has undone what they had open.
+    async fn end_in_hand(&self) -> StoreResult<()> {
+        let left = self.in_hand.numbers();
+        if left.is_empty() {
+            return Ok(());
+        }
+        let mut conn = Conn::new(self.dials.clone()).await.map_err(err)?;
+        for id in &left {
+            // One that has gone by itself is an error to nobody.
+            if let Err(e) = conn.query_drop(format!("KILL {id}")).await {
+                tracing::debug!("mariadb: connection {id} is not there: {e}");
+            }
+        }
+        let all: Vec<String> = left.iter().map(u32::to_string).collect();
+        let asked = format!(
+            "SELECT COUNT(*) FROM information_schema.processlist \
+             WHERE id IN ({})",
+            all.join(", ")
+        );
+        while conn.query_first::<u64, _>(&asked).await.map_err(err)? != Some(0)
+        {
+            tokio::task::yield_now().await;
+        }
+        tracing::warn!(
+            "mariadb: {} connection(s) were still in use as the store closed \
+             and were ended. What they had not committed is undone.",
+            left.len()
+        );
+        conn.disconnect().await.map_err(err)
     }
 
     fn codec(&self) -> StoreResult<EntryCodec> {
@@ -1221,7 +1271,9 @@ impl MariadbDriver {
         // BOTH TABLES' ROWS BEFORE EITHER IS LOCKED: a fold that holds a
         // count row waits for no connection, so whoever waits for that row
         // on one is let go.
-        let mut side = self.side.get_conn().await.map_err(err)?;
+        let side = self.side.get_conn().await.map_err(err)?;
+        let id = side.id();
+        let mut side = self.in_hand.hold(side, id);
         for (table, columns, rows) in [
             ("sts_ldap_counts", COUNT_WRITE, &counts),
             ("sts_ldap_dek_counts", DEK_COUNT_WRITE, &deks),
@@ -1879,8 +1931,17 @@ impl Driver for MariadbDriver {
 
     fn close(&self) -> StoreFuture<'_, ()> {
         Box::pin(async move {
-            let side = self.side.clone().disconnect().await;
-            self.pool.clone().disconnect().await.and(side).map_err(err)
+            let given_back = async {
+                let (side, pool) = tokio::join!(
+                    self.side.clone().disconnect(),
+                    self.pool.clone().disconnect()
+                );
+                pool.and(side)
+            };
+            match tokio::time::timeout(PATIENCE, given_back).await {
+                Ok(done) => done.map_err(err),
+                Err(_) => self.end_in_hand().await,
+            }
         })
     }
 
@@ -2532,11 +2593,7 @@ impl Driver for MariadbDriver {
             .await
             .map_err(err)?;
             drop(conn);
-            let mut tx = self
-                .pool
-                .start_transaction(TxOpts::default())
-                .await
-                .map_err(err)?;
+            let mut tx = self.begin().await?;
             tx.exec_drop(
                 format!(
                     "UPDATE sts_cluster_windows SET `count` = CASE WHEN \
@@ -2951,11 +3008,7 @@ impl MariadbDriver {
         batch: &FlushBatch,
     ) -> StoreResult<FlushAnswer> {
         let txn = self.txns.next();
-        let mut tx: Tx = self
-            .pool
-            .start_transaction(TxOpts::default())
-            .await
-            .map_err(err)?;
+        let mut tx = self.begin().await?;
         let (answer, recorded) =
             match self.write_batch(codec, &mut tx, batch, txn).await {
                 Ok(done) => done,
@@ -3803,7 +3856,7 @@ impl ClusterStore for MariadbDriver {
             let field = |k: &str| info.get(k).and_then(Json::as_str).unwrap_or("").to_string();
             let (name, version) = (field("name"), field("version"));
             let mode = Some(field("mode")).filter(|m| !m.is_empty()).unwrap_or_else(|| "active-active".to_string());
-            let mut tx = self.pool.start_transaction(TxOpts::default()).await.map_err(err)?;
+            let mut tx = self.begin().await?;
             tx.exec_drop(format!("INSERT IGNORE INTO sts_cluster_locks ({}) VALUES (?)", LOCK_WRITE), ("cluster.join",))
                 .await
                 .map_err(err)?;
@@ -3935,7 +3988,7 @@ impl ClusterStore for MariadbDriver {
         let (name, node) = (name.to_string(), node.to_string());
         self.pending(async move {
             let ttl = ttl_ms as i64;
-            let mut tx = self.pool.start_transaction(TxOpts::default()).await.map_err(err)?;
+            let mut tx = self.begin().await?;
             let live = format!(
                 "SELECT 1 FROM sts_cluster_nodes WHERE node_id = ? AND left_at = 0 AND expires_at > {}",
                 NOW
@@ -4150,11 +4203,7 @@ impl OriginEngine for MariadbDriver {
         holder: &'a str,
     ) -> StoreFuture<'a, Result<(), Holder>> {
         Box::pin(async move {
-            let mut tx = self
-                .pool
-                .start_transaction(TxOpts::default())
-                .await
-                .map_err(err)?;
+            let mut tx = self.begin().await?;
             tx.exec_drop(
                 format!(
                     "DELETE FROM sts_cluster_claims WHERE scope = ? AND realm = '' AND `key` = ? AND expires_at <= {}",
@@ -4207,11 +4256,7 @@ impl OriginEngine for MariadbDriver {
         node_id: &'a str,
     ) -> StoreFuture<'a, bool> {
         Box::pin(async move {
-            let mut tx = self
-                .pool
-                .start_transaction(TxOpts::default())
-                .await
-                .map_err(err)?;
+            let mut tx = self.begin().await?;
             let row: Option<(Option<String>, String)> = tx
                 .exec_first(
                     "SELECT origin, reservation FROM sts_cluster_claims WHERE scope = ? AND realm = '' AND `key` = ? FOR \
@@ -4295,17 +4340,13 @@ impl OriginEngine for MariadbDriver {
     fn reassert<'a>(&'a self, claim: &'a OriginClaim) -> StoreFuture<'a, bool> {
         Box::pin(async move {
             let mut conn = self.conn().await?;
-            MariadbDriver::reassert_on(&mut conn, claim).await
+            MariadbDriver::reassert_on(&mut *conn, claim).await
         })
     }
 
     fn release<'a>(&'a self, claim: &'a OriginClaim) -> StoreFuture<'a, bool> {
         Box::pin(async move {
-            let mut tx = self
-                .pool
-                .start_transaction(TxOpts::default())
-                .await
-                .map_err(err)?;
+            let mut tx = self.begin().await?;
             tx.exec_drop(
                 "DELETE FROM sts_cluster_claims WHERE scope = ? AND realm = '' AND `key` = ? AND reservation = ?",
                 (ORIGIN_SCOPE, claim.key.as_str(), claim.reservation.as_str()),
