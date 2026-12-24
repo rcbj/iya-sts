@@ -1257,7 +1257,7 @@ try {
   require('../common/cell_channel').registerOp(P.SIGNAL_OP,
     function (body: Json): Promise<Json> {
       return Promise.resolve(slot.get().receiveSignal(body));
-    });
+    }, { reads: true });
 } catch (e) {
   // A process without the channel is a single cell.
   log.debug('Caught registering the conditional access signal op: ' +

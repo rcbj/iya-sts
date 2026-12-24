@@ -16900,12 +16900,37 @@ SCIM client across cells*):
 | Module | What it is |
 |---|---|
 | `cells.ts` | The map: this cell, its jurisdiction, the peers (`cells.peers`, JSON), where a new person is homed (`homeFor()`, D1), what a realm lists as permitted transfers, and the startup check (STS-CELL-0001). A leaf: config, error codes, a logger. |
-| `cell_channel.ts` | Mutual TLS 1.3 on `cells.port`, in the front process; both sides present a short-lived leaf from the process branch's `cell` Issuing CA (`pki.js`), and a peer is a cell only when its chain verifies to the Root AND its issuer is that CA AND its `urn:sts:cell:` name is a peer. JSON operations modules register (`registerOp()` / `call()`), and the relay of a whole request (`relay()`). A relayed request is served by the public app as the client's own: the client's address, TLS fingerprint and certificate travel in `x-sts-cell-*` headers the sender strips from the client and the receiver reads only from a peer, and the socket is shimmed as a request worker's is — the peer cell's leaf is never read as the caller's certificate. One hop. A cell that cannot be reached is answered 503 (D6, fail-closed). **The listener asks its own leaf on every handshake (SNICallback, 2026-11-14)**: a leaf from a branch this process no longer holds is minted again before the handshake answers, and while a replaced Root's process branch has not arrived the leaf held is kept, by the handshake and by `ensureLeaf()` alike, because minting goes through `issueUnder()`, which repairs a stale branch, and the `pki.build` claim is per cell. `tests/cell_channel_hierarchy.js`. |
+| `cell_channel.ts` | Mutual TLS 1.3 on `cells.port`, in the front process; both sides present a short-lived leaf from the process branch's `cell` Issuing CA (`pki.js`), and a peer is a cell only when its chain verifies to the Root AND its issuer is that CA AND its `urn:sts:cell:` name is a peer. JSON operations modules register (`registerOp()` / `call()`; **one whose answer rests on what this cell stored is registered with `{ reads: true }`**, because the listener is one process's and the row was often another's: it runs once `upToDate()` has read the change log, two seconds at most, and is answered 503, `STS-CELL-0229`, without it; `tests/cell_reads_first.js`), and the relay of a whole request (`relay()`). A relayed request is served by the public app as the client's own: the client's address, TLS fingerprint and certificate travel in `x-sts-cell-*` headers the sender strips from the client and the receiver reads only from a peer, and the socket is shimmed as a request worker's is — the peer cell's leaf is never read as the caller's certificate. One hop. A cell that cannot be reached is answered 503 (D6, fail-closed). **The listener asks its own leaf on every handshake (SNICallback, 2026-11-14)**: a leaf from a branch this process no longer holds is minted again before the handshake answers, and while a replaced Root's process branch has not arrived the leaf held is kept, by the handshake and by `ensureLeaf()` alike, because minting goes through `issueUnder()`, which repairs a stale branch, and the `pki.build` claim is per cell. `tests/cell_channel_hierarchy.js`. |
 | `cell_locator.ts` | Twelve base64url characters appended to an artifact — 72 bits of an HMAC of the minting cell under the service key — and read back by trying each cell's tag (D10). No separator, so no validation pattern changes; nothing readable names a cell. |
 | `cell_routing.ts` | Where a person is homed: resident here (and not a projection), or the global routing index by keyed digest. `claimName()` is the creation's first step. |
 | `cell_placement.ts` | The placement table `ROWS` — a row per route prefix, `local`, `affinity`, `selector`, `artifact`, `bearer` or `handler`, each with its reason — the `sts_cell` affinity cookie that pins a browser (per realm, keyed tags), the edge middleware `app.js` runs above the request pool before any body is read, and the helpers a handler calls with the parsed body (`relayIfElsewhere()`, `relayToHome()`). On a browser row the pin wins over an artifact's tag. `tests/cell_placement.js` holds every route to a row and every handler row to a module that asks. |
 | `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused), and a GUARDED write to it decided at home (`projection-write-guarded`, #2503: the visiting flush waits for home's answer, and a home that cannot decide refuses, `STS-CELL-0214`; `persistence/CLAUDE.md`, *A guarded directory write*); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. |
 | `cell_attributes.ts` | `fetch-attributes` (#98 section 5): a cell serving a token ABOUT a person homed elsewhere — a WS-Trust OnBehalfOf / ActAs served at its requester's home — asks their home, which answers `cell_sessions.ts`'s credential-free projection only when `cell_transfer.ts`'s `releaseDecision()` (purpose `attributes`) permits; no decision available is a refusal. The projection is held in this process's directory for ONE synchronous call (`withPerson()`) and never stored. Home refusing (`STS-CELL-0124`) or unreachable (`STS-CELL-0125`) refuses the token (D6). |
+
+**WHICH OPERATIONS READ THE STORE FIRST (#3312).** An operation whose answer
+rests on what the cell stored is registered with `reads` (`cell_channel.ts`).
+The read is one page of the change log, on its index, and usually an empty
+one; `upToDate()` bounds it. `reads: 'unless-current'` is for the two a sign-in
+waits for, `ldap-bind` and `federation-link-home`: on a node that is alone in
+its cell they make no read unless a worker announced a write since the last
+one (`request_pool.writesHeard()`). **A node of a cluster cannot know that
+without asking**, so there each of them costs the read, which is what a bind
+or a request that arrives at that node itself pays (`cluster_barrier.js`).
+Without the read the operation is not run: the asking cell sees a failure, and
+a delivery (`cell_deliveries.ts`) is tried again. These need no read, and
+`tests/cell_reads_first.js` fails on an operation in neither list:
+
+| Operation | Why it needs none |
+|---|---|
+| `adopt-session`, `adopt-pushed-request`, `gnap-grant-moved` | they only record what they are sent |
+| `projection-write-guarded` | the store itself decides the compare (`guardDirectoryWrite()`); an old copy can only make it refuse |
+| `kdc-message` | the KDC catches up by itself, in a worker by the pool's barrier or here (`catchUpWithCluster()`) |
+| `cluster-summary` | it asks the store and the nodes |
+| `cell-ping` | it names the cell and the time |
+
+**`revoke-subject` answers when what it ended is stored**
+(`writeScope.durably()`), and fails while anything that can be ended was not (`logout.terminate()`'s
+`failures`), keeping the projection so that home's next try finds the person.
 
 **D9, THE TRAVELLER'S SIGN-IN, IS `authn.ts`'s** (`restartAtHome()`): the
 login form asks the routing index for the typed name before anything is

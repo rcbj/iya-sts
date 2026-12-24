@@ -248,7 +248,7 @@ class SamlCells {
 
 require('../common/cell_channel').registerOp(HOLDER_OP, function (body: any) {
   return SamlCells.answer(body);
-});
+}, { reads: true });
 
 /**
  * Where a SAML back-channel request is answered in a service deployed as
