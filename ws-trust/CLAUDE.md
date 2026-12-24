@@ -1364,3 +1364,28 @@ header asked for a forwardable ticket, or a forwarded TGT, nobody signed for.
 is true, `false` or `0` false, and an absent `Forwardable` is true. Until
 then `<wst:Delegatable>1</wst:Delegatable>` read as false and
 `<wst:Forwardable>0</wst:Forwardable>` as true.
+
+## A DELEGATED TOKEN IS READ FROM WHAT ITS SIGNATURE COVERED (2026-12-22)
+
+`delegatedSubject()` takes the subject, the token's id, its audiences and its
+delegates from the assertion the verifier returned, not from a second search
+of the request. The search found an unsigned element placed ahead of the
+signed one, and named somebody the issuer had not. `trustNsFor()` answers in
+a trust namespace this STS knows, and never in one a request made up.
+
+**NOBODY ASKED is `auth.kind === 'none'`, never the name `anonymous`**: a
+person may be called that, and their Renew was issued about whoever its
+RenewTarget named. A Renew with no credential (development only) is decided as
+an unauthenticated subject, as its comment always said. **No application signs
+in here**, whatever it presented: its client secret, assertion and JWT started
+a browser session. **A refused attempt is recorded under the requester's own
+UsernameToken** and never one inside an OnBehalfOf or a target.
+**Left as it was**: wrong client secrets have no failure limit of their own,
+and the person's (`websecurity.ts`) is read before a guess and counted after.
+
+## Guesses at a client secret (2026-12-23)
+
+`applicationSecretCredential()` asks and counts the `wstrust` door a person's
+password has (`STS-WSTRUST-0070`). It is synchronous from the question to the
+count, so guesses sent together each see the last.
+`tests/wstrust_client_secret_limit.js`.

@@ -2637,6 +2637,33 @@ function signOutHorizon(nameComponents, realm) {
   return inForce ? asDate(principal.signOutHorizon) : null;
 }
 
+// WAS A SERVICE TICKET ISSUED BEFORE ITS CLIENT SIGNED OUT? Asked by the two
+// places that take one: this service's acceptor, and S4U2Proxy of its evidence.
+// By when it was ISSUED (`starttime`), where the TGS holds a TGT to its
+// `authtime`: a ticket a service got in somebody's name (S4U2Self, S4U2Proxy)
+// carries the SERVICE's authtime, which says nothing of the person and would
+// refuse every such ticket until the service signed in again. It lets nothing
+// older through, because the KDC issues and renews nothing from a sign-in
+// that a sign-out ended. In whole seconds, as signOutBoundary() says.
+/**
+ * Returns the sign-out a service ticket was issued before, or null when there
+ * is none, it was issued since, or `logout.kerberosSignOut` is off.
+ *
+ * @param ticketPart - the decrypted EncTicketPart
+ * @returns the sign-out instant, or null
+ */
+function signedOutSinceIssue(ticketPart) {
+  log.debug("Entering signedOutSinceIssue().");
+  if (!config.value('logout.kerberosSignOut')) {
+    log.debug("Leaving signedOutSinceIssue(). Off.");
+    return null;
+  }
+  const stamp = signedOutAt(ticketPart.cname.name, ticketPart.crealm);
+  const issued = ticketPart.starttime || ticketPart.authtime;
+  log.debug("Leaving signedOutSinceIssue().");
+  return stamp && issued && issued < signOutBoundary(stamp) ? stamp : null;
+}
+
 // Every principal currently carrying one, for the console and for /logout's
 // inventory. Read off the database rather than kept in a second list beside it,
 // which is the one-store rule this service applies everywhere else.
@@ -4636,6 +4663,7 @@ module.exports = {
   clearSignOut: clearSignOut,
   signedOutAt: signedOutAt,
   signOutHorizon: signOutHorizon,
+  signedOutSinceIssue: signedOutSinceIssue,
   signOutBoundary: signOutBoundary,
   mergeSignOut: mergeSignOut,
   signedOutPrincipals: signedOutPrincipals

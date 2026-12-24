@@ -40,6 +40,7 @@ const bunyan = require('bunyan');
 const jsonld = require('jsonld');
 const path = require('path');
 const fs = require('fs');
+const jsonldBounds = require('./jsonld_bounds');
 
 // A node consumer (the tests load this module directly) may have no
 // CONFIG_FILE, so fall back to info rather than failing to load —
@@ -185,6 +186,11 @@ async function generateKeyPair() {
 // ---------------------------------------------------------------------------
 async function sign(input) {
   log.debug('Entering sign().');
+  const tooMany = messagesProblem(input.messages.length);
+  if (tooMany) {
+    log.debug('Leaving sign(). ' + tooMany);
+    throw new Error('PROOF_GENERATION_ERROR: ' + tooMany);
+  }
   const lib = await bbs();
   const suite = await ciphersuite();
   const signature = await lib.sign({
@@ -225,8 +231,38 @@ async function deriveProof(input) {
   return proof;
 }
 
+// HOW MANY MESSAGES A PROOF CLAIMS TO BE ABOUT, read from its length: one
+// generator is computed for each, disclosed or hidden, before anything is
+// checked, at over two milliseconds apiece on the thread that serves
+// everybody. The proof is the wallet's, so its length was the wallet's choice
+// of how long that took. `BBS_MAX_MESSAGES` is several times the statements of
+// any credential issued here, and `sign()` holds to it too, so nothing is
+// issued that could not be presented.
+function messagesProblem(count) {
+  log.debug('Entering messagesProblem().');
+  log.debug('Leaving messagesProblem().');
+  return count > 256
+    ? 'a BBS signature here covers at most ' +
+      256 + ' messages.' : '';
+}
+
+function proofProblem(proof, disclosed) {
+  log.debug('Entering proofProblem().');
+  const hidden = Math.ceil(
+    (Number(proof && proof.length) -
+     272) /
+    32);
+  log.debug('Leaving proofProblem().');
+  return messagesProblem(Math.max(hidden, 0) + Number(disclosed || 0));
+}
+
 async function verifyProof(input) {
   log.debug('Entering verifyProof().');
+  const tooMany = proofProblem(input.proof, input.disclosedMessages.length);
+  if (tooMany) {
+    log.debug('Leaving verifyProof(). ' + tooMany);
+    return false;
+  }
   const lib = await bbs();
   const suite = await ciphersuite();
   const ok = await lib.verifyProof({
@@ -335,6 +371,12 @@ function publicKeyFromMultibase(value) {
 // ---------------------------------------------------------------------------
 async function legacyCanonicalizedStatements(doc) {
   log.debug('Entering legacyCanonicalizedStatements().');
+  // The verifier hands this the proof options a wallet sent, unverified.
+  const tooLarge = jsonldBounds.problemWith(doc);
+  if (tooLarge) {
+    log.debug('Leaving legacyCanonicalizedStatements(). Too large.');
+    throw new Error(tooLarge);
+  }
   const nquads = await jsonld.canonize(doc, {
     algorithm: 'URDNA2015',
     format: 'application/n-quads',
@@ -438,6 +480,7 @@ module.exports = {
   verifySignature,
   deriveProof,
   verifyProof,
+  proofProblem,
   publicKeyMultibase,
   publicKeyFromMultibase,
   legacyCanonicalizedStatements,

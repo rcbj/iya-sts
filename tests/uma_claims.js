@@ -15,7 +15,10 @@
 //      and the state; the next grant issues an RPT and a PCT; an unusable
 //      ticket goes back not_authorized
 //   T. a pushed claim_token: this realm's ID Token for the client names
-//      the person; one for another client names nobody (need_info)
+//      the person; one for another client names nobody (need_info), and so
+//      does any other token this realm signed
+//   S. visits at once make one new ticket of one; two nodes' changes to one
+//      owner run one after the other
 //   A. "ask me each time": request_submitted with a rotated ticket and an
 //      interval; still waiting; the owner approves on the portal's door and
 //      the next poll issues — the approval a rule of the owner's document;
@@ -319,6 +322,124 @@ async function childBody() {
   t.check(r.status === 403 && r.json.error === 'need_info',
           'T2. one audienced to another client names nobody: need_info',
           brief(r));
+
+  // Every other token this realm signs says what it is, and none of them
+  // names a requesting party.
+  const signedAs = function (claims, header) {
+    log.debug("Entering signedAs().");
+    log.debug("Leaving signedAs().");
+    return inRealm(function () {
+      const now = Math.floor(Date.now() / 1000);
+      return helpers.signJwt(Object.assign({ iss: oauth2.issuerOf(base),
+        sub: bob, aud: 'uc-client', iat: now, exp: now + 300 }, claims),
+        { kind: 'id_token', header: header });
+    });
+  };
+  const others = [
+    ['a logout token', signedAs({ events: {
+      'http://schemas.openid.net/event/backchannel-logout': {} } },
+      { typ: 'logout+jwt' })],
+    ['one that says so only by its events', signedAs({ events: {
+      'http://schemas.openid.net/event/backchannel-logout': {} } })],
+    ['a refresh token', signedAs({ typ: 'Refresh' })]];
+  for (const one of others) {
+    since = marks.length;
+    r = await ask({ ticket: await ticketFor(['view']), claim_token: one[1],
+      claim_token_format: 'http://openid.net/specs/openid-connect-core-1_0.' +
+                          'html#IDToken' });
+    t.check(r.status === 403 &&
+            r.json.error === 'need_info',
+            'T3. ' + one[0] + ' is no ID Token, and names nobody', brief(r));
+  }
+
+  // --- S. one ticket, and one owner, at a time ------------------------------
+  const shareable = (await ask({ ticket: await ticketFor(['view']) })).json
+    .ticket;
+  const visits = await Promise.all([1, 2, 3].map(function () {
+    return screen.call({ port: port, jar: jar, method: 'GET',
+      path: claimsUrl({ client_id: 'uc-client', ticket: shareable,
+                        claims_redirect_uri: BACK, state: 'v' }) });
+  }));
+  const wentBack = visits.map(function (one) {
+    return new URL(one.headers.location).searchParams
+      .get('authorization_state');
+  }).sort();
+  t.check(JSON.stringify(wentBack) === JSON.stringify(['claims_submitted',
+          'not_authorized', 'not_authorized']),
+          'S1. three visits at once make one new ticket of one',
+          JSON.stringify(wentBack));
+  const held = new Set();
+  const claims = {
+    claim: async function (asked) {
+      log.debug("Entering claim().");
+      const isFree = !held.has(asked.value);
+      held.add(asked.value);
+      log.debug("Leaving claim().");
+      return isFree ? { ok: true, handle: asked.value }
+                    : { ok: false, reason: 'used' };
+    },
+    release: async function (handle) {
+      log.debug("Entering release().");
+      held.delete(handle);
+      log.debug("Leaving release().");
+    }
+  };
+  const nodeOf = function (waitMs) {
+    log.debug("Entering nodeOf().");
+    const deps = store.UmaStore.defaultDeps();
+    const lock = require(ROOT + '/common/holder_lock').create({
+      claims: function () {
+        return claims;
+      },
+      persistence: function () {
+        return {};
+      },
+      now: Date.now
+    }, { scope: 'uma.owner-change', waitMs: waitMs,
+         status: 409,
+         codes: { busy: 'STS-UMA-0005', store: 'STS-UMA-0006',
+                  commit: 'STS-UMA-0007' },
+         says: { busy: function () {
+           return 'busy';
+         }, store: function () {
+           return 'no store';
+         } } });
+    deps.ownerLock = function () {
+      return lock;
+    };
+    log.debug("Leaving nodeOf().");
+    return new store.UmaStore(deps);
+  };
+  const order = [];
+  const slowly = function (name) {
+    log.debug("Entering slowly().");
+    log.debug("Leaving slowly().");
+    return async function () {
+      order.push('in ' + name);
+      await new Promise(function (ok) {
+        setTimeout(ok, 60);
+      });
+      order.push('out ' + name);
+      return { ok: true, name: name };
+    };
+  };
+  const both = await Promise.all([nodeOf(5000).aloneFor('ann', slowly('a')),
+    nodeOf(5000).aloneFor('ann', slowly('b'))]);
+  t.check(both[0].ok && both[1].ok && order.length === 4 &&
+          order[0].slice(3) === order[1].slice(4) &&
+          order[2].slice(3) === order[3].slice(4),
+          'S2. two nodes\' changes to one owner run one after the other',
+          JSON.stringify(order));
+  const first1 = nodeOf(0).aloneFor('ann', slowly('c'));
+  const refusedOne = await nodeOf(0).aloneFor('ann', slowly('d'));
+  const otherOwner = await nodeOf(0).aloneFor('bo', slowly('e'));
+  await first1;
+  t.check(!refusedOne.ok && refusedOne.code === 'STS-UMA-0005' &&
+          refusedOne.status === 409 &&
+          !!refusedOne.why && otherOwner.ok &&
+          order.indexOf('in d') < 0,
+          'S3. one that may not wait is refused and changes nothing, and ' +
+          'another owner is not kept waiting', JSON.stringify(refusedOne));
 
   // --- A. ask me each time ---------------------------------------------------
   inRealm(function () {

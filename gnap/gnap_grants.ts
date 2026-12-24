@@ -1335,6 +1335,39 @@ class GnapGrants {
   }
 
   // ---------------------------------------------------------------------------
+  // WHEN A LOCATION IS UNDER A RESOURCE SERVER'S URI: the same URI, or one that
+  // goes on from it at a path segment, a query or a fragment. The first
+  // characters alone are not enough: `https://rs.example` begins
+  // `https://rs.example.evil.test/` and `https://rs.example@evil.test/`, which
+  // are other people's hosts, and `/photos` begins `/photosets`. It is asked
+  // of the text and then of both as a URL parser reads them, so
+  // `/photos/../admin` is not under `/photos`.
+  // ---------------------------------------------------------------------------
+  private static locationUnder(location: unknown, uri: unknown): boolean {
+    helpers.log.debug("Entering GnapGrants.locationUnder().");
+    const under = function (one: string, base: string): boolean {
+      helpers.log.debug("Entering under().");
+      helpers.log.debug("Leaving under().");
+      return one === base || (one.indexOf(base) === 0 &&
+        (/[/?#]$/.test(base) || /[/?#]/.test(one.charAt(base.length))));
+    };
+    const asked = String(location || '');
+    const base = String(uri || '');
+    if (!base || !under(asked, base)) {
+      helpers.log.debug("Leaving GnapGrants.locationUnder(). No.");
+      return false;
+    }
+    if (!URL.canParse(asked) || !URL.canParse(base)) {
+      // Neither registration nor RFC 9635 asks for a URL: the text decides.
+      helpers.log.debug("Leaving GnapGrants.locationUnder(). By its text.");
+      return true;
+    }
+    const answer = under(new URL(asked).href, new URL(base).href);
+    helpers.log.debug("Leaving GnapGrants.locationUnder(). " + answer);
+    return answer;
+  }
+
+  // ---------------------------------------------------------------------------
   // A RIGHT'S LOCATIONS NAME A REGISTERED RESOURCE SERVER, IN PRODUCT (#505).
   //
   // RFC 9635 section 8's `locations` are "the location of the RS or
@@ -1377,8 +1410,7 @@ class GnapGrants {
             return !servers.some((app) => {
               return this.fieldValues(app, 'resourceServerUri').some(
                 function (uri) {
-                  return !!uri && (location === uri ||
-                                   location.indexOf(uri) === 0);
+                  return GnapGrants.locationUnder(location, uri);
                 });
             });
           });
@@ -1588,7 +1620,7 @@ class GnapGrants {
         this.gnapApplications().forEach((app) => {
           if (this.fieldValues(app, 'resourceServerUri').some(
               function (uri) {
-            return location === uri || location.indexOf(uri) === 0;
+            return GnapGrants.locationUnder(location, uri);
           })) {
             found[app.identifier] = true;
           }
@@ -4107,7 +4139,7 @@ class GnapGrants {
           accessToken: presented,
           mtlsTrust: this.mtlsTrustOfIdentifier(grant ?
                                                 grant.client.identifier :
-                                                null) });
+                                                record.instanceId) });
       if (!verified.ok) {
         monitor.record(record.instanceId, 'proof.failed',
                        { gnapError: 'invalid_client' });
@@ -4179,7 +4211,7 @@ class GnapGrants {
       }
     }
     const rotationTrust = this.mtlsTrustOfIdentifier(
-        grant ? grant.client.identifier : null);
+        grant ? grant.client.identifier : record.instanceId);
     const verified = await proof.verifyRequestOnce(req, body, descriptor,
                                                    { accessToken: presented,
                                                      rotation: newDescriptor,
@@ -4550,6 +4582,7 @@ export = {
   field: slot.forward('field'),
   fieldValues: slot.forward('fieldValues'),
   resolveKeyReference: slot.forward('resolveKeyReference'),
+  mtlsTrustOfIdentifier: slot.forward('mtlsTrustOfIdentifier'),
   identifyCaller: slot.forward('identifyCaller'),
   createGrant: slot.forward('createGrant'),
   continueGrant: slot.forward('continueGrant'),

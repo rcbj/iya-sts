@@ -123,6 +123,7 @@ Algorithms and their permitted uses are in `/admin/crypto-metadata`. Certificate
 are in `/admin/pki`, and every certificate this service issues carries the key
 usages of its use case. See [PKI use cases](pki-use-cases.md).
 
+| **SPIFFE listener certificates** | **Automatic, in both modes:** every five minutes the `spiffe.listener-certificate` job looks at the certificate each realm's SPIRE Server API and Broker API listener presents, and replaces it once it is past half its life, without closing the listener | — | `spiffe.caTtl` |
 ## Your own responsibilities
 
 * Generate the key-encryption key, keep it out of the database and rotate it on

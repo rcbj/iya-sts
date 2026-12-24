@@ -234,9 +234,10 @@ function childMain() {
       return fields;
     }
 
-    function sign2(issuer, subject) {
+    function sign2(issuer, subject, at) {
       const built = xmldsig.buildAssertion({
         issuer: issuer, subject: subject, audience: ENTITY,
+        recipient: base + '/federation/acs/' + at,
         nameIdFormat: PERSISTENT, authnStatement: true });
       return xmldsig.sign(built, partnerKey.privateKeyPem, '');
     }
@@ -271,14 +272,14 @@ function childMain() {
           '"><samlp:Status><samlp:StatusCode Value="samlp:Success"/>' +
           '</samlp:Status>' + signed + '</samlp:Response>';
       } else if (version === 'wsfed') {
-        const signed = sign2(issuer, subject);
+        const signed = sign2(issuer, subject, id);
         xml = '<trust:RequestSecurityTokenResponse xmlns:trust=' +
           '"http://schemas.xmlsoap.org/ws/2005/02/trust">' +
           '<trust:RequestedSecurityToken>' + signed +
           '</trust:RequestedSecurityToken>' +
           '</trust:RequestSecurityTokenResponse>';
       } else {
-        xml = saml2Document(sign2(issuer, subject));
+        xml = saml2Document(sign2(issuer, subject, id));
       }
       const r = version === 'wsfed'
         ? await request('POST', '/federation/acs/' + id, { form: {

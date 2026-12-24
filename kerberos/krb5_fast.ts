@@ -511,8 +511,7 @@ class Krb5Fast {
       return this.refuse(32, 'STS-KRB-0137', 'the armor ticket expired at ' +
                          ticketPart.endtime.toISOString());
     }
-    if (ticketPart.starttime &&
-        ticketPart.starttime.getTime() > at.getTime() + this.skewMs()) {
+    if (msgs.ticketNotYetValid(ticketPart, at.getTime(), this.skewMs())) {
       log.debug('Leaving Krb5Fast.armorFromApReq(). Armor not yet valid.');
       return this.refuse(33, 'STS-KRB-0137', 'the armor ticket is not yet ' +
                          'valid');
@@ -1194,7 +1193,12 @@ class Krb5Fast {
     }
     // THE CODE, through the sign-in screen's own verifier and its once-only
     // step (`verifyTotpAsync()`, the cluster counter `authn.totp-step`).
-    const name = client.name.length === 1 ? String(client.name[0]) : '';
+    // THIS REALM'S PERSON (2026-12-22): a principal of the development
+    // partner realm is nobody in this directory, and its bare name may be
+    // somebody's here, whose code it would then be asked for and spend.
+    const name = client.name.length === 1 &&
+      String(client.realm || principals.REALM) === String(principals.REALM)
+      ? String(client.name[0]) : '';
     let verdict: Json;
     try {
       verdict = name ? await credentials.verifyTotpAsync(name, req.value)

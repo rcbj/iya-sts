@@ -477,6 +477,13 @@ async function fakes(t) {
         return Promise.resolve();
       } });
   const k8s = new k8sAttestor.K8sWorkloadAttestor(k8sDeps);
+  // The service account's CA, which the secure port cannot be dialled
+  // without (the refusal is below).
+  const clusterCa = '-----BEGIN CERTIFICATE-----\nQQ==\n' +
+                    '-----END CERTIFICATE-----';
+  k8s.readOptional = function (file) {
+    return /\/ca\.crt$/.test(file) ? clusterCa : '';
+  };
   config.setOverride('spiffe.k8sKubeletReadOnlyPort', 10255);
   config.setOverride('spiffe.k8sMaxPollAttempts', 3);
   try {
@@ -514,9 +521,24 @@ async function fakes(t) {
     await k8s.attest({ tag: 't', visible: true, pid: 102,
                        procRoot: pod.procRoot });
     t.check(dialled[0].url === 'https://node-1:10250/pods' &&
-            !dialled[0].options.chainOnly && !dialled[0].options.skipVerify,
+            !dialled[0].options.chainOnly && !dialled[0].options.skipVerify &&
+            dialled[0].options.ca === clusterCa,
             'with a node name the secure port is dialled by that name and ' +
-            'its certificate verified for it', show(dialled[0]));
+            'its certificate verified for it, under the cluster\'s CA',
+            show(dialled[0]));
+    dialled.length = 0;
+    k8s.readOptional = function () { return ''; };
+    let unverified = '';
+    try {
+      await k8s.attest({ tag: 't', visible: true, pid: 102,
+                         procRoot: pod.procRoot });
+    } catch (e) {
+      log.debug("Caught in fakes(): " + ((e && e.message) || e));
+      unverified = String(e.message);
+    }
+    t.check(dialled.length === 0 && /holds no certificate/.test(unverified),
+            'and without a CA file it is not dialled at all',
+            unverified + show(dialled));
   } finally {
     ['spiffe.k8sKubeletReadOnlyPort', 'spiffe.k8sMaxPollAttempts',
      'spiffe.k8sNodeName'].forEach(function (key) {

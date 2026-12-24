@@ -378,6 +378,11 @@ class OidfedRegistration {
                 ((e && e.message) || e));
       out = [];
     }
+    if (!Array.isArray(out) || out.length > 256) {
+      log.debug("Leaving OidfedRegistration.candidateKeys(). Not a JWK Set " +
+                "of a size to try.");
+      return [];
+    }
     log.debug("Leaving OidfedRegistration.candidateKeys(). " + out.length);
     return out;
   }

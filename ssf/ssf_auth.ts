@@ -917,7 +917,10 @@ class SsfAuth {
         { 'WWW-Authenticate': this.challenges() });
     }
     const header = String((req.headers || {}).authorization || '');
-    const encoded = header.slice(header.indexOf(' ') + 1).trim();
+    // `Basic` with nothing after it is no credential, and never the word
+    // itself decoded.
+    const gap = header.indexOf(' ');
+    const encoded = gap < 0 ? '' : header.slice(gap + 1).trim();
     let decoded = '';
     try {
       decoded = Buffer.from(encoded, 'base64').toString('utf8');

@@ -249,6 +249,15 @@ class AdminScope {
           return 'Replacing the service Root re-certifies every realm\'s ' +
                  'branch, so it is a service administrator\'s act.';
         }
+        // Whatever scope it names: a serial on the Root's list is the
+        // service's to change, revoked or released (#3228).
+        if ((action === 'revoke-certificate' || action === 'release-hold') &&
+            String((body && body.ca) || '').trim() === 'root') {
+          log.debug("Leaving the PKI action rule. The Root's list.");
+          return (action === 'release-hold' ? 'Releasing' : 'Revoking') +
+                 ' a certificate on the Root\'s list reaches past ' +
+                 'one realm, so it is a service administrator\'s act.';
+        }
         if (scope.charAt(0) === '*') {
           log.debug("Leaving the PKI action rule. A service branch.");
           return 'That action names the "' + scope + '" branch, which ' +

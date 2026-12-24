@@ -1,0 +1,118 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: token_standing.ts
+//
+// ===========================================================================
+// WHAT AN ACCESS TOKEN OF THIS SERVICE STANDS ON, READ IN ITS OWN REALM.
+//
+// A verified signature says who issued a token and nothing about now. What
+// it stands on now is three facts: the token, the account it was issued to
+// and the sign-on session it was issued on. Every one is kept PER REALM, so each has an answer only in the realm
+// that issued the token, whichever realm the request is about.
+//
+// So a door that takes a token of a realm other than the request's asks
+// here, naming the issuing realm, and never asks the stores itself. The
+// doors: `/admin-api`'s gate and `/report-api`'s. The person's roles are the
+// fourth fact and are `role_permissions.ts`'s, which takes the realm too.
+//
+// A TOKEN DIES WITH THE SIGN-ON SESSION IT WAS ISSUED ON (#446). No token
+// carries a session identifier (`admin_stats.js`, `signJwt()`'s third
+// argument): the token register was told which session an issuance ran on and
+// is asked by `jti`, and `authn/` is asked whether that session is live,
+// through `oauth2.sessionIsLive()`. TWO THINGS ARE DELIBERATELY NOT REFUSED.
+// A token issued on NO session (`client_credentials`, the API explorer's) has
+// nothing to end. And a token the register no longer holds (it is capped, and
+// drops the oldest) answers no session and is honoured until it expires:
+// refusing what it forgot would turn a cache's eviction into a sign-out.
+//
+// WHAT CANNOT BE READ IS NOT ASSUMED: the door refuses. `unreadable` is the
+// token register's own answer, or a realm that is gone. A session that
+// cannot be read reads as ended, and whether a token is revoked is asked of
+// keys every process holds, which no read can fail.
+// The account's own reader answers "disabled" for that already
+// (`account_state.ts`).
+//
+// A static utility. The modules it asks are reached at the moment of use:
+// `oauth2` and the directory register routes and slots when they load.
+// ===========================================================================
+
+import helpers = require('./helpers');
+import realms = require('./realms');
+
+const { log } = helpers;
+
+/** Why a token is refused; '' when it stands. */
+type StandingReason =
+  '' | 'revoked' | 'disabled' | 'session' | 'unreadable';
+
+/**
+ * Judges a verified access token in the realm that issued it.
+ */
+class TokenStanding {
+  /**
+   * Says why a verified token no longer stands, or '' when it does.
+   *
+   * @param claims - the token's verified claims
+   * @param issuingRealm - the id of the realm that issued the token
+   * @returns the reason, or ''
+   */
+  static refusal(claims: any, issuingRealm: string): StandingReason {
+    log.debug("Entering TokenStanding.refusal().");
+    const realm = realms.get(issuingRealm);
+    if (!realm) {
+      log.debug("Leaving TokenStanding.refusal(). No such realm.");
+      return 'unreadable';
+    }
+    let reason: StandingReason = 'unreadable';
+    try {
+      reason = realms.run(realm, function (): StandingReason {
+        return TokenStanding.here(claims || {});
+      });
+    } catch (e) {
+      log.debug("Caught in TokenStanding.refusal(): " +
+                ((e && e.message) || e));
+      reason = 'unreadable';
+    }
+    log.debug("Leaving TokenStanding.refusal(). " + (reason || 'It stands.'));
+    return reason;
+  }
+
+  // The three questions, in the ambient realm. A store that cannot answer
+  // throws, and `refusal()` answers for it.
+  private static here(claims: any): StandingReason {
+    log.debug("Entering TokenStanding.here().");
+    const stats = require('./admin_stats');
+    const jti = String(claims.jti || '');
+    if (jti && stats.isRevoked(jti)) {
+      log.debug("Leaving TokenStanding.here(). Revoked.");
+      return 'revoked';
+    }
+    const accountState = require('./account_state');
+    // `sub` first: it cannot be reassigned and a username can (ASVS 5.0.0
+    // 10.3.3). A client's token names the client there, and no person.
+    const sub = String(claims.sub || '');
+    const person = sub && sub !== String(claims.client_id || '')
+      ? sub : '';
+    const name = person
+      ? String(helpers.nameForSubject(person) || claims.username || '') : '';
+    if ((person && accountState.isDisabled(person)) ||
+        (name && name !== person && accountState.isDisabled(name))) {
+      log.debug("Leaving TokenStanding.here(). Disabled.");
+      return 'disabled';
+    }
+    // A token of no session (a client's, the API explorer's) has none to
+    // end. A register that cannot be read is not one that says so.
+    const sid = jti ? String(stats.sessionIdOfJtiOrThrow(jti) || '') : '';
+    if (sid && !require('../oauth-oidc/oauth2').sessionIsLive(sid)) {
+      log.debug("Leaving TokenStanding.here(). Its session has ended.");
+      return 'session';
+    }
+    log.debug("Leaving TokenStanding.here(). It stands.");
+    return '';
+  }
+}
+
+export = TokenStanding;

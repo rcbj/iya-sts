@@ -6,6 +6,7 @@ into the LDAP directory, entry for entry, with **no store of its own**.
 | File | What it is |
 |---|---|
 | `scim.ts` | The seventeen routes, and the scimmy resources behind them. |
+| `scim_filter.ts` | A filter as RFC 7644's grammar reads it, rewritten into one scimmy answers correctly, or refused. *A FILTER IS REWRITTEN BEFORE scimmy READS IT*, below. |
 | `scim_auth.ts` | Who is asking. The first authentication this service ENFORCED, and one of several now (the root `CLAUDE.md` lists them). |
 | `scim_map.ts` | Which LDAP attribute each SCIM member is, in both directions — the conversions, over the mapping tables `models/scim/scim.tsp` states (#1579). *THE SCHEMAS AND THE MAPPING ARE THE MODEL'S*, below. |
 | `scim_realm_schema.ts` | **The realm's half of the schemas (#699)**: its custom attributes as the `CustomAttributes` extension, and its attribute policy's `required` on what `/Schemas` and `/ResourceTypes` answer. *THE REALM'S SCHEMAS*, below. |
@@ -455,6 +456,27 @@ PATCH `remove`'s values (each string bounded alone, the escapes over all of
 them), and the same inside a Bulk, which scimmy applies without passing the
 handlers. `tests/scim_filter_backtracking.js` times each one. The details
 of the weakness are held back until the fix has shipped in 1.1.1 and 1.2.0.
+
+## A FILTER IS REWRITTEN BEFORE scimmy READS IT (2026-12-22)
+
+**scimmy 1.3.5 misreads groups.** `A and B and (C or D)` lost its first
+terms and matched more than was asked, `not (A or B)` negated each half and
+kept the `or`, and a group in a group threw. A filter is also what a client
+deprovisions by, so an answer that is too wide is not a cosmetic fault.
+`scim_filter.ts` (`ScimFilter.forScimmy()`) parses RFC 7644 section 3.4.2.2's
+grammar itself and hands scimmy an equivalent text with no groups: negations
+pushed to the comparisons, the rest multiplied out into `or` of `and`s. What
+cannot be said that way, or grows past `SCIM_FILTER_TERMS_MAX` or
+`SCIM_FILTER_DEPTH_MAX`, is refused `invalidFilter` (`STS-SCIM-0094`) and
+never approximated. A PATCH `path` with a group in it is refused, and so is a
+Bulk operation that names its own `bulkId` (`STS-SCIM-0095`).
+
+`tests/scim_filter_groups.js` compares random filters with a reading of its
+own. The library is not patched and nothing is filed upstream.
+
+**The outbound client's `deactivate()`**: a read of the remote person that
+answers with no resource is a FAILURE (`STS-SCIMC-0025`), retried and then a
+dead letter, and no longer taken for somebody already gone.
 
 ## What it deliberately does not do
 
@@ -1542,3 +1564,13 @@ in two halves, and its header argues both:
   resource type marks the extension `required` where a custom attribute is.
 
 **A credential with no scope needs a console role in product (#1473, ASVS 5.0.0 8.2.1).** `settleDecision` passes `requiredRoles` through the access gate, so it stays a policy decision; `mode.restrictsUnscopedPeople()` is the switch.
+
+## A blocked account has no credential here (2026-12-23)
+
+`settleDecision()`, the one place every SCIM credential is accepted, asks
+whether the person's account is disabled. Basic asked already, through `credentials.verify()`; a Digest, a
+HOBA signature and a client certificate did not, so a disabled person's went on
+working. The answer is a 401 with every scheme's challenge, `STS-SCIM-0096`.
+And a person's certificate this realm issued is that person under their present
+name, as `identityOf()` answers it, not the subject's common name.
+

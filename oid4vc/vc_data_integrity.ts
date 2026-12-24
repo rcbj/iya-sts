@@ -1592,6 +1592,15 @@ class VcDataIntegrity {
       return { ok: false, results: [], reason: 'the document carries no ' +
                'proof.' };
     }
+    // Each member canonicalizes the document again, so their number is
+    // bounded as the document is.
+    if (members.length > 32) {
+      const said = 'the document carries ' + members.length + ' proofs; at ' +
+        'most ' + 32 + ' are verified.';
+      log.warn(errorCodes.tag('STS-VC-0204') + said);
+      log.debug("Leaving VcDataIntegrity.verifyAllProofs(). Too many.");
+      return { ok: false, results: [], reason: said };
+    }
     const results: any[] = [];
     for (let i = 0; i < members.length; i++) {
       results.push(await this.verifyProof(doc, Object.assign({}, options,

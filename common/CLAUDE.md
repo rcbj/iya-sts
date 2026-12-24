@@ -10,6 +10,7 @@ more than one family needs it, not because it felt general.
 | `xml_model.ts` | **AN XML FAMILY'S MODEL, AS THE CODE READS IT (#1579).** The one reader of the facts `models/lib/saml_lib.mjs` writes — a vocabulary's terms, a message's attributes and children in their order, a parameter set — over one or more generated files merged (`saml.json`; `ws.json` with `saml.json`, so an RSTR's assertion is held to SAML's own model). `term()`, `terms()`, `read()`, the writers' order (`attributes()`, `children()`, which throw on a part the model does not name) and `hold()`, which logs a gap under the family's code and answers the document unchanged; a fragment whose prefixes its document declares is held with them (`declarations`). `saml/saml_model.ts` and `ws-trust/ws_model.ts` are its instances. A leaf. |
 | `xml_format.ts` | **A DOCUMENT THIS SERVICE BUILT, INDENTED FOR A PERSON (rcbj, 2026-11-13).** `XmlFormat.indent(xml, log)`: one element a line, two spaces deeper than its parent, an element holding only text kept on its line and the text untouched. For documents this service writes with `Html.esc()`'d values and no comments, CDATA or mixed content (the WSDL); a caller's XML is parsed with xmldom instead. A static utility class. |
 | `subject_urn.ts` | **THE NAMES A LEAF GIVES ITS HOLDER, DEFINED ONCE (#1827, 2026-11-16).** `SubjectUrn`: the one table of `urn:sts:<form>:` prefixes (person, sa, application, federation, cell, device), `forPerson()`, `forHolder()`, `parse()` (bare or `URI:`), `namesIn()`, `namesPerson()`, `isServiceAccountForm()`, `sameHolder()`. A static utility class and a leaf (`bunyan`, `config`). See *3df*. |
+| `calendar_date.ts` | **`CalendarDate.exists()`: whether the day a written date names exists (2026-12-23).** `Date.parse('2027-02-31')` answers 3 March, so a date a caller or a person writes that decides something is asked about here before it is parsed: a UMA share's expiry, an access limit's window and interval, a verification's times and its document's dates. A static utility class. |
 | `html.ts` | **`Html.esc()`, THE FIRST STATIC UTILITY CLASS (#50).** The HTML escaper converted modules use; unconverted ones keep their own until they are converted. |
 | `heap_collector.ts` | **A FULL GARBAGE COLLECTION OF THE ISOLATE THAT ASKS (#611, 2026-10-13)** — `HeapCollector.collect(log)`, run by Monitoring → Node Health in the front process and, asked over the pool's channel, in each worker thread. `gc` is obtained WITHOUT `--expose-gc` (rcbj: the command line, `process_memory.ts`'s re-exec and the pool's `Worker` flags are untouched): the flag is set for the one `vm.runInNewContext('gc')` that hands it back and CLEARED at once, or every context and worker thread made later would carry a global `gc`; a process started with the flag keeps its own. The figures are `v8.getHeapStatistics()`'s, the isolate's own, and the pause is the call's time. A static utility class over node's `v8` and `vm` only, its logger an argument; it never throws. `tests/heap_collector.js`. |
 | `config_file.js` | The one place that decides what `CONFIG_FILE` means. Requires nothing at all. |
@@ -49,6 +50,7 @@ more than one family needs it, not because it felt general.
 | `access_limits.ts` | **WHAT A RIGHT'S LIMITS MEAN (#432 phase 5, 2026-10-03).** A catalogue type's `limits` schema says a limit's shape; this static utility class says what its six meaningful members mean — `amount` with its `currency`, `count`, `receiver`, an ISO 8601 repeating `interval`, a `window` — to the three parties that must agree: `authorization_details.conformance()` (RFC 9396 and GNAP alike), the GNAP approval page that lets a person LOWER a limit (`raised()`, member by member; a shorter period is a raise), and the resource server counting against it (`periodAt()`, amounts in millionths as BigInt). A leaf: no route, no store. `gnap/CLAUDE.md`, *Ownership and limits*. |
 | `limits_form.ts` | **A LIMIT AS A FORM A PERSON CAN LOWER (#432 phase 5).** The controls under each right or detail carrying `limits`, and the reading back that accepts only lower values and values still meeting the type: one static utility class for GNAP's approval page, `/portal/ciba`'s absent-owner approvals and OAuth's consent screen, so the three cannot draw or judge a limit differently. In `common/` because two protocol directories read it. |
 | `account_state.ts` | **A DISABLED ACCOUNT — THE ONE PLACE ONE IS DISABLED, ENABLED AND ASKED ABOUT (2026-09-17).** `pwdAccountLockedTime` on the person's entry, written by the console's Disable button, `POST /admin-api/users/disable` and SCIM's `active: false` alike; a disable ENDS everything the person holds through the same global logout. A LIBRARY (rule 3at) that finds `logout/logout.ts` in `require.cache` and never requires it. |
+| `token_standing.ts` | **WHAT A VERIFIED ACCESS TOKEN STANDS ON NOW**: whether it is revoked, its account's state and its sign-on session, each asked in the realm that ISSUED it, whichever realm the request is about. The one place a door that takes another realm's token asks them (`/admin-api`, `/report-api`). A token register that cannot be read, or a realm that is gone, is `unreadable`: 503. An account that cannot be read is refused as disabled and a session as ended (401); whether a token is revoked is asked of keys held in memory. |
 | `outbound_tls.ts` | **WHETHER AN OUTBOUND REQUEST MAY BE PLAIN HTTP, AND WHETHER THE CERTIFICATE OF WHOEVER ANSWERS IS VERIFIED (#171, 2026-09-23)** — one policy for GNAP's push finish, SSF push, federation's back channels (and every requester that borrows them) and the XACML nudge, each handing in its three settings and two codes. A static utility class. See *`outbound_tls.ts`* below. |
 | `lingering_close.js` | **AN ANSWER SENT BEFORE AN UPLOAD HAS ALL ARRIVED, CLOSED WITHOUT A RESET (2026-09-26).** `arm(req, res)` in place of `res.set('Connection', 'close')`: after the answer is flushed the socket half-closes and discards what the client is still sending (until it closes, 5 s idle or 30 s), instead of node's immediate destroy — which, with unread data in the buffer, sends a TCP RESET that throws away the answer the peer had not read. The risk upload routes and `request_pool.js`'s early-answer path use it, and **since 2026-09-27 `request_worker.ts` arms it for every dispatched request**: the front asks each for `Connection: close` (#77), so any early answer — a refusal, a 404, a sign-out with no session — closed a socket the front was still writing, and the answer was lost to `write EPIPE` and a 502 (`STS-WORKER-0030`; 17 in 2000 races measured, none armed). A LEAF over `config`. |
 | `http2_express.ts` | **EXPRESS 4 ON AN HTTP/2 REQUEST, FOR THE TWO APPS THIS SERVICE BUILDS AND NO OTHER (#407, 2026-10-19).** `adapt(app)` gives one app an own `lazyrouter` — express 4's: the router, the query parser, then an `init` that is express's six lines with the request's and response's prototypes chosen by protocol (express's methods over `Http2ServerRequest`/`Http2ServerResponse` for HTTP/2; express's own for HTTP/1.1). `common/app.js` adapts the shared app and `debugger/debugger_server.ts` its own; **nothing on the express module changes**, which is why it replaced the `http2-express` package #703 first used: that replaced `express.application.lazyrouter` for every app in the process. The same `init` writes `host` from `:authority` and refuses 400, `STS-HTTP-0024`, a request whose two name different hosts (RFC 9113 section 8.3.1; default port and case are not a difference); `hostProblem()` is asked again by `request_pool.proxy()` and the debugger's API proxy. **And an HTTP/2 response's `write()` and `end()` hand a chunk over 64 KiB to the stream a slice at a time, each after `drain` (#1725)**: `res.send()` gave node's stream a 6.5 MB `/admin-api/openapi.json` whole, two of them passed the session's `maxSessionMemory` (10 MB), node refused every new stream on the connection ENHANCE_YOUR_CALM and then tore the session down, and a body whose headers had arrived never ended. `writableEnded` and `finished` read true from the `end()` call; a small body and HTTP/1.1 are node's and express's own. `tests/http2_large_body.js`. A static utility class over node, express and the error-code table, so the pool may require it. |
@@ -8423,6 +8425,24 @@ the listener-loadable key, the algorithms, the process chain, the lifetimes —
 BEFORE the queue, so a body refused for what it asks for is answered at once.
 `tests/pki_build_wait.js` holds all three.
 
+**THE ROOT'S LIST IS ON THE SERVICE ROW, WHATEVER SCOPE A CALLER NAMES
+(#3228)**: every function of `pki_revocation.js` that takes a scope and an
+authority goes through `owningScope()`, or a realm named with `root` reads and
+writes a row the Root's CRL never does. `admin_scope.ts` keeps both acts on
+that list a service administrator's. **What earlier releases left on another
+row is looked at by the front process's start (`adoptRootRevocations()`; rcbj,
+2026-12-24)**, after the listener is bound and whatever `pki.autoBuild` says.
+The default realm's row and the process branch's could only be written by a
+service administrator, so those entries go on the Root's list with their own
+date and reason, an `admin.change` audit row each, `STS-PKI-0339`. Any other
+realm's are only named (`STS-PKI-0338`): its own administrator could have
+written them. One node at a time, by a claim of the global tier
+(`tiers.ROOT_REVOCATIONS_SCOPE`), caught up first; the audit rows go with the
+change and not with its commit. A hold leaves its old row once the Root's list
+has committed, and `release()` takes it off that row too, or a released hold
+would come back at the next start. A failure is `STS-PKI-0340` and never stops
+one.
+
 **CRL NUMBERS ACROSS NODES** — `pki_revocation.js`'s `agreedCrlNumber()` advances
 the clock-based candidate in `cluster/cluster_counters.js` wherever a shared
 store is open, stepping past any number another node used; a store that cannot
@@ -15249,6 +15269,7 @@ specification's endpoint is never converted**.
 |---|---|
 | `web_page.ts` (`WebPage`) | The base of every runtime, client or not: `basesOf()`/`attribute()` read the shell's `data-sts-*`; `prefixAt(pathname, base)` the realm prefix; `queryOf()`; `url(path)` — this origin and prefix, or the base of the listener that answers the path (#472); `publicJson(method, path, body)` → `{ status, json, res }` with `json` null for a body that is not JSON; `realmLinks(html, prefix)`, `app.js`'s `withRealmLinks()` in the browser; `formFields(form, submitter)` — a form as an operation's JSON, the pressed button included and `csrf_token` left out; `targetFragment()`; `saveBase64()`. The console's and the portal's copies of each were deleted and both inherit these. |
 | `web_spa_client.ts` (`SpaClient extends WebPage`) | The OAuth client half the console and the portal share (#568), moved from `admin-ui/` unchanged: PKCE, the non-extractable DPoP key and proofs, the token endpoint, PAR where the realm requires it — **the push carries no DPoP proof**, since one would bind the code to a key the callback's page load does not hold — and a JARM answer opened and checked **first** in both runtimes' `finishSignIn()`. A public surface does not use it. **Since #561** it also holds what one account per tab needs in both runtimes: the tab's `{ sub, username }` in sessionStorage under the runtime's `accountKey` (`storedAccount()`, `keepAccount()`, `readAccounts()`, which removes it when the list is off) and the `login_hint` a sign-in sends from it (`hintFor()`); the IDENTITY requests are sent for — `identitySignal()`, one AbortController per identity, passed to `tokenRequest()`'s fetch, and `endIdentity()`, which aborts it and moves `identity` on so an answer under the old one is not kept; `discardClient()` (tokens, subject, DPoP key, nonce, metadata); `answerIsFor()`, the one subject check the console's popup made and every switch makes; and the change signal (`listenForAccounts()`, `announceAccounts()`; a read on a message that answers off keeps the list in hand, since off is also what a dropped request reads as — #731). All inert with `authn.multipleAccounts` off: nothing is kept, so nothing is hinted. `admin-ui/CLAUDE.md` 8c-iv argues it. |
+| `web_page_state.ts` (`WebPageState`) | A page's forms' CHOICES across a sign-in that leaves it (#508, the console's): `save(env, key, facts)` before the page leaves and `take(env, key, facts)` after the callback, both asynchronous. `keepsField()` decides what may be kept (checkboxes, radios and selects only — never typed text, a password, a file, a hidden field or anything named for a secret), and only what the person CHANGED is. **A choice goes back only into the form it was made in**: until 2026-12-24 a form was found by its place and address, and a choice could appear in another form. `identityOf()` is a salted SHA-256 of the address, the marks and every field as drawn, hidden ids among them and `csrf_token` left out; the values are not stored, a form drawn with a secret has none, and one of two forms that are the same is not guessed at, also where only one of them is left. `take()` answers `none`, `other` (another person), `restored` or `unplaced` (some choice was not put back, which the page says with the count). `tests/form_choices.js`. |
 | `web_messages.ts` | The formatter and translator (#539 phase 5), moved from `admin-ui/`. |
 | `web_locale.ts` (`WebLocale`) | Pure language code: `canonical()`, `partsOf()`, `acceptLanguage()`, `uiLocales()`, `preferences(inputs)` (#539's order from `{ uiLocales, own, chooser, acceptLanguage }`), `chainFor()`/`negotiate(prefs, lastResort, parts)` against a list of catalog parts, `catalogParts(index.catalogs)`, `safeReturn()`, and `chooserHtml(t, offered, parts, returnTo)`. **`i18n.ts` and `page_locale.ts` hand their work to it** (keeping their names and log lines), so the server and a browser negotiate with one copy; `tests/web_foundation.js` B holds the browser's negotiation over the SERVED index to the server's, and the chooser to the one drawn by hand before. |
 | `web_i18n.ts` (`WebI18n`) | The browser's translator: `load({ uiLocales, own })` fetches `/web/locales/catalogs.json`, negotiates (the chooser's choice from `data-sts-lang` — the cookie is HttpOnly — the browser's from `navigator.languages`, the policy's default from `data-sts-locale-default`), fetches each namespace's catalog along the chain, builds a `WebTranslator`, sets it as the default, and marks `<html lang dir>`. `include(ns)` (#561) adds a namespace for the next `load()`, so the words of a control the service turns on are fetched only then. `chooser(t, returnTo)` draws the chooser; `choose(lang, returnTo)` and `onSubmit(event, then)` SEND it to `POST /authn/language` (unchanged; it sets the cookie and a signed-in person's `preferredLanguage`) with `redirect: 'manual'`, and the page is drawn again. |
@@ -16355,3 +16376,47 @@ compatible, NAT64's well-known prefix, 6to4) and the IPv4 shorthands.
 `internalAddressProblem()` judges the IPv4 inside a compatible, SIIT or 6to4
 address against the private ranges too. A leaf and a static utility class:
 `net` and `bunyan`, no state.
+
+## NOTHING INSIDE A ds:Signature IS READ AS ANYTHING ELSE (2026-12-22)
+
+**An enveloped signature does not cover itself**, so whatever a document
+puts inside its `ds:Signature` is unsigned while the document still
+verifies. A reader that then looks an element up by name can find that one
+first. `crypto.js`'s `verifyXmlSignature()` refuses a signature carrying any
+element that is not a signature's own (`foreignSignatureContent()`,
+`STS-KEYS-0301`): the parts XML Signature defines, and inside `KeyInfo` the
+names listed in `KEY_INFO_ELEMENTS`. A new KeyInfo form owes a name there.
+
+**The other half is the reader's**: take what is acted on from the element
+the verifier returned, never from the document again.
+`tests/xml_signed_element_reads.js` holds both.
+`verifyWsSecuritySignature()` and `verifyWsSecurityHmac()` need no such
+refusal: they check each part by its POSITION in the envelope, and what sits
+in the signature is at none of them.
+
+## A PRIVATE KEY PASTED WITH ITS CERTIFICATE GOES NOWHERE (2026-12-22)
+
+`encryptElement()` named the recipient by its certificate's PEM with the
+armour taken off, so a private key pasted beside the certificate went out in
+`ds:X509Certificate` of every encrypted SAML, WS-Trust and WS-Federation
+token. It writes the certificate it READ, re-encoded. **A certificate that
+leaves this service is re-encoded from the parsed one, never cut out of the
+text somebody gave.** `applications.js` refuses a private key on any attribute
+that is not sealed or withheld (`privateKeyPasteProblem()`, `STS-REG-0382`),
+at a create and an edit. A write over the LDAP socket is not checked there,
+and a value stored earlier stays on its entry until somebody replaces it: the
+key in it was exposed and needs replacing. `tests/recipient_private_key.js`.
+
+## One device per key, on every node (2026-12-23)
+
+`devices.create()` and `addKey()` look for a key and then write the entry, and
+another node may do the same in between. A door calls `createAsync()` or
+`addKeyAsync()`, which take a lock of the owner, the device and each key, in one
+order (`underLock()`, `STS-DEVICE-0055` to `0057`). The lock is
+`holder_lock.js`'s, whose `create()` takes the scope, times, codes and sentences
+of another kind of lock. `tests/shared_register_locks.js`.
+
+The `device-vendors` truststore holds only the roots of the platform whose
+statement is checked (`context.variant`). `registrationText()` in
+`applications.js` leaves a registered client's secret and registration access
+token out of the stored document, which is withheld as well.

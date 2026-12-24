@@ -3261,9 +3261,21 @@ class ScimClients {
       return answer;
     }
     const current = await this.request(c, 'GET', path, null);
-    if (!current.ok || !current.json) {
+    if (!current.ok) {
       log.debug("Leaving ScimClients.deactivate(). The read failed.");
       return current;
+    }
+    // A 200 that carries no User is NOT a deactivation (2026-12-22): handed
+    // back as it was, it was an ok answer, and the person was recorded as
+    // deactivated at a provider nobody had sent anything to.
+    if (!current.json || typeof current.json !== 'object' ||
+        !current.json.id) {
+      log.debug("Leaving ScimClients.deactivate(). Nothing was read.");
+      return { ok: false, status: current.status, kind: 'status',
+               code: 'STS-SCIMC-0025',
+               why: 'the read before the deactivation answered HTTP ' +
+                    current.status + ' with no resource, so nothing was ' +
+                    'changed there' };
     }
     const body = Object.assign({}, current.json, { active: false });
     delete body.id;

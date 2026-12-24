@@ -44,6 +44,7 @@ import net = require('net');
 import config = require('../common/config');
 import realms = require('../common/realms');
 import InstanceSlot = require('../common/instance_slot');
+import riskOwed = require('../persistence/risk_owed');
 // This thread's identity (#364): a request worker is a thread of this
 // process, so the pid alone no longer tells two of them apart.
 import WorkerChannel = require('../common/worker_channel');
@@ -70,6 +71,7 @@ const RISK_GROUP = ['riskListDatasets', 'riskListVersions', 'riskBeginVersion',
                     // #62 P3 and P4.
                     'riskSettleAssessment', 'riskSubjectOf',
                     'riskClaimAction', 'riskLookupFido',
+                    'riskOwedStep', 'riskOwedAfter',
                     'riskSetFeedback',
                     // Monitoring → Risk Scoring.
                     'riskAssessmentMetrics', 'riskSubjectLevels',
@@ -114,6 +116,9 @@ interface HeldRange {
 class RiskStore {
   /** The driver methods that make a store the risk database. */
   static readonly RISK_GROUP = RISK_GROUP;
+
+  /** What a caller does with a change that is owed. */
+  static readonly OWED_STEP = riskOwed.STEP;
 
   private driver: Json = null;
   private mode = 'memory';
@@ -1819,11 +1824,17 @@ class RiskStore {
    * Writes a person's current standing, keeping the reactions already taken
    * and noting when the level last crossed.
    *
+   * With `s.owe` — who the change is about and what a reaction needs to know
+   * — a level that moved is written with the change it owes reactions to
+   * (`persistence/risk_owed.js`), in the same transaction.
+   *
    * @param s - the standing
    * @param sealing - whether there is a key to seal under
-   * @returns true once written
+   * @returns `{ before, earlier, owed }`: the level it replaced, '' for none,
+   *   the changes owed from earlier, the oldest first, and the one this
+   *   standing owes, or null
    */
-  upsertSubject(s: Json, sealing: boolean): Promise<boolean> {
+  upsertSubject(s: Json, sealing: boolean): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering RiskStore.upsertSubject().");
     if (this.failuresInDatabase(sealing)) {
@@ -1836,18 +1847,90 @@ class RiskStore {
     }
     const held = this.subjectStates.get(realm);
     const before = held.get(s.subject);
+    // The reactions already taken (#62 P4) survive a new standing, as they
+    // do in the database.
+    const actions = before && before.actions ? before.actions : {};
+    const earlier = riskOwed.all(actions);
+    const owed = riskOwed.owes(before ? String(before.level) : '', s);
+    if (owed) {
+      riskOwed.owe(actions, owed);
+    }
     held.set(s.subject, {
       subject: s.subject, score: Number(s.score), level: s.level,
       previousLevel: before ? before.level : '', reason: s.reason || '',
       lastAssessment: s.lastAssessment || '',
       crossedAt: !before || before.level !== s.level ? s.updatedAt
         : before.crossedAt,
-      // The reactions already taken (#62 P4) survive a new standing, as
-      // the database's ON CONFLICT leaves `actions` alone.
-      actions: before && before.actions ? before.actions : {},
-      updatedAt: s.updatedAt });
+      actions: actions, updatedAt: s.updatedAt });
     log.debug("Leaving RiskStore.upsertSubject(). Memory.");
-    return Promise.resolve(true);
+    return Promise.resolve({ before: before ? String(before.level) : '',
+                             earlier: earlier, owed: owed });
+  }
+
+  /**
+   * Makes one step of a change of level that is owed: a reaction claimed,
+   * every reaction done with, or nothing owed any more.
+   *
+   * @param who - `realm`, `subject`, and the change's `level` and `claim`
+   * @param step - one of `RiskStore.OWED_STEP`
+   * @param reaction - the reaction, for a claim
+   * @param sealing - whether there is a key to seal under
+   * @returns true when this caller is the one who made it
+   */
+  owedStep(who: Json, step: string, reaction: string,
+           sealing: boolean): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering RiskStore.owedStep(). " + step);
+    if (this.failuresInDatabase(sealing)) {
+      log.debug("Leaving RiskStore.owedStep(). Database.");
+      return Promise.resolve(this.driver.riskOwedStep(who, step, reaction));
+    }
+    const held = this.subjectStates.get(String(who.realm || ''));
+    const row = held ? held.get(who.subject) : null;
+    const made = !!row && !!row.actions &&
+      riskOwed.take(row.actions, who.level, who.claim, step, reaction);
+    log.debug("Leaving RiskStore.owedStep(). " + made);
+    return Promise.resolve(made);
+  }
+
+  // EVERY REALM'S, in the order of the primary key and a page at a time.
+  // Nothing finds these but a read of the table, so it is the scheduler
+  // job's and no request's: a request finds a person's own on the row it
+  // writes.
+  /**
+   * Returns the next page of people something is owed to, of every realm.
+   * For the scheduler's job; no request asks it.
+   *
+   * @param after - the last `{ realm, subject }` seen, or null
+   * @param limit - the most to answer
+   * @param sealing - whether there is a key to seal under
+   * @returns rows of `{ realm, subject, changes }`
+   */
+  owedAfter(after: Json | null, limit: number,
+            sealing: boolean): Promise<Json[]> {
+    const { log } = this.deps;
+    log.debug("Entering RiskStore.owedAfter().");
+    if (this.failuresInDatabase(sealing)) {
+      log.debug("Leaving RiskStore.owedAfter(). Database.");
+      return Promise.resolve(this.driver.riskOwedAfter(after, limit));
+    }
+    const compare = function (a: Json, b: Json): number {
+      return a.realm < b.realm ? -1 : (a.realm > b.realm ? 1
+        : (a.subject < b.subject ? -1 : (a.subject > b.subject ? 1 : 0)));
+    };
+    const found: Json[] = [];
+    this.subjectStates.forEach(function (people: Json, realm: string): void {
+      people.forEach(function (row: Json, subject: string): void {
+        if (row.actions && row.actions.owed &&
+            (!after || compare({ realm: realm, subject: subject },
+                               after) > 0)) {
+          found.push({ realm: realm, subject: subject,
+                       changes: riskOwed.all(row.actions) });
+        }
+      });
+    });
+    log.debug("Leaving RiskStore.owedAfter(). Memory.");
+    return Promise.resolve(found.sort(compare).slice(0, limit));
   }
 
   // A page of the realm's people by current standing, with the count of
@@ -2167,5 +2250,8 @@ export = {
   purgeHistory: slot.forward('purgeHistory'),
   recordAcceptance: slot.forward('recordAcceptance'),
   listAcceptances: slot.forward('listAcceptances'),
+  OWED_STEP: RiskStore.OWED_STEP,
+  owedStep: slot.forward('owedStep'),
+  owedAfter: slot.forward('owedAfter'),
   reset: slot.forward('reset')
 };

@@ -1196,6 +1196,7 @@ export = {
   sessionsEnded: slot.forward('sessionsEnded'),
   addressChanged: slot.forward('addressChanged'),
   accessRequested: slot.forward('accessRequested'),
+  umaApprovalRequested: slot.forward('umaApprovalRequested'),
   authzenAccessRequested: slot.forward('authzenAccessRequested'),
   postLoginReminder: slot.forward('postLoginReminder'),
   pkiPinStatus: slot.forward('pkiPinStatus')

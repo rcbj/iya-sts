@@ -325,6 +325,8 @@ caller is admitted through a chain of four checks:
    `userCertificate`, and nobody when no entry or several do
    (`STS-XACML-0177` to `0180`) — its common name and subject are never read
    ([TLS](tls.md#a-certificate-from-an-outside-certificate-authority));
+   A certificate issued here is its holder's under their present name. The
+   certificate of a disabled account is nobody's (`STS-XACML-0359`);
 3. that entry holds the **role** the endpoint requires;
 4. the **access policy** permits it.
 

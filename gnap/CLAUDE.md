@@ -526,6 +526,12 @@ shown and nothing else (SSF 1.0 section 10.1). Three decisions:
   A person's stream (#336) and a web application's name a user, so neither
   takes the user-less event; an unscoped stream does, and the console's and
   portal's receivers match a GNAP session id against nothing they hold.
+* **An address names a person only as a whole (2026-12-22).** `usernameOf()`
+  took the part before the `@` for a username, so an event about
+  bob@elsewhere.example went to the streams of applications this realm's `bob`
+  had approved. `holderOf()` asks the directory whose address it is, then
+  development's invented one, then the RISC register for an address that was
+  theirs. `tests/gnap_signal_person.js`.
 * **The scope reads the token store LAZILY** (`loadStore`), for the reason
   every other SSF require here is lazy.
 
@@ -1510,3 +1516,26 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## What a proof, a location and a token are matched by
+
+* **A JWS key proof is remembered by its signature, not by its text**
+  (`common/crypto.js`'s `jwsSignatureName()`). The base64url can be respelled
+  and an ECDSA `s` replaced by `n - s` by anybody who saw the request, and
+  each was a new proof to a memory keyed by `parts[2]`. An ECDSA signature is
+  named by its `r`, and a composite one by the octets its ML-DSA half opens
+  with.
+* **A location is under a resource server's URI at a path segment, a query or
+  a fragment** (`GnapGrants.locationUnder()`), as text and as a URL parser
+  reads it. A bare prefix put `https://rs.example.evil.test/` under
+  `https://rs.example`.
+* **`gnap_rs.ts`'s `presentation()` passes the client's own mutual TLS model**
+  (#107), as the grant endpoint and token management do. Without it a client
+  held to `pki` in a pinning realm was held to it everywhere but where its
+  token is used. Token management falls back to the token record's
+  `instanceId` where the grant has gone.
+* **A biscuit whose `not_before` is no date is refused** (STS-GNAP-0323) and
+  never read as one with no start. Only this service writes the authority
+  block, so this is the reader failing closed.
+
+`tests/gnap_proof_matching.js` holds them.

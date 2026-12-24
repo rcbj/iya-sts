@@ -993,6 +993,10 @@ class SessionWindow {
       return { ok: false, error: true };
     }
     const sid = String(opened.id);
+    if (this.endedHere(realm, sid)) {
+      log.debug("Leaving SessionWindow.loadByDigest(). Ended here.");
+      return { ok: false, absent: true };
+    }
     this.admit(realm, sid, opened, false);
     this.byDigest.set(realm + '\n' + dig, sid);
     this.digestBySid.set(this.cacheKey(realm, sid), dig);
@@ -1223,6 +1227,21 @@ class SessionWindow {
     }
   }
 
+  // Whether this process ended the session. Its row is in the store until
+  // the operation that ended it commits, so a list of sessions read in the
+  // same operation finds it, and admitted then it would be served here from
+  // memory after everybody else had let it go. Hot path: no
+  // Entering/Leaving pair.
+  private endedHere(realmId: string, sid: string): boolean {
+    try {
+      return !!minted.endedHere(HANDLE, realmId, sid);
+    } catch (e) {
+      log.debug("Caught in SessionWindow.endedHere(): " +
+                ((e && (e as Error).message) || e));
+      return false;
+    }
+  }
+
   // Hot path: one call per committed upsert. No Entering/Leaving pair.
   private committedOne(row: any): void {
     if (!row || row.handle !== HANDLE) {
@@ -1327,6 +1346,10 @@ class SessionWindow {
       return { ok: false, error: true };
     }
     const heldId = String(session.id || id);
+    if (this.endedHere(realm, heldId)) {
+      this.rememberAbsent(realm, id);
+      return { ok: false, absent: true };
+    }
     this.admit(realm, heldId, session, false);
     return { ok: true, session: session };
   }

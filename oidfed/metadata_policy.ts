@@ -171,9 +171,9 @@ class MetadataPolicy {
    */
   static subsetOf(small: Json[], big: Json[]): boolean {
     log.debug("Entering MetadataPolicy.subsetOf().");
-    const keys = big.map(MetadataPolicy.stable);
+    const keys = new Set<string>(big.map(MetadataPolicy.stable));
     const out = small.every(function (one: Json): boolean {
-      return keys.indexOf(MetadataPolicy.stable(one)) >= 0;
+      return keys.has(MetadataPolicy.stable(one));
     });
     log.debug("Leaving MetadataPolicy.subsetOf(). " + out);
     return out;
@@ -190,12 +190,12 @@ class MetadataPolicy {
    */
   static union(a: Json[], b: Json[]): Json[] {
     log.debug("Entering MetadataPolicy.union().");
-    const seen: string[] = [];
+    const seen = new Set<string>();
     const out: Json[] = [];
     a.concat(b).forEach(function (one: Json): void {
       const key = MetadataPolicy.stable(one);
-      if (seen.indexOf(key) < 0) {
-        seen.push(key);
+      if (!seen.has(key)) {
+        seen.add(key);
         out.push(one);
       }
     });
@@ -213,9 +213,9 @@ class MetadataPolicy {
    */
   static intersection(a: Json[], b: Json[]): Json[] {
     log.debug("Entering MetadataPolicy.intersection().");
-    const keys = b.map(MetadataPolicy.stable);
+    const keys = new Set<string>(b.map(MetadataPolicy.stable));
     const out = MetadataPolicy.union(a, []).filter(function (one: Json) {
-      return keys.indexOf(MetadataPolicy.stable(one)) >= 0;
+      return keys.has(MetadataPolicy.stable(one));
     });
     log.debug("Leaving MetadataPolicy.intersection(). " + out.length);
     return out;
@@ -225,6 +225,28 @@ class MetadataPolicy {
     log.debug("Entering MetadataPolicy.refuse(). " + code);
     log.debug("Leaving MetadataPolicy.refuse().");
     return { ok: false, code: code, why: why };
+  }
+
+  // -------------------------------------------------------------------------
+  // A NAME IN A STATEMENT IS DATA, WHATEVER IT SPELLS. Entity types and
+  // parameters are names a participant chose, and `constructor` or
+  // `__proto__` read off an ordinary object is a member of every object of
+  // this process: `out['constructor']['prototype']` was found, taken for the
+  // policy held so far, and written to. So a member is read only where the
+  // object HOLDS it, and written so that it becomes the object's own.
+  // -------------------------------------------------------------------------
+  private static held(o: Json, name: string): Json {
+    log.debug("Entering MetadataPolicy.held().");
+    log.debug("Leaving MetadataPolicy.held().");
+    return o && Object.prototype.hasOwnProperty.call(o, name) ? o[name]
+                                                              : undefined;
+  }
+
+  private static put(o: Json, name: string, value: Json): void {
+    log.debug("Entering MetadataPolicy.put().");
+    Object.defineProperty(o, name, { value: value, writable: true,
+                                     enumerable: true, configurable: true });
+    log.debug("Leaving MetadataPolicy.put().");
   }
 
   private static plainObject(v: Json): boolean {
@@ -390,7 +412,8 @@ class MetadataPolicy {
         return MetadataPolicy.refuse(CODE_STRUCTURE,
           'metadata_policy.' + type + ' is not a JSON object.');
       }
-      out[type] = {};
+      const held: Json = {};
+      MetadataPolicy.put(out, type, held);
       const names = Object.keys(params);
       for (let p = 0; p < names.length; p++) {
         const name = names[p];
@@ -434,7 +457,7 @@ class MetadataPolicy {
             'metadata_policy.' + type + '.' + name + ': ' + combination +
             ' (6.1.3.1).');
         }
-        out[type][name] = kept;
+        MetadataPolicy.put(held, name, kept);
       }
     }
     log.debug("Leaving MetadataPolicy.validate(). " + types.length +
@@ -463,19 +486,20 @@ class MetadataPolicy {
     const types = Object.keys(next || {});
     for (let t = 0; t < types.length; t++) {
       const type = types[t];
-      if (!out[type]) {
-        out[type] = JSON.parse(JSON.stringify(next[type]));
+      const sofar = MetadataPolicy.held(out, type);
+      if (!sofar) {
+        MetadataPolicy.put(out, type, JSON.parse(JSON.stringify(next[type])));
         continue;
       }
       const names = Object.keys(next[type]);
       for (let p = 0; p < names.length; p++) {
         const name = names[p];
         const sub = next[type][name];
-        if (!out[type][name]) {
-          out[type][name] = JSON.parse(JSON.stringify(sub));
+        const held = MetadataPolicy.held(sofar, name);
+        if (!held) {
+          MetadataPolicy.put(sofar, name, JSON.parse(JSON.stringify(sub)));
           continue;
         }
-        const held = out[type][name];
         const ops = Object.keys(sub);
         for (let o = 0; o < ops.length; o++) {
           const op = ops[o];
@@ -626,11 +650,12 @@ class MetadataPolicy {
           return out[name].split(' ').filter(Boolean);
         }
         log.debug("Leaving read().");
-        return out[name];
+        return MetadataPolicy.held(out, name);
       };
       const write = function (v: Json): void {
         log.debug("Entering write(). " + name);
-        out[name] = (isScope && Array.isArray(v)) ? v.join(' ') : v;
+        MetadataPolicy.put(out, name,
+                           (isScope && Array.isArray(v)) ? v.join(' ') : v);
         log.debug("Leaving write().");
       };
       const fail = function (code: string, why: string): Outcome {
@@ -748,16 +773,16 @@ class MetadataPolicy {
     const types = Object.keys(out);
     for (let t = 0; t < types.length; t++) {
       const type = types[t];
-      if (!policy || !policy[type]) {
+      const wanted = MetadataPolicy.held(policy, type);
+      if (!wanted) {
         continue;
       }
-      const applied = MetadataPolicy.applyToType(type, out[type],
-                                                 policy[type]);
+      const applied = MetadataPolicy.applyToType(type, out[type], wanted);
       if (!applied.ok) {
         log.debug("Leaving MetadataPolicy.apply(). " + type + " refused.");
         return applied;
       }
-      out[type] = applied.metadata;
+      MetadataPolicy.put(out, type, applied.metadata);
     }
     log.debug("Leaving MetadataPolicy.apply().");
     return { ok: true, metadata: out };
@@ -781,12 +806,14 @@ class MetadataPolicy {
     log.debug("Entering MetadataPolicy.overlay().");
     const out: Json = JSON.parse(JSON.stringify(metadata || {}));
     Object.keys(superior || {}).forEach(function (type: string): void {
-      if (!MetadataPolicy.plainObject(out[type]) ||
+      const own = MetadataPolicy.held(out, type);
+      if (!MetadataPolicy.plainObject(own) ||
           !MetadataPolicy.plainObject(superior[type])) {
         return;
       }
       Object.keys(superior[type]).forEach(function (name: string): void {
-        out[type][name] = JSON.parse(JSON.stringify(superior[type][name]));
+        MetadataPolicy.put(own, name,
+                           JSON.parse(JSON.stringify(superior[type][name])));
       });
     });
     log.debug("Leaving MetadataPolicy.overlay().");

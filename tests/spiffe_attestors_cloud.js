@@ -153,6 +153,10 @@ async function childMain(packageRoot) {
       BlockDeviceMappings: [{ DeviceName: '/dev/xvda', Ebs: {
         AttachTime: new Date(now.getTime() - 3600 * 1000) } }] }
   };
+  instances['i-untimed'] = Object.assign({}, instances['i-moved'], {
+    InstanceId: 'i-untimed',
+    BlockDeviceMappings: [{ DeviceName: '/dev/xvda',
+                            Ebs: { AttachTime: 'not a time' } }] });
   const fakeAws = {
     '@aws-sdk/client-ec2': {
       EC2Client: client(function (name, input) {
@@ -234,6 +238,11 @@ async function childMain(packageRoot) {
     { alg: 'sha256-rsa', key: pemOf(awsKey.privateKey, 'private') },
     'root-ca');
   const awsCertificate = pki.certificateFromDer(Buffer.from(awsCert.der));
+  const awsOtherKey = rsa();
+  const awsOtherCert = await issue('CN=AWS test region',
+    pemOf(awsOtherKey.publicKey),
+    { alg: 'sha256-rsa', key: pemOf(awsOtherKey.privateKey, 'private') },
+    'root-ca');
   const googleKey = rsa();
   const googleCert = await issue('CN=Google test', pemOf(googleKey.publicKey),
     { alg: 'sha256-rsa', key: pemOf(googleKey.privateKey, 'private') },
@@ -507,6 +516,46 @@ async function childMain(packageRoot) {
   forged.document = iid('i-good', { imageId: 'ami-EVIL' });
   out.awsForged = await attest(withFakes.agent, 'aws_iid',
                                JSON.stringify(forged));
+  // Signed by somebody else, whose certificate the message carries.
+  const strangerDoc = iid('i-good', { accountId: '555566667777' });
+  out.awsStranger = await attest(withFakes.agent, 'aws_iid',
+    JSON.stringify({ document: strangerDoc, rsa2048: (await pkcs7(strangerDoc,
+      Buffer.from(awsOtherCert.der), awsOtherKey.privateKey, true))
+      .toString('base64') }));
+  out.awsUntimed = await attest(withFakes.agent, 'aws_iid',
+                                await awsPayload(iid('i-untimed')));
+  // The caches of all three are kept apart by what a realm may override.
+  const AwsClass = require(process.cwd() + '/spiffe/spiffe_attestor_aws_iid')
+    .AwsIidAttestor;
+  const awsAlone = new AwsClass(AwsClass.defaultDeps());
+  const keyHere = awsAlone.cacheKey(['x']);
+  config.setOverride('spiffe.awsIidEndpoint', 'https://ec2.elsewhere.test');
+  out.awsKeysDiffer = awsAlone.cacheKey(['x']) !== keyHere;
+  config.clearOverride('spiffe.awsIidEndpoint');
+  const answering = { requestConfigured: async function (url) {
+    const name = new URL(url).hostname;
+    return { ok: true, headers: { expires: new Date(Date.now() + 3600000)
+      .toUTCString() }, body: Buffer.from(JSON.stringify(/openid/.test(url)
+      ? { issuer: 'https://sts.windows.net/' + name + '/' }
+      : { kid: name })) };
+  } };
+  const GcpClass = require(process.cwd() + '/spiffe/spiffe_attestor_gcp_iit')
+    .GcpIitAttestor;
+  const gcpAlone = new GcpClass(Object.assign(GcpClass.defaultDeps(),
+                                         { outbound: answering }));
+  const AzClass = require(process.cwd() + '/spiffe/spiffe_attestor_azure_imds')
+    .AzureImdsAttestor;
+  const azureAlone = new AzClass(Object.assign(AzClass.defaultDeps(),
+                                          { outbound: answering }));
+  out.perUrl = [];
+  for (const host of ['one.test', 'two.test', 'one.test']) {
+    config.setOverride('spiffe.gcpIitCertsUrl', 'https://' + host + '/c');
+    config.setOverride('spiffe.azureImdsDiscoveryUrl', 'https://' + host);
+    out.perUrl.push((await gcpAlone.googleCertificates()).kid + ' ' +
+                    await azureAlone.tenantIdOf('t.example', {}));
+  }
+  config.clearOverride('spiffe.gcpIitCertsUrl');
+  config.clearOverride('spiffe.azureImdsDiscoveryUrl');
   out.awsRsa1024 = await attest(withFakes.agent, 'aws_iid',
     await awsPayload(iid('i-good', { accountId: '444455556666' }),
                      'rsa1024'));
@@ -728,6 +777,17 @@ function run(t) {
   t.check(refused(out.awsForged, INVALID_ARGUMENT),
           'a document that is not the one signed is refused',
           show(out.awsForged));
+  t.check(refused(out.awsStranger, INVALID_ARGUMENT, /not signed by the AWS/),
+          'a document signed by a certificate the message brought along, ' +
+          'and not by the pinned one, is refused', show(out.awsStranger));
+  t.check(refused(out.awsUntimed, INTERNAL, /is no time/),
+          'an attach time that is no time is refused', show(out.awsUntimed));
+  t.check(out.awsKeysDiffer, 'what AWS answered is cached per endpoint');
+  t.check(JSON.stringify(out.perUrl) === JSON.stringify([
+    'one.test one.test', 'two.test two.test', 'one.test one.test']),
+          'Google\'s certificates and Azure\'s tenant ids are cached per ' +
+          'configured URL, so one realm\'s never answer another\'s',
+          JSON.stringify(out.perUrl));
   t.check(out.awsRsa1024.ok,
           'the older RSA-1024 signature form verifies too',
           show(out.awsRsa1024));

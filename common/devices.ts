@@ -210,6 +210,7 @@ import realms = require('./realms');
 import errorCodes = require('./error_codes');
 import audit = require('./audit');
 import cacheRegistry = require('./cache_registry');
+import holderLock = require('./holder_lock');
 // What a change says over Shared Signals (#164 phase 4). A library that
 // requires only the logger and `common/crypto`, and finds SSF in
 // `require.cache` at the moment an event is due: the require moves nothing
@@ -226,6 +227,31 @@ type Json = any;
 const OWNER_KINDS = ['person', 'application'];
 /** The kinds of key a device holds: `x509`, `jwk` and `webauthn`. */
 const KEY_KINDS = ['x509', 'jwk', 'webauthn'];
+
+// The lock a registration is made under (`Devices.underLock()`).
+const KEY_LOCK = holderLock.create(undefined, {
+  scope: 'devices.key',
+  ttlMs: 60 * 1000,
+  safetyMs: 10 * 1000,
+  waitMs: 5000,
+  status: 409,
+  codes: { busy: 'STS-DEVICE-0055', store: 'STS-DEVICE-0056',
+           commit: 'STS-DEVICE-0057' },
+  says: {
+    busy: function (): string {
+      helpers.log.debug("Entering KEY_LOCK.says.busy().");
+      helpers.log.debug("Leaving KEY_LOCK.says.busy().");
+      return 'Another registration of that key, on that device or for that ' +
+             'owner is still being made. Nothing was registered; try again.';
+    },
+    store: function (): string {
+      helpers.log.debug("Entering KEY_LOCK.says.store().");
+      helpers.log.debug("Leaving KEY_LOCK.says.store().");
+      return 'The shared store could not be asked, so nothing was ' +
+             'registered. Try again shortly.';
+    }
+  }
+});
 // What a key-kind FILTER may name: the three kinds, and the Native SSO
 // secret, which is not a key but is the fourth way a device is recognised.
 /** What a key-kind filter may name: the three key kinds and `native-sso`. */
@@ -415,6 +441,8 @@ interface DevicesDeps {
   errorCodes: typeof errorCodes;
   audit: typeof audit;
   now: () => number;
+  // One registration of a key at a time, on every node (`underLock()`).
+  keyLock: Json;
   // What a change says over Shared Signals (header).
   signals: typeof accountSignals;
   // `authn/authn` as it is loaded in this process, or null (header).
@@ -536,7 +564,7 @@ class Devices {
     helpers.log.debug("Leaving Devices.defaultDeps().");
     return { log: helpers.log, config: config, credentials: credentials,
              stsCrypto: stsCrypto, errorCodes: errorCodes, audit: audit,
-             now: Date.now, signals: accountSignals,
+             now: Date.now, signals: accountSignals, keyLock: KEY_LOCK,
              findAuthn: Devices.loadedAuthn,
              loadEnrollment: function (): Json {
                return require('./cert_enrollment');
@@ -2551,6 +2579,143 @@ class Devices {
     return { ok: true, key: key };
   }
 
+  // -------------------------------------------------------------------------
+  // A KEY IDENTIFIES ONE DEVICE ON EVERY NODE. `create()` and `addKey()` look
+  // for the key, count what the owner and the device hold, and write the whole
+  // entry; between the look and the write nothing else runs in this process,
+  // and another node may do the same. So each door registers under a lock of
+  // the key, the owner and the device: a second registration waits, reads
+  // what the first one stored, and is refused for it.
+  // -------------------------------------------------------------------------
+  /**
+   * Runs a registration under the locks of what it reads and writes.
+   *
+   * @param about - `thumbprints`, `owner` (a DN) and `device` (an id), each
+   *   optional
+   * @param act - the registration
+   * @returns a promise of its answer, or a refusal with `status`
+   */
+  async underLock(about: Json, act: () => any): Promise<any> {
+    const { log } = this.deps;
+    log.debug("Entering Devices.underLock().");
+    const a = about || {};
+    // Taken in one order by everybody, so two registrations never each wait
+    // for the other.
+    const names = Array.from(new Set<string>(
+      (a.owner ? ['1 owner ' + a.owner] : [])
+        .concat(a.device ? ['2 device ' + a.device] : [])
+        .concat((a.thumbprints || []).map(function (one: unknown): string {
+          return '3 key ' + String(one);
+        })))).sort();
+    const held: Json[] = [];
+    try {
+      for (const name of names) {
+        const lock = await this.deps.keyLock.acquire({ kind: 'device',
+          purpose: 'register', holderKind: 'device', holder: name,
+          noun: 'device key' });
+        if (!lock.ok) {
+          log.debug("Leaving Devices.underLock(). Not taken.");
+          const why = String(lock.refusal.errors[0]);
+          return Object.assign(lock.refusal, { error: why, why: why });
+        }
+        held.push(lock);
+      }
+      const answer = await act();
+      log.debug("Leaving Devices.underLock().");
+      return answer;
+    } finally {
+      for (const lock of held.reverse()) {
+        await this.deps.keyLock.release(lock);
+      }
+    }
+  }
+
+  // The thumbprints of the keys a registration names; a key that cannot be
+  // read is refused by the registration itself.
+  private thumbprintsOf(specs: Json[], owner: Json): string[] {
+    const { log } = this.deps;
+    log.debug("Entering Devices.thumbprintsOf().");
+    const out: string[] = [];
+    specs.slice(0, 32).forEach((one) => {
+      const read = this.prepareKey(one, owner as any, '');
+      if (read.ok) {
+        out.push(read.key.thumbprint);
+      }
+    });
+    log.debug("Leaving Devices.thumbprintsOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * `create()` under the locks of its owner and its keys: what a door calls.
+   *
+   * @param spec - as `create()` takes it
+   * @param actor - who did it
+   * @param options - as `create()` takes them
+   * @returns a promise of `create()`'s answer, or the lock's refusal
+   */
+  createAsync(spec: Json, actor?: unknown,
+              options?: ActOptions): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering Devices.createAsync().");
+    log.debug("Leaving Devices.createAsync().");
+    return this.underLock(this.lockedByCreate(spec),
+                          () => this.create(spec, actor, options));
+  }
+
+  /**
+   * What `underLock()` locks for a `create()`.
+   *
+   * @param spec - as `create()` takes it
+   * @returns `{ owner, thumbprints }`, empty when the owner does not resolve
+   */
+  lockedByCreate(spec: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering Devices.lockedByCreate().");
+    const s = spec || {};
+    const owner = this.resolveOwner(s);
+    log.debug("Leaving Devices.lockedByCreate().");
+    return owner.ok ? { owner: owner.dn,
+      thumbprints: this.thumbprintsOf(Array.isArray(s.keys) ? s.keys : [],
+                                      owner) } : {};
+  }
+
+  /**
+   * What `underLock()` locks for an `addKey()`.
+   *
+   * @param id - the device's id
+   * @param spec - as `addKey()` takes it
+   * @returns `{ device, thumbprints }`, empty when there is no such device
+   */
+  lockedByAddKey(id: unknown, spec: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering Devices.lockedByAddKey().");
+    const device = this.byId(id);
+    log.debug("Leaving Devices.lockedByAddKey().");
+    return device ? { device: device.id,
+      thumbprints: this.thumbprintsOf([spec], { dn: device.owner,
+                                                kind: device.ownerKind }) }
+      : {};
+  }
+
+  /**
+   * `addKey()` under the locks of the device and the key: what a door calls.
+   *
+   * @param id - the device's id
+   * @param spec - as `addKey()` takes it
+   * @param actor - who did it
+   * @param options - as `addKey()` takes them
+   * @returns a promise of `addKey()`'s answer, or the lock's refusal
+   */
+  addKeyAsync(id: unknown, spec: Json, actor?: unknown,
+              options?: ActOptions): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering Devices.addKeyAsync().");
+    log.debug("Leaving Devices.addKeyAsync().");
+    return this.underLock(this.lockedByAddKey(id, spec),
+                          () => this.addKey(id, spec, actor, options));
+  }
+
   // A key another device already holds cannot be added (header, THE KEYS).
   private keyTaken(key: DeviceKey, exceptDevice: string): Json {
     const { log } = this.deps;
@@ -3764,6 +3929,11 @@ export = {
   remove: slot.forward('remove'),
   forgetOwner: slot.forward('forgetOwner'),
   addKey: slot.forward('addKey'),
+  createAsync: slot.forward('createAsync'),
+  addKeyAsync: slot.forward('addKeyAsync'),
+  underLock: slot.forward('underLock'),
+  lockedByCreate: slot.forward('lockedByCreate'),
+  lockedByAddKey: slot.forward('lockedByAddKey'),
   removeKey: slot.forward('removeKey'),
   setCompliance: slot.forward('setCompliance'),
   setStatus: slot.forward('setStatus'),
