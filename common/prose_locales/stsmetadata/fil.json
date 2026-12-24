@@ -2056,8 +2056,8 @@
     "text": "gumagawa ng entry sa ilalim ng ou=users sa embedded LDAP directory, at itinatakda o ini-issue ang credential na ibinigay dito"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "NON-SPEC. Bawat group sa embedded LDAP directory; ang ?group=<dn> ang drill-down. Ang process na walang directory ay sumasagot ng 200 na may directory:false at ang group na wala roon ay may found:false, dahil parehong sagot ang mga iyon at hindi error. WALANG IBINIBIGAY ANG GROUP DITO, na may dalawang eksepsiyon: walang endpoint na nagpapasya ng anuman batay sa group, at ang tanging dalawang gumagawa nito ay ang admin.readGroup at admin.writeGroup, na nagsasabi kung sino ang puwedeng gumamit ng console. PUWEDENG magdala ng isa ang token — naka-on bilang default ang groups.claim — at ang pagdadala ng katotohanan ay hindi pagkilos batay dito. Sinasalamin ang GET /admin/groups."
+    "en": "31ffd41030640803",
+    "text": "NON-SPEC. Bawat group sa embedded LDAP directory; ang ?group=<dn> ang drill-down. Ang process na walang directory ay sumasagot ng 200 na may directory:false at ang group na wala roon ay may found:false, dahil parehong sagot ang mga iyon at hindi error. WALANG IBINIBIGAY ANG GROUP DITO, na may tatlong eksepsiyon: walang endpoint na nagpapasya ng anuman batay sa group, at ang tanging tatlong gumagawa nito ay ang admin.readGroup, admin.writeGroup at admin.securityGroup, na nagsasabi kung sino ang puwedeng gumamit ng console. PUWEDENG magdala ng isa ang token — naka-on bilang default ang groups.claim — at ang pagdadala ng katotohanan ay hindi pagkilos batay dito. Sinasalamin ang GET /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",

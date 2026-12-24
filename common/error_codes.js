@@ -15937,10 +15937,10 @@ const CODES = [
   { code: 'STS-FED-0164',
     summary: 'A group name in a partner\'s assertion was refused because ' +
       'the group grants something by being held: a group a setting names ' +
-      '(admin.readGroup, admin.writeGroup, roles.remotePepGroup, ' +
-      'roles.xacmlUserGroup), a group a role, an owner value, an ' +
-      'application\'s delegation subject group or a relationship\'s ' +
-      'fedSubjectGroup names, or a group an XACML policy names. ' +
+      'as the group of a built-in or a console role, a group a role, an ' +
+      'owner value, an application\'s delegation subject group or a ' +
+      'relationship\'s fedSubjectGroup names, or a group an XACML policy ' +
+      'names. ' +
       'Provisioning never creates such a group and never adds anybody to ' +
       'one; the sign-in stands (#358).',
     spec: 'none (audited; the sign-in proceeds)' },
@@ -34326,6 +34326,12 @@ const CODES = [
       'administrators decide the two, so nothing was changed; send them ' +
       'apart (#3174).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1140',
+    summary: 'An approved administrator act was not run: the administrator ' +
+      'role, group or members it concerns changed after it was asked for, ' +
+      'or it now needs a Security Administrator and was asked for without ' +
+      'one. It is recorded as failed; ask for it again (#3279).',
+    spec: 'HTTP 409 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

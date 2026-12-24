@@ -6822,9 +6822,10 @@ const ENDPOINTS: EndpointEntry[] = [
           'is the drill-down. A process with no directory answers 200 with ' +
           'directory:false and a group that is not there with found:false, ' +
           'because both are answers rather than errors. A GROUP HERE GRANTS ' +
-          'NOTHING, with two exceptions: no endpoint decides anything on a ' +
-          'group, and the only two that do are admin.readGroup and ' +
-          'admin.writeGroup, which say who may use the console. A token CAN ' +
+          'NOTHING, with three exceptions: no endpoint decides anything on a ' +
+          'group, and the only three that do are admin.readGroup, ' +
+          'admin.writeGroup and admin.securityGroup, which say who may use ' +
+          'the console. A token CAN ' +
           'carry one — groups.claim is on by default — and carrying a fact ' +
           'is not acting on one. Mirrors GET /admin/groups.' },
   { path: '/admin-api/groups/:action', group: 'Management API',

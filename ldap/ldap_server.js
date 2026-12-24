@@ -30450,10 +30450,9 @@ function stampFederationRelationship(dn, fedId) {
 // the exceptions this service makes to that rule, so provisioning never
 // creates one of them and never adds anybody to one:
 //
-//   * a group a setting names as authority — the console rosters
-//     (`admin.readGroup`, `admin.writeGroup`; in a realm, its own roster)
-//     and the two group-derived roles, REMOTE_PEPS and XACML_USER — read
-//     from `common/ownership.ts`'s one list;
+//   * a group a setting names as authority — the console rosters (in a
+//     realm, its own) and the group of each built-in role that is held
+//     through one — read from `common/roles.js`'s one list (#3274);
 //   * a group an entry of this realm names, by cn or DN, in an attribute
 //     that confers something on its members: a role's `roleMemberGroup`, an
 //     `owner` / `appOwner` / `stsServiceAccountOwner` (#607: an owner group

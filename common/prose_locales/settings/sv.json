@@ -9228,8 +9228,8 @@
     "text": "Medlemmar får läsa sin grupps medlemslista"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "I PRODUKTLÄGE, om en person bunden över LDAP får läsa member, uniqueMember och memberUid på en grupp som personen är medlem i. En person ser en grupp bara om personen är med i den, och då bara dess cn, description och objectClass; på slår även på medlemslistan. VARNING — på konsolens rollgrupper (admin.readGroup, admin.writeGroup) namnger den listan varje administratör, och på vilken grupp som helst namnger den personer som ldap.directoryReadableAttributes annars kan dölja. Administratörer läser varje grupp i sin helhet. Utvecklingsläge auktoriserar ingen LDAP-läsning."
+    "en": "f8b91737c1352542",
+    "text": "I PRODUKTLÄGE, om en person bunden över LDAP får läsa member, uniqueMember och memberUid på en grupp som personen är medlem i. En person ser en grupp bara om personen är med i den, och då bara dess cn, description och objectClass; på slår även på medlemslistan. VARNING — på konsolens rollgrupper (admin.readGroup, admin.writeGroup, admin.securityGroup) namnger den listan varje administratör, och på vilken grupp som helst namnger den personer som ldap.directoryReadableAttributes annars kan dölja. Administratörer läser varje grupp i sin helhet. Utvecklingsläge auktoriserar ingen LDAP-läsning."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -11656,8 +11656,8 @@
     "text": "Grupper som ingen får agera för"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Kataloggrupper, efter cn eller DN, vars medlemmar aldrig delegeras eller imiteras, i något protokoll — den vanliga formen av Active Directorys Protected Users. Konsolens listor för Admin Read och Admin Write är dessutom alltid skyddade. En person eller applikation kan också skyddas på sin egen post (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Kataloggrupper, efter cn eller DN, vars medlemmar aldrig delegeras eller imiteras, i något protokoll — den vanliga formen av Active Directorys Protected Users. Konsolens listor för Admin Read, Admin Write och Security Administrator är dessutom alltid skyddade. En person eller applikation kan också skyddas på sin egen post (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",

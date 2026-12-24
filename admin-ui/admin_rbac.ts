@@ -1501,6 +1501,24 @@ class AdminRbac {
   }
 
   /**
+   * Returns the members of a group, named by its cn or its DN, in the bound
+   * realm: each value as the group holds it, lower case and in order.
+   *
+   * @param group - the group's cn or DN
+   * @returns the members; empty where there is no such group
+   */
+  membersOfGroupNamed(group) {
+    const { log } = this.deps;
+    log.debug("Entering AdminRbac.membersOfGroupNamed().");
+    const entry = this.groupEntryNamed(group);
+    const out = ((entry && entry.members) || []).map(function (one) {
+      return String(one.value || one.dn || '').trim().toLowerCase();
+    }).sort();
+    log.debug("Leaving AdminRbac.membersOfGroupNamed(). " + out.length);
+    return out;
+  }
+
+  /**
    * Answers whether a group, named by its cn or its DN, confers the Security
    * Administrator's role in the bound realm.
    *
@@ -2307,6 +2325,7 @@ class AdminRbac {
       isSecurityGroup: this.bound(this.isSecurityGroup, 1),
       rolesOfGroupNamed: this.bound(this.rolesOfGroupNamed, 1),
       namesOfGroup: this.bound(this.namesOfGroup, 1),
+      membersOfGroupNamed: this.bound(this.membersOfGroupNamed, 1),
       grant: this.inContextRealm(this.grant),
       revoke: this.inContextRealm(this.revoke),
       revokeOnce: this.inContextRealm(this.revokeOnce),
@@ -2407,6 +2426,8 @@ export = {
   isSecurityGroup: wrapped('isSecurityGroup'),
   rolesOfGroupNamed: wrapped('rolesOfGroupNamed'),
   namesOfGroup: wrapped('namesOfGroup'),
+  // #3279: what a held change of a role's group is judged by.
+  membersOfGroupNamed: wrapped('membersOfGroupNamed'),
   grant: wrapped('grant'),
   revoke: wrapped('revoke'),
   // rcbj, 2026-12-19: the security role's revoke, claimed across nodes.

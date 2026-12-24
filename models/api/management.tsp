@@ -19680,7 +19680,7 @@ op `clearKerberosSignOut`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/c
   #{
     `operationId`:"getGroups",
     `summary`:"Every group in the embedded LDAP directory, or one in full",
-    `description`:"Without `group` it is the list. With it, one group: every attribute it holds, operational ones included, and every member resolved.\n\nTwo answers are easy to mistake for failures and are neither. A process with no directory loaded answers 200 with `directory: false`. A group that is not there answers 200 with `found: false`, because a client can delete or rename one through the protocol between one call and the next, and that is the interesting case rather than a routing problem.\n\nA GROUP HERE GRANTS NOTHING, with two exceptions: no endpoint in this service decides anything on a group, and the only two that do are `admin.readGroup` and `admin.writeGroup`, which say who may use the console. A token CAN carry one — `groups.claim` is on by default and puts the subject's groups in every access token, ID Token and SAML assertion — and carrying a fact is not acting on one.\n\n**Mirrors** `GET /admin/groups` on the admin console.",
+    `description`:"Without `group` it is the list. With it, one group: every attribute it holds, operational ones included, and every member resolved.\n\nTwo answers are easy to mistake for failures and are neither. A process with no directory loaded answers 200 with `directory: false`. A group that is not there answers 200 with `found: false`, because a client can delete or rename one through the protocol between one call and the next, and that is the interesting case rather than a routing problem.\n\nA GROUP HERE GRANTS NOTHING, with three exceptions: no endpoint in this service decides anything on a group, and the only three that do are `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`, which say who may use the console. A token CAN carry one — `groups.claim` is on by default and puts the subject's groups in every access token, ID Token and SAML assertion — and carrying a fact is not acting on one.\n\n**Mirrors** `GET /admin/groups` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -19773,11 +19773,15 @@ op `getGroups`(`parameters/0/schema`: string,
   #{
     `operationId`:"createGroup",
     `summary`:"Put a group in the directory",
-    `description`:"An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group by BOTH of the rules /admin/groups applies, its placement and its object class, and stays one if a client moves it.\n\n**The name becomes the `cn` AND the RDN**, so it is refused if it carries a character RFC 4514 section 2.4 reserves in a DN (one of `, = + < > # ; \" \\`) — the same rule a username is refused by, and refused rather than escaped for the same reason: an `ldapadd` can still create such an entry with the escaping written out. A DN sent here is refused too, because what it would create is a group whose name is another group's DN.\n\n**A member that names nothing is REFUSED** (since 2026-11-10). The directory keeps group membership to entries that exist in both directions — a delete takes the entry's DN out of every group that listed it, and a create or add-member may not put in one that names nothing — and GET /admin-api/ldap/service says `referentialIntegrity: true`. /admin/groups still reports a dangling member an older store holds.\n\n**An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.\n\n**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The two that do are `admin.readGroup` and `admin.writeGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those two ARE ordinary groups in this directory.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
+    `description`:"An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group by BOTH of the rules /admin/groups applies, its placement and its object class, and stays one if a client moves it.\n\n**The name becomes the `cn` AND the RDN**, so it is refused if it carries a character RFC 4514 section 2.4 reserves in a DN (one of `, = + < > # ; \" \\`) — the same rule a username is refused by, and refused rather than escaped for the same reason: an `ldapadd` can still create such an entry with the escaping written out. A DN sent here is refused too, because what it would create is a group whose name is another group's DN.\n\n**A member that names nothing is REFUSED** (since 2026-11-10). The directory keeps group membership to entries that exist in both directions — a delete takes the entry's DN out of every group that listed it, and a create or add-member may not put in one that names nothing — and GET /admin-api/ldap/service says `referentialIntegrity: true`. /admin/groups still reports a dangling member an older store holds.\n\n**An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.\n\n**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The three that do are `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those three ARE ordinary groups in this directory.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
         `description`:"The DN it was created at, the membership values written, and which of them name nothing.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -19814,6 +19818,7 @@ op `createGroup`(@js(#{
     }) `mail`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors56`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors56`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -20823,6 +20828,7 @@ op `revokeAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"read"}]}) `r
         "addRoleMember",
         "addRoleConferringClient",
         "addGroupMember",
+        "createGroup",
         "revokeAdminRole",
         "buildPkiRoot",
         "buildPkiScope",
@@ -21092,6 +21098,7 @@ op `withdrawHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `request
         "addRoleMember",
         "addRoleConferringClient",
         "addGroupMember",
+        "createGroup",
         "revokeAdminRole",
         "buildPkiRoot",
         "buildPkiScope",

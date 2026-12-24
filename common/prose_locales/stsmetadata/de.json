@@ -2056,8 +2056,8 @@
     "text": "legt einen Eintrag unter ou=users im eingebetteten LDAP-Verzeichnis an und setzt die mitgegebenen Anmeldedaten oder stellt sie aus"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "KEINE SPEZIFIKATION. Jede Gruppe im eingebetteten LDAP-Verzeichnis; ?group=<dn> ist die Detailansicht. Ein Prozess ohne Verzeichnis antwortet 200 mit directory:false, und eine Gruppe, die nicht vorhanden ist, mit found:false, weil beides Antworten und keine Fehler sind. EINE GRUPPE HIER GEWÄHRT NICHTS, mit zwei Ausnahmen: kein Endpunkt entscheidet irgendetwas anhand einer Gruppe, und die einzigen zwei, die es tun, sind admin.readGroup und admin.writeGroup, die sagen, wer die Konsole verwenden darf. Ein Token KANN eine tragen — groups.claim ist standardmäßig an — und eine Tatsache zu tragen heißt nicht, nach ihr zu handeln. Spiegelt GET /admin/groups."
+    "en": "31ffd41030640803",
+    "text": "KEINE SPEZIFIKATION. Jede Gruppe im eingebetteten LDAP-Verzeichnis; ?group=<dn> ist die Detailansicht. Ein Prozess ohne Verzeichnis antwortet 200 mit directory:false, und eine Gruppe, die nicht vorhanden ist, mit found:false, weil beides Antworten und keine Fehler sind. EINE GRUPPE HIER GEWÄHRT NICHTS, mit drei Ausnahmen: kein Endpunkt entscheidet irgendetwas anhand einer Gruppe, und die einzigen drei, die es tun, sind admin.readGroup, admin.writeGroup und admin.securityGroup, die sagen, wer die Konsole verwenden darf. Ein Token KANN eine tragen — groups.claim ist standardmäßig an — und eine Tatsache zu tragen heißt nicht, nach ihr zu handeln. Spiegelt GET /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",

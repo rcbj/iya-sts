@@ -2056,8 +2056,8 @@
     "text": "在內嵌 LDAP 目錄的 ou=users 下建立項目，並設定或簽發所提供的認證資訊"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "非規格端點。內嵌 LDAP 目錄中的每個群組；?group=<dn> 為深入檢視。沒有目錄的程序回應 200 並附 directory:false，不存在的群組則附 found:false，因為兩者都是回答而非錯誤。此處的群組不授予任何東西，但有兩個例外：沒有任何端點依群組做決策，唯一會這麼做的兩個是 admin.readGroup 與 admin.writeGroup，它們決定誰可以使用主控台。權杖「可以」攜帶群組——groups.claim 預設開啟——而攜帶一項事實並不等於依該事實行事。對應 GET /admin/groups。"
+    "en": "31ffd41030640803",
+    "text": "非規格端點。內嵌 LDAP 目錄中的每個群組；?group=<dn> 為深入檢視。沒有目錄的程序回應 200 並附 directory:false，不存在的群組則附 found:false，因為兩者都是回答而非錯誤。此處的群組不授予任何東西，但有三個例外：沒有任何端點依群組做決策，唯一會這麼做的三個是 admin.readGroup、admin.writeGroup 與 admin.securityGroup，它們決定誰可以使用主控台。權杖「可以」攜帶群組——groups.claim 預設開啟——而攜帶一項事實並不等於依該事實行事。對應 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",

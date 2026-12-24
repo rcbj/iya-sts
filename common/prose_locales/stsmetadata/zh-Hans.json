@@ -2056,8 +2056,8 @@
     "text": "在嵌入式 LDAP 目录的 ou=users 下创建一个条目，并设置或签发所给定的凭据"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有两个例外：没有任何端点根据组作出任何决定，唯一会这样做的两个是 admin.readGroup 和 admin.writeGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
+    "en": "31ffd41030640803",
+    "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有三个例外：没有任何端点根据组作出任何决定，唯一会这样做的三个是 admin.readGroup、admin.writeGroup 和 admin.securityGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",

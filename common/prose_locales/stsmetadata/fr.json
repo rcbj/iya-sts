@@ -2056,8 +2056,8 @@
     "text": "crée une entrée sous ou=users dans l’annuaire LDAP intégré, et définit ou émet le justificatif qui lui est fourni"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "NON-SPEC. Chaque groupe de l’annuaire LDAP intégré ; ?group=<dn> est le détail. Un processus sans annuaire répond 200 avec directory:false et un groupe absent avec found:false, car ce sont toutes deux des réponses plutôt que des erreurs. UN GROUPE N’ACCORDE RIEN ICI, à deux exceptions près : aucun point de terminaison ne décide quoi que ce soit en fonction d’un groupe, et les deux seuls qui le font sont admin.readGroup et admin.writeGroup, qui indiquent qui peut utiliser la console. Un jeton PEUT en porter un — groups.claim est activé par défaut — et porter un fait n’est pas agir en conséquence. Reflète GET /admin/groups."
+    "en": "31ffd41030640803",
+    "text": "NON-SPEC. Chaque groupe de l’annuaire LDAP intégré ; ?group=<dn> est le détail. Un processus sans annuaire répond 200 avec directory:false et un groupe absent avec found:false, car ce sont toutes deux des réponses plutôt que des erreurs. UN GROUPE N’ACCORDE RIEN ICI, à trois exceptions près : aucun point de terminaison ne décide quoi que ce soit en fonction d’un groupe, et les trois seuls qui le font sont admin.readGroup, admin.writeGroup et admin.securityGroup, qui indiquent qui peut utiliser la console. Un jeton PEUT en porter un — groups.claim est activé par défaut — et porter un fait n’est pas agir en conséquence. Reflète GET /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",

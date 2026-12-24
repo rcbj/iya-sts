@@ -94,7 +94,8 @@ interface DelegationPolicyDeps {
   applications: Json;
   credentials: Json;
   gate: Json;
-  roles: { rolesOf(who: Json): string[] };
+  roles: { rolesOf(who: Json): string[];
+           CONSOLE_GROUP_SETTINGS: readonly string[] };
 }
 
 // What a door asks (#186).
@@ -383,17 +384,19 @@ class DelegationPolicy {
     return found ? String(found.identifier) : '';
   }
 
-  // The console roster's two groups, as the settings name them.
+  // The console roster's groups, as the settings name them. Which settings
+  // is `roles.js`'s to say (`CONSOLE_GROUP_SETTINGS`, #3274): each console
+  // role's.
   /**
-   * Returns the console roster's two groups as `admin.readGroup` and
-   * `admin.writeGroup` name them.
+   * Returns the console roster's groups, as each console role's settings
+   * name them.
    *
    * @returns the group names that are set
    */
   rosterGroups(): string[] {
-    const { log, config } = this.deps;
+    const { log, config, roles } = this.deps;
     log.debug("Entering DelegationPolicy.rosterGroups().");
-    const out = ['admin.readGroup', 'admin.writeGroup'].map(function (key) {
+    const out = roles.CONSOLE_GROUP_SETTINGS.map(function (key) {
       let value = '';
       try {
         value = String(config.value(key) || '').trim();

@@ -18356,7 +18356,8 @@ const SETTINGS = [
                  'member of. A person sees a group only if they are in it, ' +
                  'and then only its cn, description and objectClass; on ' +
                  'turns the member list on too. WARNING — on the console ' +
-                 'role groups (admin.readGroup, admin.writeGroup) that list ' +
+                 'role groups (admin.readGroup, admin.writeGroup, ' +
+                 'admin.securityGroup) that list ' +
                  'names every administrator, and on any group it names ' +
                  'people ldap.directoryReadableAttributes may otherwise ' +
                  'hide. ' +
@@ -18481,7 +18482,8 @@ const SETTINGS = [
                  'and admin.securityGroup, the groups named by ' +
                  'roles.remotePepGroup, roles.xacmlUserGroup, ' +
                  'roles.authzenPepGroup, roles.pivKeyRecoveryGroup and ' +
-                 'roles.agentSupervisorGroup, and the groups the SSF and report roles list: a create, a ' +
+                 'roles.agentSupervisorGroup, and the groups the SSF ' +
+                 'and report roles list: a create, a ' +
                  'create or rename naming one of them, a PUT, a PATCH, a ' +
                  'delete, inside a Bulk too) and any change or delete of ' +
                  'the User of a person who holds a console role here or is ' +
@@ -22367,9 +22369,10 @@ const SETTINGS = [
     description: 'Directory groups, by cn or DN, whose members are never ' +
                  'delegated or impersonated, in any protocol — the common ' +
                  'form of Active Directory\'s Protected Users. The console\'s ' +
-                 'Admin Read and Admin Write rosters are always protected ' +
-                 'besides. A person or application can also be protected on ' +
-                 'its own entry (stsNotDelegated, appNotDelegated).' },
+                 'Admin Read, Admin Write and Security Administrator ' +
+                 'rosters are always protected besides. A person or ' +
+                 'application can also be protected on its own entry ' +
+                 '(stsNotDelegated, appNotDelegated).' },
   { key: 'delegation.actorRole', group: 'Delegation',
     label: 'Role a person needs to act for somebody',
     env: 'STS_DELEGATION_ACTOR_ROLE', type: 'string',
@@ -29097,6 +29100,25 @@ function setOverride(key, raw) {
   return { ok: true, errors: [], key: key, realm: realm ? realm.id : null };
 }
 
+/**
+ * The text a setting would have were its override here dropped: what
+ * `clearOverride()` would leave.
+ *
+ * @param key - the setting's key
+ * @returns the text; '' for a setting with no value or not known
+ */
+function fallbackText(key) {
+  log.debug("Entering fallbackText(). key=" + key);
+  if (!byKey[key]) {
+    log.debug("Leaving fallbackText(). Unknown key.");
+    return '';
+  }
+  const realm = realmFor(key);
+  const after = valueWithout(realm ? realm.overrides : overrides, key);
+  log.debug("Leaving fallbackText().");
+  return after === undefined || after === null ? '' : String(after);
+}
+
 // Drop one override, so the setting falls back to the environment, the file or
 // the default — whichever it would have used had nothing ever been set.
 /**
@@ -30168,6 +30190,7 @@ module.exports = {
   value: value,
   text: text,
   sourceOf: sourceOf,
+  fallbackText: fallbackText,
   managementApiBaseUrl: managementApiBaseUrl,
   registerLogger: registerLogger,
   checkOverride: checkOverride,
