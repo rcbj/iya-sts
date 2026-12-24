@@ -716,6 +716,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_piv::Piv::family(shared.clone()),
         crate::family_authorizations::Authorizations::family(shared.clone()),
         crate::family_ca_renewal::CaRenewal::family(shared.clone()),
+        crate::family_certificate::CertificateSignIn::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
         crate::family_report::ReportFamily::family(shared.clone())?,

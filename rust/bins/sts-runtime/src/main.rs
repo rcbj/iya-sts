@@ -88,6 +88,7 @@ mod family_attribute_sources;
 mod family_authorizations;
 mod family_authzen;
 mod family_ca_renewal;
+mod family_certificate;
 mod family_conditional_access;
 mod family_delegation;
 mod family_device_bound;

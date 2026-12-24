@@ -814,6 +814,7 @@ impl Pages<'_> {
             request: self.arrived.session_request(),
             base: self.arrived.base.clone(),
             prefix: self.arrived.prefix.clone(),
+            certificate: None,
         }
     }
 

@@ -62,6 +62,7 @@ use sts_trust::Fault;
 mod client_truststore;
 mod clients;
 pub(crate) mod pin_sources;
+pub(crate) mod sign_in;
 mod signers;
 
 pub(crate) use clients::{common_name_of, slot_holder, Identity};

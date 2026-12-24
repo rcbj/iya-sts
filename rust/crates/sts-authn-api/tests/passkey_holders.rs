@@ -156,6 +156,7 @@ fn call() -> Call {
         request: Default::default(),
         base: "https://sts.example.com".into(),
         prefix: String::new(),
+        certificate: None,
     }
 }
 

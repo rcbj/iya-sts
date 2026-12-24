@@ -154,9 +154,8 @@ oauth2.clientAttestationMaxAgeS
 oauth2.clientAttestationPopMaxAgeS
 oauth2.clientAttestationTrustedKeys
 
-[strict] trust agent | nobody signs in by a certificate: /tls/sign-in is not served
+[strict] trust agent | a certificate signs in on its own connection only: none is handed over or read out of a header
 certSignIn.handoff
-certSignIn.requireRevocation
 tls.trustedProxyAddresses
 
 [strict] units agent | a PROXY header is not read, so the peer is the balancer

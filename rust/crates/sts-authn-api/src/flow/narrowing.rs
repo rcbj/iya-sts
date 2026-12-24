@@ -34,7 +34,10 @@ impl SignIn {
     /// `allowedHeldFactor(allowed, enrolled)`: a factor the person holds
     /// that the list allows, a key before a code. The emailed factors are
     /// held by nobody in this runtime (`mechanisms_for()`).
-    fn allowed_held_factor(allowed: &[String], enrolled: &Json) -> String {
+    pub(super) fn allowed_held_factor(
+        allowed: &[String],
+        enrolled: &Json,
+    ) -> String {
         let lists = |kind: &str| allowed.iter().any(|one| one == kind);
         let holds = |kind: &str| truthy(enrolled.get(kind)) && lists(kind);
         let factor =

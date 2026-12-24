@@ -44,9 +44,13 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 use narrowing::Demand;
 
 use crate::pending::PendingStores;
-use crate::ports::{PostLogin, SignInFacts, SignInSources, SourceRefusal};
+use crate::ports::{
+    OnConnection, PostLogin, SignInFacts, SignInSources, SourceRefusal,
+};
 
+mod after_first;
 mod after_partner;
+mod certificate;
 mod narrowing;
 mod partners;
 mod passkeys;
@@ -69,6 +73,8 @@ pub const PASSWORD_CHANGE_PATH: &str = "/authn/password-change";
 pub const EMAIL_CODE_PATH: &str = "/authn/email-code";
 /// The emailed link's page.
 pub const EMAIL_LINK_PATH: &str = "/authn/email-link";
+/// The page a password is asked for on as the second factor.
+const PASSWORD_FACTOR_PATH: &str = "/authn/password-factor";
 /// The stable name an unauthenticated session is given (`ANONYMOUS_USERNAME`).
 pub const ANONYMOUS_USERNAME: &str = "anonymous";
 
@@ -88,6 +94,8 @@ pub struct Call {
     pub base: String,
     /// `realms.currentPrefix()`.
     pub prefix: String,
+    /// The client certificate of its connection, where one verified.
+    pub certificate: Option<OnConnection>,
 }
 
 /// An answer: the status, the JSON, the cookies set on it, and the code
@@ -878,7 +886,9 @@ impl SignIn {
             "email": email,
             "clientDisplay": self.facts.client_display(&text(record.get("application"))),
             "reauthentication": text(record.get("reauthentication")),
-            "certificate": Json::Null,
+            "certificate": if screen_offered && !usernameless {
+                self.certificate_option(call, record)
+            } else { Json::Null },
             "postQuantumRequired": if truthy(record.get("postQuantumRequired")) {
                 self.post_quantum_help() } else { Json::Null },
             "forgot": if locked.is_empty() && self.facts.offers_password_reset() {
@@ -1037,7 +1047,9 @@ impl SignIn {
         record["chooseRoles"] = json!(fields.choose_roles == "1");
         match action {
             "certificate" => {
-                return Outcome::Unported("continueWithCertificate")
+                return Outcome::Answered(
+                    self.certificate_sign_in(call, record).await,
+                )
             }
             "passkey" => {
                 return Outcome::Answered(self.passkey_sign_in(
