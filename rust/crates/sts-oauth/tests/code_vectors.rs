@@ -912,7 +912,12 @@ async fn the_code_flow() {
                 }
             }
             let claims = sts_oauth::metadata::signed_metadata_claims(&doc, 0);
-            let node_claims = decode(&s(&signed));
+            let mut node_claims = decode(&s(&signed));
+            for name in sts_oauth::metadata::NOT_SERVED {
+                if let Some(claims) = node_claims.as_object_mut() {
+                    claims.shift_remove(*name);
+                }
+            }
             let mine: Vec<&String> = claims.keys().collect();
             let theirs: Vec<&String> = node_claims
                 .as_object()

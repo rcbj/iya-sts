@@ -283,11 +283,12 @@ mod tests {
                     "roles": ["Staff"], "scope": "a B",
                     "detailTypes": ["pay"] })
         };
+        // First: it lets go of what has expired by the clock on the wall.
+        let told = token("dora", i64::MAX / 2000);
+        index.restore("told", told, None, "acme").unwrap().unwrap();
         index.file("acme", "one", &token("dora", 10_000), 0);
         index.file("acme", "two", &token("hank", 20_000), 0);
         index.file("other", "three", &token("dora", 20_000), 0);
-        let told = token("dora", i64::MAX / 2000);
-        index.restore("told", told, None, "acme").unwrap().unwrap();
         assert_eq!(found(&index, "u:dora"), ["one", "told"]);
         for key in [
             role_key("STAFF"),
