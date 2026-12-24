@@ -3300,7 +3300,8 @@ declares two things at `realms.map()` (`common/realms.js`):
   `oauth-oidc/polled_request.ts`), `authzen.accessRequests` (2026-12-17,
   `AccessRequests.mergeTasks()`, a decision kept by its claim),
   `ssf.relationshipStreams` (2026-12-17, each field by its stamp,
-  `ssf/ssf_transmitters.ts`),
+  `ssf/ssf_transmitters.ts`), `scimClient.deliveries` (2026-12-23, #1906,
+  `ScimClients.mergeDelivery()`, each process's last change kept),
   whose merges never keep an older state over a newer one (a state that only
   moves forward, removals as tombstones). With the window on, the window's
   own decision stands for sessions. The row is merged into an
@@ -3311,7 +3312,7 @@ declares two things at `realms.map()` (`common/realms.js`):
   arriving row whole** — `oauth2_bcp.refreshTokens`, `admin_stats.tokenHolders`,
   `oauth2.opaqueAccessTokens`, the delivery queues
   (`oauth2.cibaDeliveries`, `oauth2.backchannelDeliveries`,
-  `oauth2.commandDeliveries`, `scimClient.deliveries`, `cells.deliveries`,
+  `oauth2.commandDeliveries`, `cells.deliveries`,
   `mail.outbox`) and `scheduler.runs` — and a store that declares it owes a
   merge that converges from an OLDER arriving row too.
   `tests/session_window.js`, `windowOffMergeCase()`.
@@ -4649,8 +4650,19 @@ memory mode, development, and every in-process test.
   walking every token. A bound kept by walking (`forgetStaleRefreshTokens()`'s
   cap) is the cache's business on demand, and `onDemandLive()` says so.
 * **A read that fails answers absent** (STS-STORE-0084), and so does a body
-  that will not open (STS-STORE-0085): every reader of these stores refuses
-  what it cannot find, which is the safe side.
+  that will not open (STS-STORE-0085): the readers of these stores refuse
+  what they cannot find, which is the safe side. **It is not REMEMBERED as
+  absent** (#3219): only the store's own answer is, and a key-resident store
+  keeps the key. It is remembered as UNREAD, per key and realm for
+  `UNREAD_MS` (five seconds, `common/realms.js`), because each ask holds the
+  event loop for a round trip and a row that will not open stays so: until
+  then nothing is asked again, `getOrThrow()` and a strict store throw, and
+  `get()` answers absent. A write or delete of the key, another process's
+  change and the realm's removal forget it. Both codes are logged once per
+  row in the same time (`sayUnread()`). A reader to whom absent lets
+  something in asks `getOrThrow()`, and one that acts on "there are none"
+  asks the index with `lookupOrThrow()` (#3028): a failed query and a row
+  that will not open throw there.
 * **An indexed store is not on demand until its index is COMPLETE.** A row
   stored before schema version 24 has no index row, so a lookup would miss
   it — a revoked family's older tokens among them. Until the store's

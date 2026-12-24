@@ -158,7 +158,7 @@
   "everyArrivalB": ".",
   "headingSignalsFrom": "Shared Signals von diesem Partner",
   "signalsSignsIn": "Die CAEP- und RISC-Ereignisse des Partners über die Personen, die er anmeldet. Ein verifiziertes wird so behandelt, wie die Richtlinie <code>signal-response</code> es zulässt — standardmäßig durch Beenden der Sitzungen, die DIESE Beziehung für die Person begonnen hat, und bei <code>account-disabled</code> durch Sperren seiner Anmeldungen dieser Personen bis zu dessen <code>account-enabled</code>. Eine lokale Anmeldung und jeder andere Partner bleiben unberührt.",
-  "signalsOnly": "Dieser Partner meldet niemanden an: Er sendet nur CAEP- und RISC-Ereignisse. Standardmäßig werden sie aufgezeichnet und nichts weiter, außer der Konformität eines Geräts, die gesetzt wird. Seine Personen sind die unten mit ihm verknüpften (<code>&lt;iss&gt; &lt;sub&gt;</code>, oder <code>opaque &lt;id&gt;</code>) oder die per E-Mail zugeordneten, wo <code>fedSignalEmailMatch</code> eingeschaltet ist.",
+  "signalsOnly": "Dieser Partner meldet niemanden an: Er sendet nur CAEP- und RISC-Ereignisse. Standardmäßig werden sie aufgezeichnet und nichts weiter, außer der Konformität eines Geräts, die gesetzt wird, und einem als kompromittiert gemeldeten KI-Agenten, der ausgesetzt wird. Seine Personen sind die unten mit ihm verknüpften (<code>&lt;iss&gt; &lt;sub&gt;</code>, oder <code>opaque &lt;id&gt;</code>) oder die per E-Mail zugeordneten, wo <code>fedSignalEmailMatch</code> eingeschaltet ist.",
   "receiving": "Empfang",
   "yes": "ja",
   "noSignalsOff": "nein — fedSignalsEnabled ist ausgeschaltet",

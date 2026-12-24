@@ -172,13 +172,18 @@
     },
     "agent-hold-placed": {
       "subject": "Eine Einschränkungssperre wurde auf {{service}} gesetzt",
-      "text": "{{actor}} hat eine Einschränkungssperre für {{user}} auf dem Agenten-Host {{host}} gesetzt.\n\nBestehende Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
-      "html": "<p><strong>{{actor}}</strong> hat eine Einschränkungssperre für <strong>{{user}}</strong> auf dem Agenten-Host <strong>{{host}}</strong> gesetzt.</p><p>Bestehende Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
+      "text": "{{actor}} hat eine Einschränkungssperre für {{user}} auf dem Agentenhost {{host}} gesetzt.\n\nDauerhafte Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
+      "html": "<p><strong>{{actor}}</strong> hat eine Einschränkungssperre für <strong>{{user}}</strong> auf dem Agentenhost <strong>{{host}}</strong> gesetzt.</p><p>Dauerhafte Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
     },
     "agent-hold-restored": {
       "subject": "Eine Einschränkungssperre wurde auf {{service}} aufgehoben",
-      "text": "{{actor}} hat die Einschränkungssperre für {{user}} auf dem Agenten-Host {{host}} aufgehoben.\n\nBestehende Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
-      "html": "<p><strong>{{actor}}</strong> hat die Einschränkungssperre für <strong>{{user}}</strong> auf dem Agenten-Host <strong>{{host}}</strong> aufgehoben.</p><p>Bestehende Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
+      "text": "{{actor}} hat die Einschränkungssperre für {{user}} auf dem Agentenhost {{host}} aufgehoben.\n\nDauerhafte Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
+      "html": "<p><strong>{{actor}}</strong> hat die Einschränkungssperre für <strong>{{user}}</strong> auf dem Agentenhost <strong>{{host}}</strong> aufgehoben.</p><p>Dauerhafte Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "agent-approval-waiting": {
+      "subject": "Die Anfrage eines Agenten wartet auf {{service}} auf Ihre Genehmigung",
+      "text": "Hallo {{user}},\n\nEin Agent möchte etwas tun, das eine Genehmigung erfordert, und Sie gehören zu den Personen, die antworten können. Melden Sie sich im Benutzerportal an und öffnen Sie Agentengenehmigungen, um den Vorgang, die Ressource und die Einzelheiten zu sehen und die Anfrage zu genehmigen oder abzulehnen.\n\nDie Anfrage lief über diese Agenten, in dieser Reihenfolge: {{agents}}\n\nEs geschieht nichts, solange niemand sie genehmigt.\n",
+      "html": "<p>Hallo <strong>{{user}}</strong>,</p><p>Ein Agent möchte etwas tun, das eine Genehmigung erfordert, und Sie gehören zu den Personen, die antworten können. Melden Sie sich im Benutzerportal an und öffnen Sie Agentengenehmigungen, um den Vorgang, die Ressource und die Einzelheiten zu sehen und die Anfrage zu genehmigen oder abzulehnen.</p><p>Die Anfrage lief über diese Agenten, in dieser Reihenfolge: <strong>{{agents}}</strong></p><p>Es geschieht nichts, solange niemand sie genehmigt.</p>"
     },
     "agent-state": {
       "subject": "Ein Agent hat auf {{service}} seinen Zustand geändert",

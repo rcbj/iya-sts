@@ -68,8 +68,8 @@
     "text": "Solo Shared Signals"
   },
   "fed.protocols.ssf.what": {
-    "en": "01c3df2380a01fdd",
-    "text": "Un transmisor que aquí no inicia sesión de nadie — un administrador de dispositivos, un agente de endpoint, un sistema de RR. HH. — que envía eventos CAEP y RISC sobre personas y dispositivos que este dominio conoce. A qué conducen sus eventos lo decide la política de respuesta a señales, y de forma predeterminada se registran y nada más, excepto el cumplimiento de un dispositivo."
+    "en": "bcab24d6fb26c90c",
+    "text": "Un transmisor que aquí no inicia sesión de nadie — un administrador de dispositivos, un agente de endpoint, un sistema de RR. HH. — que envía eventos CAEP y RISC sobre personas y dispositivos que este dominio conoce. A qué conducen sus eventos lo decide la política de respuesta a señales, y de forma predeterminada se registran y nada más, excepto el cumplimiento de un dispositivo y un agente de IA notificado como comprometido."
   },
   "fed.mechanisms.password.label": {
     "en": "e3db92128adfe5d4",

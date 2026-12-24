@@ -2142,9 +2142,13 @@ the two actions.
   unexpired secret; `STS-XACML-0217`–`0223`). The pull carries each route's
   `resolved` and `realm.clients[clientId] = { clientSecret,
   tokenEndpointAuthMethod, redirectUri, scopes }` with the secret OPENED, and
-  `realm.tlsCaChain` (`tls_server.listenerChainPem()`, the bundle
-  `GET /tls/server-certificate` answers). The token is a digest of that
-  body, so a rotated secret or an edited application reaches the PEP on its
+  `realm.tlsCaChain` (`tls_server.listenerTrustPem()`: the listener's
+  issuing chain and Root). **Nothing in the body may be the answering
+  node's own (#1904)**: it was the bundle `GET /tls/server-certificate`
+  answers, which starts with that node's listener leaf, so two nodes gave
+  one PEP two tokens and each poll that changed node rebuilt its relying
+  party (`tests/pep_proxy_node_token.js`; the cluster job pulls through each
+  node). The token is a digest of that body, so a rotated secret or an edited application reaches the PEP on its
   poll; an application deleted or no longer qualifying leaves its route
   `usable: false`. The secret is on no console page and in no `/admin-api`
   answer: a PEP's row carries `proxyRoutes` (`route`, `application`,

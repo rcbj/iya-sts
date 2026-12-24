@@ -148,6 +148,8 @@ interface StandingRow {
   hosts: string[];
   /** The person whose approval it came from. */
   chosenBy: string;
+  /** The same, as `personKey()` spelled it when the row was written. */
+  giver: string;
   /** Whose the days and the runs are. */
   scheduledBy: Chooser;
   approvalId: string;
@@ -167,7 +169,7 @@ const STANDING_ROWS = {
   persist: 'agents.standing',
   indexBy: function (row: StandingRow): string[] {
     return ['relationship:' + row.relationshipId,
-            'by:' + row.chosenBy.toLowerCase(),
+            'by:' + row.giver,
             'approval:' + row.approvalId,
             'person:' + row.person];
   },
@@ -322,24 +324,21 @@ class AgentStanding {
   }
 
   /**
-   * One spelling of a person, as a hold compares them: the entry's DN, and
-   * the text itself where the directory has no such person or cannot say.
+   * One spelling of a person, as a hold compares them: their subject, which
+   * a rename does not change and nobody has after them, and the text itself
+   * where the directory has no such person. A directory that cannot be read
+   * throws: the text would be somebody nobody asks about.
    *
    * @param person - a DN, a username or a subject
    * @returns the key
    */
   static personKey(person: string): string {
     helpers.log.debug("Entering AgentStanding.personKey().");
-    let dn = '';
-    try {
-      const found = require('./agents').person(person);
-      dn = found && found.kind === 'person' ? String(found.dn || '') : '';
-    } catch (e) {
-      helpers.log.debug("Caught in AgentStanding.personKey(): " +
-        ((e && (e as Error).message) || e));
-    }
+    const found = require('./agents').person(person);
+    const key = found && found.kind === 'person'
+      ? String(found.subject || found.dn || '') : '';
     helpers.log.debug("Leaving AgentStanding.personKey().");
-    return (dn || String(person || '')).toLowerCase()
+    return (key || String(person || '')).toLowerCase()
       .replace(/\s*,\s*/g, ',');
   }
 
@@ -751,7 +750,8 @@ class AgentStanding {
       subject: request.subject,
       person: AgentStanding.personKey(request.subject),
       hosts: request.hostId ? [request.hostId] : [],
-      chosenBy: person, scheduledBy: terms.scheduledBy,
+      chosenBy: person, giver: AgentStanding.personKey(person),
+      scheduledBy: terms.scheduledBy,
       approvalId: request.id,
       used: [AgentStanding.usedKey(request)], taken: 1, state: 'active',
       reason: '', knownErrors: [], generation: 0, revision: 0
@@ -1185,9 +1185,9 @@ class AgentStanding {
   listFor(username: string): Json[] {
     const { log, store } = this.deps;
     log.debug("Entering AgentStanding.listFor().");
-    const who = String(username || '').toLowerCase();
+    const who = username ? AgentStanding.personKey(username) : '';
     const ids = who ? store.keys('by:' + who).concat(
-      store.keys('person:' + AgentStanding.personKey(who))) : [];
+      store.keys('person:' + who)) : [];
     log.debug("Leaving AgentStanding.listFor(). " + ids.length);
     return this.ordered(ids);
   }
@@ -1204,12 +1204,12 @@ class AgentStanding {
     const { log, store } = this.deps;
     log.debug("Entering AgentStanding.relationsTo().");
     const row = typeof id === 'string' && id ? store.get(id) : null;
-    const who = String(username || '').toLowerCase();
+    const who = row && username ? AgentStanding.personKey(username) : '';
     const out = [];
-    if (row && who && row.chosenBy.toLowerCase() === who) {
+    if (row && who && row.giver === who) {
       out.push('giver');
     }
-    if (row && who && row.person === AgentStanding.personKey(who)) {
+    if (row && who && row.person === who) {
       out.push('held-person');
     }
     log.debug("Leaving AgentStanding.relationsTo(). " + out.length);

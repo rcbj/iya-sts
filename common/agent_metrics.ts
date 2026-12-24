@@ -808,6 +808,9 @@ class AgentMetrics {
         held: listed.held,
         rows: listed.rows.map((one: Json) => {
           const own = this.summed(one.id);
+          // As the realm's: each process knew only the agents it had heard
+          // of when it kept the highest.
+          own.peak = Math.max(own.peak, own.registered - (own.gone || 0));
           return Object.assign({}, one.shown, this.figures(own,
             Math.max(one.seen, this.seenIn(one.id)) + own.unique));
         })

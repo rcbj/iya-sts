@@ -274,9 +274,21 @@ function childMain() {
     note(refused(realmState, '/admin/pki', { action: 'build-root' }) &&
          refused(realmState, '/admin/pki',
                  { action: 'reissue-use-case', scope: '*service' }) &&
+         ['', R, 'default', '*service'].every(function (scopeNamed) {
+           return refused(realmState, '/admin/pki',
+             { action: 'revoke-certificate', ca: ' root ', scope: scopeNamed,
+               serialHex: '01' });
+         }) &&
+         !refused(realmState, '/admin/pki',
+                  { action: 'revoke-certificate', ca: 'intermediate',
+                    serialHex: '01' }) &&
+         !refused(serviceState, '/admin/pki',
+                  { action: 'revoke-certificate', ca: 'root',
+                    serialHex: '01' }) &&
          !refused(realmState, '/admin/pki', { action: 'issue' }),
-         'the PKI: the Root and the service branches refused, a realm\'s ' +
-         'issue allowed');
+         'the PKI: the Root, a revocation on its list (#3174) and the ' +
+         'service branches refused, a realm\'s issue and its own ' +
+         'Intermediate\'s list allowed');
     note(refused(realmState, '/admin/keys/export', { key: 'tls-server' }) &&
          refused(realmState, '/admin/keys',
                  { action: 'export', key: 'tls-server' }) &&

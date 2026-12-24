@@ -305,6 +305,8 @@ interface Row {
   unattended: string;
   notBefore: string;
   seq: number;
+  /** What each DN was stored as (`agent_party.ts`), for the write. */
+  bound?: Record<string, string>;
 }
 
 interface Store {
@@ -607,8 +609,8 @@ class DirectoryStore {
    * @param entry - `{ dn, attributes }` from the directory, or null
    * @returns the row, or null
    */
-  static rowFrom(entry: { dn?: string,
-      attributes?: Record<string, unknown> } | null): Row | null {
+  static rowFrom(entry: { dn?: string, attributes?: Record<string, unknown>,
+      bound?: Record<string, string> } | null): Row | null {
     helpers.log.debug("Entering DirectoryStore.rowFrom().");
     const attributes = (entry && entry.attributes) || {};
     const concept = DomainMap.fromEntry('AgentDelegation', attributes,
@@ -642,6 +644,9 @@ class DirectoryStore {
       notBefore: String(concept.notBefore || ''),
       seq: 0
     };
+    if (entry && entry.bound) {
+      row.bound = entry.bound;
+    }
     helpers.log.debug("Leaving DirectoryStore.rowFrom().");
     return row;
   }
@@ -772,7 +777,7 @@ class DirectoryStore {
   write(row: Row): void {
     this.log.debug("Entering DirectoryStore.write().");
     const ok = this.credentials.delegationStore('writeDelegationEntry',
-      [row.id, DirectoryStore.attributesOf(row)]);
+      [row.id, DirectoryStore.attributesOf(row), row.bound]);
     if (ok !== true) {
       this.log.debug("Leaving DirectoryStore.write(). Not stored.");
       throw new Error('The delegation was not stored.');

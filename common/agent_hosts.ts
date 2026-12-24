@@ -78,6 +78,7 @@ import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
+import agentParty = require('./agent_party');
 import AgentStore = require('./agent_store');
 import writeScope = require('../persistence/write_scope');
 
@@ -92,6 +93,9 @@ const NAME_OWNER = 'Name an owner.';
 const NAME_OWNER_DN = 'Name an owner by distinguished name.';
 
 const NAME_OPERATOR_DN = 'Name an operator by distinguished name.';
+
+const NAME_SOMEBODY = 'Name owners and operators that are in this directory. ' +
+  'In a service of several cells, name a person in the cell they are homed in.';
 
 const NAME_ROLES = 'Name the roles as a list.';
 
@@ -189,6 +193,8 @@ interface HostDeps {
   now(): number;
   hosts: AgentStore<HostRow>;
   sessions: AgentStore<SessionRow>;
+  /** Whom an owner or an operator names. */
+  party: Pick<typeof agentParty, 'bind' | 'now' | 'keys' | 'isSomebody'>;
   /** Whether a token this service issued has been revoked. */
   revoked(jti: string): boolean;
   /** The statistics, which keep what a dropped row counted. */
@@ -400,7 +406,8 @@ const HOST_ROWS = {
   indexBy: function (row: HostRow): string[] {
     return (row.clientId ? ['client:' + row.clientId] : [])
       .concat(row.owners.concat(row.operators).map(function (dn) {
-        return 'steward:' + stewardKey(dn);
+        return 'steward:' + (agentParty.AgentParty.keyOf(dn) ||
+          stewardKey(dn));
       }));
   },
   mergeRow: mergeHost
@@ -542,6 +549,7 @@ class AgentHosts {
       },
       hosts: sharedHosts,
       sessions: sharedSessions,
+      party: agentParty,
       revoked: function (jti: string): boolean {
         return !!require('./admin_stats').isRevoked(jti);
       },
@@ -559,12 +567,13 @@ class AgentHosts {
    *
    * @returns stores no other instance sees
    */
-  static localStores(): Pick<HostDeps, 'hosts' | 'sessions'> {
+  static localStores(): Pick<HostDeps, 'hosts' | 'sessions' | 'party'> {
     helpers.log.debug("Entering AgentHosts.localStores().");
     helpers.log.debug("Leaving AgentHosts.localStores().");
     return {
       hosts: AgentStore.local<HostRow>(HOST_ROWS),
-      sessions: AgentStore.local<SessionRow>(SESSION_ROWS)
+      sessions: AgentStore.local<SessionRow>(SESSION_ROWS),
+      party: agentParty.AgentParty.asWritten()
     };
   }
 
@@ -787,6 +796,36 @@ class AgentHosts {
     return out;
   }
 
+  // Where the parties a row names are now, and what a row stores of a list
+  // of them (`agent_party.ts`).
+  private placesOf(stored: string[]): string[] {
+    const { log, party } = this.deps;
+    log.debug("Entering AgentHosts.placesOf().");
+    log.debug("Leaving AgentHosts.placesOf().");
+    return stored.map((one) => party.now(one));
+  }
+
+  // Refuses a list that brings a name nobody has. One the row holds already
+  // may be sent back.
+  private nobodyIn(dns: string[], held: string[]):
+      Refused | null {
+    const { log, party } = this.deps;
+    log.debug("Entering AgentHosts.nobodyIn().");
+    const had = held.concat(this.placesOf(held)).map((one) =>
+      this.dnKey(one));
+    const missing = dns.some((one) => had.indexOf(this.dnKey(one)) < 0 &&
+      !party.isSomebody(one));
+    log.debug("Leaving AgentHosts.nobodyIn(). " + missing);
+    return missing ? this.refuse('STS-AGENT-0872', NAME_SOMEBODY) : null;
+  }
+
+  private boundOf(dns: string[]): string[] {
+    const { log, party } = this.deps;
+    log.debug("Entering AgentHosts.boundOf().");
+    log.debug("Leaving AgentHosts.boundOf().");
+    return dns.map((one) => party.bind(one));
+  }
+
   /**
    * The host a caller is allowed to see, with its counters. The
    * session ids are not in it.
@@ -802,8 +841,8 @@ class AgentHosts {
     const out = {
       id: row.id,
       displayName: row.displayName,
-      owners: row.owners.slice(),
-      operators: row.operators.slice(),
+      owners: this.placesOf(row.owners),
+      operators: this.placesOf(row.operators),
       roles: row.roles.slice(),
       clientId: row.clientId,
       spiffeIds: row.spiffeIds.slice(),
@@ -1116,6 +1155,11 @@ class AgentHosts {
       }
       operators = parsed.values;
     }
+    const nobody = this.nobodyIn(owners.values.concat(operators), []);
+    if (nobody) {
+      log.debug("Leaving AgentHosts.create(). Nobody by that name.");
+      return nobody;
+    }
     let roles: string[] = [];
     if (this.has(body, 'roles')) {
       const parsed = this.parseTextList(body.roles, NAME_ROLES,
@@ -1167,8 +1211,8 @@ class AgentHosts {
     const row: HostRow = {
       id: stsCrypto.randomUuid(),
       displayName: displayName,
-      owners: owners.values,
-      operators: operators,
+      owners: this.boundOf(owners.values),
+      operators: this.boundOf(operators),
       roles: roles,
       clientId: clientId,
       spiffeIds: spiffeIds,
@@ -1437,7 +1481,8 @@ class AgentHosts {
     log.debug("Entering AgentHosts.ownership().");
     const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
     log.debug("Leaving AgentHosts.ownership(). " + !!row);
-    return row ? { id: row.id, owners: row.owners.concat(row.operators) }
+    return row ? { id: row.id,
+      owners: this.placesOf(row.owners.concat(row.operators)) }
       : null;
   }
 
@@ -1453,8 +1498,8 @@ class AgentHosts {
     log.debug("Entering AgentHosts.stewards().");
     const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
     log.debug("Leaving AgentHosts.stewards(). " + !!row);
-    return row ? { id: row.id, owner: row.owners.slice(),
-      operator: row.operators.slice() } : null;
+    return row ? { id: row.id, owner: this.placesOf(row.owners),
+      operator: this.placesOf(row.operators) } : null;
   }
 
   /**
@@ -1465,10 +1510,11 @@ class AgentHosts {
    * @returns whether one does
    */
   ownsAny(dns: string[]): boolean {
-    const { log, hosts } = this.deps;
+    const { log, hosts, party } = this.deps;
     log.debug("Entering AgentHosts.ownsAny().");
     const yes = dns.some(function (dn) {
-      return hosts.count('steward:' + stewardKey(dn)) > 0;
+      return party.keys(stewardKey(dn)).some((key) =>
+        hosts.count('steward:' + key) > 0);
     });
     log.debug("Leaving AgentHosts.ownsAny(). " + yes);
     return yes;
@@ -1482,11 +1528,12 @@ class AgentHosts {
    * @returns the hosts
    */
   stewardedBy(dns: string[]): HostView[] {
-    const { log, hosts } = this.deps;
+    const { log, hosts, party } = this.deps;
     log.debug("Entering AgentHosts.stewardedBy().");
     const ids = new Set<string>();
     dns.forEach(function (dn) {
-      hosts.keys('steward:' + stewardKey(dn)).forEach((id) => ids.add(id));
+      party.keys(stewardKey(dn)).forEach((key) =>
+        hosts.keys('steward:' + key).forEach((id) => ids.add(id)));
     });
     const out: HostView[] = [];
     ids.forEach((id) => {
@@ -1614,6 +1661,12 @@ class AgentHosts {
       }
       operators = parsed.values;
     }
+    const nobody = this.nobodyIn(owners.concat(operators),
+      row.owners.concat(row.operators));
+    if (nobody) {
+      log.debug("Leaving AgentHosts.update(). Nobody by that name.");
+      return nobody;
+    }
     let roles = row.roles;
     if (this.has(body, 'roles')) {
       const parsed = this.parseTextList(body.roles, NAME_ROLES,
@@ -1667,8 +1720,8 @@ class AgentHosts {
     }
     const next: Record<string, unknown> = {
       displayName: displayName,
-      owners: owners,
-      operators: operators,
+      owners: this.boundOf(owners),
+      operators: this.boundOf(operators),
       roles: roles,
       spiffeIds: spiffeIds,
       clientId: clientId

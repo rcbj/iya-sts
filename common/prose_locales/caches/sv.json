@@ -555,6 +555,18 @@
     "en": "37ee5778f968cdd3",
     "text": "Ingen utgång: ersätts så snart dess post ändras (postens byte jämförs vid varje användning) och tas bort med posten; sparas aldrig beständigt."
   },
+  "caches.store.ldap.agent-index.title": {
+    "en": "88675234d8dc7f16",
+    "text": "Katalogindex över agenters autentiseringsuppgifter"
+  },
+  "caches.store.ldap.agent-index.description": {
+    "en": "9d3d2a00b919d54c",
+    "text": "Varje referens till en autentiseringsuppgift som en agent registrerar, till dess post under ou=agents, så att registret inte läses när en OAuth-klients agent söks vid tokenslutpunkten (#3028)."
+  },
+  "caches.store.ldap.agent-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "En post läses om vid den första uppslagningen efter att den skrevs, i varje process. Ett index per sfär."
+  },
   "caches.store.ldap.credential-tallies.title": {
     "en": "41d340493639d53a",
     "text": "Personer och innehavare av behörighetsuppgifter, räknade"
@@ -570,6 +582,18 @@
   "caches.store.ldap.credential-tallies.lifetime": {
     "en": "e89a24bb9d11f866",
     "text": "Tills något under sfärens ou=users skrivs, och i en process som håller katalogen som ett fönster mot lagret högst tio sekunder."
+  },
+  "caches.store.ldap.delegation-index.title": {
+    "en": "f2b1bba782b45424",
+    "text": "Katalogindex över delegeringar"
+  },
+  "caches.store.ldap.delegation-index.description": {
+    "en": "c870c70e9942855e",
+    "text": "Delegeringsrelationerna efter vem var och en namnger, så att en tokenbegäran hittar en utan att läsa varje post under ou=delegations (#3028)."
+  },
+  "caches.store.ldap.delegation-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "En post läses om vid den första uppslagningen efter att den skrevs, i varje process. Ett index per sfär."
   },
   "caches.store.ldap.device-index.title": {
     "en": "cb268f1d4224510b",
@@ -668,8 +692,8 @@
     "text": "Upprätthållen: 64 behållarlistningar per sfär, där den äldsta släpps och gås igenom igen nästa gång den efterfrågas."
   },
   "caches.store.ldap.subtree-listings.lifetime": {
-    "en": "57e3e963207e4be2",
-    "text": "Tills en post under behållaren läggs till, tas bort eller skrivs utan att det anges var; en post per listad behållare."
+    "en": "03bcef903fcff157",
+    "text": "Tills något skrivs utan att det anges var. En post som skrivs under behållaren läses om för sig."
   },
   "caches.store.ldap.username-index.title": {
     "en": "f619a8c6ea91bc8f",

@@ -158,7 +158,7 @@
   "everyArrivalB": ".",
   "headingSignalsFrom": "Shared Signals mula sa partner na ito",
   "signalsSignsIn": "Ang mga CAEP at RISC event ng partner tungkol sa mga taong sina-sign in nito. Ang na-verify ay inaaksyunan ayon sa pinapayagan ng <code>signal-response</code> policy — bilang default, tinatapos ang mga session na binuksan ng relasyong ITO para sa tao, at sa <code>account-disabled</code> hinaharang ang mga sign-in nito sa kanila hanggang sa <code>account-enabled</code> nito. Hindi apektado ang lokal na sign-in at ang bawat ibang partner.",
-  "signalsOnly": "Walang sina-sign in ang partner na ito: nagpapadala lang ito ng mga CAEP at RISC event. Bilang default, itinatala lang ang mga ito at wala nang iba, maliban sa compliance ng device, na itinatakda. Ang mga tao nito ay ang mga naka-link dito sa ibaba (<code>&lt;iss&gt; &lt;sub&gt;</code>, o <code>opaque &lt;id&gt;</code>), o tinutugma ayon sa email kapag naka-on ang <code>fedSignalEmailMatch</code>.",
+  "signalsOnly": "Walang sina-sign in ang partner na ito: nagpapadala lang ito ng mga CAEP at RISC event. Bilang default, itinatala lang ang mga ito at wala nang iba, maliban sa compliance ng device, na itinatakda, at sa isang AI na ahenteng iniulat na nakompromiso, na sinususpinde. Ang mga tao nito ay ang mga naka-link dito sa ibaba (<code>&lt;iss&gt; &lt;sub&gt;</code>, o <code>opaque &lt;id&gt;</code>), o tinutugma ayon sa email kapag naka-on ang <code>fedSignalEmailMatch</code>.",
   "receiving": "Tumatanggap",
   "yes": "oo",
   "noSignalsOff": "hindi — naka-off ang fedSignalsEnabled",

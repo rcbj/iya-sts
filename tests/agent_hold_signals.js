@@ -80,8 +80,9 @@ function restoreEmit(signals, owned, original) {
 
 async function run(t) {
   log.debug('Entering run().');
-  ldap.createUser(USER, { invent: false, attributes: { cn: USER,
+  const made = ldap.createUser(USER, { invent: false, attributes: { cn: USER,
     givenName: 'Hold', sn: 'Signal', mail: USER + '@example.test' } });
+  const person = String((made && made.dn) || '');
   const seen = [];
   const owned = Object.prototype.hasOwnProperty.call(
     agentSignals, 'emit');
@@ -99,13 +100,13 @@ async function run(t) {
     const first = seen[0] || {};
     t.check(placed && placed.ok === true && seen.length === 1 &&
       first.type === 'hold-placed' &&
-      first.subject === USER &&
+      person && first.subject === person &&
       first.subject !== FORGED_SUBJECT &&
       first.subject !== 'forged' &&
       hold && first.realm === hold.realm &&
       first.realm !== 'somewhere-else' &&
       first.holdId === hold.id && first.hostId === hold.hostId,
-      '1. place emits one hold-placed, subject the user id, naming the ' +
+      '1. place emits one hold-placed, subject the user, naming the ' +
         'hold and its host',
       JSON.stringify({ seen: seen, placed: placed }));
     const cleared = await holds.restore({
@@ -122,7 +123,7 @@ async function run(t) {
     const placedEvent = seen[0] || {};
     t.check(cleared && cleared.ok === true && seen.length === 2 &&
       again.type === 'hold-restored' &&
-      again.subject === USER &&
+      again.subject === person &&
       again.subject !== FORGED_SUBJECT &&
       again.holdId === placedEvent.holdId &&
       placedEvent.type === 'hold-placed',

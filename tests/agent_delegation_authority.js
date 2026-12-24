@@ -152,7 +152,10 @@ function elsewhere(id, change, as) {
   const entry = credentials.delegationStore('readDelegationEntry', [id]);
   const attributes = {};
   Object.keys(entry.attributes).forEach(function (name) {
-    attributes[name] = entry.attributes[name].slice();
+    // As the entry holds it: a DN is stored with whose it was.
+    attributes[name] = entry.attributes[name].map(function (value) {
+      return entry.bound[String(value).toLowerCase()] || value;
+    });
   });
   let dn = entry.dn;
   if (as) {

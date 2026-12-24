@@ -6232,8 +6232,8 @@
     "text": "Prefix för federerade användarnamn"
   },
   "federation.usernamePrefix|description": {
-    "en": "81424ee1cba2373a",
-    "text": "Sätts framför namnet som en `link-at-first-sign-in`-bekräftelse slår upp, och namnet som `any-existing` matchar, efter att värdet har valts och kortats till delen före det sista `@`. TOMT som standard, så att ett partnersubjekt `alice@partner.example` bekräftar den lokala `alice`. Ange det (till exempel `fed-`) när uppslagningen inte får träffa en lokal person. En post som en inloggning skapar under `link-at-first-sign-in` eller `jit-namespaced` är `<relationship>~<subject>` i båda fallen, och prefixet är inte en del av det namnet."
+    "en": "cae754eed9206602",
+    "text": "Sätts framför namnet som en `link-at-first-sign-in`-bekräftelse slår upp, och namnet som `any-existing` matchar, efter att värdet har valts och kortats till delen före det sista `@`. Ett värde som en post här har i sin helhet kortas inte. TOMT som standard, så att ett partnersubjekt `alice@partner.example` bekräftar den lokala `alice`. Ange det (till exempel `fed-`) när uppslagningen inte får träffa en lokal person. En post som en inloggning skapar under `link-at-first-sign-in` eller `jit-namespaced` är `<relationship>~<subject>` i båda fallen, och prefixet är inte en del av det namnet."
   },
   "federation.loginButtons|label": {
     "en": "712a94d0c664c839",
@@ -8332,8 +8332,8 @@
     "text": "Begärda anspråk"
   },
   "oid4vp.claims|description": {
-    "en": "4591b11de4d5e5c7",
-    "text": "Verifierns STARTbegäran, och — det här är det som är värt att veta — målet som dess Reset återgår till. Det är inte den levande listan: /admin/vc-verifier-config äger den, och kopierar detta vid start. Att ändra det här ändrar alltså vad nästa Reset ger, och begäran på nätet först när den Reset trycks (eller POST /admin-api/verifier-request/reset anropas). Det är ett återställningsmål snarare än ett levande värde med avsikt: en driftsättning som konfigurerade detta ska få SIN lista tillbaka från Reset och inte katalogens standardvärden. Ett anspråk som den här utfärdaren inte skapar är en legitim sak att be om och är hur vägen \"inte uppfyllt\" nås."
+    "en": "244ecf8e468eab1e",
+    "text": "Verifierns STARTbegäran, och — det här är det som är värt att veta — målet som dess Reset återgår till. Det är inte den levande listan: /admin/vc-verifier-config äger den, och kopierar detta vid start. Att ändra det här ändrar alltså vad nästa Reset ger, och begäran på nätet först när den Reset trycks (eller POST /admin-api/verifier-request/defaults anropas). Det är ett återställningsmål snarare än ett levande värde med avsikt: en driftsättning som konfigurerade detta ska få SIN lista tillbaka från Reset och inte katalogens standardvärden. Ett anspråk som den här utfärdaren inte skapar är en legitim sak att be om och är hur vägen \"inte uppfyllt\" nås."
   },
   "oid4vp.presentationRequestTtlS|label": {
     "en": "1686a3d4983e6c6b",
@@ -8558,6 +8558,14 @@
   "oid4vci.didHolderBinding|description": {
     "en": "89f8d541b4738289",
     "text": "De credential-konfigurationer vars credentials binds till personens DID i stället för till en nyckel. För var och en som anges måste plånbokens bevis ange sin nyckel med ett kid som är en did:jwk- eller did:key-URL som personen har bevisat på sin sida Self-issued IDs (en administratörs post räcker inte), och credentialen bär det DID:et: cnf.kid i en dc+sd-jwt, credentialSubject.id, sub och cnf.kid i en jwt_vc_json, credentialSubject.id i en ldp_vc. Metadata anger did:jwk och did:key för den. Varje kopia i en batch bär samma DID, så de kan kopplas till varandra — det är priset. Tom binder varje konfiguration till en nyckel, som tidigare. did:web erbjuds inte."
+  },
+  "oid4vci.agentCredentials|label": {
+    "en": "97e34f47b9cee2ea",
+    "text": "Autentiseringsuppgifter för agenter"
+  },
+  "oid4vci.agentCredentials|description": {
+    "en": "2ce4264d08c4d9f3",
+    "text": "Om den här utfärdaren erbjuder ytterligare två dc+sd-jwt-konfigurationer: AgentCredential, om en agent i agentregistret, och DelegationCredential, om en delegering till en agent. AV som standard. Var och en utfärdas bara till agenten själv, till dess ägare eller till en administratör, utifrån den verifierade åtkomsttoken i alla lägen; Credential Request anger vilken (agent_id, delegation_id). Den beviljar ingenting: en verifierare här läser registret igen, och statuslistan säger avstängd eller ogiltig så snart registret gör det. Typerna är tjänstens egna."
   },
   "did.personPublishing|label": {
     "en": "e68b6af2230600ec",
@@ -9278,6 +9286,22 @@
   "scim.protectAdministrators|description": {
     "en": "4eb32f124b42b255",
     "text": "PÅ som standard: /scim/v2 nekar, från varje anropare — även en Security Administrator — varje skrivning av en grupp som ger en av den här tjänstens egna roller i den här sfären (konsolens admin.readGroup, admin.writeGroup och admin.securityGroup, grupperna som namnges av roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup och roles.pivKeyRecoveryGroup, och grupperna som SSF- och rapportrollerna listar: ett skapande, ett skapande eller namnbyte som namnger en av dem, en PUT, en PATCH, en borttagning, även inuti en Bulk) och varje ändring eller borttagning av User för en person som har en konsolroll här eller är sfärens bootstrap-administratör, med 403 och ett SCIM-Error. Läsningar är oförändrade. Så kan en SCIM-klient, hur den än är avgränsad, inte göra någon till administratör för den här sfären eller ändra en. AV tillåts de skrivningarna som före 1.2.0, och Security Administrator-gruppen och dess innehavare kräver fortfarande en anropare som har SECURITY_ADMIN."
+  },
+  "scim.agents|label": {
+    "en": "f53f66dfface21fd",
+    "text": "Resursen Agent"
+  },
+  "scim.agents|description": {
+    "en": "4dab52abf0a8ae94",
+    "text": "Om /scim/v2/Agents svarar, och om /ResourceTypes och /Schemas listar resursen Agent. AV som standard. En skrivning går genom åtgärderna i /admin-api/agents: utöver scim:write har anroparen ADMIN_WRITE, eller äger eller driver agenten; en agent avvisas, och varje åtgärd granskningsloggas. En läsning kräver ADMIN_READ eller ADMIN_WRITE utöver scim:read, eller att man äger eller driver agenten när det gäller en enda agent. Namnen kommer från ett individuellt Internet-Draft som har gått ut (draft-wzdk-scim-agent-resource-00), inte från en standard, och kan ändras."
+  },
+  "scim.agentGovernance|label": {
+    "en": "fb2ec0a4ced19643",
+    "text": "Styrningstillägg för resursen Agent"
+  },
+  "scim.agentGovernance|description": {
+    "en": "e9f30238c0ee1a0f",
+    "text": "Om en Agent över SCIM bär tillägget i draft-kushwaha-scim-agent-governance-00: livscykelns tillstånd med orsak, självständighetsnivån och när agenten är giltig. AV som standard, och utan verkan utan scim.agents. Att skriva ett tillstånd utför samma åtgärd som /admin-api/agents, med samma kontroller. En agent som har avslutats läses då som archived, och en som tagits bort över SCIM går fortfarande inte att hitta. Namnen kommer från ett individuellt Internet-Draft och kan ändras."
   },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
@@ -11434,6 +11458,14 @@
   "audit.maxEvents|description": {
     "en": "b782ff490e6009af",
     "text": "Hur många granskningshändelser /admin/audit behåller innan de äldsta tas bort. Det som tagits bort RÄKNAS och visas, så att en avkortad logg säger att den är avkortad i stället för att antyda att gränsen är allt som någonsin funnits. En sänkning gäller från nästa händelse för det sidan visar. Där loggen lagras i en databas tar lagringstiden bort överskottet, men lagret behåller minst de 1000 senaste händelserna och alla händelser från de senaste trettio dagarna i varje sfär."
+  },
+  "audit.retentionDays|label": {
+    "en": "ce5aec6c888f939f",
+    "text": "Behåll varje händelse i (dagar)"
+  },
+  "audit.retentionDays|description": {
+    "en": "4d95da35dcc4f0da",
+    "text": "Varje granskningshändelse i sfären behålls minst så här länge i databasen, vad audit.maxEvents än säger; 184 täcker varje sexmånadersperiod. 0, standardvärdet, överlåter det åt det antalet. Varje sfär ställer in sitt eget. Sidan visar fortfarande de senaste audit.maxEvents. Där loggen inte lagras i en databas avgör antalet, och de händelser som det tar bort i förtid räknas och visas."
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",
@@ -14487,6 +14519,22 @@
     "en": "807b209cdd2761ef",
     "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
   },
+  "portalPages.agentDelegations|label": {
+    "en": "983e6f630e20f848",
+    "text": "Visa Agentdelegeringar"
+  },
+  "portalPages.agentDelegations|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.agentSponsorships|label": {
+    "en": "31251329542b46f6",
+    "text": "Visa Agentsponsring"
+  },
+  "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "Visa Logga in en enhet"
@@ -14852,8 +14900,120 @@
     "text": "Kräv ett aktuellt attestWorkload-sammandrag"
   },
   "agents.requireAttestation|description": {
-    "en": "e4dc733bbc60ce34",
-    "text": "På, en SPIFFE-legitimation löses inte upp om den saknar ett attestWorkload-sammandrag som inte har gått ut (STS-AGENT-0015). Av, standardvärdet, lämnar upplösningen oförändrad. En läsning som misslyckas behandlas inte som av."
+    "en": "3874fdf60de84996",
+    "text": "På utfärdas inget till en agent, och dess SPIFFE-autentiseringsuppgifter löses inte upp, om inte någon av dem har en attestWorkload-hashsumma som inte har gått ut. Av, standardvärdet, krävs ingen hashsumma av en agent som saknar en; en agent som har någon behöver fortfarande en aktuell. En läsning som misslyckas leder till avvisning. Bara en säkerhetsadministratör får ändra detta."
+  },
+  "agents.unassessedRisk|label": {
+    "en": "94c8c8d61a129567",
+    "text": "Risk för en agent som ingen har bedömt"
+  },
+  "agents.unassessedRisk|description": {
+    "en": "b20017674d1a1a94",
+    "text": "Vad agentauktoriseringspolicyn får veta om en agent som saknar riskbedömning: LOW, MEDIUM eller HIGH, som policyn behandlar som vilken annan nivå som helst, eller refuse, som inte utfärdar något till den och inte godtar någon av dess token förrän den har bedömts. En agents eget värde ersätter det här. Poster som inte kan läsas leder till avvisning vad detta än säger. Bara en säkerhetsadministratör får ändra detta."
+  },
+  "agents.operationClasses|label": {
+    "en": "f0837e89b7f3a71f",
+    "text": "Åtgärdsklasser"
+  },
+  "agents.operationClasses|description": {
+    "en": "91c63f56b45136e4",
+    "text": "Vad en åtgärd gör, som åtgärd=klass: read, reversible eller consequential. Åtkomstpolicyn om AI-agenter (agent-authorization) säger vilka klasser en agent kör på egen hand: read och reversible om den inte ändras. En åtgärd av någon annan klass kräver att en person godkänner just den handlingen, och det gör även en som inte anges här. Tomt, standardvärdet, kräver alla åtgärder det. En agent eller en delegering kan bara göra en åtgärd strängare. Bara en säkerhetsadministratör får ändra detta."
+  },
+  "agents.neverOperations|label": {
+    "en": "bf7ed8478cf1df35",
+    "text": "Åtgärder som ingen agent får utföra"
+  },
+  "agents.neverOperations|description": {
+    "en": "2e7bb8197d2f04c4",
+    "text": "Nekas varje agent i sfären, vad dess delegering än tillåter och vem som än godkänner. Jämförs utan hänsyn till skiftläge. En omfattning med samma namn nekas också. Bara en säkerhetsadministratör får ändra detta."
+  },
+  "agents.neverResources|label": {
+    "en": "49c7d60ebfb2a099",
+    "text": "Resurser som ingen agent får använda"
+  },
+  "agents.neverResources|description": {
+    "en": "680821cb2b79fa1b",
+    "text": "Nekas varje agent i sfären, vad dess delegering än tillåter och vem som än godkänner: en målgrupp eller resurs som är någon av dessa eller börjar med någon av dem. En som innehåller ett kommatecken kan inte skrivas här; ange den på agenten. Bara en säkerhetsadministratör får ändra detta."
+  },
+  "agents.reviewIntervalDays|label": {
+    "en": "9b92092b4b98934d",
+    "text": "Granska agenter var (dagar)"
+  },
+  "agents.reviewIntervalDays|description": {
+    "en": "464369c8d6a26bed",
+    "text": "Hur ofta en agent och dess delegeringar granskas: bekräftas, snävas in eller avslutas av en administratör som inte är dess ägare, ställföreträdare eller operatör. Agentens ansvariga och administratörerna påminns två veckor innan och meddelas när granskningen är försenad. 0, standardvärdet, innebär ingen granskning om agenten inte har ett eget intervall. En ändring gäller från varje agents nästa granskning."
+  },
+  "agents.accountablePerson|label": {
+    "en": "85ed77ed86313169",
+    "text": "Person som ansvarar för agenterna"
+  },
+  "agents.accountablePerson|description": {
+    "en": "1ed6103448f69e4f",
+    "text": "Användarnamnet på den enda person som läser och undertecknar ansvarsredovisningen för sfärens agenter i användarportalen. Tomt, standardvärdet, undertecknar ingen den. Det ger ingen rätt över en agent. Bara en säkerhetsadministratör får ändra detta."
+  },
+  "agents.auditTrailExport|label": {
+    "en": "02ba8c3ba15e90a6",
+    "text": "Exportera en agents granskningsspår (draft-sharif-agent-audit-trail-12)"
+  },
+  "agents.auditTrailExport|description": {
+    "en": "4ab9c2b1ad7bce67",
+    "text": "På kan en administratör exportera det som sfären har om en agent eller en session som en kedja av signerade poster som en annan part kan kontrollera, på /admin-api/agent-audit-trail. Formatet är det i draft-sharif-agent-audit-trail-12, ett individuellt Internet-Draft som kan ändras. Tjänsten skriver posterna, aldrig agenten. Av, standardvärdet, exporteras ingenting."
+  },
+  "agents.decisionRetentionDays|label": {
+    "en": "7825e1c0336d81d0",
+    "text": "Behåll beslut om agenter (dagar)"
+  },
+  "agents.decisionRetentionDays|description": {
+    "en": "6370930f1f7960d2",
+    "text": "Hur länge posten om varför en agent tilläts eller nekades behålls. 184 täcker varje sexmånadersperiod. En post behåller den tid som gällde när den skrevs. agents.decisionsKept begränsar hur många de är, och det som därför tas bort tidigare räknas, granskningsloggas och visas med besluten."
+  },
+  "agents.decisionsKept|label": {
+    "en": "ced5d6cb1461c54f",
+    "text": "Högsta antal beslut om agenter som behålls"
+  },
+  "agents.decisionsKept|description": {
+    "en": "41b8fadcb59753b4",
+    "text": "Hur många sådana poster sfären har. Varje process håller dem i minnet, ungefär en kilobyte vardera. Därutöver tas den äldsta tiondelen bort, högst 1 000 åt gången."
+  },
+  "agents.personDelegationDepth|label": {
+    "en": "bd1fad6ab08dff8d",
+    "text": "Flest agenter i rad som en person får tillåta"
+  },
+  "agents.personDelegationDepth|description": {
+    "en": "2e544e33c9f207d9",
+    "text": "Hur djup en delegering som en person beviljar i användarportalen får vara: hur många agenter som får agera efter varandra med stöd av den, den första och en gateway som växlar token inräknade. En agent som vänder sig till en annan agent genom en sådan gateway behöver 3. Åtkomstpolicyn avvisar en djupare, som en administratör fortfarande kan bevilja. En ändring påverkar inte en delegering som beviljats tidigare."
+  },
+  "agents.approvalLifetimeS|label": {
+    "en": "5f5a14fcd0b8e216",
+    "text": "Livslängd för en begäran om godkännande (sekunder)"
+  },
+  "agents.approvalLifetimeS|description": {
+    "en": "7a2f50382c7145dc",
+    "text": "Hur länge en transaktion som en agent ber en person godkänna väntar. Efter halva tiden går en begäran som den första godkännaren inte har besvarat till reservgruppen, om det finns en."
+  },
+  "agents.approvalAuthenticationAgeS|label": {
+    "en": "eb98035273343069",
+    "text": "Äldsta inloggning som får godkänna (sekunder)"
+  },
+  "agents.approvalAuthenticationAgeS|description": {
+    "en": "6c18310f51ec2617",
+    "text": "En person vars inloggning är äldre än så loggar in igen innan en agents transaktion godkänns."
+  },
+  "agents.approvedTokenLifetimeS|label": {
+    "en": "1e8906bd767c0710",
+    "text": "Livslängd för token för en godkänd transaktion (sekunder)"
+  },
+  "agents.approvedTokenLifetimeS|description": {
+    "en": "c9990b957c40f5a4",
+    "text": "Den längsta tid en åtkomsttoken som utfärdas för en godkänd transaktion lever. Ingen uppdateringstoken utfärdas tillsammans med den."
+  },
+  "agents.transactionTokenLifetimeS|label": {
+    "en": "fc69f5b66e37f490",
+    "text": "Livslängd för Transaction Token (sekunder)"
+  },
+  "agents.transactionTokenLifetimeS|description": {
+    "en": "c6e29c626c871aa5",
+    "text": "Den längsta tid en Transaction Token lever. En ersättare lever aldrig längre än den token som den ersätter."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

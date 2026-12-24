@@ -115,6 +115,10 @@
     "en": "0042ecdb060ae12e",
     "text": "删除。"
   },
+  "scim.endpoints.agents": {
+    "en": "43b42849d53f5848",
+    "text": "代理（scim.agents，默认关闭）：代理登记册，通过 /admin-api/agents 的操作进行，供有权执行这些操作的人使用。"
+  },
   "scim.endpoints.groups": {
     "en": "228c8cdc3717f718",
     "text": "组，其成员同样从 member、uniqueMember 和 memberUid 解析。"

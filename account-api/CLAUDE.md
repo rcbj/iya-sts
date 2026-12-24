@@ -122,7 +122,10 @@ but not for this:
 3. not expired (`0003`); RFC 9068 section 4: `at+jwt` (`0004`), an issuer this
    realm publishes at the address the request reached (`0005`), the audience
    this realm's `/account-api` (`0006`, 403);
-4. not revoked or disowned, the person not disabled (`0007`), and the sign-on
+4. not revoked or disowned, the person not disabled (`0007`), their
+   registration status one that signs in (`STS-SREG-0014`), an agent's
+   delegation not ended (`0007`), all through `common/token_standing.ts` as
+   at the other two APIs, 503 where it cannot be read (`0102`); and the sign-on
    session it was issued on still live (`0008`) — the management API's three
    checks (#36, #446). A token the registry forgot (it is capped) answers no
    session and is honoured until it expires, for that API's reason;

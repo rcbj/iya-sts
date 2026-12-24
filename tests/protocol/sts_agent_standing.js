@@ -586,7 +586,9 @@ async function risenAsShipped(w, alice) {
   await started(alice, agent);
   const assess = (score) => kit.admin(BASE, '/agent-risk/assess',
     { agent: agent.id, score: score });
-  for (const when of ['', ' after a review']) {
+  // The first refusal is a new kind of error too. A review makes it a known
+  // one, and then only the risk can end the approval.
+  for (const [when, reason] of [['', 'error'], [' after a review', 'risk']]) {
     runs(await agent.act({}, {}, NEXT), '13.' + when + ' it runs');
     await assess(10);
     const denied = await agent.act();
@@ -597,7 +599,7 @@ async function risenAsShipped(w, alice) {
       'it', function () {
       assert.ok(!exchangeKit.issued(denied) && !pending(denied),
                 denied.text.slice(0, 300));
-      assert.deepStrictEqual([row.state, row.reason], ['ended', 'risk']);
+      assert.deepStrictEqual([row.state, row.reason], ['ended', reason]);
     });
     asks(next, '13.' + when + ' and at a LOW risk the next asks her');
     await kit.admin(BASE, '/agent-standing/restore', { id: row.id });

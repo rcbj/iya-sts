@@ -2048,7 +2048,7 @@ class WsTrust {
     const scope = this.credentialScope(doc);
     const ut = this.firstOwnedByRequester(scope, 'UsernameToken');
     if (ut) {
-      const user = textByLocal(ut, 'Username');
+      let user = textByLocal(ut, 'Username');
       // VERBATIM (#1466, ASVS 5.0.0 6.2.8): `textByLocal()` trims, and a
       // password is what the person typed, spaces included.
       const passwordElement = helpers.firstByLocal(ut, 'Password');
@@ -2072,6 +2072,9 @@ class WsTrust {
       if (app) {
         return this.applicationSecretCredential(app, user, pass);
       }
+      // The person the typed name is, resolved once and before anything is
+      // checked (#3215).
+      user = helpers.signInNameOf(user);
       // THE CREDENTIAL (2026-09-06). One call, both modes — `credentials.js`
       // still refuses the reserved string `invalid` in development, which is
       // what this branch used to do on its own, and verifies against the hashed
