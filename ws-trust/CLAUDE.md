@@ -727,7 +727,12 @@ within `exp` / `nbf`, the realm's OAuth issuer (#480), and a subject this
 realm knows. Its refusals are the requester's — `wst:FailedAuthentication`,
 `wst:ExpiredData` for an expired one — under the delegated JWT's codes
 (`0026`–`0028`). An accepted one is a credential issued earlier, so a SAML
-assertion issued on it states PreviousSession, as on an assertion. A JWT
+assertion issued on it states PreviousSession, as on an assertion. **A JWT
+that names a key (`cnf`) is a credential only with proof of it**
+(`unprovedConfirmation()`, product): one bound to a client certificate on a
+connection made with that certificate, by `mtls.checkBinding()`; one bound to
+any other key is refused, since a SOAP request has no place for the proof
+(`STS-WSTRUST-0088`). A JWT
 inside OnBehalfOf / ActAs is NOT read as the requester's
 (`insideAnotherPartysToken()`), and `homeNameOf()` reads its `sub` to place
 the request in a deployment of cells.

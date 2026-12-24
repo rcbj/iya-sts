@@ -3066,6 +3066,7 @@ Raised from: ws-trust/.
 | `STS-WSTRUST-0085` | A WS-Trust request did not match its application's wstrustSignRequestElements: an expression selected nothing, or selected an element the accepted signature does not reference. Nothing is issued (#1917). | SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 section 12 |
 | `STS-WSTRUST-0086` | A WS-Trust response could not be signed while response signing is on (wstrustSignResponse, or wstrust.signResponse): an expression of wstrustSignResponseElements matched nothing or selected the wsse:Security header itself, the realm's XML signing key has no certificate to reference, or the signature failed. The token is not sent (#1917, #1918). | SOAP Fault wst:RequestFailed (HTTP 500), WS-Trust 1.4 section 11 |
 | `STS-WSTRUST-0087` | A WS-Trust request's signing map (wstrustSignRequestElements) selected more than 256 elements of it. Nothing is issued: the map is held to a bound, because each selected element is a walk of the request (#1917). | SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 section 12 |
+| `STS-WSTRUST-0088` | A JWT presented as a WS-Trust requester's credential names a key (cnf) the request did not prove: the connection was not made with the client certificate it is bound to, or it is bound to a key a SOAP request cannot prove. | SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 section 11 |
 
 ## STS-WSFED
 
