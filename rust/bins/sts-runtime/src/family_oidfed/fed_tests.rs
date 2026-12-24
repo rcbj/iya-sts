@@ -389,6 +389,21 @@ async fn trusted_through_another(units: bool) {
     on.stop().await;
 }
 
+/// The first request of a realm that has no key yet.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_realm_with_no_key_yet_is_its_own_trust_anchor() {
+    for units in [false, true] {
+        let on = Service::start(plain(units)).await;
+        on.realm("fresh", json!({ "oidfed.realmsAreSubordinates": false }));
+        let id = format!("{ROOT}/realm/fresh");
+        let asked = [("sub", id.as_str()), ("trust_anchor", id.as_str())];
+        let said = on.get("/realm/fresh/oidfed/resolve", &asked).await;
+        let said = said.signed("resolve-response+jwt");
+        assert_eq!(said["sub"], json!(id));
+        on.stop().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_mark_and_a_key_are_what_the_last_act_made_them() {
     for units in [false, true] {
