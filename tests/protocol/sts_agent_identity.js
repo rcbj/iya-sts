@@ -1813,7 +1813,7 @@ async function main() {
     assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST,
       unknown.text.slice(0, 300));
     says(unknown, 'Unknown action "nope". The actions are: ' +
-      ACTIONS + '.');
+      ACTIONS + ', clientTokens.');
   });
 
   const hostMade = await act('create', Object.assign(people(), {
