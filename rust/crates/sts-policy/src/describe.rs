@@ -17,6 +17,7 @@ use crate::js;
 use crate::kinds::attributes::AttributePolicy;
 use crate::kinds::authn::AuthnPolicy;
 use crate::kinds::passkey::hint_list;
+use crate::kinds::post_login::PostLoginPolicy;
 use crate::kinds::service_account::ServiceAccountPolicy;
 use crate::ports::Ports;
 
@@ -102,6 +103,18 @@ impl Said<'_> {
     }
 }
 
+/// Said first of a post-login policy where nobody is asked for what it asks.
+pub const NOT_ASKED: &str = "NOT APPLIED YET: this service asks nobody for an \
+    activity after signing in, one that is required included.";
+
+/// Whether a profile asks for an activity that nobody is asked for.
+#[tracing::instrument(level = "debug", skip(ports, profile))]
+pub fn is_unasked(ports: Ports, kind: &str, profile: &Value) -> bool {
+    kind == "postLogin"
+        && PostLoginPolicy::asks(profile)
+        && !ports.env.asks_after_sign_in()
+}
+
 /// `describe(profile)` of the kind with this id, in the realm asked about.
 #[tracing::instrument(level = "debug", skip(ports, profile))]
 pub fn describe(
@@ -146,7 +159,12 @@ pub fn describe(
             said.fill("mail", &tag);
         }
         "attributes" => attributes(ports, realm, &mut said),
-        _ => post_login(&mut said),
+        _ => {
+            if is_unasked(ports, kind, profile) {
+                said.out.push(NOT_ASKED.to_string());
+            }
+            post_login(&mut said);
+        }
     }
     said.out
 }

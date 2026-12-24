@@ -17,9 +17,11 @@
 //! marks every request with the listener it arrived on
 //! ([`crate::ConnectionFacts::listener`]) so that routing can ask.
 
+use std::sync::{Arc, Weak};
+
 use serde_json::{Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
-use sts_core::settings::{row, Settings};
+use sts_core::settings::{row, SettingValue, Settings, WriteRule};
 
 /// The built-in listener.
 pub const MAIN: &str = "main";
@@ -434,8 +436,40 @@ pub fn parse_listeners(
 pub fn service_listeners(
     settings: &Settings,
 ) -> Result<Vec<ListenerDefinition>, DefinitionRefusal> {
-    let raw = settings.value_of("listeners.custom");
-    let (list, problem) = parse_listeners(raw.as_str(), "");
+    judged(settings, settings.value_of("listeners.custom").as_str())
+}
+
+/// The process's half of `processWriteRule()`: listeners that would stop
+/// the next start are refused when they are written.
+struct CustomRule(Weak<Settings>);
+
+impl WriteRule for CustomRule {
+    fn problem(
+        &self,
+        key: &str,
+        parsed: &SettingValue,
+        in_realm: bool,
+    ) -> Option<(String, ErrorCode)> {
+        if key != "listeners.custom" || in_realm {
+            return None;
+        }
+        let settings = self.0.upgrade()?;
+        let no = judged(&settings, parsed.as_str()).err()?;
+        Some((no.message, no.code))
+    }
+}
+
+/// Judges every write of the service's listeners from now on.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn judge_writes(settings: &Arc<Settings>) {
+    settings.add_write_rule(Arc::new(CustomRule(Arc::downgrade(settings))));
+}
+
+fn judged(
+    settings: &Settings,
+    raw: &str,
+) -> Result<Vec<ListenerDefinition>, DefinitionRefusal> {
+    let (list, problem) = parse_listeners(raw, "");
     if let Some(p) = problem {
         return Err(p);
     }
@@ -512,5 +546,19 @@ mod tests {
         );
         let err = service_listeners(&s).err().unwrap();
         assert!(err.message.contains("global.port"));
+    }
+
+    #[test]
+    fn listeners_that_would_stop_the_next_start_are_not_stored() {
+        let s = Arc::new(Settings::new(json!({}), HashMap::new()));
+        judge_writes(&s);
+        let of = |port: u16| {
+            let one = json!([{ "id": "x", "port": port,
+                "publicBaseUrl": "https://a.example" }]);
+            let raw = json!(one.to_string());
+            s.check_override("listeners.custom", &raw, Some(false))
+        };
+        assert!(of(8081).unwrap().problem.contains("global.port"));
+        assert!(of(9443).is_none());
     }
 }
