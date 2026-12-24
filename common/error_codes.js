@@ -32456,6 +32456,12 @@ const CODES = [
       'or it now needs a Security Administrator and was asked for without ' +
       'one. It is recorded as failed; ask for it again (#3279).',
     spec: 'HTTP 409 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1142',
+    summary: 'Two-person approval is on, and an administrator role\'s group ' +
+      'was to be created with members in it. It is created with nobody in ' +
+      'it, and each member is added by an act of its own, which a second ' +
+      'administrator approves (#3279).',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

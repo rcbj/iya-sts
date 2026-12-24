@@ -814,14 +814,18 @@ file's header argues each point. What a maintainer needs quickly:
   and `DualControlDecision` (`models/api/management.tsp`; how, in
   `models/CLAUDE.md`), and K4 fails when that list is not `HELD`'s.
 * **Every way the management API can make somebody hold a console role is a
-  row (#3279)**: a member of a role's group, a create of one with members, and
-  a change of a setting that names one, whoever is in the group named. The
+  row (#3279)**: a member of a role's group, and a change of a setting that names one, whoever is in the group named. The
   settings are `common/roles.js`'s. **A row's `basis` is what the act would do that its body
   does not say**, kept with the request and read again at the approval; one
   that differs is not run (`STS-ADMIN-1140`), so what is approved is what was
   asked for. `replayHeld()` asks again which authority the act needs. **A door
   that ends in a membership or a setting owes `tests/dual_control_doors.js` a
   line**: E1 counts the callers and E2 the operations whose body names one.
+* **`REFUSED` is for an act that another, held one replaces**: a role's group
+  is not created with members (`STS-ADMIN-1142`), because adding one is held.
+  It is not a row of `HELD`, whose operations the published
+  `DualControlRequest.operationId` lists: a new value there fails the
+  openapi-breaking gate, as `authzen/CLAUDE.md` says of `verifiedBy`.
 * **The choke point is `mgmt-api/admin_api.ts`'s POST wrapper**
   (`holdForSecondAdministrator()`), after the gate and the request schema and
   before the handler. The static console sends every form there, so parity
