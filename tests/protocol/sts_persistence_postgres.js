@@ -467,6 +467,31 @@ function tlsEnvForThisNode(root) {
   return tlsEnvCache;
 }
 
+// Trusts the authority a child of this job made for itself: what it presents
+// on the loopback, to the process that started it.
+function trustChild(port) {
+  log.debug("Entering trustChild(). " + port);
+  log.debug("Leaving trustChild().");
+  return new Promise(function (resolve, reject) {
+    const socket = tls.connect({ host: "localhost", port: port,
+      servername: "localhost", rejectUnauthorized: false }, function () {
+      const pems = [];
+      const seen = {};
+      let one = socket.getPeerCertificate(true);
+      while (one && one.raw && !seen[one.fingerprint256]) {
+        seen[one.fingerprint256] = true;
+        pems.push(new crypto.X509Certificate(one.raw).toString());
+        one = one.issuerCertificate;
+      }
+      socket.end();
+      tls.setDefaultCACertificates(
+        tls.getCACertificates("default").concat(pems));
+      resolve();
+    });
+    socket.on("error", reject);
+  });
+}
+
 async function startMock(root, databaseUrl, label, extraEnv) {
   log.debug("Entering startMock(). label=" + label);
   const httpPort = await freePort();
@@ -514,7 +539,10 @@ async function startMock(root, databaseUrl, label, extraEnv) {
   child.stdout.on("data", function (chunk) { output.push(String(chunk)); });
   child.stderr.on("data", function (chunk) { output.push(String(chunk)); });
 
-  const base = "http://127.0.0.1:" + httpPort;
+  // Product mode serves its main port over TLS only.
+  const product = env.STS_MODE === "product";
+  const base = product ? "https://localhost:" + httpPort
+    : "http://127.0.0.1:" + httpPort;
   // TWO MINUTES, AND IT WAS FORTY-FIVE SECONDS until 2026-09-27. The loop
   // polls, so a passing start pays nothing for the headroom. The mock of the
   // 2026-09-27 bump starts a compiled TypeScript tree with over a thousand
@@ -531,10 +559,13 @@ async function startMock(root, databaseUrl, label, extraEnv) {
         output.join("").slice(-2000));
     }
     try {
+      if (product) {
+        await trustChild(httpPort);
+      }
       const probe = await common.httpJson(base + "/admin-api/status");
       // In product mode `ADMIN_API_AUTH_REQUIRED` is not honoured, and being
       // asked for a token is an answer.
-      if (probe.status === HttpStatus.OK || (env.STS_MODE === "product" &&
+      if (probe.status === HttpStatus.OK || (product &&
           probe.status === HttpStatus.UNAUTHORIZED)) {
         log.info("[mock] " + label + " is listening on " + base + ".");
         log.debug("Leaving startMock().");
@@ -1662,8 +1693,8 @@ async function whatIsKnownOfAnAgentsRisk(root) {
   const secret = crypto.randomBytes(24).toString("hex");
   fs.writeFileSync(path.join(dir, "kek"), crypto.randomBytes(32)
     .toString("base64"), { mode: 0o600 });
-  const env = { STS_MODE: "product", STS_KEYS_SOURCE: "persisted",
-    STS_KEYS_KEK_PROVIDER: "file", STS_KEYS_KEK_FILE: path.join(dir, "kek"),
+  const env = { STS_MODE: "product", STS_HTTPS: "true",
+    STS_KEYS_SOURCE: "persisted", STS_KEYS_KEK_PROVIDER: "file", STS_KEYS_KEK_FILE: path.join(dir, "kek"),
     STS_SECRETS_ALLOW_LOCAL_SECRETS: "true",
     ADMIN_API_CLIENT_SECRET: secret };
   try {

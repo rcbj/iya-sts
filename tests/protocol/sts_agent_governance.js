@@ -59,9 +59,6 @@ const kit = require('./agent_job_kit.js');
 const doors = require('./agent_stop_door_kit.js');
 const worlds = require('./agent_exchange_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
-const authnSignin = require('./authn_signin.js');
-const consoleSignin = require('./console_signin.js');
-const fixtures = require('./oauth_fixtures.js');
 const portalSignin = require('./portal_signin.js');
 const reportSignin = require('./report_signin.js');
 const passkeys = require('./passkey_wire_kit.js');
@@ -858,43 +855,9 @@ async function report(session, document) {
   return JSON.parse(r.text).rows;
 }
 
-// Until a development realm's bootstrap administrator signs in to its console,
-// everybody signed in holds Admin Read there and would read every agent.
-async function claimConsole() {
-  log.debug('Entering claimConsole().');
-  // The realm learns the application's callback at the name this run uses
-  // when the application is opened, as a browser does first.
-  const opened = await fetch(BASE + '/report');
-  assert.strictEqual(opened.status, HttpStatus.OK, 'GET /report answered ' +
-                     opened.status);
-  const pkce = fixtures.pkce();
-  const query = new URLSearchParams({ response_type: 'code',
-    client_id: 'sts-report', redirect_uri: BASE + '/report/callback',
-    scope: 'openid', code_challenge: pkce.challenge,
-    code_challenge_method: 'S256', state: 'claim-' + STAMP });
-  const at = await fetch(BASE + '/oauth2/authorize?' + query.toString(),
-                         { redirect: 'manual' });
-  const where = new URL(String(at.headers.get('location') || ''),
-                        BASE + '/').toString();
-  const password = 'Claim-' + STAMP + '-Aa1!-console';
-  const said = await authnSignin.signIn(BASE, where,
-    { action: 'login', username: 'admin', password: 'anything' }, {});
-  if (said.next === 'password-change') {
-    await authnSignin.changePassword(BASE, said.location,
-      { new_password: password, confirm_password: password },
-      { cookie: said.cookie });
-  }
-  await consoleSignin.signInToTheConsole(BASE, 'admin', null,
-                                         { password: password });
-  const roster = await kit.call('GET', BASE + '/admin-api/rbac');
-  assert.strictEqual(roster.json.openToAnyone, false,
-                     roster.text.slice(0, 300));
-  log.debug('Leaving claimConsole().');
-}
-
 async function inventory(c) {
   log.debug('Entering inventory().');
-  await claimConsole();
+  await kit.claimConsole(BASE);
   const agent = await running(c, 'inventory');
   await kit.admin(BASE, '/agents/update', { id: agent.id,
     purpose: 'files the records of the archive' });

@@ -139,6 +139,7 @@ async function test() {
     domain: REALM + '.example.net', name: 'agent risk console (#3028)',
     overrides: { 'mail.transport': 'off', 'risk.mediumScorePercent': 300,
                  'risk.highScorePercent': 1000 } });
+  await kit.claimConsole(BASE);
   const all = [await somebody('writer', 'write'),
                await somebody('officer', 'security'),
                await somebody('nobody', '')];

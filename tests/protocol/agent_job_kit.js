@@ -17,6 +17,9 @@ const crypto = require('crypto');
 const bunyan = require('bunyan');
 const HttpStatus = require('../../common/http_status');
 const registry = require('./sts_applications.js');
+const authnSignin = require('./authn_signin.js');
+const consoleSignin = require('./console_signin.js');
+const fixtures = require('./oauth_fixtures.js');
 
 const log = bunyan.createLogger({
   name: 'agent_job_kit',
@@ -224,6 +227,47 @@ async function refusedAs(base, code, fn, refused) {
   return r;
 }
 
+// Until a development realm's bootstrap administrator signs in to its console,
+// everybody signed in is its administrator.
+// `base` is the realm's. It asks nothing of a console that is claimed.
+async function claimConsole(base) {
+  log.debug('Entering claimConsole().');
+  const before = await call('GET', base + '/admin-api/rbac');
+  if (before.json.openToAnyone === false) {
+    log.debug('Leaving claimConsole(). It is.');
+    return;
+  }
+  // The realm learns the application's callback at the name this run uses
+  // when the application is opened, as a browser does first.
+  const opened = await fetch(base + '/report');
+  assert.strictEqual(opened.status, HttpStatus.OK, 'GET /report answered ' +
+                     opened.status);
+  const mark = stamp();
+  const pkce = fixtures.pkce();
+  const query = new URLSearchParams({ response_type: 'code',
+    client_id: 'sts-report', redirect_uri: base + '/report/callback',
+    scope: 'openid', code_challenge: pkce.challenge,
+    code_challenge_method: 'S256', state: 'claim-' + mark });
+  const at = await fetch(base + '/oauth2/authorize?' + query.toString(),
+                         { redirect: 'manual' });
+  const where = new URL(String(at.headers.get('location') || ''),
+                        base + '/').toString();
+  const password = 'Claim-' + mark + '-Aa1!-console';
+  const said = await authnSignin.signIn(base, where,
+    { action: 'login', username: 'admin', password: 'anything' }, {});
+  if (said.next === 'password-change') {
+    await authnSignin.changePassword(base, said.location,
+      { new_password: password, confirm_password: password },
+      { cookie: said.cookie });
+  }
+  await consoleSignin.signInToTheConsole(base, 'admin', null,
+                                         { password: password });
+  const roster = await call('GET', base + '/admin-api/rbac');
+  assert.strictEqual(roster.json.openToAnyone, false,
+                     roster.text.slice(0, 300));
+  log.debug('Leaving claimConsole().');
+}
+
 /**
  * Takes a person out of a group, over SCIM: `/admin-api` adds a member and
  * removes none. A membership is a protected field, so the caller is somebody
@@ -313,6 +357,7 @@ async function classified(base, run) {
 }
 
 module.exports = {
+  claimConsole: claimConsole,
   classify: classify,
   classified: classified,
   leaveGroup: leaveGroup,
