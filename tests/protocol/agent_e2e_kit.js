@@ -184,6 +184,13 @@ function stage(scenario, w, report) {
     log.debug('Leaving ask().');
     return said;
   };
+  s.askModel = async function (who, message) {
+    log.debug('Entering askModel().');
+    await collect();
+    mark = rows.length;
+    log.debug('Leaving askModel().');
+    return w.askModel(who, message);
+  };
   s.goOn = async function (agent, waiting) {
     log.debug('Entering goOn().');
     await collect();
@@ -243,6 +250,41 @@ function stage(scenario, w, report) {
       assert.strictEqual(ran, null, JSON.stringify(ran));
     });
     log.debug('Leaving stopped().');
+  };
+
+  /**
+   * A person denies what waits, on their page. The task ends, the tool does
+   * not run, and the realm wrote down who denied it.
+   *
+   * @param {string} who - the person
+   * @param {string} agent - whose task waits
+   * @param {object} said - the task
+   * @param {string} tool - the tool
+   * @param {string} transaction - the agent's id for it
+   * @returns {Promise<string>} what the page showed of it
+   */
+  s.denies = async function (who, agent, said, tool, transaction) {
+    log.debug('Entering denies(). ' + transaction);
+    const shown = await w.people[who].answer('', 'deny');
+    const after = await s.goOn(agent, said);
+    await s.stopped(after, tool, 'and is not made when ' + who +
+                    ' denies it: ' + transaction);
+    const r = await kit.call('GET', w.base + '/admin-api/audit?' +
+      new URLSearchParams({ per: '200', action: 'agent.approval.denied' }));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    const rows = r.json.events.filter(function (row) {
+      return row.detail.transactionId === transaction;
+    });
+    s.check('the log says that ' + who + ' denied ' + transaction,
+      function () {
+        assert.strictEqual(rows.length, 1, r.text.slice(0, 800));
+        assert.strictEqual(rows[0].outcome, 'success');
+        assert.strictEqual(rows[0].actor, w.people[who].username);
+        assert.strictEqual(rows[0].detail.answeredBy,
+                           w.people[who].username);
+      });
+    log.debug('Leaving denies().');
+    return shown;
   };
 
   /** A check that nothing waits for a person, on their own page. */
@@ -597,7 +639,10 @@ async function once(scenario, gateway) {
     limits: gateway.limits }, function () {
     return secrets;
   });
-  const spec = Object.assign({ title: scenario.title }, scenario.world);
+  // A world that is not the same behind every gateway is a function of it.
+  const spec = Object.assign({ title: scenario.title },
+    typeof scenario.world === 'function' ? scenario.world(gateway)
+      : scenario.world);
   const state = {};
   let failed = null;
   let s = null;
