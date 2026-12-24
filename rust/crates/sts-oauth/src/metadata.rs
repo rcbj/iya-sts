@@ -975,10 +975,16 @@ pub fn oidc_metadata(
         "end_session_endpoint",
         json!(format!("{}/oauth2/logout", at)),
     );
-    if settings.value_of("oauth2.sessionManagement").as_bool() {
+    // THE REALM's OP iframe, under a named server too: the session is the
+    // realm's (Session Management section 3.3).
+    if crate::session_management::enabled(settings) {
         put(
             "check_session_iframe",
-            json!(format!("{}/oauth2/check_session", inputs.realm_base)),
+            json!(format!(
+                "{}{}",
+                inputs.realm_base,
+                crate::session_management::IFRAME_PATH
+            )),
         );
     }
     put("frontchannel_logout_supported", json!(front));

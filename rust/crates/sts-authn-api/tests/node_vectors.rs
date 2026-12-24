@@ -91,6 +91,7 @@ fn build(version: &str) -> Built {
     let stack = SignInStack::declare(RuntimeParts {
         attested: Arc::new(sts_authn_api::passkey_wiring::NoMetadata),
         backchannel: None,
+        session_management: None,
         devices: None,
         binding: None,
         gate: Arc::new(gate::Gate::Everybody),

@@ -119,6 +119,7 @@ pub mod saml_assertion;
 pub mod scopes;
 pub mod secret_limit;
 pub mod sender_constraints;
+pub mod session_management;
 pub mod sightings;
 pub mod signin;
 pub mod software_statement;

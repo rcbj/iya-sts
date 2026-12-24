@@ -73,6 +73,7 @@ mod breach_ranges;
 mod breach_tests;
 mod browser_sso;
 mod certificates;
+mod check_session;
 mod claim_sets;
 mod client_registration;
 mod conditional_access;

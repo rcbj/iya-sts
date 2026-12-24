@@ -23,6 +23,17 @@ use sts_ldap::service_dn::{escape_dn_value, is_under, normalize_dn};
 use super::record::{generalized_time, label_for_with};
 use super::{AppEffects, ApplicationRegistry};
 
+/// `new URL(uri).origin` of an http(s) address; `''` for a private-use
+/// scheme and for what is no URL, neither of which has a web origin.
+#[tracing::instrument(level = "debug")]
+pub fn web_origin_of(uri: &str) -> String {
+    url::Url::parse(uri)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .map(|u| u.origin().ascii_serialization())
+        .unwrap_or_default()
+}
+
 /// `entryObject(stored)`: the entry as `readApplication()` answers it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredApplication {
@@ -189,6 +200,28 @@ impl ApplicationRegistry {
             .into_iter()
             .map(StoredApplication::of)
             .collect()
+    }
+
+    /// `redirectOriginsOfRealm()`: every web origin a redirect URI of the
+    /// realm's applications has, once, sorted. It is read under the tree's
+    /// lock without copying an entry.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn redirect_origins_of_realm(&self) -> Vec<String> {
+        let Some(dir) = self.directory.as_ref().and_then(|d| d.lock().ok())
+        else {
+            return Vec::new();
+        };
+        let Some(r) = Self::realm_index(&dir) else {
+            return Vec::new();
+        };
+        let out: std::collections::BTreeSet<String> =
+            Self::entries_under(&dir, r)
+                .into_iter()
+                .flat_map(|e| e.values("oauthredirecturi"))
+                .map(|uri| web_origin_of(uri.as_ref()))
+                .filter(|origin| !origin.is_empty())
+                .collect();
+        out.into_iter().collect()
     }
 
     /// The entries filed under any of these values, each once, in the
