@@ -9177,6 +9177,42 @@ SLH-DSA has no mechanism here. `docs/v1.3.x/hsm.md` is the operator half.
   (`Atomics.wait`) and is refused `STS-KEYS-0212` past it.
   `tests/pkcs11_reconnect.js` holds it: two worker threads meeting one
   outage finalize once and both sign after it (fake module and SoftHSM2).
+  **And no call of another thread is inside the module meanwhile (#2794).**
+  The lock kept two re-initialisations apart and nothing else: a thread
+  drained its own operations and finalized under everybody else's, and two
+  threads at their start were both inside C_Initialize. SoftHSM2 does not
+  survive either (two raw threads: 46 of 60 and 44 of 60 processes died), and
+  a survivor met the module half made: CKR_SLOT_ID_INVALID at a mechanism
+  list, CKR_USER_PIN_NOT_INITIALIZED at a login. Now the table counts HOLDS
+  per module: every operation of every thread takes one before it touches the
+  module (`enterModule()`) and gives it back with its session (`unlend()`,
+  `leaveModule()`), waiting while the lock is held; the thread that
+  re-initialises takes the lock, then waits for the count to reach 0
+  (`moduleQuiet()`). A thread's first C_Initialize takes the same lock and
+  waits for the holds too (at most 2 s), and the control thread loads the
+  module without initialising it. **A new call into the module goes inside a
+  hold**: through `run()` or `runSync()`, or with `enterModule()` where there
+  is no session. **Never ask for a hold while holding one** on the
+  asynchronous road: the one waiting for quiet would wait for you; the
+  blocking door may, since it cannot give its own back. A hold not given back
+  in 15 s (a module that never answers, a worker terminated inside a call) is
+  counted out under `STS-KEYS-0213`, which accepts the overlap rather than an
+  outage with no end. **The count has an ERA in the upper half of the same
+  int**, and counting out starts the next one: a hold is given back only to
+  its own era, so a stuck call that returns late, or its thread's exit, takes
+  nothing off the count of a call that began since; and a session whose hold
+  was counted out is not handed to a waiting call. The generation would not
+  do: it is another int and moves later. The bound is on OTHER threads' calls:
+  a thread still waits for its own without one (`drained()`), as before.
+  An operation that waits for a recovery, its own thread's or another's, is
+  within `keys.pkcs11QueueLimit` and `keys.pkcs11TimeoutMs` like one that
+  waits for a session (`atDoor()`).
+  **Two things the retry learned with it**: the slot is found again whenever
+  the generation moved or the module says CKR_SLOT_ID_INVALID, the mechanism
+  list included (it was read outside the retry, and a failure was reported as
+  a mechanism not offered); and the second try of a key generation looks for
+  the pair first (`halvesOf()`), so a device lost after the token made it does
+  not leave two pairs under one id.
 * **A SIGNING KEY IN THE HSM TRAVELS WHERE A PEM TRAVELS.** Its "PEM" is a
   reference, `pkcs11-key:v1:<b64url {token, id, kty, crv, bits}>` — what
   `export()` answers and what `keystore.js` seals — and `privateKeyFrom()`
