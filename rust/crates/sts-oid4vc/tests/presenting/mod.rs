@@ -1332,8 +1332,8 @@ async fn outcome_of(rows: bool) -> Outcome {
     vp_answer::sign_in_outcome(Some(&read), &desk.world, &desk.world)
 }
 
-// Node's cases give an enrolment the subject alone; here it is the key that
-// was proved, without which nothing is enrolled.
+// An enrolment names the key that was proved, without which nothing is
+// enrolled; the recorded cases name the subject.
 fn proven(outcome: &Outcome, enrol: &Json) -> Outcome {
     let mut held = serde_json::to_value(outcome).unwrap();
     if enrol.is_object() {
