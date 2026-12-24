@@ -38,10 +38,10 @@ const NAME = 'Iya-STS';
 
 // The letters in capitals with either sign between them, or as they should
 // be with a space. The second half may follow on the next line, after what
-// begins a comment or a string there.
+// begins a comment or a string there. In an address the space is %20.
 const BREAK = '(?:[ \\t]*\\r?\\n[ \\t]*(?:[/*#|+\'"]+[ \\t]*)*)';
-const OTHER = new RegExp('(?<![A-Za-z0-9_/])(?:IY' + 'A(?:[ -]|-?' + BREAK +
-  ')STS|[Ii]ya(?: |' + BREAK + ')STS)(?![A-Za-z_])', 'g');
+const OTHER = new RegExp('(?<![A-Za-z0-9_/])(?:IY' + 'A(?:[ -]|%20|-?' +
+  BREAK + ')STS|[Ii]ya(?: |%20|' + BREAK + ')STS)(?![A-Za-z_])', 'g');
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.terraform', 'coverage',
                            '__pycache__']);
@@ -75,19 +75,14 @@ const ALLOWED = [
     line: /./ }
 ];
 
-let checks = 0;
-let failures = 0;
-
-function note(ok, what) {
-  log.debug('Entering note().');
-  checks++;
+function note(t, ok, what) {
+  log.debug('Entering note(t, ).');
   if (ok) {
-    log.info('ok ' + checks + ' - ' + what);
+    t.ok(what);
   } else {
-    failures++;
-    log.error('FAILED: ' + what);
+    t.bad(what);
   }
-  log.debug('Leaving note().');
+  log.debug('Leaving note(t, ).');
 }
 
 // Every file under the root, less what is somebody else's or generated. The
@@ -132,17 +127,18 @@ function found(text) {
   return out;
 }
 
-function main() {
-  log.debug('Entering main().');
+function run(t) {
+  log.debug('Entering run().');
   // 1. What the scan sees, and what it leaves.
   const caps = 'IY' + 'A';
   [caps + ' STS', caps + '-STS', 'Iya' + ' STS', 'iya' + ' STS',
-    'the ' + caps + '\n// STS here'].forEach(function (text) {
-    note(found(text).length === 1, '1. seen: ' + JSON.stringify(text));
+    'issuer=' + caps + '%20STS', 'the ' + caps + '\n// STS here'
+  ].forEach(function (text) {
+    note(t, found(text).length === 1, '1. seen: ' + JSON.stringify(text));
   });
   [NAME, 'iya-sts', 'urn:iya-sts:metadata', caps + '_STS_TAG',
     'Iya CyberSecurity Solutions'].forEach(function (text) {
-    note(found(text).length === 0, '1. left: ' + text);
+    note(t, found(text).length === 0, '1. left: ' + text);
   });
 
   // 2. The tree.
@@ -165,9 +161,9 @@ function main() {
         }
       });
   });
-  note(files.length > 1000, '2. the tree was read: ' + files.length +
+  note(t, files.length > 1000, '2. the tree was read: ' + files.length +
     ' files');
-  note(wrong.length === 0, '2. the name is written ' + NAME +
+  note(t, wrong.length === 0, '2. the name is written ' + NAME +
     ' everywhere' + (wrong.length ? ', but not at:\n  ' +
       wrong.slice(0, 40).join('\n  ') : ''));
 
@@ -180,16 +176,14 @@ function main() {
       log.info('the documentation is not in this tree: ' + rule.why);
       return;
     }
-    note(used[i] > 0, '3. still needed: ' + rule.why + ' (' + used[i] + ')');
+    note(t, used[i] > 0, '3. still needed: ' + rule.why + ' (' + used[i] + ')');
   });
 
-  if (failures) {
-    log.error(failures + ' of ' + checks + ' checks failed.');
-    process.exitCode = 1;
-  } else {
-    log.info(checks + ' checks passed.');
-  }
-  log.debug('Leaving main().');
+  log.debug('Leaving run().');
 }
 
-main();
+module.exports = {
+  name: 'product_name',
+  describe: 'the product\'s name is written ' + NAME + ' everywhere (#3255)',
+  run: run
+};

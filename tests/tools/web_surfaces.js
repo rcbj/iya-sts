@@ -484,8 +484,8 @@ function stepCases(en, fr) {
       view: Object.assign({ page: 'setup', links: none,
         setup: { state: 'totp', offered: { totp: true, webauthn: false },
           optional: false, proved: false,
-          totp: { uri: 'otpauth://totp/IYA%20STS:dana?secret=JBSWY3DPEHPK3' +
-                       'PXP&issuer=IYA%20STS&algorithm=SHA1&digits=6&' +
+          totp: { uri: 'otpauth://totp/Iya-STS:dana?secret=JBSWY3DPEHPK3' +
+                       'PXP&issuer=Iya-STS&algorithm=SHA1&digits=6&' +
                        'period=30',
                   secret: 'JBSW Y3DP EHPK 3PXP', algorithm: 'HMAC-SHA-1',
                   digits: 6, period: 30 } } }, step) },
