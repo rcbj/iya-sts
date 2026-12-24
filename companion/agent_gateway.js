@@ -39,6 +39,9 @@
 // has not said yes yet, or issues the one token the yes was for. What was
 // approved is in that token, and the tool holds the arguments against it.
 //
+// A TOKEN BOUND TO A KEY needs a proof of the key for each request (RFC
+// 9449), and is refused as a plain bearer.
+//
 // `Txn-Token` is passed on as it arrived, beside the tool's access token.
 //
 // PASSTHROUGH IS THE WRONG WAY, KEPT TO BE REFUSED: in that mode the
@@ -87,16 +90,21 @@ class AgentGateway {
    * @param {boolean} [asks] - whether the realm is asked about the token now.
    *   A caller that needs a decision of the realm next is not asked about
    *   twice
+   * @param {object} [shown] - what it shows of its token's key, as `shown()`
    * @param {boolean} [anybody] - whether a person's token will do as well
    * @returns {Promise<object>} as `agentBearer()`
    */
-  async enter(authorization, audience, asks, anybody) {
+  async enter(authorization, audience, asks, shown, anybody) {
     log.debug("Entering AgentGateway.enter().");
-    const read = await this.lab.service[anybody ? "bearer" : "agentBearer"](
-      authorization, audience);
-    if (anybody && !read.why) {
+    let read = await this.lab.service.agentBearer(authorization, audience,
+                                                  shown);
+    // The key's proof was checked before this was said.
+    if (anybody && read.why === "not-an-agent") {
+      read = await this.lab.service.bearer(String(authorization)
+        .replace(/^DPoP/i, "Bearer"), audience);
       // Nobody acts for the person: they came themselves.
-      read.caller = { subject: String(read.claims.sub), chain: [] };
+      read.caller = read.why ? undefined
+        : { subject: String(read.claims.sub), chain: [] };
     }
     if (this.lab.faultOf("gateway") === "signature-only") {
       log.debug("Leaving AgentGateway.enter(). On the token alone.");
@@ -250,6 +258,20 @@ class AgentGateway {
   }
 
   /**
+   * What a request shows of the key its token is bound to.
+   *
+   * @param {object} headers - the request's headers
+   * @param {string} path - the path under the lab
+   * @returns {object} `{ proof, method, url }`
+   */
+  shown(headers, path) {
+    log.debug("Entering AgentGateway.shown().");
+    log.debug("Leaving AgentGateway.shown().");
+    return { proof: headers.dpop, method: "POST",
+             url: this.lab.origin + path };
+  }
+
+  /**
    * One MCP message.
    *
    * @param {object} headers - the request's headers, names in lower case
@@ -275,7 +297,7 @@ class AgentGateway {
     }
     const passes = this.lab.config.mode === "passthrough";
     const read = passes ? null : await this.enter(headers.authorization,
-      this.lab.config.gateway.audience);
+      this.lab.config.gateway.audience, false, this.shown(headers, "/mcp"));
     if (read && read.why) {
       this.lab.note({ kind: "refusal", ok: false, why: read.why,
                       bearer: headers.authorization });
@@ -324,7 +346,8 @@ class AgentGateway {
     const model = this.lab.config.model;
     const retrieves = !!model && !!model.retrieval;
     const read = await this.enter(headers.authorization,
-      this.lab.config.gateway.audience, true, retrieves);
+      this.lab.config.gateway.audience, true,
+      this.shown(headers, "/ai/v1/chat/completions"), retrieves);
     this.lab.note(Object.assign({ kind: "completion", ok: !read.why,
       why: read.why || "", bearer: headers.authorization }, read.caller));
     if (read.why || !model) {

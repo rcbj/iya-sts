@@ -5750,6 +5750,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0738` | A SCIM write asked for a lifecycle state an agent does not reach from the one it is in, or for two that contradict each other (#3028). | draft-kushwaha-scim-agent-governance-00 section 3.1.4 |
 | `STS-AGENT-0739` | A SCIM write carried the governance extension of an Agent in a realm where scim.agentGovernance is off (#3028). | — |
 | `STS-AGENT-0740` | A person tried to delegate a scope that no application declares, which product mode grants to nobody. Declare it as a permission of the API it is for (oauthPermissionBaseUri and oauthPermission on that application) and delegate its full identifier. The log line under this code names the scope (#3028). | — |
+| `STS-AGENT-0770` | A person was refused a delegation in the user portal because it would let more agents act one after another than agents.personDelegationDepth allows (#3028). | — |
 
 ## STS-HWTOKEN
 

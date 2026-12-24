@@ -115,7 +115,9 @@ An audience and a resource follow the same rule: a delegator passes on only
 one whose application they may use themselves, and in product mode only one
 that an application registers. **A person delegates to an agent on the
 portal**, at `/portal/agent-delegations`, and suspends, resumes and revokes
-what they granted; `portalPages.agentDelegations` hides the page. Every change
+what they granted; `portalPages.agentDelegations` hides the page.
+`agents.personDelegationDepth` (2) is the most agents in a row a person may
+allow there. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
 

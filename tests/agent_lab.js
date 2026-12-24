@@ -88,8 +88,9 @@ function read(req) {
   });
 }
 
-// The stand-in realm. `answer(question)` is its AuthZEN, `issue(form)` its
-// token endpoint's `{ claims }` or `{ error }`.
+// The stand-in realm. `answer(question)` is its AuthZEN, `issue(form, proof)`
+// its token endpoint's `{ claims }` or `{ error }`; `proof` is the `DPoP`
+// header.
 async function realm() {
   log.debug('Entering realm().');
   const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -165,7 +166,8 @@ async function realm() {
       const form = new URLSearchParams(text);
       it.forms.push(form);
       const got = it.client(form) ? (form.get('scope') === 'authzen:evaluate'
-        ? { claims: { aud: it.base + '/access/v1' } } : it.issue(form))
+        ? { claims: { aud: it.base + '/access/v1' } } : it.issue(form,
+          req.headers.dpop))
         : { error: 'invalid_client' };
       status = got.error ? HttpStatus.BAD_REQUEST : HttpStatus.OK;
       out = got.error ? { error: got.error }

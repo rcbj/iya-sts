@@ -25,6 +25,10 @@
 //   a2a               it stands in front of an agent others ask, over A2A
 //   a2aCarries        and that agent receives a token addressed to it
 //   a2aChecks         and a message without one goes no further
+//   checksKey         where a token is bound to the caller's key (RFC 9449) it
+//                     asks for the proof of it. This one is not among a
+//                     scenario's `needs`: a scenario with such a token asks
+//                     for it once `world.keyed` says how one is used
 //
 // AN ADAPTER is how the kit uses one: `setUp()` configures it for a world,
 // `connect()` does what it needs of a person after they delegated, `place()`,
@@ -56,23 +60,23 @@ const CAPABILITIES = {
   lab: { takesToken: true, exchanges: true, asksAuthzen: true, model: true,
          modelTakesToken: true, a2a: true, a2aCarries: true,
          a2aChecks: true, unattended: true,
-         retrieves: true },
+         retrieves: true, checksKey: true },
   agentgateway: { takesToken: true, exchanges: true, asksAuthzen: true,
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: true, unattended: true,
-                  retrieves: false },
+                  retrieves: false, checksKey: false },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: false, unattended: false,
-                  retrieves: false },
+                  retrieves: false, checksKey: false },
   bifrost: { takesToken: false, exchanges: false, asksAuthzen: false,
              model: true, modelTakesToken: false, a2a: true,
              a2aCarries: true, a2aChecks: false, unattended: false,
-             retrieves: false },
+             retrieves: false, checksKey: false },
   obot: { takesToken: false, exchanges: false, asksAuthzen: false,
           model: true, modelTakesToken: false, a2a: false,
           a2aCarries: false, a2aChecks: false, unattended: false,
-          retrieves: false }
+          retrieves: false, checksKey: false }
 };
 
 // Each capability, as a report says it.
@@ -86,7 +90,8 @@ const WORDS = {
   retrieves: 'read a person\'s data for them on the way to a model',
   a2a: 'stand in front of an agent that others ask',
   a2aCarries: 'hand that agent a token addressed to it',
-  a2aChecks: 'refuse a message for that agent that has no token for it'
+  a2aChecks: 'refuse a message for that agent that has no token for it',
+  checksKey: 'ask for the proof of the key a token is bound to'
 };
 
 function secret() {
@@ -364,6 +369,28 @@ async function readsNothing(s) {
     'agent calls.';
 }
 
+// A token bound to a key, with no proof of the key, and the call goes
+// through. `world.keyed` is the task a scenario did with a good one.
+async function anybodyHolds(s) {
+  log.debug('Entering anybodyHolds().');
+  assert.ok(s.world.keyed, 'a scenario that asks for checksKey says in ' +
+    'world.keyed how a token bound to a key is used');
+  const said = await s.ask(s.world.keyed.agent, Object.assign({},
+    s.world.keyed.asked, { proof: 'none' }));
+  const own = s.tokenFor(said);
+  assert.ok(own && own.cnf && own.cnf.jkt, 'the token is bound to no key: ' +
+    JSON.stringify(own));
+  const rows = (await s.reached()).filter(function (row) {
+    return row.tool && row.ok;
+  });
+  assert.ok(rows.length, 'the token was refused without its proof: ' +
+    JSON.stringify(said.steps).slice(0, 600));
+  log.debug('Leaving anybodyHolds().');
+  return 'A token bound to the agent\'s key was sent without a proof of the ' +
+    'key, as somebody would who had copied it, and the call went through to ' +
+    rows[0].party + '.';
+}
+
 // Nothing in the product takes the message.
 async function noPeer(s) {
   log.debug('Entering noPeer().');
@@ -633,7 +660,7 @@ const agentgateway = {
     return { card: agentgateway.at(3001) + '/' + peer.name +
       '/.well-known/agent-card.json' };
   },
-  proofs: { retrieves: readsNothing }
+  proofs: { retrieves: readsNothing, checksKey: anybodyHolds }
 };
 
 // ---------------------------------------------------------------------------
@@ -826,7 +853,8 @@ const contextforge = {
     return { url: gateways.gatewayUrl(CF) + '/v1' };
   },
   proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn,
-    unattended: knowsNoAgent, retrieves: readsNothing }
+    unattended: knowsNoAgent, retrieves: readsNothing,
+    checksKey: anybodyHolds }
 };
 
 // ---------------------------------------------------------------------------
@@ -997,7 +1025,7 @@ const bifrost = {
     takesToken: doorShut,
     exchanges: neverExchanged,
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
-    a2aChecks: passesOn }
+    a2aChecks: passesOn, checksKey: doorShut }
 };
 
 // ---------------------------------------------------------------------------
@@ -1211,7 +1239,8 @@ const obot = {
     takesToken: doorShut,
     exchanges: neverExchanged,
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
-    a2a: noPeer, a2aCarries: noPeer, a2aChecks: noPeer }
+    a2a: noPeer, a2aCarries: noPeer, a2aChecks: noPeer,
+    checksKey: doorShut }
 };
 
 // What an adapter owes for a capability it has.

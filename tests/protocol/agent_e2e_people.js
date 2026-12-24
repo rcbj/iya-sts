@@ -184,6 +184,11 @@ function person(who) {
   async function open(path) {
     log.debug('Entering open(). ' + path);
     await begin();
+    if (path.indexOf('#') >= 0) {
+      // An address with a fragment that the browser is at already is not
+      // loaded again, and the page would be the old one.
+      await driver.get('about:blank');
+    }
     await driver.get(who.base + path);
     const drawn = async function () {
       return await script(DRAWN, MARK, '') === 'drawn' &&
@@ -365,7 +370,8 @@ function person(who) {
    *
    * @param {object} terms - the form's fields: `agent`, `scopes`,
    *   `audiences`, `resources`, `operations`, `delegates`, `expiresInDays`,
-   *   `approval`, `unattended`, a yes or no; a list is written with spaces
+   *   `depth`, `approval`, `unattended`, a yes or no; a list is written with
+   *   spaces
    * @returns {Promise<string>} the delegation's id
    */
   async function grant(terms) {
@@ -379,7 +385,7 @@ function person(who) {
       values[name] = typeof terms[name] === 'boolean' ? terms[name]
         : [].concat(terms[name]).join(' ');
     });
-    await press('the grant', { form: 'form[data-integer=expiresInDays]',
+    await press('the grant', { form: 'form[data-integer~=expiresInDays]',
                                values: values });
     const problem = (await told()).error;
     assert.strictEqual(problem, '', 'the grant was refused: ' + problem);

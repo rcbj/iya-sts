@@ -102,16 +102,17 @@ class AgentDelegationPages {
    * The grant form.
    *
    * @param t - the translator
+   * @param limit - the most agents in a row this realm lets a person allow
    * @returns the HTML
    */
-  static grantForm(t: Json): string {
+  static grantForm(t: Json, limit: number): string {
     const several = t.html('portalAgents.delegation.several');
     return '<div class="card"><h2>' +
       t.html('portalAgents.delegation.grantHeading') + '</h2><p class="sub">' +
       t.html('portalAgents.delegation.grantLead') + '</p>' +
       '<form method="post" action="' + AgentDelegationPages.LIST +
       '" data-array="scopes audiences resources operations delegates" ' +
-      'data-integer="expiresInDays" data-boolean="unattended">' +
+      'data-integer="expiresInDays depth" data-boolean="unattended">' +
       AgentDelegationPages.field(t.html('portalAgents.delegation.agentId'),
         'agent', t.html('portalAgents.delegation.agentHint'), ' required') +
       AgentDelegationPages.field(t.html('portalAgents.delegation.scopes'),
@@ -129,6 +130,11 @@ class AgentDelegationPages {
       AgentDelegationPages.field(
         t.html('portalAgents.delegation.delegates'), 'delegates',
         t.html('portalAgents.delegation.delegatesHint'), '') +
+      '<p><label>' + t.html('portalAgents.delegation.depth') +
+      '<br><input type="number" name="depth" min="1" max="' + limit +
+      '"></label><br><span class="sub">' +
+      t.html('portalAgents.delegation.depthHint', { limit: limit }) +
+      '</span></p>' +
       '<p><label>' + t.html('portalAgents.delegation.days') +
       '<br><input type="number" name="expiresInDays" min="1" max="365" ' +
       'value="30" required></label></p>' +
@@ -207,7 +213,7 @@ class AgentDelegationPages {
       t.html('portalAgents.delegation.lead') + '</p>' + body +
       kit.pageNav(AgentDelegationPages.LIST, ctx.query || {},
         view && view.paging, 'page', t, true) + '</div>' +
-      AgentDelegationPages.grantForm(t);
+      AgentDelegationPages.grantForm(t, Number(view && view.depthLimit));
   }
 
   /**
@@ -296,6 +302,7 @@ class AgentDelegationPages {
       AgentDelegationPages.row(label('operations'),
         values(row.operations)) +
       AgentDelegationPages.row(label('delegates'), values(row.delegates)) +
+      AgentDelegationPages.row(label('depth'), kit.esc(String(row.depth))) +
       AgentDelegationPages.row(label('approval'),
         AgentDelegationPages.approval(row.approval, t)) +
       AgentDelegationPages.row(label('backupGroup'),

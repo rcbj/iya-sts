@@ -23,6 +23,14 @@
 //   model        `{ url, name, access }`, the chat completions base address
 //   peers        other agents, over A2A: `[{ name, card, url, access }]`, each
 //                shown to the model as a tool that takes a `message`
+//   identity     `{ issuer, token }`: what another organization's issuer
+//                gave the agent when a person signed in there. It is
+//                exchanged there for an assertion addressed to this realm
+//                (`agent_issuers.js`), and that is redeemed here
+//   holds        the agent's tokens are bound to a key of its own, and it
+//                proves the key with every request (`agent_key.js`).
+//                `proof` is how it goes wrong: `none`, `other` (another
+//                key's) or `same` (one proof for every request)
 //   pauseAfter   how many calls to make before it waits, for what happens
 //                in the middle of a task
 //
@@ -50,6 +58,7 @@
 const crypto = require("crypto");
 const util = require("./companion_util.js");
 const { McpClient } = require("./agent_mcp.js");
+const { AgentKey } = require("./agent_key.js");
 const a2a = require("./agent_a2a.js");
 const { PepAppIdentity } = require("./pep_app_identity.js");
 const CompanionProperties = require("./properties");
@@ -59,6 +68,9 @@ const HttpStatus = { OK: 200, BAD_REQUEST: 400 };
 const log = util.logger("iya-sts-companion-agent-assistant");
 
 const JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer";
+const EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
+const ID_TOKEN = "urn:ietf:params:oauth:token-type:id_token";
+const ID_JAG = "urn:ietf:params:oauth:token-type:id-jag";
 // What the lab's gateway answers while a person has not approved a call.
 const PENDING = "approval-pending";
 const PEER = { type: "object", required: ["message"],
@@ -143,8 +155,11 @@ class AgentAssistant {
    * @param {object} access - `{ headers }` or `{ audience, scope, details }`.
    *   `header`, one or a list, is where the token goes when not only in
    *   `Authorization`, and
-   *   `gate` another access, for a gateway that has to be let in at too
-   * @returns {Promise<object>} `{ headers }` or `{ error }`
+   *   `gate` another access, for a gateway that has to be let in at too.
+   *   `target` is where a proof is for, when it is dialled another way, and
+   *   `scheme` how a token bound to a key is sent, `DPoP` unless said
+   * @returns {Promise<object>} `{ headers, send }` or `{ error }`; `send` is
+   *   `dial()`, with a proof for each request where there is a key
    */
   async enter(run, place, access) {
     log.debug("Entering AgentAssistant.enter(). " + place);
@@ -155,7 +170,8 @@ class AgentAssistant {
       log.debug("Leaving AgentAssistant.enter(). " + (gate.error ||
                 "The gateway's own."));
       return gate.error ? gate
-        : { headers: Object.assign({}, gate.headers, given.headers) };
+        : { headers: Object.assign({}, gate.headers, given.headers),
+            send: this.dial.bind(this) };
     }
     const held = JSON.stringify([given.audience, given.scope || "",
       given.details || null, given.subjectToken || ""]);
@@ -173,9 +189,64 @@ class AgentAssistant {
     log.debug("Leaving AgentAssistant.enter().");
     const headers = Object.assign({}, gate.headers, given.headers);
     [].concat(given.header || "Authorization").forEach(function (name) {
-      headers[String(name)] = "Bearer " + run.tokens.get(held);
+      headers[String(name)] = (run.key ? given.scheme || "DPoP" : "Bearer") +
+        " " + run.tokens.get(held);
     });
-    return { headers: headers };
+    return { headers: headers,
+             send: this.proving(run, run.tokens.get(held), given.target) };
+  }
+
+  /**
+   * `dial()` for a run whose token is bound to a key: each request with a
+   * proof of its own, or with what the task says is wrong with it.
+   *
+   * @param {object} run - the run
+   * @param {string} token - the token
+   * @param {string} [target] - where the proof is for
+   * @returns {Function} as `dial()`
+   */
+  proving(run, token, target) {
+    log.debug("Entering AgentAssistant.proving().");
+    const wrong = String(run.asked.proof || "");
+    const key = wrong === "other" ? new AgentKey() : run.key;
+    let last = "";
+    log.debug("Leaving AgentAssistant.proving().");
+    return (url, options) => {
+      const o = options || {};
+      if (run.key && wrong !== "none") {
+        last = wrong === "same" && last ? last
+          : key.proof(o.method || "GET", target || url, token);
+      }
+      return this.dial(url, Object.assign({}, o, { headers: Object.assign({},
+        o.headers, last ? { DPoP: last } : {}) }));
+    };
+  }
+
+  /**
+   * An assertion about a person who signed in at another organization, from
+   * that organization's issuer.
+   *
+   * @param {object} run - the run
+   * @param {object} access - `{ audience, scope }`, what it is wanted for
+   * @returns {Promise<string>} the assertion, or ''
+   */
+  async assertion(run, access) {
+    log.debug("Entering AgentAssistant.assertion().");
+    const identity = run.asked.identity;
+    const r = await this.lab.post("/issuers/" + encodeURIComponent(
+      identity.issuer) + "/token", {}, Object.assign({
+      grant_type: EXCHANGE, requested_token_type: ID_JAG,
+      subject_token: identity.token, subject_token_type: ID_TOKEN,
+      client_id: identity.client || run.agent.client,
+      audience: this.lab.service.issuer, resource: access.audience,
+      scope: access.scope || "" }, identity.claims
+      ? { claims: identity.claims } : {}));
+    const got = String(r.json.access_token || "");
+    run.steps.push({ step: "assertion", place: identity.issuer, ok: !!got,
+      error: got ? "" : String(r.json.error || "refused"),
+      claims: claimsOf(got) });
+    log.debug("Leaving AgentAssistant.assertion(). " + !!got);
+    return got;
   }
 
   /**
@@ -185,7 +256,7 @@ class AgentAssistant {
    * @param {object} access - `{ audience, scope, details, subjectToken }`
    * @returns {Promise<object>} `{ token }` or `{ error }`
    */
-  token(run, access) {
+  async token(run, access) {
     log.debug("Entering AgentAssistant.token().");
     const client = run.agent.client;
     const subject = access.subjectToken || run.asked.subjectToken;
@@ -193,15 +264,22 @@ class AgentAssistant {
     if (access.details) {
       form.authorization_details = JSON.stringify(access.details);
     }
+    if (run.asked.identity) {
+      const assertion = await this.assertion(run, access);
+      log.debug("Leaving AgentAssistant.token(). By an assertion.");
+      return assertion ? this.lab.service.token(client, Object.assign(form, {
+        grant_type: JWT_BEARER, assertion: assertion }), run.key)
+        : { error: "no-assertion" };
+    }
     log.debug("Leaving AgentAssistant.token().");
     if (run.asked.self === true) {
       return this.lab.service.token(client, Object.assign(form,
-        { grant_type: "client_credentials" }));
+        { grant_type: "client_credentials" }), run.key);
     }
     if (run.asked.assertion) {
       return this.lab.service.token(client, Object.assign(form, {
         grant_type: JWT_BEARER,
-        assertion: this.lab.issuers.sign(run.asked.assertion) }));
+        assertion: this.lab.issuers.sign(run.asked.assertion) }), run.key);
     }
     return this.lab.service.exchange(client, subject, Object.assign({},
       access, { workload: run.asked.workload }));
@@ -222,7 +300,7 @@ class AgentAssistant {
       if (entered.error) {
         step.error = entered.error;
       } else {
-        const client = new McpClient(this.dial.bind(this), place.url,
+        const client = new McpClient(entered.send, place.url,
                                      entered.headers);
         const opened = await client.open();
         const listed = opened.result ? await client.request("tools/list", {})
@@ -280,7 +358,7 @@ class AgentAssistant {
           description: one.description, parameters: one.parameters } };
       });
     }
-    const r = await this.dial(util.stripTrailingSlashes(model.url) +
+    const r = await entered.send(util.stripTrailingSlashes(model.url) +
       "/chat/completions", { method: "POST",
       headers: Object.assign({ "Content-Type": "application/json",
                                Accept: "application/json" },
@@ -323,7 +401,7 @@ class AgentAssistant {
     } else if (tool.peer) {
       const entered = await this.enter(run, tool.place, tool.peer.access);
       const said = entered.error ? { error: entered.error }
-        : await a2a.ask(this.dial.bind(this), tool.peer,
+        : await a2a.ask(entered.send, tool.peer,
                         entered.headers, String(args.message || ""));
       Object.assign(step, { ok: !said.error, status: said.status,
         error: said.error || "", result: said.text || null });
@@ -356,11 +434,13 @@ class AgentAssistant {
    */
   async call(agent, asked) {
     log.debug("Entering AgentAssistant.call(). " + agent.name);
-    const run = { agent: agent, asked: asked, tokens: new Map(), steps: [] };
+    const run = { agent: agent, asked: asked, tokens: new Map(), steps: [],
+                  key: asked.holds === true ? new AgentKey() : null };
     const entered = await this.enter(run, "call", asked.access);
     let r = { status: 0, text: "" };
     if (!entered.error) {
-      r = await this.dial(String(asked.url), { method: asked.method || "POST",
+      r = await entered.send(String(asked.url), {
+        method: asked.method || "POST",
         headers: Object.assign({ "Content-Type": "application/json",
           Accept: "application/json, text/event-stream" }, entered.headers),
         body: asked.method === "GET" ? undefined
@@ -514,6 +594,7 @@ class AgentAssistant {
       if (!run) {
         run = { id: crypto.randomUUID(), agent: agent, asked: asked,
           steps: [], tokens: new Map(), offered: [], turns: 0,
+          key: asked.holds === true ? new AgentKey() : null,
           paused: false, answer: "", calls: [],
           messages: [{ role: "user", content: asked.message }],
           until: now + CompanionProperties.LAB_RUN_TTL_MS };

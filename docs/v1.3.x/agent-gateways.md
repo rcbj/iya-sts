@@ -93,6 +93,38 @@ The provider receives the gateway's key and nothing of the person's.
 the four keep a token for some time. Introspection is what makes a hold or a
 revocation take effect at once.
 
+### An agent that hands on part of its task
+
+An agent can [pass part of its delegation](agent-delegation.md) to another
+agent: fewer scopes, fewer operations, a shorter time. What holds the second
+agent to that part depends on the gateway in front of the tools:
+
+- **With agentgateway and ContextForge** the tool's token names the person and
+  every agent of the chain. The second agent is refused what it was not
+  handed, and revoking the person's delegation ends the hand-off with it.
+- **With Bifrost and Obot** every agent behind the gateway is the gateway. The
+  realm cannot tell the two agents apart at a tool, so the second one can do
+  all that the gateway's own delegation allows, and goes on until that one is
+  revoked. Give such a gateway a delegation no wider than the least trusted
+  agent behind it needs. This was tested with Bifrost. Obot stands in front of
+  no agent, and knows its callers by a key of its own in the same way.
+
+With an exchanging gateway the chain is one agent longer than it looks,
+because the gateway is an agent too. A person who lets an assistant ask one
+other agent needs a delegation of three agents in a row, and
+[`agents.personDelegationDepth`](configuration.md) allows two until you raise
+it.
+
+### An agent of another organization
+
+An outside agent [redeems an assertion](agent-tokens.md#a-person-from-an-outside-identity-provider) of its own issuer for
+a token of the realm's, bound to a key the agent holds. It needs a gateway that
+takes a token of the realm's, so agentgateway or ContextForge.
+
+**Neither of the two checks the key.** A token bound to a key is let in without
+a proof of that key, so there a copied token works for whoever has it until it
+expires or the realm refuses it. Keep the lifetime of these tokens short.
+
 ### What every gateway needs in the realm
 
 1. An [application](applications.md) for the gateway with a client secret,

@@ -356,6 +356,9 @@ interface AgentObject {
   approval?: string;
   // The sign-in behind the question; no age is no sign-in.
   signIn?: { age: number | null; limit: number; classes: string[] };
+  // How many agents in a row a delegation would allow, and the most the
+  // realm lets a person allow.
+  depth?: { asked: number; limit: number };
 }
 
 // A report definition or job the question is about (#1030). `owner` goes in

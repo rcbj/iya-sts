@@ -136,6 +136,7 @@ interface AccessQuestion {
     relations: string[]; state: string[]; door: string;
     ownersAfter?: string[]; addressee?: string[]; approval?: string;
     signIn?: { age: number | null; limit: number; classes: string[] };
+    depth?: { asked: number; limit: number };
   } | null;
   sshPrincipal?: string;
   sshPrincipalKind?: string;
@@ -496,8 +497,8 @@ class XacmlAccessPep {
 
   // THE QUESTION ABOUT AN AI AGENT (#3028), on top of what every question
   // sends. A list that is empty sends no attribute, and the rules read that
-  // as the fact not holding. An owner count and a sign-in are sent only when
-  // the caller gave them.
+  // as the fact not holding. An owner count, a sign-in and a depth are sent only
+  // when the caller gave them.
   private agentFacts(req: any, about: any): void {
     const { log, model } = this.deps;
     log.debug("Entering XacmlAccessPep.agentFacts().");
@@ -526,6 +527,11 @@ class XacmlAccessPep {
                      about.signIn.age === null ? [] : [about.signIn.age],
                      model.TYPE.INTEGER)
         .environment(A.SIGN_IN_CLASS, about.signIn.classes);
+    }
+    if (about.depth) {
+      req.environment(A.DEPTH_LIMIT, [about.depth.limit],
+                      model.TYPE.INTEGER)
+        .environment(A.DEPTH, [about.depth.asked], model.TYPE.INTEGER);
     }
     log.debug("Leaving XacmlAccessPep.agentFacts().");
   }

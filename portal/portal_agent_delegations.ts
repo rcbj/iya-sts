@@ -49,6 +49,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const UNREADABLE_CODE = 'STS-AGENT-0330';
 const STORE_CODE = 'STS-AGENT-0181';
+const DEPTH_SETTING = 'agents.personDelegationDepth';
 
 const NEEDS = 'Name at least one scope and one audience.';
 const NOT_AGENT = 'Name the agent by the id its owner gave you.';
@@ -69,6 +70,7 @@ interface DelegationDeps {
   agents: () => Json;
   authority: () => Json;
   directory: () => Json;
+  setting: (key: string) => Json;
   errorCodes: { codeOf(target: object): string; tag(code: string): string };
 }
 
@@ -107,6 +109,7 @@ class PortalAgentDelegations {
       agents: (): Json => require('../common/agents'),
       authority: (): Json => require('../common/delegator_authority'),
       directory: (): Json => require('../ldap/ldap_server'),
+      setting: (key: string): Json => require('../common/config').value(key),
       errorCodes: require('../common/error_codes')
     };
   }
@@ -223,6 +226,24 @@ class PortalAgentDelegations {
   }
 
   /**
+   * How many agents in a row a grant would allow, and the most the realm
+   * lets a person allow. Left out, it is the agent alone, and one more when
+   * the person names agents it may be passed to.
+   *
+   * @param body - the checked body
+   * @returns `{ asked, limit }`
+   */
+  private depthOf(body: Json): { asked: number, limit: number } {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.depthOf().");
+    const asked = body.depth === undefined ?
+      (this.words(body.delegates).length ? 2 : 1) : Number(body.depth);
+    const limit = Number(this.deps.setting(DEPTH_SETTING));
+    log.debug("Leaving PortalAgentDelegations.depthOf(). " + asked);
+    return { asked: asked, limit: limit };
+  }
+
+  /**
    * One row as the page draws it.
    *
    * @param row - the relationship
@@ -288,6 +309,7 @@ class PortalAgentDelegations {
       kind: 'delegations',
       rows: rows.slice((at - 1) * PER_PAGE, at * PER_PAGE)
         .map((one) => this.shown(one.row)),
+      depthLimit: Number(this.deps.setting(DEPTH_SETTING)),
       paging: { page: at, pages: pages, per: PER_PAGE, total: rows.length }
     };
     log.debug("Leaving PortalAgentDelegations.listFor(). " + rows.length);
@@ -422,9 +444,7 @@ class PortalAgentDelegations {
       resources: resources.length ? resources : audiences,
       operations: this.words(body.operations),
       delegates: onward,
-      // One hop, and one more when the person names agents it may be passed
-      // to. Further than that is an administrator's to grant.
-      depth: onward.length ? 2 : 1,
+      depth: this.depthOf(body).asked,
       approval: body.approval || 'none',
       backupApproverGroup: String(body.backupApproverGroup || '').trim(),
       operationClasses: this.words(body.operationClasses),
@@ -538,11 +558,13 @@ class PortalAgentDelegations {
    * @param id - the delegation, or '' for an act on none
    * @param run - the operation, on the person's own delegation when one is
    *   named
+   * @param more - further facts for the policy
    * @returns the answer
    */
   private asPerson(ctx: AccountContext, res: Json,
                    caller: AccountCaller | null, act: string, id: unknown,
-                   run: (me: Me, row: Json) => unknown): unknown {
+                   run: (me: Me, row: Json) => unknown,
+                   more?: Json): unknown {
     const { log, errorCodes } = this.deps;
     log.debug("Entering PortalAgentDelegations.asPerson(). " + act);
     try {
@@ -555,7 +577,7 @@ class PortalAgentDelegations {
       }
       const yes = PortalAgentDoor.admit(ctx, res, Object.assign({
         kind: 'agent-delegation', act: act, caller: who
-      }, this.facts(row, act)));
+      }, this.facts(row, act), more));
       const out = yes ? run(me as Me, row) : undefined;
       log.debug("Leaving PortalAgentDelegations.asPerson().");
       return out;
@@ -602,7 +624,7 @@ class PortalAgentDelegations {
           return self.asPerson(ctx, res, caller, 'grant', '',
             function (me): unknown {
             return self.grant(ctx, res, me, input.body);
-          });
+          }, { depth: self.depthOf(input.body) });
         } },
       { method: 'GET', path: ctx.BASE + '/agent-delegations/delegation',
         operationId: 'getOwnAgentDelegation', tag: 'Agent delegations',

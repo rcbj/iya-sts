@@ -27459,6 +27459,12 @@ const CODES = [
       'oauthPermission on that application) and delegate its full ' +
       'identifier. The log line under this code names the scope (#3028).',
     spec: '' },
+  // How many agents a person may let act in a row: 0770 to 0789.
+  { code: 'STS-AGENT-0770',
+    summary: 'A person was refused a delegation in the user portal because ' +
+      'it would let more agents act one after another than ' +
+      'agents.personDelegationDepth allows (#3028).',
+    spec: '' },
   // An agent with nobody present: 0790 to 0799.
   { code: 'STS-AGENT-0790',
     summary: 'An agent asked to act with nobody present on a delegation ' +
