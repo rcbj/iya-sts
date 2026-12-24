@@ -3090,6 +3090,19 @@ const JOBS = [
   // oidfed_registration, oidcc_conformance_findings 4).
   { file: 'sts_oidfed_codes.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): OpenID Federation as its operator has it — the seven paged
+  // lists of GET /admin-api/oidfed, the Federation Entity Keys apart from the
+  // protocol keys, a Trust Anchor from a key-set truststore, a removed
+  // realm's history, who may register by asking (oidfed_entity 1b, 8a-8g;
+  // oidfed_extensions 3c; oidfed_registration 1b, 2j).
+  { file: 'sts_oidfed_operator.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): OpenID Federation with entities of the job's own, each
+  // statement fetched: what bounds a resolution, the Entity Collection over a
+  // foreign Intermediate, and this service as a foreign OP's relying party
+  // (oidfed_trust_chain 3-5, oidfed_extensions 5e, oidfed_rp 1-4).
+  { file: 'sts_oidfed_peers.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): what both SAML identity providers answer, held to
   // tests/saml_model_wire.snapshot.json's development AND product passes,
   // over the wire (saml_model_wire).
