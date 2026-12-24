@@ -384,7 +384,8 @@ async fn key_sets_are_nodes() {
     again.load().await.unwrap();
     assert_eq!(again.open("default").unwrap().blob, newer);
 
-    // The wrong key-encryption key stops the start, with its code.
+    // The wrong key-encryption key stops the start, with the code of the
+    // first row it does not open: the key the others are sealed under.
     let wrong = DataKeys::durable(
         b"YW4gZW50aXJlbHkgZGlmZmVyZW50IGtleSAzMiBieXQ=".to_vec(),
         true,
@@ -393,7 +394,7 @@ async fn key_sets_are_nodes() {
     )
     .unwrap();
     let refused = KeySets::new(driver, wrong).load().await.unwrap_err();
-    assert!(refused.contains("STS-KEYS-0029"), "{}", refused);
+    assert!(refused.contains("STS-KEYS-0091"), "{}", refused);
 }
 
 #[test]

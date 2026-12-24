@@ -739,6 +739,17 @@ one caller only:
 * **The keystore's `writing`** comes before the store, and a signing key's own
   turn (`KeyQueue`) before a connection of the pool. `KeySets::making` comes
   before the keys it fills.
+* **Who carries another caller's row waits for no turn.** A batch takes the key
+  rows that wait in this process along, and each one's caller waits for its
+  answer with the keystore's turn, the queue's or a flush's in hand. So between
+  taking rows and answering for them nothing asks for one of the three
+  (`sts-store`, `carried.rs`): a batch with entries, whose data keys the driver
+  stores first, takes nobody's row. These locks are held over a wait, by tasks
+  that change their thread, so they have no place in the list; a debug build
+  asks the task whether it carries rows, and panics where it would wait.
+* **A flush or a commit that has not ended after a minute** is said in the log
+  with what it waits for (`STS-STORE-0222`); after five, `/healthcheck` answers
+  503 until it ends (`flush_turn.rs`).
 * **A register's own lock** (the applications' cache, the sections a view is
   made of) is let go of before a store is asked, or stands before every place
   of the list.

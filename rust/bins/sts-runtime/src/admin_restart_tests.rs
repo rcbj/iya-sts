@@ -304,6 +304,26 @@ fn secrets(stack: &Stack) -> Vec<(String, i64)> {
         .collect()
 }
 
+/// The random Kerberos keys of a product realm, made now. The hourly rotation
+/// makes them on its first run, soon after a start and beside this test: a
+/// start that took long enough held two entries the one before it did not.
+async fn keyed(stack: &Stack) {
+    let id = "krb5.krbtgt-rotate";
+    let job = stack.families.jobs().into_iter().find(|job| job.id == id);
+    let context = sts_cluster::schedule::RunContext {
+        realm: "default".into(),
+        run_id: "one".into(),
+        trigger: "test".into(),
+        params: Json::Null,
+        still_owner: std::sync::Arc::new(|| true),
+        now_ms: std::sync::Arc::new(|| {
+            chrono::Utc::now().timestamp_millis() as f64
+        }),
+    };
+    job.unwrap().run.unwrap()(context).await.unwrap();
+    stack.persistence.flush().await.unwrap();
+}
+
 async fn starts_again(kept: Kept, kind: (&str, bool)) {
     let on = match &kept {
         Kept::Files => "files",
@@ -315,7 +335,17 @@ async fn starts_again(kept: Kept, kind: (&str, bool)) {
     with["adminApi"] = json!({ "clientSecret": "the first secret" });
 
     let first = started(with.clone()).await;
+    if kind.0 == "product" {
+        keyed(&first).await;
+    }
     let made = entries(&first).await;
+    for spn in ["krbtgt/example.com", "http/web.example.com"] {
+        let dn = format!("cn={spn}@example.com,ou=applications,");
+        assert!(
+            kind.0 != "product" || made.contains_key(&dn),
+            "{what}: {spn}"
+        );
+    }
     let trust = made.get("cn=partner.com,ou=kerberostrusts,");
     assert_eq!(trust.is_some(), kind.0 == "development", "{what}");
     if let Some(trust) = trust {
