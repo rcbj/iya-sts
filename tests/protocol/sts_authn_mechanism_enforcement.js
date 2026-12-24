@@ -47,7 +47,11 @@
 //      app's code FIRST, then offered a passkey to set up and nothing else,
 //      with no session in between, and let through to the registration; a
 //      second factor required of somebody holding none is offered only what
-//      the application allows.
+//      the application allows;
+//   L. a second factor asked for ON RISK is narrowed too: a held one that
+//      the application allows answers it, and where the person holds none of
+//      those the sign-in is refused (STS-AUTHN-0307) with nothing offered to
+//      set up.
 //
 // NOT carried, and why: sections A and C of both files (which mechanism an
 // event satisfies, and `issuance_gate.check()` asked directly) are the
@@ -887,6 +891,72 @@ async function sectionH(rb, plain) {
   log.debug("Leaving sectionH().");
 }
 
+// A script's own User-Agent is a signal that asks for a security key and
+// nothing less, so these sign-ins send a browser's.
+const BROWSER = { "user-agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) " +
+                                "Gecko/20100101 Firefox/140.0" };
+
+async function riskOf(rb, name) {
+  log.debug("Entering riskOf(). " + name);
+  const r = await send(rb + "/admin-api/users?user=" + name);
+  log.debug("Leaving riskOf().");
+  return String(((r.body || {}).risk || {}).level || "");
+}
+
+// `apps` is a client whose policy allows an authenticator app as a second
+// factor, `keys` one whose policy allows only a security key.
+async function sectionL(rb, plain, apps, keys) {
+  log.debug("Entering sectionL().");
+  log.info("=== L. a second factor asked for on risk ===");
+  const finn = user("fi");
+  await person(rb, finn);
+  for (const [key, value] of [["risk.assessSignIns", true],
+                              ["risk.mediumScorePercent", 1],
+                              ["risk.highScorePercent", 1000000],
+                              ["risk.minimumHistory", 1]]) {
+    await realmSet(REALM, key, value);
+  }
+  const login = async function (id) {
+    log.debug("Entering login(). " + id);
+    const start = await authz(rb, id);
+    const a = await authnSignin.submit(rb, start.location,
+      { action: "login", username: finn, password: PW },
+      { headers: BROWSER });
+    log.debug("Leaving login(). " + a.next);
+    return a;
+  };
+  let level = "";
+  for (let i = 0; i < 6 && level !== "MEDIUM"; i += 1) {
+    const a = await login(plain);
+    assert.strictEqual(a.next, "redirect", a.text);
+    await sleep(800);
+    level = await riskOf(rb, finn);
+  }
+  assert.strictEqual(level, "MEDIUM", "the person's risk is " + level);
+  await enrolTotp(rb, plain, finn);
+  await realmSet(REALM, "risk.enforceInDevelopment", true);
+  const allowed = await login(apps);
+  check("L1. on risk, the authenticator app the person holds is asked for " +
+        "where the application allows it", function () {
+    assert.strictEqual(allowed.next, "mfa", allowed.text);
+    assert.strictEqual(allowed.step, "totp", allowed.text);
+  });
+  const r = await rose(rb, ["STS-AUTHN-0307"], function () {
+    return login(keys);
+  });
+  const after = await authz(rb, plain, r.answer.cookie);
+  check("L2. on risk, where the application allows only a security key and " +
+        "the person holds none, the sign-in is refused (STS-AUTHN-0307): " +
+        "no proof, no set-up, no session", function () {
+    assert.strictEqual(r.answer.next, "refused", r.answer.text);
+    assert.ok(SCREEN.test(after.location), after.location);
+    assert.ok(r.by[0] >= 1, r.by.join(" "));
+  });
+  await realmSet(REALM, "risk.enforceInDevelopment", false);
+  await realmSet(REALM, "risk.assessSignIns", false);
+  log.debug("Leaving sectionL().");
+}
+
 async function test() {
   log.debug("Entering test().");
   const rb = await makeRealm(REALM, null);
@@ -904,6 +974,7 @@ async function test() {
   await sectionJ(rb, held);
   await sectionK(rb, plain, held);
   await sectionH(rb, plain);
+  await sectionL(rb, plain, "amec-apps-" + STAMP, "amec-keys2-" + STAMP);
   log.debug("Leaving test().");
 }
 
