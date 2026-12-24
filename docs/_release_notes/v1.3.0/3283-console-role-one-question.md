@@ -24,7 +24,8 @@ asks one question about all of them.
   yet is led to set one up at the next sign-in.
 * **The credentials of an application that holds the Security Administrator's
   role are a Security Administrator's to change**: its secrets, keys,
-  certificates and `client_id`, and creating or deleting its entry. A script
+  certificates, `client_id` and stored registration, and creating or deleting
+  its entry. A script
   that rotates or reads the secret of `sts-api-client` needs a token with
   `admin:security`.
 * **A client named on a console role confers nothing.** Look at the entries

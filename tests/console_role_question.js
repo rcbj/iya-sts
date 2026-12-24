@@ -475,6 +475,14 @@ function childMain() {
            other.ok === true && allowed.ok === true,
            'E4. the directory\'s own door says the same',
            [held, removed, named, other, allowed]);
+      const document = { changes: [{ operation: 'replace', modification: {
+        type: 'appRegistrationJson', values: ['{"client_name":"crq"}'] } }] };
+      const written = ['crq-security', 'crq-plain'].map(function (id) {
+        return door('modify', id, document);
+      }).concat([door('modify', 'crq-security', document, 'crq-keeper')]);
+      note(written[0].errorName === 'InsufficientAccessRightsError' &&
+           written[1].ok === true && written[2].ok === true,
+           'E4b. of the stored registration too', written);
     });
 
     // --- F. somebody who is only a Security Administrator -------------------
