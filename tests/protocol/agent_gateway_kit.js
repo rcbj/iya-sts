@@ -101,6 +101,17 @@ function declines(name) {
   return none;
 }
 
+// The release of the image the stack runs, which is where the version is
+// pinned.
+function version(name) {
+  log.debug('Entering version(). ' + name);
+  const compose = fs.readFileSync(path.join(__dirname, '..', '..',
+    'docker-compose-agent-gateways.yml'), 'utf8');
+  const block = compose.split('\n  ' + name + ':\n')[1] || '';
+  log.debug('Leaving version().');
+  return (/image: \S+?:(v[0-9.]+)@/.exec(block) || [])[1] || 'unknown';
+}
+
 // The gateway's directory, which it mounts at /gateway and only reads.
 function directory(name) {
   log.debug('Entering directory().');
@@ -131,7 +142,8 @@ function start(name, environment) {
     assert.ok(!/['\n]/.test(value), key + ' cannot be quoted');
     return key + '=\'' + value + '\'\n';
   }).join(''));
-  place(name, 'ready', '');
+  // One that already runs for another job starts again for this one.
+  place(name, 'ready', kit.stamp() + '\n');
   log.debug('Leaving start().');
 }
 
@@ -758,7 +770,7 @@ function kept(tools, secrets) {
 }
 
 module.exports = { gatewayUrl: gatewayUrl, play: play, place: place,
-  start: start, directory: directory, template: template, until: until,
+  start: start, version: version, directory: directory, template: template, until: until,
   mcp: mcp, realm: realm, carries: carries, kept: kept,
   sessions: sessions,
   here: toolServers.here };

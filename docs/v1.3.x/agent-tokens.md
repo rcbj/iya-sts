@@ -74,6 +74,28 @@ An agent needs its delegation whether or not it sends an `actor_token`. An
 **The person's token is never passed to a tool.** The agent exchanges it for a
 token addressed to that tool, and a tool refuses a token addressed to another.
 
+**What the applications have to say.** The person's delegation to the agent
+is one half. The other is the ordinary rule of [delegation](delegation.md)
+between applications, which product mode enforces. For a person who signs in to
+a web application, an agent, and a tool:
+
+| On the entry of | Set | To |
+|---|---|---|
+| The tool | `oauthPermissionBaseUri` and `oauthPermission` | Its permissions |
+| The tool | `appAllowedToActOnBehalfOf` | The agent's client |
+| The web application | `appAllowedToDelegateTo` | The tool |
+| The agent's client | `oauthAllowedScope` and `oauthDelegatedPermission` | The permissions' full identifiers |
+| The agent's client | `oauthGrantType` | The token exchange grant type |
+
+The person's token is one issued for the web application, and the request names
+the tool's permission by its full identifier.
+
+**An agent hands work to a second agent with a token for that agent's
+client.** The first agent exchanges the person's token for one addressed to the
+second agent's client, and the second exchanges that one for the tool. A token
+already addressed to the tool cannot be exchanged for the same tool by another
+client. The first agent's delegation then lists the second agent's audience too.
+
 A refresh token issued in an exchange stands on the same delegation. The
 agent, its credential, the delegation and any hold are read again at each
 refresh.
@@ -109,7 +131,8 @@ same rule. `OnBehalfOf` hides the actor, so it is refused for an agent.
 In GNAP, each `action` of an access right, and a right written as a string, is
 compared with the delegation's `scopes`, and each of its `locations` with its
 `audiences` and `resources`. A right is granted only when all of them are
-passed on. A delegation does not limit `type`, `identifier`, `datatypes` or
+passed on. An action that is a permission of the API at the right's location is
+compared by the permission's full identifier. A delegation does not limit `type`, `identifier`, `datatypes` or
 `privileges`.
 
 A delegation that requires an approval cannot be used by WS-Trust, and nor can
@@ -156,7 +179,9 @@ first. With none registered, no grant is accepted. Then a request needs:
   grant with a `cnf` names the key that has to be used;
 * one `resource`, unless the grant or the registration names exactly one.
 
-No client authentication is needed. An agent's own client may present a grant
+No client authentication is needed, and with no client the permissions the
+registration lists are the ones the grant may ask for. A request that names a
+client is also held to the permissions granted to that client. An agent's own client may present a grant
 about that agent and no other.
 
 An agent is known by the issuer and the `sub` together, with the tenant where

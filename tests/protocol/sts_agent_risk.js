@@ -97,13 +97,11 @@ async function assess(id, score) {
   return made.risk;
 }
 
-async function active(token) {
+async function active(w, token) {
   log.debug('Entering active().');
-  const r = await kit.call('POST', BASE + '/oauth2/introspect',
-    new URLSearchParams({ token: token }));
-  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
-  log.debug('Leaving active(). ' + r.json.active);
-  return r.json.active === true;
+  const said = await w.introspect(token);
+  log.debug('Leaving active(). ' + said.active);
+  return said.active === true;
 }
 
 async function gets(w, agent, what) {
@@ -154,7 +152,7 @@ async function decides(w, agent) {
       assert.ok(high.assessments[0].by, 'nobody gave it');
     });
   await denied(w, agent, DENIED, '2. HIGH denies the next exchange');
-  const used = await active(token);
+  const used = await active(w, token);
   const row = await kit.call('GET', BASE + '/admin-api/audit?per=50&q=' +
     encodeURIComponent('agent.risk.assessed'));
   job.check('2. and the use of the token it holds', function () {
@@ -165,7 +163,7 @@ async function decides(w, agent) {
               row.text.slice(0, 500));
   });
   await assess(agent.id, 1);
-  const again = await active(token);
+  const again = await active(w, token);
   job.check('2. LOW again, that token is good', function () {
     assert.strictEqual(again, true);
   });
@@ -220,7 +218,7 @@ async function sessions(w, agent) {
   const ended = (await kit.session(BASE, id)).session;
   await policy();
   await assess(agent.id, 1);
-  const used = await active(token);
+  const used = await active(w, token);
   job.check('4. as shipped HIGH ends no session', function () {
     assert.strictEqual(kept.live, true, JSON.stringify(kept));
   });
@@ -417,7 +415,7 @@ async function compromised(w, agent) {
   // Active again, so that only the mark can refuse it.
   await kit.admin(BASE, '/agents/resume', { id: agent.id });
   const asked = await w.exchange(agent.client, await w.signIn());
-  const used = await active(token);
+  const used = await active(w, token);
   const shown = await risk(agent.id);
   job.check('7. a compromised agent is refused at a score of 0', function () {
     assert.ok(!worlds.issued(asked), asked.text.slice(0, 300));
@@ -525,7 +523,7 @@ async function test() {
   await kit.admin(ROOT, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'agent risk (#3028)',
     // The two lines a score is read by. The suite's stack moves them.
-    overrides: { 'global.mode': 'development', 'mail.transport': 'off',
+    overrides: { 'mail.transport': 'off',
       'risk.mediumScorePercent': 300, 'risk.highScorePercent': 1000 } });
   const w = await worlds.world(BASE);
   const agent = await w.agent('one');

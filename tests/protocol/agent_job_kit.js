@@ -98,10 +98,11 @@ async function personDn(base, username) {
 }
 
 // An active agent whose OAuth client credential is `client`.
-async function agent(base, owner, client, purpose) {
+async function agent(base, owner, client, purpose, displayName) {
   log.debug('Entering agent(). ' + purpose);
-  const made = await admin(base, '/agents/create', { owner: owner,
-    sponsor: owner, purpose: purpose });
+  const made = await admin(base, '/agents/create', Object.assign({
+    owner: owner, sponsor: owner, purpose: purpose },
+  displayName ? { displayName: displayName } : {}));
   const id = made.agent.id;
   await admin(base, '/agents/activate', { id: id });
   const held = await admin(base, '/agents/issueCredential', { id: id,
@@ -137,6 +138,83 @@ async function delegate(base, from, to, sponsor, terms) {
   }, terms));
   log.debug('Leaving delegate().');
   return made.relationship;
+}
+
+// What a GNAP cast's APIs are for, as permissions: each resource server
+// defines `actions` at its own address, which ends in a slash as a
+// permission's base URI does. A person holds what an application defines,
+// and in product mode nothing else, so a delegation names `cast.esb.uri +
+// 'read'`. `addresses()` is for before the cast is provisioned, and
+// `permissions()` for after.
+function addresses(cast) {
+  log.debug('Entering addresses().');
+  cast.tiers.forEach(function (tier) {
+    if (tier.resourceServer && !/\/$/.test(tier.uri)) {
+      tier.uri += '/';
+    }
+  });
+  log.debug('Leaving addresses().');
+}
+
+async function permissions(base, cast, actions) {
+  log.debug('Entering permissions().');
+  for (const tier of cast.tiers) {
+    if (tier.resourceServer) {
+      await admin(base, '/applications/set', { application: tier.identifier,
+        attribute: 'oauthPermissionBaseUri', value: tier.uri });
+      for (const action of actions) {
+        await admin(base, '/applications/add', {
+          application: tier.identifier, attribute: 'oauthPermission',
+          value: action });
+      }
+    }
+  }
+  log.debug('Leaving permissions().');
+}
+
+// The permission a WS-Trust agent's delegation names, as its identifier: the
+// target defines it (see `permissions()`), and both ends may carry it.
+async function soapPermission(base, tier, target, name) {
+  log.debug('Entering soapPermission(). ' + target.identifier);
+  const right = target.appliesTo + '/' + name;
+  await admin(base, '/applications/set', { application: target.identifier,
+    attribute: 'oauthPermissionBaseUri', value: target.appliesTo + '/' });
+  await admin(base, '/applications/add', { application: target.identifier,
+    attribute: 'oauthPermission', value: name });
+  for (const one of [tier, target]) {
+    for (const attribute of ['oauthAllowedScope', 'wstrustJwtScope']) {
+      await admin(base, '/applications/add', { application: one.identifier,
+        attribute: attribute, value: right });
+    }
+    // The two the chain kit gave it are scopes the delegation does not have.
+    for (const other of [name, 'chain.undeclared']) {
+      await admin(base, '/applications/remove', { application: one.identifier,
+        attribute: 'wstrustJwtScope', value: other });
+    }
+  }
+  log.debug('Leaving soapPermission().');
+  return right;
+}
+
+// A person's own access token for one API, by the code flow at a client that
+// authenticates with `client_secret_post`. The password grant would be
+// shorter, and product mode refuses it (RFC 9700 section 2.4).
+async function personToken(base, how) {
+  log.debug('Entering personToken(). ' + how.username);
+  // Required here: that kit and this one are loaded by the same jobs.
+  const chain = require('./token_exchange_chain_kit.js');
+  const granted = await chain.authorizationCode(base, {
+    clientId: how.client, redirectUri: how.redirectUri,
+    username: how.username, password: how.password, scope: how.scope,
+    extra: { resource: how.resource } });
+  const r = await call('POST', base + '/oauth2/token', new URLSearchParams({
+    grant_type: 'authorization_code', code: granted.code,
+    code_verifier: granted.verifier, redirect_uri: how.redirectUri,
+    client_id: how.client, client_secret: how.secret }));
+  assert.ok(r.status === HttpStatus.OK && r.json.access_token,
+    how.username + '\'s token: ' + r.status + ' ' + r.text.slice(0, 400));
+  log.debug('Leaving personToken().');
+  return r.json.access_token;
 }
 
 // A restriction hold on one person's agents at one host, as its id.
@@ -232,16 +310,16 @@ async function refusedAs(base, code, fn, refused) {
 // `base` is the realm's. It asks nothing of a console that is claimed.
 async function claimConsole(base) {
   log.debug('Entering claimConsole().');
-  const before = await call('GET', base + '/admin-api/rbac');
-  if (before.json.openToAnyone === false) {
-    log.debug('Leaving claimConsole(). It is.');
-    return;
-  }
   // The realm learns the application's callback at the name this run uses
   // when the application is opened, as a browser does first.
   const opened = await fetch(base + '/report');
   assert.strictEqual(opened.status, HttpStatus.OK, 'GET /report answered ' +
                      opened.status);
+  const before = await call('GET', base + '/admin-api/rbac');
+  if (before.json.openToAnyone === false) {
+    log.debug('Leaving claimConsole(). It is.');
+    return;
+  }
   const mark = stamp();
   const pkce = fixtures.pkce();
   const query = new URLSearchParams({ response_type: 'code',
@@ -368,6 +446,10 @@ module.exports = {
   agent: agent,
   host: host,
   delegate: delegate,
+  addresses: addresses,
+  permissions: permissions,
+  personToken: personToken,
+  soapPermission: soapPermission,
   hold: hold,
   openSession: openSession,
   hostSessions: hostSessions,

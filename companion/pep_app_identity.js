@@ -217,8 +217,9 @@ class PepAppIdentity {
    * One request to the service, bounded in size and time.
    *
    * @param {string} url - the URL
-   * @param {object} [opts] - `method` (GET), `headers`, `body` (text)
-   * @returns {Promise<object>} `{ status, text }`
+   * @param {object} [opts] - `method` (GET), `headers`, `body` (text) and
+   *   `timeoutMs`
+   * @returns {Promise<object>} `{ status, headers, text }`
    */
   send(url, opts) {
     log.debug("Entering PepAppIdentity.send(). " + util.stripQuery(url));
@@ -236,7 +237,7 @@ class PepAppIdentity {
     const target = new URL(asked.pathname + asked.search, base);
     const secure = target.protocol === "https:";
     const options = { method: o.method || "GET", headers: o.headers || {},
-                      timeout: FETCH_TIMEOUT_MS };
+                      timeout: o.timeoutMs || FETCH_TIMEOUT_MS };
     if (secure) {
       // Verification stays on whatever is given; only the anchor varies.
       if (this.caFile) {
@@ -260,7 +261,7 @@ class PepAppIdentity {
           chunks.push(chunk);
         });
         res.on("end", function () {
-          resolve({ status: res.statusCode,
+          resolve({ status: res.statusCode, headers: res.headers,
                     text: Buffer.concat(chunks).toString("utf8") });
         });
       });

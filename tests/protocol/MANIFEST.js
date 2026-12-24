@@ -370,6 +370,12 @@ const JOBS = [
   // that owns it: over /admin-api, SCIM and RFC 7592. `local: true`: the
   // rule is ours. The realm is removed.
   { file: 'sts_agent_own_client.js',     browser: false, local: true },
+  // AN AGENT AND WHAT LIMITS AGENTS (#3028). An agent holding ADMIN_WRITE
+  // changes over /admin-api no setting the agent rules read, no policy, not
+  // the role it holds or who administers, and undoes no revocation, whatever
+  // the realm's own policy says. `local: true`: the rule is ours. The realm
+  // is removed.
+  { file: 'sts_agent_limits.js',         browser: false, local: true },
   // AN AGENT'S CREDENTIAL OVER OPENID4VCI AND OPENID4VP (#3028, section
   // 20). Issued to the agent, its owner or an administrator; refused by the
   // Verifier, and by the published status list, once the agent is suspended
@@ -2055,6 +2061,14 @@ const JOBS = [
     agentGateway: 'bifrost', timeoutMs: 900000 },
   { file: 'sts_agent_gateway_obot.js', browser: false, local: true,
     agentGateway: 'obot', timeoutMs: 900000 },
+  // THE USE CASES OF THE AGENT WHITE PAPER, END TO END (#3028): people on the
+  // real pages in a browser, agents, services and a model provider in the
+  // companion, and this service, over the companion's own gateway and each
+  // of the four above that the run has (agent_e2e_kit.js, LOCAL_HELPERS).
+  // The watchdog covers all five, one after another: a realm of its own
+  // each, and Obot and ContextForge a minute to start.
+  { file: 'sts_agent_e2e_read_only.js', browser: true, local: true,
+    timeoutMs: 1200000 },
   // OPENID FEDERATION 1.1 (#132, 2026-09-23): the default realm a Trust
   // Anchor and a throwaway realm its subordinate — Entity Configurations,
   // fetch, list, resolve, Trust Marks, a registered subordinate and the
@@ -3911,6 +3925,15 @@ const LOCAL_HELPERS = [
   // servers behind it.
   'agent_gateway_kit.js',
   'agent_gateway_tools.js',
+  // THE USE CASES' KIT (#3028): one scenario over every gateway and the check
+  // that page, token, tool and audit log agree; the gateways and what each
+  // cannot do; the realm with its people, agents and services; a person on
+  // the pages; and the run as one readable page.
+  'agent_e2e_kit.js',
+  'agent_e2e_gateways.js',
+  'agent_e2e_world.js',
+  'agent_e2e_people.js',
+  'agent_e2e_report.js',
   // THE CHAIN JOBS' OPTIONAL RECORD OF WHAT EACH LAYER WAS ISSUED: off
   // unless STS_CHAIN_CAPTURE names a directory, then `<job>.json` there with
   // every token, assertion or ticket, decoded. Required by the three chain

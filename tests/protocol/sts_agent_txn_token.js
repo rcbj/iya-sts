@@ -110,6 +110,8 @@ function ask(w, client, subject, extra) {
     requested_token_type: TXN, audience: issuer, scope: READ,
     subject_token: subject, subject_token_type: TYPE + 'access_token' },
   extra || {});
+  // Asked for as the client declares it. The token has the bare name.
+  form.scope = form.scope === null ? null : w.named(form.scope);
   Object.keys(form).forEach(function (name) {
     if (form[name] === null) {
       delete form[name];
@@ -173,7 +175,7 @@ async function shipsOff(w) {
   log.debug('Entering shipsOff().');
   await kit.admin(BASE, '/applications/add', { application: w.web,
     attribute: 'oauthGrantType', value: EXCHANGE });
-  const mine = await w.signIn();
+  const mine = await w.signIn({ scope: READ });
   await refused('1. with nothing bound and no policy, a client is refused',
     'STS-AGENT-0641', 'unauthorized_client', function () {
       return ask(w, w.web, mine);
@@ -363,7 +365,7 @@ async function refusals(w, agent, stranger) {
   // Two audiences, which one form object cannot say.
   const two = new URLSearchParams({ grant_type: EXCHANGE,
     client_id: agent.client, client_secret: w.secrets[agent.client],
-    requested_token_type: TXN, scope: READ, subject_token: agent.token,
+    requested_token_type: TXN, scope: w.scope, subject_token: agent.token,
     subject_token_type: TYPE + 'access_token', audience: issuer });
   two.append('audience', w.audience);
   await refused('4. the realm and a tool as two audiences are refused',
@@ -410,7 +412,7 @@ async function mislabelled(w) {
 async function whoAsks(w, agent) {
   log.debug('Entering whoAsks().');
   const sent = { grant_type: EXCHANGE, client_id: agent.client,
-    requested_token_type: TXN, audience: issuer, scope: READ,
+    requested_token_type: TXN, audience: issuer, scope: w.scope,
     subject_token: agent.token, subject_token_type: TYPE + 'access_token' };
   for (const secret of ['', 'not-the-secret']) {
     const r = await kit.call('POST', BASE + '/oauth2/token',
@@ -629,7 +631,9 @@ async function doors(w, agent) {
   // A client that authenticates with an assertion and nothing else.
   const keyed = 'agw-keyed-' + w.stamp;
   const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const itself = 'https://' + keyed + '.example.com/';
   await w.application(keyed, { oauthGrantType: ['client_credentials'],
+    oauthAudience: [itself], wstrustAppliesTo: [itself],
     oauthTokenEndpointAuthMethod: 'private_key_jwt',
     oauthJwks: JSON.stringify({ keys: [Object.assign(
       pair.publicKey.export({ format: 'jwk' }),
@@ -728,7 +732,7 @@ async function doors(w, agent) {
   const device = [];
   for (const typ of ['txntoken+jwt', 'JWT']) {
     device.push(await assertion(mineToo(typ), '/oauth2/device_authorization',
-                                { scope: READ }));
+                                { scope: w.scope }));
   }
   job.check('7. nor for a device code, where the ordinary one is', function () {
     assert.deepStrictEqual(device.map(function (one) {
@@ -785,15 +789,20 @@ async function doors(w, agent) {
       TYPE + 'jwt', w.audience, '', '') });
     return { status: r.status, text: await r.text() };
   };
+  await kit.admin(BASE, '/applications/add', { application: w.tool,
+    attribute: 'wstrustAppliesTo', value: w.audience });
   const credential = await ws(txn);
-  const person = await ws(mine);
-  job.check('7. it is no WS-Trust credential, where the person\'s token is',
+  // Addressed to the client that presents it, as product mode asks.
+  const held = await assertion(mineToo('JWT'), '',
+    { grant_type: 'client_credentials', resource: itself });
+  const own = await ws(held.json.access_token);
+  job.check('7. it is no WS-Trust credential, where a client\'s token is',
     function () {
       assert.ok(/Fault>/.test(credential.text) &&
         !/RequestedSecurityToken>/.test(credential.text),
       credential.text.slice(0, 500));
-      assert.ok(/RequestedSecurityToken>/.test(person.text),
-                person.text.slice(0, 500));
+      assert.ok(/RequestedSecurityToken>/.test(own.text),
+        held.text.slice(0, 200) + own.text.slice(0, 700));
     });
   log.debug('Leaving doors().');
 }
@@ -879,15 +888,15 @@ async function elsewhere(w) {
   log.debug('Entering elsewhere().');
   const second = 'agw-second-' + w.stamp;
   const audience = 'https://' + second + '.example.com';
-  await w.application(second, { oauthAudience: [audience] });
   const agent = await w.agent('second-user', true);
+  await w.application(second, { oauthAudience: [audience],
+    appAllowedToActOnBehalfOf: [w.web, agent.client] });
   await kit.admin(BASE, '/applications/add', { application: agent.client,
     attribute: 'appAllowedToDelegateTo', value: second });
-  await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: [READ],
-    heldScopes: [READ], audiences: [audience] });
-  const got = await w.exchange(agent.client,
-    await w.signIn({ resource: audience, scope: READ }),
-    { resource: audience, scope: READ });
+  await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: ['openid'],
+    heldScopes: ['openid'], audiences: [audience] });
+  const got = await w.exchange(agent.client, await w.signIn(),
+    { resource: audience, scope: 'openid' });
   assert.deepStrictEqual([].concat(claimsOf(got).aud), [audience]);
   log.debug('Leaving elsewhere().');
   return got.json.access_token;
@@ -898,7 +907,7 @@ async function atTheTool(w, agent, stale) {
   const at = await laboratory(w, false);
   try {
     const txn = (await ask(w, agent.client, agent.token)).json.access_token;
-    const action = { operation: 'read', resource: w.audience + '/files' };
+    const action = { operation: 'read', resource: w.audience + 'files' };
     const done = await at.call(agent.token, txn, action);
     job.check('8. the tool acts on the two together', function () {
       assert.strictEqual(done.status, HttpStatus.OK, JSON.stringify(done));
@@ -972,7 +981,7 @@ async function careful(w, name, extra) {
   log.debug('Entering careful(). ' + name);
   const agent = await w.agent(name, true);
   agent.delegation = (await kit.delegate(BASE, w.dn, agent.urn, w.dn, {
-    scopes: [READ], heldScopes: [READ], audiences: [w.audience],
+    scopes: [w.scope], heldScopes: [w.scope], audiences: [w.audience],
     approval: 'ciba', operations: ['delete', 'pay'] })).id;
   if (extra) {
     await kit.admin(BASE, '/agents/setApprovalPolicy',
@@ -1010,12 +1019,12 @@ async function approvals(w, alice, gateway) {
   const agent = await careful(w, 'careful');
   const at = await laboratory(w, true);
   try {
-    const files = { operation: 'delete', resource: w.audience + '/exports',
+    const files = { operation: 'delete', resource: w.audience + 'exports',
       details: { reason: 'expired', megabytes: '500' } };
-    const invoice = { operation: 'pay', resource: w.audience + '/accounts/1',
+    const invoice = { operation: 'pay', resource: w.audience + 'accounts/1',
       payee: 'Acme Ltd', amount: '125.00', currency: 'EUR' };
     const wrong = [
-      [files, [{ operation: 'archive' }, { resource: w.audience + '/all' },
+      [files, [{ operation: 'archive' }, { resource: w.audience + 'all' },
         { details: { reason: 'expired', megabytes: '501' } },
         { details: { reason: 'expired' } },
         { details: { reason: 'expired', megabytes: '500', all: 'yes' } }]],
@@ -1091,7 +1100,7 @@ async function scheduled(w, alice, keys) {
                             { kid: 'job', use: 'sig', alg: 'ES256' });
   await kit.admin(BASE, '/applications/set', { application: agent.client,
     attribute: 'oauthJwks', value: JSON.stringify({ keys: [jwk] }) });
-  const action = { actions: ['delete'], identifier: w.audience + '/exports',
+  const action = { actions: ['delete'], identifier: w.audience + 'exports',
     details: { reason: 'expired', megabytes: '500' } };
   const first = detailOf(action);
   const had = await approved(w, alice, agent, first, { standing: 'yes' });
@@ -1137,7 +1146,7 @@ async function scheduled(w, alice, keys) {
     ['another action', {}, Object.assign({}, action,
       { actions: ['archive'] })],
     ['another resource', {}, Object.assign({}, action,
-      { identifier: w.audience + '/all' })],
+      { identifier: w.audience + 'all' })],
     ['a detail the person did not approve', {}, Object.assign({}, action,
       { details: { reason: 'expired', megabytes: '501' } })]
   ];
@@ -1203,7 +1212,10 @@ async function main() {
 
   const agent = await working(w, 'worker');
   const stranger = await working(w, 'stranger');
+  // The tool's own client is the gateway in front of it.
   const gateway = w.tool;
+  await kit.admin(BASE, '/applications/add', { application: gateway,
+    attribute: 'oauthGrantType', value: EXCHANGE });
   await kit.host(BASE, w.dn, gateway);
   await whatItSays(w, agent);
   await whatTheCallerAdds(w, agent);

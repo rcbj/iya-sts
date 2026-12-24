@@ -353,10 +353,12 @@ function childMain() {
       note(roster.ok === true && at('/users/disable', { user: 'aaf-other' })
         === 'Permit' && at('/users/import-ldif', { ldif: ldif('other') }) ===
         'Permit' && at('/groups/add-member', { group: 'aaf-ordinary' }) ===
-        'Permit' && at('/rbac/grant', { username: 'aaf-other',
-        role: 'read' }) === 'Permit' &&
+        'Permit' &&
         at('/applications/create', { user: 'aaf-owner' }) === 'Permit',
-      'E3. another person, group or role is written');
+      'E3. another person, group or application is written');
+      note(at('/rbac/grant', { username: 'aaf-other', role: 'read' }) ===
+        'STS-AGENT-0686', 'E4. who administers is not its to say, whoever ' +
+        'answers for it (`tests/agent_limits.js`)');
     });
     finish();
   })().catch(function (e) {

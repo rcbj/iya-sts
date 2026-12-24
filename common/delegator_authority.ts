@@ -346,6 +346,33 @@ class DelegatorAuthority {
     return yes;
   }
 
+  /**
+   * Whether nothing defines this scope, in a mode that grants no such scope:
+   * what an operator puts right by declaring it, and not by giving the
+   * delegator a role. It decides nothing. `holding()` has refused already.
+   *
+   * @param scope - a scope a person was found not to hold
+   * @returns true when no application declares it and it is not one of
+   *   OpenID Connect's or this service's own
+   */
+  undeclared(scope: string): boolean {
+    const { log, load } = this.deps;
+    log.debug("Entering DelegatorAuthority.undeclared().");
+    let out = false;
+    try {
+      out = !this.isGuarded(scope) &&
+        load('scope_policy').OIDC_SCOPES.indexOf(scope) < 0 &&
+        load('mode').grantsUndeclaredScopes() !== true &&
+        !load('applications').forPermission(scope);
+    } catch (e) {
+      // Not known, so nothing is said about it.
+      log.debug("Caught in DelegatorAuthority.undeclared(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving DelegatorAuthority.undeclared(). " + out);
+    return out;
+  }
+
   private heldByPerson(username: string, scopes: string[]): string[] {
     const { log, load } = this.deps;
     log.debug("Entering DelegatorAuthority.heldByPerson().");
@@ -397,5 +424,6 @@ export = {
     DelegatorAuthority['holding'],
   standing: authority.standing.bind(authority) as
     DelegatorAuthority['standing'],
+  undeclared: (scope: string): boolean => authority.undeclared(scope),
   applicationOf: (value: string): string => authority.applicationOf(value)
 };

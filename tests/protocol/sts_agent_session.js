@@ -62,11 +62,15 @@ const REALM = ('ses' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
 const REALM_B = ('b' + REALM).slice(0, 30);
 const ALICE = ('sesa' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 32);
 const TOOLS = 'https://tools.example/';
-const READ = 'ses.read';
+const READ_NAME = 'ses.read';
+// A permission of the tool's API, as a delegation names it.
+const READ = TOOLS + READ_NAME;
 const FUTURE = '2099-01-01T00:00:00Z';
 const LIVE_CAP = 100;
 const AUDIENCE_ONE = 'https://tools.example/one';
 const AUDIENCE_TWO = 'https://tools.example/two';
+const ENDING = TOOLS + 'ending';
+const EXPIRING = TOOLS + 'expiring';
 // The access policy refuses first and says what the write needs. The
 // operation's own check stands behind it with a sentence of its own.
 const NEEDS_WRITE = /needs admin:write/;
@@ -347,7 +351,7 @@ async function needsItsDelegation(agentId, alice) {
 // Nothing asks for these sessions between the act and the read.
 async function endsWithItsDelegation(agentId, alice) {
   log.debug('Entering endsWithItsDelegation().');
-  const audience = TOOLS + 'ending';
+  const audience = ENDING;
   await act('/agent-delegations/revoke', { id: DELEGATION });
   const revoked = await listed();
   check('revoking the delegation ends every session on it', function () {
@@ -445,7 +449,7 @@ async function endedSince(since) {
 // count shows that it wrote the ends down.
 async function sweeps(agentId, alice) {
   log.debug('Entering sweeps().');
-  const audience = TOOLS + 'expiring';
+  const audience = EXPIRING;
   // What died before this is written down first: a run after the grant would
   // count these sessions itself when the machine is slow.
   await retention();
@@ -543,17 +547,19 @@ async function main() {
         agent.text.slice(0, 400));
     });
 
-  await act('/applications/create', { identifier: 'tool-' + STAMP,
-    kind: 'oauth2-client', name: 'tool', protocols: ['oauth2'],
-    fields: { oauthClientId: ['tool-' + STAMP],
-      oauthAllowedScope: [READ] } });
-  await act('/agents/activate', { id: agentId });
-  const alice = await personDn(ALICE);
   const audiences = [AUDIENCE_ONE, AUDIENCE_TWO, TOOLS + 'read',
     TOOLS + 'three', TOOLS + 'batch/new'];
   for (let i = 0; i < 8; i += 1) {
     audiences.push(TOOLS + 'batch/' + i);
   }
+  await act('/applications/create', { identifier: 'tool-' + STAMP,
+    kind: 'oauth2-client', name: 'tool', protocols: ['oauth2'],
+    fields: { oauthClientId: ['tool-' + STAMP],
+      oauthAudience: audiences.concat(ENDING, EXPIRING),
+      oauthPermissionBaseUri: TOOLS, oauthPermission: [READ_NAME],
+      oauthAllowedScope: [READ] } });
+  await act('/agents/activate', { id: agentId });
+  const alice = await personDn(ALICE);
   DELEGATION = await grant(alice, agentId, audiences);
   await needsItsDelegation(agentId, alice);
 

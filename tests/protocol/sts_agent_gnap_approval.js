@@ -88,7 +88,7 @@ function action(audience, id, changed) {
   log.debug('Entering action(). ' + id);
   log.debug('Leaving action().');
   return Object.assign({ type: TYPE, transaction_id: id,
-    actions: ['delete'], identifier: audience + '/exports',
+    actions: ['delete'], identifier: audience + 'exports',
     details: { reason: 'expired', megabytes: '500' } }, changed || {});
 }
 
@@ -211,7 +211,7 @@ function delegated(G, person, agent, audience) {
   log.debug('Entering delegated().');
   log.debug('Leaving delegated().');
   return kit.delegate(G.base, person, agent.urn, person, {
-    scopes: ['read'], heldScopes: ['read'], audiences: [audience],
+    scopes: [audience + 'read'], audiences: [audience],
     operations: ['delete', 'archive'], approval: 'ciba' });
 }
 
@@ -304,7 +304,7 @@ async function oneByOne(w) {
       assert.ok(waiting(still), still.text.slice(0, 400));
       assert.strictEqual(rows.length, 1);
       assert.deepStrictEqual([rows[0].operation, rows[0].resource],
-        ['delete', audience + '/exports']);
+        ['delete', audience + 'exports']);
     });
   await say(alice, 'approve', id);
   const given = await grant.poll();
@@ -504,8 +504,10 @@ async function main() {
     overrides: { 'mail.transport': 'off', 'gnap.continueWaitS': 0,
                  'gnap.maxPolls': 10000 } });
   const { G, cast } = await chain.start(TAG, REALM);
+  kit.addresses(cast);
   await chain.provisionCast(G, cast, { apigw1: DELEGATES },
     { finish: G.h.FINISH });
+  await kit.permissions(G.base, cast, ['read']);
   await kit.classify(G.base);
   const person = await kit.personDn(G.base, cast.user);
   const signIn = function () {

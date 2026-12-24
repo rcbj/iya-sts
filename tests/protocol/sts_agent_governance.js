@@ -440,7 +440,7 @@ async function may(c, name, operations) {
   log.debug('Entering may(). ' + name);
   const agent = await c.w.agent(name, true);
   agent.grant = await kit.delegate(BASE, c.w.dn, agent.urn, c.w.dn, {
-    scopes: [worlds.SCOPE], heldScopes: [worlds.SCOPE],
+    scopes: [c.w.scope], heldScopes: [c.w.scope],
     audiences: [c.w.audience], operations: operations });
   log.debug('Leaving may().');
   return agent;
@@ -449,7 +449,7 @@ async function may(c, name, operations) {
 async function decides(c, agent, operation, detail) {
   log.debug('Entering decides(). ' + operation);
   const r = await c.pep.ask(agent.urn, operation, c.w.audience, detail ? {
-    sts_agent: { delegation: agent.grant.id, scopes: [worlds.SCOPE],
+    sts_agent: { delegation: agent.grant.id, scopes: [c.w.scope],
       audiences: [c.w.audience], transaction: detail } } : {});
   assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   assert.ok(r.text.indexOf('STS-') < 0, r.text.slice(0, 300));
@@ -625,7 +625,7 @@ async function restricted(c) {
   const passed = await kit.call('POST',
     BASE + '/admin-api/agent-delegations/grant', { delegator: agent.urn,
       delegate: other.urn, sponsor: c.w.dn, parent: agent.delegation,
-      scopes: [worlds.SCOPE], audiences: [c.w.audience],
+      scopes: [c.w.scope], audiences: [c.w.audience],
       resources: [c.w.audience], operations: ['read'], expiresAt: FUTURE });
   job.check('10. suspended and resumed, it still passes nothing on',
     function () {
@@ -1047,7 +1047,7 @@ async function main() {
   log.debug('Entering main().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'agent governance (#3028)',
-    overrides: { 'global.mode': 'development', 'mail.transport': 'off' } });
+    overrides: { 'mail.transport': 'off' } });
   const c = { w: await worlds.world(BASE),
               pep: await doors.enforcementPoint(ROOT, REALM) };
   let failed = null;

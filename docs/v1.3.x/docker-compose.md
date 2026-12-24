@@ -364,6 +364,7 @@ only its own credentials afterwards.
 | `COMPANION_KRB5_SPN` | empty | The Kerberos demonstration's service principal; empty is `HTTP/<the host of COMPANION_PUBLIC_URL>` |
 | `COMPANION_KRB5_SERVICE_PORT` | `8888` | The protected TCP service's port inside the container; `off` binds none |
 | `COMPANION_KRB5_KEYTAB_DIR` | a fresh temporary directory | Where the keytab is written (mode 0600) |
+| `COMPANION_AGENT_ORIGINS` | empty | The gateways the agent lab's agents may call, as origins separated by commas. They can always call the companion itself |
 
 [Configuration](configuration.md) lists every setting and its environment
 variable.

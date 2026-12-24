@@ -7650,6 +7650,11 @@ class AdminActions {
     }
     if (syncConfidential) {
       const synced = applications.writeOauthConfidential(identifier);
+      if (synced && synced.errors) {
+        log.debug("Leaving AdminActions.updateApplicationFields(). The " +
+                  "client type was not stored.");
+        return this.refusedBy('STS-REG-0020', synced);
+      }
       if (synced && synced.changed) {
         changed.push('oauthConfidential');
       }
@@ -8247,12 +8252,14 @@ class AdminActions {
       return this.refused('STS-REG-0294', { ok: false,
         errors: ['The access type was not saved: ' + parsed.problem + '.'] });
     }
-    for (let j = 0; j < mine.length; j++) {
-      applications.updateApplication(identifier, {
+    let added: any = { ok: true };
+    for (let j = 0; added.ok && j < mine.length; j++) {
+      added = applications.updateApplication(identifier, {
         mode: 'remove', attribute: 'oauthAuthorizationDetailsType',
         value: mine[j] });
     }
-    const added = applications.updateApplication(identifier, {
+    // One that would not go leaves the rest as they were.
+    added = !added.ok ? added : applications.updateApplication(identifier, {
       mode: 'add', attribute: 'oauthAuthorizationDetailsType', value: value });
     if (!added.ok) {
       // PUT BACK what was there, so a refused replacement does not leave the
@@ -8346,12 +8353,14 @@ class AdminActions {
                                  value: string): any {
     const { log, applications } = this.deps;
     log.debug("Entering AdminActions.replaceAccessTypeValue().");
-    for (let j = 0; j < mine.length; j++) {
-      applications.updateApplication(identifier, {
+    let added: any = { ok: true };
+    for (let j = 0; added.ok && j < mine.length; j++) {
+      added = applications.updateApplication(identifier, {
         mode: 'remove', attribute: 'oauthAuthorizationDetailsType',
         value: mine[j] });
     }
-    const added = applications.updateApplication(identifier, {
+    // One that would not go leaves the rest as they were.
+    added = !added.ok ? added : applications.updateApplication(identifier, {
       mode: 'add', attribute: 'oauthAuthorizationDetailsType', value: value });
     if (!added.ok) {
       mine.forEach(function (old: string): void {
@@ -8643,11 +8652,12 @@ class AdminActions {
       });
       log.debug("Leaving AdminActions.writeDidKeyPair()'s undo().");
     };
+    let write: any = { ok: true };
     removed.forEach(function (old) {
-      applications.updateApplication(identifier, {
+      write = !write.ok ? write : applications.updateApplication(identifier, {
         mode: 'remove', attribute: 'didPublicKeyJwk', value: old });
     });
-    const write = applications.updateApplication(identifier, {
+    write = !write.ok ? write : applications.updateApplication(identifier, {
       mode: 'add', attribute: 'didPublicKeyJwk', value: added });
     if (!write.ok) {
       undo(false);
@@ -10075,7 +10085,12 @@ class AdminActions {
                                      '/oauth2/register, which RFC 9700 mode ' +
                                           'already treats as public.'] });
       }
-      applications.forgetRegistration(identifier);
+      if (!applications.forgetRegistration(identifier)) {
+        log.debug("Leaving AdminActions.applicationsAction(). The " +
+                  "registration was not revoked.");
+        return this.refusedBy('STS-REG-0020',
+                              applications.notStored(identifier));
+      }
       log.debug("Leaving AdminActions.applicationsAction(). The registration " +
                 "was revoked.");
       return { ok: true, application: applications.get(identifier),

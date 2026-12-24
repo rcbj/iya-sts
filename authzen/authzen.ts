@@ -504,25 +504,23 @@ class AuthzenSurface {
   }
 
   /**
-   * The same, as the end of an audit row's detail.
+   * What a decision's audit row names of the agent it was about, each under
+   * a name of its own: a sentence is cut at the summary's length, and an
+   * auditor who follows one execution session looks it up by `sessionId`.
    *
    * @param gate - the decision, or null
-   * @returns the text, '' when the subject is not an agent
+   * @returns the row's detail, or undefined when it was about no agent
    */
-  static agentText(gate: AgentGate | null): string {
-    log.debug("Entering AuthzenSurface.agentText().");
+  static agentDetail(gate: AgentGate | null): any {
+    log.debug("Entering AuthzenSurface.agentDetail().");
     const context = AuthzenSurface.agentContext(gate);
-    const out = !gate || !context ? '' : '; agent ' +
-      String(gate.answer.facts.agentId || '').slice(0, 256) +
-      ', decision ' + context.decision_id +
-      (context.policy ? ', policy ' + context.policy + ' revision ' +
-        (context.policy_revision || 'not yet numbered') : '') +
-      (context.delegation ? ', delegation ' + context.delegation : '') +
-      (context.session ? ', session ' + context.session : '') +
-      (gate.answer.facts.assessmentId ? ', risk assessment ' +
-        gate.answer.facts.assessmentId : '');
-    log.debug("Leaving AuthzenSurface.agentText().");
-    return out;
+    log.debug("Leaving AuthzenSurface.agentDetail().");
+    return !gate || !context ? undefined : {
+      sessionId: context.session || '',
+      agentId: String(gate.answer.facts.agentId || ''),
+      decisionId: context.decision_id, delegationId: context.delegation,
+      policy: context.policy, policyRevision: context.policy_revision,
+      riskAssessment: gate.answer.facts.assessmentId || undefined };
   }
 
   /**
@@ -592,11 +590,11 @@ class AuthzenSurface {
         actor: caller.name,
         protocol: 'AuthZEN',
         errorCode: answer.verdict.code,
-        detail: where + ' decided false (an agent denial) for a ' +
+        summary: where + ' decided false (an agent denial) for a ' +
           evaluation.subject.type + ' to ' + evaluation.action.name +
           ' a ' + evaluation.resource.type + ', application "' +
-          application + '"' + (batchId ? ', request ' + batchId : '') +
-          AuthzenSurface.agentText(gate) + '.'
+          application + '"' + (batchId ? ', request ' + batchId : '') + '.',
+        detail: AuthzenSurface.agentDetail(gate)
       });
       gate.denied = { status: HttpStatus.OK, decision: false,
         context: { sts_agent: AuthzenSurface.agentContext(gate) } };
@@ -769,7 +767,8 @@ class AuthzenSurface {
       actor: caller.name,
       protocol: 'AuthZEN',
       errorCode: recorded || undefined,
-      detail: where + ' decided ' + (outcome.fault ? 'nothing (a fault)'
+      detail: AuthzenSurface.agentDetail(agent),
+      summary: where + ' decided ' + (outcome.fault ? 'nothing (a fault)'
         : String(outcome.decision) + ' (XACML ' + outcome.xacmlDecision +
           ')') + ' for a ' + evaluation.subject.type + ' to ' +
         evaluation.action.name + ' a ' + evaluation.resource.type +
@@ -790,7 +789,7 @@ class AuthzenSurface {
           ? 'verified (' + verdict.task.id + ')'
           : 'not used: ' + verdict.reason) : '') +
         (denial ? '; the denial is requestable (' + denial.evaluation_id +
-          ')' : '') + AuthzenSurface.agentText(agent) + '.'
+          ')' : '') + '.'
     });
     if (outcome.fault) {
       log.error(errorCodes.tag('STS-AUTHZEN-0028') + 'authzen: the PDP ' +
@@ -1009,13 +1008,13 @@ class AuthzenSurface {
       // A detail-cell fault records the STS-FGA code. The HTTP result
       // below is STS-AUTHZEN-0046, the same split as an unusable policy.
       errorCode: answer.code || undefined,
-      detail: where + ' decided ' + (answer.fault ? 'nothing (a fault)'
+      detail: AuthzenSurface.agentDetail(agent),
+      summary: where + ' decided ' + (answer.fault ? 'nothing (a fault)'
         : String(answer.decision)) + ' for a ' +
         evaluation.subject.type + ' to ' + evaluation.action.name + ' a ' +
         evaluation.resource.type + ', application "' + scoped.application +
         '"' + (batchId ? ', request ' + batchId : '') + '; ' +
-        exchange.AuthzenTokenExchange.describe(entry, answer) +
-        AuthzenSurface.agentText(agent) + '.'
+        exchange.AuthzenTokenExchange.describe(entry, answer) + '.'
     });
     if (answer.fault) {
       log.debug("Leaving AuthzenSurface.evaluateBinding(). A fault.");

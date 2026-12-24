@@ -3020,6 +3020,16 @@ demonstration document was deleted, and its principal rows are this
 operation's `database` (`?databasePage=`), which `sts_kerberos_samba.js` reads
 for the salts and kvnos it hands Samba.
 
+## AN AGENT AND WHAT LIMITS AGENTS (#3028, 2026-12-23)
+
+`stewardRefusalOf()` asks two things of every write an agent makes, before the
+act: whose entry it names (`entriesNamed()`, `common/agent_stewards.ts`) and
+whether the route or a setting in its body is something that limits agents
+(`common/agent_limits.ts`). **A new first path segment here is refused for an
+agent until it is in `AREAS` of `xacml/agent_limits_policy.ts`**, and an act
+that writes a policy, gives rights or undoes a revocation goes in that file's
+other lists. `tests/agent_limits.js` F2 fails for a segment nobody listed.
+
 ## THE AGENT OPERATIONS ASK ONE DOOR (#3028, 2026-12-23)
 
 `agent_door.ts` is what every `/admin-api/agent-*` operation asks before it

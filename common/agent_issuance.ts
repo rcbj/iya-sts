@@ -124,6 +124,21 @@ class AgentIssuance {
     };
   }
 
+  /**
+   * The operation a GNAP action is, for its class. A permission is delegated
+   * by its identifier, and an operation is classified and approved by its
+   * name.
+   *
+   * @param scope - the action as the delegation has it
+   * @returns the operation
+   */
+  static actNamed(scope: string): string {
+    helpers.log.debug("Entering AgentIssuance.actNamed().");
+    const permission = require('./applications').forPermission(scope);
+    helpers.log.debug("Leaving AgentIssuance.actNamed().");
+    return permission ? String(permission.name) : scope;
+  }
+
   // One question for each value of each list. An address asked for as an
   // audience and as a resource is one question, which needs both.
   private static questions(wanted: Json): Question[] {
@@ -137,7 +152,8 @@ class AgentIssuance {
           if (both.indexOf(value) < 0) {
             out.push(one[0] === 'scope' &&
               (wanted.actions || []).indexOf(value) >= 0
-              ? { scope: value, acts: value } : { [one[0]]: value });
+              ? { scope: value, acts: AgentIssuance.actNamed(value) }
+              : { [one[0]]: value });
           } else if (one[0] === 'audience') {
             out.push({ audience: value, resource: value });
           }
@@ -504,6 +520,7 @@ const shared = new AgentIssuance(AgentIssuance.defaultDeps());
  */
 export = {
   AgentIssuance: AgentIssuance,
+  actNamed: AgentIssuance.actNamed,
   issue: (wanted: Wanted): Json => shared.issue(wanted),
   wouldIssue: (wanted: Wanted): boolean => shared.wouldIssue(wanted),
   issueItself: (wanted: Wanted): Json => shared.issueItself(wanted),
