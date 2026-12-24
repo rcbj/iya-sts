@@ -205,6 +205,8 @@ model AgentPortalDelegation {
   `operations`: string[];
   @js(#{`description`:"The agents it may be passed to."})
   `delegates`: string[];
+  @js(#{`description`:"The same agents by their registered names, in the same order. One without a name is there by its id."})
+  `delegateNames`: string[];
   @js(#{`description`:"How many hops it covers, including itself."})
   `depth`: integer;
   `approval`: "none" | "ciba" | "webauthn";

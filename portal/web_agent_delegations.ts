@@ -476,6 +476,9 @@ class AgentDelegationPages {
         kit.esc((row.allows || row.scopes).join(', '))) +
       AgentDelegationPages.row(t.html('portalAgents.offer.where'),
         kit.esc((row.places || row.audiences).join(', '))) +
+      ((row.delegateNames || []).length ?
+        AgentDelegationPages.row(label('delegates'),
+          kit.esc(row.delegateNames.join(', '))) : '') +
       AgentDelegationPages.row(label('approval'),
         AgentDelegationPages.approval(row.approval, t) +
         AgentDelegationPages.alsoAsks(row, view, t)) +

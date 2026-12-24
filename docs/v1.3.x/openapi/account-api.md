@@ -1951,6 +1951,8 @@ Scope: `account:manage`.
 | `rows[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
 | `rows[].by` | string |  | On one that was passed on, the agent that passed it on. |
 | `rows[].byName` | string |  | That agent's registered name, or empty. |
+| `rows[].delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `rows[].delegateNames[]` | string |  |  |
 | `rows[].delegates` | list | yes | The agents it may be passed to. |
 | `rows[].delegates[]` | string |  |  |
 | `rows[].depth` | integer | yes | How many hops it covers, including itself. |
@@ -2152,6 +2154,8 @@ Scope: `account:manage`.
 | `view.rows[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
 | `view.rows[].by` | string |  | On one that was passed on, the agent that passed it on. |
 | `view.rows[].byName` | string |  | That agent's registered name, or empty. |
+| `view.rows[].delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `view.rows[].delegateNames[]` | string |  |  |
 | `view.rows[].delegates` | list | yes | The agents it may be passed to. |
 | `view.rows[].delegates[]` | string |  |  |
 | `view.rows[].depth` | integer | yes | How many hops it covers, including itself. |
@@ -2288,6 +2292,8 @@ Scope: `account:manage`.
 | `delegation.backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
 | `delegation.by` | string |  | On one that was passed on, the agent that passed it on. |
 | `delegation.byName` | string |  | That agent's registered name, or empty. |
+| `delegation.delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `delegation.delegateNames[]` | string |  |  |
 | `delegation.delegates` | list | yes | The agents it may be passed to. |
 | `delegation.delegates[]` | string |  |  |
 | `delegation.depth` | integer | yes | How many hops it covers, including itself. |
@@ -2327,6 +2333,8 @@ Scope: `account:manage`.
 | `onward[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
 | `onward[].by` | string |  | On one that was passed on, the agent that passed it on. |
 | `onward[].byName` | string |  | That agent's registered name, or empty. |
+| `onward[].delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `onward[].delegateNames[]` | string |  |  |
 | `onward[].delegates` | list | yes | The agents it may be passed to. |
 | `onward[].delegates[]` | string |  |  |
 | `onward[].depth` | integer | yes | How many hops it covers, including itself. |
@@ -2492,6 +2500,8 @@ Scope: `account:manage`.
 | `view.delegation.backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
 | `view.delegation.by` | string |  | On one that was passed on, the agent that passed it on. |
 | `view.delegation.byName` | string |  | That agent's registered name, or empty. |
+| `view.delegation.delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `view.delegation.delegateNames[]` | string |  |  |
 | `view.delegation.delegates` | list | yes | The agents it may be passed to. |
 | `view.delegation.delegates[]` | string |  |  |
 | `view.delegation.depth` | integer | yes | How many hops it covers, including itself. |
@@ -2531,6 +2541,8 @@ Scope: `account:manage`.
 | `view.onward[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
 | `view.onward[].by` | string |  | On one that was passed on, the agent that passed it on. |
 | `view.onward[].byName` | string |  | That agent's registered name, or empty. |
+| `view.onward[].delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `view.onward[].delegateNames[]` | string |  |  |
 | `view.onward[].delegates` | list | yes | The agents it may be passed to. |
 | `view.onward[].delegates[]` | string |  |  |
 | `view.onward[].depth` | integer | yes | How many hops it covers, including itself. |

@@ -578,7 +578,7 @@ function stage(scenario, w, report) {
     if (asked.delegation) {
       // The page is held to the facts whether or not the step repeats them.
       want.push.apply(want, (facts.scopes || []).concat(
-        facts.agents ? [w.agents[facts.agents[0]].urn] : []));
+        facts.agents ? [w.agents[facts.agents[0]].displayName] : []));
     }
     want.forEach(function (one) {
       assert.ok(text.indexOf(one) >= 0, asked.who + '\'s page does not ' +
