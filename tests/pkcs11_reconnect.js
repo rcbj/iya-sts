@@ -75,6 +75,23 @@ async function workerMain() {
       Atomics.wait(shared, 2, 0, wd.slowMs);
       return finalize.apply(this, arguments);
     };
+    // ONE OUTAGE, MET BY BOTH. Each thread has a fake of its own, so one that
+    // came late would lose a device the other had already reconnected, which is
+    // a second outage and rightly a second C_Finalize. The call that meets the
+    // loss therefore waits in the module until the other thread's has too.
+    let armed = false;
+    Object.defineProperty(fake.state, 'loseOnce', {
+      get: function () {
+        const met = armed;
+        if (met) {
+          armed = false;
+          meet(shared, 4);
+        }
+        return met ? 1 : 0;
+      },
+      set: function (value) {
+        armed = !!value;
+      } });
   } else {
     binding = require(wd.bindingPath);
   }
@@ -89,15 +106,7 @@ async function workerMain() {
   const gen0 = pk.sharedGeneration(t.entry);
   const reconnects0 = t.reconnects;
   // The barrier: both threads past it at once.
-  Atomics.add(shared, 1, 1);
-  Atomics.notify(shared, 1);
-  for (;;) {
-    const at = Atomics.load(shared, 1);
-    if (at >= 2) {
-      break;
-    }
-    Atomics.wait(shared, 1, at, 5000);
-  }
+  meet(shared, 2);
   let sig = null;
   let error = null;
   try {
@@ -518,7 +527,7 @@ async function lateExitMain() {
     // Still in the module for a while after it is told.
     setTimeout(function () {
       process.exit(0);
-    }, 300);
+    }, 100);
   });
   Atomics.store(word, 0, 1);
   log.debug('Leaving lateExitMain().');
