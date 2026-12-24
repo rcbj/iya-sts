@@ -270,9 +270,9 @@ interface PepProxyDeps {
                  warmSessionAsync(id: string): Promise<boolean> };
   loadApplications(): { get(identifier: string): any;
                         clientConfigOf(identifier: string): any };
-  // The PEM chain this service's listener presents, leaf to Root, as
-  // `GET /tls/server-certificate` publishes it.
-  listenerChainPem(): string;
+  // The PEM certificates a client verifies this service's listener with:
+  // the issuing chain and the Root, the same on every node (#1904).
+  listenerTrustPem(): string;
   // Every registered PEP of the ambient realm, for an application's page.
   allPeps(): Array<{ name: string; proxy: string }>;
   xmlSigningCertificates(): string[];
@@ -502,11 +502,11 @@ class PepProxy {
         helpers.log.debug("Leaving loadApplications().");
         return require('../common/applications');
       },
-      listenerChainPem: function (): string {
-        helpers.log.debug("Entering listenerChainPem().");
+      listenerTrustPem: function (): string {
+        helpers.log.debug("Entering listenerTrustPem().");
         // Lazily: `tls/tls_server.js` is 20 in the require order.
-        const pem = require('../tls/tls_server').listenerChainPem();
-        helpers.log.debug("Leaving listenerChainPem().");
+        const pem = require('../tls/tls_server').listenerTrustPem();
+        helpers.log.debug("Leaving listenerTrustPem().");
         return String(pem || '');
       },
       allPeps: function (): Array<{ name: string; proxy: string }> {
@@ -1634,8 +1634,10 @@ class PepProxy {
       // The SAML entityID is the realm's one issuer (#523).
       samlIssuer: issuer,
       signingCertificates: this.deps.xmlSigningCertificates(),
-      // The listener's chain, leaf to Root, for the relying party's TLS.
-      tlsCaChain: this.deps.listenerChainPem(),
+      // What the relying party's TLS trusts. NEVER THIS NODE'S OWN LEAF
+      // (#1904): the token is a digest of this body, so a member of it that
+      // differs between nodes gives one PEP two tokens.
+      tlsCaChain: this.deps.listenerTrustPem(),
       clients: clients,
       // THIS SERVICE'S COOKIES, which the proxy never forwards upstream
       // (2026-11-14): published rather than written into the PEP, so a

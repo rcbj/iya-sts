@@ -4637,7 +4637,8 @@ tables, each refused only to a realm authority (`refusalFor()`):
   `/admin/risk` and `/admin/risk-scoring` show a realm administrator their own
   realm, and `risk_admin.ts` leaves off what is the service's (`realmOnly`).
 * **`SERVICE_ACTIONS`** — creating or removing a realm, or naming another realm
-  on `/admin/realms`; `build-root` or a `*` scope on `/admin/pki`; exporting the
+  on `/admin/realms`; `build-root`, a revocation on the Root's list
+  (`ca: root`, #3174) or a `*` scope on `/admin/pki`; exporting the
   `tls-server` key; on `/admin/risk`, accepting a provider's terms, any
   dataset but the operator lists, or another realm's list.
   `REALM_READS` refuses `?realm=<another>` on `/admin/realms`, `/admin/risk`
