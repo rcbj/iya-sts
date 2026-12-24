@@ -2685,11 +2685,11 @@
   },
   "stsmetadata.endpoints./admin-api/agent-evidence/offer.what": {
     "en": "d9a8168017bfd06e",
-    "text": "NON-SPEC (#3028). يرسل بالبريد رابطًا يُستخدم مرة واحدة إلى مالك الوكيل أو أحد مشغّليه أو أحد المسؤولين، على العنوان المحفوظ في الدليل. تعكس POST /admin/agent-evidence/offer."
+    "text": "NON-SPEC (#3028). يرسل بالبريد الإلكتروني رابطًا يُستخدم مرة واحدة إلى مالك الوكيل أو أحد مشغّليه أو أحد المسؤولين، على العنوان المحفوظ في الدليل. تعكس POST /admin/agent-evidence/offer."
   },
   "stsmetadata.endpoints./admin-api/agent-evidence/offer.effect": {
     "en": "b5203db9e56c00d7",
-    "text": "يرسل بالبريد رابطًا لدليل عبء العمل"
+    "text": "يرسل بالبريد الإلكتروني رابطًا لدليل عبء العمل"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",

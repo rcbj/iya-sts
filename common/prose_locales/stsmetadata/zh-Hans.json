@@ -2685,11 +2685,11 @@
   },
   "stsmetadata.endpoints./admin-api/agent-evidence/offer.what": {
     "en": "d9a8168017bfd06e",
-    "text": "NON-SPEC (#3028)。将一次性链接邮寄到目录中所保存的地址，收件人为该代理的所有者、某位运营者或某位管理员。对应 POST /admin/agent-evidence/offer。"
+    "text": "NON-SPEC (#3028)。通过电子邮件将一次性链接发送到目录中所保存的地址，收件人为该代理的所有者、某位运营者或某位管理员。对应 POST /admin/agent-evidence/offer。"
   },
   "stsmetadata.endpoints./admin-api/agent-evidence/offer.effect": {
     "en": "b5203db9e56c00d7",
-    "text": "邮寄一个工作负载证据链接"
+    "text": "通过电子邮件发送一个工作负载证据链接"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
