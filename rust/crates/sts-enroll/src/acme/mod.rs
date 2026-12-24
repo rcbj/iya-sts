@@ -2275,6 +2275,8 @@ impl Acme {
         ]
         .join("|");
         let becomes = format!("to|{}", new_key.thumbprint);
+        // One key may have an account in each realm, and be changed in each.
+        let realm = realm::current_id();
         let mut taken: Vec<Claim> = Vec::new();
         for (value, code, status, why) in [
             (
@@ -2293,7 +2295,7 @@ impl Acme {
         ] {
             let claims = self.core.claims();
             let asked = claims
-                .claim("acme.key-change", value, "", KEY_CHANGE_CLAIM_MS)
+                .claim("acme.key-change", value, &realm, KEY_CHANGE_CLAIM_MS)
                 .await;
             match asked {
                 // Given back when the change is rolled back, so the owner

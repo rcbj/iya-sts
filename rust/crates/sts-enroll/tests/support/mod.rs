@@ -264,10 +264,10 @@ impl Claims for HeldClaims {
         &self,
         scope: &str,
         value: &str,
-        _realm: &str,
+        realm: &str,
         _ttl: f64,
     ) -> sts_cluster::schedule::BoxFuture<'_, Result<Claim, ClaimRefused>> {
-        let key = format!("{}|{}", scope, value);
+        let key = format!("{}|{}|{}", scope, realm, value);
         let fresh = self.0.lock().unwrap().insert(key.clone());
         Box::pin(async move {
             if fresh {
