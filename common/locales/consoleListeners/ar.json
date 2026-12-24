@@ -70,6 +70,7 @@
   "rowRequestsPer": "الطلبات لكل اتصال",
   "noLimit": "بلا حد",
   "rowMaxConnections": "الاتصالات المفتوحة كحد أقصى",
+  "rowMaxHeaders": "الحد الأقصى لترويسات الطلب (بايت)",
   "rowHttp2": "يُعرض HTTP/2",
   "rowHttp2Streams": "تدفقات HTTP/2 دفعة واحدة لكل اتصال",
   "headInForce": "ساري على هذا المستمع",

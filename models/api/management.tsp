@@ -11800,6 +11800,7 @@ op `getAccountApi`(`responses/200/content/application~1json/schema`: {
       `headersTimeoutS`:#{`type`:"number"},
       `maxRequestsPerSocket`:#{`type`:"number"},
       `maxConnections`:#{`type`:"number"},
+      `maxHeaderBytes`:#{`type`:"number"},
       `http2`:#{`type`:"boolean"},
       `http2MaxConcurrentStreams`:#{`type`:"number"}
     },
@@ -11874,6 +11875,7 @@ op `getListeners`(`responses/200/content/application~1json/schema`: {
         `headersTimeoutS`?: numeric;
         `maxRequestsPerSocket`?: numeric;
         `maxConnections`?: numeric;
+        `maxHeaderBytes`?: numeric;
         `http2`?: boolean;
         `http2MaxConcurrentStreams`?: numeric
       }

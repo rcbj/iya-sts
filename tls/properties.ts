@@ -90,5 +90,11 @@ class TlsProperties {
   // is sent anyway (#3105). Node sends nothing on the connection meanwhile,
   // so this bounds the delay a slow store adds to the first response.
   static readonly TICKET_RELEASE_WAIT_MS = 2000;
+  // tls/tls_server.js: the range `http.maxHeaderBytes` is held to (#3235),
+  // and node's own `http.maxHeaderSize` when no NODE_OPTIONS or command line
+  // changed it.
+  static readonly LEAST_HEADER_BYTES = 8192;
+  static readonly MOST_HEADER_BYTES = 65536;
+  static readonly NODE_HEADER_BYTES = 16384;
 }
 export = TlsProperties;
