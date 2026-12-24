@@ -3927,7 +3927,8 @@ class Logout {
                                      { total: inventory.total }) +
           ' <a href="' +
           xmlEscape(LOGOUT_PATH + '?username=' +
-          encodeURIComponent(result.key)) +
+          encodeURIComponent(this.carriedName(result.key,
+                                              result.key))) +
           '">' + t.html('logout.result.lookAgain') + '</a>' +
           t.html('logout.result.lookAgainEnd') + '</p>'
         : '<div class="ok">' + t.html('logout.result.nothingLeft',
@@ -4242,6 +4243,23 @@ class Logout {
     }
     log.debug("Leaving Logout.subjectOf(). Nobody.");
     return {};
+  }
+
+  // THE NAME THE PAGE CARRIES BACK for the person it is about (#3215). Where
+  // naming somebody is open, a posted name spelt like a principal of this
+  // Kerberos realm is that principal's person, so an account whose own name
+  // is spelt that way is carried as its subject. Every other name comes back
+  // as the person it was drawn for, and is left as it is.
+  private carriedName(username: string, key: string): string {
+    const { log, stats } = this.deps;
+    log.debug("Entering Logout.carriedName().");
+    if (!this.anyUserAllowed() || String(username).indexOf('@') <= 0 ||
+        stats.personKeyOf(username, { principal: true }) === key) {
+      log.debug("Leaving Logout.carriedName(). As it is.");
+      return username;
+    }
+    log.debug("Leaving Logout.carriedName(). The subject.");
+    return helpers.subjectForName(key) || username;
   }
 
   // Does this caller want JSON? The same three tests `admin.js`'s `wantsJson()`
@@ -4668,7 +4686,8 @@ class Logout {
               " live item(s).");
     const account = this.accountKeyOf(req, subject);
     return { status: HttpStatus.OK, json: { ok: true, view: Object.assign({
-      state: 'inventory', username: subject.username,
+      state: 'inventory',
+      username: this.carriedName(subject.username, subject.key),
       named: !!subject.named, naming: this.namingOf() },
       // The account the forms carry back (#561), only with the setting on.
       account ? { account: account } : {}, inventory) } };
@@ -4742,7 +4761,11 @@ class Logout {
       });
     };
     log.debug("Leaving Logout.resultView().");
-    return { state: 'result', scope: result.scope, key: result.key,
+    // While something is left, the key is what the page's link names; when
+    // nothing is, it is only printed.
+    return { state: 'result', scope: result.scope,
+      key: remaining.total ? this.carriedName(result.key, result.key)
+                           : result.key,
       message: result.message, terminated: rows(result.terminated),
       skipped: rows(result.skipped), remaining: remaining.total };
   }
@@ -5017,7 +5040,8 @@ class Logout {
         const inventory = this.inventoryFor(subject.key, this.issuerFor(req));
         res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
                                                      'no-store')
-           .send(JSON.stringify(Object.assign({ username: subject.username },
+           .send(JSON.stringify(Object.assign({ username:
+             this.carriedName(subject.username, subject.key) },
                                               inventory), null, 2));
         log.debug("Leaving the logout endpoint. Answered JSON.");
         return;

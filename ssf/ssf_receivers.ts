@@ -1762,13 +1762,15 @@ class SsfReceivers {
       // signs the person in to the portal within the same second, which
       // "the same second is ended" cannot tell from a sign-in made before
       // the disable. Asked per token or session of this service's own
-      // account state; where nothing can be asked, the event acts.
+      // account state, about the one account that holds it (#3215); where
+      // nothing can be asked, the event acts.
       const enabledAgain = function (username: string): boolean {
         if (family !== 'risc' || short !== 'account-disabled' || !username) {
           return false;
         }
         try {
-          return !require('../common/account_state').isDisabled(username);
+          return require('../common/account_state')
+            .disabledState(username) === 'enabled';
         } catch (e) {
           log.debug("Caught in SsfReceivers.actOn(): " +
                     ((e && e.message) || e));

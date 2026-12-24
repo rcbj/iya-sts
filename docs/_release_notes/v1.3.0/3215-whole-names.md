@@ -19,6 +19,8 @@ that no entry holds is nobody's.
   form is the person that principal signs in. An account whose own name has
   that form is named there by its subject, `urn:uuid:…`, which its page under
   **Users** sends.
+* An account whose own name has that form cannot sign in while the person that
+  principal signs in is disabled.
 * The subject of an RFC 7523, SAML or WS-Trust assertion is the whole name. In
   product mode a subject that no entry holds is refused.
 * At the sign-in screen, the password grant and a UsernameToken, development

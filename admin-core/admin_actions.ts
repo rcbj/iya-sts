@@ -2119,10 +2119,11 @@ class AdminActions {
 
     if (action === 'global') {
       const result = logoutReader.terminate(key, [], {
-        actor: user, channel: 'console', initiatingEntity: 'admin',
+        actor: key, channel: 'console', initiatingEntity: 'admin',
         by: 'the admin console at /admin/logout'
       });
-      this.mailSessionsEnded(user, result.terminated.length,
+      // The account whose sessions ended, not the text that named it.
+      this.mailSessionsEnded(key, result.terminated.length,
         { i18n: 'mailValues.by.administratorConsoleLogout' });
       log.debug("Leaving AdminActions.logoutAction(). A global logout ended " +
                 result.terminated.length + ".");
@@ -2155,10 +2156,11 @@ class AdminActions {
                                           'out of everything by accident.'] });
       }
       const result = logoutReader.terminate(key, selection, {
-        actor: user, channel: 'console', initiatingEntity: 'admin',
+        actor: key, channel: 'console', initiatingEntity: 'admin',
         by: 'the admin console at /admin/logout'
       });
-      this.mailSessionsEnded(user, result.terminated.length,
+      // The account whose sessions ended, not the text that named it.
+      this.mailSessionsEnded(key, result.terminated.length,
         { i18n: 'mailValues.by.administratorConsoleLogout' });
       log.debug("Leaving AdminActions.logoutAction(). Ended " +
                 result.terminated.length +

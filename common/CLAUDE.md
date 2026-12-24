@@ -3621,6 +3621,20 @@ long before that family, and a process that never loaded it (an in-process
 test, the parent project's Kerberos jobs) is told so in the answer rather than
 handed nine modules it did not ask for.
 
+**A DOOR MAY READ A NAME TWO WAYS; CODE THAT ACTS HOLDS ONE ENTRY (#3215).**
+An account may be named `alice@EXAMPLE.COM` where `krb5.realm` is
+`EXAMPLE.COM`, and that is also how Kerberos writes the account `alice`. A door
+holds text from outside and cannot say which is meant, so `isDisabled()` asks
+about both and either one refuses. Nothing else may: `disabledState()` is one
+entry's own lock, and `setDisabled()`, `heldBy()`, `endEverything()` and every
+automatic path (a partner's signal, a risk response, the idle sweep, a deletion
+request, the clean-up) read and write that one entry, named by its subject or
+its own whole name. An administrator may type a principal at `/admin/logout`
+and at disable and enable; the operation resolves it first, and a page that
+holds an entry sends the subject instead (`admin-ui/web_users.ts`'s
+`exactName()`, `logout/logout.ts`'s `carriedName()`).
+`tests/person_name_resolution.js` sections E and G hold both halves.
+
 `tests/account_disable.js` drives every door above that a single process can
 reach, with a control before each.
 

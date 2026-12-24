@@ -26,7 +26,11 @@
 //   E. AN ACCOUNT NAMED LIKE A PRINCIPAL of this realm's own Kerberos realm:
 //      an administrator who names the principal reaches the person Kerberos
 //      signs in, for a disable and for a sign-out, and the account itself is
-//      reached by its subject, its session and the directory's own events.
+//      reached by its subject, which its own pages send, its session and the
+//      directory's own events.
+//   G. CODE THAT ACTS HOLDS ONE ENTRY: the lock read and written by a disable,
+//      an enable and every automatic path is that entry's own, while a door
+//      refuses by either reading.
 //   F. THE GUARD: `admin_stats.js`'s `identityOf()` and `identityKeyOf()`
 //      split a name for a page and for counting. Only the FUNCTIONS listed
 //      here ask them, and one that decides may not.
@@ -273,8 +277,8 @@ function childMain() {
       accountState.endEverything(TWO, {});
       same([live(s1), live(s2)], [true, false], 'C5. both ways round');
       accountState.endEverything(OWN, {});
-      same(live(s1), false, 'C6. an administrator may still name a person ' +
-           'by a principal of this Kerberos realm');
+      same(live(s1), true, 'C6. ending what a name nobody has holds ends ' +
+           'nobody\'s sessions');
       credentials.setAccountDisabled(ONE, true, { reason: 'a test' });
       const state = [ONE, TWO].map(function (one) {
         return accountState.disabledState(one) === 'disabled';
@@ -358,10 +362,28 @@ function childMain() {
       s1 = signIn(ONE);
       same([own.user.sub, s1.user.sub], [subOwn, subOne],
            'E4. each signs in as themselves');
+      // The page of the account called that, drawn as the console draws it,
+      // and what its forms and its link name.
+      const drawn = String((await q('tests/tools/console_page.js')
+        .consolePage(ROOT).draw('/admin/users', { user: OWN })).html);
+      const posted = function (action) {
+        const found = new RegExp('name="action" value="' + action +
+          '"><input type="hidden" name="user" value="([^"]*)"')
+          .exec(drawn);
+        return found ? found[1] : 'no form';
+      };
+      const linked = /\/admin\/logout\?user=([^"&]*)/.exec(drawn);
+      same([posted('global'), posted('disable'),
+            decodeURIComponent(linked ? linked[1] : 'no link')],
+           [subOwn, subOwn, subOwn], 'E5. the page of an account names it by ' +
+           'its subject to sign it out and to disable it');
+      actions.logoutAction({ action: 'global', user: posted('global') }, by);
+      same([live(s1), live(own)], [true, false], 'E5a. and its Sign out ends ' +
+           'that account\'s sessions and nobody else\'s');
+      own = signIn(OWN);
       actions.logoutAction({ action: 'global', user: OWN }, by);
-      same([live(s1), live(own)], [false, true],
-           'E5. an administrator\'s sign-out by the principal ends what the ' +
-           'person Kerberos signs in holds');
+      same([live(s1), live(own)], [false, true], 'E5b. the principal, typed ' +
+           'by an administrator, is the person Kerberos signs in');
       s1 = signIn(ONE);
       const off = actions.usersAction({ action: 'disable', user: OWN }, by);
       same([off.ok, off.username, locks(), live(s1), live(own)],
@@ -417,6 +439,158 @@ function childMain() {
             target('disable', subOwn), target('rotate-password', OWN)],
            [ONE, ONE, OWN, OWN], 'E11. and an owner\'s rule is asked about ' +
            'the account the act is on');
+      // Where naming somebody is open, the page's own forms and its link come
+      // back as the account the page was drawn for.
+      const open = new logout.Logout(Object.assign(
+        logout.Logout.defaultDeps(), {
+          authn: Object.assign({}, authn, {
+            multipleAccounts: function () {
+              return false;
+            },
+            sessionOf: function () {
+              return own;
+            }
+          })
+        }));
+      own = signIn(OWN);
+      const request = { query: {}, headers: {}, get: function () {} };
+      const view = open.signOutView(request).json.view || {};
+      const back = open.subjectOf(request, { username: view.username });
+      same([view.username, back.key], [subOwn, OWN], 'E12. the sign-out ' +
+           'page\'s own form names the account it was drawn for');
+      const left = open.resultView({ key: OWN, scope: 'selected' },
+                                   { total: 1 });
+      const none = open.resultView({ key: OWN, scope: 'global' },
+                                   { total: 0 });
+      same([left.key, none.key, open.subjectOf(request, { username: OWN }).key],
+           [subOwn, OWN, ONE], 'E13. and so does the link to what is left; a ' +
+           'principal somebody types is still the person it signs in');
+
+      // === G. code that acts holds one entry ================================
+      // ONE is disabled and OWN is not, or the other way round: each path
+      // reads and writes the lock of the account it was given.
+      const lock = function (one, other) {
+        credentials.setAccountDisabled(ONE, one, {});
+        credentials.setAccountDisabled(OWN, other, {});
+      };
+      lock(true, false);
+      same([accountState.disabledState(OWN), accountState.disabledState(subOwn),
+            accountState.disabledState(ONE), accountState.isDisabled(OWN),
+            accountState.isDisabled(subOwn)],
+           ['enabled', 'enabled', 'disabled', true, false],
+           'G1. one entry\'s own lock; a door that cannot tell which is ' +
+           'meant refuses either');
+      const direct = accountState.setDisabled(OWN, true, by);
+      same([direct.ok, direct.changed, locks()], [true, true, [true, true]],
+           'G2. a disable while the other is disabled locks the account');
+      lock(false, true);
+      const enabled = accountState.setDisabled(OWN, false, by);
+      same([enabled.ok, enabled.changed, locks()], [true, true,
+           [false, false]], 'G3. and an enable enables it');
+
+      lock(true, false);
+      const signals = q('ssf/ssf_transmitters').SsfTransmitters;
+      const reacted = await new signals(signals.defaultDeps()).react(
+        { fedId: 'pnr-rel' }, 'disable', 'account-disabled', OWN,
+        { DISABLE_ACCOUNT: 'disable' }, {});
+      same([reacted.done, locks()], [true, [true, true]],
+           'G4. a partner\'s signal disables the account it is about');
+
+      lock(true, false);
+      const risk = q('risk/risk_engine').RiskEngine;
+      await new risk(risk.defaultDeps()).take('risk-disable',
+        { username: OWN, subject: subOwn, level: 'high', score: 90,
+          signals: [] });
+      same(locks(), [true, true], 'G5. and so does a risk response');
+
+      lock(true, false);
+      const federation = q('federation/federation');
+      const kept = {};
+      const stubs = {
+        inRole: function () {
+          return [{ fedId: 'pnr-rel' }];
+        },
+        signsIn: function () {
+          return true;
+        },
+        provisionIdleMinutesOf: function () {
+          return 1;
+        },
+        idleCandidates: function () {
+          return [{ username: OWN, lastSeen: '20200101000000Z' }];
+        }
+      };
+      Object.keys(stubs).forEach(function (one) {
+        kept[one] = federation[one];
+        federation[one] = stubs[one];
+      });
+      const swept = q('federation/federation_provision').sweepIdle();
+      Object.assign(federation, kept);
+      same([swept.disabled, locks()], [1, [true, true]],
+           'G6. and so does the idle sweep of a relationship');
+
+      // Self-registration is not on every release line.
+      const there = function (name) {
+        return ['.ts', '.js'].some(function (one) {
+          return require('fs').existsSync(ROOT + '/' + name + one);
+        });
+      };
+      if (there('portal/portal_registration')) {
+        lock(true, false);
+        const Portal = q('portal/portal_registration').PortalRegistration;
+        const portal = new Portal(Object.assign(Portal.defaultDeps(), {
+          directory: function () {
+            return { setRegistrationFacts: function () {
+              return { ok: true };
+            } };
+          }
+        }));
+        portal.open = function () {
+          return true;
+        };
+        portal.say = function () {
+          return '';
+        };
+        let told = null;
+        portal.requestDeletion({
+          json: function (r, status) {
+            told = status;
+          },
+          refuse: function (r, status) {
+            told = status;
+          }
+        }, {}, { username: OWN, sub: subOwn }, { confirm: true });
+        same([told, locks()], [200, [true, true]],
+             'G7. and so does a person\'s own request to be deleted');
+      }
+      if (there('common/registration_jobs')) {
+        lock(true, false);
+        const jobs = q('common/registration_jobs');
+        const job = new jobs.RegistrationJobs(
+          jobs.RegistrationJobs.defaultDeps());
+        const due = function () {
+          const entry = ldap.existingUserEntry(OWN);
+          return job.stillDue(ldap, Object.assign({}, entry, {
+            attributes: Object.assign({}, entry.attributes, {
+              stsdeletionrequestedat: ['20200101000000Z'] }) }),
+            jobs.DELETE_JOB);
+        };
+        const whileOther = due();
+        lock(false, true);
+        same([whileOther.yes, due().yes], [false, true],
+             'G8. the clean-up deletes an account on its own lock and on ' +
+             'nobody else\'s');
+      }
+
+      // What a deleted account held, after its entry is gone.
+      lock(false, false);
+      s1 = signIn(ONE);
+      own = signIn(OWN);
+      const gone = ldap.deletePerson(ldap.existingUserEntry(OWN).dn);
+      accountState.endEverything(OWN, {});
+      same([gone.ok, helpers.subjectForName(OWN), live(s1), live(own)],
+           [true, '', true, false], 'G9. ending what a deleted ' +
+           'account held ends nobody else\'s sessions');
     });
   })().then(function () {
     require('fs').writeFileSync(process.env.PNR_OUT,
@@ -518,6 +692,13 @@ function functionAround(lines, at) {
   return '(module)';
 }
 
+// A name given to the register itself: by assignment, by an `import x =
+// require()`, or taken out of the dependencies as `{ stats: x }`.
+const ALIAS = new RegExp('(?:(?:const|let|var|import)\\s+([\\w$]+)\\s*' +
+  '(?::[^=;\\n]*)?=\\s*(?:[\\w$.]*stats\\w*(?:\\(\\))?|' +
+  'require\\([\'"][^\'"]*admin_stats[\'"]\\))\\s*;|' +
+  '\\bstats\\s*:\\s*([\\w$]+)\\s*[,}])', 'gi');
+
 // Where a source asks the display helper: any `identityKeyOf`, however it is
 // reached, and an `identityOf` of the register (`stats`, `adminStats`,
 // `require('…/admin_stats')`), taken out of it by name included. Other
@@ -537,6 +718,14 @@ function usesOf(source, own) {
   const patterns = own
     ? [/(?<!function )\bidentity(?:Key)?Of\s*\(/g]
     : [/\bidentityKeyOf\b/g,
+       // The register under another name: `const s = this.deps.stats;`.
+       ...Array.from(code.matchAll(ALIAS)).filter(function (match) {
+         return !/stats/i.test(match[1] || match[2]);
+       }).map(function (match) {
+         return new RegExp('(?<![\\w$.])' +
+           (match[1] || match[2]).replace(/\$/g, '\\$') +
+           '\\s*(?:\\?\\.|\\.)\\s*identityOf\\b', 'g');
+       }),
        /stats\w*(?:['"]\))?(?:\(\))?\s*(?:\?\.|\.)\s*identityOf\b/gi,
        /stats\w*(?:['"]\))?(?:\(\))?\s*(?:\?\.)?\[\s*['"]identityOf\b/gi,
        /\bidentityOf\b[^{}=;()]*\}\s*=[^;]*stats/gi];
@@ -566,7 +755,13 @@ function guard(t) {
                   '      return this.register.identityKeyOf(one);\n    });',
                 'return require(\'../common/admin_stats\')\n' +
                   '      .identityOf(who).key;',
-                'const { identityOf } = this.deps.stats;'].map(planted);
+                'const { identityOf } = this.deps.stats;',
+                'const register = this.deps.stats;\n' +
+                  '    return register.identityOf(who).key;',
+                'const { log, stats: known } = this.deps;\n' +
+                  '    return known.identityOf(who).key;',
+                'const r = require(\'../common/admin_stats\');\n' +
+                  '    return r.identityOf(who).key;'].map(planted);
   t.check(seen.every(function (one) {
     return one === 'decides';
   }), 'F1. the guard sees every way of asking the display helper, and names ' +
