@@ -168,15 +168,15 @@ function denyOn(k, category, id, type, value) {
   const rule = built.policy.rules[0];
   // Beside "and the question is not whether a session goes on".
   rule.condition = (rule.condition.args || rule.condition.arguments)[1];
-  const integer = type.indexOf('integer') > 0;
+  // The functions of a type are named for it.
+  const prefix = type.slice(type.indexOf('#') + 1) + '-';
   rule.condition.functionId = rule.condition.functionId.replace(
-    'string-', integer ? 'integer-' : 'string-');
+    'string-', prefix);
   const args = rule.condition.args || rule.condition.arguments;
   Object.assign(args[0], { category: category, attributeId: id,
                            dataType: type });
   const bag = args[1];
-  bag.functionId = bag.functionId.replace('string-', integer ? 'integer-'
-    : 'string-');
+  bag.functionId = bag.functionId.replace('string-', prefix);
   const one = (bag.args || bag.arguments)[0];
   Object.assign(one, { type: type, lexical: value });
   world.must(k.store.write(NAME, k.xml.writePolicy(built.policy),
