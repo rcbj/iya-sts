@@ -242,11 +242,8 @@ fn what_is_past_its_life_is_removed_and_nothing_else() {
         // Past the seconds a ticket lives.
         tokio::time::sleep(std::time::Duration::from_secs(6)).await;
         let before = held();
-        let ran = world.at.on.run_job("uma.sweep").await;
-        assert!(
-            ran["summary"].as_str().unwrap().contains("removed"),
-            "{ran}"
-        );
+        // The scheduler may have come first, with nothing left for this one.
+        world.at.on.run_job("uma.sweep").await;
         // The RPT and the claims token that came with it are left.
         assert_eq!(held(), 2, "of {before}");
         world.at.stop().await;
@@ -374,7 +371,7 @@ async fn two_nodes(which: Database, atomic: bool) {
     two.token(&one.realm, "client", &form).await.is(200);
     two.stop().await;
     // The database is one for many runs, and holds so many realms.
-    let gone = json!({ "id": id, "confirm": id });
+    let gone = json!({ "id": id });
     one.at.manage("", "realms/remove", gone).await;
     one.at.on.stack.persistence.flush().await.unwrap();
     one.at.stop().await;
