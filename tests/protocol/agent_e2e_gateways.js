@@ -25,6 +25,16 @@
 //   a2a               it stands in front of an agent others ask, over A2A
 //   a2aCarries        and that agent receives a token addressed to it
 //   a2aChecks         and a message without one goes no further
+//   hearsSignals      the realm tells it, over Shared Signals, that an agent
+//                     has to stop. Its adapter's `subscribe()` makes the
+//                     stream. Where it does not, each use is asked about
+//   rereadsAtModel    it asks the realm again before it passes a request to
+//                     the model. Its proof wants an agent that was stopped at
+//                     work: the scenario leaves what its task then said in
+//                     `s.afterwards`
+//   asksOtherwise     it asks the realm for a SAML assertion or a Kerberos
+//                     ticket, for a back end that takes no token. None does,
+//                     so a bridge behind it does (`backends` of a world)
 //
 // AN ADAPTER is how the kit uses one: `setUp()` configures it for a world,
 // `connect()` does what it needs of a person after they delegated, `place()`,
@@ -47,6 +57,7 @@ const HttpStatus = require('../../common/http_status');
 const serviceTrust = require('../tools/service_trust.js');
 const kit = require('./agent_job_kit.js');
 const gateways = require('./agent_gateway_kit.js');
+const ssfRoles = require('./ssf_roles.js');
 const worlds = require('./agent_e2e_world.js');
 
 const log = require('bunyan').createLogger({ name: 'agent_e2e_gateways',
@@ -55,19 +66,24 @@ const log = require('bunyan').createLogger({ name: 'agent_e2e_gateways',
 const CAPABILITIES = {
   lab: { takesToken: true, exchanges: true, asksAuthzen: true, model: true,
          modelTakesToken: true, a2a: true, a2aCarries: true,
-         a2aChecks: true },
+         a2aChecks: true, hearsSignals: true, rereadsAtModel: true,
+         asksOtherwise: false },
   agentgateway: { takesToken: true, exchanges: true, asksAuthzen: true,
                   model: true, modelTakesToken: true, a2a: true,
-                  a2aCarries: true, a2aChecks: true },
+                  a2aCarries: true, a2aChecks: true, hearsSignals: false,
+                  rereadsAtModel: false, asksOtherwise: false },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
-                  a2aCarries: true, a2aChecks: false },
+                  a2aCarries: true, a2aChecks: false, hearsSignals: false,
+                  rereadsAtModel: false, asksOtherwise: false },
   bifrost: { takesToken: false, exchanges: false, asksAuthzen: false,
              model: true, modelTakesToken: false, a2a: true,
-             a2aCarries: true, a2aChecks: false },
+             a2aCarries: true, a2aChecks: false, hearsSignals: false,
+             rereadsAtModel: false, asksOtherwise: false },
   obot: { takesToken: false, exchanges: false, asksAuthzen: false,
           model: true, modelTakesToken: false, a2a: false,
-          a2aCarries: false, a2aChecks: false }
+          a2aCarries: false, a2aChecks: false, hearsSignals: false,
+          rereadsAtModel: false, asksOtherwise: false }
 };
 
 // Each capability, as a report says it.
@@ -79,7 +95,10 @@ const WORDS = {
   modelTakesToken: 'let an agent in to a model by a token of the realm\'s',
   a2a: 'stand in front of an agent that others ask',
   a2aCarries: 'hand that agent a token addressed to it',
-  a2aChecks: 'refuse a message for that agent that has no token for it'
+  a2aChecks: 'refuse a message for that agent that has no token for it',
+  hearsSignals: 'receive Shared Signals from the realm',
+  rereadsAtModel: 'ask the realm again before it calls the model',
+  asksOtherwise: 'ask the realm for a SAML assertion or a Kerberos ticket'
 };
 
 function secret() {
@@ -307,6 +326,107 @@ async function noPeer(s) {
     'would be there is no agent card (' + answers.join(', ') + ').';
 }
 
+// Whose streams the realm has. A gateway that heard anything has one.
+async function hearsNothing(s) {
+  log.debug('Entering hearsNothing().');
+  const r = await kit.call('GET', s.base + '/admin-api/ssf');
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  assert.ok(Array.isArray(r.json.streams), r.text.slice(0, 300));
+  const host = new URL(gateways.gatewayUrl(s.gateway.name)).host;
+  const text = JSON.stringify(r.json.streams);
+  [s.gatewayClient, s.gatewayApi, host].forEach(function (one) {
+    assert.strictEqual(text.indexOf(one), -1, one + ' has a stream: ' +
+                       text.slice(0, 600));
+  });
+  log.debug('Leaving hearsNothing().');
+  return 'The gateway is set up and working, and the realm has no Shared ' +
+    'Signals stream of its. Nothing tells it that an agent has to stop, so ' +
+    'each use has to be asked about.';
+}
+
+// What the realm issued the gateway, once an agent reached every back end.
+async function noOther(s) {
+  log.debug('Entering noOther().');
+  const r = await kit.call('GET', s.base + '/admin-api/agent-sessions');
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  const own = (r.json.sessions || []).filter(function (one) {
+    return s.agents.gateway.urn.indexOf(one.agentId.replace('urn:uuid:',
+                                                            '')) >= 0;
+  });
+  assert.ok(own.length, 'the gateway has no session: ' + r.text.slice(0, 300));
+  const text = JSON.stringify(own);
+  Object.keys(s.backends).forEach(function (name) {
+    assert.strictEqual(text.indexOf(s.backends[name].audience), -1,
+                       'the gateway has a session for ' + name + ': ' + text);
+  });
+  log.debug('Leaving noOther().');
+  return 'The gateway asked the realm for nothing a back end takes: its ' +
+    'sessions are for the bridges behind it, each of which got a token of ' +
+    'the realm\'s and asked for the rest.';
+}
+
+async function modelGoesOn(s) {
+  log.debug('Entering modelGoesOn().');
+  assert.ok(s.afterwards, 'no agent was stopped at work before this proof');
+  const steps = s.afterwards.said.steps.filter(function (one) {
+    return one.step === 'model';
+  });
+  assert.ok(steps[steps.length - 1].ok && s.afterwards.model.some(
+    function (row) {
+      return row.ok;
+    }), 'the model was not reached: ' +
+      JSON.stringify(steps).slice(0, 500));
+  log.debug('Leaving modelGoesOn().');
+  return 'The agent was stopped, and the gateway still let it ask the ' +
+    'model, with what it was given before. The tool was refused. A token ' +
+    'is good at the model until it expires.';
+}
+
+const CAEP = 'https://schemas.openid.net/secevent/caep/event-type/';
+const RISC = 'https://schemas.openid.net/secevent/risc/event-type/';
+const OWN = 'urn:iya:sts:secevent:event-type:';
+
+/**
+ * The gateway's stream at the realm, pushed to the companion. It is its API's
+ * application that asks, because that is what a delegation names.
+ *
+ * @param {object} s - the scenario's side of the world. Its realm needs
+ *   `ssf.pushAllowHttp`, where the companion has no TLS
+ * @returns {Promise<string>} the stream's id
+ */
+async function subscribe(s) {
+  log.debug('Entering subscribe().');
+  const wanted = 'ssf.read ssf.manage';
+  for (const one of wanted.split(' ').map(function (scope) {
+    return { attribute: 'oauthAllowedScope', value: scope };
+  }).concat({ attribute: 'oauthGrantType', value: 'client_credentials' })) {
+    await kit.admin(s.base, '/applications/add',
+                    Object.assign({ application: s.gatewayApi }, one));
+  }
+  await ssfRoles.mapApplication(function (url, body) {
+    return kit.call('POST', url, body);
+  }, s.base + '/admin-api', s.gatewayApi, wanted);
+  const got = await s.token(s.gatewayApi, { grant_type: 'client_credentials',
+                                            scope: wanted });
+  assert.ok(got.json.access_token, got.text.slice(0, 300));
+  const authorization = 'Bearer ' + secret();
+  s.secrets['the realm\'s word to the gateway'] = authorization;
+  const made = await kit.call('POST', s.base + '/ssf/stream', {
+    delivery: { method: 'urn:ietf:rfc:8935', endpoint_url: s.lab +
+      '/signals', authorization_header: authorization },
+    events_requested: [CAEP + 'session-revoked', RISC + 'account-disabled',
+      OWN + 'agent-status-changed', OWN + 'agent-delegation-changed',
+      OWN + 'agent-hold-changed', OWN + 'agent-runtime-compromised'] },
+  { Authorization: 'Bearer ' + got.json.access_token });
+  assert.strictEqual(made.status, HttpStatus.CREATED,
+                     made.text.slice(0, 400));
+  const taken = await s.at('/_signals', { audience: [].concat(made.json.aud)[0],
+    authorization: authorization });
+  assert.strictEqual(taken.status, HttpStatus.OK, taken.text.slice(0, 300));
+  log.debug('Leaving subscribe().');
+  return made.json.stream_id;
+}
+
 const NOTHING = async function () {
   log.debug('Entering NOTHING().');
   log.debug('Leaving NOTHING().');
@@ -327,6 +447,7 @@ const lab = {
   setUp: NOTHING,
   connect: NOTHING,
   close: NOTHING,
+  subscribe: subscribe,
   version: async function () {
     log.debug('Entering version().');
     log.debug('Leaving version().');
@@ -353,7 +474,7 @@ const lab = {
     return { card: w.lab + '/a2a/' + peer.name +
       '/.well-known/agent-card.json' };
   },
-  proofs: {}
+  proofs: { asksOtherwise: noOther }
 };
 
 // ---------------------------------------------------------------------------
@@ -556,7 +677,8 @@ const agentgateway = {
     return { card: agentgateway.at(3001) + '/' + peer.name +
       '/.well-known/agent-card.json' };
   },
-  proofs: {}
+  proofs: { hearsSignals: hearsNothing, rereadsAtModel: modelGoesOn,
+    asksOtherwise: noOther }
 };
 
 // ---------------------------------------------------------------------------
@@ -748,7 +870,9 @@ const contextforge = {
     log.debug('Leaving modelPlace().');
     return { url: gateways.gatewayUrl(CF) + '/v1' };
   },
-  proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn }
+  proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn,
+    hearsSignals: hearsNothing, rereadsAtModel: modelGoesOn,
+    asksOtherwise: noOther }
 };
 
 // ---------------------------------------------------------------------------
@@ -917,7 +1041,9 @@ const bifrost = {
   },
   proofs: { takesToken: doorShut, exchanges: neverExchanged,
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
-    a2aChecks: passesOn }
+    a2aChecks: passesOn, hearsSignals: hearsNothing,
+    rereadsAtModel: modelGoesOn,
+    asksOtherwise: noOther }
 };
 
 // ---------------------------------------------------------------------------
@@ -1129,11 +1255,14 @@ const obot = {
   },
   proofs: { takesToken: doorShut, exchanges: neverExchanged,
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
-    a2a: noPeer, a2aCarries: noPeer, a2aChecks: noPeer }
+    a2a: noPeer, a2aCarries: noPeer, a2aChecks: noPeer,
+    hearsSignals: hearsNothing, rereadsAtModel: modelGoesOn,
+    asksOtherwise: noOther }
 };
 
 // What an adapter owes for a capability it has.
-const PLACES = { model: 'modelPlace', a2a: 'peerPlace' };
+const PLACES = { model: 'modelPlace', a2a: 'peerPlace',
+                 hearsSignals: 'subscribe' };
 
 const ALL = [lab, agentgateway, contextforge, bifrost, obot];
 ALL.forEach(function (one) {

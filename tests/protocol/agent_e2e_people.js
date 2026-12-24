@@ -184,7 +184,13 @@ function person(who) {
   async function open(path) {
     log.debug('Entering open(). ' + path);
     await begin();
-    await driver.get(who.base + path);
+    if (await driver.getCurrentUrl() === who.base + path) {
+      // To the browser the same address with a fragment is a jump within the
+      // page it has, which would show what was true before.
+      await driver.navigate().refresh();
+    } else {
+      await driver.get(who.base + path);
+    }
     const drawn = async function () {
       return await script(DRAWN, MARK, '') === 'drawn' &&
         (await driver.getCurrentUrl()).indexOf('/authn/') < 0;
@@ -494,14 +500,17 @@ function person(who) {
    * @param {string} action - the form's: `activate`, `suspend`, `revoke`,
    *   `issueCredential`...
    * @param {object} [values] - what to write in it
+   * @param {object} [hidden] - what else tells the form from others of the
+   *   act: `{ credential }`
    * @returns {Promise<string>} what the agent's page then says
    */
-  async function agent(id, action, values) {
+  async function agent(id, action, values, hidden) {
     log.debug('Entering agent(). ' + action);
     const at = CONSOLE + '?agent=' + encodeURIComponent(id);
     await open(at);
     if (action) {
-      await press(action, { hidden: { action: action, id: id },
+      await press(action, { hidden: Object.assign({ action: action, id: id },
+                                                  hidden),
                             values: values || {} });
       const problem = (await told()).error;
       assert.strictEqual(problem, '', action + ' was refused: ' + problem);
