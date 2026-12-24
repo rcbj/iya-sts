@@ -3454,6 +3454,40 @@ const JOBS = [
   // acts and the CA chain. Skips as the job above does.
   { file: 'sts_attribute_sources_wire.js', browser: false, local: true,
     optIn: '444' },
+  // ---------------------------------------------------------------------
+  // #444's D12, PHASE 9 (2026-12-24): SPIFFE. Same rules as phase 5's to
+  // 8's blocks: throwaway realms, codes off /admin-api/audit, realms
+  // removed only when STS_TEST_REMOVE_REALMS=1; none is exclusive. Each
+  // realm has sockets of its own on ports from STS_SPIFFE_TEST_PORT_BASE
+  // (8195 to 8205), an offset per job, so the jobs may run side by side;
+  // a job declines where its runner cannot reach them, and leaves SPIFFE
+  // off. They share spiffe_wire_kit.js (LOCAL_HELPERS). tests/CLAUDE.md
+  // lists the in-process files that cannot be asked from outside.
+  // ---------------------------------------------------------------------
+  // D12 (#444): a node proving what it is over Agent.AttestAgent — join
+  // token, x509pop, sshpop, tpm_devid, http_challenge, k8s_psat — and what
+  // each refuses (spiffe_node_attestation, spiffe_attestors,
+  // spiffe_join_token, spiffe_attestors_cloud's part without a cloud).
+  { file: 'sts_spiffe_attestation.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): which entries an agent is told of and may issue from, a
+  // batch answered per item, a join token's bounds, the pattern settings
+  // and product's rule for an entry (spiffe_authorized_entries,
+  // spiffe_join_token_ttl, spiffe_pattern_settings, unit_spiffe_calls).
+  { file: 'sts_spiffe_registry.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): a trust domain, an authority and sockets per realm, the
+  // chain to the Root, rotation, federation's own domains, the Workload
+  // API over TCP by mode (spiffe_realm_domains, spiffe_pki,
+  // spiffe_authority, spiffe_workload_tcp_product,
+  // spiffe_auto_create_entries, ssf_spiffe_scim_hardening).
+  { file: 'sts_spiffe_realms.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): every answer of the bundle endpoint, the Workload API, the
+  // SPIRE Server API and the Broker API held to the recorded wire, in both
+  // modes (spiffe_model_wire).
+  { file: 'sts_spiffe_model_wire.js', browser: false, local: true,
+    optIn: '444' },
   // Secret push destinations (#221 P3): the register over /admin-api in a
   // realm of its own — the write credential in no answer and refused by
   // reveal-secret, and in development a file destination on the shared
@@ -3678,6 +3712,11 @@ const LOCAL_HELPERS = [
   // resource-owner harness, entries with gnap_client.js's keys, a
   // resource server introspecting, a scheduler job run and waited for.
   'gnap_wire_kit.js',
+  // D12 (#444, phase 9): a realm with SPIFFE on and sockets of its own, the
+  // gRPC clients over the vendored protos, an attested agent and an
+  // administrator; and the software nodes that attest.
+  'spiffe_wire_kit.js',
+  'spiffe_evidence.js',
   // LOCALISED (#571, rcbj's decision): it signs in at /authn/login, a
   // static surface over /authn-api since #571, through `authn_signin.js`;
   // it was a copy of the parent's (listed in HELPERS until then).
