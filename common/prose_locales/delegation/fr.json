@@ -136,8 +136,8 @@
     "text": "Ce qui est atteint — le service dorsal, l’AppliesTo, l’audience ou la ressource. C’est une application plutôt qu’une personne, et c’est la couche qui décide si tout cela a eu de l’importance."
   },
   "delegation.mapKey.table": {
-    "en": "4db151f5c8c7b7ac",
-    "text": "<table class=\"key\"><tr><th>Forme</th><th>Signification</th></tr><tr><td class=\"art\">{{art0}}</td><td>{{what0}}</td></tr><tr><td class=\"art\">{{art1}}</td><td>{{what1}}</td></tr><tr><td class=\"art\">{{art2}}</td><td>{{what2}}</td></tr><tr><td class=\"art\">{{art3}}</td><td>{{what3}}</td></tr><tr><td class=\"art\">{{art4}}</td><td>{{what4}}</td></tr><tr><td class=\"art\">{{art5}}</td><td>{{what5}}</td></tr><tr><td class=\"art\">{{art6}}</td><td>{{what6}}</td></tr><tr><td class=\"art\">{{art7}}</td><td>{{what7}}</td></tr><tr><td class=\"art\">{{art8}}</td><td>{{what8}}</td></tr><tr><td class=\"art\">{{art9}}</td><td>{{what9}}</td></tr><tr><td class=\"art\">{{art10}}</td><td>{{what10}}</td></tr><tr><td class=\"art\">{{art11}}</td><td>{{what11}}</td></tr><tr><td class=\"art\">{{art12}}</td><td>{{what12}}</td></tr><tr><td class=\"art\">{{art13}}</td><td>{{what13}}</td></tr></table>"
+    "en": "bec559d29d7ec041",
+    "text": "<table class=\"key\"><tr><th>Forme</th><th>Signification</th></tr><tr><td class=\"art\">{{art0}}</td><td>{{what0}}</td></tr><tr><td class=\"art\">{{art1}}</td><td>{{what1}}</td></tr><tr><td class=\"art\">{{art2}}</td><td>{{what2}}</td></tr><tr><td class=\"art\">{{art3}}</td><td>{{what3}}</td></tr><tr><td class=\"art\">{{art4}}</td><td>{{what4}}</td></tr><tr><td class=\"art\">{{art5}}</td><td>{{what5}}</td></tr><tr><td class=\"art\">{{art6}}</td><td>{{what6}}</td></tr><tr><td class=\"art\">{{art7}}</td><td>{{what7}}</td></tr><tr><td class=\"art\">{{art8}}</td><td>{{what8}}</td></tr><tr><td class=\"art\">{{art9}}</td><td>{{what9}}</td></tr><tr><td class=\"art\">{{art10}}</td><td>{{what10}}</td></tr><tr><td class=\"art\">{{art11}}</td><td>{{what11}}</td></tr><tr><td class=\"art\">{{art12}}</td><td>{{what12}}</td></tr><tr><td class=\"art\">{{art13}}</td><td>{{what13}}</td></tr><tr><td class=\"art\">{{art14}}</td><td>{{what14}}</td></tr></table>"
   },
   "delegation.mapKey.tail": {
     "en": "f364a7825f8f3e5f",
@@ -206,6 +206,10 @@
   "delegation.mapKey.param.row13": {
     "en": "98bf6ee6df94528f",
     "text": "<strong>Gris et en pointillés, partant de l’hexagone : ce service a ÉMIS vers cette partie.</strong> Elle va vers celui qui a DEMANDÉ — l’intermédiaire lorsqu’une chaîne en a un, l’identité initiale sinon."
+  },
+  "delegation.mapKey.param.row14": {
+    "en": "c0cbbe3c3fc5d67e",
+    "text": "<strong>Un agent d’IA.</strong> Une application qu’une entrée sous <code>ou=agents</code> désigne comme son client. Le logiciel agit sous l’identité de cet agent, et personne n’est assis devant. La première petite ligne dit où en est l’agent dans son cycle de vie."
   },
   "delegation.mapKey.param.issuance0": {
     "en": "03efeb293124715d",

@@ -4,8 +4,7 @@ title: "Agent delegation"
 
 # Agent delegation
 
-> **Draft for 1.3.0.** A heading marked *(planned)* is not in the service
-> yet. [Agent identity](agent-identity.md#status) lists what is in place.
+> **Draft for 1.3.0**, which is not released yet, so details can still change.
 
 A delegation records that one party passes part of what it holds to one
 agent, until a stated time. It is an entry in the realm's directory, under
@@ -97,6 +96,10 @@ who gave it. A reader who may not write sees the same and no form. The
 administrators of a trust realm see the delegations of that realm.
 
 Revoking is final, and revokes what was passed on.
+
+**Monitoring → Delegation → the picture** shows the delegations that were
+used: who an agent acted for, and what it reached
+([Admin console → The pictures](admin-console.md#the-pictures)).
 
 ### In the user portal
 

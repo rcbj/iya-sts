@@ -26,6 +26,7 @@
   "shapeBoth": "personne <strong>et</strong> application",
   "shapePerson": "personne",
   "shapeApplication": "application",
+  "shapeAgent": "agent d’IA",
   "shapeDashedTitle": "Ni ou=users ni ou=applications ne contiennent d’entrée pour ceci. La forme est celle qu’implique son rôle.",
   "shapeDashed": "déduite de son rôle &mdash; aucun magasin ne la connaît",
   "selfTargetTitle": "S4U2Self est une demande de ticket pour soi-même ; l’intermédiaire et la cible sont donc une seule partie. Il n’y a pas de trait pour cela dans l’image, car une flèche qui quitte une boîte pour y revenir ne dessine rien.",
