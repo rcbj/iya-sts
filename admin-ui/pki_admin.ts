@@ -2819,7 +2819,8 @@ class PkiAdmin {
       // `*process`, a realm id, and the empty string meaning the realm this
       // request arrived in. A second reading here would be the one that got
       // `default` wrong.
-      const scope = self.scopeFrom(body);
+      const scope = pkiRevocation.owningScope(self.scopeFrom(body),
+        String(body.ca || '').trim());
       const done = pkiRevocation.revoke(scope, String(body.ca || '').trim(), {
         serialHex: String(body.serialHex || '').trim(),
         reason: String(body.reason || '').trim() || 'superseded',
@@ -2942,7 +2943,8 @@ class PkiAdmin {
       // `*process`, a realm id, and the empty string meaning the realm this
       // request arrived in. A second reading here would be the one that got
       // `default` wrong.
-      const scope = self.scopeFrom(body);
+      const scope = pkiRevocation.owningScope(self.scopeFrom(body),
+        String(body.ca || '').trim());
       const done = pkiRevocation.release(scope, String(body.ca || '').trim(),
                                          String(body.serialHex || '').trim());
       if (!done.ok) {

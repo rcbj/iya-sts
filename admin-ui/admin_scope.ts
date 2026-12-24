@@ -258,11 +258,13 @@ class AdminScope {
                  'branch, so it is a service administrator\'s act.';
         }
         // Whatever scope it names: a serial on the Root's list is the
-        // service's to revoke (rcbj on #3174).
-        if (action === 'revoke-certificate' &&
+        // service's to revoke (rcbj on #3174), and to release (#3228): both
+        // act on the one list, whatever scope is named.
+        if ((action === 'revoke-certificate' || action === 'release-hold') &&
             String((body && body.ca) || '').trim() === 'root') {
           log.debug("Leaving the PKI action rule. The Root's list.");
-          return 'Revoking a certificate on the Root\'s list reaches past ' +
+          return (action === 'release-hold' ? 'Releasing' : 'Revoking') +
+                 ' a certificate on the Root\'s list reaches past ' +
                  'one realm, so it is a service administrator\'s act.';
         }
         if (scope.charAt(0) === '*') {
