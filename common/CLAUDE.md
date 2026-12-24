@@ -8913,6 +8913,13 @@ argument; what a maintainer needs:
 
 `tests/data_key_usage.js` holds it.
 
+**A caller that can wait asks first (#3293).** `holdsEncryptions()` says whether
+this process may seal so many values now, and `reserveEncryptions()` waits for
+the store. `used_assertions.js` does both before it seals a claim: a process
+that did not make the realm's key has only its advance at first, and a burst of
+claims passed it and was refused. **Nothing may be awaited between the question
+and the seal**, or everybody who asked counts the same encryptions as theirs.
+
 ### WHAT THE CONSOLE AND THE API SHOW AND DO (#391 P5)
 
 rcbj's P5 list: the KEK provider (never the key), every DEK's id, scope,
