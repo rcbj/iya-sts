@@ -2251,9 +2251,12 @@ async function run(t) {
       process.stdout.write(line);
     }
   });
-  const output = lines.join('');
-  t.check(lines.length > 100 && HIDE.every(function (s) {
-    return output.indexOf(s) < 0;
+  // A LINE AT A TIME: joined, the lines pass the longest string node makes
+  // (about 512 MB) and the join throws (#1906). A record is one write.
+  t.check(lines.length > 100 && lines.every(function (line) {
+    return HIDE.every(function (s) {
+      return line.indexOf(s) < 0;
+    });
   }), 'K2. no log line, debug included, holds a credential (' +
           lines.length + ' lines read)');
   log.debug('Leaving run().');
