@@ -30,6 +30,7 @@
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use serde_json::{json, Value as Json};
+use sts_cluster::scheduler::Claims;
 use sts_core::counters::{Advance, Counters};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
@@ -63,6 +64,7 @@ mod census;
 mod one_time;
 mod own_factors;
 pub mod portable;
+mod recovery_spend;
 mod reset_links;
 pub use activation::ActivationLink;
 pub use one_time::{
@@ -194,6 +196,8 @@ pub struct CredentialsDeps {
     pub pending: PendingStores,
     /// Where a one-time code is spent, agreed by every node.
     pub counters: Arc<dyn Counters>,
+    /// Where a recovery code is spent, once at every node.
+    pub claims: Arc<dyn Claims>,
 }
 
 /// `verifyPrepare()`'s answer.
@@ -209,6 +213,14 @@ enum Ready {
         stored: String,
         name: String,
     },
+}
+
+/// A recovery code that is one of a person's and unused, on the entry as it
+/// was read; not spent yet.
+pub struct FoundCode {
+    name: String,
+    held: Json,
+    index: usize,
 }
 
 /// The doors.
@@ -2882,6 +2894,7 @@ impl Credentials {
         codes_list: &[Json],
         generated_at: f64,
         last_used_at: f64,
+        seen: Option<&str>,
     ) -> Verdict {
         let name = trimmed(username);
         let list: Vec<Json> = codes_list
@@ -2943,7 +2956,14 @@ impl Credentials {
                 "No credential store is installed.".to_string(),
             );
         };
-        match directory.write_backup_codes(&name, Some(&out.to_string())) {
+        let out = out.to_string();
+        let written = match seen {
+            None => directory.write_backup_codes(&name, Some(&out)),
+            Some(seen) => directory
+                .replace_backup_codes(&name, seen, &out)
+                .map(|written| written == Some(true)),
+        };
+        match written {
             Err(e) => {
                 tracing::error!(
                     "{}credentials: writing the recovery codes for {} threw: \
@@ -3115,6 +3135,7 @@ impl Credentials {
             &hashed,
             js::number_opt(record.get("begunAt")),
             0.0,
+            None,
         );
         if !written.ok() {
             tracing::error!(
@@ -3213,14 +3234,29 @@ impl Credentials {
         username: &str,
         presented: &str,
     ) -> Verdict {
+        match self.find_backup_code(username, presented) {
+            Ok(found) => self.finish_backup_code(&found, &[], None),
+            Err(refused) => refused,
+        }
+    }
+
+    /// The comparisons of [`Credentials::verify_backup_code`], which cost a
+    /// derivation each: the unused code that was presented, or the refusal.
+    /// Nothing is spent.
+    #[tracing::instrument(level = "debug", skip(self, presented))]
+    pub fn find_backup_code(
+        &self,
+        username: &str,
+        presented: &str,
+    ) -> Result<FoundCode, Verdict> {
         let name = trimmed(username);
         let Some(held) = self.backup_codes_of(&name) else {
-            return coded(
+            return Err(coded(
                 codes::STS_AUTHN_0087,
                 json!({ "ok": false, "reason": "none",
                     "detail": format!("No recovery codes have been issued \
                                        for {name}.") }),
-            );
+            ));
         };
         if js::truthy_opt(held.get("unusable")) {
             tracing::error!(
@@ -3230,23 +3266,23 @@ impl Credentials {
                 name,
                 js::string_or_empty(held.get("why"))
             );
-            return coded(
+            return Err(coded(
                 codes::STS_AUTHN_0089,
                 json!({ "ok": false, "reason": "unusable",
                     "detail": "Your recovery codes cannot be read by this \
                                service, so they cannot be checked. An \
                                administrator has to clear them on your row \
                                under /admin/users." }),
-            );
+            ));
         }
         if !BackupCodes::well_formed(presented) {
-            return coded(
+            return Err(coded(
                 codes::STS_AUTHN_0090,
                 json!({ "ok": false, "reason": "shape",
                     "detail": "A recovery code is letters and digits only — \
                                the ones this service printed for you, in \
                                groups. Dashes and spaces are ignored." }),
-            );
+            ));
         }
         let list = held["codes"].as_array().cloned().unwrap_or_default();
         let mut matched: Option<usize> = None;
@@ -3262,36 +3298,51 @@ impl Credentials {
         }
         let Some(index) = matched else {
             if spent.is_some() {
-                return coded(
+                return Err(coded(
                     codes::STS_AUTHN_0091,
                     json!({ "ok": false, "reason": "spent",
                         "detail": "That recovery code has already been used. \
                                    Each one works once — use the next unused \
                                    code on your list." }),
-                );
+                ));
             }
-            return coded(
+            return Err(coded(
                 codes::STS_AUTHN_0092,
                 json!({ "ok": false, "reason": "mismatch",
                     "detail": "That is not one of your recovery codes." }),
-            );
+            ));
         };
+        Ok(FoundCode { name, held, index })
+    }
+
+    /// `backupFinish()`: the code found written as spent, and `others`, spent
+    /// at other nodes, with it, over the set as it was `seen`. One that
+    /// cannot be written is refused.
+    fn finish_backup_code(
+        &self,
+        found: &FoundCode,
+        others: &[usize],
+        seen: Option<&str>,
+    ) -> Verdict {
+        let FoundCode { name, held, index } = found;
+        let list = held["codes"].as_array().cloned().unwrap_or_default();
         let now = self.now();
         let updated: Vec<Json> = list
             .iter()
             .enumerate()
             .map(|(i, one)| {
                 json!({ "hash": one["hash"],
-                    "usedAt": if i == index { js::num(now) }
+                    "usedAt": if i == *index || others.contains(&i) { js::num(now) }
                               else { js::num(js::number_or_fallback(
                                   one.get("usedAt"), 0.0)) } })
             })
             .collect();
         let written = self.write_backup_codes_record(
-            &name,
+            name,
             &updated,
             js::number_opt(held.get("generatedAt")),
             now,
+            seen,
         );
         if !written.ok() {
             tracing::error!(

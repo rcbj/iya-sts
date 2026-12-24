@@ -81,21 +81,7 @@ impl AuthnPort for SessionsPort {
         username: &str,
         subject: &str,
     ) -> Option<Vec<Value>> {
-        Some(
-            self.sessions
-                .store()
-                .entries()
-                .into_iter()
-                .map(|(_, v)| v)
-                .filter(|s| {
-                    let user = s.get("user");
-                    or_empty(user.and_then(|u| u.get("username"))) == username
-                        || (!subject.is_empty()
-                            && or_empty(user.and_then(|u| u.get("sub")))
-                                == subject)
-                })
-                .collect(),
-        )
+        Some(self.sessions.sessions_held_under(username, subject))
     }
 
     fn sessions_matching(&self) -> Option<Vec<Value>> {

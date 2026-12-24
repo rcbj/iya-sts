@@ -164,6 +164,16 @@ fn kind_text(credential: Option<&Value>) -> String {
     }
 }
 
+// Whose a session is: the username, and the subject.
+fn filed_under(session: &Value) -> Vec<String> {
+    let of = |name: &str| session["user"][name].as_str().unwrap_or("");
+    let mut out = vec![format!("u:{}", of("username"))];
+    if !of("sub").is_empty() {
+        out.push(format!("s:{}", of("sub")));
+    }
+    out
+}
+
 impl Sessions {
     /// Builds the service and declares its store. `lifecycle` purges a
     /// removed realm's partition; `handles` is where minted persistence
@@ -184,12 +194,37 @@ impl Sessions {
         );
         Sessions {
             deps,
-            store: RealmMap::new(lifecycle, handles, spec),
+            store: RealmMap::filed(
+                lifecycle,
+                handles,
+                spec,
+                Arc::new(filed_under),
+            ),
             accounts,
             observer: RwLock::new(None),
             capacity_log: Mutex::new((0, 0.0)),
             refuse_log: Mutex::new((0, 0.0)),
         }
+    }
+
+    /// `sessionsOf(username)`: the ambient realm's sessions of one person,
+    /// from the index, by their name or by their subject.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn sessions_held_under(
+        &self,
+        username: &str,
+        subject: &str,
+    ) -> Vec<Value> {
+        let here = self.here();
+        let mut found = here.under(&format!("u:{username}"));
+        if !subject.is_empty() {
+            for (id, session) in here.under(&format!("s:{subject}")) {
+                if !found.iter().any(|(held, _)| *held == id) {
+                    found.push((id, session));
+                }
+            }
+        }
+        found.into_iter().map(|(_, session)| session).collect()
     }
 
     /// The store, as every protocol family reads it.

@@ -1025,6 +1025,16 @@ impl Directory {
             .collect()
     }
 
+    /// `peopleByMail(mail)`: the people whose entry holds an address.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn people_with_mail(&self, r: usize, mail: &str) -> Vec<&Entry> {
+        let wanted = mail.trim().to_lowercase();
+        let tree = self.realms.get(r).filter(|_| !wanted.is_empty());
+        let found = tree.map(|tree| tree.entries.holding(Field::Mail, &wanted));
+        let people = found.into_iter().flatten().map(|(_, e)| e);
+        people.filter(|e| self.is_person_dn(r, &e.dn)).collect()
+    }
+
     // A HOT PATH: asked by every handler and every rule, so no span.
     /// `isPersonEntry()`: placed under `ou=users`, the container excepted.
     pub fn is_person_dn(&self, r: usize, dn: &str) -> bool {

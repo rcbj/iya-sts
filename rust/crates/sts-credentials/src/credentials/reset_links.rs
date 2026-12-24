@@ -5,15 +5,19 @@
 //! `removePassword()`, `issuePasswordReset()` and `consumePasswordReset()`.
 //!
 //! The token is answered once and is never logged; the entry keeps its hash,
-//! when it ends and who issued it. The checking and the spending of a link
-//! belong to the pages that take one, and are not here.
+//! when it ends and who issued it. **A LINK IS GOOD ONCE, AT EVERY NODE**:
+//! the page claims it ([`Credentials::spend_password_reset`]) before a
+//! password is written, and takes it off the entry only as the link it
+//! claimed ([`Credentials::finish_password_reset`]).
 
 use serde_json::json;
-use sts_core::errors::codes;
+use sts_cluster::scheduler::{Claim, ClaimRefused};
+use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
+use sts_core::realm;
 use sts_crypto::secrets::ScryptCost;
 
-use super::{errors, trimmed, Credentials};
+use super::{coded, errors, trimmed, Credentials};
 use crate::js;
 use crate::Verdict;
 
@@ -24,6 +28,14 @@ const ROUNDS: usize = 5;
 /// The least a reset link lives, in minutes.
 const LEAST_MINUTES: f64 = 1.0;
 const MINUTE_MS: f64 = 60_000.0;
+/// The claim of a link, as Node makes it.
+const SCOPE: &str = "credentials.password-reset";
+/// Past the link's own end, for clocks that differ.
+const SKEW_MS: f64 = 60_000.0;
+
+fn no(code: ErrorCode, reason: &str) -> Verdict {
+    coded(code, json!({ "ok": false, "reason": reason }))
+}
 
 impl Credentials {
     /// `removePassword(username)`: nothing verifies against the entry until
@@ -224,9 +236,112 @@ impl Credentials {
                 false
             })
     }
+
+    /// `checkPasswordReset(username, token)`: the link the entry holds where
+    /// it is this one and stands. The reason is for the log and the audit
+    /// row: whoever typed it is told one thing whatever was wrong.
+    #[tracing::instrument(level = "debug", skip(self, token))]
+    pub fn check_password_reset(
+        &self,
+        username: &str,
+        token: &str,
+    ) -> Result<ResetLink, Verdict> {
+        let name = trimmed(username);
+        if name.is_empty() || token.is_empty() {
+            return Err(no(codes::STS_AUTHN_0168, "incomplete"));
+        }
+        let Some(directory) = self.d.directory.as_ref() else {
+            return Err(no(codes::STS_AUTHN_0059, "no-store"));
+        };
+        let held = match directory.read_password_reset_link(&name) {
+            Ok(Some(held)) if !held.hash.is_empty() => held,
+            Ok(_) => return Err(no(codes::STS_AUTHN_0165, "none-issued")),
+            Err(e) => {
+                tracing::error!(
+                    "{}credentials: the password reset link of {name} could \
+                     not be read: {e}",
+                    tag(codes::STS_AUTHN_0165)
+                );
+                return Err(no(codes::STS_AUTHN_0165, "none-issued"));
+            }
+        };
+        if held.expires_ms as f64 <= self.now() {
+            return Err(no(codes::STS_AUTHN_0166, "expired"));
+        }
+        if !sts_crypto::secrets::verify_secret(token, &held.hash) {
+            return Err(no(codes::STS_AUTHN_0167, "mismatch"));
+        }
+        Ok(held)
+    }
+
+    /// `spendPasswordReset(username, token)`: the link claimed. Whoever does
+    /// not finish gives it back ([`Credentials::release_link`]), so that it
+    /// works again.
+    #[tracing::instrument(level = "debug", skip(self, token, link))]
+    pub async fn spend_password_reset(
+        &self,
+        username: &str,
+        token: &str,
+        link: &ResetLink,
+    ) -> Result<Claim, Verdict> {
+        let name = trimmed(username);
+        let value = format!("{name}\n{token}");
+        let left = link.expires_ms as f64 - self.now();
+        let ttl = (left + SKEW_MS).max(SKEW_MS);
+        let here = realm::current_id();
+        match self.d.claims.claim(SCOPE, &value, &here, ttl).await {
+            Ok(claim) => Ok(claim),
+            Err(ClaimRefused::Held) => {
+                tracing::warn!(
+                    "credentials: a password-reset link for {name} was \
+                     REFUSED: another request is spending it or has spent \
+                     it, on this node or another."
+                );
+                Err(no(codes::STS_AUTHN_0183, "spent"))
+            }
+            Err(ClaimRefused::Store(why)) => {
+                tracing::error!(
+                    "{}credentials: a password-reset link for {name} could \
+                     not be proved unspent ({why}), so it was refused.",
+                    tag(codes::STS_AUTHN_0182)
+                );
+                Err(no(codes::STS_AUTHN_0182, "store"))
+            }
+        }
+    }
+
+    /// `releaseLink(handle)`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn release_link(&self, claim: &Claim) {
+        self.d.claims.release(&claim.handle).await;
+    }
+
+    /// The link that was spent taken off the entry: false where the entry
+    /// holds another by now, which an administrator issued meanwhile.
+    #[tracing::instrument(level = "debug", skip(self, link))]
+    pub fn finish_password_reset(
+        &self,
+        username: &str,
+        link: &ResetLink,
+    ) -> bool {
+        let name = trimmed(username);
+        let Some(directory) = self.d.directory.as_ref() else {
+            return false;
+        };
+        let taken = directory.take_password_reset_link(&name, &link.hash);
+        taken.unwrap_or_else(|e| {
+            tracing::error!(
+                "{}credentials: the password reset link of {name} could not \
+                 be cleared: {e}",
+                tag(codes::STS_AUTHN_0164)
+            );
+            false
+        })
+    }
 }
 
 /// What the entry keeps of a password reset link.
+/// It has the hash, so it has no `Debug`.
 #[derive(Clone)]
 pub struct ResetLink {
     /// The token's hash, never the token.

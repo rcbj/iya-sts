@@ -332,6 +332,12 @@ impl DirectoryModel {
         }
     }
 
+    /// `SECRET_ATTRIBUTES`, lower-cased.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn secrets(&self) -> &[String] {
+        &self.secret
+    }
+
     /// `isSecretAttribute()`: one of `SECRET_ATTRIBUTES`.
     // A HOT PATH: once per attribute of every entry a search considers.
     pub fn is_secret(&self, name: &str) -> bool {

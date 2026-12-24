@@ -14,14 +14,16 @@ mod stand;
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
-use stand::{credentials, credentials_counting, Stand};
+use stand::{credentials, credentials_at, credentials_counting, Stand};
+use sts_cluster::membership::{MemoryClusterStore, StoreClaims};
 use sts_core::counters::{Advance, CounterFuture, Counters, LocalCounters};
+use sts_core::errors::codes;
 use sts_credentials::credentials::{Credentials, VerifyOptions};
 use sts_credentials::hotp::Hotp;
 use sts_credentials::limits::{Limit, MemoryBuckets, RateLimiter};
 use sts_credentials::totp::Totp;
 use sts_credentials::yubiotp::YubiOtp;
-use sts_crypto::secrets::hotp_code;
+use sts_crypto::secrets::{hash_secret, hotp_code, ScryptCost};
 
 const SECRET: &str = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 const NOW: f64 = 1_766_000_000_000.0;
@@ -224,4 +226,90 @@ fn the_uri_of_a_token() {
         "otpauth://hotp/A%20B:dora?secret=ABC&issuer=A%20B&algorithm=SHA1&\
          digits=8&counter=0"
     );
+}
+
+/// A recovery code typed at two nodes at once signs in once, and two
+/// different ones never show each other unused again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn a_recovery_code_is_spent_once_at_two_nodes() {
+    let store = MemoryClusterStore::new(Arc::new(|| NOW));
+    let stand = Arc::new(Stand::default());
+    stand.password("dora", "correct horse");
+    let nodes = ["a", "b"].map(|name| {
+        let claims = StoreClaims::new(store.clone(), name);
+        let counters = Arc::new(LocalCounters::default());
+        Arc::new(credentials_at(&stand, counters, claims))
+    });
+    // The least a stored hash may name.
+    let n = 1 << sts_crypto::secrets::SCRYPT_MIN_LOG_N;
+    let cost = ScryptCost { n, r: 8, p: 1 };
+    let typed = ["ABCDEFGHJK", "KJHGFEDCBA"];
+    let list = typed.map(
+        |code| json!({ "hash": hash_secret(code, cost).unwrap(), "usedAt": 0 }),
+    );
+    let set = json!({ "vault": json!(list).to_string(), "generatedAt": 1 });
+    stand.hold("codes", "dora", Some(&set.to_string())).unwrap();
+    let gate = Arc::new(tokio::sync::Barrier::new(16));
+    let uses: Vec<_> = (0..16)
+        .map(|i| {
+            let (on, gate) = (nodes[i % 2].clone(), gate.clone());
+            tokio::spawn(async move {
+                gate.wait().await;
+                let mut said = String::new();
+                // The one told to try again tries again.
+                for _ in 0..100 {
+                    said = match on.find_backup_code("dora", typed[i / 8]) {
+                        Ok(found) => {
+                            let done = on.spend_backup_code(found).await;
+                            if done.ok() {
+                                return Ok(i / 8);
+                            }
+                            done.reason().to_string()
+                        }
+                        Err(refused) => refused.reason().to_string(),
+                    };
+                    if said != "store" {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+                Err(said)
+            })
+        })
+        .collect();
+    let mut won = Vec::new();
+    for one in uses {
+        won.extend(one.await.unwrap());
+    }
+    won.sort_unstable();
+    assert_eq!(won, [0, 1], "each code signed somebody in once");
+    for code in typed {
+        let again = nodes[0].find_backup_code("dora", code);
+        assert_eq!(again.err().unwrap().reason(), "spent", "{code}");
+    }
+}
+
+/// A code that cannot be proved unspent signs nobody in, and is not spent.
+#[tokio::test]
+async fn a_recovery_code_is_refused_while_claims_cannot_be_asked() {
+    let store = MemoryClusterStore::new(Arc::new(|| NOW));
+    let stand = Arc::new(Stand::default());
+    stand.password("dora", "correct horse");
+    let claims = StoreClaims::new(store.clone(), "a");
+    let on = credentials_at(&stand, Arc::new(LocalCounters::default()), claims);
+    let hash = hash_secret("ABCDEFGHJK", ScryptCost::default()).unwrap();
+    let list = json!([{ "hash": hash, "usedAt": 0 }]);
+    let set = json!({ "vault": list.to_string(), "generatedAt": 1 });
+    stand.hold("codes", "dora", Some(&set.to_string())).unwrap();
+    store.fail_with(Some("the store is away"));
+    let found = on.find_backup_code("dora", "ABCDEFGHJK").ok().unwrap();
+    let said = on.spend_backup_code(found).await;
+    assert_eq!(said.code, Some(codes::STS_AUTHN_0182));
+    assert_eq!(
+        stand.code("codes", "dora").unwrap().unwrap(),
+        set.to_string()
+    );
+    store.fail_with(None);
+    let found = on.find_backup_code("dora", "ABCDEFGHJK").ok().unwrap();
+    assert!(on.spend_backup_code(found).await.ok());
 }

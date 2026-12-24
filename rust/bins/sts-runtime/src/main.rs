@@ -105,6 +105,7 @@ mod family_oidfed;
 mod family_page;
 mod family_piv;
 mod family_policy;
+mod family_registration;
 mod family_report;
 mod family_risk;
 mod family_saml;

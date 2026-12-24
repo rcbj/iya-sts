@@ -28,11 +28,13 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_store::{RealmMap, StoreSpec};
 use sts_core::secrets::{self, Secrets};
 use sts_core::settings::Settings;
+use sts_directory::{Directory as Tree, EntryExt as _};
 use sts_http::i18n::Catalogs;
 use sts_mail::channel::{
     compare_rows, ActRefusal, AuditSink, ClaimAnswer, Claims, Directory,
     Encryption, Encryptions, LinkBases, LocalePolicy, Mail, MailDeps,
-    MailStore, Message, RealmInfo, SendRequest, Store, ValueResolver, STATES,
+    MailStore, Message, RealmInfo, Recipient, SendRequest, Store,
+    ValueResolver, STATES,
 };
 use sts_mail::transports::{
     BoxFuture, Builder, Cloud, CloudFactory, CloudMail, FileReader,
@@ -50,12 +52,17 @@ use sts_store::live_directory::EntryWrite;
 use sts_store::shadow::EntryLookup as _;
 
 use crate::account_events::{former_address, Change, Hears, Signals};
-use crate::admin_api::text_of;
+use crate::admin_api::{text_of, LiveDir};
+use crate::family::Door;
 use crate::family_policy::PersonAttributes;
 
 /// What the management API's acts are recorded as coming through.
 const VIA: &str = "the management API at /admin-api/mail";
 const PAGE: &str = "/admin/mail";
+/// A followed verification link, spent once at every node.
+const VERIFY_SCOPE: &str = "mail.address-verification";
+/// A minute past the link's own end, for clocks that differ.
+const VERIFY_CLAIM_SKEW_MS: f64 = 60_000.0;
 /// How long the changes to one person's credentials are gathered into one
 /// message: an act that removes them all tells of them one by one.
 const GATHERED: Duration = Duration::from_millis(100);
@@ -380,6 +387,51 @@ pub struct MailChannel {
     registry: Arc<RealmRegistry>,
     threads: crate::threads::Threads,
     gathered: Gathered,
+    audit: Arc<sts_audit::AuditLog>,
+    claims: Arc<dyn ClusterClaims>,
+}
+
+/// An address waiting to be proved, as the entry holds it. It has the
+/// link's hash, so it has no `Debug`.
+#[derive(PartialEq, Eq)]
+struct Verification {
+    dn: String,
+    token: String,
+    expires: i64,
+    address: String,
+    current: String,
+}
+
+/// One sentence for every way a verification link can fail.
+const INVALID: &str = "This verification link is not valid: it may have been \
+    used, have expired, or have been sent to an address the account no longer \
+    has.";
+
+fn unsent(code: ErrorCode, why: String) -> ActRefusal {
+    ActRefusal {
+        code,
+        errors: vec![why],
+    }
+}
+
+/// `boundToken()`: the token as it is hashed, with the address the account
+/// has.
+fn bound_token(token: &str, address: &str) -> String {
+    format!("{token}\n{}", address.trim().to_lowercase())
+}
+
+/// The verification a person's entry waits for.
+fn pending(tree: &Tree, r: usize, username: &str) -> Option<Verification> {
+    let entry = tree.locate(r, username);
+    let entry = entry.filter(|e| tree.is_person_dn(r, &e.dn))?;
+    let of = |name: &str| entry.first(name).unwrap_or("").to_string();
+    Some(Verification {
+        dn: entry.dn.clone(),
+        token: of("stsmailverifytoken"),
+        expires: of("stsmailverifyexpires").parse().unwrap_or(0),
+        address: of("stsmailverifyaddress"),
+        current: of("mail"),
+    })
 }
 
 fn now_ms() -> i64 {
@@ -405,6 +457,8 @@ impl MailChannel {
     /// Declares its stores, so it is called before the store opens.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn declare(parts: MailParts) -> Arc<MailChannel> {
+        let audit = parts.audit.clone();
+        let claims = parts.claims.clone();
         let store = |name: &str, more: fn(&mut StoreSpec)| {
             let mut spec = StoreSpec::persisted(name);
             more(&mut spec);
@@ -467,6 +521,8 @@ impl MailChannel {
             registry: parts.registry,
             threads: parts.threads,
             gathered: Mutex::default(),
+            audit,
+            claims,
         })
     }
 
@@ -508,6 +564,15 @@ impl MailChannel {
         out
     }
 
+    /// `resetOffered()`: whether a forgotten password can be reset by its
+    /// person.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn offers_reset(&self, mode: &Mode) -> bool {
+        self.settings.value_of("mail.selfServiceReset").as_bool()
+            && mode.verifies_credentials()
+            && self.mail.available()
+    }
+
     /// `startVerification()`: a single-use link to the address the account
     /// has now, bound to it.
     #[tracing::instrument(level = "debug", skip(self))]
@@ -517,31 +582,91 @@ impl MailChannel {
         via: &str,
         actor: &str,
     ) -> Result<Json, ActRefusal> {
-        let no = |code, why: String| ActRefusal {
-            code,
-            errors: vec![why],
-        };
-        let nobody = || {
-            no(
-                codes::STS_MAIL_0012,
-                format!("There is nobody called \"{username}\" in this realm."),
-            )
-        };
-        let who = self.mail.recipient(username).ok_or_else(nobody)?;
+        let who = self.of(username)?;
         if who.address.is_empty() {
             let why = "The entry has no email address to verify.";
-            return Err(no(codes::STS_MAIL_0011, why.to_string()));
+            return Err(unsent(codes::STS_MAIL_0011, why.to_string()));
         }
         if who.verified {
             let message = format!("{} is already verified.", who.address);
             return Ok(json!({ "ok": true, "verified": true,
                               "message": message }));
         }
+        let minutes = self.mail_link(username, &who, None, via, actor)?;
+        Ok(json!({ "ok": true, "message": format!(
+            "A link was sent to {}. Follow it within {minutes} minutes to \
+             verify it.", who.address) }))
+    }
+
+    /// `startAddressChange()`: a link to the NEW address, which becomes the
+    /// account's when it is followed and not before.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn start_address_change(
+        &self,
+        username: &str,
+        address: &str,
+        via: &str,
+        actor: &str,
+    ) -> Result<Json, ActRefusal> {
+        let who = self.of(username)?;
+        let wanted = address.trim();
+        let bad = sts_mail::transports::address_problem(wanted);
+        if wanted.is_empty() || !bad.is_empty() {
+            let shown: String = wanted.chars().take(80).collect();
+            let because = if bad.is_empty() {
+                String::new()
+            } else {
+                format!(": it {bad}")
+            };
+            return Err(unsent(
+                codes::STS_MAIL_0039,
+                format!(
+                    "\"{shown}\" is not an address this service can send to\
+                     {because}."
+                ),
+            ));
+        }
+        let same = who.address.to_lowercase() == wanted.to_lowercase();
+        if same && !who.address.is_empty() {
+            return self.start_verification(username, via, actor);
+        }
+        let minutes =
+            self.mail_link(username, &who, Some(wanted), via, actor)?;
+        let now = if who.address.is_empty() {
+            "unset"
+        } else {
+            who.address.as_str()
+        };
+        Ok(json!({ "ok": true, "message": format!(
+            "A link was sent to {wanted}. Your address changes to it when \
+             you follow the link, within {minutes} minutes; until then it \
+             stays {now}.") }))
+    }
+
+    fn of(&self, username: &str) -> Result<Recipient, ActRefusal> {
+        self.mail.recipient(username).ok_or_else(|| {
+            unsent(
+                codes::STS_MAIL_0012,
+                format!("There is nobody called \"{username}\" in this realm."),
+            )
+        })
+    }
+
+    // The link written on the entry and mailed: to the address the account
+    // has, or to the one it is to have. How many minutes it lives.
+    fn mail_link(
+        &self,
+        username: &str,
+        who: &Recipient,
+        changes_to: Option<&str>,
+        via: &str,
+        actor: &str,
+    ) -> Result<i64, ActRefusal> {
         use sts_crypto::random::{or_stop, random_token};
         let token = or_stop(random_token(Some(256)));
         // Of the token AND the address, so that a link outlives no change of
         // it.
-        let bound = format!("{token}\n{}", who.address.to_lowercase());
+        let bound = bound_token(&token, &who.address);
         let hashed = or_stop(sts_crypto::secrets::hash_secret(
             &bound,
             sts_crypto::secrets::ScryptCost::of(&self.settings),
@@ -551,10 +676,11 @@ impl MailChannel {
             .value_of("mail.verificationTtlMinutes")
             .as_int();
         let expires = now_ms().saturating_add(ttl.saturating_mul(60_000));
+        let address = changes_to.unwrap_or(&who.address);
         for (attribute, value) in [
             ("stsMailVerifyToken", hashed),
             ("stsMailVerifyExpires", expires.to_string()),
-            ("stsMailVerifyAddress", who.address.clone()),
+            ("stsMailVerifyAddress", address.to_string()),
         ] {
             let written = self.directory.write_attribute(
                 username,
@@ -562,33 +688,166 @@ impl MailChannel {
                 Some(vec![value]),
             );
             if !matches!(written, Ok(true)) {
-                return Err(nobody());
+                return Err(unsent(
+                    codes::STS_MAIL_0012,
+                    format!(
+                        "There is nobody called \"{username}\" in this realm."
+                    ),
+                ));
             }
         }
         let link = format!(
             "{VERIFY_PATH}?user={}#token={token}",
             sts_mail::uses::encode_component(username)
         );
-        let sent = self.mail.send(&SendRequest::from_json(&json!({
+        let ask = SendRequest::from_json(&json!({
             "username": username, "template": "address-verification",
-            "values": { "username": username, "address": who.address,
+            "values": { "username": username, "address": address,
                         "expiresMinutes": ttl.to_string() },
             "links": { "link": link },
             "via": via,
             "actor": if actor.is_empty() { username } else { actor },
-        })));
+        }));
+        let sent = match changes_to {
+            Some(_) => self.mail.send_to_pending_address(&ask),
+            None => self.mail.send(&ask),
+        };
         if !sent.ok {
             let code = sent.refused.first().map(|one| one.code);
             let why = sent.error.unwrap_or("it was refused".to_string());
-            return Err(no(
+            return Err(unsent(
                 code.unwrap_or(codes::STS_MAIL_0001),
                 format!("No verification link was sent: {why}."),
             ));
         }
         self.mail.send_after_commit(sent.queued);
-        Ok(json!({ "ok": true, "message": format!(
-            "A link was sent to {}. Follow it within {ttl} minutes to \
-             verify it.", who.address) }))
+        Ok(ttl)
+    }
+
+    // The link outstanding for somebody, where `token` is its token and it
+    // stands.
+    fn verifies(
+        &self,
+        door: &Door,
+        username: &str,
+        token: &str,
+    ) -> Option<Verification> {
+        let read = |tree: &Tree, r: usize| pending(tree, r, username);
+        let held = door.read(read).flatten()?;
+        let is_live = !token.is_empty()
+            && !held.token.is_empty()
+            && !held.address.is_empty()
+            && held.expires >= now_ms();
+        let bound = bound_token(token, &held.current);
+        (is_live && sts_crypto::secrets::verify_secret(&bound, &held.token))
+            .then_some(held)
+    }
+
+    /// `checkVerification()`: the address the link proves. Nothing is
+    /// spent: a mail scanner opens links too.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn check_verification(
+        &self,
+        door: &Door,
+        username: &str,
+        token: &str,
+    ) -> Result<String, (ErrorCode, String)> {
+        let held = self.verifies(door, username, token);
+        held.map(|held| held.address)
+            .ok_or_else(|| (codes::STS_MAIL_0024, INVALID.to_string()))
+    }
+
+    /// `completeVerification()`: the address a followed link proves, which
+    /// becomes the person's where it was a change of it. The link is
+    /// compared again in the act that spends it, so it is spent once and
+    /// against the address it was sent to; and it is claimed before that, for
+    /// another node reads its own copy of the entry.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn complete_verification(
+        &self,
+        door: &Door,
+        username: &str,
+        token: &str,
+    ) -> Result<String, (ErrorCode, String)> {
+        const NOT_STORED: &str =
+            "The new address could not be stored. Try again.";
+        let invalid = || (codes::STS_MAIL_0024, INVALID.to_string());
+        let not_stored = |code| (code, NOT_STORED.to_string());
+        let held = self.verifies(door, username, token).ok_or_else(invalid)?;
+        // The hash stands for the link: the token is in no row.
+        let value = format!("{}\n{}", held.dn.to_lowercase(), held.token);
+        let here = realm::current_id();
+        let left = held.expires.saturating_sub(now_ms()).max(0) as f64;
+        let ttl = left + VERIFY_CLAIM_SKEW_MS;
+        let claim = self.claims.claim(VERIFY_SCOPE, &value, &here, ttl);
+        let claim = match crate::family::asked_of_the_cluster(claim) {
+            Ok(claim) => claim,
+            Err(ClaimRefused::Held) => return Err(invalid()),
+            Err(ClaimRefused::Store(why)) => {
+                tracing::error!(
+                    "{}mail: a verification link for {username} could not be \
+                     proved unspent ({why}), so it was refused.",
+                    sts_core::log::tag(codes::STS_MAIL_0038)
+                );
+                return Err(not_stored(codes::STS_MAIL_0038));
+            }
+        };
+        let address = held.address.clone();
+        let is_change = address.to_lowercase() != held.current.to_lowercase();
+        let written = door.act(
+            |dir| {
+                let mut tree = dir.tree();
+                let r = LiveDir::realm_index(&tree, &realm::current_id())
+                    .ok_or_else(invalid)?;
+                if pending(&tree, r, username).as_ref() != Some(&held) {
+                    return Err(invalid());
+                }
+                let other = tree.existing_user_entry(r, &address);
+                let is_other = is_change
+                    && other
+                        .is_some_and(|e| !e.dn.eq_ignore_ascii_case(&held.dn));
+                if is_other {
+                    return Err(not_stored(codes::STS_LDAP_0202));
+                }
+                let mut change: Vec<(String, Vec<String>)> = [
+                    "stsMailVerifyToken",
+                    "stsMailVerifyExpires",
+                    "stsMailVerifyAddress",
+                ]
+                .map(|name| (name.to_string(), Vec::new()))
+                .into();
+                let is = vec![address.clone()];
+                change.push(("stsMailVerified".to_string(), is.clone()));
+                if is_change {
+                    change.push(("mail".to_string(), is));
+                }
+                match tree.write_person_attributes(r, &held.dn, &change) {
+                    Ok(true) => Ok(()),
+                    Ok(false) => Err(invalid()),
+                    Err(why) => {
+                        tracing::warn!(
+                            "mail: a verified address was not written: {}",
+                            why.message
+                        );
+                        Err(not_stored(codes::STS_MAIL_0038))
+                    }
+                }
+            },
+            || not_stored(codes::STS_MAIL_0038),
+        );
+        if let Err(refused) = written {
+            // Nothing was written: the link is as good as it was.
+            let back = self.claims.release(&claim.handle);
+            crate::family::asked_of_the_cluster(back);
+            return Err(refused);
+        }
+        self.audit.audit(&json!({
+            "action": "mail.verified", "actor": username,
+            "target": username, "protocol": "Mail", "channel": "http",
+            "summary": format!("{username} verified the address {address}"),
+            "detail": { "address": address },
+        }));
+        Ok(address)
     }
 
     // ---- /admin-api/mail ---------------------------------------------------

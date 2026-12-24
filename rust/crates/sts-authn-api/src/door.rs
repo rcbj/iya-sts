@@ -1199,11 +1199,14 @@ impl AuthnApi {
                         &text(body.get("lane")),
                         &text(body.get("algorithms")),
                     ),
-                    "finishPasskeyStep" => self.signin.mfa_webauthn_act(
-                        call,
-                        id,
-                        &text(body.get("credential")),
-                    ),
+                    "finishPasskeyStep" => {
+                        Box::pin(self.signin.mfa_webauthn_act(
+                            call,
+                            id,
+                            &text(body.get("credential")),
+                        ))
+                        .await
+                    }
                     "beginAppEnrolment" => {
                         self.signin.mfa_setup_act(call, id, "totp", "").await
                     }

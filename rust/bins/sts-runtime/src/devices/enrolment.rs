@@ -711,11 +711,13 @@ impl Register {
         };
         let flags =
             self.verified(shared, of, challenge, credential, base, &key)?;
-        let spent = shared.deps.signin.keys.spend_assertion(&json!({
-            "username": of.username, "credentialId": wanted,
-            "signCount": flags["signCount"], "flags": flags["flags"],
-            "challenge": challenge, "ttlMs": self.challenge_ttl_ms(),
-        }));
+        let spent = crate::family::asked_of_the_cluster(
+            shared.deps.signin.keys.spend_assertion(&json!({
+                "username": of.username, "credentialId": wanted,
+                "signCount": flags["signCount"], "flags": flags["flags"],
+                "challenge": challenge, "ttlMs": self.challenge_ttl_ms(),
+            })),
+        );
         if !spent.ok() {
             let of_store = spent.value["reason"] == "store";
             let why = string_or(

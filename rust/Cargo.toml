@@ -265,6 +265,9 @@ oidc-caep-risc = { version = "0.3.0", features = ["tokio"] }
 # section 6) is sts-crypto's openssl-sys wrapper, `pq.rs`, whose `allow`
 # a workspace `forbid` would refuse. Every other crate forbids it itself.
 unsafe_code = "deny"
+# An arm that is never reached is two answers to one question, and the second
+# is silent: an operation was routed twice once, and answered the wrong file.
+unreachable_patterns = "deny"
 
 [workspace.lints.clippy]
 # No swallowed error and no panic in service code (DESIGN.md section 4.5).

@@ -33,6 +33,8 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::CredentialChecks;
+use sts_cluster::schedule::BoxFuture;
+use sts_cluster::scheduler::{Claim, ClaimRefused, Claims};
 use sts_core::counters::{Advance, CounterFuture, Counters};
 use sts_core::mode::Mode;
 use sts_core::realm::{RealmEnvironment, RealmRegistry};
@@ -267,6 +269,32 @@ impl Environment for Tape {
 /// The codes' counters, in the order they were asked. The tape holds what
 /// the cluster answered; the crate must ask the same counter for the same
 /// value.
+/// Node's synchronous doors, which the tape records, claim nothing.
+struct NoClaims;
+
+impl Claims for NoClaims {
+    fn claim(
+        &self,
+        _scope: &str,
+        _value: &str,
+        _realm: &str,
+        _ttl_ms: f64,
+    ) -> BoxFuture<'_, Result<Claim, ClaimRefused>> {
+        Box::pin(async { Err(ClaimRefused::Store("no claims".into())) })
+    }
+    fn release(&self, _handle: &Json) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+    fn is_claimed(
+        &self,
+        _scope: &str,
+        _value: &str,
+        _realm: &str,
+    ) -> BoxFuture<'_, Result<bool, String>> {
+        Box::pin(async { Err("no claims".into()) })
+    }
+}
+
 impl Counters for Tape {
     fn advance<'a>(
         &'a self,
@@ -356,6 +384,15 @@ impl CredentialDirectory for Tape {
     fn write_yubi(&self, name: &str, value: Option<&str>) -> Hook<bool> {
         self.write("writeYubi", name, value.map_or(Json::Null, s))
     }
+    fn read_password_reset_link(
+        &self,
+        _n: &str,
+    ) -> Hook<Option<sts_credentials::credentials::ResetLink>> {
+        Ok(None)
+    }
+    fn take_password_reset_link(&self, _n: &str, _seen: &str) -> Hook<bool> {
+        Ok(false)
+    }
     fn read_backup_codes(&self, name: &str) -> Hook<Option<String>> {
         self.hook("readBackupCodes", name).map(opt_text)
     }
@@ -365,6 +402,14 @@ impl CredentialDirectory for Tape {
         value: Option<&str>,
     ) -> Hook<bool> {
         self.write("writeBackupCodes", name, value.map_or(Json::Null, s))
+    }
+    fn replace_backup_codes(
+        &self,
+        name: &str,
+        _seen: &str,
+        value: &str,
+    ) -> Hook<Option<bool>> {
+        self.write_backup_codes(name, Some(value)).map(Some)
     }
     fn read_app_passwords(&self, name: &str) -> Hook<Option<String>> {
         self.hook("readAppPasswords", name).map(opt_text)
@@ -760,6 +805,7 @@ fn credentials_over(tape: &Arc<Tape>) -> Credentials {
         directory: Some(tape.clone()),
         pending: pending(),
         counters: tape.clone(),
+        claims: Arc::new(NoClaims),
     })
 }
 
@@ -1136,36 +1182,45 @@ impl KeyPorts for Tape {
         let v = self.ask(vec![s("mds.lookup"), s(aaguid)]);
         Ok(Some(v).filter(|v| !v.is_null()))
     }
-    fn claim(
-        &self,
-        scope: &str,
-        value: &str,
+    fn claim<'a>(
+        &'a self,
+        scope: &'a str,
+        value: &'a str,
         ttl_ms: f64,
-        realm: &str,
-    ) -> Json {
+        realm: &'a str,
+    ) -> BoxFuture<'a, Json> {
         let seq = self.next_seq();
-        self.ask(vec![
+        let answer = self.ask(vec![
             s("claims.claim"),
             s(scope),
             s(value),
             js::num(ttl_ms),
             s(realm),
             json!(seq),
-        ])
+        ]);
+        Box::pin(async move { answer })
     }
-    fn release(&self, handle: &Json) {
+    fn release<'a>(&'a self, handle: &'a Json) -> BoxFuture<'a, ()> {
         self.observe(json!({ "kind": "release", "handle": handle }));
+        Box::pin(async {})
     }
-    fn advance(&self, scope: &str, key: &str, value: f64, realm: &str) -> Json {
+    fn advance<'a>(
+        &'a self,
+        scope: &'a str,
+        key: &'a str,
+        value: f64,
+        realm: &'a str,
+    ) -> BoxFuture<'a, Json> {
         let seq = self.next_seq();
-        self.ask(vec![
+        let answer = self.ask(vec![
             s("counters.advance"),
             s(scope),
             s(key),
             js::num(value),
             s(realm),
             json!(seq),
-        ])
+        ]);
+        Box::pin(async move { answer })
     }
     fn ceremony(&self, row: &Json) {
         self.observe(json!({ "kind": "ceremony", "row": row }));
@@ -1301,6 +1356,11 @@ fn key_doors_over(tape: &Arc<Tape>) -> KeyDoors {
     })
 }
 
+/// The tape answers without waiting.
+fn at_once<T>(work: impl std::future::Future<Output = T>) -> T {
+    futures_util::FutureExt::now_or_never(work).unwrap()
+}
+
 /// One key door step.
 fn key_step(
     k: &KeyDoors,
@@ -1318,11 +1378,11 @@ fn key_step(
     match method {
         "beginKeyEnrolment" => v(k.begin_key_enrolment(&t(0), &a(1))),
         "confirmKeyEnrolment" => {
-            v(k.confirm_key_enrolment(&t(0), &t(1), &a(2), &a(3)))
+            v(at_once(k.confirm_key_enrolment(&t(0), &t(1), &a(2), &a(3))))
         }
         "addKey" => v(k.add_key(&t(0), &a(1))),
-        "addKeyClaimed" => v(k.add_key_claimed(&t(0), &a(1))),
-        "spendAssertion" => v(k.spend_assertion(&a(0))),
+        "addKeyClaimed" => v(at_once(k.add_key_claimed(&t(0), &a(1)))),
+        "spendAssertion" => v(at_once(k.spend_assertion(&a(0)))),
         "noteKeyUsed" => {
             ok(k.note_key_used(&t(0), &t(1), js::number(&a(2)), &a(3)))
         }
