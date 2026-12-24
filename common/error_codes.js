@@ -35069,8 +35069,8 @@ const CODES = [
       'completed.',
     spec: 'recorded' },
   { code: 'STS-REPORT-0028',
-    summary: 'A scheduled report\'s owner may no longer run it, so this ' +
-      'occurrence did not run.',
+    summary: 'The owner of a scheduled report, or of a queued job, may no ' +
+      'longer run it, so it was not run.',
     spec: 'recorded' },
   { code: 'STS-REPORT-0029',
     summary: 'The report job completed but its stored bytes are gone.',
