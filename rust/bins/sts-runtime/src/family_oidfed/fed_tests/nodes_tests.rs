@@ -10,7 +10,6 @@
 use std::time::Duration;
 
 use sts_guards::databases::Database;
-use sts_store::persistence::LiveDirectory as _;
 
 use super::*;
 
@@ -194,7 +193,7 @@ async fn no_key_until_it_is_stored(units: bool) {
     let mut second = node("two", &url, path, units);
     second["scheduler"] = no_key_by_a_job();
     let two = Service::start(second).await;
-    one.realm(&id, json!({}));
+    one.realm(&id, json!({ "oidfed.realmsAreSubordinates": false }));
     one.stack.persistence.flush().await.unwrap();
     soon("the other node has the realm", || async {
         two.stack.registry.get(&id).is_some()
@@ -216,6 +215,15 @@ async fn no_key_until_it_is_stored(units: bool) {
     drop(held);
 
     one.stack.persistence.flush().await.unwrap();
+    // The first question at either node is held to the anchor's own keys.
+    let me = format!("{ROOT}/realm/{id}");
+    let asked = [("sub", me.as_str()), ("trust_anchor", me.as_str())];
+    for at in [&two, &one] {
+        let resolve = format!("/realm/{id}/oidfed/resolve");
+        let said = at.get(&resolve, &asked).await;
+        let said = said.signed("resolve-response+jwt");
+        assert_eq!(said["sub"], json!(me), "units {units}");
+    }
     let made = two.get(&own, &[]).await.signed(STATEMENT)["jwks"].clone();
     assert_eq!(made["keys"].as_array().unwrap().len(), 1, "units {units}");
     soon("the first node has the key", || async {

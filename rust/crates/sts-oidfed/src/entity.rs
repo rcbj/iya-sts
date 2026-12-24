@@ -534,31 +534,6 @@ impl Entity {
         out
     }
 
-    /// [`Entity::anchors`], to hold a chain to: one that is a realm of this
-    /// service has its first key made before its keys are read. The walk to
-    /// it makes that key too, and would then be held to a set without it.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub(crate) async fn anchors_with_keys(&self) -> Vec<Anchor> {
-        let anchors = self.anchors();
-        let has_none = |one: &&Anchor| {
-            let keys = one.trusted.jwks["keys"].as_array();
-            keys.is_none_or(Vec::is_empty)
-        };
-        let bare = anchors.iter().filter(has_none);
-        let bare: Vec<String> =
-            bare.filter_map(|one| one.local_realm.clone()).collect();
-        if bare.is_empty() {
-            return anchors;
-        }
-        for realm in &bare {
-            if let Err(no) = self.elsewhere(realm).signer().await {
-                // It is trusted with no key, so nothing resolves to it.
-                tracing::debug!("oidfed: {realm} anchors nothing: {}", no.why);
-            }
-        }
-        self.anchors()
-    }
-
     /// `trust anchor`, `intermediate` or `leaf`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn role(&self) -> &'static str {
