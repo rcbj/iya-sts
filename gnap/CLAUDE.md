@@ -558,6 +558,12 @@ shown and nothing else (SSF 1.0 section 10.1). Three decisions:
   A person's stream (#336) and a web application's name a user, so neither
   takes the user-less event; an unscoped stream does, and the console's and
   portal's receivers match a GNAP session id against nothing they hold.
+* **An address names a person only as a whole (2026-12-22).** `usernameOf()`
+  took the part before the `@` for a username, so an event about
+  bob@elsewhere.example went to the streams of applications this realm's `bob`
+  had approved. `holderOf()` asks the directory whose address it is, then
+  development's invented one, then the RISC register for an address that was
+  theirs. `tests/gnap_signal_person.js`.
 * **The scope reads the token store LAZILY** (`loadStore`), for the reason
   every other SSF require here is lazy.
 
