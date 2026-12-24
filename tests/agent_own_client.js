@@ -356,6 +356,18 @@ function childMain() {
         person.out.ok === true && text('mine').indexOf('By an agent') > 0,
       'E4. another application is written, and a person writes this one',
       JSON.stringify([free, person]));
+      const enrollment = require(ROOT + '/common/cert_enrollment');
+      const names = function (id, name) {
+        return asAgent(id, () => enrollment.addHostName({
+          kind: 'application', id: 'aoc-' + name }, name + '.example.com',
+        id));
+      };
+      const named = [names(lower, 'mine'), names(lower, 'free'),
+        names('aoc-other', 'mine')];
+      note(named[0].code === OWN && named[0].out.ok === false &&
+        named[1].code === '' && named[1].out.ok === true &&
+        named[2].code === '' && named[2].out.ok === true,
+      'E5. nor an enrollment attribute of it', JSON.stringify(named));
 
       // F. THE REGISTRATION ENDPOINT
       const send = function (method, at, token, json) {

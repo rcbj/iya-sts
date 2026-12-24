@@ -1045,6 +1045,7 @@ class AccountApi {
     const person = String(helpers.nameForSubject(claims.sub) ||
                           claims.username || '');
     if ((claims.jti && stats.isRevoked(String(claims.jti))) ||
+        require('../oauth-oidc/agent_renewal').ended(claims) ||
         (person && lazy.accountState().isDisabled(person))) {
       log.debug("Leaving AccountApi.authenticate(). Revoked or disabled.");
       return this.unauthorized(res, 'STS-ACCOUNT-0007', 'invalid_token',

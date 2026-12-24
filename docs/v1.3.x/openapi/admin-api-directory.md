@@ -1625,61 +1625,6 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-## POST /admin-api/agent-hosts/open-session
-
-`openAgentHostSession`
-
-**Open an agent-host session (#3028)**
-
-Refused. This request has not authenticated the host. The body is not evidence: authenticated, a client id, a mechanism, a session and a session id are not read from it and are not copied into the evidence. `host`, or `id` when `host` is absent, only names the host. An unknown host is not found. Any other call is the refusal that the host was not authenticated. A device grant is not invented here, and no session is opened.
-
-**Mirrors** `POST /admin/agent-hosts/open-session` on the admin console.
-
-Scope: `admin:write`.
-
-**Parameters**
-
-| Name | In | Type | Required | What it is |
-|---|---|---|---|---|
-| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
-| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
-
-**Request body**
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `host` | string |  | The host id this service assigned. `id` is read when this is absent. |
-| `id` | string |  | The host id, when `host` is absent. A session id is not this id. |
-
-**400**: The host was not authenticated, or the host id was refused. Nothing was opened.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
-
-**403**: The caller does not hold admin:write.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `error` | string |  |  |
-| `error_description` | string |  |  |
-| `errors` | list |  |  |
-| `errors[]` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `status` | integer |  |  |
-| `why` | string |  |  |
-
-**404**: No such host.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
-
 ## POST /admin-api/agent-hosts/update
 
 `updateAgentHost`
@@ -6190,7 +6135,7 @@ Names the policy that says whether a person who approves this agent's transactio
 
 **Mirrors** `POST /admin/agents` on the admin console.
 
-Scope: `admin:write`.
+Scope: `admin:security`.
 
 **Parameters**
 

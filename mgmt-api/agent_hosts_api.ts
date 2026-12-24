@@ -14,8 +14,6 @@
 //   * `POST /admin-api/agent-hosts/create` — an administrator.
 //   * `POST /admin-api/agent-hosts/update` — an administrator.
 //   * `POST /admin-api/agent-hosts/delete` — an administrator.
-//   * `POST /admin-api/agent-hosts/open-session` — refused: this
-//     request has not authenticated the host.
 //   * `POST /admin-api/agent-hosts/end-session` — an administrator
 //     ends that session.
 //
@@ -32,14 +30,10 @@
 // development's open API, whose caller is nobody and no administrator.
 // The body's `administrator` is never a fact of the question.
 //
-// OPEN DOES NOT READ AUTHENTICATION FROM THE BODY. This process has
-// no already-accepted host authentication on the request, so the
-// evidence is not authenticated and openSession refuses it.
-// authenticated, clientId, mechanism, session and sessionId are not
-// copied out of the body. A device grant is not invented here. The
-// positive open stays on AgentHosts.openSession when a caller hands
-// it server-built evidence. Ending a session may still name the id
-// in the body: that ends a session and does not open one.
+// NO OPERATION HERE OPENS A SESSION. A host session is opened by the
+// host's own authentication at the door that issues its grant
+// (`common/agent_host_sessions.ts`), and a request to this API is an
+// administrator's. Ending one is an administrator's act.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -75,8 +69,6 @@ const CREATE_PATH = BASE + '/create';
 const UPDATE_PATH = BASE + '/update';
 
 const DELETE_PATH = BASE + '/delete';
-
-const OPEN_PATH = BASE + '/open-session';
 
 const END_PATH = BASE + '/end-session';
 
@@ -314,25 +306,6 @@ class AgentHostsApi {
   }
 
   /**
-   * Evidence for openSession. Nothing on the JSON body is
-   * authentication. This request has no host authentication the
-   * server already accepted, so the object is not authenticated
-   * and openSession refuses it.
-   *
-   * @param _body - the plain body, not read
-   * @returns evidence openSession refuses as not authenticated
-   */
-  evidenceOf(_body: Json): Json {
-    const { log } = this.deps;
-    log.debug("Entering AgentHostsApi.evidenceOf().");
-    // No host authentication was already accepted on this request.
-    // Do not invent a device grant. A body field is not evidence.
-    const evidence = { authenticated: false };
-    log.debug("Leaving AgentHostsApi.evidenceOf().");
-    return evidence;
-  }
-
-  /**
    * The store's success, or its refusal.
    *
    * @param res - the response
@@ -506,40 +479,6 @@ class AgentHostsApi {
   }
 
   /**
-   * Asks the module to open a session. The evidence is not
-   * authenticated: this request has no host authentication the
-   * server already accepted, and the body is not that evidence.
-   *
-   * @param req - the request
-   * @param res - the response
-   * @param next - the fault boundary
-   */
-  open(req: Json, res: Json, next: Json): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentHostsApi.open().");
-    try {
-      const body = this.plainBody(this.deps.parseBody(req));
-      if (!this.admitted(req, res, 'open-session', body)) {
-        log.debug("Leaving AgentHostsApi.open(). Not admitted.");
-        return;
-      }
-      const result = this.deps.loadHosts().openSession(
-        this.hostId(body), this.evidenceOf(body));
-      this.answer(res, result, {
-        ok: true,
-        host: result && result.host,
-        session: result && result.session
-      });
-      log.debug("Leaving AgentHostsApi.open().");
-    } catch (e) {
-      // A throw is the fault boundary's failure, not a host refusal.
-      log.debug("Caught in AgentHostsApi.open(): " +
-        ((e && (e as Error).message) || e));
-      next(e);
-    }
-  }
-
-  /**
    * Ends one session. The id is the body's sessionId. A client id
    * is not substituted for it.
    *
@@ -624,13 +563,6 @@ class AgentHostsApi {
         handlerOwnsBody: true,
         handler: function (req, res, next): Promise<void> {
           return self.delete(req, res, next);
-        } },
-      { method: 'POST', path: OPEN_PATH,
-        tag: 'Directory', operationId: 'openAgentHostSession',
-        mirrors: 'POST /admin/agent-hosts/open-session',
-        handlerOwnsBody: true,
-        handler: function (req, res, next): void {
-          self.open(req, res, next);
         } },
       { method: 'POST', path: END_PATH,
         tag: 'Directory', operationId: 'endAgentHostSession',

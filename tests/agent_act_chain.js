@@ -28,6 +28,8 @@ const chain = require('../oauth-oidc/agent_act_chain');
 const DelegationIndex = require('../common/agent_delegation_index');
 const delegations = require('../common/agent_delegations');
 const errorCodes = require('../common/error_codes');
+const stats = require('../common/admin_stats');
+const { GnapTokens } = require('../gnap/gnap_tokens');
 
 const log = require('bunyan').createLogger({
   name: 'agent_act_chain',
@@ -960,8 +962,38 @@ function onRelationship(t) {
     'person of that relationship and not the other one');
   t.equal(chain.onRelationship(presented, H, ISS, CLIENT, 'missing'),
     presented, '12. a relationship that cannot be read names nobody new');
+  t.equal(JSON.stringify([chain.ancestors(child), chain.ancestors(mine)]),
+    JSON.stringify([[mine], []]),
+    '13. a delegation names the ones above it, and the first one none');
   made.forEach(function (one) {
     delegations.revoke(one.relationship.id);
+  });
+  const again = grant(H, a, wide);
+  const next = grant(a, bDn, { parent: again });
+  t.check(again !== mine && JSON.stringify(chain.ancestors(next)) ===
+    JSON.stringify([again]) && act(H, next) === both,
+  '13. one made again between the same parties is another, though `act` ' +
+    'is the same');
+  t.equal(JSON.stringify([chain.ancestors('missing'), chain.ancestors(''),
+    chain.ancestors({ id: child })]), '[[],[],[]]',
+  '13. and one that cannot be read names none');
+  const configured = ['relationshipId', 'relationshipAncestors', 'team'].map(
+    function (name) {
+      return stats.checkClaimEntries('access_token',
+        [{ name: name, value: 'x' }]).ok;
+    });
+  t.equal(JSON.stringify(configured), '[false,false,true]',
+    '13. and no configured claim can state either');
+  // A GNAP token, minted from its record.
+  const gnap = new GnapTokens({ helpers: { log: log }, stats: {} });
+  const minted = [next, again].map(function (id) {
+    return gnap.claimsOf({ relationshipId: id }).relationshipAncestors;
+  });
+  t.check(JSON.stringify(minted[0]) === JSON.stringify([again]) &&
+    minted[1] === undefined, '13. a GNAP token names them too',
+  JSON.stringify(minted));
+  [again, next].forEach(function (id) {
+    delegations.revoke(id);
   });
   log.debug('Leaving onRelationship().');
 }

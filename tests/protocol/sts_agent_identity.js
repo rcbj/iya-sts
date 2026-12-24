@@ -320,12 +320,26 @@ async function ownCaller(hostId) {
   log.debug('Entering ownCaller().');
   const secret = crypto.randomBytes(24).toString('hex');
   const client = ('agtc' + STAMP).slice(0, 32);
-  const token = await admit(client, secret);
-  const recorded = await act('issueCredential', {
-    id: hostId, kind: 'oauth-client', ref: client
-  });
-  assert.strictEqual(recorded.status, HttpStatus.OK,
-    recorded.text.slice(0, 400));
+  const before = await admit(client, secret);
+  // An agent of its own, active, or its client is issued nothing.
+  const made = await act('create', Object.assign(people(), {
+    purpose: 'own caller ' + STAMP }));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 400));
+  const own = made.body.agent.id;
+  for (const step of [['activate', { id: own }],
+    ['issueCredential', { id: own, kind: 'oauth-client', ref: client }]]) {
+    const done = await act(step[0], step[1]);
+    assert.strictEqual(done.status, HttpStatus.OK, done.text.slice(0, 400));
+  }
+  const old = await act('update', { id: hostId, owner: BOB },
+    bearer(before));
+  check('a token from before the client was the agent\'s is not accepted',
+    function () {
+      assert.strictEqual(old.status, HttpStatus.UNAUTHORIZED,
+        old.text.slice(0, 400));
+    });
+  const token = await mint(site() + '/oauth2/token', client, secret,
+    'admin:read admin:write', site() + '/admin-api', false);
   const headers = bearer(token);
   const created = await act('create', Object.assign(people(), {
     purpose: 'own client ' + STAMP

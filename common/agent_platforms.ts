@@ -430,7 +430,8 @@ class AgentPlatforms {
     const actor = String(caller.name || '');
     if (ACTIONS.indexOf(action) < 0) {
       log.debug("Leaving AgentPlatforms.perform(). Unknown.");
-      return this.refuse(ACTION_CODE, 'The actions are: ' +
+      return this.refuse(ACTION_CODE, 'Unknown action "' +
+        String(action).slice(0, 64) + '". The actions are: ' +
         ACTIONS.join(', ') + '.');
     }
     const all = this.list();

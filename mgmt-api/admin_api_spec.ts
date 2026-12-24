@@ -199,7 +199,8 @@ class AdminApiSpec {
    * Returns the scope an operation needs: `admin:read` for a GET and for
    * `POST /admin-api/transactions/status` (#2447), `admin:write` for any
    * other method, `admin:security` for a write of
-   * `/admin-api/policies/{action}` (#645), `device:compliance` for `POST
+   * `/admin-api/policies/{action}` (#645), of `/admin-api/agent-platforms`
+   * and of an agent's approval policy (#3028), `device:compliance` for `POST
    * /admin-api/device-compliance`, and `xacml:pep-audit` for `POST
    * /admin-api/pep-audit` (#1827).
    *
@@ -238,9 +239,11 @@ class AdminApiSpec {
         /^\/admin-api\/policies\/\{action\}$/.test(String(path || ''))) {
       return 'admin:security';
     }
-    // Every write of an agent platform registration (#3028).
+    // Every write of an agent platform registration, and the act by which an
+    // agent names its approval policy (#3028).
     if (String(method).toUpperCase() === 'POST' &&
-        /^\/admin-api\/agent-platforms\//.test(String(path || ''))) {
+        (/^\/admin-api\/agent-platforms\//.test(String(path || '')) ||
+         String(path || '') === '/admin-api/agents/setApprovalPolicy')) {
       return 'admin:security';
     }
     // A POST the route table marks readsOnly (#2447). The gate asks

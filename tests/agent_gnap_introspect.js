@@ -26,10 +26,13 @@
 
 delete process.env.CONFIG_FILE;
 
+// The delegations of case 9 are kept in the directory.
+require('../ldap/ldap_server');
 const rs = require('../gnap/gnap_rs');
 const grants = require('../gnap/gnap_grants');
 const store = require('../gnap/gnap_store');
 const renewal = require('../oauth-oidc/agent_renewal');
+const delegations = require('../common/agent_delegations');
 const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({
@@ -577,6 +580,36 @@ async function narrowed(t) {
   log.debug('Leaving narrowed().');
 }
 
+// The delegations above the token's own, from the register.
+async function above(t) {
+  log.debug('Entering above().');
+  const person = 'uid=gnap-introspect,ou=users,dc=example,dc=com';
+  const one = 'urn:uuid:00000000-0000-4000-8000-00000000c328';
+  const two = 'urn:uuid:00000000-0000-4000-8000-00000000c428';
+  const chainOf = function (from, to, more) {
+    const made = delegations.grant(Object.assign({ delegator: from,
+      delegate: to, sponsor: person, operations: ['read'],
+      scopes: ['read'], expiresAt: '2099-01-01T00:00:00Z' }, more));
+    t.check(made.ok === true, 'fixture: a delegation', JSON.stringify(made));
+    return made.ok ? made.relationship.id : '';
+  };
+  const top = chainOf(person, one, { depth: 2, delegates: [two] });
+  const below = chainOf(one, two, { parent: top });
+  const said = [];
+  for (const id of [below, top]) {
+    put(VALUE_FOUR + id, { relationshipId: id });
+    const got = await ask(VALUE_FOUR + id, false);
+    said.push(got.failed || got.result.body.relationshipAncestors);
+  }
+  t.check(JSON.stringify(said[0]) === JSON.stringify([top]) &&
+    said[1] === undefined, '9. and the delegations above the token\'s own',
+  JSON.stringify(said));
+  [below, top].forEach(function (id) {
+    delegations.revoke(id);
+  });
+  log.debug('Leaving above().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const saved = capture();
@@ -601,6 +634,7 @@ async function run(t) {
     await none(t);
     await planted(t);
     await narrowed(t);
+    await above(t);
   } finally {
     restore(saved);
   }
@@ -615,5 +649,6 @@ module.exports = {
   describe: 'GNAP introspection copies situation, subject, actor, ' +
     'relationshipId and sessionId from the stored token only, as ' +
     'non-empty strings (#3028)',
-  run: run
+  run: require('./tools/delegators_hold_all').during(
+      require('./tools/agents_all_registered').during(run))
 };

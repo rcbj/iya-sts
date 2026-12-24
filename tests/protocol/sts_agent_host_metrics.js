@@ -213,17 +213,18 @@ async function register(bearer, purpose) {
 
 async function unopened() {
   log.debug('Entering unopened().');
-  const body = await kit.call('POST', API + '/agent-hosts/open-session', {
-    host: world.gateway.id, authenticated: true, sessionId: 'mine',
-    clientId: GATEWAY });
-  await token(GATEWAY, forAdmin(), 'not-the-secret');
+  // What a request says about itself, with no evidence of it.
+  const said = { agent_host: world.gateway.id, host: world.gateway.id,
+    authenticated: 'true', session_id: 'mine', sessionId: 'mine' };
+  // Development answers either with a token; neither is an authentication.
+  await token(GATEWAY, forAdmin(said), 'not-the-secret');
   await kit.call('POST', BASE + '/oauth2/token',
-    new URLSearchParams(forAdmin({ client_id: GATEWAY,
-      agent_host: world.gateway.id, session_id: 'mine' })));
+    new URLSearchParams(forAdmin(Object.assign({ client_id: GATEWAY },
+      said))));
   const host = await hostOf(world.gateway.id);
-  job.check('1. a body, a wrong secret and a client id alone open no session',
+  job.check('1. a request that says the host is authenticated opens no ' +
+    'session, with a wrong secret or with a client id alone',
     function () {
-      assert.strictEqual(body.status, HttpStatus.BAD_REQUEST);
       equal(host, { live: 0, unique: 0 }, 'the host');
     });
   log.debug('Leaving unopened().');

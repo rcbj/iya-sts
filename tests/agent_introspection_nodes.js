@@ -19,6 +19,11 @@
 // answer `active: false`. Each way is tried in both directions: the process
 // that issued the token is no better placed to know.
 //
+// AND A TOKEN MINTED WHILE ITS CLIENT BECOMES AN AGENT'S. One process records
+// the client on the agent; the other has not heard of it and issues the client
+// one more ordinary token. No process accepts it afterwards, nor the token the
+// client held before, in either direction.
+//
 // The reader applies the change log before it answers (`syncNow()`), which is
 // what the cluster's read barrier does before any request
 // (`cluster_barrier_throughput.js` holds that). So a red row here is a
@@ -176,7 +181,13 @@ async function nodeMain() {
       wake();
     }
   });
+  let deaf = false;
   const query = function (sql, params) {
+    const asked = typeof sql === 'object' ? sql.text : String(sql);
+    if (deaf && /^\s*(\/\*.*?\*\/\s*)?select\b[^]*\bsts_changes\b/i
+      .test(asked) && !/max\(|exists/i.test(asked)) {
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    }
     return new Promise(function (resolve, reject) {
       const id = next;
       next += 1;
@@ -255,6 +266,22 @@ async function nodeMain() {
     },
     terminate: function (order) {
       return require('../common/agent_sessions').terminate(order.session);
+    },
+    bind: function (order) {
+      return require('../common/agents').act('issueCredential', {
+        id: order.agent, kind: 'oauth-client', ref: order.client }, 'ain');
+    },
+    // From here on nothing the other process writes is heard of.
+    deafen: function () {
+      deaf = true;
+      return { ok: true };
+    },
+    mint: async function (order) {
+      const got = await post('/oauth2/token', { client_id: order.client,
+        client_secret: 'secret-' + order.client,
+        grant_type: 'client_credentials' });
+      deaf = false;
+      return got.access_token || JSON.stringify(got);
     }
   };
   await written();
@@ -266,7 +293,7 @@ async function nodeMain() {
       });
     }
     const order = orders.shift();
-    if (order.act === 'make' || order.act === 'read') {
+    if (['make', 'read', 'mint'].indexOf(order.act) >= 0) {
       process.send({ result: await acts[order.act](order) });
     } else {
       // What the other process changed is here before this one changes it.
@@ -276,7 +303,7 @@ async function nodeMain() {
       process.send({ result: !!(said && said.ok === true),
                      detail: JSON.stringify(said).slice(0, 300) });
     }
-    if (order.act === 'make') {
+    if (order.act === 'make' || order.act === 'mint') {
       await written();
       process.send({ result: true });
     }
@@ -368,6 +395,16 @@ async function issueFor(ways, base, post) {
                relationship: claims.relationshipId,
                session: claims.sessionId });
   }
+  for (const client of ['ain-late-A', 'ain-late-B']) {
+    clientOf(client, 'client_credentials');
+    const id = must('an agent', agents.act('create', { owner: 'ain-alice',
+      sponsor: 'ain-alice', purpose: client }, 'ain')).agent.id;
+    must('its start', agents.act('activate', { id: id }, 'ain'));
+    out.push({ way: 'bind', client: client, agent: id,
+      token: (await post('/oauth2/token', { client_id: client,
+        client_secret: 'secret-' + client,
+        grant_type: 'client_credentials' })).access_token });
+  }
   log.debug('Leaving issueFor().');
   return out;
 }
@@ -455,6 +492,7 @@ async function drive(t, nodes, store, env) {
   const made = (await nodes.A.ask({ act: 'make',
     ways: WAYS.concat(WAYS) })).result;
   await nodes.A.heard();
+  const late = made.splice(2 * WAYS.length);
   for (let i = 0; i < made.length; i += 1) {
     const one = made[i];
     const reader = i < WAYS.length ? 'B' : 'A';
@@ -473,6 +511,36 @@ async function drive(t, nodes, store, env) {
             JSON.stringify([before, again, acted, after]));
     t.check(there.result === false, one.way + ' in node ' + other +
             ' is inactive there', JSON.stringify(there));
+  }
+  for (const one of late) {
+    const minter = late.indexOf(one) ? 'A' : 'B';
+    const binder = minter === 'B' ? 'A' : 'B';
+    const read = function (name, token) {
+      return nodes[name].ask({ act: 'read', token: token });
+    };
+    const before = [await read(minter, one.token),
+                    await read(binder, one.token)];
+    await nodes[minter].ask({ act: 'deafen' });
+    const bound = await nodes[binder].ask(Object.assign({}, one,
+                                                        { act: 'bind' }));
+    const second = (await nodes[minter].ask({ act: 'mint',
+      client: one.client })).result;
+    await nodes[minter].heard();
+    const claims = second.split('.').length === 3 ? JSON.parse(
+      Buffer.from(second.split('.')[1], 'base64url').toString('utf8')) : {};
+    t.check(bound.result === true && claims.client_id === one.client &&
+            !claims.sts_agent, 'node ' + minter + ' issued an ordinary ' +
+            'token while node ' + binder + ' made the client an agent\'s',
+            JSON.stringify([bound.result, claims]));
+    const after = [await read(minter, one.token),
+                   await read(binder, one.token),
+                   await read(minter, second), await read(binder, second)];
+    t.check(before.every(function (r) {
+      return r.result === true;
+    }) && after.every(function (r) {
+      return r.result === false;
+    }), 'and neither it nor the earlier one is active in any node (' +
+      binder + ' bound)', JSON.stringify([before, after]));
   }
   log.debug('Leaving drive().');
 }
