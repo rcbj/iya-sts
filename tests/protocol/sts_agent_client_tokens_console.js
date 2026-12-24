@@ -250,10 +250,10 @@ async function theConsole(who, w) {
   });
 
   await ready(who, w.agent, false);
-  await who.script('const real = window.fetch; const at = arguments[0];' +
-    ' window.fetch = function (what) { return String((what && what.url) ||' +
-    ' what).indexOf(at) >= 0 ? Promise.reject(new TypeError("gone")) :' +
-    ' real.apply(window, arguments); };', COUNT);
+  await who.script('const real = Response.prototype.json;' +
+    ' const at = arguments[0]; Response.prototype.json = function () {' +
+    ' return this.url.indexOf(at) >= 0 ? Promise.reject(new TypeError(' +
+    '"cut off")) : real.apply(this, arguments); };', COUNT);
   const unknown = await declined(who, issue, oauth(w.till));
   check('5. what cannot be counted is said, and still asked', function () {
     assert.ok(/could not be counted/.test(unknown[0]), unknown[0]);
@@ -297,7 +297,12 @@ async function inMode() {
   base = root + '/realm/' + realm;
   await kit.admin(root, '/realms/create', { id: realm,
     domain: realm + '.example.net', name: 'Client tokens, ' + mode,
-    overrides: { 'global.mode': mode } });
+    // As the suite's own stacks: these acts come from a program, which has no
+    // transaction identifier and no second factor, and which the risk score
+    // takes for a robot.
+    overrides: { 'global.mode': mode, 'risk.assessSignIns': false,
+                 'authn.allowOptionalSecondFactor': true,
+                 'transactions.enforce': 'warn' } });
   const someone = async function (name) {
     const username = name + '-' + STAMP;
     const password = 'Person-' + kit.stamp() + '-9a!B';
