@@ -3899,6 +3899,11 @@ so — and the save/restore makes that a property of this code rather than of an
 assumption about its callers. `issuance_gate.js` needed no change: it passes
 the request through untouched.
 
+**The access PEP takes `preview` too since #3028** (`xacml_access_pep.ts`), with
+the same meaning: no `xacml.access.refused` row and no count. The console's
+restriction-holds page asks it for the rows it draws, to offer only the acts
+the policy would permit; the act itself is decided again when it is asked for.
+
 ### There is no reset, and its absence is a decision
 
 A console that could zero its own monitoring would make every number on the page

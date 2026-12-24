@@ -564,7 +564,10 @@ class AgentQuestion {
     log.debug("Entering AgentQuestion.hostsOf().");
     let out: string[] | null = null;
     try {
-      const facts: Partial<AgentFacts> = { agentId: agentId, parties: [] };
+      // A party is an agent by its urn only; a bare id would be nobody, and
+      // so at no host.
+      const urn = /^urn:/i.test(agentId) ? agentId : 'urn:uuid:' + agentId;
+      const facts: Partial<AgentFacts> = { agentId: urn, parties: [] };
       const credentials = this.agent(facts).credentials;
       const at = this.platformHosts(credentials).concat(
         ...AgentQuestion.clientsIn(credentials).map((one): string[] =>

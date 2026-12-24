@@ -33,6 +33,7 @@ const hosts = require('../common/agent_hosts');
 const HttpStatus = require('../common/http_status');
 const ldap = require('../ldap/ldap_server');
 const question = require('../common/agent_question');
+const monitor = require('../xacml/xacml_monitor');
 const AgentDoor = require('../mgmt-api/agent_door');
 const api = require('../mgmt-api/agent_holds_api');
 
@@ -202,6 +203,8 @@ async function platform(t, w) {
 async function offers(t, w) {
   log.debug('Entering offers().');
   const asked = [];
+  const counted = () => monitor.snapshot().rows.find(
+    (one) => one.id === 'access').decisions;
   const real = administration.decide;
   const deps = AgentDoor.defaultDeps();
   deps.administration = function () {
@@ -213,7 +216,8 @@ async function offers(t, w) {
   const mine = api.AgentHoldsApi.defaultDeps();
   mine.door = new AgentDoor(deps);
   const door = new api.AgentHoldsApi(mine);
-  const before = audit.list().length;
+  const tally = counted();
+  const before = new Set(audit.list().map((one) => JSON.stringify(one)));
   const said = await call(w.ann, '', { host: w.one, per: '1' },
                           door.list.bind(door));
   same(t, asked, [['restore', w.one, true], ['place', w.one, true]],
@@ -224,7 +228,10 @@ async function offers(t, w) {
   const own = (await call(w.ann, '', { person: w.ann.name })).body.holds;
   same(t, own.map((one) => one.mayRestore), [false, false],
        '2. and not the ones on themselves');
-  same(t, audit.list().length, before, '2. nothing was recorded by asking');
+  same(t, audit.list().filter((one) => !before.has(JSON.stringify(one)))
+    .map((one) => [one.action, one.summary]), [],
+  '2. nothing was recorded by asking');
+  t.equal(counted(), tally, '2. or counted');
   // The policy point is told that nothing is being done.
   const seen = [];
   const plain = administration.AgentAdministration.defaultDeps();
@@ -238,6 +245,7 @@ async function offers(t, w) {
   held.decide({ kind: 'agent-hold', id: w.one, act: 'place', caller: by,
                 preview: true });
   held.decide({ kind: 'agent-hold', id: w.one, act: 'place', caller: by });
+  t.equal(counted(), tally + 1, '2. and asking to do it is counted');
   same(t, seen, [true, false], '2. a preview is one at the policy point');
   log.debug('Leaving offers().');
 }
@@ -265,8 +273,11 @@ async function reasons(t, w) {
            await ids(w, { person: w.ann.name })],
        [[w.ann1], [w.ann2], [w.ann2, w.ann1]],
        '3. it is found as restored, after the ones held');
-  same(t, audit.list().filter((one) => one.target === w.ann1).map(
-    (one) => one.detail && one.detail.reason).sort(), [WHY, 'Reviewed'],
+  // Not the notices of it, which are rows of their own.
+  same(t, audit.list().filter((one) => one.target === w.ann1 &&
+    /^agent\.hold\./.test(one.action)).map(
+    (one) => [one.action, one.detail && one.detail.reason]).sort(),
+  [['agent.hold.placed', WHY], ['agent.hold.restored', 'Reviewed']],
   '3. the audit rows have them');
   log.debug('Leaving reasons().');
 }
