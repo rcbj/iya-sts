@@ -3469,38 +3469,39 @@ function askTheService(caller, body) {
 // `false` carries the obligation to have them asked.
 async function theEdgeSaysWhatTheServiceSays(realm, owner, caller, ask) {
   log.debug("Entering theEdgeSaysWhatTheServiceSays().");
-  const client = "pep-agent-asks";
-  await createApplication(client, ["oauth2"], { oauthClientId: [client],
-    oauthConfidential: "TRUE",
-    oauthClientSecret: nodeCrypto.randomBytes(24).toString("base64url"),
-    oauthTokenEndpointAuthMethod: "client_secret_post",
-    oauthAllowedScope: ["openid"] },
-    "registered the client of an agent that has to ask");
-  const agent = await agentKit.agent(realm, owner, client, "asks first");
-  await agentKit.host(realm, owner, client);
-  const terms = { scopes: ["openid"], audiences: [EDGE_API],
-    resources: [EDGE_API], operations: ["read"] };
-  const free = await agentKit.delegate(realm, owner, agent.urn, owner,
-    Object.assign({ approval: "none" }, terms));
-  const asks = await agentKit.delegate(realm, owner, agent.urn, owner,
-    Object.assign({ approval: "ciba" }, terms));
-  const sessions = {};
-  for (const one of [free, asks]) {
-    sessions[one.id] = (await agentKit.openSession(realm, agent.urn, one.id,
-                                                   EDGE_API)).id;
-  }
-  const question = function (delegation, operation, more) {
-    return { subject: { type: "agent", id: agent.urn },
+  // An agent for each: one person delegates to one agent once.
+  const party = async function (client, approval) {
+    await createApplication(client, ["oauth2"], { oauthClientId: [client],
+      oauthConfidential: "TRUE",
+      oauthClientSecret: nodeCrypto.randomBytes(24).toString("base64url"),
+      oauthTokenEndpointAuthMethod: "client_secret_post",
+      oauthAllowedScope: ["openid"],
+      appDelegationSemantics: ["delegation"],
+      appAllowedToDelegateTo: [EDGE_APP] }, "registered an agent's client");
+    const agent = await agentKit.agent(realm, owner, client, client);
+    await agentKit.host(realm, owner, client);
+    const delegation = await agentKit.delegate(realm, owner, agent.urn, owner,
+      { scopes: ["openid"], audiences: [EDGE_API], resources: [EDGE_API],
+        operations: ["read"], approval: approval });
+    const session = await agentKit.openSession(realm, agent.urn,
+                                               delegation.id, EDGE_API);
+    return { urn: agent.urn, terms: { delegation: delegation.id,
+                                      session: session.id } };
+  };
+  const free = await party("pep-agent-free", "none");
+  const asks = await party("pep-agent-asks", "ciba");
+  const question = function (who, operation, more) {
+    return { subject: { type: "agent", id: who.urn },
       action: { name: operation }, resource: { type: "api", id: EDGE_API },
-      context: Object.assign({ application: EDGE_APP, sts_agent: {
-        delegation: delegation, session: sessions[delegation] } }, more) };
+      context: Object.assign({ application: EDGE_APP,
+                               sts_agent: who.terms }, more) };
   };
   const can = { supported_obligations: ["custom"] };
   const cases = [
-    ["what is delegated", question(free.id, "read"), true, 0],
-    ["what is not", question(free.id, "write", can), false, 0],
-    ["what a person can approve", question(asks.id, "read", can), false, 1],
-    ["that, by a caller that can ask nobody", question(asks.id, "read"),
+    ["what is delegated", question(free, "read"), true, 0],
+    ["what is not", question(free, "write", can), false, 0],
+    ["what a person can approve", question(asks, "read", can), false, 1],
+    ["that, by a caller that can ask nobody", question(asks, "read"),
      false, 0]];
   const plain = function (r) {
     const context = Object.assign({}, r.body && r.body.context);
