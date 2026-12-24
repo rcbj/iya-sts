@@ -231,7 +231,7 @@ async function main() {
   log.debug('Leaving main().');
 }
 
-main().catch(function (e) {
+kit.classified(BASE, main).catch(function (e) {
   log.error(e.stack || e.message);
   process.exit(1);
 });

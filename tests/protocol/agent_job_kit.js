@@ -363,8 +363,35 @@ async function classify(base, classes) {
   log.debug('Leaving classify().');
 }
 
+// THE SAME, FOR A JOB THAT WORKS IN THE DEFAULT REALM, which outlives it: the
+// setting goes back however the job ended. A failure to put it back fails a
+// job that had passed, and never hides why another failed.
+async function classified(base, run) {
+  log.debug('Entering classified().');
+  let failure = null;
+  try {
+    await run();
+  } catch (e) {
+    log.debug('Caught in classified(): ' + ((e && e.message) || e));
+    failure = e;
+  }
+  try {
+    await admin(base, '/config/reset', { key: 'agents.operationClasses' });
+  } catch (e) {
+    log.error('agents.operationClasses was not put back: ' +
+      ((e && e.message) || e));
+    failure = failure || e;
+  }
+  if (failure) {
+    log.debug('Leaving classified(). It failed.');
+    throw failure;
+  }
+  log.debug('Leaving classified().');
+}
+
 module.exports = {
   classify: classify,
+  classified: classified,
   leaveGroup: leaveGroup,
   counter: counter,
   call: call,

@@ -175,7 +175,7 @@ function grantInput(extra) {
     kind: 'wag',
     clientId: CLIENT,
     parties: [AGENT, PERSON, CLIENT, CLIENT_URN],
-    delegators: [PERSON, CLIENT, CLIENT_URN],
+    person: 'hold3028-alice',
     scope: READ + ' payroll.pay',
     audiences: [PAY], resources: [PAY],
     holderJkt: JKT
@@ -245,7 +245,7 @@ function noAgent(t, server) {
       kind: 'wag',
       clientId: CLIENT,
       parties: [CLIENT, CLIENT_URN, 'hold3028-alice'],
-      delegators: [PERSON],
+      person: 'hold3028-alice',
       scope: READ,
       audiences: [PAY],
       holderJkt: JKT
@@ -417,7 +417,7 @@ function perPerson(t, server, hostId) {
     JSON.stringify(his));
   const grant = server.applyAgentGrant(grantInput({
     parties: [AGENT, SPONSOR, CLIENT, CLIENT_URN],
-    delegators: [SPONSOR, CLIENT, CLIENT_URN] }), hostId);
+    person: 'hold3028-bob' }), hostId);
   t.check(grant && grant.applies === true && grant.refused === false,
     'and so is an assertion grant', JSON.stringify(grant));
   const claimed = exchange.evaluate(door({ userId: SPONSOR,

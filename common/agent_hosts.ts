@@ -792,12 +792,13 @@ class AgentHosts {
    * session ids are not in it.
    *
    * @param row - the stored host
+   * @param counted - false to leave the counters 0
    * @returns a copy
    */
-  private view(row: HostRow): HostView {
+  private view(row: HostRow, counted: boolean = true): HostView {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.view().");
-    const counts = this.countsOf(row.id);
+    const counts = counted ? this.countsOf(row.id) : { live: 0, ended: 0 };
     const out = {
       id: row.id,
       displayName: row.displayName,
@@ -1036,17 +1037,16 @@ class AgentHosts {
     log.debug("Entering AgentHosts.admit().");
     const held = sessions.get(this.sessionKey(row.id, sessionId));
     if (!held || !held.live) {
-      if (sessions.keys('live:' + row.id).length >= LIVE_CAP &&
+      if (sessions.count('live:' + row.id) >= LIVE_CAP &&
           !this.endStale(row)) {
         const refused = this.refuse('STS-AGENT-0259', LIVE_FULL);
         log.debug("Leaving AgentHosts.admit(). Live cap.");
         return refused;
       }
       this.markSession(row.id, sessionId, true);
-      const ended = sessions.keys('ended:' + row.id);
-      const over = sessions.keys('live:' + row.id).length +
-        ended.length - UNIQUE_CAP;
-      this.drop(row.id, ended.slice(0, over > 0 ? over : 0));
+      const over = sessions.count('live:' + row.id) +
+        sessions.count('ended:' + row.id) - UNIQUE_CAP;
+      this.drop(row.id, sessions.first('ended:' + row.id, over));
     }
     if (quiet) {
       log.debug("Leaving AgentHosts.admit(). Quiet.");
@@ -1150,7 +1150,7 @@ class AgentHosts {
         return refused;
       }
     }
-    if (clientId && this.deps.hosts.keys('client:' + clientId).length) {
+    if (clientId && this.deps.hosts.count('client:' + clientId)) {
       const refused = this.refuse('STS-AGENT-0580', CLIENT_TAKEN);
       log.debug("Leaving AgentHosts.create(). The client is taken.");
       return refused;
@@ -1401,9 +1401,11 @@ class AgentHosts {
    * One host. An unknown id is a refusal, not a live record.
    *
    * @param idIn - the host id
+   * @param counted - false on a request, which leaves `live` and `unique` 0:
+   *   counting them reads every session of the host
    * @returns the host, or a refusal
    */
-  get(idIn: unknown): HostOk | Refused {
+  get(idIn: unknown, counted: boolean = true): HostOk | Refused {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.get().");
     const id = this.text(idIn);
@@ -1418,7 +1420,7 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.get(). Missing.");
       return refused;
     }
-    const out = { ok: true as const, host: this.view(row) };
+    const out = { ok: true as const, host: this.view(row, counted) };
     log.debug("Leaving AgentHosts.get().");
     return out;
   }
@@ -1466,10 +1468,40 @@ class AgentHosts {
     const { log, hosts } = this.deps;
     log.debug("Entering AgentHosts.ownsAny().");
     const yes = dns.some(function (dn) {
-      return hosts.keys('steward:' + stewardKey(dn)).length > 0;
+      return hosts.count('steward:' + stewardKey(dn)) > 0;
     });
     log.debug("Leaving AgentHosts.ownsAny(). " + yes);
     return yes;
+  }
+
+  /**
+   * The hosts that any of these distinguished names owns or operates, from
+   * the index, by name: a page is the same in every process.
+   *
+   * @param dns - a person's distinguished name and their groups'
+   * @returns the hosts
+   */
+  stewardedBy(dns: string[]): HostView[] {
+    const { log, hosts } = this.deps;
+    log.debug("Entering AgentHosts.stewardedBy().");
+    const ids = new Set<string>();
+    dns.forEach(function (dn) {
+      hosts.keys('steward:' + stewardKey(dn)).forEach((id) => ids.add(id));
+    });
+    const out: HostView[] = [];
+    ids.forEach((id) => {
+      const row = hosts.get(id);
+      if (row) {
+        out.push(this.view(row));
+      }
+    });
+    out.sort(function (a, b) {
+      return a.displayName.localeCompare(b.displayName, 'en',
+        { numeric: true }) ||
+        (a.id < b.id ? -1 : 1);
+    });
+    log.debug("Leaving AgentHosts.stewardedBy(). " + out.length);
+    return out;
   }
 
   /**
@@ -1627,7 +1659,7 @@ class AgentHosts {
       }
       clientId = named;
       if (clientId && clientId !== row.clientId &&
-          this.deps.hosts.keys('client:' + clientId).length) {
+          this.deps.hosts.count('client:' + clientId)) {
         const refused = this.refuse('STS-AGENT-0580', CLIENT_TAKEN);
         log.debug("Leaving AgentHosts.update(). The client is taken.");
         return refused;
@@ -1870,8 +1902,8 @@ class AgentHosts {
   makeRoom(hostId: string): void {
     const { log, sessions } = this.deps;
     log.debug("Entering AgentHosts.makeRoom().");
-    const live = sessions.keys('live:' + hostId);
-    live.slice(0, Math.max(0, live.length - LIVE_CAP + 1))
+    sessions.first('live:' + hostId,
+      sessions.count('live:' + hostId) - LIVE_CAP + 1)
       .forEach((key) => {
         const row = sessions.get(key);
         if (row) {

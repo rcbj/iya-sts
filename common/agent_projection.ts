@@ -611,11 +611,11 @@ class AgentProjection {
   private makeRoom(agentId: string): void {
     const { log, exchanges } = this.deps;
     log.debug("Entering AgentProjection.makeRoom().");
-    const keys = exchanges.keys('agent:' + agentId);
-    if (keys.length < AgentProjection.CAP) {
+    if (exchanges.count('agent:' + agentId) < AgentProjection.CAP) {
       log.debug("Leaving AgentProjection.makeRoom(). Room.");
       return;
     }
+    const keys = exchanges.keys('agent:' + agentId);
     const at = this.now();
     const rows = keys.map(function (key: string): ExchangeRow {
       return exchanges.get(key) as ExchangeRow;

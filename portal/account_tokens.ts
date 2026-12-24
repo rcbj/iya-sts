@@ -400,6 +400,10 @@ class AccountTokens {
       ((done.notRetired || []).length
         ? ' ' + t.text('portalTokens.done.notAll',
                        { n: done.notRetired.length }) : '') +
+      // #3182: another of THEIR OWN devices with this serial number.
+      ((done.token.sameSerial || []).length
+        ? ' ' + t.text('portalTokens.done.sameSerial',
+                       { keys: done.token.sameSerial.join(', ') }) : '') +
       (ended ? ' ' + t.text('portalTokens.done.sessionsEnded',
                             { n: ended }) : '') +
       (recovering ? ' ' + t.text('portalTokens.done.recovery')

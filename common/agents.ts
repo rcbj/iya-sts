@@ -2584,6 +2584,22 @@ class Agents {
   }
 
   /**
+   * Whether this realm has an agent, readable or not, from the same index.
+   * A register that cannot be asked throws.
+   *
+   * @returns whether it has one
+   */
+  anyAgent(): boolean {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.anyAgent().");
+    const yes = credentials.agentStore('anyAgentEntry', [(row: Json): Json => {
+      return this.recordedSlots(row);
+    }]) === true;
+    log.debug("Leaving Agents.anyAgent(). " + yes);
+    return yes;
+  }
+
+  /**
    * The approval policy an agent names.
    *
    * @param id - the agent, by its id or as an approval names it,
@@ -2717,7 +2733,7 @@ class Agents {
     // Before the entry, so that no agent is ever there without the policy
     // its actions are decided by.
     require('../xacml/agent_tool_policy').seed();
-    const first = !this.deps.credentials.agentStore('hasAgentEntries', []);
+    const first = !this.anyAgent();
     if (!this.write(held)) {
       const refused = this.refuse('STS-AGENT-0006',
         'The agent could not be stored.');
@@ -5155,6 +5171,20 @@ class Agents {
     return granted;
   }
 
+  // Every name the application of this OAuth client answers to.
+  private namesOfClient(clientId: string): string[] {
+    const { log, map } = this.deps;
+    log.debug("Entering Agents.namesOfClient().");
+    const applications = require('./applications');
+    const entry: Json = applications.forClientId(clientId) ||
+      applications.get(clientId);
+    const names: string[] = entry ? [String(entry.identifier || '')]
+      .concat(map.fieldOf('OAuthClient', 'clientIds',
+        entry.fields || {}) || []) : [];
+    log.debug("Leaving Agents.namesOfClient(). " + names.length);
+    return names;
+  }
+
   /**
    * Resumes a delegation unless a party is an agent that may not hold one,
    * or its sponsor is not an enabled person. Both doors resume one here.
@@ -5192,19 +5222,14 @@ class Agents {
    */
   private clientHolders(clientId: string):
       { refs: string[], holders: Held[] } {
-    const { log, map } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering Agents.clientHolders().");
     const own = this.holders('oauth-client', clientId);
     if (own.length) {
       log.debug("Leaving Agents.clientHolders(). As named.");
       return { refs: [clientId], holders: own };
     }
-    const applications = require('./applications');
-    const entry: Json = applications.forClientId(clientId) ||
-      applications.get(clientId);
-    const names: string[] = entry ? [String(entry.identifier || '')]
-      .concat(map.fieldOf('OAuthClient', 'clientIds',
-        entry.fields || {}) || []) : [];
+    const names = this.namesOfClient(clientId);
     const refs: string[] = [];
     const found: Held[] = [];
     names.forEach((name: string): void => {
@@ -5219,6 +5244,60 @@ class Agents {
     });
     log.debug("Leaving Agents.clientHolders(). " + found.length);
     return { refs: refs, holders: found };
+  }
+
+  /**
+   * Whether any agent records this OAuth client, whatever became of the
+   * credential. A realm where no agent has a client answers from a count.
+   * Throws as `holders()` does.
+   *
+   * @param clientId - the client a token was issued to
+   * @returns true when one does
+   */
+  recordsClient(clientId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.recordsClient().");
+    const yes = !!clientId && this.anyClient() &&
+      this.clientHolders(clientId).holders.length > 0;
+    log.debug("Leaving Agents.recordsClient(). " + yes);
+    return yes;
+  }
+
+  /**
+   * An agent's entry is about to be stored, by this register or by an LDAP
+   * client. A client it records and did not record before stops being an
+   * ordinary one, so the tokens it holds are revoked first
+   * (`authorization_revocation.ts`), under every name its application has.
+   *
+   * @param id - the agent
+   * @param before - the entry's attributes as they are, or null
+   * @param after - the attributes about to be stored
+   * @returns false when they could not be, and the entry may not be stored
+   */
+  clientsBound(id: string, before: Record<string, unknown> | null,
+      after: Record<string, unknown>): boolean {
+    const { log, map } = this.deps;
+    log.debug("Entering Agents.clientsBound().");
+    const refs = function (attributes: Record<string, unknown> | null):
+        string[] {
+      const bundle = attributes ? Agents.bundle(String(
+        map.fieldOf('Agent', 'records', attributes) || '')) : null;
+      return (bundle ? bundle.credentials : []).filter((cred: Cred) =>
+        cred.kind === 'oauth-client').map((cred: Cred) => cred.ref);
+    };
+    const had = refs(before);
+    const names: string[] = [];
+    refs(after).filter((ref) => had.indexOf(ref) < 0).forEach((ref) => {
+      this.namesOfClient(ref).concat(ref).forEach((name) => {
+        if (name && names.indexOf(name) < 0) {
+          names.push(name);
+        }
+      });
+    });
+    const ok = !names.length || require(
+      '../oauth-oidc/authorization_revocation').clientBound(names, id) === true;
+    log.debug("Leaving Agents.clientsBound(). " + names.length + ' ' + ok);
+    return ok;
   }
 
   /**
@@ -5847,6 +5926,7 @@ export = {
   approvalPolicyOf: slot.forward('approvalPolicyOf'),
   anyClient: slot.forward('anyClient'),
   person: slot.forward('person'),
+  applicationDn: slot.forward('applicationDn'),
   actorIsAgent: slot.forward('actorIsAgent'),
   principal: slot.forward('principal'),
   evidenceSubject: slot.forward('evidenceSubject'),
@@ -5859,6 +5939,7 @@ export = {
   attestationRequired: slot.forward('attestationRequired'),
   ownership: slot.forward('ownership'),
   stewards: slot.forward('stewards'),
+  anyAgent: slot.forward('anyAgent'),
   ownsAny: slot.forward('ownsAny'),
   workload: slot.forward('workload'),
   workloadOf: slot.forward('workloadOf'),
@@ -5867,6 +5948,8 @@ export = {
   markCounted: slot.forward('markCounted'),
   presentCount: slot.forward('presentCount'),
   holderOfClient: slot.forward('holderOfClient'),
+  recordsClient: slot.forward('recordsClient'),
+  clientsBound: slot.forward('clientsBound'),
   oauthClientBlock: slot.forward('oauthClientBlock'),
   agentForOauthClient: slot.forward('agentForOauthClient'),
   agentForReference: slot.forward('agentForReference'),

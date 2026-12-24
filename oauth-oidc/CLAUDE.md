@@ -7083,6 +7083,18 @@ service's own resource endpoints read the scope claim through
 section 2.2 lets the answer differ from the token. A permission is matched
 under its bare name only on a token for its own API.
 
+**A client that becomes an agent's loses what it held** (#3028). The
+directory's write of an agent's entry calls
+`AuthorizationRevocation.clientBound()` in the turn that stores it, and stores
+nothing where that fails, having restored what it had revoked. It ignores
+`oauth2.revokeOnAuthorizationChange`: that setting is about a permission, and
+this about who the token acts for. Another node may be minting meanwhile, so
+no order of the two writes is enough: `AgentRenewal.former()` refuses, where it
+is presented, any token that names no agent and whose client an agent's entry
+records, and `refuseUndelegated()` marks or refuses every mint. GNAP's
+`client_id` is an instance id, not in the register's client index, so a GNAP
+token is refused at use and not revoked.
+
 **What the delegation allows is the PDP's to answer** (`xacml/CLAUDE.md`, *THE
 TWO AGENT POLICIES*). A grant checks that its request is whole and in time, and
 asks `common/agent_issuance.ts` for the rest: `agent_projection.ts` binds the
@@ -7099,6 +7111,15 @@ have that one as its parent, and lead back to a delegation the subject made.
 Only a token this realm signed is asked (`ownSubject`): development reads
 others unverified. The `act` chain is not read for it, because the chain is
 not authority.
+
+**The delegator is the party the token was issued about, of the kind it
+says** (`common/token_party.ts`, #3028, 2026-12-23). A person and an
+application may have one name, and until then each door looked the name up
+among people, so an application's own token was served on its namesake's
+delegation and never on its own. `TokenParty.of()` reads the kind off the
+claims, `dnOf()` looks the name up among that kind only, and `named()` is for
+a SAML assertion, which says no kind: a name two parties have is neither.
+**Never look a delegator up by a bare name.**
 
 **What the issued `act` says comes from that same row**
 (`AgentActChain.onRelationship()`): the presenter, then each row's delegate up

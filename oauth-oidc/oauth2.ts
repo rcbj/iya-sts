@@ -105,6 +105,7 @@ import ScriptIntegrity = require('../common/script_integrity');
 import RedirectNotice = require('../common/redirect_notice');
 // The listeners `oauth-oidc` is on, for RFC 8705's aliases (#472). A LEAF.
 import listenerMap = require('../common/listener_map');
+import TokenParty = require('../common/token_party');
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
 // WHICH CELL MINTED AN ARTIFACT (#98 D10): a keyed tag appended to what
@@ -8901,57 +8902,37 @@ class OAuth2Server {
   }
 
   /**
-   * The live relationship whose delegate is this agent, or null.
+   * The live relationship a grant is decided on, or null.
    *
-   * One direction: delegator, then the agent. The client id is not a
-   * delegator. An identity assertion keeps a person-to-agent hop and
-   * skips an agent delegator. A miss is null, which the pure check
-   * refuses. A throw is the caller's, and the agent was already named.
+   * It is the one from the person the grant is about, or from an agent named
+   * by its id. A miss is null, which the pure check refuses. A throw is the
+   * caller's, and the agent was already named.
    *
-   * @param clientId - the authenticated client
    * @param agentId - the agent party
-   * @param delegators - the other parties, as named
-   * @param personOnly - true for an identity assertion
+   * @param input - `person`, whom the grant is about
+   * @param personOnly - true for an identity assertion, which no agent's
+   *   delegation gives
    * @returns the relationship, or null
    */
-  private agentGrantRelationship(clientId: string, agentId: string,
-      delegators: string[], personOnly: boolean): Json {
+  private agentGrantRelationship(agentId: string, input: Json,
+      personOnly: boolean): Json {
     const { log, delegationPolicy } = this.deps;
     log.debug("Entering OAuth2Server.agentGrantRelationship().");
     const delegations = require('../common/agent_delegations');
-    let found: Json = null;
-    let i = 0;
-    while (i < delegators.length && !found) {
-      const raw = String(delegators[i] || '').trim();
-      i += 1;
-      if (!raw || raw === agentId || raw === clientId) {
-        continue;
-      }
-      if (raw.toLowerCase().indexOf('urn:sts:client:') === 0) {
-        continue;
-      }
-      const asAgent = !!(delegationPolicy &&
-        typeof delegationPolicy.agentParty === 'function' &&
-        delegationPolicy.agentParty(raw));
-      if (personOnly && asAgent) {
-        continue;
-      }
-      let key = raw;
-      if (delegationPolicy &&
-          typeof delegationPolicy.canonicalParty === 'function') {
-        key = String(delegationPolicy.canonicalParty(raw, asAgent) ||
-                     '');
-      }
-      if (!key || key === clientId || key === agentId) {
-        continue;
-      }
-      const hop = delegations.live(String(key), agentId);
-      if (hop && hop.ok === true && hop.relationship) {
-        found = hop.relationship;
-      }
+    const about = String(input.person || '').trim();
+    let hop: Json = null;
+    if (about) {
+      const from = delegationPolicy.agentParty(about) ? about
+        : TokenParty.dnOf(TokenParty.of(/^urn:uuid:/i.test(about)
+          ? { sub: about } : { username: about }));
+      hop = from ? delegations.live(from, agentId) : null;
     }
-    log.debug("Leaving OAuth2Server.agentGrantRelationship().");
-    return found;
+    const row = hop && hop.ok === true ? hop.relationship : null;
+    const party = delegations.AgentDelegations.party;
+    const out = row && !(personOnly &&
+      (party(row.delegator) || {}).kind === 'agent') ? row : null;
+    log.debug("Leaving OAuth2Server.agentGrantRelationship(). " + !!out);
+    return out;
   }
 
   /**
@@ -9025,9 +9006,9 @@ class OAuth2Server {
    * host store does not return is that refusal.
    *
    * @param input - `kind` (`wag`, `id-jag` or `person`), `clientId`, `parties`,
-   *   `delegators`, `subject`, `scope`, `audiences`, `resources` (those of
-   *   the audiences the request named as an RFC 8707 resource), `holderJkt`,
-   *   `holderRequired`, `nbf`, `iat`, and the `agentSession` the request
+   *   `person`, whom the grant is about, `subject`, `scope`, `audiences`,
+   *   `resources` (those of the audiences the request named as an RFC 8707
+   *   resource), `holderJkt`, `holderRequired`, `nbf`, `iat`, and the `agentSession` the request
    *   named. A `hostId` member is ignored
    * @param hostId - the accepted host id, or omitted so the client's
    *   one bound host is used
@@ -9055,11 +9036,8 @@ class OAuth2Server {
         return { applies: false };
       }
       require('../common/agent_metrics').asked({ agentId: agentId });
-      const delegators = this.agentGrantParties(
-        Array.isArray(body.delegators) ? body.delegators : [],
-        clientId);
-      const relationship = this.agentGrantRelationship(clientId,
-        agentId, delegators, body.kind !== 'wag');
+      const relationship = this.agentGrantRelationship(agentId, body,
+                                                       body.kind !== 'wag');
       let audiences = body.audiences;
       if (body.kind === 'person' && relationship && !audiences.length &&
           (relationship.audiences || []).length === 1) {
@@ -9185,7 +9163,7 @@ class OAuth2Server {
         grant: input.grant,
         clientId: input.clientId,
         parties: [],
-        delegators: [input.username],
+        person: input.username,
         subject: input.username,
         scope: input.scope,
         audiences: input.resources,
@@ -9269,9 +9247,13 @@ class OAuth2Server {
   private refuseUndelegated(clientId: string, opts: Json): void {
     const { log, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.refuseUndelegated().");
-    if (opts.grant !== 'client_credentials' && !opts.relationshipId) {
+    const itself = opts.grant === 'client_credentials';
+    // An agent's own token says whose it is. One about to be minted without
+    // that was decided before the client became the agent's.
+    if (!opts.relationshipId && !(itself && opts.sts_agent)) {
       const owner = this.exchangeClientAgent(clientId);
-      const refused = owner.ok !== true || (owner.agentId &&
+      const refused = owner.ok !== true || (owner.agentId && itself) ||
+        (owner.agentId &&
         require('../common/agent_issuance').issueItself({
           agentId: owner.agentId, clientIds: [clientId], door: 'oauth',
           grant: String(opts.grant || '') }).ok !== true);
@@ -9280,6 +9262,9 @@ class OAuth2Server {
         throw new AccessTokenRefused(log, errorCodes.mark(
           { error: 'invalid_grant', description: AGENT_UNDELEGATED },
           'STS-AGENT-0398'));
+      }
+      if (owner.agentId && !opts.sts_agent) {
+        opts.sts_agent = owner.agentId;
       }
     }
     log.debug("Leaving OAuth2Server.refuseUndelegated().");
@@ -9324,7 +9309,8 @@ class OAuth2Server {
    * approval, it is asked for or spent last, and the answer is a promise.
    *
    * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
-   *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`,
+   *   `act`, `scope`, `audiences`, `resources`, `resource`,
+   *   `subjectApplication`, the application a Kerberos ticket is about,
    *   `ownSubject`, whether this realm signed the subject token,
    *   `semantics`, delegation or impersonation, and the optional
    *   `agentSession` the request named
@@ -9335,7 +9321,7 @@ class OAuth2Server {
    */
   private projectTokenExchange(input: Json,
       asked: Json = {}): Json | Promise<Json> {
-    const { log, delegationPolicy, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.projectTokenExchange().");
     const subject = input.subject || {};
     const actorClaims = input.actorClaims || null;
@@ -9383,20 +9369,17 @@ class OAuth2Server {
       actorClaims ? String(actorClaims.sub || '') : '',
       actorClaims ? String(actorClaims.username || '') : clientId);
     let relationship: Json = null;
-    const decision = input.decision || null;
-    if (agentId && delegationPolicy &&
-        typeof delegationPolicy.canonicalParty === 'function') {
-      const subjectKey = subjectAgent ? subjectAgent
-        : String(subject.username || subject.sub || '');
-      const actorKey = actorAgent ? actorAgent
-        : (actorClaims
-          ? String(actorClaims.username || actorClaims.sub || '')
-          : clientId);
-      const subjectLive = subjectAgent ? subjectAgent
-        : delegationPolicy.canonicalParty(subjectKey, false);
-      const actorLive = actorAgent ? actorAgent
-        : delegationPolicy.canonicalParty(actorKey, false);
+    if (agentId) {
       try {
+        // THE DELEGATOR IS WHOM THE TOKEN IS ABOUT, OF THE KIND IT SAYS: a
+        // person and an application may have one name.
+        const subjectLive = subjectAgent || TokenParty.dnOf(
+          input.subjectApplication
+            ? { kind: 'application', name: input.subjectApplication }
+            : TokenParty.of(subject));
+        const actorLive = actorAgent || TokenParty.dnOf(actorClaims
+          ? TokenParty.of(actorClaims)
+          : { kind: 'application', name: clientId });
         const delegations = require('../common/agent_delegations');
         const hop = delegations.live(String(subjectLive || ''),
           String(actorLive || ''));
@@ -9407,14 +9390,11 @@ class OAuth2Server {
             actorAgent);
         }
       } catch (e) {
-        // live() could not be asked. The policy's row, when it kept
-        // one, is the only other relationship this call may pass.
+        // live() could not be asked, or the directory could not say who
+        // the token is about. There is no relationship to pass.
         log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
                   ((e && e.message) || e));
       }
-    }
-    if (!relationship && decision && decision.relationship) {
-      relationship = decision.relationship;
     }
     const scopeWords = String(input.scope || '').split(/\s+/)
       .filter(function (one: string): boolean { return !!one; });
@@ -10610,7 +10590,8 @@ class OAuth2Server {
       subject.act = act;
     }
     log.debug("Leaving OAuth2Server.kerberosSubject(). " + subject.username);
-    return { subject: subject, verdict: verdict };
+    return { subject: subject, verdict: verdict,
+             application: subjectApp ? String(subjectApp.identifier) : '' };
   }
 
   /**
@@ -21262,6 +21243,7 @@ class OAuth2Server {
       // mode, its subject the ticket's client, its chain the PAC's
       // S4U_DELEGATION_INFO. See kerberosSubject().
       let subjectKerberos: Json = null;
+      let subjectApplication = '';
       if (krb5Tokens.isType(subjectType)) {
         const fromKerberos = await self.kerberosSubject(subjectToken,
           subjectType, client,
@@ -21275,6 +21257,7 @@ class OAuth2Server {
         }
         subject = fromKerberos.subject;
         subjectKerberos = fromKerberos.verdict;
+        subjectApplication = fromKerberos.application;
         ownSubject = true;
       }
       if (!subjectIsSaml && !subjectKerberos &&
@@ -21714,15 +21697,18 @@ class OAuth2Server {
         }
         // #550: who the actor IS, in every mode — the token must be the
         // exchanging client's own and addressed to it or to this server.
-        const actorProblem = actorClaims
-          ? self.actorTokenProblem(actorClaims, client, base) : null;
+        const actorProblem = !actorClaims ? null
+          : (self.actorTokenProblem(actorClaims, client, base) ||
+             (self.asDelegatedNow(actorClaims) ? null
+               : { code: 'STS-AGENT-0395', description: 'The actor_token is ' +
+                                                      'no longer good.' }));
         if (actorProblem) {
           log.info('oauth2: a token exchange by "' + client.client_id +
                    '" was refused: ' + actorProblem.description);
           errorCodes.mark(res, actorProblem.code);
           log.debug("Leaving OAuth2Server.tokenGrant(). " +
                     actorProblem.code);
-          // error-code: none — marked above: 0955 or 0956, by the problem.
+          // error-code: none — marked above: 0955, 0956 or STS-AGENT-0395.
           return self.oauthError(res, 400, 'invalid_request',
                                  actorProblem.description);
         }
@@ -22266,7 +22252,7 @@ class OAuth2Server {
           semantics: issuedSemantics,
           actorClaims: actorClaims,
           act: act,
-          decision: decision,
+          subjectApplication: subjectApplication,
           scope: exchangeScope !== null ? exchangeScope
             : String(subject.scope || ''),
           audiences: issuedAudiences,
@@ -22449,7 +22435,7 @@ class OAuth2Server {
           semantics: issuedSemantics,
           actorClaims: actorClaims,
           act: act,
-          decision: decision,
+          subjectApplication: subjectApplication,
           scope: issuedScope,
           audiences: issuedAudiences,
           resources: requestedResources,

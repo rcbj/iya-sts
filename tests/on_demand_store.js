@@ -90,6 +90,14 @@ function child() {
           return { key: e[0], value: e[1] };
         });
       },
+      byIndexAsync: async function (handle, realmId, indexKey, limit) {
+        asked.push('indexAsync:' + indexKey + ':' + limit);
+        return Array.from(stored.entries()).filter(function (e) {
+          return e[1].family === indexKey;
+        }).slice(0, limit).map(function (e) {
+          return { key: e[0], value: e[1] };
+        });
+      },
       readMany: function (handle, realmId, keys) {
         asked.push('many:' + keys.slice().sort().join('+'));
         const out = new Map();
@@ -145,6 +153,14 @@ function child() {
          held.indexOf('d') >= 0 && held.indexOf('far-1') < 0,
          'D3. past maxEntries the oldest held keys go, never a pending one',
          JSON.stringify(held));
+
+    asked.length = 0;
+    const few = await store.lookupEntriesAsync('h', 1);
+    const every = await store.lookupEntriesAsync('f');
+    note(few.length === 1 && every.length >= 2 &&
+         asked.join(' ') === 'indexAsync:h:1 indexAsync:f:undefined',
+         'D3b. a lookup asks the store for no more rows than its limit (#3182)',
+         [few.length, every.length, asked.join(' ')].join(' '));
 
     asked.length = 0;
     const family = store.lookup('f').sort();

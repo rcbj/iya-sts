@@ -21,6 +21,7 @@
   "device.lost": "I lost the device it is on",
   "device.stolen": "That device was stolen",
   "done.notAll": "{n} could not be retired: ask your administrator to remove them.",
+  "done.sameSerial": "Another of your devices has the same serial number: {keys}. If it is the same device, report that one too.",
   "done.sessionsEnded": "{n} sign-on sessions it signed in were ended.",
   "done.recovery": "Your next sign-in without a passkey will ask you to register a new one before you can use any application.",
   "done.noWayIn": "It was your only way to sign in: ask your administrator for an activation link, or use your recovery codes.",
