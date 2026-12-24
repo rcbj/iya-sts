@@ -37,6 +37,9 @@
 //   D. THE PAGE: the answer drawn escaped; the debounce asks nothing under
 //      three characters or before three idle seconds, Enter asks at once,
 //      and a stale answer is never drawn.
+//   E. THE SEARCH OF THE AGENT PAGES (`GET /account-api/agent-people`): the
+//      same people, for an owner of an agent host or an Agent Supervisor,
+//      whether or not delegation is on; and the field that uses it.
 //
 // A child process for `account_api.js`'s reason: the stack is built once,
 // with a composition root.
@@ -498,6 +501,96 @@ function childMain() {
     pending.ab({ status: HttpStatus.BAD_REQUEST, json: { errors:
                ['too short'] } });
     await submitted;
+
+    // ===== E. THE SAME SEARCH, FOR THE FORMS ABOUT AGENTS (#3322) ==========
+    const config = require(ROOT_DIR + '/common/config');
+    const hosts = require(ROOT_DIR + '/common/agent_hosts');
+    const people = function (q) {
+      return alice.api('GET', '/account-api/agent-people?q=' +
+                       encodeURIComponent(q));
+    };
+    const refusals = function () {
+      return audit.list().filter(function (event) {
+        return event.errorCode === 'STS-AGENT-0874';
+      }).length;
+    };
+    const before = refusals();
+    let asked2 = await people(BOB);
+    note(asked2.status === HttpStatus.FORBIDDEN && refusals() > before,
+         'E1. somebody with no agent host who supervises nothing is refused ' +
+         'STS-AGENT-0874', brief(asked2));
+    const admin = { dn: 'cn=admin', name: 'admin', administrator: true,
+                    groups: [], realm: 'default' };
+    const made = hosts.create(admin, { displayName: TOKEN + ' host',
+      owners: [entryOf(ALICE).dn], operators: [], roles: [] });
+    asked2 = await people(BOB);
+    note(made.ok === true && asked2.status === HttpStatus.OK &&
+         uidsOf(asked2).join() === BOB && uidsOf(await people(TOKEN))
+           .indexOf(FED) < 0,
+         'E2. an owner of an agent host finds the people the other search ' +
+         'finds', brief(asked2) + JSON.stringify(made.errors || ''));
+    note((await people('ab')).status === HttpStatus.BAD_REQUEST,
+         'E3. three characters here too');
+    config.setOverride('delegation.enabled', 'false');
+    const off = [(await people(BOB)).status, (await search(BOB)).status];
+    config.clearOverride('delegation.enabled');
+    note(off.join() === [HttpStatus.OK, HttpStatus.FORBIDDEN].join(),
+         'E4. it works where delegation between people is off, and the ' +
+         'other does not', off.join());
+    hosts.update(admin, made.host.id, { owners: [bobEntry.dn],
+                                        operators: [entryOf(ALICE).dn] });
+    asked2 = await people(BOB);
+    note(asked2.status === HttpStatus.FORBIDDEN,
+         'E5. an operator names nobody, and finds nobody', brief(asked2));
+    const group = TOKEN + '-supervisors';
+    ldap.createGroup(group, { members: [ALICE] });
+    config.setOverride('roles.agentSupervisorGroup', group);
+    asked2 = await people(BOB);
+    config.clearOverride('roles.agentSupervisorGroup');
+    note(asked2.status === HttpStatus.OK,
+         'E6. an Agent Supervisor finds people', brief(asked2));
+
+    // The field: what is found is drawn escaped, and one is chosen into it.
+    const PeopleField = require(ROOT_DIR + '/portal/web_people_field');
+    const listed = PeopleField.results('q', { status: HttpStatus.OK, json: {
+      people: [{ uid: '"><b>u', cn: '<i>c', dn: 'uid=u' }],
+      more: true } }, t);
+    note(listed.indexOf('<b>') < 0 && listed.indexOf('<i>') < 0 &&
+         /type="button" data-person="&quot;/.test(listed) &&
+         !/portal(Agents|Delegate)\./.test(listed),
+         'E7. the people found are drawn escaped, each with a button',
+         listed);
+    const heard = {};
+    const listen = function (name) {
+      return function (event, fn) { heard[name + ' ' + event] = fn; };
+    };
+    const input = { value: 'bo', focus: function () {},
+                    addEventListener: listen('input') };
+    const results = { innerHTML: '', addEventListener: listen('results') };
+    const paths = [];
+    const wired = PeopleField.wire({ querySelectorAll: function () {
+      return [{ querySelector: function (what) {
+        return what === 'input' ? input : results;
+      } }];
+    } }, { setTimeout: timers.set, clearTimeout: timers.clear },
+    function (path) {
+      paths.push(path);
+      return Promise.resolve({ status: HttpStatus.OK, json: {
+        people: [{ uid: BOB, cn: 'Bob', dn: '' }] } });
+    }, t);
+    input.value = 'bob&x';
+    heard['input input']();
+    advance(5000);
+    await new Promise(function (res) { setImmediate(res); });
+    const drawnList = results.innerHTML;
+    heard['results click']({ target: { closest: function () {
+      return { getAttribute: function () { return BOB; } };
+    } } });
+    note(wired === 1 && drawnList.indexOf(BOB) > 0 && input.value === BOB &&
+         paths.join() === '/account-api/agent-people?q=bob%26x' &&
+         results.innerHTML === '',
+         'E8. typing lists people under the field, and the button puts one ' +
+         'into it', JSON.stringify([paths, drawnList, input.value]));
 
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));

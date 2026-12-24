@@ -691,6 +691,82 @@ op getAgentHost(
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
 ): void;
 
+@endpoint("/account-api/agent-people",
+  "get",
+  #{
+    `operationId`:"findAgentPeople",
+    `tags`:#["Agent hosts"],
+    `summary`:"Finds people for a form about agents, by part of their username",
+    `description`:"The people of this realm whose username contains `q`, at least three characters, for whoever owns an agent host or is an Agent Supervisor of the realm. It finds the same people as `findDelegateCandidates`, at most ten, and `more` says that more matched. It works whether or not delegation between people is on.",
+    `parameters`:#[
+      #{
+        `name`:"q",
+        `in`:"query",
+        `required`:true,
+        `schema`:null,
+        `description`:"Part of a username (`uid`), at least three characters. Matched as a contains against the RDN value of the people in this realm's `ou=users`.",
+        `example`:"nob"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"Fewer than three characters (STS-PORTAL-0620).",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, or the person owns no agent host and is no Agent Supervisor (STS-AGENT-0874).",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `429`:#{
+        `description`:"Too many searches in the window (STS-PORTAL-0621, or the rate limiter's own code).",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The directory could not answer (STS-PORTAL-0622).",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/agent-people"
+  })
+op `findAgentPeople`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: {
+    `query`?: string;
+    @js(#{`description`:"At most ten."}) `people`?: ({`uid`?: string; `cn`?: string; `dn`?: string})[];
+    `more`?: boolean
+  },
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
 @endpoint("/account-api/agent-hosts/host",
   "post",
   #{

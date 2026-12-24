@@ -193,7 +193,9 @@ provider's sign-in created (their entry carries `stsProvisionedBy`), and
 never you, a disabled account, a service account, a group or an application.
 A person who was created here and later linked a partner account is still
 native. To name an application, type its DN in the box below the search. The
-operation is `GET /account-api/delegate/candidates?q=`.
+operation is `GET /account-api/delegate/candidates?q=`. The forms about agents
+that ask for a person use the same search at `GET /account-api/agent-people?q=`,
+which answers an owner of an agent host and an Agent Supervisor.
 
 ### Realm settings
 

@@ -89,7 +89,8 @@
 // risk events or an attacker pressing "forgot password" cannot turn this
 // service into a mail cannon. A message that asks for an answer is counted by
 // itself: password notices do not use up the ceiling of an approval that
-// waits (#3322). A message that names what it is about (a
+// waits (#3322). What goes over a ceiling is audited once a window for a
+// person and a ceiling, not once a message. A message that names what it is about (a
 // `dedupKey`) is queued once per `mail.dedupWindowS`, however many doors
 // reported the same act. A use that must say something at most once in a
 // window of its own (#2162's sign-in alerts) names that window
@@ -185,6 +186,7 @@ const DELIVER_JOB = 'mail.deliver';
 // STS-MAIL-0248's claim, once for the cluster (`noteAmbiguity()`): its
 // scope, and how long a claim lasts if nobody gives it back.
 const AMBIGUITY_SCOPE = 'mail.ambiguity';
+const CEILING_SCOPE = 'mail.ceiling';
 import CommonProperties = require('./properties');
 const AMBIGUITY_CLAIM_MS = CommonProperties.AMBIGUITY_CLAIM_MS;
 
@@ -1454,6 +1456,33 @@ class Mail {
                            code);
   }
 
+  // Over a ceiling. The caller is told of every message; the audit log is told
+  // once a window for a person and a ceiling, in the whole service, because
+  // what goes over a ceiling comes in numbers.
+  private overCeiling(req: SendRequest, username: string, realmId: string,
+                      which: string, why: string): Json {
+    const { log, claims, errorCodes } = this.deps;
+    log.debug("Entering Mail.overCeiling(). " + which);
+    const self = this;
+    Promise.resolve(claims.claim({ scope: CEILING_SCOPE,
+      value: which + ' ' + username, realm: realmId,
+      ttlMs: Number(this.setting('mail.rateWindowS')) * 1000 }))
+      .catch(function (e: Json): Json {
+        log.debug("Caught in Mail.overCeiling(): " + ((e && e.message) || e));
+        return { ok: false, reason: 'store' };
+      })
+      .then(function (answer: Json): void {
+        // Where nobody can say whether it was recorded, it is.
+        if (answer.ok || answer.reason !== 'used') {
+          self.refuse(req, username, 'STS-MAIL-0010', why + '. More that ' +
+            'go over it in this window are not recorded');
+        }
+      });
+    log.debug("Leaving Mail.overCeiling().");
+    return errorCodes.mark({ username: username, code: 'STS-MAIL-0010',
+                             why: why }, 'STS-MAIL-0010');
+  }
+
   // How many messages this person has been queued in the window, in all and
   // in one category (header point 7). A message that asks for an answer is
   // counted with its own kind, and not with the notices.
@@ -2267,7 +2296,8 @@ class Mail {
     const perCat = Number(this.setting('mail.ratePerCategory'));
     if (counts.all >= perAll || counts.category >= perCat) {
       log.debug("Leaving Mail.queueOne(). Over the ceiling.");
-      return { refused: this.refuse(req, username, 'STS-MAIL-0010',
+      return { refused: this.overCeiling(req, username, realmId,
+        counts.all >= perAll ? 'all' : spec.asks ? spec.id : spec.category,
         username + ' has been sent ' + (counts.all >= perAll
           ? counts.all + ' message(s)' : counts.category + ' ' +
             spec.category + ' message(s)') + ' in the last ' +

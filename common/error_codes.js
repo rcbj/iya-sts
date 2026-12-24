@@ -23487,7 +23487,8 @@ const CODES = [
   { code: 'STS-MAIL-0010',
     summary: 'A message was not queued because its recipient reached a rate ' +
       'ceiling (mail.ratePerRecipient or mail.ratePerCategory in ' +
-      'mail.rateWindowS).',
+      'mail.rateWindowS). It is recorded once in that window for a person ' +
+      'and a ceiling, however many messages went over it.',
     spec: '' },
   { code: 'STS-MAIL-0011',
     summary: 'A message was not queued because the recipient\'s entry has ' +
@@ -27804,6 +27805,10 @@ const CODES = [
       'client is no agent\'s own, or the detail did not come alone or is ' +
       'malformed. Nobody was asked (#3322).',
     spec: 'RFC 9396 invalid_authorization_details' },
+  { code: 'STS-AGENT-0874',
+    summary: 'A person who owns no agent host and is no Agent Supervisor ' +
+      'asked the portal\'s agent pages to find people (#3322).',
+    spec: 'HTTP 403' },
   // Agent Supervisors (#3271): 0880 to 0889.
   { code: 'STS-AGENT-0880',
     summary: 'An Agent Supervisor was refused an act that lifts a ' +
