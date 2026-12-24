@@ -476,6 +476,25 @@ function childMain() {
          'the same token again is a replay, 400 invalid_request (0120)',
          r1.status + ' ' + r2.status + ' ' + r2.text);
 
+    // A TOKEN ANSWERED 503 IS NOT SPENT: the partner is told to send it
+    // again, so it is taken when it does.
+    const retried = await inPartner(function () {
+      return backchannel.logoutToken({ iss: ISSUER, clientId: CLIENT,
+                                       sub: partnerSub, sid: 'no-such-sid',
+                                       jti: jti + '-retry' });
+    });
+    const readIndex = authn.sessionsForRelationship;
+    authn.sessionsForRelationship = function () {
+      return null;
+    };
+    r1 = await request('POST', bcUri, { form: { logout_token: retried } });
+    authn.sessionsForRelationship = readIndex;
+    r2 = await request('POST', bcUri, { form: { logout_token: retried } });
+    note(r1.status === 503 &&
+         r2.status === 200,
+         '1g. a Logout Token answered 503 is accepted when it is sent again',
+         r1.status + ' ' + r2.status + ' ' + r2.text);
+
     // =======================================================================
     // 2. EVERY SECTION 2.6 REFUSAL
     // =======================================================================

@@ -970,13 +970,19 @@ class FederationSlo {
   }
 
   // ONCE EVER (rule 3ae). `{ ok }`, or `{ ok: false, code, status, why }`.
-  private spendOnce(format, issuer, identifier, expiresAt) {
+  //
+  // SPENT BY AN ANSWER THAT SAYS IT WAS DONE, and released by any other (a
+  // redirect says so too: a <LogoutResponse> goes back on one). A partner
+  // told 503 or 400 sends the same token again, and was told it was a replay
+  // while the sessions it named went on.
+  private spendOnce(req, format, issuer, identifier, expiresAt) {
     const { usedAssertions, log } = this.deps;
     log.debug("Entering FederationSlo.spendOnce(). " + format);
     log.debug("Leaving FederationSlo.spendOnce().");
     return usedAssertions.claim({
       format: format, use: 'federated-logout', issuer: issuer,
-      identifier: identifier, expiresAt: expiresAt
+      identifier: identifier, expiresAt: expiresAt,
+      request: req, keepBelow: 400
     }).then(function (claimed) {
       if (claimed.ok) {
         return { ok: true };
@@ -1295,7 +1301,8 @@ class FederationSlo {
                              issued + this.freshnessMs()) + skew;
     const self = this;
     log.debug("Leaving FederationSlo.samlLogoutRequest(). Spending the ID.");
-    return this.spendOnce('saml-message', read.issuer, requestId, expires)
+    return this.spendOnce(req, 'saml-message', read.issuer, requestId,
+                          expires)
       .then(function (spent) {
         if (!spent.ok) {
           errorCodes.mark(res, spent.code);
@@ -2002,8 +2009,8 @@ class FederationSlo {
                              iat + this.freshnessMs()) + skew;
     const self = this;
     log.debug("Leaving FederationSlo.acceptLogoutToken(). Spending the jti.");
-    return this.spendOnce('jwt', String(claims.iss), String(claims.jti),
-                          expires).then(function (spent) {
+    return this.spendOnce(req, 'jwt', String(claims.iss),
+                          String(claims.jti), expires).then(function (spent) {
       if (!spent.ok) {
         errorCodes.mark(res, spent.code);
         return self.refuseJson(res, record, spent.status === 503 ? 503 : 400,

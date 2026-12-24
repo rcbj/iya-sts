@@ -1715,6 +1715,12 @@ const JOBS = [
   // modes (a skip ignored in product, a CA file honoured), the RFC 9728
   // import under federation's policy, and XACML's in-force view.
   { file: 'sts_outbound_tls.js',         browser: false },
+  // A partner's genuine answer in the wrong place: used twice, at another
+  // relationship, in another browser, past its window, or addressed
+  // elsewhere, in SAML 1.1, SAML 2.0 and WS-Federation and in both modes.
+  // Its product realm needs a key-encryption key and a store, as every
+  // product and store stack has.
+  { file: 'sts_federation_answer_binding.js', browser: false, local: true },
   // #104 (2026-09-23): the deliberate defects and the loosening SPIFFE
   // switches — refused on write in a product realm, and ignored where they
   // are read once a realm holding them is switched to product (the ID

@@ -1239,6 +1239,25 @@ so in the log rather than dropping it silently: that binding signs the QUERY
 STRING with a `Signature` parameter rather than carrying an enveloped
 `ds:Signature`, which is a different construction this service does not build.
 
+**WHAT IS READ OF A SAML 2.0 ANSWER IS READ FROM THE SIGNED ASSERTION
+(2026-12-23).** A partner may sign the assertion alone, and then the
+`<Response>` around it is anybody's to write: its `Issuer` was compared instead
+of the assertion's, and its `InResponseTo` stood in for one the assertion did
+not carry. `confirmationCheck()` asks the assertion's own bearer confirmation
+for `Recipient`, `NotOnOrAfter` and `InResponseTo` (saml-profiles-2.0-os
+section 4.1.4), in every mode, and the Response's `Issuer` and `Destination`
+are checked IN ADDITION, where it has them.
+
+**`refusedFlow()` IS THE ONE PLACE A FLOW IS HELD TO ITS BROWSER AND ITS
+RELATIONSHIP**, for all five protocols: WS-Federation had neither check and SAML
+lacked the second. `takeContext(handle, kind)` answers and spends only a
+context of the kind asked for, so a handle of one step is nothing at another's
+door. **`claimAssertionOnce()` passes `keepBelow: 400`**, because a sign-in that
+resumes what the person was doing ends in a 303 and a claim by itself is kept
+only by a 2xx, and it remembers for exactly as long as `conditionsCheck()`
+accepts (`assertionEndsAt()`, the skew included). A sign-out's claim is bound to
+its answer the same way, so a partner told 503 may send the token again.
+
 **SAML 1.1 has no request message at all**, so there is nothing for a response
 to be `InResponseTo`. The browser goes to an inter-site transfer service
 carrying a `TARGET`, the handle rides on that, and `fedAllowUnsolicited` is
@@ -1589,7 +1608,8 @@ still the parent's to write):
   fail, and it is the one a naive implementation passes;
 * an assertion **outside its validity window** at both ends, and one with no
   `<Conditions>` at all, which must be ACCEPTED for SAML 1.1 and WS-Federation
-  in development (refused in product since #1542) and
+  in development (refused in product since #1542) while its `IssueInstant` is
+  within `federation.requestTtlMin`, and
   is REFUSED for SAML 2.0 since 2026-09-12, because it then carries no audience
   restriction and that profile requires one;
 * a `RelayState`/`wctx`/`state` that this service never minted, one that
