@@ -300,8 +300,8 @@ application, changes it instead.
 
 **An agent does not change what limits agents.** An agent whose client or
 person holds Admin Write or `admin:security` uses the management API like any
-other caller, except for these. Each is refused with `403`, in its own realm
-and, for an agent of the default realm, in every realm:
+other caller, except for these. Each is refused with `403` in the agent's own
+realm. In any other realm an agent's token is not accepted at all (below):
 
 - the settings its rules are read from, set or reset, alone or among others, for
   the service or on a realm: every setting that begins with `agents.`,
@@ -344,14 +344,23 @@ display names, languages, reminders, and contact addresses of the protocols. An
 agent may still issue a certificate for an entry it may write, and revoke one. A
 setting that is on no list is refused.
 
+**What an agent does for itself stays open.** An agent may renew its own
+certificate over EST, ACME, or SCEP, and update its own OpenID Federation
+registration. Neither changes a limit of its own.
+
 **An agent's certificate or SPIFFE ID opens no other door.** A certificate that
 is an agent's credential does not bind to the directory with SASL EXTERNAL,
 whoever it was issued to, and a SPIFFE ID that is an agent's is no administrator of the
 SPIRE Server API, even when `spiffe.adminIds` or a registration entry says so.
-A token of an agent of the default realm is not accepted by another realm's
-management API. An agent approves, denies, and revokes no
+An agent approves, denies, and revokes no
 [AuthZEN access request](authzen.md), and is issued no token for a person's
 account in the portal: a person cannot delegate `account:manage`.
+
+**An agent works in one realm.** A person who administers the default realm
+reaches every realm's management API with one token. An agent does not: a token
+of an agent of the default realm is answered `401` by every other realm's
+management API, whatever roles the agent holds. To have an agent work in another
+realm, register it there.
 
 The people, groups, and roles in this list are refused over SCIM and the account
 API as well. This rule is built in. It is not part of the access-control
