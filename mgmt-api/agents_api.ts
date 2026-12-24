@@ -436,7 +436,9 @@ class AgentsApi {
             codes.mark(res, 'STS-AGENT-0003');
             self.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: [
               'Unknown action "' + action.slice(0, 64) +
-              '". The actions are: ' + names.join(', ') + '.'] });
+              '". The actions are: ' +
+              // A route of its own, which changes nothing.
+              names.concat('clientTokens').join(', ') + '.'] });
             log.debug("Leaving the management API agents action. Unknown.");
             return Promise.resolve();
           }
