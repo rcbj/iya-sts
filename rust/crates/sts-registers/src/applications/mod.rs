@@ -46,6 +46,7 @@
 mod access_types;
 pub mod actions;
 pub mod checks;
+mod client_display;
 mod declared_types;
 pub mod env;
 pub mod federated;

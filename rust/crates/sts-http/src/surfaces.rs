@@ -385,7 +385,7 @@ impl Shells {
 
     /// The sign-in surface's shell (`Authn.signInShell()`): the screen and
     /// every step after it, the wallet's pages. The family sends it with
-    /// [`Shells::signin_options`].
+    /// [`Shells::client_options`].
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn signin(
         &self,
@@ -433,15 +433,24 @@ impl Shells {
         )
     }
 
-    /// How the sign-in shell is sent: the client's logo origin in
-    /// `img-src` (#1300).
+    /// How the sign-in and consent shells are sent: `img-src` names the
+    /// origin of the client's logo and of each translated one
+    /// (`clientDisplayImageOrigins()`, #1300 and #1329), because the
+    /// document is not loaded again when the page's language changes.
+    /// `display` is `clientDisplayOf()`'s answer, or null.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn signin_options(logo_origin: Option<&str>) -> ServeOptions {
+    pub fn client_options(display: &Json) -> ServeOptions {
+        let translated = display["logos"].as_array().into_iter().flatten();
+        let logos = std::iter::once(&display["logo"])
+            .chain(translated.map(|row| &row["uri"]))
+            .filter_map(Json::as_str);
+        let origins = logos.filter_map(|uri| {
+            // Checked where it was stored and where it was read.
+            url::Url::parse(uri).ok().map(|u| u.origin())
+        });
         ServeOptions {
             csp: vec![("style-src".into(), Some("'self'".into()))],
-            images: logo_origin
-                .map(|o| vec![o.to_string()])
-                .unwrap_or_default(),
+            images: origins.map(|o| o.ascii_serialization()).collect(),
             ..ServeOptions::default()
         }
     }

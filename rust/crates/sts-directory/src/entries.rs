@@ -106,13 +106,17 @@ pub enum Field {
     /// The lower-case name of an attribute an application has a value of,
     /// for the few that are asked for so ([`APPLICATION_HAS`]).
     ApplicationHas,
+    /// A language some claim of a person is stored in
+    /// (`stsLocalizedClaims`), as the document names it.
+    ClaimLanguage,
     /// The web origin of a redirect URI ([`web_origin_of`]). Asked for as a
     /// whole ([`Index::values`]) by the one page a client may frame, at
     /// every load of it.
     RedirectOrigin,
 }
 
-const FIELDS: usize = 25;
+// Counted from the last, so that two merged lists cannot leave it short.
+const FIELDS: usize = Field::RedirectOrigin as usize + 1;
 
 /// The attributes [`Field::ApplicationValue`] files. An application is
 /// looked for by each at a request, so none may cost the number of them.
@@ -322,6 +326,19 @@ impl Index {
     }
 }
 
+// The languages of `{ claim: { tag: value } }`. One that cannot be read is
+// said where the claims are.
+fn languages_in(document: &str) -> Vec<String> {
+    let read = serde_json::from_str::<serde_json::Value>(document)
+        .inspect_err(|e| tracing::debug!("localized claims: {e}"));
+    let read = read.ok();
+    let claims = read.iter().filter_map(|all| all.as_object()).flatten();
+    claims
+        .filter_map(|(_, one)| one.as_object())
+        .flat_map(|one| one.keys().cloned())
+        .collect()
+}
+
 // What an entry is filed under, each value once.
 // A HOT PATH: once per entry of a restore, so no span.
 fn postings(entry: &Entry) -> Vec<Posting> {
@@ -430,6 +447,11 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     let bindings = entry.values("stscertificatebinding").iter();
     for one in bindings.filter_map(|v| binding_value_of(v)) {
         put(Field::CertificateBinding, one);
+    }
+    for held in entry.values("stslocalizedclaims") {
+        for tag in languages_in(held) {
+            put(Field::ClaimLanguage, tag);
+        }
     }
     put(Field::CommonName, Directory::group_name(entry));
     let key = normalize_dn(Some(&entry.dn));

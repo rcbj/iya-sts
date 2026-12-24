@@ -183,3 +183,22 @@ mod tests {
         }
     }
 }
+
+/// `LocalizedText.metadataLists(values)`: the stored values a page may show,
+/// as `(member, tag, value)`; one that carries an operator's code, or does
+/// not parse any more, is left out.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn metadata_rows(values: &[String]) -> Vec<(&'static str, String, String)> {
+    let row = |value: &String| {
+        if has_operator_code(value) {
+            return None;
+        }
+        let (member, rest) = js::trim(value).split_once(js::is_space)?;
+        let (tag, body) = js::trim(rest).split_once(js::is_space)?;
+        let member = MEMBERS.iter().find(|m| **m == member)?;
+        let (tag, body) = (canonical_tag(tag), js::trim(body));
+        (!tag.is_empty() && body_problem(member, body).is_none())
+            .then(|| (*member, tag, body.to_string()))
+    };
+    values.iter().filter_map(row).collect()
+}

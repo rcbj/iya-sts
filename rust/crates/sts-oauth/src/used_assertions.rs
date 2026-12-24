@@ -46,6 +46,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::settings::Settings;
+use sts_core::unit;
 
 use crate::token_endpoint::Awaited;
 
@@ -284,6 +285,64 @@ pub fn used_as(existing: &Json) -> String {
     }
 }
 
+/// What settles a reservation, kept past the request that made it.
+#[derive(Clone)]
+struct Settling {
+    store: Arc<dyn UsedStore>,
+    now_ms: Arc<dyn Fn() -> i64 + Send + Sync>,
+    // realm: forgotten with it.
+    memory: Held,
+}
+
+impl Settling {
+    #[tracing::instrument(level = "debug", skip(self))]
+    async fn settle(&self, handle: &Handle, spent: bool) {
+        let at = (self.now_ms)();
+        if !self.store.holds() {
+            let mut held =
+                self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+            let at_key = (handle.realm.clone(), handle.key.clone());
+            let ours = held
+                .get(&at_key)
+                .is_some_and(|r| r.reservation == handle.reservation);
+            if !ours {
+                return;
+            }
+            if spent {
+                if let Some(r) = held.get_mut(&at_key) {
+                    r.state = "spent".into();
+                    r.spent_at = at;
+                }
+            } else {
+                held.remove(&at_key);
+            }
+            return;
+        }
+        if let Err(e) = self
+            .store
+            .settle(&handle.realm, &handle.key, &handle.reservation, spent, at)
+            .await
+        {
+            tracing::error!(
+                "{}used assertions: {} a claim failed: {}. The row stays \
+                 reserved until the assertion expires, which refuses a \
+                 replay and {}",
+                tag(codes::STS_STORE_0048),
+                if spent { "confirming" } else { "releasing" },
+                e,
+                if spent {
+                    "changes nothing else."
+                } else {
+                    "also refuses the retry this release was for."
+                }
+            );
+        }
+    }
+}
+
+/// The rows of a service that stores none, by realm and key.
+type Held = Arc<Mutex<HashMap<(String, String), Row>>>;
+
 /// The history.
 pub struct UsedAssertions {
     pub settings: Arc<Settings>,
@@ -291,7 +350,7 @@ pub struct UsedAssertions {
     pub sealer: Arc<dyn Sealer>,
     pub now_ms: Arc<dyn Fn() -> i64 + Send + Sync>,
     // realm: forgotten with it.
-    memory: Mutex<HashMap<(String, String), Row>>,
+    memory: Held,
 }
 
 impl UsedAssertions {
@@ -307,7 +366,7 @@ impl UsedAssertions {
             store,
             sealer,
             now_ms,
-            memory: Mutex::new(HashMap::new()),
+            memory: Held::default(),
         }
     }
 
@@ -494,48 +553,32 @@ impl UsedAssertions {
     }
 
     /// `settle(handle, spent)`: a reservation made `spent`, or released.
+    ///
+    /// SPENT WITH THE OPERATION IT WAS PRESENTED IN: one that is not
+    /// committed was answered with "again, please", and the document has to
+    /// be good for that. Until then the row stays reserved, which refuses a
+    /// replay as well.
     #[tracing::instrument(level = "debug", skip(self))]
     pub async fn settle(&self, handle: &Handle, spent: bool) {
-        let at = (self.now_ms)();
-        if !self.store.holds() {
-            let mut held =
-                self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-            let at_key = (handle.realm.clone(), handle.key.clone());
-            let ours = held
-                .get(&at_key)
-                .is_some_and(|r| r.reservation == handle.reservation);
-            if !ours {
-                return;
-            }
-            if spent {
-                if let Some(r) = held.get_mut(&at_key) {
-                    r.state = "spent".into();
-                    r.spent_at = at;
-                }
-            } else {
-                held.remove(&at_key);
-            }
+        let settling = Settling {
+            store: self.store.clone(),
+            now_ms: self.now_ms.clone(),
+            memory: self.memory.clone(),
+        };
+        if !spent {
+            settling.settle(handle, false).await;
             return;
         }
-        if let Err(e) = self
-            .store
-            .settle(&handle.realm, &handle.key, &handle.reservation, spent, at)
-            .await
-        {
-            tracing::error!(
-                "{}used assertions: {} a claim failed: {}. The row stays \
-                 reserved until the assertion expires, which refuses a \
-                 replay and {}",
-                tag(codes::STS_STORE_0048),
-                if spent { "confirming" } else { "releasing" },
-                e,
-                if spent {
-                    "changes nothing else."
-                } else {
-                    "also refuses the retry this release was for."
-                }
-            );
-        }
+        let (undone, given_back) = (settling.clone(), handle.clone());
+        unit::compensate(move || async move {
+            undone.settle(&given_back, false).await;
+            Ok(())
+        });
+        let handle = handle.clone();
+        unit::once_stored(move || async move {
+            settling.settle(&handle, true).await;
+        })
+        .await;
     }
 
     /// A document a verifier accepts: the claim made for it on arrival, or
@@ -935,6 +978,33 @@ mod tests {
         }
         h.settle(&held, false).await;
         assert!(h.claim(&again).await.is_ok());
+    }
+
+    /// Used up by the operation that is committed, and good again after one
+    /// that is not: its client was told to send the same request again.
+    #[tokio::test]
+    async fn a_document_is_spent_with_its_operation() {
+        let units = unit::Units::new(Arc::new(Settings::new(
+            json!({ "persistence": { "atomicUnits": true } }),
+            HashMap::new(),
+        )));
+        for kept in [false, true] {
+            let h = Arc::new(history());
+            let held = h.claim(&ask()).await.unwrap();
+            let work = {
+                let (h, held) = (h.clone(), held.clone());
+                async move { h.settle(&held, true).await }
+            };
+            units.run("a request", work, |()| kept).await;
+            match h.claim(&ask()).await {
+                Ok(_) => assert!(!kept),
+                Err(NotClaimed::Replay(row)) => {
+                    assert!(kept);
+                    assert!(!used_as(&row).contains("not finished"));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
     }
 
     #[test]
