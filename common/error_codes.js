@@ -25928,6 +25928,12 @@ const CODES = [
       'already (merge the two), or another change to it was under way ' +
       '(#3195).',
     spec: '' },
+  { code: 'STS-HWTOKEN-0034',
+    summary: 'A hardware token was reported lost, and whether another node ' +
+      'had just merged its record into another one could not be told, ' +
+      'because the store could not be written or read. What the report ' +
+      'named is blocked and retired; report the device again (#3195).',
+    spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
     summary: 'An HOTP code (or a pair given to resynchronise) was not ' +

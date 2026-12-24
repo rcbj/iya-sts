@@ -121,7 +121,8 @@ Until then such a token is not given to anybody (`STS-HWTOKEN-0029`) while its
 serial number is on a device that was reported lost, or, in product mode, that
 somebody else holds. It works the other way round too: while such a token is
 held, or was reported lost, a device with its serial number is refused to other
-people. Name the maker of a token already assigned on the first tab.
+people. Name the maker of a token already assigned on the first tab. Naming a
+maker asks for a recent sign-in, because it can let a held token go.
 
 **Devices that may be recorded twice are listed for you to merge.** Choose
 **May be recorded twice** as the status in **Directory → Hardware tokens**. It

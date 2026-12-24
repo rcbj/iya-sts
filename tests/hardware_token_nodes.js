@@ -28,6 +28,9 @@
 //      refused here (#3168), and one this person holds is not
 //   H  whether a device has two records (#3195) is answered once, the store
 //      holding the question when the answer is written
+//   I  a record reported lost here while the other node merges it into
+//      another: the report reaches that one, though it was not to be seen
+//      when the report began
 //
 // What one process does is `hardware_tokens.js`'s.
 // ===========================================================================
@@ -38,7 +41,7 @@ const log = require('bunyan').createLogger({ name: 'hardware_token_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'hardware_tokens.register';
-const ASSERTIONS = 20;
+const ASSERTIONS = 22;
 const RUN = Date.now().toString(36);
 const WHO = 'htn-carol-' + RUN;
 
@@ -416,6 +419,36 @@ async function body(t, node) {
   await node.minted.flush();
   t.equal(mark(pair), '{"n":2,"state":"yes"}', 'H. an older copy written by ' +
           'the other node does not ask again');
+
+  // I.
+  const kept = await make('i-' + RUN);
+  const other = seed('i-' + RUN, 'moved', 'unknown').token.key;
+  await node.minted.flush();
+  let merged = false;
+  const reporting = register({ committed: async function () {
+    if (!merged) {
+      merged = true;
+      there(kept, function (row) {
+        row.mergedKeys = [other];
+        row.mergedVendors = ['unknown'];
+        row.credentials = row.credentials.concat(
+          copy(node.stored(HANDLE, other)).credentials);
+      });
+      await node.arrives(HANDLE, kept);
+    }
+    await node.minted.flush();
+  } });
+  gone.splice(0);
+  const report = await reporting.markLost({ key: other, reason: 'stolen',
+    actor: 'admin', via: 'test' });
+  await node.minted.flush();
+  t.equal(node.stored(HANDLE, kept).status + ' ' +
+          node.stored(HANDLE, other).status, 'lost lost', 'I. A RECORD ' +
+          'MERGED AT THE OTHER NODE AS IT IS REPORTED LOST HERE: the one it ' +
+          'went into is lost too');
+  t.check(report.ok && gone.indexOf('i-' + RUN + '-1') >= 0 &&
+          gone.indexOf('moved') >= 0, 'I. and what is on it is retired',
+          gone.join(',') + ' ' + JSON.stringify(report));
   log.debug("Leaving body().");
 }
 

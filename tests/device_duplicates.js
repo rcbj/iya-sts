@@ -576,6 +576,44 @@ async function checkRefused(t) {
   log.debug("Leaving checkRefused().");
 }
 
+// Naming a maker can let a held token go, as an unblock can.
+function checkSignIn(t) {
+  log.debug("Entering checkSignIn().");
+  const api = require('../mgmt-api/hardware_tokens_api');
+  const row = api.ROUTES.filter(function (one) {
+    return /hardware-tokens\/:action$/.test(String(one.route || one.path));
+  })[0];
+  const real = api.HardwareTokensApi.signInIsStale;
+  const answers = {};
+  api.HardwareTokensApi.signInIsStale = function () {
+    return true;
+  };
+  try {
+    ['name-maker', 'name-oath-maker', 'unblock'].forEach(function (action) {
+      const res = { locals: { apiCaller: { name: ADMIN } },
+        set: function () {
+          return res;
+        }, type: function () {
+          return res;
+        }, status: function (n) {
+          answers[action] = n;
+          return res;
+        }, send: function (body) {
+          answers[action] += ' ' + JSON.parse(body).error;
+          return res;
+        } };
+      row.handler({ params: { action: action }, headers: {}, body: {} }, res);
+    });
+  } finally {
+    api.HardwareTokensApi.signInIsStale = real;
+  }
+  const wanted = '401 insufficient_user_authentication';
+  t.equal(Object.values(answers).join(' | '),
+          [wanted, wanted, wanted].join(' | '),
+          '6l. NAMING A MAKER ASKS FOR A RECENT SIGN-IN, as an unblock does');
+  log.debug("Leaving checkSignIn().");
+}
+
 async function checkOlder(t) {
   log.debug("Entering checkOlder().");
   t.log.info('=== 7. the records of an earlier release ===');
@@ -645,6 +683,7 @@ async function run(t) {
     await checkMerge(t);
     await checkLost(t);
     await checkRefused(t);
+    checkSignIn(t);
     await checkOlder(t);
   } finally {
     mode.refusesSharedHardware = asked;

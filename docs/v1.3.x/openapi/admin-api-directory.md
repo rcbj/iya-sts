@@ -2086,7 +2086,7 @@ Scope: `admin:write`.
 
 **Name the maker of a hardware token (#3195)**
 
-For a token whose record names no maker, because the seed file it came from named none. Until it does, another device with the same serial number is refused to other people while this one is held or was reported lost. The token's `key` stays as it is. A token reported lost is then blocked under the maker's name too. 404 for no such token, 400 for a name with no letter or digit in it, 409 for a token that names its maker, or where that maker's device has a record already: merge the two.
+For a token whose record names no maker, because the seed file it came from named none. Until it does, another device with the same serial number is refused to other people while this one is held or was reported lost. The token's `key` stays as it is. A token reported lost is then blocked under the maker's name too. Asks for a sign-in within `account.recentAuthMinutes`. 404 for no such token, 400 for a name with no letter or digit in it, 409 for a token that names its maker, or where that maker's device has a record already: merge the two.
 
 **Mirrors** `POST /admin/hardware-tokens` on the admin console.
 
@@ -2212,7 +2212,7 @@ Scope: `admin:write`.
 
 **Name the maker of an imported OATH token (#3195)**
 
-For an unassigned token whose seed file named no maker. With it the token is told apart from another maker's device with the same serial number, and joined to its own. The token's `key` stays as it is. An assigned token is refused: name the maker of its hardware token instead (`nameHardwareTokenMaker`). 404 for no such token, 400 for a name with no letter or digit in it, 409 for a token that names its maker or is not unassigned, or where the inventory has that maker's token already.
+For an unassigned token whose seed file named no maker. With it the token is told apart from another maker's device with the same serial number, and joined to its own. The token's `key` stays as it is. An assigned token is refused: name the maker of its hardware token instead (`nameHardwareTokenMaker`). Asks for a sign-in within `account.recentAuthMinutes`. 404 for no such token, 400 for a name with no letter or digit in it, 409 for a token that names its maker or is not unassigned, or where the inventory has that maker's token already.
 
 **Mirrors** `POST /admin/hardware-tokens` on the admin console.
 

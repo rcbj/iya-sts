@@ -5388,6 +5388,7 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0031` | Two hardware token records were not merged, or not to the end: another change to the device was under way, or the store or a holder's directory entry could not be written. Merging them again finishes it (#3195). | — |
 | `STS-HWTOKEN-0032` | A maker's name given for a hardware token has no letter or digit in it, or is "unknown"; nothing was changed (#3195). | — |
 | `STS-HWTOKEN-0033` | The maker of a hardware token was not named: the token has one, that maker's device with the same serial number is on record already (merge the two), or another change to it was under way (#3195). | — |
+| `STS-HWTOKEN-0034` | A hardware token was reported lost, and whether another node had just merged its record into another one could not be told, because the store could not be written or read. What the report named is blocked and retired; report the device again (#3195). | — |
 
 ## STS-OATH
 

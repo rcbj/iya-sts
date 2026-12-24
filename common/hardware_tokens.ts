@@ -1302,23 +1302,18 @@ class HardwareTokens {
     }), serial);
   }
 
-  // The same from the store, or of this process where it cannot be asked.
+  // The same from the store. It rejects where that cannot be asked.
   private async mergedIntoAsync(key: string): Promise<string> {
     const { log } = this.deps;
     log.debug("Entering HardwareTokens.mergedIntoAsync().");
     let out = this.mergedInto(key);
     if (!out) {
-      try {
-        const found = (await this.filedUnder('m:' + key)).filter(
-          function (r: Json) {
-            return r && r.value &&
-              (r.value.mergedKeys || []).indexOf(key) >= 0;
-          })[0];
-        out = found ? String(found.key) : '';
-      } catch (e) {
-        log.debug("Caught in HardwareTokens.mergedIntoAsync(): " +
-                  ((e && e.message) || e));
-      }
+      const found = (await this.filedUnder('m:' + key)).filter(
+        function (r: Json) {
+          return r && r.value &&
+            (r.value.mergedKeys || []).indexOf(key) >= 0;
+        })[0];
+      out = found ? String(found.key) : '';
     }
     log.debug("Leaving HardwareTokens.mergedIntoAsync().");
     return out;
@@ -2616,7 +2611,14 @@ class HardwareTokens {
       log.debug("Leaving HardwareTokens.tokenKeyOf(). As given.");
       return given;
     }
-    const into = await this.mergedIntoAsync(given);
+    let into = '';
+    try {
+      into = await this.mergedIntoAsync(given);
+    } catch (e) {
+      log.debug("Caught in HardwareTokens.tokenKeyOf(): " +
+                ((e && e.message) || e));
+      // Unknown here, as a key nobody holds is.
+    }
     if (into) {
       log.debug("Leaving HardwareTokens.tokenKeyOf(). Merged.");
       return into;
@@ -2969,7 +2971,8 @@ class HardwareTokens {
   // LOCK, since it must never wait for one: both records are written in one
   // commit, which merges in what another node wrote, and then read again.
   // Where the one that stays was reported lost meanwhile, what came to it is
-  // retired too; where the other changed, it is left, to be merged again.
+  // retired too; where the other changed, it is left, to be merged again. A
+  // report not in the store by then finds the merge itself (`markLost()`).
   // -------------------------------------------------------------------------
   /**
    * Merges a duplicate record into the one that stays.
@@ -3217,15 +3220,17 @@ class HardwareTokens {
           at: String(record.lost.at || '') });
       }
       this.put(key, next, record);
+      const others = same.map(function (r: Json) {
+        return String(r.key);
+      });
       this.recordAudit('hardware-token.name-maker', s.actor,
         this.nameOfHolder(String(record.holder || '')), 'The maker of ' +
         'hardware token ' + key + ' was named: ' + maker,
-        { key: key, manufacturer: maker, via: String(s.via || '') });
+        // The devices it is said not to be.
+        { key: key, manufacturer: maker, others: others,
+          via: String(s.via || '') });
       log.debug("Leaving HardwareTokens.nameMaker(). Named now.");
-      return { ok: true, token: this.view(key, next),
-               others: same.map(function (r: Json) {
-                 return String(r.key);
-               }) };
+      return { ok: true, token: this.view(key, next), others: others };
     } finally {
       await this.deps.loadLock().release(lock);
     }
@@ -3370,7 +3375,8 @@ class HardwareTokens {
     // already reported does not stop the others.
     if (record && (out.ok || errorCodes.codeOf(out) ===
           'STS-HWTOKEN-0006')) {
-      for (const other of await this.siblingsOf(key, record)) {
+      const sibling = async (other: string): Promise<void> => {
+        log.debug("Entering sibling().");
         const more = await this.markRecordLost(
           Object.assign({}, s, { key: other }), { sibling: true });
         if (more.ok) {
@@ -3384,6 +3390,26 @@ class HardwareTokens {
               this.view(key, record, mine),
               await this.sameSerialAs(key, record, mine)) });
         }
+        log.debug("Leaving sibling().");
+      };
+      for (const other of await this.siblingsOf(key, record)) {
+        await sibling(other);
+      }
+      // MERGED AT ANOTHER NODE MEANWHILE (#3195): the record this one went
+      // into is the device's too. Asked once this report is committed, as
+      // `merge()` reads again once it is, so of the two one sees the other
+      // and neither waits.
+      try {
+        await this.deps.committed();
+        const into = await this.mergedIntoAsync(key);
+        if (into && into !== key) {
+          await sibling(into);
+        }
+      } catch (e) {
+        log.error(this.deps.errorCodes.tag('STS-HWTOKEN-0034') +
+                  'hardware_tokens: whether token ' + key + ', reported ' +
+                  'lost, was merged into another record meanwhile could ' +
+                  'not be told: ' + ((e && e.message) || e));
       }
     }
     log.debug("Leaving HardwareTokens.markLost(). " + !!out.ok);

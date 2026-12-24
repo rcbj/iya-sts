@@ -183,7 +183,9 @@ class HardwareTokensApi {
       error: 'insufficient_user_authentication',
       errors: [action === 'unblock'
         ? 'Sign in again to unblock a hardware token.'
-        : 'Sign in again to recover an escrowed key.'] });
+        : (action === 'recover-key'
+          ? 'Sign in again to recover an escrowed key.'
+          : 'Sign in again to name the maker of a token.')] });
     log.debug("Leaving HardwareTokensApi.refuseStaleSignIn().");
   }
 
@@ -352,6 +354,9 @@ class HardwareTokensApi {
   }
 
   /** The OATH inventory's acts on `/hardware-tokens/:action` (#1955 P4). */
+  // The acts that ask a person for a recent sign-in, and what for.
+  static readonly RECENT_SIGN_IN = ['recover-key', 'unblock', 'name-maker',
+                                    'name-oath-maker'];
   static readonly OATH_ACTIONS = ['import-pskc', 'assign-oath',
                                   'name-oath-maker', 'remove-oath'];
 
@@ -1046,6 +1051,21 @@ class HardwareTokensApi {
           // the body's (#1579).
           const caller = res.locals && res.locals.apiCaller;
           const actor = String((caller && caller.name) || '');
+          // A RECOVERY OF SOMEBODY'S ESCROWED KEY OWES A RECENT SIGN-IN
+          // (the #1955 review), as the holder's own door does
+          // (`/account-api`'s `recentAuth`) and as every act that changes
+          // how somebody signs in does here (#1538): it hands out a key
+          // that reads the person's mail. A program has no person to ask.
+          // Unblocking a lost or stolen device (#3147) is held to it too, and
+          // so is naming a maker (#3195): it says that a token is not the
+          // lost device it could not be told from, which lets it be used.
+          if (HardwareTokensApi.RECENT_SIGN_IN.indexOf(action) >= 0 &&
+              HardwareTokensApi.signInIsStale(caller)) {
+            self.refuseStaleSignIn(req, res, action);
+            log.debug("Leaving the management API hardware tokens " +
+                      "action. Sign in again.");
+            return;
+          }
           if (HardwareTokensApi.OATH_ACTIONS.indexOf(action) >= 0) {
             self.oathAction(req, res, action, body, actor);
             log.debug("Leaving the management API hardware tokens " +
@@ -1067,19 +1087,6 @@ class HardwareTokensApi {
                 .join(', ') + '.'] });
             log.debug("Leaving the management API hardware tokens " +
                       "action. Unknown.");
-            return;
-          }
-          // A RECOVERY OF SOMEBODY'S ESCROWED KEY OWES A RECENT SIGN-IN
-          // (the #1955 review), as the holder's own door does
-          // (`/account-api`'s `recentAuth`) and as every act that changes
-          // how somebody signs in does here (#1538): it hands out a key
-          // that reads the person's mail. A program has no person to ask.
-          // Unblocking a lost or stolen device (#3147) is held to it too.
-          if ((action === 'recover-key' || action === 'unblock') &&
-              HardwareTokensApi.signInIsStale(caller)) {
-            self.refuseStaleSignIn(req, res, action);
-            log.debug("Leaving the management API hardware tokens " +
-                      "action. Sign in again.");
             return;
           }
           if (action === 'issue-ssh') {

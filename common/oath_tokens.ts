@@ -617,7 +617,7 @@ class OathTokens {
     await this.deps.loadClaims().release(taken.handle);
     this.recordAudit('oath-token.name-maker', s.actor, '', 'The maker of ' +
       'OATH token ' + key + ' was named: ' + maker,
-      { key: key, manufacturer: maker, via: s.via || '' });
+      { key: key, manufacturer: maker, others: others, via: s.via || '' });
     log.debug("Leaving OathTokens.nameMaker(). Named now.");
     return { ok: true, token: this.view(key, next), others: others };
   }
