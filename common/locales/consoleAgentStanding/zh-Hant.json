@@ -1,0 +1,13 @@
+{
+  "lead": "某人允許代理程式無需再次詢問即可重複執行的事項。只有此人自己的核准才能開始一項長期核准。原則 <code>agent-approval</code> 決定哪些事項可以重複、可持續多久以及頻率如何。",
+  "page": "長期核准",
+  "head": "{name, select, agent {代理程式} activity {活動} limits {限制} by {核准人} taken {執行次數} until {截止時間} status {狀態} other {變更}}",
+  "limit": "{limit, select, exact {僅限 {value}} any {任意} other {最多 {value}}}",
+  "state": "{state, select, active {有效} revoked {已撤銷} error {已結束：出現新類型的錯誤} risk {已結束：風險} runs {已結束：沒有剩餘次數} date {已結束：已過截止日期} other {已結束}}",
+  "days": "天數",
+  "runs": "執行次數",
+  "shorten": "縮短",
+  "revoke": "撤銷",
+  "restore": "審查後恢復",
+  "empty": "此領域中沒有代理程式可以重複執行任何事項。"
+}
