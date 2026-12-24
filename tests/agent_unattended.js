@@ -153,11 +153,11 @@ async function known(t, w) {
   const front = 'front-' + tag;
   app(back, { oauthAudience: ['https://' + back + '.example/'] });
   app(front, { appAllowedToDelegateTo: [back] });
-  const ask = function (urn, client, target) {
+  const ask = function (urn, client, from) {
     return policy.decide({ protocol: 'OAuth 2.0', targetKind: 'audience',
-      requested: 'delegation', actor: front, source: [front], subject: urn,
-      subjectClient: client,
-      targets: ['https://' + (target || back) + '.example/'] });
+      requested: 'delegation', actor: from || front,
+      source: [from || front], subject: urn, subjectClient: client,
+      targets: ['https://' + back + '.example/'] });
   };
   const allowed = function (got, what) {
     t.check(got.allowed === true, what, JSON.stringify(got));
@@ -189,12 +189,10 @@ async function known(t, w) {
       refused(ask(agent.urn, ''), '9. ' + act + ': also where the token ' +
         'names no client');
     }
-    // Two clients, of which one holds the role that the target requires.
+    // Two clients, of which one holds the role a gateway requires.
     const strict = 'strict-' + tag;
-    app(strict, { oauthAudience: ['https://' + strict + '.example/'],
+    app(strict, { appAllowedToDelegateTo: [back],
                   appRequiredRole: [ROLE] });
-    kit.must(applications.updateApplication(front, { mode: 'add',
-      attribute: 'appAllowedToDelegateTo', value: strict }), strict);
     const two = kit.agent(w.k, w.owner);
     const second = 'second-' + tag;
     app(second);
@@ -222,7 +220,7 @@ async function known(t, w) {
     refused(ask(two.urn, ''), '9. and with nothing to say which, nobody\'s');
     refused(ask(two.urn, front), '9. nor where it names somebody else\'s');
     refused(ask(two.urn, two.client, strict),
-      '9. a target that requires a role the client has not refuses it');
+      '9. a gateway that requires a role the client has not may not');
     kit.must(agents.act('suspendCredential', { id: two.id, credential:
       agents.views().filter((one) => one.id === two.id)[0].credentials
         .filter((one) => one.ref === second)[0].id }, 'the-admin'), second);
