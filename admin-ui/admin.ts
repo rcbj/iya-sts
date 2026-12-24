@@ -4196,7 +4196,8 @@ class AdminConsole {
       'align-items:end;padding:6px 0;border-bottom:1px solid #eee}' +
       '.cfg-entry[hidden]{display:none}' +
       '.cfg-half{display:flex;flex-direction:column;gap:2px;' +
-      'font-size:.85em;min-width:0}.cfg-half input{max-width:100%}' +
+      'min-width:0}.cfg-half>:first-child{font-size:.85em}' +
+      '.cfg-half input{max-width:100%}' +
       '.cfg-entry .note{flex-basis:100%;margin:0}' +
       '.cfg-boxes,.cfg-flags{border:0;margin:0;padding:0;min-width:0}' +
       '.cfg-box{display:block;padding:2px 0;overflow-wrap:anywhere}' +
@@ -4204,6 +4205,9 @@ class AdminConsole {
       'font-weight:600}.tabbar a.cfg-unsaved .cfg-unsaved-note{color:inherit;' +
       'font-size:.85em}.cfg-find{margin:0 0 12px}' +
       '.cfg-find ul{margin:4px 0;padding-inline-start:18px}' +
+      '.cfg-find input{box-sizing:border-box;max-width:100%;' +
+      'padding:6px 8px;border:1px solid #bbb;border-radius:5px;' +
+      'font-size:.85em;font-family:inherit}' +
       // `number` joined this list with /admin/token-lifetimes, whose four
       // inputs are the console's first. Without it they are the one control in
       // the card drawn in the browser's default chrome, beside a form that
