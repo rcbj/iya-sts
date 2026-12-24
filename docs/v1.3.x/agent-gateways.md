@@ -153,6 +153,12 @@ it reads keys from, set
   token type.
 - List the addresses it may dial inside your network in
   `SSRF_ALLOWED_NETWORKS`, rather than turning that protection off.
+- To put it in front of another agent, set `AUTH_HEADER_NAME` to a header of
+  its own, with `ENABLE_HEADER_PASSTHROUGH` and
+  `ENABLE_SENSITIVE_HEADER_PASSTHROUGH`, and give the agent
+  `passthrough_headers: ["Authorization"]`. A caller sends the gateway's token
+  in the header you named and the other agent's in `Authorization`. For a tool
+  it sends the gateway's token in both.
 
 It keeps an exchanged token until the token expires, for the inbound token it
 came from, and calls with it without asking the realm again.
