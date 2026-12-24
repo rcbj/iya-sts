@@ -376,8 +376,13 @@ class OutboundTls {
    * For a dialer whose own CA REPLACES node's store (the kubelet, the
    * Kubernetes API, the external AuthZEN PDP): null where its use case is
    * unassigned, so the dialer keeps its own setting exactly as before;
-   * otherwise what the assignment resolves to, as one PEM bundle, or
-   * undefined for node's store (#2118).
+   * otherwise what the assignment resolves to, as one PEM bundle (#2118).
+   *
+   * **`ca` IS NEVER EMPTY (2026-12-22).** These dialers go through
+   * `federation_http.ts`'s `requestConfigured()`, which applies the
+   * federation family's own anchors when it is given no `ca`. So node's
+   * store is said by its certificates, and an assignment that holds none is
+   * a `problem`; a caller refuses on one and never dials without.
    *
    * @param useCaseId - the outbound use case
    * @returns null, `{ ca }`, or `{ problem }`
@@ -391,9 +396,19 @@ class OutboundTls {
       return null;
     }
     const options = OutboundTls.optionsFor(useCaseId);
+    if (options.problem) {
+      log.debug("Leaving OutboundTls.assignedCa(). A store is unusable.");
+      return { problem: options.problem };
+    }
+    const ca = (options.ca || registry.Truststores.systemPems()).join('\n');
+    if (!ca) {
+      log.debug("Leaving OutboundTls.assignedCa(). Nothing to trust.");
+      return { problem: { code: 'STS-PKI-0336', why: 'the truststores ' +
+        'assigned to "' + useCaseId + '" hold no certificate, so nothing ' +
+        'can be verified against them' } };
+    }
     log.debug("Leaving OutboundTls.assignedCa().");
-    return options.problem ? { problem: options.problem } :
-      { ca: options.ca ? options.ca.join('\n') : undefined };
+    return { ca: ca };
   }
 
   /**

@@ -727,6 +727,14 @@
     "en": "86a8a6e4f0464f5a",
     "text": "从 risk.mdsUrl 下载 FIDO MDS3 BLOB，当其序列号比当前生效的更新时导入——依据 FIDO 根进行验证、检查其链的吊销状态，并以已记录的对 fido-mds3 条款的接受为前提。每天一次（risk.mdsRefreshS），当前生效的 BLOB 超过其自身 nextUpdate 后改为每小时一次。"
   },
+  "sched.jobs.risk.owed-reactions.title": {
+    "en": "202e6d63e4ab91aa",
+    "text": "尚未执行的风险响应"
+  },
+  "sched.jobs.risk.owed-reactions.describe": {
+    "en": "2ecc7ab4ef15c795",
+    "text": "对人员风险的每次变化，若风险响应策略或条件访问在其发生时未能作出答复，则重新作出决定，并且每项响应只执行一次。该人员自己的下一次登录会更早完成此事。"
+  },
   "sched.jobs.risk.rescore.title": {
     "en": "73f6fff62d4516f9",
     "text": "活动会话的风险重新检查"
@@ -855,6 +863,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "当本领域的 SPIFFE X.509 颁发机构超过其生存期的一半时轮换它，当其 JWT 颁发机构早于 spiffe.caTtl 的一半时轮换它；旧的颁发机构仍保持发布（spiffe.retainedAuthorities）。"
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "SPIFFE 监听器证书"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "当本进程中各领域的 SPIRE Server API 和 Broker API 监听器所出示的证书已过其有效期的一半时，为其换上新证书，而不关闭监听器。"
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "sigstore TUF 刷新"
@@ -894,6 +910,14 @@
   "sched.jobs.ssf.internal-poll.describe": {
     "en": "e68a7ab4fba5e9f4",
     "text": "本服务自己的管理控制台和用户门户在每个领域中通过 RFC 8936 轮询从 /ssf/poll 收取其流上等待的安全事件令牌（Security Event Token）——经过验证、记录、处理并确认（#771）。"
+  },
+  "sched.jobs.ssf.owed-signals.title": {
+    "en": "1f3701b1b22afa26",
+    "text": "尚待决定的已接收信号"
+  },
+  "sched.jobs.ssf.owed-signals.describe": {
+    "en": "e0e22f0eadedc18e",
+    "text": "对本服务从自身或联合伙伴收到的每个 Security Event Token，若信号响应策略在其到达时未能作出答复，则重新作出决定，并且每项响应只执行一次。"
   },
   "sched.jobs.ssf.stream-maintenance.title": {
     "en": "7b2875452b588faa",

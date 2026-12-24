@@ -154,7 +154,9 @@ token, the refresh token's expiry AND the ID Token's `exp` with
 restrictions)` (both return what they were given, by identity, for no
 restrictions). The ID Token is capped because it states the
 authentication for its lifetime. The implicit flow's token takes the
-authorize answer's caps. **In product a throw while capping refuses the
+authorize answer's caps. **GNAP applies them too since
+2026-12-23** (`gnap_grants.ts`, `restrictedAccess()` and `releaseSubject()`):
+until then it read only `allowed` and dropped the caps. **In product a throw while capping refuses the
 issuance** (`STS-CA-0002`, `oauth2.ts`'s `caFault()`); development logs
 and issues what was computed.
 
@@ -178,6 +180,9 @@ risk, groups, roles and stored signals and nothing about a network,
 device or sign-in, so a network policy in force must not end every
 session the first time the risk changes, which the PR did. It calls
 `assess()`, not `enforce()`: it writes no history and stores no cap.
+Its answer's `undecided` is for its caller: the standing or the signals could
+not be read, it threw, or the sessions could not be ended, and it has to be
+asked again (`risk/CLAUDE.md`, *A CHANGE IS OWED ITS REACTIONS*).
 
 **A shared signal records a type; it does not end sessions.**
 `noteSignal()` stores the type under the person's entryUUID, in the

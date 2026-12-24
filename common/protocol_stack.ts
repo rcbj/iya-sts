@@ -561,6 +561,8 @@ class ProtocolStack {
     this.build('common/uma_gate', require('./uma_gate'), 'UmaGate');
     this.build('ssf/ssf_streams', require('../ssf/ssf_streams'), 'SsfStreams');
     this.build('ssf/ssf_http', require('../ssf/ssf_http'), 'SsfHttp');
+    this.build('ssf/owed_signals', require('../ssf/owed_signals'),
+               'OwedSignals');
     this.build('ssf/ssf_receivers', require('../ssf/ssf_receivers'),
                'SsfReceivers');
     this.build('admin-ui/admin_rbac', require('../admin-ui/admin_rbac'),
@@ -2188,6 +2190,10 @@ class ProtocolStack {
     // And re-homing's receiving half (#98 §8.8): `adopt-person`, the same
     // arrangement — a library whose install() registers one operation.
     require('./cell_rehome').install();
+    // And the queue of what one cell owes another: its store is declared
+    // before persistence starts, so a start takes up what was queued, and
+    // its sweep is registered. No route, no slot.
+    require('./cell_deliveries').install();
     // 23b-ii. SIGNING KEY ROTATION (#42, 2026-09-22): a library that registers
     // its two scheduler jobs when built and no route. After `ssf/ssf`, whose
     // signingKeyRotated() it calls (lazily, so the order is for a reader).

@@ -727,7 +727,14 @@ within `exp` / `nbf`, the realm's OAuth issuer (#480), and a subject this
 realm knows. Its refusals are the requester's — `wst:FailedAuthentication`,
 `wst:ExpiredData` for an expired one — under the delegated JWT's codes
 (`0026`–`0028`). An accepted one is a credential issued earlier, so a SAML
-assertion issued on it states PreviousSession, as on an assertion. A JWT
+assertion issued on it states PreviousSession, as on an assertion. **A JWT
+that names a key (`cnf`) is a credential only with proof of it**
+(`unprovedConfirmation()`, product): one bound to a client certificate on a
+connection made with that certificate, by `mtls.checkBinding()`; one bound to
+any other key is refused, since a SOAP request has no place for the proof
+(`STS-WSTRUST-0088`). **With several cells, a certificate-bound JWT is refused
+where the request is relayed to its person's home cell**: a relayed request
+carries no socket, so there is no certificate to compare. A JWT
 inside OnBehalfOf / ActAs is NOT read as the requester's
 (`insideAnotherPartysToken()`), and `homeNameOf()` reads its `sub` to place
 the request in a deployment of cells.
@@ -1524,3 +1531,28 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## A DELEGATED TOKEN IS READ FROM WHAT ITS SIGNATURE COVERED (2026-12-22)
+
+`delegatedSubject()` takes the subject, the token's id, its audiences and its
+delegates from the assertion the verifier returned, not from a second search
+of the request. The search found an unsigned element placed ahead of the
+signed one, and named somebody the issuer had not. `trustNsFor()` answers in
+a trust namespace this STS knows, and never in one a request made up.
+
+**NOBODY ASKED is `auth.kind === 'none'`, never the name `anonymous`**: a
+person may be called that, and their Renew was issued about whoever its
+RenewTarget named. A Renew with no credential (development only) is decided as
+an unauthenticated subject, as its comment always said. **No application signs
+in here**, whatever it presented: its client secret, assertion and JWT started
+a browser session. **A refused attempt is recorded under the requester's own
+UsernameToken** and never one inside an OnBehalfOf or a target.
+**Left as it was**: wrong client secrets have no failure limit of their own,
+and the person's (`websecurity.ts`) is read before a guess and counted after.
+
+## Guesses at a client secret (2026-12-23)
+
+`applicationSecretCredential()` asks and counts the `wstrust` door a person's
+password has (`STS-WSTRUST-0070`). It is synchronous from the question to the
+count, so guesses sent together each see the last.
+`tests/wstrust_client_secret_limit.js`.

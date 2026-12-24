@@ -86,6 +86,7 @@ import helpers = require('../common/helpers');
 // `common/crypto.js`'s door that requires it then, and this file holds no
 // binding of it.
 import stsCrypto = require('../common/crypto');
+import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
 
 interface VcJsonLdDeps {
@@ -305,6 +306,9 @@ class VcJsonLd {
     const { log } = this.deps;
     log.debug("Entering VcJsonLd.canonize().");
     const o = opts || {};
+    // The expanded form is what is canonicalized, so that what is signed is
+    // what `expand()` held to be complete.
+    const expanded = await this.expand(document);
     // `rdfDirection: 'i18n-datatype'`: a value with a base direction
     // (VCDM 2.0 section 11.1) becomes a literal of the i18n datatype, as the
     // Data Integrity cryptosuites expect. Without it safe mode refuses the
@@ -313,12 +317,12 @@ class VcJsonLd {
     // the algorithm, the output format and the id map go there.
     const options: any = {
       documentLoader: this.documentLoader(), safe: true, base: null,
-      rdfDirection: 'i18n-datatype',
+      rdfDirection: 'i18n-datatype', skipExpansion: true,
       canonizeOptions: this.canonizeOptions(o.canonicalIdMap)
     };
     let out: any;
     try {
-      out = await stsCrypto.jsonldCanonize(document, options);
+      out = await stsCrypto.jsonldCanonize(expanded, options);
     } catch (e) {
       log.debug("Caught in VcJsonLd.canonize(): " + ((e && e.message) || e));
       throw this.explained(e);
@@ -395,10 +399,19 @@ class VcJsonLd {
    *
    * @param document - the JSON-LD document
    * @returns the expanded form
+   * @throws Error for a document too large to process (STS-VC-0204), or one
+   *   with a member that refers to nothing (STS-VC-0205)
    */
   async expand(document: any): Promise<any[]> {
     const { log } = this.deps;
     log.debug("Entering VcJsonLd.expand().");
+    // BEFORE THE LIBRARY SEES IT: `common/crypto_impl/jsonld_bounds.js`.
+    const tooLarge = stsCrypto.jsonldProblem(document);
+    if (tooLarge) {
+      log.warn(errorCodes.tag('STS-VC-0204') + tooLarge);
+      log.debug("Leaving VcJsonLd.expand(). Too large.");
+      throw errorCodes.mark(new Error(tooLarge), 'STS-VC-0204');
+    }
     let out: any;
     try {
       out = await stsCrypto.jsonldExpand(document, {
@@ -406,6 +419,14 @@ class VcJsonLd {
     } catch (e) {
       log.debug("Caught in VcJsonLd.expand(): " + ((e && e.message) || e));
       throw this.explained(e);
+    }
+    const dropped = stsCrypto.jsonldDropped(out);
+    if (dropped) {
+      const said = 'the value of "' + dropped + '" names nothing under the ' +
+        'document\'s context, so a signature would not cover it.';
+      log.warn(errorCodes.tag('STS-VC-0205') + said);
+      log.debug("Leaving VcJsonLd.expand(). A member would be lost.");
+      throw errorCodes.mark(new Error(said), 'STS-VC-0205');
     }
     log.debug("Leaving VcJsonLd.expand().");
     return out;

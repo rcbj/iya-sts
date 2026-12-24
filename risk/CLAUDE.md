@@ -741,7 +741,7 @@ sign-in that CROSSES into HIGH triggers `risk-end-sessions`, taken a moment
 after the assessment is answered — after the door has started the session
 the policy just permitted on that same risk. It ended that session: the
 `admin` user's alarm-permitted console sign-in lost its authorization code
-150 ms later. So `noteChange()` now takes, for a sign-in (`phase` user), the
+150 ms later. So `answerStanding()` takes, for a sign-in (`phase` user), the
 ids of what the person holds IN THE SAME TICK as the assessment
 (`account_state.heldBy()` → `logout.heldIds()`), and the reaction ends only
 those; nothing held means nothing ended (an empty selection is a GLOBAL
@@ -878,7 +878,7 @@ rewriting the operator's document.
 
 **The reactions are rules**, for P3's reason: ending somebody's access is an
 authorization decision. When an assessment moves a person's standing
-(`sts_risk_subjects`) to a new level, `risk_engine.ts`'s `noteChange()` asks
+(`sts_risk_subjects`) to a new level, `risk_engine.ts`'s `respond()` asks
 the built-in **`risk-response`** policy (`xacml/xacml_risk_pep.ts`,
 `xacml.riskResponsePolicy`) — ONCE PER REACTION, the action-id naming it
 (`RISK_RESPONSE` in `xacml_templates.ts`) and a Permit meaning do it:
@@ -900,8 +900,48 @@ somebody else is the operator's decision.
 **ONCE PER ASSESSMENT**: `claimAction()` records, per reaction, the
 assessment it was last taken for (`sts_risk_subjects.actions`; a
 conditional UPDATE on postgres), so a retry or a second node answering the
-same change takes nothing. **Development announces and observes the rest**
+same change takes nothing. (A change that is owed is claimed on its own
+entry, below, and noted in the same place.) **Development announces and observes the rest**
 (`enforced()`), one `risk.response` audit row either way.
+
+**A CHANGE IS OWED ITS REACTIONS UNTIL IT IS ANSWERED.** `moveStanding()`
+writes a level that moved together with what it owes, in one transaction:
+`actions.owed.<LEVEL>` on the standing's row, stepped through by
+`persistence/risk_owed.js` on the locked row, the same functions for
+PostgreSQL, MariaDB and the memory store. What a maintainer needs:
+
+* **The level it moved from is the row's own**, read under its lock and not
+  by a read before the write, so two sign-ins at once see one change.
+* **It stays owed where the answer could not be had**: the policy does not
+  load or its evaluation throws or is Indeterminate (an Indeterminate{D}
+  could not have been a Permit, so it refuses; a DISABLED policy is an
+  answer, nothing), a reaction could not be claimed, what the person held
+  could not be listed, or `ca_service.reevaluate()` answered `undecided`.
+  Each is `STS-RISK-0020` or `STS-CA-0002` on a log line.
+* **It is answered again** at the person's next standing, whatever level
+  that is, and by the cluster job `risk.owed-reactions`. The job is the one
+  caller of `owedAfter()`, which reads the table: no request may.
+* **For its first ten seconds it is left to the first attempt**
+  (`beingAnswered()`), by a standing and by the job alike. That attempt alone
+  has the ids of what was held before the sign-in (below), and another that
+  claimed from it in the same moment would end the session just permitted.
+* **Each reaction is claimed once**, by one caller of every node. A reaction
+  claimed and FAILED (`STS-RISK-0021`) is not tried again, nor is one whose
+  process stopped between the claim and the act: trying twice could take it
+  twice. Conditional access is asked again until it can say; what it does
+  twice it does to a person who holds nothing.
+* **What a sign-in's change ends is what began before it.** The first
+  attempt has the ids (#226). They are not written down, because a session's
+  handle is its bearer's secret; a later attempt goes by when each thing
+  began (`logout.heldIds(key, before)`). That is kept to the second for a
+  session, so one begun in the same second is ended too, the side to err on.
+* **The shape is shared with the Rust service** (#444), which reads and
+  writes the same rows. A member is added in both or in neither.
+* The policy may have changed by the time it is asked again, and the policy
+  in force then decides.
+
+`tests/risk_owed_reactions.js`, `tests/risk_response.js` K and
+`tests/protocol/sts_risk_owed_reactions.js`.
 
 **A reaction happens only where somebody proved the password**: a sign-in is
 assessed after its credential verified, so an attacker who knows a name and
@@ -1508,7 +1548,12 @@ hit the same trap through `request_pool.js` in P0.
   and its round trips, its decisions, sessions ended once per assessment,
   development observing, a realm override that disables, CAEP's new act, a
   browser update not assessed and a replayed cookie assessed and ended, and
-  the rescore job raising a session whose address became a Tor exit.
+  the rescore job raising a session whose address became a Tor exit; and a
+  policy that cannot say, its change answered by the job later.
+* `tests/risk_owed_reactions.js` (P4) — the owed change's shape, its contract
+  in memory and on both databases with two drivers racing, and the engine
+  over a policy, a store, a session list and conditional access that each
+  cannot answer and then can.
 * `tests/risk_metrics.js` — Monitoring → Risk Scoring on the memory store:
   every count of a window, the old and the other realm's left out, the
   signals beside their factors, a series that adds up, the standings, this

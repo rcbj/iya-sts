@@ -47,6 +47,8 @@ class Oid4vcProperties {
   static readonly MAX_ISSUED = 4096;
   // oid4vc/vc_issued.ts
   static readonly MAX_PER_ROW = 64;
+  // oid4vc/vc_data_integrity.ts: the proofs of one document's set.
+  static readonly MAX_PROOFS = 32;
   // oid4vc/vc_issuer.ts
   static readonly VCI_NONCE_TTL_MS = 5 * 60 * 1000;
   // oid4vc/vc_mdoc.ts
@@ -61,6 +63,9 @@ class Oid4vcProperties {
   static readonly OFFER_TTL_MS = 10 * 60 * 1000;
   // oid4vc/vc_offers.ts and others
   static readonly CLAIM_SKEW_MS = 60 * 1000;
+  /** The JWK members that are private or secret (RFC 7518, and AKP). */
+  static readonly PRIVATE_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi',
+                                         'oth', 'k', 'priv'];
   // oid4vc/vc_status.ts
   static readonly LIST_SIZE = 131072;
   static readonly STATUS_CHANGE_CLAIM_MS = 5 * 60 * 1000;

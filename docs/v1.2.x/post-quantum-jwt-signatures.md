@@ -80,9 +80,10 @@ A relying party checking `at_hash` on an ML-DSA ID token has to make the same ch
 
 ## The video
 
-* **Video:** [jwt-ml-dsa-code-flow.mp4](videos/jwt-ml-dsa-code-flow.mp4) (5 min 55 s)
+* **Video:** [Post-quantum JWT signatures: ML-DSA, verified on idptools.com](https://www.youtube.com/watch?v=iVkTCRbM_98) (5 min 55 s)
 
-  <video controls preload="metadata" width="100%" src="videos/jwt-ml-dsa-code-flow.mp4"></video>
+  {% include video.html file="jwt-ml-dsa-code-flow.mp4" length="5 min 55 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=iVkTCRbM_98)
 
 * **What you see:**
   * The administrator puts `ML-DSA-65` first in the realm's signing algorithms, on the Configuration page's Key material section, where post-quantum signing is already on.

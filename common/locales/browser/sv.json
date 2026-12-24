@@ -26,6 +26,7 @@
   "copyFailed": "Kopieringen misslyckades",
   "copyFailed.hint": "Den här webbläsaren kunde inte kopiera texten. Markera den och kopiera den själv.",
   "stateRestored": "Du är inloggad igen. Valen på den här sidan återställdes och inget skickades: gör ändringen igen för att skicka den.",
+  "stateUnplaced": " {n, plural, one {{n} värde kunde inte läggas tillbaka, eftersom sidan inte längre har någon plats för det.} other {{n} värden kunde inte läggas tillbaka, eftersom sidan inte längre har någon plats för dem.}}",
   "stateOtherPerson": "En annan person loggade in, så valen på den här sidan återställdes inte.",
   "leaving.title": "Du lämnar den här tjänsten",
   "leaving.text": "Länken går till en webbplats som den här tjänsten inte styr över. Kontrollera adressen innan du fortsätter.",

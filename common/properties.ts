@@ -331,6 +331,13 @@ class CommonProperties {
   static readonly TTL_MS = 5 * 60 * 1000;
   // common/holder_lock.js
   static readonly SAFETY_MS = 60 * 1000;
+  // common/holder_lock.js
+  static readonly LOCK_POLL_MS = 50;
+  // common/devices.ts: the lock of a device key being registered
+  static readonly DEVICE_LOCK_MS = 60 * 1000;
+  static readonly DEVICE_LOCK_SAFETY_MS = 10 * 1000;
+  static readonly DEVICE_LOCK_WAIT_MS = 5000;
+  static readonly DEVICE_LOCK_KEYS = 32;
   // common/hotp.ts
   static readonly MAX_WINDOW = 100;
   // common/hotp.ts
@@ -602,6 +609,12 @@ class CommonProperties {
   static readonly MAX_PACKAGES = 2000;
   // common/realms.js
   static readonly ABSENT_MS = 60 * 1000;
+  // common/realms.js and persistence/persistence_minted.js: how long a row
+  // that could not be read is not asked for again (#3219).
+  static readonly UNREAD_MS = 5 * 1000;
+  // persistence/persistence_minted.js: how many of them are remembered as
+  // logged.
+  static readonly UNREAD_LOGGED_MAX = 10000;
   // common/realms.js
   static readonly RETIRING_GRACE_MS = 30000;
   // common/realms.js
@@ -827,6 +840,10 @@ class CommonProperties {
   static readonly FAILURE_DELAY_CAP_MS = 4000;
   // common/registration_lock.ts: one registration act on one person
   static readonly REGISTRATION_LOCK_TTL_MS = 30 * 1000;
+  // common/pki_revocation.js: one start's look at misplaced revocations
+  static readonly ROOT_ADOPTION_TTL_MS = 2 * 60 * 1000;
+  // common/pki_revocation.js: the claim must have this long left at the write
+  static readonly ROOT_ADOPTION_SAFETY_MS = 30 * 1000;
   // common/registration_jobs.ts: the expiry job's fixed interval
   static readonly REGISTRATION_EXPIRE_EVERY_MS = 5 * 60 * 1000;
   // authn/registration_signups.ts: how long one step-2 submit holds a

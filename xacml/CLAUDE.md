@@ -159,7 +159,7 @@ Four links, and each is checked by the module that owns it:
 | # | The question | Answered by |
 |---|---|---|
 | 1 | Did the certificate build a path to an anchor in this service's truststore? | `oauth-oidc/mtls.js`'s `peerVerified()`, over the truststore `POST /admin-api/tls/trust/add` fills — and the MAIN listener joined that truststore the same day, which is what made the question answerable at all |
-| 2 | Which directory entry is that? | For a certificate THIS service issued, `xacml_pep_registry.ts`'s `certificateIdentity()`, across the slot `ldap_server.js` fills (`certificatePlan()`'s CN, which this service's authority wrote as the username). **For one from an outside authority, since #1061, the entry STORING it** in `userCertificate`, through `tls_client_certificates.checkSocket(req.socket, { stored: true })` in `callerIdentity()` — the one mapping every door asks (`common/CLAUDE.md` 3ag) — and NO name when no entry or several store it (`unmapped`, `dn` empty, so link 3 has nobody to ask and the policy refuses; marked `STS-XACML-0177`/`0178` at the XACML gate, `0179`/`0180` at the PEP gate). The subject DN an outside authority wrote is no longer read |
+| 2 | Which directory entry is that? | For a certificate THIS service issued, `xacml_pep_registry.ts`'s `certificateIdentity()`, across the slot `ldap_server.js` fills, asked for the HOLDER `identityOf()` answers, by kind and present name (2026-12-23; it was `certificatePlan()`'s CN, so after a rename the certificate was whoever had the old name, and an application's was a person of the same name). A holder with no entry, or whose record no longer lists the certificate (`stillHeld()`), is nobody: `STS-XACML-0360`. **An account that may not sign in is nobody either**, disabled or blocked by its registration status, whoever issued the certificate: `STS-XACML-0359`, and `STS-AUTHZEN-0173` at the AuthZEN door. **For one from an outside authority, since #1061, the entry STORING it** in `userCertificate`, through `tls_client_certificates.checkSocket(req.socket, { stored: true })` in `callerIdentity()` — the one mapping every door asks (`common/CLAUDE.md` 3ag) — and NO name when no entry or several store it (`unmapped`, `dn` empty, so link 3 has nobody to ask and the policy refuses; marked `STS-XACML-0177`/`0178` at the XACML gate, `0179`/`0180` at the PEP gate). The subject DN an outside authority wrote is no longer read |
 | 3 | What roles does that entry hold? | `common/roles.js`, with the groups LEFT UNRESOLVED so it reads them from the directory. `REMOTE_PEPS` was the first built-in role held through a GROUP rather than computed from what the party is; `XACML_USER` is the second, and the two are deliberately separate |
 | 4 | Does the policy allow it? | `common/access_gate.ts` → `xacml_access_pep.ts`, on resource `xacml-pep-api` or `xacml-api` — the same embedded PEP and the same `access-control` document that decide the console and the management API |
 
@@ -2053,9 +2053,9 @@ out; what belongs here is the door.
 
 * **THE NAME AND THE DIGEST ARE THE DOOR'S, NOT A SECOND READING OF IT.**
   `certificateCaller(der)` is `callerIdentity()` for a certificate in hand:
-  the naming is one private `namedBy()` both call — `certificatePlan()`
-  across the register's slot, the stored-certificate lookup for an outside
-  authority — over `X509Certificate.toLegacyObject()`, the object
+  the naming is one private `namedBy()` both call — the certificate's
+  present holder across the register's slot, the stored-certificate lookup
+  for an outside authority, and the check that the account may sign in — over `X509Certificate.toLegacyObject()`, the object
   `getPeerCertificate()` hands a handshake, so the DN cannot be spelt twice.
   What a handshake's `mtls.peerVerified()` adds is applied to the DER the
   same way: `tls_client_certificates.js`'s `checkCertificate()` (the half of
@@ -4482,3 +4482,19 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## One change of a realm's policies at a time (2026-12-23)
+
+An edit loads a document, changes it and stores the whole, and a root is a flag
+moved from one row to another. Where the store is shared, `oneChange()` in
+`xacml_admin.ts` runs each act under a lock of the realm's repository
+(`common/holder_lock.js`, `STS-XACML-0356` to `0358`); alone, an act runs from
+its read to its write without giving way and takes none. `set-root` clears the
+flag of EVERY other row, a disabled one included, and gives it back when the
+promotion is refused. `tests/shared_register_locks.js`, `tests/xacml_pap.js`.
+
+ALFA refuses what it would drop: a rule in a policyset, a policy in a policy.
+ALFA and XML are refused past `MAX_ALFA_DEPTH` and `MAX_XML_DEPTH`, counted
+before anything follows the document down; the remote PEP's reader counts the
+same (`rust/crates/sts-xacml/src/xml/reader.rs`, `is_too_deep()`), for policies,
+for a PDP's answer and for an assertion in a proxied request.

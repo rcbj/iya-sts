@@ -1029,8 +1029,21 @@ class AccountApi {
         'That access token has been revoked, or the account it was issued ' +
         'to is disabled.');
     }
-    const sid = claims.jti ? String(stats.sessionIdOfJti(String(claims.jti)) ||
-                                    '') : '';
+    // A register that could not be read is not one that says there is no
+    // session (`common/token_standing.ts`, which asks it the same way).
+    let sid = '';
+    try {
+      sid = claims.jti
+        ? String(stats.sessionIdOfJtiOrThrow(String(claims.jti)) || '') : '';
+    } catch (e) {
+      log.debug("Caught in AccountApi.authenticate(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving AccountApi.authenticate(). Unreadable.");
+      this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-ACCOUNT-0102',
+        'Whether that access token still stands could not be read. Try ' +
+        'again.', { error: 'temporarily_unavailable' });
+      return null;
+    }
     if (sid && !lazy.oauth2().sessionIsLive(sid)) {
       log.debug("Leaving AccountApi.authenticate(). Session ended.");
       return this.unauthorized(res, 'STS-ACCOUNT-0008', 'invalid_token',

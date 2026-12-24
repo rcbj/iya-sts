@@ -6596,7 +6596,7 @@ class Credentials {
     // vendor-provisioned TOTP token an administrator imported may earn
     // `hwk` (X3); an app's never does.
     return { ok: true, counter: verdict.counter, drift: verdict.drift,
-             kind: 'totp', hardware: this.oathHardware('totp', record) };
+             kind: 'totp', hardware: this.oathHardware('totp', record, name) };
   }
 
   // THE SYNCHRONOUS DOOR, KEPT FOR ITS CALLERS AND NOT CLUSTER-SAFE. It spends
@@ -7270,8 +7270,9 @@ class Credentials {
 
   // Whether an imported token's credential is evidence of hardware (X3): it
   // names its token, and the register holds that token active with
-  // `pskc-import` evidence. A QR-enrolled secret never is.
-  private oathHardware(kind, record) {
+  // `pskc-import` evidence, for this person: the reference is on their own
+  // entry, so the register says whose it is. A QR-enrolled secret never is.
+  private oathHardware(kind, record, username) {
     const { log } = this.deps;
     log.debug("Entering Credentials.oathHardware().");
     if (!record || record.source !== 'pskc-import' || !record.token) {
@@ -7281,7 +7282,7 @@ class Credentials {
     let hardware = false;
     try {
       hardware = !!require('./hardware_tokens')
-        .evidenceFor(kind, String(record.token)).hardware;
+        .oathEvidence(kind, String(record.token), username).hardware;
     } catch (e) {
       log.debug("Caught in Credentials.oathHardware(): " +
                 ((e && e.message) || e));
@@ -7333,7 +7334,7 @@ class Credentials {
     log.debug("Leaving Credentials.hotpSpend(). Spent.");
     return { ok: true, kind: 'hotp', counter: verdict.counter,
              drift: verdict.ahead,
-             hardware: this.oathHardware('hotp', record) };
+             hardware: this.oathHardware('hotp', record, name) };
   }
 
   /**

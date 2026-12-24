@@ -797,6 +797,49 @@ async function checkAppAttest(t) {
     appAttest: { keyId: other.keyId, attestation: other.attestation } })),
           'STS-DEVICE-0019', '4b. an app not in devices.appleAppAttestAppIds ' +
           'is refused');
+  // ANDROID'S ROOT VOUCHES FOR NOTHING APPLE ATTESTS, whatever truststore the
+  // two platforms' statements are assigned.
+  const CertificateTrust = require('../common/certificate_trust');
+  const foreign = [];
+  const path = CertificateTrust.path;
+  const available = CertificateTrust.anchorsAvailable;
+  CertificateTrust.path = function (purpose, leaf, rest, anchors, context) {
+    foreign.push(context && context.variant);
+    return path.apply(this, arguments);
+  };
+  CertificateTrust.anchorsAvailable = function (purpose, anchors, context) {
+    foreign.push(context && context.variant);
+    return available.apply(this, arguments);
+  };
+  const c3 = enrolment.issueChallenge({ sessionId: 'sp-' + RUN,
+    username: ALICE, purpose: 'key' });
+  const again = await appAttestObject(c3.challenge, anchor, APP_ID);
+  await enrolment.proveKey({ username: ALICE, sessionId: 'sp-' + RUN,
+    challenge: c3.challenge, audience: AUD,
+    appAttest: { keyId: again.keyId, attestation: again.attestation } });
+  CertificateTrust.path = path;
+  CertificateTrust.anchorsAvailable = available;
+  t.check(foreign.length === 2 && foreign.every(function (one) {
+    return one === 'apple';
+  }), '4c. the trust an App Attest key is asked of is Apple\'s',
+          JSON.stringify(foreign));
+  const truststores = require('../common/truststores');
+  const held = function (variant) {
+    log.debug("Entering held().");
+    log.debug("Leaving held().");
+    return truststores.resolve('device-attestation-' + variant,
+                               { context: { variant: variant } })
+      .anchors.map(String);
+  };
+  config.clearOverride('devices.appleAppAttestTrustAnchors');
+  const both = [held('android'), held('apple')];
+  set('devices.appleAppAttestTrustAnchors', anchor.pem);
+  t.check(both[0].length > 0 && both[1].length > 0 &&
+          !both[0].some(function (one) {
+            return both[1].indexOf(one) >= 0;
+          }), '4d. and the vendors\' truststore holds one platform\'s roots ' +
+          'for one platform\'s statements',
+          JSON.stringify([both[0].length, both[1].length]));
   log.debug("Leaving checkAppAttest().");
 }
 

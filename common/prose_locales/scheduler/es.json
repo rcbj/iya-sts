@@ -727,6 +727,14 @@
     "en": "86a8a6e4f0464f5a",
     "text": "Descarga el BLOB FIDO MDS3 desde risk.mdsUrl y lo importa cuando su número de serie es más reciente que el del activo — verificado hasta la raíz FIDO, con la revocación de su cadena comprobada, bajo una aceptación registrada de los términos fido-mds3. A diario (risk.mdsRefreshS), cada hora una vez que el BLOB activo ha superado su propio nextUpdate."
   },
+  "sched.jobs.risk.owed-reactions.title": {
+    "en": "202e6d63e4ab91aa",
+    "text": "Reacciones a un riesgo aún pendientes"
+  },
+  "sched.jobs.risk.owed-reactions.describe": {
+    "en": "2ecc7ab4ef15c795",
+    "text": "Vuelve a decidir sobre cada cambio del riesgo de una persona al que la política de respuesta al riesgo o el acceso condicional no pudo responder cuando se produjo, y ejecuta cada reacción una sola vez. El siguiente inicio de sesión de la propia persona lo hace antes."
+  },
   "sched.jobs.risk.rescore.title": {
     "en": "73f6fff62d4516f9",
     "text": "Nueva comprobación del riesgo de las sesiones activas"
@@ -855,6 +863,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "Rota la autoridad X.509 SPIFFE del dominio una vez superada la mitad de su vida útil y su autoridad JWT una vez que tiene más de la mitad de spiffe.caTtl; las antiguas siguen publicadas (spiffe.retainedAuthorities)."
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "Certificados de los escuchas SPIFFE"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "Da al escucha de la SPIRE Server API y de la Broker API de cada dominio, en este proceso, un certificado nuevo cuando el que presenta ha superado la mitad de su vida, sin cerrar el escucha."
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "Actualización TUF de sigstore"
@@ -894,6 +910,14 @@
   "sched.jobs.ssf.internal-poll.describe": {
     "en": "e68a7ab4fba5e9f4",
     "text": "La consola de administración y el portal de usuario de este servicio recogen los Security Event Tokens que esperan en sus flujos, en cada dominio, mediante sondeo de RFC 8936 en /ssf/poll: verificados, registrados, procesados y confirmados (#771)."
+  },
+  "sched.jobs.ssf.owed-signals.title": {
+    "en": "1f3701b1b22afa26",
+    "text": "Señales recibidas sobre las que aún hay que decidir"
+  },
+  "sched.jobs.ssf.owed-signals.describe": {
+    "en": "e0e22f0eadedc18e",
+    "text": "Vuelve a decidir sobre cada Security Event Token que este servicio recibió, de sí mismo o de un socio de federación, y al que la política de respuesta a señales no pudo responder cuando llegó, y ejecuta cada reacción una sola vez."
   },
   "sched.jobs.ssf.stream-maintenance.title": {
     "en": "7b2875452b588faa",

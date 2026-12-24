@@ -1698,7 +1698,8 @@ class Registration {
     let linkHit = false;
     let failed = false;
     let holders: string[] = [];
-    const reserved = RegistrationPolicy.usernameProblem(username) !== '';
+    const reserved = RegistrationPolicy.usernameProblem(username) !== '' ||
+      this.namesAnApplication(username);
     let foldUnknown = false;
     try {
       userHit = !!dir.existingUserEntry(username);
@@ -1765,6 +1766,28 @@ class Registration {
     this.taken(res, username, codes, op, how);
     log.debug("Leaving Registration.collisions(). Taken.");
     return false;
+  }
+
+  // AN APPLICATION'S NAME IS RESERVED. A person of an application's name is
+  // read as its service account (#221) at the doors that take a name and a
+  // password, so nobody may take one by registering themselves; an
+  // administrator who means it creates the person.
+  private namesAnApplication(username: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Registration.namesAnApplication().");
+    let found = true;
+    try {
+      const applications = require('../common/applications');
+      found = [username, username.toLowerCase()].some(function (name) {
+        return !!(applications.get(name) || applications.forClientId(name));
+      });
+    } catch (e) {
+      // A register that cannot be read has not said the name is free.
+      log.debug("Caught in Registration.namesAnApplication(): " +
+        ((e && e.message) || e));
+    }
+    log.debug("Leaving Registration.namesAnApplication(). " + found);
+    return found;
   }
 
   /**

@@ -132,8 +132,9 @@ policies together answer Indeterminate, the issuance is refused
 **Where step-up can be asked for.** A step-up is offered only at a door
 that can carry a person through another factor and back: the
 WS-Federation identity-provider-initiated link for an application whose
-risk step-up is on, and federation as a service provider, which asks the
-partner again. Everywhere else — the local sign-in screens, OAuth 2.0
+risk step-up is on, and federation as a service provider, which asks for
+an authenticator app or a security key the person already holds here. A
+password is no answer to it, and a person who holds neither is refused. Everywhere else — the local sign-in screens, OAuth 2.0
 authorize, SAML — a `step-up` action refuses with `STS-CA-0005` rather
 than leaving a person at a screen that cannot finish.
 
@@ -142,7 +143,11 @@ than leaving a person at a screen that cannot finish.
 A token cap applies to the issuance it was decided for: the access
 token's `expires_in`, the refresh token's expiry, and the ID Token's
 `exp` are each no later than `maxLifetimeSeconds`, and the scopes are
-narrowed to `scopes`. The ID Token is capped too, because it states the
+narrowed to `scopes`. A GNAP access token and the ID Token released with a
+GNAP grant are capped the same way; a GNAP access right is held to `scopes`
+by its name, which is a reference string itself or an object's `type`. A SAML
+assertion, a WS-Trust or WS-Federation token, a Kerberos ticket and a
+certificate keep their own lifetime. The ID Token is capped too, because it states the
 authentication for its lifetime. A token cap is not stored: the next
 issuance decides again. In product mode, a fault while applying a cap
 refuses the issuance.
@@ -169,7 +174,8 @@ facts the reevaluation actually holds — the person's risk, groups, roles
 and recorded signals. A policy on a fact it does not hold (the network,
 the device, how the person signed in) is not a reason to end anything,
 and nothing is recorded in the decision history (`STS-CA-0010` is the
-audit row when sessions end).
+audit row when sessions end). When it cannot be decided, it is asked again,
+as the reactions to a risk are ([Risk scoring](risk-scoring.md)).
 
 ## The Management API
 
