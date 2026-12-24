@@ -17,5 +17,9 @@ sent the whole group, so every setting in it became an override and a page left
 open could put back a value that another administrator had changed. Changes that
 are not saved yet are marked, and stay when another tab is opened or saved.
 
+In a trust realm, a setting that the realm set now says so and has a **Reset**.
+Before, the console said that it was derived from another setting and offered no
+way to put it back; only the management API could.
+
 There is nothing to do after upgrading. Overrides that earlier saves created
 stay until they are reset.

@@ -129,7 +129,7 @@ class ConfigPage {
       '</th>' +
       '<th>' + t.html('consoleConfig.thPage') + '</th></tr></thead><tbody>' +
       snapshot.groups.map(function (group) {
-        return ConfigPage.configHomeRow(group, json.homes, t);
+        return ConfigPage.configHomeRow(group, json.homes, t, stored);
       }).join('') +
       '</tbody></table>') +
 
@@ -285,16 +285,17 @@ class ConfigPage {
    * @param group - the group, as `config.groups()` describes it
    * @param homes - the view's `homes`: each group's pages and labels
    * @param t - the page's translator
+   * @param context - the settings block's `context`
    * @returns the row as HTML
    */
-  static configHomeRow(group, homes, t) {
+  static configHomeRow(group, homes, t, context) {
     // Where the group is drawn, from the view's `homes` (#446): a page
     // drawn in a browser has no SETTING_HOMES to look in.
     const row = (homes || []).filter(function (one) {
       return one.group === group.group;
     })[0];
     const overridden = group.settings.filter(function (setting) {
-      return setting.overridden;
+      return SettingsForms.setHere(setting, context);
     }).length;
     const fixed = group.settings.filter(function (setting) {
       return !setting.editable;

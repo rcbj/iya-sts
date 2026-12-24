@@ -380,6 +380,32 @@ function changes(t) {
   log.debug("Leaving changes().");
 }
 
+// A realm's own value has a Reset in the realm; the process's has none there.
+function theReset(t) {
+  log.debug("Entering theReset().");
+  const row = config.describe(config.SETTINGS.filter(function (one) {
+    return one.key === 'risk.signalFactors';
+  })[0]);
+  const drawn = function (more, inRealm) {
+    return SettingsForms.row(Object.assign({}, row, more), '/admin/risk',
+      { inRealm: inRealm, persistsRealms: true }, T);
+  };
+  const button = '/admin/config?reset=risk.signalFactors';
+  const own = drawn({ source: 'realm', overridden: false }, true);
+  t.check(own.indexOf(button) >= 0 && own.indexOf('derived from') < 0 &&
+          own.indexOf('set here') >= 0,
+          '10. a value the realm set says so, and has a Reset in the realm');
+  t.check(drawn({ source: 'override', overridden: true }, true)
+    .indexOf(button) < 0,
+          '10. a value the process was given has none in a realm');
+  t.check(drawn({ source: 'override', overridden: true }, false)
+    .indexOf(button) >= 0 &&
+          drawn({ source: 'default', overridden: false }, false)
+            .indexOf(button) < 0,
+          '10. in the default realm it has one, and an unset one has none');
+  log.debug("Leaving theReset().");
+}
+
 async function configPage(t) {
   log.debug("Entering configPage().");
   const page = await consolePage.draw('/admin/config', {});
@@ -428,6 +454,8 @@ async function runBody(t) {
   changes(t);
   t.log.info('=== 9. the Configuration page ===');
   await configPage(t);
+  t.log.info('=== 10. the Reset of a value set in a realm ===');
+  theReset(t);
   log.debug("Leaving runBody().");
 }
 
