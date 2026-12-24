@@ -18049,7 +18049,11 @@ const CODES = [
     spec: 'RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33)' },
   { code: 'STS-KRB-0280',
     summary: 'A Kerberos service ticket was refused because its client ' +
-      'signed out after it was authenticated.',
+      'signed out after it was issued.',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20)' },
+  { code: 'STS-KRB-0281',
+    summary: 'An S4U2Proxy request was refused: the user its evidence ' +
+      'ticket names signed out after that ticket was issued.',
     spec: 'RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20)' },
   { code: 'STS-KRB-0282',
     summary: 'A ticket sign-in was refused: the ticket is a trusted ' +
