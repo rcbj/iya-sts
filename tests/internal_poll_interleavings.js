@@ -457,7 +457,7 @@ function child() {
          entryOf(waited).reactions[0].revoked === 1,
          'I7. one that cannot be read is still queued a hundred minutes on, ' +
          'and is acted on once it can be', JSON.stringify([seen7, words]));
-    note(said.length === 2 && /^error STS-SSF-0176/.test(said[0]) &&
+    note(said.length === 2 && /^error \[STS-SSF-0176\]/.test(said[0]) &&
          /^info /.test(said[1]),
          'I7. said once when it begins and once when it ends',
          JSON.stringify(said));
