@@ -1049,7 +1049,7 @@ delivery, retries and stream settings.
 | a delegation was granted, suspended, resumed or revoked | `agent-delegation-changed`, with `delegation_id` and `change` |
 | a hold was placed or restored | `agent-hold-changed`, with `hold_id` and `change` |
 | an approval was withdrawn, or a standing approval revoked | `agent-approval-revoked`, with `approval_id` |
-| the agent's runtime was reported compromised | `agent-runtime-compromised` |
+| the agent's runtime was reported compromised, also when the agent was already stopped; a second report of the same is not sent | `agent-runtime-compromised` |
 
 The types that are not CAEP's are this service's own, and start with
 `urn:iya:sts:secevent:event-type:`. A receiver that does not know one ignores

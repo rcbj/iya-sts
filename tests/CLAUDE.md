@@ -2461,7 +2461,7 @@ on.**
 | `tests/protocol/sts_agent_e2e_read_only.js` **(ours)** | **USE CASE 14.1 OF THE AGENT WHITE PAPER, END TO END** (#3028; *THE AGENT USE CASES* below): an administrator registers an agent and a person delegates to it on the pages; it reads through an MCP gateway and asks a model through an AI gateway; then a tool, a scope and an audience outside the grant, a service and a realm that cannot be reached, a suspended grant, and one revoked while the agent works. Over the companion's gateway, and the four products where the run has them |
 | `tests/protocol/sts_agent_e2e_unattended.js` **(ours)** | **USE CASE 14.4, END TO END** (#3028): an agent runs at night on the grant of its sponsor, who let it run with nobody present, and is the subject of every token; then a tool outside the grant, an act that waits for a person, a grant paused in the middle of a run, a sponsor whose account is disabled, and a grant that was revoked, made again without the term, or ran out |
 | `tests/protocol/sts_agent_e2e_retrieval.js` **(ours)** | **USE CASE 14.5, END TO END** (#3028): a person's own documents reach a model, and the model's provider is given nobody's token. The lab's gateway reads them on the way to the model; behind the products, which cannot, the agent reads them. A second person gets their own documents, and a document that tells the model to publish something publishes nothing |
-| `tests/protocol/sts_agent_e2e_workload.js` **(ours)** | **USE CASE 14.10, END TO END** (#3028): the realm's policy wants workload evidence for a deployment, and the agent shows a JWT-SVID it got from the realm's Workload API; then none, another agent's, one bound to nobody, one that runs out in the middle of a run, one suspended there, and a valid one with no delegation. Not in product |
+| `tests/protocol/sts_agent_e2e_workload.js` **(ours)** | **USE CASE 14.10, END TO END** (#3028): the realm's policy wants workload evidence for a deployment, and the agent shows a JWT-SVID it got from the realm's Workload API; then none, another agent's, one bound to nobody, one that runs out in the middle of a run, one suspended there, and a valid one with no delegation. |
 | `tests/protocol/sts_agent_e2e_discovery.js` **(ours)** | **USE CASE 14.6, END TO END** (#3028): what a gateway lists and what it lets an agent call are two decisions; a tool that is hidden, one listed and refused, one that does not exist, and a restriction made while the agent works |
 | `tests/protocol/sts_agent_e2e_withdrawn.js` **(ours)** | **USE CASE 14.7, END TO END** (#3028): an agent's authority ends while it runs, by each way there is (a delegation suspended or revoked, a hold, the agent suspended or compromised, the person disabled), and with the Shared Signals event lost |
 | `tests/protocol/sts_agent_e2e_legacy.js` **(ours)** | **USE CASE 14.9, END TO END** (#3028): an agent reaches back ends that take a SAML assertion and a Kerberos ticket, through a bridge for each; the ticket is opened with the back end's key; one policy refuses for every kind of credential |
@@ -4123,11 +4123,23 @@ companion's own gateway and each of the four above that the run has. **Without
 the gateway profile a job runs over the lab's alone, and says so for each
 other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
 
-* **The kit is five files.** `agent_e2e_kit.js` plays a scenario over the
+* **The kit is seven files.** `agent_e2e_kit.js` plays a scenario over the
   gateways and checks its steps; `agent_e2e_gateways.js` has the capability
   table, an adapter for each product and the proofs; `agent_e2e_world.js`
   makes the realm with its people, agents and services; `agent_e2e_people.js`
-  is a person on the pages; `agent_e2e_report.js` writes the run down.
+  is a person on the pages; `agent_e2e_front.js` is https in front of what
+  the lab has in the clear; `agent_e2e_program.js` states an administrator's
+  acts before it makes them; `agent_e2e_report.js` writes the run down.
+* **BOTH MODES, ONE SETUP.** The realm is in the service's own mode, or in
+  `E2E_MODE`'s. In product the kit puts back what the suite's stack turns down
+  for its other jobs (`AS_SHIPPED`), and everybody has a second factor from
+  their first sign-in. Everything else product asks for is done in both modes,
+  as an administrator would: each scope is a PERMISSION of its API, granted by
+  its full identifier while a token has the short name (`s.permissions()`
+  turns the second into the first); the applications say who may act for whom;
+  a person signs in to their application, and agents exchange THAT token.
+  Nothing of the service is opened for this. A scenario writes scopes by the
+  short name, except where it speaks to an endpoint itself.
 * **ONE STEP, FOUR WITNESSES.** `s.step()` takes the facts once and holds the
   page, the token, what arrived and the audit log to them. None can be left
   out: a step where one has nothing to say writes `{ none: 'why' }`, and the
