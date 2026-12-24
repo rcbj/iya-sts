@@ -55,6 +55,18 @@ fn fresh(what: &str) -> String {
     format!("{what}-{}", sts_crypto::random::random_uuid().unwrap())
 }
 
+/// Now, in milliseconds. A load that has not moved for a while is given up,
+/// whoever's it is: by a service that runs on the same database, and by
+/// `a_version_is_loaded_activated_and_deleted`.
+fn now() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// When a load begins that no other test may give up.
+fn later() -> i64 {
+    now() + 3_600_000
+}
+
 fn version(of: &VersionName, fetched_at: i64) -> VersionRow {
     VersionRow {
         realm: of.realm.clone(),
@@ -110,6 +122,7 @@ async fn note(on: &Node, of: &VersionName, address: &str) -> Option<String> {
 async fn a_version_is_loaded_activated_and_deleted() {
     on_every_store(async |a, b| {
         let dataset = fresh("list");
+        let begun = now();
         let named = |version: &str| VersionName {
             realm: "acme".into(),
             dataset: dataset.clone(),
@@ -122,22 +135,27 @@ async fn a_version_is_loaded_activated_and_deleted() {
             listed("2001:db8::/32", "the /32"),
         ]);
         let (at, bt) = (a.tables(), b.tables());
-        assert!(at.begin_version(&version(&one, 10), false).await.unwrap());
+        assert!(at
+            .begin_version(&version(&one, begun + 10), false)
+            .await
+            .unwrap());
         assert!(
-            !bt.begin_version(&version(&one, 11), true).await.unwrap(),
+            !bt.begin_version(&version(&one, begun + 11), true)
+                .await
+                .unwrap(),
             "a name that is loading is taken"
         );
         assert_eq!(at.insert_rows(&one, &rows).await.unwrap(), 3);
         // A load says how far it is, on whichever node asks.
-        assert!(at.touch_version(&one, 15, 3).await.unwrap());
+        assert!(at.touch_version(&one, begun + 15, 3).await.unwrap());
         let held = bt.list_versions("acme", &dataset).await.unwrap();
-        assert_eq!(held[0].last_moved_at(), 15);
+        assert_eq!(held[0].last_moved_at(), begun + 15);
         // Not ready, so not to be used.
         let early = bt.activate(&one, "iplist", 30, false).await.unwrap();
         assert!(!early.activated);
         assert_eq!(early.state, "loading");
         assert!(at.finish_version(&one, &ended("ready", 3)).await.unwrap());
-        assert!(!at.touch_version(&one, 16, 3).await.unwrap());
+        assert!(!at.touch_version(&one, begun + 16, 3).await.unwrap());
 
         let done = at.activate(&one, "iplist", 30, false).await.unwrap();
         assert!(done.activated && !done.unchanged && done.previous.is_empty());
@@ -166,7 +184,9 @@ async fn a_version_is_loaded_activated_and_deleted() {
         assert_eq!(note(b, &other, "192.0.2.200").await, None);
 
         // The next version, activated by two nodes at once: once.
-        at.begin_version(&version(&two, 12), false).await.unwrap();
+        at.begin_version(&version(&two, begun + 12), false)
+            .await
+            .unwrap();
         at.insert_rows(&two, &Rows::IpList(vec![listed("::/0", "all")]))
             .await
             .unwrap();
@@ -212,8 +232,14 @@ async fn a_version_is_loaded_activated_and_deleted() {
                 .unwrap()
                 .activated
         );
-        assert!(!bt.begin_version(&version(&two, 13), false).await.unwrap());
-        assert!(bt.begin_version(&version(&two, 13), true).await.unwrap());
+        assert!(!bt
+            .begin_version(&version(&two, begun + 13), false)
+            .await
+            .unwrap());
+        assert!(bt
+            .begin_version(&version(&two, begun + 13), true)
+            .await
+            .unwrap());
 
         // None in use.
         assert!(!at.deactivate(&two, 70).await.unwrap());
@@ -224,7 +250,7 @@ async fn a_version_is_loaded_activated_and_deleted() {
         assert_eq!((row.active_version.as_str(), &*row.state), ("", "empty"));
 
         // A load whose process died.
-        let gone = at.abandon_stalled(14, 80, "it died", "STS-X").await;
+        let gone = at.abandon_stalled(begun + 14, 80, "it died", "STS-X").await;
         assert!(gone.unwrap().contains(&two));
         let held = bt.list_versions("acme", &dataset).await.unwrap();
         assert_eq!(held[0].state, "refused");
@@ -250,7 +276,7 @@ async fn an_older_serial_is_not_activated() {
             };
             let row = VersionRow {
                 parameters: json!({ "mdsNo": serial }),
-                ..version(&of, 1)
+                ..version(&of, later())
             };
             assert!(at.begin_version(&row, false).await.unwrap());
             assert!(at.finish_version(&of, &ended("ready", 1)).await.unwrap());
@@ -352,7 +378,9 @@ async fn places_networks_and_models_are_found() {
         assert_eq!(found.metadata_statement, model.metadata_statement);
         assert!(found.compromised && found.latest_status_at == 9);
         assert_eq!(ask("aaid").await, None);
-        at.begin_version(&version(&of, 1), false).await.unwrap();
+        at.begin_version(&version(&of, later()), false)
+            .await
+            .unwrap();
         assert!(at.mark_rows_deleted(&of, 2).await.unwrap());
         assert_eq!(at.delete_rows(RowKind::Fido, &of, 10).await.unwrap(), 1);
         assert_eq!(ask("aaguid").await, None);
@@ -839,7 +867,10 @@ async fn another_node_is_told() {
             dataset: fresh("told"),
             version: "v".into(),
         };
-        tables.begin_version(&version(&of, 1), false).await.unwrap();
+        tables
+            .begin_version(&version(&of, later()), false)
+            .await
+            .unwrap();
         tables
             .finish_version(&of, &ended("ready", 1))
             .await
