@@ -689,6 +689,10 @@ const JOBS = [
   // constant; until then the bound says what it costs.
   { file: 'sts_scheduler.js',            browser: false, local: true,
     timeoutMs: 600000 },
+  // THE ERROR-CODE TABLE (#444, D23): GET /admin-api/error-codes page by
+  // page, its filters, and what a realm's audit log has seen, in a throwaway
+  // realm. `local: true`: this repository's own /admin-api.
+  { file: 'sts_error_codes.js',          browser: false, local: true },
   // MONITORING → WORKER POOLS (#327, 2026-09-28): GET /admin-api/worker-pools
   // answers the request and surface pools with the seven figures, adding
   // up, drawn by the front process; no post-quantum pool since #363; the
@@ -3203,6 +3207,11 @@ const JOBS = [
   // /access/v1/evaluation(s), in both modes (authzen_token_exchange).
   // Posts an outside test Root to the client truststore and removes it.
   { file: 'sts_authzen_token_exchange.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): the external AuthZEN PDP asked before a token exchange
+  // issues: a listener of this job's is the decision point. Its own realm
+  // (authzen_external_pdp).
+  { file: 'sts_authzen_external_pdp.js', browser: false, local: true,
     optIn: '444' },
   // D12 (#444): the access-control policy as a request reaches it — the
   // portal's own account, a realm's override refusing it, disabled and

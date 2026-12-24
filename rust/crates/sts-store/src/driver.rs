@@ -279,6 +279,11 @@ pub trait Driver: Send + Sync {
             Ok(answer)
         })
     }
+    /// The statements over what is sealed (`sealed_rows.rs`); `None` for a
+    /// store that is no database.
+    fn sealed_engine(&self) -> Option<&dyn crate::sealed_rows::SealedEngine> {
+        None
+    }
     /// The key rows waiting in this process for a transaction to carry
     /// them; `None` for a store that writes each on its own.
     fn key_queue(&self) -> Option<&crate::commit::KeyQueue> {

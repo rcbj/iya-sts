@@ -1407,6 +1407,8 @@ impl Claims for StoreClaims {
         let (scope, realm) = (scope.to_string(), realm.to_string());
         Box::pin(async move {
             let reservation = reservation?;
+            let ends =
+                tokio::time::Instant::now() + Duration::from_millis(ttl as u64);
             match self
                 .store
                 .claim_once(
@@ -1421,6 +1423,7 @@ impl Claims for StoreClaims {
             {
                 Ok(ClaimAnswer::Claimed { claimed_at }) => {
                     sts_core::unit::won(&scope);
+                    sts_core::unit::no_later_than(ends);
                     Ok(Claim {
                         claimed_at,
                         handle: json!({ "scope": scope, "realm": realm, "key": digest, "reservation": reservation }),

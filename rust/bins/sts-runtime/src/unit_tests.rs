@@ -458,6 +458,7 @@ async fn a_change_made_while_an_admin_request_ran_is_kept() {
     let (key, entry) = person(&stack, "dora");
     stack.directory.put(REALM, entry.clone());
     let dir = &stack.admin.dir;
+    let turn = stack.admin.a_turn();
     let edit = |cn: &str| {
         let mut tree = dir.tree();
         let r = tree.realms().iter().position(|t| t.id == REALM).unwrap();
@@ -493,6 +494,7 @@ async fn a_change_made_while_an_admin_request_ran_is_kept() {
         .realms()
         .iter()
         .all(|t| !t.entries.contains_key(&key)));
+    drop(turn);
     stack.stop().await;
 }
 

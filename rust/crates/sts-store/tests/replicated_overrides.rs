@@ -378,6 +378,9 @@ struct Given {
     seq: std::sync::atomic::AtomicI64,
     asked: std::sync::atomic::AtomicU64,
     written: Mutex<Vec<RealmsDelta>>,
+    /// How long a read takes beside, in ms, and how many are refused.
+    slow: std::sync::atomic::AtomicU64,
+    refused: std::sync::atomic::AtomicU64,
 }
 
 impl ChangeLog for Given {
@@ -394,7 +397,16 @@ impl ChangeLog for Given {
     ) -> StoreFuture<'_, Vec<ChangeRow>> {
         Box::pin(async move {
             self.asked.fetch_add(1, Ordering::SeqCst);
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            let slow = 5 + self.slow.load(Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(slow)).await;
+            let one_less = |n: u64| n.checked_sub(1);
+            let refused = &self.refused;
+            if refused
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, one_less)
+                .is_ok()
+            {
+                return Err(sts_store::driver::StoreError::new("restarted"));
+            }
             Ok((after + 1..=self.seq.load(Ordering::SeqCst))
                 .map(|seq| ChangeRow {
                     seq,
@@ -519,4 +531,23 @@ async fn readers_that_wait_together_share_a_pull() {
     }
     let asked = log.asked.load(Ordering::SeqCst);
     assert!(asked <= 10, "{asked} reads");
+}
+
+/// A read that takes longer than a request waits is not begun again and
+/// again: the start waits for it. One that fails is asked again, and a
+/// database that answers nothing ends the start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_waits_for_a_slow_database_and_not_for_a_dead_one() {
+    let log = Arc::new(Given::default());
+    let nobody: Arc<dyn Applier> = Arc::new(Nobody);
+    let r = Replication::new(log.clone(), Arc::downgrade(&nobody), 0);
+    log.seq.store(3, Ordering::SeqCst);
+    log.slow.store(5_000, Ordering::SeqCst);
+    assert!(r.catch_up().await);
+    assert_eq!(log.asked.load(Ordering::SeqCst), 1);
+    log.slow.store(0, Ordering::SeqCst);
+    log.refused.store(2, Ordering::SeqCst);
+    assert!(r.catch_up().await);
+    log.refused.store(1_000, Ordering::SeqCst);
+    assert!(!r.catch_up().await);
 }

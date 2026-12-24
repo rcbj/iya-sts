@@ -146,6 +146,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetMultiFactor
         | Operation::GetWorkerPools
         | Operation::GetNodeHealth
+        | Operation::GetErrorCodes
         | Operation::GetScheduler
         | Operation::RunSchedulerJob
         | Operation::StepDownScheduler

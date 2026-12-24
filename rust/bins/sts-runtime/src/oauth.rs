@@ -1309,6 +1309,7 @@ impl OAuthStack {
             ciba: Some(ciba),
             consents: Some(consents.clone()),
             offers: Default::default(),
+            fine: Default::default(),
             servers: Some(servers.clone()),
             sightings: Default::default(),
         });

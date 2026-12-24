@@ -120,7 +120,14 @@ async function test() {
   const suffix = (realm + ".example.net").split(".").map(function (l) {
     return "dc=" + l;
   }).join(",");
-  const dev = await search(dn, "base");
+  // A service may write the list down after it answered.
+  let dev = await search(dn, "base");
+  for (let i = 0; i < 40 && !(dev.entries || []).length; i += 1) {
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 250);
+    });
+    dev = await search(dn, "base");
+  }
   check("1. in development an unbound base search of the ldap:// DN answers " +
         "one entry carrying a CRL, in this realm's tree", function () {
     assert.ok(!dev.error, dev.error);

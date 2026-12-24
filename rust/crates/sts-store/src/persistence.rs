@@ -32,7 +32,7 @@
 //! decided, and cells are later pieces; this is the memory and ldif half.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
@@ -40,18 +40,20 @@ use indexmap::{IndexMap, IndexSet};
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_core::order::{holding, Placed, Rank};
 use sts_core::realm::DEFAULT_ID;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
+use sts_core::unit::Time;
 use tokio::sync::oneshot;
-use tokio::time::Duration;
+use tokio::time::{Duration, Instant};
 
 use crate::batch::{Atom, Dropped, FlushBatch, OverridesPart, RealmsPart};
 use crate::committer::{Committer, Fate, Poison};
-use crate::driver::{Driver, StoreError, StoreResult};
+use crate::driver::{Driver, StoreError, StoreFuture, StoreResult};
 use crate::model::{DirectoryChange, StoredEntry};
 use crate::sealed_settings::SealedSettings;
-use crate::shadow::{EntryLookup, Shadow, Snapshot, Walk};
+use crate::shadow::{EntryLookup, Looked, Shadow, Snapshot, Walk};
 
 pub use crate::live_directory::{MemoryDirectory, WriteOver, WrittenOver};
 
@@ -64,6 +66,10 @@ const LEAVING: Duration = Duration::from_secs(5);
 /// How often another node's entry is merged with a copy of the one held here
 /// before it is merged under the directory's lock.
 const MERGES_ON_A_COPY: usize = 3;
+/// A request asks within seconds of its commit; a flood of values that
+/// cannot be stored is not kept whole.
+const LOSS_KEPT: Duration = Duration::from_secs(120);
+const LOSSES_KEPT: usize = 256;
 
 /// The embedded directory, as persistence reads and restores it. Keys are
 /// normalised DNs; normalising is the directory's job, not this module's.
@@ -318,6 +324,11 @@ pub struct Persistence {
     shadow: Mutex<Shadow>,
     /// The values the store can never hold, and which value each was.
     unstorable: Mutex<Vec<(Dropped, String)>>,
+    /// The entries sealed anew in the store and not read again yet.
+    resealed: Arc<crate::sealed_rows::Owed>,
+    /// Where the writes were ([`Persistence::write_position`]) when a flush
+    /// was taken that left something out, and when that was.
+    losses: Mutex<VecDeque<(u64, Instant)>>,
     flush_lock: crate::flush_turn::FlushTurn,
     replication: Mutex<Option<Arc<crate::replication::Replication>>>,
     /// The keystore's data keys, started when the store opens and before
@@ -338,6 +349,76 @@ pub struct Persistence {
     /// Who is told of a risk row another node wrote.
     risk_changes: OnceLock<Arc<dyn crate::risk::RiskChanges>>,
     me: Weak<Persistence>,
+}
+
+/// What the store holds under its data keys, and this process's own copy of
+/// it. The change log tells the other processes and never the one that
+/// wrote; an entry left as it was here would name the old key at its next
+/// write, and nobody could open that value once the key is destroyed.
+struct HeldSeals {
+    me: Arc<Persistence>,
+    stored: crate::sealed_rows::StoredSeals,
+}
+
+impl HeldSeals {
+    // Reads again what was sealed anew. A run that was let go of, or whose
+    // reading failed, owes it to the next: no count is given before.
+    async fn read_again(&self) -> StoreResult<()> {
+        let owed = || {
+            let owed = self.me.resealed.lock();
+            owed.unwrap_or_else(PoisonError::into_inner)
+        };
+        let Some(driver) = self.me.driver.clone() else {
+            return Ok(());
+        };
+        loop {
+            let next = owed().first().cloned();
+            let Some(next) = next else {
+                return Ok(());
+            };
+            let (realm, dn) = &next;
+            let read = self.me.apply_directory_change(&*driver, realm, dn);
+            read.await?;
+            owed().remove(&next);
+        }
+    }
+}
+
+impl crate::sealed_rows::SealedRows for HeldSeals {
+    fn count_sealed<'a>(
+        &'a self,
+        ids: &'a [String],
+    ) -> StoreFuture<'a, crate::sealed_rows::Counts> {
+        Box::pin(async move {
+            self.read_again().await?;
+            self.stored.count_sealed(ids).await
+        })
+    }
+
+    fn count_all_sealed(&self) -> StoreFuture<'_, crate::sealed_rows::Counts> {
+        self.stored.count_all_sealed()
+    }
+
+    fn index_sealed(
+        &self,
+        budget: Duration,
+    ) -> StoreFuture<'_, crate::sealed_rows::IndexedSealed> {
+        self.stored.index_sealed(budget)
+    }
+
+    fn reseal_sealed<'a>(
+        &'a self,
+        ids: &'a [String],
+        reseal: crate::sealed_rows::Reseal,
+        limit: usize,
+    ) -> StoreFuture<'a, crate::sealed_rows::Resealed> {
+        Box::pin(async move {
+            self.read_again().await?;
+            let done = self.stored.reseal_sealed(ids, reseal, limit).await;
+            self.read_again().await?;
+            done
+        })
+    }
 }
 
 // What a stop waits for, by name and no longer than `limit`.
@@ -375,6 +456,8 @@ impl Persistence {
             state: Mutex::new(State::default()),
             shadow: Mutex::new(Shadow::new()),
             unstorable: Mutex::new(Vec::new()),
+            resealed: Arc::default(),
+            losses: Mutex::new(VecDeque::new()),
             flush_lock: crate::flush_turn::FlushTurn::new(),
             replication: Mutex::new(None),
             data_keys: Mutex::new(crate::keystore::DataKeys::none()),
@@ -408,8 +491,10 @@ impl Persistence {
         me
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    fn state(&self) -> Placed<std::sync::MutexGuard<'_, State>> {
+        let order = holding(Rank::Persistence);
+        let held = self.state.lock();
+        Placed::new(held.unwrap_or_else(PoisonError::into_inner), order)
     }
 
     // What a unit's commit (`unit_commit.rs`) reads and does here; each is
@@ -465,8 +550,10 @@ impl Persistence {
     }
 
     // Hot path: no span.
-    pub(crate) fn shadow(&self) -> std::sync::MutexGuard<'_, Shadow> {
-        self.shadow.lock().unwrap_or_else(PoisonError::into_inner)
+    pub(crate) fn shadow(&self) -> Placed<std::sync::MutexGuard<'_, Shadow>> {
+        let order = holding(Rank::Shadow);
+        let held = self.shadow.lock();
+        Placed::new(held.unwrap_or_else(PoisonError::into_inner), order)
     }
 
     pub fn mode(&self) -> StoreMode {
@@ -577,6 +664,26 @@ impl Persistence {
     pub fn write_position(&self) -> u64 {
         let minted = self.minted().map_or(0, |m| m.generation());
         self.generation().wrapping_add(minted)
+    }
+
+    /// A flush taken at `at` left out what the store can never hold.
+    fn note_loss(&self, at: u64) {
+        let mut held =
+            self.losses.lock().unwrap_or_else(PoisonError::into_inner);
+        held.retain(|(_, when)| when.elapsed() < LOSS_KEPT);
+        while held.len() >= LOSSES_KEPT {
+            held.pop_front();
+        }
+        held.push_back((at, Instant::now()));
+    }
+
+    /// Whether a flush taken after `since` left something out. WHICH request
+    /// wrote it is not known without a unit, so every one that was writing
+    /// is told, as everybody whose writes are in such a flush is.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn lost_since(&self, since: u64) -> bool {
+        let held = self.losses.lock().unwrap_or_else(PoisonError::into_inner);
+        held.iter().any(|(at, _)| *at > since)
     }
 
     fn write_delay_ms(&self) -> u64 {
@@ -787,6 +894,7 @@ impl Persistence {
                 None => (None, None),
             };
         let mut marks = self.take_marks();
+        let taken_at = self.write_position();
         let mut batch = FlushBatch::default();
         if let Some(taken) = journal.as_mut() {
             batch.upserts = std::mem::take(&mut taken.upserts);
@@ -850,6 +958,7 @@ impl Persistence {
         }
         self.state().retry_failures = 0;
         if !dropped.is_empty() {
+            self.note_loss(taken_at);
             // Said once to everybody whose writes were in this flush: which
             // of them owned the value is not known here.
             return Err(crate::minted::DROPPED.to_string());
@@ -905,20 +1014,30 @@ impl Persistence {
                 .iter()
                 .map(|r| r.id.clone())
                 .collect();
-            let live = marks.wanted.is_none().then(|| self.live_snapshot());
-            let shadow = self.shadow();
-            marks.diff = Some(match (&live, &marks.wanted) {
-                (Some(live), _) => {
-                    shadow.diff(&Walk::Full(live), &marks.removals)
+            // THE ENTRIES BEFORE THE SHADOW'S LOCK. A write tells the
+            // journal under the directory's, so whoever asked the directory
+            // with the shadow locked took the two in the other order. The
+            // flush's turn is held: nobody changes the shadow in between.
+            marks.diff = Some(match &marks.wanted {
+                None => {
+                    let live = self.live_snapshot();
+                    self.shadow().diff(&Walk::Full(&live), &marks.removals)
                 }
-                (None, wanted) => shadow.diff(
-                    &Walk::Keys {
+                Some(wanted) => {
+                    let mut lookup = Looked::default();
+                    for realm in &realms {
+                        for key in wanted {
+                            let entry = self.directory.entry_at(realm, key);
+                            lookup.note(realm, key, entry);
+                        }
+                    }
+                    let keys = Walk::Keys {
                         realms: &realms,
-                        wanted: wanted.as_deref().unwrap_or(&[]),
-                        lookup: self.directory.as_ref(),
-                    },
-                    &marks.removals,
-                ),
+                        wanted,
+                        lookup: &lookup,
+                    };
+                    self.shadow().diff(&keys, &marks.removals)
+                }
             });
         }
         // AFTER THE DIRECTORY IS READ, so a realm whose entries are in this
@@ -1393,6 +1512,19 @@ impl Persistence {
         self.driver.clone()
     }
 
+    /// What the store holds under each data key (`sealed_rows.rs`), with
+    /// this process's own copy of an entry read again once its values are
+    /// sealed anew; `None` where the store is no database.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sealed_rows(
+        &self,
+    ) -> Option<Arc<dyn crate::sealed_rows::SealedRows>> {
+        let (driver, me) = (self.driver.clone()?, self.me.upgrade()?);
+        let owed = self.resealed.clone();
+        let stored = crate::sealed_rows::StoredSeals::over(driver, owed)?;
+        Some(Arc::new(HeldSeals { me, stored }))
+    }
+
     /// The secrets every node agrees on: per process until
     /// [`Persistence::share_secrets`], the store's after.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -1465,6 +1597,23 @@ impl Persistence {
             .clone()
     }
 
+    /// [`Replication::catch_up`]: before the start, without a request's
+    /// deadline. True where this process does not coordinate.
+    ///
+    /// [`Replication::catch_up`]: crate::replication::Replication::catch_up
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn catch_up(&self) -> bool {
+        let replication = self
+            .replication
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        match replication {
+            Some(r) => r.catch_up().await,
+            None => true,
+        }
+    }
+
     /// `syncNow()`: a read barrier's pull, one that STARTED after this call
     /// (`replication.rs`); `None` where this process does not coordinate.
     // Hot path (every request's read barrier): no span.
@@ -1478,6 +1627,36 @@ impl Persistence {
             Some(r) => Some(r.sync_now().await),
             None => None,
         }
+    }
+
+    /// WHOEVER WOULD REFUSE WITHOUT WHAT THE OTHER NODES COMMITTED WAITS HERE:
+    /// until it has all been read, for as long as its operation still may
+    /// (`time`, of `workers.readBarrierTimeoutMs`).
+    /// A store that is only busy costs time and not a refusal. `Ok` at once
+    /// where this process does not coordinate.
+    // Hot path (every operation whose standing is asked again): no span.
+    pub async fn caught_up(
+        &self,
+        time: Time,
+    ) -> Result<(), crate::replication::Behind> {
+        let replication = self
+            .replication
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let Some(replication) = replication else {
+            return Ok(());
+        };
+        replication.caught_up(self.may_wait(time)).await
+    }
+
+    /// What is left of the time an operation may wait for the store or for
+    /// another node, `workers.readBarrierTimeoutMs` in all.
+    // Hot path (every operation whose standing is asked again): no span.
+    pub fn may_wait(&self, time: Time) -> Duration {
+        let whole = self.settings.value_of("workers.readBarrierTimeoutMs");
+        let whole = Duration::from_millis(whole.as_int().max(1).unsigned_abs());
+        time.left(whole)
     }
 
     /// Opens the store and reads back what it holds: the keystore's data

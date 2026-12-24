@@ -234,6 +234,7 @@ impl Door {
         dir: Arc<LiveDir>,
         serial: Arc<tokio::sync::Mutex<()>>,
     ) -> Door {
+        dir.written_at(&serial);
         Door {
             dir,
             one: Mutex::new(()),
@@ -497,6 +498,13 @@ impl Shared {
             Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
         if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
             tracing::debug!("the token endpoint writes its clients already");
+        }
+        let policies = Arc::new(crate::fine_grained::ApplicationPolicies {
+            apps: shared.registers.apps.clone(),
+            engines: shared.engines.clone(),
+        });
+        if shared.deps.oauth.tokens.fine.set(policies).is_err() {
+            tracing::debug!("the fine-grained policies are there already");
         }
         shared.deps.oauth.registrations.through(shared.clone());
         shared.deps.signin_gate.set(&shared);

@@ -41,6 +41,7 @@ pub mod postgres;
 pub mod replication;
 pub mod risk;
 pub mod schema;
+pub mod sealed_rows;
 pub mod sealed_settings;
 pub mod shadow;
 pub mod side;

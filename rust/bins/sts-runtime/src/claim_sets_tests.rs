@@ -38,6 +38,7 @@ fn asked(stack: &Stack, family: &str, action: &str, body: Json) -> Answered {
         base: "https://sts.example.org",
         setup: Some(&one),
     };
+    let _turn = stack.admin.a_turn();
     stack.admin.dir.reload();
     let answer = services.setup_ports.view(&asked).unwrap();
     stack.admin.dir.write_back();
@@ -150,10 +151,8 @@ async fn a_name_the_protocol_sets_is_refused_and_a_door_keeps_to_its_sets() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_roles_of_a_token_are_the_registers_as_it_is_issued() {
     let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
-    // In its turn, as a request writes: a job's reload between the write and
-    // the write-back would take the role out again.
-    let role = async |users: &[&str]| {
-        let _turn = stack.admin.serial.lock().await;
+    let role = |users: &[&str]| {
+        let _turn = stack.admin.a_turn();
         stack.admin.dir.reload();
         let roles = &stack.admin.registers.roles;
         let made = roles.write("readers", &json!({ "users": users }));
@@ -164,7 +163,7 @@ async fn the_roles_of_a_token_are_the_registers_as_it_is_issued() {
         let roles = token["roles"].as_array();
         roles.is_some_and(|list| list.contains(&json!("readers")))
     };
-    role(&["alice"]).await;
+    role(&["alice"]);
     let (access, id) = issued(&stack, "openid").await;
     assert!(held(&access) && held(&id), "{access} {id}");
     let (own, _) = issued_by(&stack, "openid", "client_credentials").await;
@@ -178,7 +177,7 @@ async fn the_roles_of_a_token_are_the_registers_as_it_is_issued() {
     assert_eq!(id["roles"], "x");
     assert!(held(&access));
 
-    role(&["somebody-else"]).await;
+    role(&["somebody-else"]);
     let (access, _) = issued(&stack, "openid").await;
     assert!(!held(&access), "{access}");
     stack.stop().await;

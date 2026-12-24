@@ -419,6 +419,7 @@ async fn a_delete_and_its_roles_are_one_change() {
         (there, role.users, role.owners)
     };
     let delete = |stack: &crate::stack::Stack| {
+        let _turn = stack.admin.a_turn();
         let base = stack.admin.dir.with(|t| t.realms()[0].base.clone());
         let done = stack.admin.act(|tree| {
             tree.perform(&Request {
@@ -438,6 +439,7 @@ async fn a_delete_and_its_roles_are_one_change() {
     let made = first.units.run(
         "a role",
         async {
+            let _turn = first.admin.a_turn();
             let made = first.admin.registers.roles.write(
                 "readers",
                 &json!({ "users": ["alice", "bob"],
