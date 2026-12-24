@@ -12,13 +12,17 @@ use std::path::Path;
 /// For `Settings::new`, wherever a test builds a whole service.
 #[tracing::instrument(level = "debug")]
 pub(crate) fn dials_nobody() -> HashMap<String, String> {
-    [
+    let mut env: HashMap<String, String> = [
         ("STS_DEVICES_ANDROID_STATUS_URL", ""),
         ("STS_RISK_BREACH_CHECK", "off"),
         ("STS_RISK_MDS_URL", ""),
     ]
     .map(|(name, value)| (name.to_string(), value.to_string()))
-    .into()
+    .into();
+    // The whole of the tests is run with units of work on and off.
+    let units = "STS_PERSISTENCE_ATOMIC_UNITS";
+    env.extend(std::env::var(units).map(|on| (units.to_string(), on)));
+    env
 }
 
 #[test]

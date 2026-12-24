@@ -585,7 +585,7 @@ impl OutboundDoor {
             timeout: of.idle,
             cap: of.cap,
         };
-        self.exchange_now(asked, of.into).await
+        unit::waiting(self.exchange_now(asked, of.into)).await
     }
 
     /// An HTTP request, and its answer whatever the status.

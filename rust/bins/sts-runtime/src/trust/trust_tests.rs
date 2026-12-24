@@ -458,7 +458,7 @@ async fn a_resumed_session_is_as_good_as_its_handshake() {
             json!({ "persistence": { "mode": "memory" },
                     "pki": { "paranoid": paranoid },
                     "tls": { "resumedChainWaitMs": 0 } }),
-            HashMap::new(),
+            crate::test_environment::dials_nobody(),
         );
         let stack = Stack::build(Arc::new(settings)).unwrap();
         stack.start().await.unwrap();

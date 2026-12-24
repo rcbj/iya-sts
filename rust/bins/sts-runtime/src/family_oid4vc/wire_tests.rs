@@ -55,10 +55,7 @@ pub(super) async fn start(more: Json) -> Running {
     for (group, values) in more.as_object().unwrap() {
         operator[group] = values.clone();
     }
-    // The whole of these tests is run with units of work on and off.
-    let units = "STS_PERSISTENCE_ATOMIC_UNITS";
-    let mut env = crate::test_environment::dials_nobody();
-    env.extend(std::env::var(units).map(|on| (units.to_string(), on)));
+    let env = crate::test_environment::dials_nobody();
     let settings = Arc::new(Settings::new(operator, env));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();

@@ -391,31 +391,51 @@ async fn a_moved_standing_ends_what_a_document_denies() {
             (json!({ "mode": "report-only" }), false),
             (json!({ "actions": step_up }), false),
         ] {
-            let what = format!("{atomic} {more}");
-            let stack = started(json!({
-                "persistence": { "mode": "memory", "atomicUnits": atomic },
-                "risk": { "assessSignIns": true },
-            }))
-            .await;
-            let id = signed_in(&stack).await;
-            let (status, _, said) = act(&stack, "save", risky(more)).await;
-            assert_eq!(status, 200, "{said}");
-            assert!(is_live(&stack, &id), "{what}");
-            endangered(&stack).await;
-            // What follows a change is done by nobody who waits.
-            for _ in 0..100 {
-                if ends != is_live(&stack, &id) {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            if !ends {
-                tokio::time::sleep(Duration::from_secs(1)).await;
-            }
-            assert_eq!(is_live(&stack, &id), !ends, "{what}");
-            stack.stop().await;
+            moved(atomic, more, ends).await;
         }
     }
+}
+
+/// Once it is so.
+async fn until(what: &str, so: impl Fn() -> bool) {
+    let wait = async {
+        while !so() {
+            tokio::task::yield_now().await;
+        }
+    };
+    let done = tokio::time::timeout(Duration::from_secs(20), wait).await;
+    assert!(done.is_ok(), "{what}");
+}
+
+async fn moved(atomic: bool, more: Json, ends: bool) {
+    let what = format!("{atomic} {more}");
+    let stack = started(json!({
+        "persistence": { "mode": "memory", "atomicUnits": atomic },
+        "risk": { "assessSignIns": true },
+    }))
+    .await;
+    let id = signed_in(&stack).await;
+    // A sign-in is assessed by nobody who waits: were it still under way,
+    // the standing it leaves would be the later one.
+    let here = stack.registry.default_realm();
+    until("the sign-in is assessed", || {
+        realm::run_sync(here.clone(), || {
+            stack.risk.engine.standing_of("ann").is_some()
+        })
+    })
+    .await;
+    let (status, _, said) = act(&stack, "save", risky(more)).await;
+    assert_eq!(status, 200, "{said}");
+    assert!(is_live(&stack, &id), "{what}");
+    endangered(&stack).await;
+    // Nor is what follows a change waited for.
+    if ends {
+        until(&what, || !is_live(&stack, &id)).await;
+    } else {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(is_live(&stack, &id), "{what}");
+    }
+    stack.stop().await;
 }
 
 /// Where a person stands is in the store, and the store does not answer:
