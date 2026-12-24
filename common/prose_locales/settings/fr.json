@@ -14959,6 +14959,22 @@
     "en": "1ed6103448f69e4f",
     "text": "Le nom d’utilisateur de la seule personne qui lit et signe le registre de responsabilité des agents du domaine dans le portail utilisateur. Vide, la valeur par défaut, personne ne le signe. Cela ne donne aucun droit sur un agent. Seul un administrateur de la sécurité peut modifier ce paramètre."
   },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "Personne qui répond des agents qui s’enregistrent eux-mêmes"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "Le nom d’utilisateur du propriétaire et parrain de chaque agent d’IA qui s’enregistre lui-même au point d’enregistrement des clients avec le membre agent_registration. Vide, la valeur par défaut, aucun agent ne s’enregistre lui-même et le membre n’est pas compris. Un tel agent est en attente et ne peut rien faire tant que son propriétaire ou un administrateur ne l’a pas activé. La politique de contrôle d’accès dit quels agents peuvent s’enregistrer. Seul un administrateur de sécurité peut le modifier."
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "Nombre maximal d’agents enregistrés en attente"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "Combien d’agents qui se sont enregistrés eux-mêmes peuvent être en attente en même temps. Au-delà, un enregistrement est refusé jusqu’à ce que certains soient activés ou terminés."
+  },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",
     "text": "Exporter la piste d’audit d’un agent (draft-sharif-agent-audit-trail-12)"

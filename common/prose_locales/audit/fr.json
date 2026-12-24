@@ -1263,6 +1263,10 @@
     "en": "526e50868f08b23d",
     "text": "Un justificatif d’un agent d’IA a été émis, renouvelé ou modifié"
   },
+  "audit.actions.agent.register.label": {
+    "en": "ec984861ea768568",
+    "text": "Un agent d’IA s’est enregistré lui-même et attend son activation"
+  },
   "audit.actions.agent.attestation.label": {
     "en": "355897f3f662ab17",
     "text": "Une attestation de charge de travail a été consignée pour un agent d’IA"

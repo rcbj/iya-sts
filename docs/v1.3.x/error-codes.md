@@ -5800,6 +5800,16 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0870` | An LDAP add, modify or rename wrote an agent, a delegation or a platform registration that names somebody by a DN this directory does not hold. It is refused, because the entry records who has the DN. Add the person, the group or the application first; in a service of several cells, write in the cell the person is homed in (#3028). | LDAP constraintViolation (19) |
 | `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold. Nothing was stored. In a service of several cells, name a person in the cell they are homed in (#3028). | — |
+| `STS-AGENT-0890` | The access-control policy does not let whoever sent a client registration register the agent it describes: by default only an agent described in a trusted software statement registers itself (#3309). | HTTP 403, access_denied |
+| `STS-AGENT-0891` | The agent_registration member of a client registration is not what version 1 of the extension defines. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
+| `STS-AGENT-0892` | A client registration named an owner or a sponsor for its agent outside a trusted software statement. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
+| `STS-AGENT-0893` | Another agent was registering itself in the realm at that moment. Nothing was registered (#3309). | HTTP 503 |
+| `STS-AGENT-0894` | An agent could not register itself: the claim that keeps such registrations one at a time, or the store behind it, did not answer. Nothing was registered (#3309). | HTTP 503 |
+| `STS-AGENT-0895` | An agent was not registered because agents.registrationsWaiting agents that registered themselves are pending already (#3309). | HTTP 503 |
+| `STS-AGENT-0896` | An agent registered itself as an instance of its software that has a client already. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
+| `STS-AGENT-0897` | The registration of an agent failed part way and was taken back, or the agent could not be made: the log line says why. Check that agents.registrationSponsor names an enabled person (#3309). | HTTP 503 |
+| `STS-AGENT-0898` | Part of an agent's registration that was taken back is still there. The log line names the agent and the client: end the one and delete the other (#3309). | — |
+| `STS-AGENT-0899` | The sponsor that a publisher named for an agent was not asked. The agent is registered, and the person agents.registrationSponsor names still answers for it (#3309). | — |
 
 ## STS-HWTOKEN
 

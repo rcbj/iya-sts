@@ -138,6 +138,8 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
   '*': {
     'unreadable-caller': UNREADABLE,
     'agent': NOT_AGENT,
+    'registrant': ['STS-AGENT-0890', 'An agent does not register itself ' +
+      'here in that way.'],
     'needs-write': NEEDS_WRITE,
     'security': NEEDS_SECURITY,
     'nobody': ['STS-AGENT-0410',

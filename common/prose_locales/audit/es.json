@@ -1263,6 +1263,10 @@
     "en": "526e50868f08b23d",
     "text": "Se emitió, rotó o cambió una credencial de un agente de IA"
   },
+  "audit.actions.agent.register.label": {
+    "en": "ec984861ea768568",
+    "text": "Un agente de IA se registró por sí mismo y espera su activación"
+  },
   "audit.actions.agent.attestation.label": {
     "en": "355897f3f662ab17",
     "text": "Se anotó una atestación de carga de trabajo para un agente de IA"

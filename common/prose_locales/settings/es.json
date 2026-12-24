@@ -14959,6 +14959,22 @@
     "en": "1ed6103448f69e4f",
     "text": "El nombre de usuario de la única persona que lee y firma el registro de responsabilidad de los agentes del dominio en el portal de usuario. Vacío, el valor predeterminado, nadie lo firma. No da ningún derecho sobre un agente. Solo un administrador de seguridad puede cambiarlo."
   },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "Persona que responde por los agentes que se registran solos"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "El nombre de usuario del propietario y patrocinador de cada agente de IA que se registra por sí mismo en el punto de registro de clientes con el miembro agent_registration. Vacío, el valor predeterminado, ningún agente se registra por sí mismo y el miembro no se entiende. Un agente así queda pendiente y no puede hacer nada hasta que su propietario o un administrador lo active. La política de control de acceso dice qué agentes pueden registrarse. Solo un administrador de seguridad puede cambiarlo."
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "Máximo de agentes registrados en espera"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "Cuántos agentes que se registraron por sí mismos pueden estar pendientes a la vez. Superado ese número, se rechaza el registro hasta que algunos se activen o se terminen."
+  },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",
     "text": "Exportar el registro de auditoría de un agente (draft-sharif-agent-audit-trail-12)"

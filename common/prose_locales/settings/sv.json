@@ -14959,6 +14959,22 @@
     "en": "1ed6103448f69e4f",
     "text": "Användarnamnet på den enda person som läser och undertecknar ansvarsredovisningen för sfärens agenter i användarportalen. Tomt, standardvärdet, undertecknar ingen den. Det ger ingen rätt över en agent. Bara en säkerhetsadministratör får ändra detta."
   },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "Person som ansvarar för agenter som registrerar sig själva"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "Användarnamnet på ägaren och sponsorn för varje AI-agent som registrerar sig själv vid slutpunkten för klientregistrering med medlemmen agent_registration. Tomt, standardvärdet, registrerar ingen agent sig själv och medlemmen förstås inte. En sådan agent är väntande och kan inte göra något förrän dess ägare eller en administratör aktiverar den. Åtkomstkontrollpolicyn säger vems agenter som får registrera sig. Bara en säkerhetsadministratör får ändra det."
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "Flest registrerade agenter som väntar"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "Hur många agenter som registrerat sig själva som får vara väntande samtidigt. Därutöver nekas en registrering tills några av dem har aktiverats eller avslutats."
+  },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",
     "text": "Exportera en agents granskningsspår (draft-sharif-agent-audit-trail-12)"

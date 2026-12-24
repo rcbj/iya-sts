@@ -811,6 +811,12 @@ class SoftwareStatement {
                           issuerKind: verified.issuerKind,
                           publisher: verified.publisher,
                           softwareId: verified.softwareId || '' },
+                          // Whether the publisher described the agent itself
+                          // (#3309): the merged metadata does not say who did.
+                          verified.trusted && verified.metadata &&
+                          Object.prototype.hasOwnProperty.call(
+                            verified.metadata, 'agent_registration')
+                            ? { agentRegistration: true } : {},
                           // NATIVE SSO (#130): what the statement ITSELF says
                           // — never the registration beside it — and only a
                           // trusted one; `applications.js` writes it.

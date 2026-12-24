@@ -14959,6 +14959,22 @@
     "en": "1ed6103448f69e4f",
     "text": "Der Benutzername der einen Person, die das Verantwortungsverzeichnis der Agenten des Vertrauensbereichs im Benutzerportal liest und unterzeichnet. Leer, die Vorgabe, unterzeichnet es niemand. Dies gibt kein Recht über einen Agenten. Nur ein Sicherheitsadministrator darf dies ändern."
   },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "Person, die für selbst registrierte Agenten verantwortlich ist"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "Der Benutzername des Eigentümers und Sponsors jedes KI-Agenten, der sich am Endpunkt für die Client-Registrierung mit dem Element agent_registration selbst registriert. Leer, die Vorgabe, registriert sich kein Agent selbst, und das Element wird nicht verstanden. Ein solcher Agent ist ausstehend und kann nichts tun, bis sein Eigentümer oder ein Administrator ihn aktiviert. Die Zugriffssteuerungsrichtlinie legt fest, wessen Agenten sich registrieren dürfen. Nur ein Sicherheitsadministrator darf dies ändern."
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "Höchstzahl wartender registrierter Agenten"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "Wie viele Agenten, die sich selbst registriert haben, gleichzeitig ausstehend sein dürfen. Darüber hinaus wird eine Registrierung abgelehnt, bis einige davon aktiviert oder beendet sind."
+  },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",
     "text": "Audit-Trail eines Agenten exportieren (draft-sharif-agent-audit-trail-12)"

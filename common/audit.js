@@ -1298,6 +1298,8 @@ const ACTIONS = [
   { action: 'agent.credential', category: 'admin',
     label: 'An AI agent\'s credential was issued, rotated or ' +
            'changed' },
+  { action: 'agent.register', category: 'admin',
+    label: 'An AI agent registered itself and waits to be activated' },
   { action: 'agent.attestation', category: 'admin',
     label: 'A workload attestation was recorded for an AI agent' },
   { action: 'agent.risk.assessed', category: 'admin',

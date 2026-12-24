@@ -2280,6 +2280,10 @@ class OAuth2Server {
     // endpoint, the endpoint is advertised — see registrationReachable().
     if (!self.registrationReachable()) {
       delete metadata.registration_endpoint;
+    } else {
+      // Our extension member, where the realm takes it (#3309).
+      Object.assign(metadata,
+        require('../common/agent_registration').advertised());
     }
     // RFC 9126: NO PAR ENDPOINT IS ADVERTISED WHERE IT IS SWITCHED OFF, for the
     // registration endpoint's reason one block up. Section 5 makes the member's
@@ -26216,6 +26220,18 @@ class OAuth2Server {
       return self.oauthError(res, 400, registrationCheck.error,
                         registrationCheck.description);
     }
+    // THE CLIENT OF AN AGENT THAT REGISTERS ITSELF (#3309): one extension
+    // member, and nothing changes for a registration without it.
+    const agentRegistration = require('../common/agent_registration');
+    const forAgent = agentRegistration.asked(metadata);
+    const agentRefused = forAgent &&
+      agentRegistration.refusal(metadata, resolved.statement);
+    if (agentRefused) {
+      errorCodes.mark(res, agentRefused.errorCode);
+      log.debug("Leaving OAuth2Server.registerClient(). No agent.");
+      return self.oauthError(res, agentRefused.status, agentRefused.error,
+                             agentRefused.description);
+    }
     // The prefix and both sizes are settings since 2026-09-12; the defaults are
     // the literals that were here. The secret and the registration access token
     // share a size because both ARE secrets and neither is weaker than the
@@ -26223,14 +26239,20 @@ class OAuth2Server {
     const secretBytes = Number(config.value('oauth2.registeredSecretBytes'));
     const clientId = String(config.value('oauth2.registeredClientIdPrefix') ||
                             '') +
-                     randomId(Number(
-                       config.value('oauth2.registeredClientIdBytes')) || 8);
+                     ((forAgent && agentRegistration.AgentRegistration
+                       .instance(metadata, resolved.statement)) ||
+                      randomId(Number(
+                        config.value('oauth2.registeredClientIdBytes')) || 8));
     // The management URI names the authorization server the client
     // registered at (#120): `/{id}/oauth2/register/{client_id}` for a named
     // one, which is where its RFC 7592 routes are.
     const record = self.clientRecord(self.asBaseOf(req), metadata, clientId,
                                      randomId(secretBytes),
                                      randomId(secretBytes));
+    if (forAgent) {
+      log.debug("Leaving OAuth2Server.registerClient(). For an agent.");
+      return self.registerAgentClient(res, record, resolved.statement);
+    }
     // Into the directory, under ou=applications. The response below is composed
     // from `record` rather than read back, because the two are the same object
     // and a read-back would only be able to differ.
@@ -26254,6 +26276,45 @@ class OAuth2Server {
               clientId +
               ".");
     log.debug("Leaving OAuth2Server.registerClient().");
+  }
+
+  /**
+   * Stores the client of an agent that registers itself, with the pending
+   * agent that holds it, and answers (#3309).
+   *
+   * @param res - the response
+   * @param record - the client's registration
+   * @param statement - the software statement as it was resolved, or null
+   * @returns a promise of the answer
+   */
+  private async registerAgentClient(res: Res, record: Json,
+                                    statement: Json): Promise<Json> {
+    const { log, applications, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.registerAgentClient().");
+    const agentRegistration = require('../common/agent_registration');
+    const member = agentRegistration.AgentRegistration.MEMBER;
+    const made = await agentRegistration.make({ metadata: record,
+      clientId: record.client_id,
+      store: function (agentId: string): Json {
+        record[member] = Object.assign({}, record[member],
+                                       { agent_id: agentId });
+        return applications.register(record.client_id, record,
+                                     { softwareStatement: statement });
+      } });
+    if (!made.ok) {
+      errorCodes.mark(res, made.errorCode);
+      log.debug("Leaving OAuth2Server.registerAgentClient(). Refused.");
+      return this.oauthError(res, made.status, made.error, made.description);
+    }
+    // The state is said once and not stored: it changes, and the
+    // registration does not.
+    const answer = Object.assign({}, record, { [member]:
+      Object.assign({}, record[member], { agent_status: 'pending' }) });
+    res.status(HttpStatus.CREATED).type('application/json')
+       .set('Cache-Control', 'no-store')
+       .send(JSON.stringify(answer, null, 2));
+    log.debug("Leaving OAuth2Server.registerAgentClient().");
+    return undefined;
   }
 
   private withRegisteredClient(req: Req, res: Res, handler: Json): Json {

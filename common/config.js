@@ -26837,6 +26837,25 @@ const SETTINGS = [
                  'portal. Empty, the default, nobody signs it. It gives ' +
                  'no right over an agent. Only a Security Administrator ' +
                  'may change it.' },
+  { key: 'agents.registrationSponsor', group: 'Agents',
+    label: 'Person who answers for agents that register themselves',
+    env: 'STS_AGENTS_REGISTRATION_SPONSOR', type: 'string', dflt: '',
+    maxLength: 256, runtime: true,
+    description: 'The username of the owner and sponsor of every AI agent ' +
+                 'that registers itself at the client registration ' +
+                 'endpoint, with the agent_registration member. Empty, the ' +
+                 'default, no agent registers itself and the member is not ' +
+                 'understood. Such an agent is pending and can do nothing ' +
+                 'until its owner or an administrator activates it. The ' +
+                 'access-control policy says whose agents may register. ' +
+                 'Only a Security Administrator may change it.' },
+  { key: 'agents.registrationsWaiting', group: 'Agents',
+    label: 'Most registered agents that wait',
+    env: 'STS_AGENTS_REGISTRATIONS_WAITING', type: 'int',
+    dflt: 20, min: 1, max: 1000, runtime: true,
+    description: 'How many agents that registered themselves may be pending ' +
+                 'at once. Past it, a registration is refused until some of ' +
+                 'them are activated or ended.' },
   { key: 'agents.auditTrailExport', group: 'Agents',
     label: 'Export an agent\'s audit trail ' +
            '(draft-sharif-agent-audit-trail-12)',

@@ -94,6 +94,9 @@ const OPERATION_SETTINGS = ['agents.operationClasses',
 // The setting that names who signs for the realm's agents (#3028).
 const ACCOUNTABLE_SETTING = 'agents.accountablePerson';
 
+// The setting that lets agents register themselves (#3309).
+const REGISTRATION_SETTING = 'agents.registrationSponsor';
+
 // The console pages a security change can be a write of — every `case` of
 // `classify()`. A caller may skip reading a body for any other page.
 // The gate knows an act only by an `:action` route, so an operation that is one
@@ -571,6 +574,10 @@ class SecurityOperations {
     } else if (names(ACCOUNTABLE_SETTING)) {
       answer = { kind: 'agent-operations', detail: ACCOUNTABLE_SETTING +
                  ' names who signs for the realm\'s agents' };
+    } else if (names(REGISTRATION_SETTING)) {
+      answer = { kind: 'agent-operations', detail: REGISTRATION_SETTING +
+                 ' lets agents register themselves, and names who answers ' +
+                 'for them' };
     }
     log.debug("Leaving SecurityOperations.settingChange(). " +
               (answer ? answer.kind : 'neither'));

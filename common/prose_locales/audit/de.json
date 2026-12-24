@@ -1263,6 +1263,10 @@
     "en": "526e50868f08b23d",
     "text": "Ein Berechtigungsnachweis eines KI-Agenten wurde ausgestellt, rotiert oder geändert"
   },
+  "audit.actions.agent.register.label": {
+    "en": "ec984861ea768568",
+    "text": "Ein KI-Agent hat sich selbst registriert und wartet auf die Aktivierung"
+  },
   "audit.actions.agent.attestation.label": {
     "en": "355897f3f662ab17",
     "text": "Für einen KI-Agenten wurde eine Workload-Attestierung aufgezeichnet"

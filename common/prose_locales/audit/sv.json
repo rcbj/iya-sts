@@ -1263,6 +1263,10 @@
     "en": "526e50868f08b23d",
     "text": "En AI-agents autentiseringsuppgift utfärdades, roterades eller ändrades"
   },
+  "audit.actions.agent.register.label": {
+    "en": "ec984861ea768568",
+    "text": "En AI-agent registrerade sig själv och väntar på att aktiveras"
+  },
   "audit.actions.agent.attestation.label": {
     "en": "355897f3f662ab17",
     "text": "En arbetslastattestering registrerades för en AI-agent"

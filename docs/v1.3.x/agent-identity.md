@@ -25,6 +25,7 @@ record, and each is read again when a token is issued.
 | Page | What it covers |
 |---|---|
 | [Agents](agents.md) | The directory entry: registration, lifecycle, credentials, hosts and holds |
+| [Agents that register themselves](agent-registration.md) | An extension of OAuth 2.0 Dynamic Client Registration, and its specification |
 | [Agent delegation](agent-delegation.md) | What a person, an application or an agent passes on, and its limits |
 | [Agent sessions and tokens](agent-tokens.md) | Execution sessions, token exchange, GNAP, WS-Trust, and the grants from outside the realm |
 | [Agent approvals](agent-approvals.md) | Asking a person before an action, once or for a recurring activity |

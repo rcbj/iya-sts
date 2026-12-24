@@ -1263,6 +1263,10 @@
     "en": "526e50868f08b23d",
     "text": "AI 代理的凭证被签发、轮换或更改"
   },
+  "audit.actions.agent.register.label": {
+    "en": "ec984861ea768568",
+    "text": "一个 AI 代理自行注册，正在等待激活"
+  },
   "audit.actions.agent.attestation.label": {
     "en": "355897f3f662ab17",
     "text": "为 AI 代理记录了一项工作负载证明"

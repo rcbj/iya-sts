@@ -1263,6 +1263,10 @@
     "en": "526e50868f08b23d",
     "text": "Inisyu, ni-rotate o binago ang kredensyal ng isang AI na ahente"
   },
+  "audit.actions.agent.register.label": {
+    "en": "ec984861ea768568",
+    "text": "Nagparehistro sa sarili ang isang AI agent at naghihintay na ma-activate"
+  },
   "audit.actions.agent.attestation.label": {
     "en": "355897f3f662ab17",
     "text": "Nagtala ng pagpapatunay ng workload para sa isang AI na ahente"

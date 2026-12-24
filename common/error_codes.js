@@ -27739,6 +27739,53 @@ const CODES = [
       'directory does not hold. Nothing was stored. In a service of several ' +
       'cells, name a person in the cell they are homed in (#3028).',
     spec: '' },
+  // Agents that register themselves (#3309): 0890 to 0899.
+  { code: 'STS-AGENT-0890',
+    summary: 'The access-control policy does not let whoever sent a client ' +
+      'registration register the agent it describes: by default only an ' +
+      'agent described in a trusted software statement registers itself ' +
+      '(#3309).',
+    spec: 'HTTP 403, access_denied' },
+  { code: 'STS-AGENT-0891',
+    summary: 'The agent_registration member of a client registration is not what ' +
+      'version 1 of the extension defines. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0892',
+    summary: 'A client registration named an owner or a sponsor for its agent ' +
+      'outside a trusted software statement. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0893',
+    summary: 'Another agent was registering itself in the realm at that moment. ' +
+      'Nothing was registered (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0894',
+    summary: 'An agent could not register itself: the claim that keeps such ' +
+      'registrations one at a time, or the store behind it, did not answer. ' +
+      'Nothing was registered (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0895',
+    summary: 'An agent was not registered because agents.registrationsWaiting ' +
+      'agents that registered themselves are pending already (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0896',
+    summary: 'An agent registered itself as an instance of its software that has a ' +
+      'client already. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0897',
+    summary: 'The registration of an agent failed part way and was taken back, or ' +
+      'the agent could not be made: the log line says why. Check that ' +
+      'agents.registrationSponsor names an enabled person (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0898',
+    summary: 'Part of an agent\'s registration that was taken back is still there. ' +
+      'The log line names the agent and the client: end the one and delete ' +
+      'the other (#3309).',
+    spec: '' },
+  { code: 'STS-AGENT-0899',
+    summary: 'The sponsor that a publisher named for an agent was not asked. The ' +
+      'agent is registered, and the person agents.registrationSponsor names ' +
+      'still answers for it (#3309).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

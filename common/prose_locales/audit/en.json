@@ -315,6 +315,7 @@
   "audit.actions.agent.sponsor.offer.label": "A person was asked to sponsor an AI agent whose sponsor left, or nobody could be",
   "audit.actions.agent.sponsor.answer.label": "A person accepted or declined to sponsor an AI agent",
   "audit.actions.agent.credential.label": "An AI agent's credential was issued, rotated or changed",
+  "audit.actions.agent.register.label": "An AI agent registered itself and waits to be activated",
   "audit.actions.agent.attestation.label": "A workload attestation was recorded for an AI agent",
   "audit.actions.agent.risk.assessed.label": "The risk of an AI agent was assessed",
   "audit.actions.agent.risk.compromised.label": "An AI agent was marked as compromised",

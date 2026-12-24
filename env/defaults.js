@@ -2099,6 +2099,8 @@ var config = {
     neverResources: "",              // Resources no agent may use
     reviewIntervalDays: 0,           // Review agents every (days)
     accountablePerson: "",           // Person who answers for the agents
+    registrationSponsor: "",         // Person who answers for agents that register themselves
+    registrationsWaiting: 20,        // Most registered agents that wait
     auditTrailExport: false,         // Export an agent's audit trail (draft-sharif-agent-audit-trail-12)
     decisionRetentionDays: 30,       // Keep decisions about agents (days)
     decisionsKept: 10000,            // Most decisions about agents kept

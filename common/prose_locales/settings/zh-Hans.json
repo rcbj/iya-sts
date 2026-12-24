@@ -14959,6 +14959,22 @@
     "en": "1ed6103448f69e4f",
     "text": "在用户门户中阅读并签署该领域代理问责记录的唯一人员的用户名。留空（默认）则无人签署。它不赋予对代理的任何权利。只有安全管理员可以更改。"
   },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "对自行注册的代理负责的人员"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "在客户端注册端点使用 agent_registration 成员自行注册的每个 AI 代理的所有者和担保人的用户名。留空（默认值）时，没有代理可以自行注册，也不识别该成员。这样的代理处于待定状态，在其所有者或管理员激活之前什么也不能做。访问控制策略规定谁的代理可以注册。只有安全管理员可以更改。"
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "等待中的已注册代理的最大数量"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "可以同时处于待定状态的自行注册代理的数量。超过后，注册会被拒绝，直到其中一些被激活或终止。"
+  },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",
     "text": "导出代理的审计记录（draft-sharif-agent-audit-trail-12）"

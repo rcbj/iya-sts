@@ -14959,6 +14959,22 @@
     "en": "1ed6103448f69e4f",
     "text": "Ang username ng nag-iisang taong bumabasa at lumalagda sa user portal ng talaan ng pananagutan sa mga ahente ng realm. Kapag blangko, ang default, walang lumalagda rito. Wala itong ibinibigay na karapatan sa isang ahente. Security Administrator lang ang makapagbabago nito."
   },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "Taong nananagot para sa mga agent na nagpaparehistro sa sarili"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "Ang username ng may-ari at sponsor ng bawat AI agent na nagpaparehistro sa sarili sa endpoint ng pagpaparehistro ng client gamit ang miyembrong agent_registration. Kung walang laman, ang default, walang agent na nagpaparehistro sa sarili at hindi nauunawaan ang miyembro. Nakabinbin ang ganitong agent at walang magagawa hanggang i-activate ito ng may-ari nito o ng isang administrator. Sinasabi ng patakaran sa kontrol ng access kung kaninong mga agent ang maaaring magparehistro. Security Administrator lang ang maaaring magbago nito."
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "Pinakamaraming nakarehistrong agent na naghihintay"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "Ilang agent na nagparehistro sa sarili ang maaaring sabay-sabay na nakabinbin. Kapag lumampas, tinatanggihan ang pagpaparehistro hanggang ma-activate o matapos ang ilan sa kanila."
+  },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",
     "text": "I-export ang audit trail ng isang ahente (draft-sharif-agent-audit-trail-12)"
