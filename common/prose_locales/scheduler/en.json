@@ -14,7 +14,7 @@
   "sched.jobs.agents.pause.title": "Agent pause rules",
   "sched.jobs.agents.pause.describe": "Suspends or quarantines each agent that has met one of its pause rules (#3028).",
   "sched.jobs.agents.records-retention.title": "Agent session retention",
-  "sched.jobs.agents.records-retention.describe": "Writes down the agent execution sessions that ended with their delegation, their agent or their time, and deletes ended sessions, exchange bindings, correlation rows and notices past their retention (#3028).",
+  "sched.jobs.agents.records-retention.describe": "Writes down the agent execution sessions that ended with their delegation, their agent or their time, and deletes ended sessions, exchange bindings, correlation rows, notices and superseded risk assessments past their retention (#3028).",
   "sched.jobs.agents.reviews.title": "Agent reviews",
   "sched.jobs.agents.reviews.describe": "Reminds the people of an agent two weeks before its review is due, and reports the review that is overdue (#3028).",
   "sched.jobs.attribute-sources.refresh.title": "Attribute sources: scheduled refresh",
