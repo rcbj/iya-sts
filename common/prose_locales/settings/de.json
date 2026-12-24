@@ -155,6 +155,14 @@
     "en": "1dda75e901fc49af",
     "text": "Wie viele Verbindungen ein HTTP-Listener zugleich offen hält; eine weitere wird geschlossen, sobald sie eintrifft. 0, der Standard, ist keine Grenze (der eigene von node)."
   },
+  "http.maxHeaderBytes|label": {
+    "en": "ef8a5a1db5a45f78",
+    "text": "Anfrage-Header höchstens (Bytes)"
+  },
+  "http.maxHeaderBytes|description": {
+    "en": "5381d246e0264bad",
+    "text": "Wie viele Bytes die Anfragezeile und alle Header einer Anfrage zusammen belegen dürfen, Cookies eingeschlossen; eine größere HTTP/1.1-Anfrage wird mit 431 beantwortet. 65536, der Standard, lässt Platz für ein Zugriffstoken und einen DPoP-Nachweis, die mit ML-DSA-87 signiert sind und zusammen etwa 18 KB groß sind. Für eine HTTP/2-Anfrage gilt dieselbe Grenze, wobei je Header 32 Bytes mehr zählen; darüber wird ihr Stream abgelehnt. Solange dies nicht gesetzt ist, entscheidet stattdessen ein --max-http-header-size in NODE_OPTIONS, das auch größer sein darf. Ein vorgeschalteter Proxy oder Load Balancer hat eine eigene Grenze, oft 8 KB. Eine neue Verbindung folgt einer Änderung sofort."
+  },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
     "text": "HTTP/2 anbieten"
@@ -16370,6 +16378,30 @@
   "listenerRevocation.maxConnections|description": {
     "en": "33c1557318481882",
     "text": "Für den Listener Widerruf (einfaches HTTP) allein: http.maxConnections. -1, der Standard, folgt http.maxConnections; jeder andere Wert gilt nur für diesen Listener. Wie viele Verbindungen ein HTTP-Listener zugleich offen hält; eine weitere wird geschlossen, sobald sie eintrifft. 0, der Standard, ist keine Grenze (die eigene von node)."
+  },
+  "listenerMain.maxHeaderBytes|label": {
+    "en": "10f17f31b858d3cb",
+    "text": "Hauptport: Anfrage-Header höchstens (Bytes)"
+  },
+  "listenerMain.maxHeaderBytes|description": {
+    "en": "ffb7bd472e7e5fc9",
+    "text": "Für den Hauptport-Listener allein: http.maxHeaderBytes. -1, der Standard, folgt http.maxHeaderBytes; jeder andere Wert gilt nur für diesen Listener. Wie viele Bytes die Anfragezeile und alle Header einer Anfrage zusammen belegen dürfen, Cookies eingeschlossen; eine größere HTTP/1.1-Anfrage wird mit 431 beantwortet. 65536, der Standard, lässt Platz für ein Zugriffstoken und einen DPoP-Nachweis, die mit ML-DSA-87 signiert sind und zusammen etwa 18 KB groß sind. Für eine HTTP/2-Anfrage gilt dieselbe Grenze, wobei je Header 32 Bytes mehr zählen; darüber wird ihr Stream abgelehnt. Solange dies nicht gesetzt ist, entscheidet stattdessen ein --max-http-header-size in NODE_OPTIONS, das auch größer sein darf. Ein vorgeschalteter Proxy oder Load Balancer hat eine eigene Grenze, oft 8 KB. Eine neue Verbindung folgt einer Änderung sofort."
+  },
+  "listenerDebugger.maxHeaderBytes|label": {
+    "en": "c476219af5ae7485",
+    "text": "Protokoll-Debugger: Anfrage-Header höchstens (Bytes)"
+  },
+  "listenerDebugger.maxHeaderBytes|description": {
+    "en": "3b92eca227ba712a",
+    "text": "Für den Protokoll-Debugger-Listener allein: http.maxHeaderBytes. -1, der Standard, folgt http.maxHeaderBytes; jeder andere Wert gilt nur für diesen Listener. Wie viele Bytes die Anfragezeile und alle Header einer Anfrage zusammen belegen dürfen, Cookies eingeschlossen; eine größere HTTP/1.1-Anfrage wird mit 431 beantwortet. 65536, der Standard, lässt Platz für ein Zugriffstoken und einen DPoP-Nachweis, die mit ML-DSA-87 signiert sind und zusammen etwa 18 KB groß sind. Für eine HTTP/2-Anfrage gilt dieselbe Grenze, wobei je Header 32 Bytes mehr zählen; darüber wird ihr Stream abgelehnt. Solange dies nicht gesetzt ist, entscheidet stattdessen ein --max-http-header-size in NODE_OPTIONS, das auch größer sein darf. Ein vorgeschalteter Proxy oder Load Balancer hat eine eigene Grenze, oft 8 KB. Eine neue Verbindung folgt einer Änderung sofort."
+  },
+  "listenerRevocation.maxHeaderBytes|label": {
+    "en": "c5cf076ff2ada812",
+    "text": "Widerruf (einfaches HTTP): Anfrage-Header höchstens (Bytes)"
+  },
+  "listenerRevocation.maxHeaderBytes|description": {
+    "en": "134a1f8be00168cf",
+    "text": "Für den Listener Widerruf (einfaches HTTP) allein: http.maxHeaderBytes. -1, der Standard, folgt http.maxHeaderBytes; jeder andere Wert gilt nur für diesen Listener. Wie viele Bytes die Anfragezeile und alle Header einer Anfrage zusammen belegen dürfen, Cookies eingeschlossen; eine größere HTTP/1.1-Anfrage wird mit 431 beantwortet. 65536, der Standard, lässt Platz für ein Zugriffstoken und einen DPoP-Nachweis, die mit ML-DSA-87 signiert sind und zusammen etwa 18 KB groß sind. Für eine HTTP/2-Anfrage gilt dieselbe Grenze, wobei je Header 32 Bytes mehr zählen; darüber wird ihr Stream abgelehnt. Solange dies nicht gesetzt ist, entscheidet stattdessen ein --max-http-header-size in NODE_OPTIONS, das auch größer sein darf. Ein vorgeschalteter Proxy oder Load Balancer hat eine eigene Grenze, oft 8 KB. Eine neue Verbindung folgt einer Änderung sofort."
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",
