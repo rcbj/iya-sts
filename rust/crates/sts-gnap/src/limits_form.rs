@@ -25,6 +25,98 @@ pub fn field(token: usize, right: usize, member: &str) -> String {
     format!("lim_t{token}r{right}_{member}")
 }
 
+/// `controls()`: one right's limits as the controls [`lowered`] reads back,
+/// or '' for a right without any. `esc` is the page's escaper.
+#[tracing::instrument(level = "debug", skip(limits, esc))]
+pub fn controls(
+    limits: &Json,
+    token: usize,
+    right: usize,
+    esc: &dyn Fn(&str) -> String,
+) -> String {
+    if !limits.is_object() {
+        return String::new();
+    }
+    let input = |member: &str, value: &str, mode: &str| {
+        format!(
+            "<input name=\"{}\" value=\"{}\" inputmode=\"{mode}\" \
+             size=\"24\">",
+            field(token, right, member),
+            esc(value)
+        )
+    };
+    let said = |member: &str| js::string(&limits[member]);
+    let mut out = String::new();
+    for row in limits::rows(limits) {
+        let member = js::string(&row["member"]);
+        let control = match member.as_str() {
+            "amount" => format!(
+                "at most {} {}",
+                input("amount", &said("amount"), "decimal"),
+                esc(&js::or_empty(limits.get("currency")))
+            ),
+            // Drawn beside the amount; a currency never changes.
+            "currency" => continue,
+            "count" => format!(
+                "at most {} operations",
+                input("count", &said("count"), "numeric")
+            ),
+            "receiver" => {
+                let name = field(token, right, "receiver");
+                let all = limits::receivers_of(limits).unwrap_or_default();
+                let boxes: Vec<String> = all
+                    .iter()
+                    .map(|one| {
+                        let one = esc(one);
+                        format!(
+                            "<label><input type=\"checkbox\" \
+                             name=\"{name}\" value=\"{one}\" checked> \
+                             {one}</label>"
+                        )
+                    })
+                    .collect();
+                format!(
+                    "<input type=\"hidden\" name=\"{}\" value=\"1\">only \
+                     to {}",
+                    field(token, right, "receiverShown"),
+                    boxes.join(" ")
+                )
+            }
+            "interval" => format!(
+                "resetting on {} <span class=\"sub\">(ISO 8601: \
+                 R[n]/start/period; a longer period or fewer repetitions is \
+                 lower)</span>",
+                input("interval", &said("interval"), "text")
+            ),
+            "window" if limits["window"].is_object() => {
+                let end = |name: &str| {
+                    let held = js::or_empty(limits["window"].get(name));
+                    input(name, &held, "text")
+                };
+                format!(
+                    "not before {} and not after {}",
+                    end("notBefore"),
+                    end("notAfter")
+                )
+            }
+            _ => format!(
+                "{} <span class=\"sub\">(the API's own; it cannot be \
+                 changed here)</span>",
+                esc(&format!(
+                    "{} {}",
+                    js::string(&row["label"]),
+                    js::string(&row["value"])
+                ))
+            ),
+        };
+        out.push_str(&format!("<div>{control}</div>"));
+    }
+    format!(
+        "<div class=\"limits\"><span>Limits \u{2014} you may lower any of \
+         them, never raise one:</span>{out}</div>"
+    )
+}
+
 fn digits(text: &str, most: usize) -> bool {
     (1..=most).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
 }

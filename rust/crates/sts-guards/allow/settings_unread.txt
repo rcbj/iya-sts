@@ -183,7 +183,6 @@ oauth2.idTokenCertificateHeader
 oauth2.introspectionCertificateHeader
 oauth2.refreshTokenCertificateHeader
 oauth2.userinfoCertificateHeader
-oid4vci.trustedListCertificateHeader
 
 [fixed] OAuth agent | the keys and algorithms are those built in
 keys.signerModel
@@ -194,7 +193,6 @@ oauth2.requestObjectEncryptionCurve
 oauth2.requestObjectEncryptionKeyBits
 oauth2.signedMetadataCacheS
 oid4vci.offerUsername
-oid4vci.requestEncryptionKeyBits
 
 [fixed] units agent | what the pull and the units wait and keep is built in
 persistence.changeLogRetentionS
@@ -288,20 +286,6 @@ profilePhoto.cacheFederated
 
 [feature] directory agent | risk scoring and its datasets
 
-[feature] directory agent | reports
-report.artifactBytesPerPerson
-report.artifactRetentionS
-report.artifactsPerPerson
-report.asyncMaxBytes
-report.asyncMaxMs
-report.jobRetentionS
-report.maxConcurrentPerRealm
-report.maxConcurrentPerSubject
-report.pdfMaxPages
-report.pdfMaxRows
-report.syncMaxBytes
-report.syncMaxMs
-
 [feature] directory agent | the forwarded copy of CSP reports
 cspReports.forwardUrl
 
@@ -324,29 +308,6 @@ scimClient.sweepS
 scimClient.timeoutMs
 
 [feature] Villanelle | OpenID Federation
-
-[feature] Villanelle | the AuthZEN API and its access requests
-authzen.accessRequestActor
-authzen.accessRequestActorAssertions
-authzen.accessRequestActorRouting
-authzen.accessRequestBulk
-authzen.accessRequestBulkCallbacks
-authzen.accessRequestCatalogItemFields
-authzen.accessRequestCatalogScopes
-authzen.accessRequestCatalogs
-authzen.accessRequestDenialLifetimeS
-authzen.accessRequestDisplay
-authzen.accessRequestEmergencyS
-authzen.accessRequestLifetimeS
-authzen.accessRequestMaxApprovalS
-authzen.accessRequestMaxBulkItems
-authzen.accessRequestMaxDenials
-authzen.accessRequestMaxPending
-authzen.accessRequestRetryAfterS
-authzen.accessRequestSignals
-authzen.accessRequestStandingCallbacks
-authzen.callbackAttempts
-authzen.callbackBackoffS
 
 [feature] Villanelle | announcements
 ssf.announcementMaxChars
@@ -438,10 +399,6 @@ oauth2.claimsAggregation
 [feature] OAuth agent | Enterprise Extensions, their claims for everybody
 oauth2.enterpriseClaimsAlways
 
-[feature] OAuth agent | the VC API, the trusted list and the wallet of another device
-oid4vci.trustedListLifetimeH
-oid4vci.trustedListTerritory
-
 [feature] trust agent | keys kept in an HSM
 keys.pkcs11CompositeKeys
 keys.pkcs11GenerateKey
@@ -470,9 +427,6 @@ tls.mainPortSharedTickets
 tls.sessionTicketRotationS
 
 [feature] SPIFFE agent | the attestation of a container
-spiffe.dockerApiVersion
-spiffe.dockerPodmanSocketPath
-spiffe.dockerPodmanSocketPathTemplate
 spiffe.dockerSigstoreAllowedRegistries
 spiffe.dockerSigstoreIgnoreAttestations
 spiffe.dockerSigstoreIgnoreSct
@@ -481,7 +435,6 @@ spiffe.dockerSigstoreSkipTlog
 spiffe.dockerSigstoreSkippedImages
 spiffe.dockerSigstoreTufRefreshS
 spiffe.dockerSigstoreTufUrl
-spiffe.dockerSocketPath
 
 [unchecked] directory agent | product asks nobody for attested hardware at a sign-in
 

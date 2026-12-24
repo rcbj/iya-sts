@@ -120,6 +120,24 @@ pub struct OutboundAnswer {
     pub expires: String,
 }
 
+/// Why a local API gave no document; `refused` where it answered that it
+/// will not (a 4xx), which asking again does not change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalFailure {
+    pub refused: bool,
+    pub why: String,
+}
+
+/// `requestLocalSocket()`: a GET over a Unix socket the administrator named.
+#[async_trait]
+pub trait LocalApi: Send + Sync {
+    async fn get(
+        &self,
+        socket: &str,
+        path: &str,
+    ) -> Result<Vec<u8>, LocalFailure>;
+}
+
 /// The outbound door (`federation/federation_http.ts`). `Err` is its `why`,
 /// for a refusal, a failure and any status that is not a success.
 #[async_trait]

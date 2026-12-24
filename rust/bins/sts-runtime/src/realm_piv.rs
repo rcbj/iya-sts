@@ -33,7 +33,6 @@ pub struct TokenSlot(OnceLock<Arc<Recorder>>);
 
 impl TokenSlot {
     #[tracing::instrument(level = "debug", skip_all)]
-    #[allow(dead_code)] // until the register of hardware tokens is here
     pub(crate) fn fill(&self, record: Arc<Recorder>) {
         if self.0.set(record).is_err() {
             tracing::error!(
@@ -152,9 +151,7 @@ impl PivDoor for RealmPiv {
     fn record_token(&self, token: &Json) -> Result<(), String> {
         match self.tokens.0.get() {
             Some(record) => record(token),
-            None => Err("this runtime has no register of hardware tokens \
-                         yet"
-            .to_string()),
+            None => Err("no register of hardware tokens was given".into()),
         }
     }
 }

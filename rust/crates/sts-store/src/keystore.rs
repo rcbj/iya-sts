@@ -987,7 +987,7 @@ impl DataKeys {
     /// its row ([`DataKeys::settle`]) before anything sealed under it.
     /// Whether one is held.
     pub fn ensure_dek(&self, label: &str, realm: &str) -> bool {
-        self.kek.is_some()
+        self.sealed()
             && self
                 .active("service", &dek_realm(realm), &dek_class(label))
                 .is_some()

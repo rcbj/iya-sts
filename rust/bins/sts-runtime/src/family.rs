@@ -161,6 +161,8 @@ pub struct FamilyDeps {
     pub binding: Arc<sts_authn::device_bound::DeviceBound>,
     /// Where the registers say what changed; Shared Signals hears it.
     pub signals: crate::account_events::Signals,
+    /// Where a card's attestation is told to the register of its tokens.
+    pub attested: Arc<crate::realm_piv::TokenSlot>,
     /// The mail channel, for what a family tells a person.
     pub mail: Arc<crate::mail::MailChannel>,
     /// The claims a token is issued with.

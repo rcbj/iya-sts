@@ -79,23 +79,42 @@ impl Devices for NoDevices {
     }
 }
 
-/// A realm with no anchor for a card and no Kerberos realm.
-struct NoCards;
+/// The realm's cards: any attestation chains to an anchor, or none does
+/// before a test says so; and the tokens recorded, or a register that takes
+/// none.
+#[derive(Default)]
+pub struct Cards {
+    pub trusted: std::sync::atomic::AtomicBool,
+    pub unread: std::sync::atomic::AtomicBool,
+    pub tokens: Mutex<Vec<Json>>,
+}
 
 #[async_trait::async_trait]
-impl sts_enroll::ports::PivDoor for NoCards {
+impl sts_enroll::ports::PivDoor for Cards {
     async fn path(
         &self,
-        _: &[u8],
-        _: &[Vec<u8>],
+        slot: &[u8],
+        above: &[Vec<u8>],
     ) -> Result<sts_enroll::ports::PivPath, String> {
-        Err("no anchor".to_string())
+        if !self.trusted.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("no anchor".to_string());
+        }
+        let mut chain = vec![slot.to_vec()];
+        chain.extend(above.iter().cloned());
+        Ok(sts_enroll::ports::PivPath {
+            chain,
+            source: "configured",
+        })
     }
     fn principal(&self, _: &str) -> Option<sts_enroll::ports::PrincipalSan> {
         None
     }
-    fn record_token(&self, _: &Json) -> Result<(), String> {
-        Err("no register".to_string())
+    fn record_token(&self, token: &Json) -> Result<(), String> {
+        if self.unread.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("the register could not be read".to_string());
+        }
+        self.tokens.lock().unwrap().push(token.clone());
+        Ok(())
     }
 }
 
@@ -335,10 +354,15 @@ pub struct World {
     pub est: Arc<Est>,
     pub scep: Arc<Scep>,
     pub fields: Arc<Fields>,
+    pub cards: Arc<Cards>,
 }
 
 pub fn world() -> World {
-    let settings = Arc::new(Settings::new(json!({}), HashMap::new()));
+    world_with(json!({}))
+}
+
+pub fn world_with(set: Json) -> World {
+    let settings = Arc::new(Settings::new(set, HashMap::new()));
     let mode = Arc::new(Mode::new(settings.clone()));
     let registry = Arc::new(RealmRegistry::new(Arc::new(
         SettingsEnvironment::new(settings.clone(), Vec::new()),
@@ -366,6 +390,7 @@ pub fn world() -> World {
     );
     directory.add("person", "bobw", &[("mail", &["bobw@example.test"])]);
     let quiet = Arc::new(Quiet);
+    let cards = Arc::new(Cards::default());
     let told = Arc::new(Told::default());
     let fields = Arc::new(Fields {
         authority: authority.clone(),
@@ -383,7 +408,7 @@ pub fn world() -> World {
         passwords: Arc::new(AnyPassword),
         crypto: CryptoPool::start(2, 64).unwrap(),
         devices: Arc::new(NoDevices),
-        piv: Arc::new(NoCards),
+        piv: cards.clone(),
         roster: Arc::new(NoRoster),
         gate: Arc::new(Declares),
         fields: fields.clone(),
@@ -405,6 +430,7 @@ pub fn world() -> World {
         core,
         directory,
         fields,
+        cards,
     }
 }
 

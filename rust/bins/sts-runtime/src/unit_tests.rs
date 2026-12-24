@@ -72,13 +72,26 @@ pub(crate) async fn stack(atomic: bool) -> (Arc<Stack>, Arc<Failing>) {
 }
 
 async fn stack_with(atomic: bool, threads: Json) -> (Arc<Stack>, Arc<Failing>) {
+    // The sweep of sessions is a test's to run, not the schedule's, which
+    // runs every job once as it starts.
+    let jobs = json!({ "disabledJobs": sts_authn::job::SESSION_EXPIRY_JOB });
+    stack_of(atomic, threads, jobs).await
+}
+
+/// A service whose jobs do not run: for a test that writes rows of its own
+/// making into every store, which a job's clean-up finds old and takes out.
+async fn stack_without_jobs() -> (Arc<Stack>, Arc<Failing>) {
+    stack_of(true, json!({}), json!({ "enabled": false })).await
+}
+
+async fn stack_of(
+    atomic: bool,
+    threads: Json,
+    scheduler: Json,
+) -> (Arc<Stack>, Arc<Failing>) {
     let settings = Settings::new(
-        // The sweep of sessions is a test's to run, not the schedule's,
-        // which runs every job once as it starts.
         json!({ "persistence": { "mode": "memory", "atomicUnits": atomic },
-                "scheduler": { "disabledJobs":
-                               sts_authn::job::SESSION_EXPIRY_JOB },
-                "threads": threads }),
+                "scheduler": scheduler, "threads": threads }),
         crate::test_environment::dials_nobody(),
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
@@ -907,7 +920,7 @@ fn settled(
 /// it is an array or an object, which are one process's own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_declared_store_does_what_it_declares() {
-    let (stack, _) = stack(true).await;
+    let (stack, _) = stack_without_jobs().await;
     let mut asked = 0;
     for h in stack.handles.handles() {
         if !matches!(h.shape, "map" | "shared-map") {
@@ -967,7 +980,7 @@ async fn every_declared_store_does_what_it_declares() {
 /// refused for it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_request_does_not_lose_to_who_means_the_same() {
-    let (stack, _) = stack(true).await;
+    let (stack, _) = stack_without_jobs().await;
     let gone = |handle: &'static str| (handle, "one", None, None);
     let mark = |at: i64| Some(json!({ "mark": "m", "at": at }));
     for (name, key, first, second) in [

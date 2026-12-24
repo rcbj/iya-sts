@@ -1447,3 +1447,21 @@ On the cutover release's list (D21) as well.
   the credential opened end. Node's self-service door does neither.
 * **A person who ends one of their sessions there is the one who ended it.**
   The session's end names the user as its initiator; Node names the system.
+* **A certificate on an attested card is given out with the card's token or
+  not at all.** Where the register of hardware tokens cannot take the token,
+  the request is refused with 503 and the certificate is taken back; Node
+  gives the certificate out and logs that it earns no hardware claim.
+* **A requested deletion removes nothing yet.** The page and the answer say
+  that the account is removed after the retention period, in words both
+  servers share. The Rust server disables the account and keeps the request,
+  as Node does, and runs no job that removes it: that waits for the inactive
+  state of an account (#3183).
+
+### 11.12 A difference while image signatures are not verified
+
+For as long as the Sigstore verifier is not ported (the eight
+`spiffe.dockerSigstore…` settings nothing reads):
+
+* **With `spiffe.dockerSigstoreEnabled` on, the `docker` workload attestor
+  refuses a process in any container**, and with it the connection. It has no
+  verifier, and an image nobody verified must not have selectors.

@@ -9,12 +9,8 @@
 //! signed in, the launch is noted on their session, and the browser is sent
 //! to the client's `initiate_login_uri`. No token leaves here.
 //!
-//! SAML goes on to its own endpoint, which signs the person in and holds
-//! the application to its own rules.
-//!
-//! NOT CONNECTED: WS-Federation, whose own endpoint for this is not in the
-//! runtime. Everything `/launch` checks is checked, and then the person is
-//! told to start at the application.
+//! SAML and WS-Federation go on to their own endpoint, which signs the
+//! person in and holds the application to its own rules.
 
 use std::sync::Arc;
 
@@ -321,7 +317,7 @@ impl Launch {
             )
             .of(row.id));
         }
-        if row.id == "saml2" || row.id == "saml11" {
+        if row.id != "oidc" {
             let there = links::endpoint_url(
                 &arrived.base,
                 &app.view,
@@ -335,25 +331,6 @@ impl Launch {
                 row.label
             );
             return Ok(go(&there));
-        }
-        if row.id != "oidc" {
-            tracing::warn!(
-                "launch: \"{}\" was not started in {}: this runtime does \
-                 not answer the endpoint it starts at.",
-                app.identifier,
-                row.label
-            );
-            return Err(Refused::new(
-                codes::STS_LAUNCH_0005,
-                403,
-                "This application cannot be started from here",
-                format!(
-                    "A {} sign-in is not started here yet. Start the \
-                     sign-in at the application.",
-                    row.label
-                ),
-            )
-            .of(row.id));
         }
         // An address nobody registered is refused and not dropped, so
         // whoever built the link learns it was not used.
