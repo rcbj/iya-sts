@@ -2064,6 +2064,7 @@ export = {
   SIGN_IN_ALERT_KINDS: SIGN_IN_ALERT_KINDS,
   addressChanged: slot.forward('addressChanged'),
   accessRequested: slot.forward('accessRequested'),
+  umaApprovalRequested: slot.forward('umaApprovalRequested'),
   authzenAccessRequested: slot.forward('authzenAccessRequested'),
   authzenAccessRevoked: slot.forward('authzenAccessRevoked'),
   postLoginReminder: slot.forward('postLoginReminder'),
