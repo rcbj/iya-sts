@@ -324,6 +324,78 @@ function childMain() {
     note(TokenStanding.refusal({ jti: 'x' }, 'no-such-realm-' + stamp) ===
          'unreadable', '4. a realm that is gone is not one that says yes');
 
+    // AN AGENT WORKS IN ONE REALM (#3028): its token stands at home and at
+    // no other realm, by whatever name the token gives it. Who is an agent
+    // is the register's answer, given here for it.
+    const agentsModule = require(ROOT_DIR + '/common/agents');
+    const realIsAgent = agentsModule.actorIsAgent;
+    const known = person('agentless');
+    const knownToken = await mint('', known);
+    const seenIn = [];
+    let answer = function () { return false; };
+    agentsModule.actorIsAgent = function (actor) {
+      seenIn.push(realms.currentId());
+      return answer(actor);
+    };
+    const knownReport = await inDefault(function () {
+      return oauth2.accessTokenAsync(base, { audience: base + '/report-api',
+        scope: 'report:admin', client_id: 'sts-report', username: known,
+        sub: helpers.subjectForName(known), jkt: DPOP.jkt });
+    });
+    BOUND[knownReport] = true;
+    const elsewhere = async function () {
+      const out = [];
+      for (const [token, path] of [[knownToken, '/admin-api/groups?per=1'],
+        [knownReport, '/report-api/catalog']]) {
+        out.push([await call(port, 'GET', path, token),
+          await call(port, 'GET', '/realm/' + OTHER + path, token)]);
+      }
+      return out;
+    };
+    const notAgent = await elsewhere();
+    note(notAgent.every(function (pair) {
+      return pair[1].status !== HttpStatus.UNAUTHORIZED;
+    }) && notAgent[0][1].status === HttpStatus.OK,
+         '4. who is no agent reaches another realm as before',
+         notAgent.map(said).join(' / '));
+    note(seenIn.length > 0 && seenIn.every(function (id) {
+      return id === realms.DEFAULT_ID;
+    }), '4. and it is asked of the realm that issued the token',
+         JSON.stringify(seenIn));
+    answer = function (actor) { return actor.name === known; };
+    const isAgent = await elsewhere();
+    note(isAgent[0][0].status === HttpStatus.OK && isAgent.every(
+      function (pair) {
+        return pair[0].status === notAgent[isAgent.indexOf(pair)][0].status &&
+          pair[1].status === HttpStatus.UNAUTHORIZED &&
+          pair[1].json.error === 'invalid_token';
+      }), '4. an agent\'s token stands in its realm and is refused in ' +
+          'another, by the management API and the report API',
+         isAgent.map(said).join(' / '));
+    answer = function () { throw new Error('a test: it cannot be read'); };
+    const unsure = await elsewhere();
+    note(unsure[0][0].status === HttpStatus.OK && unsure.every(
+      function (pair) {
+        return pair[1].status === HttpStatus.SERVICE_UNAVAILABLE;
+      }), '4. and a register that cannot be read refuses 503 there',
+         unsure.map(said).join(' / '));
+    // By every name a token gives: its subject, its client, its actors.
+    const asks = [];
+    answer = function (actor) {
+      asks.push(actor);
+      return false;
+    };
+    TokenStanding.refusal({ jti: 'y-' + stamp, sub: 'urn:x', username: 'u',
+      client_id: 'c', act: { sub: 'urn:sts:client:a',
+        act: { sub: 'urn:sts:client:b' } } }, realms.DEFAULT_ID, OTHER);
+    note(asks.length === 1 && asks[0].sub === 'urn:x' &&
+         asks[0].clientId === 'c' &&
+         ['urn:sts:client:a', 'urn:sts:client:b'].every(function (one) {
+           return asks[0].parties.indexOf(one) >= 0;
+         }), '4. asked of the subject, the client and every actor',
+         JSON.stringify(asks));
+    agentsModule.actorIsAgent = realIsAgent;
+
     // The report API, for a token that ends.
     const reports = function () {
       return Promise.all(['', '/realm/' + OTHER].map(function (prefix) {
