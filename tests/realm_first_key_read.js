@@ -22,6 +22,8 @@
 //      with the current and the next key of each post-quantum algorithm
 //   D  and a signature whose use case asks for its certificate waits for it,
 //      and carries it
+//   E  the two hourly jobs that read a realm's key set make none, on the loop
+//      or off it, and take the realm once it has one
 //
 // In a CHILD: the whole stack, with its certificate authority started.
 // ===========================================================================
@@ -179,6 +181,23 @@ function childMain() {
          'D1. a signature whose use case asks for the certificate waits for ' +
          'it and carries it', 'early=' + early + ' ' +
          Object.keys(header).join());
+
+    // ---- E. the jobs that come by before the realm has keys ---------------
+    const renewal = require(ROOT_DIR + '/common/key_renewal');
+    realms.create({ id: 'rfk-e', name: 'rfk-e' });
+    onLoop.length = 0;
+    const early1 = await renewal.rotateCredentialSignersDue('rfk-e');
+    const early2 = await renewal.rotateEncryptionKeysDue('rfk-e');
+    note(!held('rfk-e') && onLoop.length === 0 &&
+         !early1.rotated.length && !early2.rotated.length,
+         'E1. neither key renewal job makes a new realm its first keys',
+         onLoop.length + ' ' + early1.summary + ', ' + early2.summary);
+    await helpers.prepareKeySet('rfk-e', { awaitCertificate: false });
+    const later1 = await renewal.rotateCredentialSignersDue('rfk-e');
+    const later2 = await renewal.rotateEncryptionKeysDue('rfk-e');
+    note(later1.summary !== early1.summary && later2.summary !==
+         early2.summary, 'E2. and each takes the realm once it has them',
+         later1.summary + ', ' + later2.summary);
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
   })().catch(function (e) {

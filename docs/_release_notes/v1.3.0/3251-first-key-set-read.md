@@ -2,6 +2,7 @@
 title: "The first read of a new realm's signing keys no longer waits for certificates"
 kind: fixed
 issue: 3251
+pr: 3281
 ---
 
 The first request for a new realm's JWKS waited until a certificate had been

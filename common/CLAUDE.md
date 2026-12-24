@@ -19983,6 +19983,11 @@ store of kid → instant), because neither kind of key records when it was
 made and a stored row is never changed. So the first run after an upgrade
 rotates nothing. `tests/key_renewal.js` A, D and E hold it.
 
+**THE LAST TWO MAKE NO REALM ITS FIRST KEYS** (#3251): they ask
+`helpers.keySetIfMade()`, as the signing rotation does, and a realm with no
+set waits for their next turn. `.of()` made the whole set on the event loop
+for a realm created a moment before. `tests/realm_first_key_read.js` E.
+
 ## `claim_locales.ts`: A STORED LANGUAGE OF EIGHT CLAIMS (#1328)
 
 OpenID Connect Core 1.0 section 5.2. `claims_locales` is a preference list
