@@ -40,6 +40,7 @@ import helpers = require('../common/helpers');
 import functions = require('./xacml_functions');
 import model = require('./xacml_model');
 import templates = require('./xacml_templates');
+import AgentClassRule = require('./agent_class_rule');
 
 type Json = any;
 
@@ -479,7 +480,8 @@ class AgentBoundary {
                    one[0] !== 'never' ? [] : [{
                      attributeId: CLEAR, category: null, issuer: null,
                      expression: AgentBoundary.outside(FACT.WANTED,
-                       FACT.FORBIDDEN) }]) }],
+                       FACT.FORBIDDEN) }]) }].concat(
+                 one[0] === 'approval' ? [AgentClassRule.approval(B)] : []),
                advice: [] };
     });
     rules.push({ id: id + ':rule:delegated', effect: model.EFFECT.PERMIT,

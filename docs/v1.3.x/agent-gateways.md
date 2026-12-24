@@ -37,7 +37,7 @@ Alice's assistant may read payroll. Paying somebody needs her approval.
 | 2 | The agent's OAuth client is recorded as its credential, and its gateway as its host | An unknown host is refused |
 | 3 | Alice [delegates](agent-delegation.md) `payroll.read` and `payroll.pay` for the payroll audience, with an end date and `approval` set to `ciba` | A scope she does not hold is refused |
 | 4 | The gateway opens an [execution session](agent-tokens.md#execution-sessions) | A session is not a permission |
-| 5 | The agent asks to pay. Alice [approves](agent-approvals.md) that payment on her phone | Without her answer, no token |
+| 5 | The agent asks to pay. The gateway is told that [a person has to approve it](agents.md#why-it-was-decided), and asks for that. Alice [approves](agent-approvals.md) that payment on her phone | Without her answer, no token |
 | 6 | The gateway [exchanges](agent-tokens.md#token-exchange) her token for one the payroll tool accepts | Another tool refuses it |
 | 7 | The payroll tool asks for a [decision](agent-authorization.md) and pays | A Deny stops it |
 | 8 | Alice revokes the delegation | The next request is refused |
@@ -76,6 +76,12 @@ With all four:
   person's token, the gateway's, or a key;
 - a hold on the gateway's host, or a revoked delegation, stops the next call;
 - when the realm cannot be reached, nothing runs.
+
+**None of the four can have a call wait for a person's approval.** The
+gateway would have to put the transaction in its token exchange and make the
+call again once it is approved, and none does. A call that needs an approval is
+refused, and nobody is asked. An operation that needs an
+[approval](agent-approvals.md) needs a gateway that does both.
 
 Three of them also stand in front of other agents, and all four in front of a
 model provider. What each does there, as tested:

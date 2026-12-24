@@ -35,6 +35,12 @@
 // being decided, and never one of another delegation. NONE IS OPENED: a
 // session says what an agent did, and a question is not something it did.
 //
+// WHAT AN APPROVAL WOULD CHANGE. Where the policy's Deny has the obligation
+// to have a person approve the action, the same question is asked once more
+// as if this very action were approved. Only a Permit there makes the denial
+// one that a person can lift, and only then does the answer say so. Any other
+// denial says nothing, because approving would not help.
+//
 // WHAT THE REQUEST MAY SAY. Which delegation, which session, and which
 // transaction an approval is claimed for. Each is looked up, so a wrong one
 // finds nothing, and an approval counts only for the operation and the
@@ -54,6 +60,7 @@ import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import agentQuestion = require('../common/agent_question');
 import verdicts = require('../xacml/agent_verdicts');
+import model = require('../xacml/xacml_model');
 
 type Json = any;
 
@@ -83,6 +90,9 @@ const TYPE = 'agent';
 /** One answer about an agent, and what was known when it was made. */
 interface AgentAnswer {
   verdict: Verdict;
+  // The policy's obligation to have a person approve it, with who and how
+  // added. Null for every other answer.
+  approval: Json;
   facts: Partial<Facts>;
 }
 
@@ -97,6 +107,7 @@ interface DecisionDeps {
   sessions(): Json;
   hosts(): Json;
   approvals(): Json;
+  approvers(): Json;
   // Whether the realm has an agent at all.
   hasAgents(): boolean;
 }
@@ -153,6 +164,9 @@ class AgentDecision {
       },
       approvals: function (): Json {
         return require('../common/agent_approvals');
+      },
+      approvers: function (): Json {
+        return require('../common/agent_approvers');
       },
       hasAgents: function (): boolean {
         return require('../common/agents').anyAgent();
@@ -420,10 +434,10 @@ class AgentDecision {
    * @param caller - the authenticated enforcement point
    * @param facts - the question; what is read is added to it, so a refusal
    *   on the way leaves what was known
-   * @returns the verdict
+   * @returns the verdict, and what a person's approval would change
    */
   private ask(held: Json, named: Json, caller: Json,
-      facts: Partial<Facts>): Verdict {
+      facts: Partial<Facts>): Pick<AgentAnswer, 'verdict' | 'approval'> {
     const { log, question } = this.deps;
     log.debug("Entering AgentDecision.ask().");
     const uuid = String(held.identifier).toLowerCase();
@@ -438,12 +452,13 @@ class AgentDecision {
     // The enforcement point's own host as well, where it is on one.
     const host = caller && caller.clientId ? String(
       this.deps.hosts().hostForClient(String(caller.clientId)) || '') : '';
-    const about = question.gather({ agentId: facts.agentId,
+    const asking = { agentId: facts.agentId,
       relationshipId: id, sessionId: sessionId, door: 'authzen',
       hostIds: host ? [host] : undefined,
-      holdClientIds: named.client ? [String(named.client)] : undefined,
+      holdClientIds: named.client ? [String(named.client)] : undefined };
+    const about = question.gather(Object.assign({}, asking, {
       approval: this.approvalOf(read.relationship, sessionId, named,
-                                String(facts.agentId)) });
+                                String(facts.agentId)) }));
     const asked = { operation: facts.operation, resource: facts.resource };
     Object.assign(facts, about.facts, asked);
     const verdict = this.deps.verdicts.ask({ about: about,
@@ -456,7 +471,45 @@ class AgentDecision {
           code: verdict.refused.reason === 'not-delegate' && named.session &&
             !named.delegation ? 'STS-AGENT-0440' : verdict.refused.code,
           why: verdict.refused.why, policy: verdict.policy };
+    const missing = verdict.ok ? null : verdict.refused.approval;
+    const approval = missing && this.deps.verdicts.ask({
+      about: question.gather(Object.assign({}, asking, { approval: asked })),
+      action: this.deps.verdicts.ACTION.ACT, questions: [asked] }).ok === true
+      ? this.approvable(missing, read.relationship) : null;
     log.debug("Leaving AgentDecision.ask(). " + out.permit);
+    return { verdict: out, approval: approval };
+  }
+
+  /**
+   * The policy's obligation with what the register says of it: how the
+   * delegation has the person asked, and who that is. A person is named as
+   * the subject of their tokens. No `approver` is a group that is asked.
+   *
+   * @param obligation - as the engine answered it
+   * @param relationship - the delegation
+   * @returns the obligation, or null where nobody could be asked
+   */
+  private approvable(obligation: Json, relationship: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.approvable().");
+    const approvers = this.deps.approvers();
+    const who = approvers.of(String(relationship.id));
+    const person = who.person && approvers.available(who.person)
+      ? String(helpers.subjectForName(who.person) || '') : '';
+    if (!person && !who.group) {
+      log.debug("Leaving AgentDecision.approvable(). Nobody.");
+      return null;
+    }
+    const say = function (name: string, value: string): Json {
+      return { attributeId: 'urn:sts:xacml:agent:' + name,
+               type: model.TYPE.STRING, value: value };
+    };
+    const out = Object.assign({}, obligation, {
+      assignments: [].concat(obligation.assignments || [], [
+        say('approval', this.deps.approvals().requiresApproval(relationship)
+          ? String(relationship.approval) : 'ciba')],
+      person ? [say('approver', person)] : []) });
+    log.debug("Leaving AgentDecision.approvable(). " + !!person);
     return out;
   }
 
@@ -482,6 +535,7 @@ class AgentDecision {
       resource: String(evaluation.resource.id)
     };
     let verdict: Verdict;
+    let approval: Json = null;
     try {
       const held = this.agentOf(evaluation.subject);
       if (!held) {
@@ -489,7 +543,8 @@ class AgentDecision {
         return null;
       }
       facts.agentId = URN + String(held.identifier).toLowerCase();
-      verdict = this.ask(held, evaluation.agent || {}, caller, facts);
+      ({ verdict, approval } = this.ask(held, evaluation.agent || {}, caller,
+                                        facts));
     } catch (e) {
       log.debug("Caught in AgentDecision.decide(): " +
         ((e && (e as Error).message) || e));
@@ -501,7 +556,7 @@ class AgentDecision {
           'be read: ' + String((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentDecision.decide(). " + verdict.permit);
-    return { verdict: verdict, facts: facts };
+    return { verdict: verdict, approval: approval, facts: facts };
   }
 }
 

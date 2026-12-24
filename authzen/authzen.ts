@@ -555,6 +555,41 @@ class AuthzenSurface {
   }
 
   /**
+   * The obligation to have a person approve what an agent was denied, for a
+   * caller that said it can carry one out (the Obligations Profile, whose
+   * `false` may have obligations beside it). It is handed only where the
+   * approval would be enough: the realm's own policy, which is asked after
+   * the agent's, has to permit the same question.
+   *
+   * @param answer - the decision about the agent
+   * @param evaluation - the evaluation
+   * @param callerName - the admitted caller
+   * @param application - the application asked about
+   * @returns the obligations to hand, none for any other denial
+   */
+  private approvalAsked(answer: any, evaluation: any, callerName: string,
+                        application: string): any[] {
+    const { log, config } = this.deps;
+    log.debug("Entering AuthzenSurface.approvalAsked().");
+    const supported = evaluation.supportedObligations;
+    if (!answer.approval || !Array.isArray(supported) ||
+        config.value('authzen.obligationsProfile') === false) {
+      log.debug("Leaving AuthzenSurface.approvalAsked(). Not said.");
+      return [];
+    }
+    const handed = map.obligationsOf({ obligations: [answer.approval] })
+      .handed.filter(function (one: any): boolean {
+        return supported.indexOf(one.type) >= 0;
+      });
+    const after = handed.length ? this.decideEvaluation(evaluation,
+      callerName, application, null, false) : null;
+    const enough = !!after && !after.unusable &&
+      after.outcome.decision === true;
+    log.debug("Leaving AuthzenSurface.approvalAsked(). " + enough);
+    return enough ? handed : [];
+  }
+
+  /**
    * AN AI AGENT IS DECIDED BEFORE THE REALM'S OWN POLICY (#3028). A denial
    * is recorded here and is the answer; a permit still has to be permitted
    * by what follows, which then records both.
@@ -564,11 +599,15 @@ class AuthzenSurface {
    * @param application - the application asked about
    * @param batchId - the request id, or ''
    * @param where - the endpoint, for the audit row
+   * @param approvable - whether the answer may say that a person can
+   *   approve this. Not for a token-exchange tuple, which has no such member:
+   *   that exchange starts the approval itself
    * @returns the decision, `denied` set when it is the answer; null when
    *   the subject is not an agent
    */
   private agentGate(evaluation: any, caller: any, application: string,
-                    batchId: string, where: string): AgentGate | null {
+                    batchId: string, where: string,
+                    approvable: boolean): AgentGate | null {
     const self = this;
     const { log, audit } = this.deps;
     log.debug("Entering AuthzenSurface.agentGate().");
@@ -585,6 +624,8 @@ class AuthzenSurface {
     if (answer.verdict.permit !== true) {
       self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
       self.keepAgent(gate, 'deny', batchId);
+      const obligations = approvable ? self.approvalAsked(answer,
+        evaluation, caller.name, application) : [];
       audit.audit({
         action: 'authzen.decision',
         actor: caller.name,
@@ -593,11 +634,14 @@ class AuthzenSurface {
         summary: where + ' decided false (an agent denial) for a ' +
           evaluation.subject.type + ' to ' + evaluation.action.name +
           ' a ' + evaluation.resource.type + ', application "' +
-          application + '"' + (batchId ? ', request ' + batchId : '') + '.',
+          application + '"' + (batchId ? ', request ' + batchId : '') +
+          (obligations.length ? '; the caller was told that a person can ' +
+            'approve it' : '') + '.',
         detail: AuthzenSurface.agentDetail(gate)
       });
       gate.denied = { status: HttpStatus.OK, decision: false,
-        context: { sts_agent: AuthzenSurface.agentContext(gate) } };
+        context: Object.assign({ sts_agent: AuthzenSurface.agentContext(
+          gate) }, obligations.length ? { obligations: obligations } : {}) };
     }
     log.debug("Leaving AuthzenSurface.agentGate(). " + !gate.denied);
     return gate;
@@ -696,7 +740,7 @@ class AuthzenSurface {
       return failed(scoped.status, scoped.code, scoped.message);
     }
     const agent = self.agentGate(evaluation, caller, scoped.application,
-                                 batchId, where);
+                                 batchId, where, true);
     if (agent && agent.denied) {
       log.debug("Leaving AuthzenSurface.evaluateOne(). An agent denial.");
       return agent.denied;
@@ -984,7 +1028,7 @@ class AuthzenSurface {
       return failed(scoped.status, scoped.code, scoped.message);
     }
     const agent = self.agentGate(evaluation, caller, scoped.application,
-                                 batchId, where);
+                                 batchId, where, false);
     if (agent && agent.denied) {
       log.debug("Leaving AuthzenSurface.evaluateBinding(). " +
                 "An agent denial.");
@@ -1074,13 +1118,16 @@ class AuthzenSurface {
    * @param callerName - the trusted caller
    * @param application - the trusted application
    * @param approval - a verified approval's trusted facts (#1180), or null
+   * @param counted - whether the monitor counts it; not a question asked
+   *   only to know what another answer may say
    * @returns `{ outcome, faultCode, decidedBy, unusable }`: `unusable` is
    *   `{ code, policy }` (nothing else set) when the application enforces
    *   and its policy cannot be used; `decidedBy` is `decideAccess()`'s
    *   answer when the application's policy decided, else null
    */
   decideEvaluation(evaluation: any, callerName: string,
-                   application: string, approval?: any): any {
+                   application: string, approval?: any,
+                   counted: boolean = true): any {
     const self = this;
     const { log, config, errorCodes, realms } = this.deps;
     log.debug("Entering AuthzenSurface.decideEvaluation().");
@@ -1155,7 +1202,10 @@ class AuthzenSurface {
     // ENFORCES at issuance, and counting this there would claim an
     // enforcement nobody here made — and counting it on both, one decision
     // twice. The audit row says which policy decided.
-    self.deps.loadMonitor().record('authzen', { decision: answer.decision });
+    if (counted) {
+      self.deps.loadMonitor().record('authzen',
+                                     { decision: answer.decision });
+    }
     log.debug("Leaving AuthzenSurface.decideEvaluation().");
     return { outcome: outcome, faultCode: faultCode, decidedBy: decidedBy,
              unusable: null };

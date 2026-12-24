@@ -63,6 +63,15 @@ an invoice, and waits. The person sees it on the
 portal's **Agent approvals** page, with a passkey where the delegation says
 so, and the approval is good for one token for exactly that action.
 
+**The person sees which agent acts for them.** A request that came through a
+gateway names the agent behind it and every agent between, on the page, in the
+email, in the audit log and on the session list. What the agent wrote is apart
+from what the service checked.
+
+**A gateway can tell "ask a person" from "never".** An AuthZEN denial that an
+approval would lift carries an obligation that says so, for a caller that
+declares `custom` obligations. No other denial gives a reason.
+
 **A person can let one approved action repeat**, up to a date and a number of
 runs. It is off until a Security Administrator creates the realm's
 `agent-approval` policy. Admin Write cannot create, change or delete that

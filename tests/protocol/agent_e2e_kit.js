@@ -62,6 +62,8 @@ const log = require('bunyan').createLogger({ name: 'agent_e2e_kit',
 const WITNESSES = ['page', 'token', 'received', 'audit'];
 const DECISION = 'authzen.decision';
 const OUTCOMES = ['done', 'refused'];
+const APPROVALS = '/portal/agent-approvals';
+const NOTHING_WAITS = 'Nothing is waiting.';
 const PROVIDER_KEY = 'the model provider\'s key';
 // The gateways a run of this suite started, as the launcher starts them: all
 // or none.
@@ -187,6 +189,13 @@ function stage(scenario, w, report) {
     log.debug('Leaving ask().');
     return said;
   };
+  s.askModel = async function (who, message) {
+    log.debug('Entering askModel().');
+    await collect();
+    mark = rows.length;
+    log.debug('Leaving askModel().');
+    return w.askModel(who, message);
+  };
   s.goOn = async function (agent, waiting) {
     log.debug('Entering goOn().');
     await collect();
@@ -203,6 +212,95 @@ function stage(scenario, w, report) {
     })[0];
     log.debug('Leaving tokenFor().');
     return step ? step.claims : null;
+  };
+
+  /**
+   * What an agent sends with a call that a person has to approve, for the
+   * `meta` of `ask()`.
+   *
+   * @param {string} tool - the tool
+   * @param {string} id - the agent's own id for the transaction
+   * @param {object} terms - what else the person is shown, the same as the
+   *   call's arguments
+   * @returns {object} the `meta`
+   */
+  s.transaction = function (tool, id, terms) {
+    log.debug('Entering transaction(). ' + id);
+    const operation = w.serviceOf(tool).tools.filter(function (one) {
+      return one.name === tool;
+    })[0].operation;
+    log.debug('Leaving transaction().');
+    return { [tool]: { authorization_details: [Object.assign({
+      type: 'agent_transaction', transaction_id: id, actions: [operation],
+      identifier: w.resource(tool) }, terms)] } };
+  };
+
+  /** A check that a task waits for a person. */
+  s.waits = function (said, name) {
+    log.debug('Entering waits().');
+    s.check(name, function () {
+      assert.strictEqual(said.status, 'waiting',
+                         JSON.stringify(said).slice(0, 1500));
+    });
+    log.debug('Leaving waits().');
+  };
+
+  /** A check that the last task ended, and that a tool did not run in it. */
+  s.stopped = async function (said, tool, name) {
+    log.debug('Entering stopped(). ' + tool);
+    const ran = await s.ran(tool);
+    s.check(name, function () {
+      assert.notStrictEqual(said.status, 'waiting',
+                            JSON.stringify(said).slice(0, 1500));
+      assert.strictEqual(ran, null, JSON.stringify(ran));
+    });
+    log.debug('Leaving stopped().');
+  };
+
+  /**
+   * A person denies what waits, on their page. The task ends, the tool does
+   * not run, and the realm wrote down who denied it.
+   *
+   * @param {string} who - the person
+   * @param {string} agent - whose task waits
+   * @param {object} said - the task
+   * @param {string} tool - the tool
+   * @param {string} transaction - the agent's id for it
+   * @returns {Promise<string>} what the page showed of it
+   */
+  s.denies = async function (who, agent, said, tool, transaction) {
+    log.debug('Entering denies(). ' + transaction);
+    const shown = await w.people[who].answer('', 'deny');
+    const after = await s.goOn(agent, said);
+    await s.stopped(after, tool, 'and is not made when ' + who +
+                    ' denies it: ' + transaction);
+    const r = await kit.call('GET', w.base + '/admin-api/audit?' +
+      new URLSearchParams({ per: '200', action: 'agent.approval.denied' }));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    const rows = r.json.events.filter(function (row) {
+      return row.detail.transactionId === transaction;
+    });
+    s.check('the log says that ' + who + ' denied ' + transaction,
+      function () {
+        assert.strictEqual(rows.length, 1, r.text.slice(0, 800));
+        assert.strictEqual(rows[0].outcome, 'refused');
+        assert.strictEqual(rows[0].actor, w.people[who].username);
+        assert.strictEqual(rows[0].detail.answeredBy,
+                           w.people[who].username);
+      });
+    log.debug('Leaving denies().');
+    return shown;
+  };
+
+  /** A check that nothing waits for a person, on their own page. */
+  s.nothingWaits = async function (who, name) {
+    log.debug('Entering nothingWaits(). ' + who);
+    await w.people[who].open(APPROVALS);
+    const page = await w.people[who].shows();
+    s.check(name, function () {
+      assert.ok(page.indexOf(NOTHING_WAITS) >= 0, page.slice(0, 800));
+    });
+    log.debug('Leaving nothingWaits().');
   };
 
   /** A message for a peer with no token for it: `{ answer, row }`. */
@@ -342,7 +440,15 @@ function stage(scenario, w, report) {
     assert.ok(found.length, 'the audit log has no ' + asked.action + ' (' +
       (outcome || 'refused') + (asked.code ? ' ' + asked.code : '') +
       ') row with ' + want.join(', ') + ' for ' + JSON.stringify(query) +
-      ': ' + JSON.stringify((r.json.events || []).slice(0, 5)));
+      '. Its rows lack: ' + JSON.stringify((r.json.events || []).filter(
+      function (row) {
+        return row.action === asked.action;
+      }).slice(0, 5).map(function (row) {
+        return row.outcome + ' ' + row.errorCode + ' ' +
+          want.filter(function (one) {
+            return JSON.stringify(row).indexOf(one) < 0;
+          }).join(', ');
+      })) + ': ' + JSON.stringify((r.json.events || []).slice(0, 5)));
     // A session has a decision for each tool it was shown and each it called.
     // The row meant is the one about this tool being called.
     const seen = [];
@@ -538,7 +644,10 @@ async function once(scenario, gateway) {
     limits: gateway.limits }, function () {
     return secrets;
   });
-  const spec = Object.assign({ title: scenario.title }, scenario.world);
+  // A world that is not the same behind every gateway is a function of it.
+  const spec = Object.assign({ title: scenario.title },
+    typeof scenario.world === 'function' ? scenario.world(gateway)
+      : scenario.world);
   const state = {};
   let failed = null;
   let s = null;
