@@ -4144,6 +4144,9 @@ other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
   both. Bifrost drops its own key from an A2A request and passes every other
   header on. agentgateway answers a path named after the world, which is how
   the kit knows that it read the new file.
+* **A TASK THAT WAITS WITH A CALL TO MAKE** is `pauseAt: 'call'`. With
+  `pauseAfter: 0` the model was not asked yet, so what is withdrawn meanwhile
+  is refused at the model, and no tool call is proven refused.
 * **`wait.sh` STARTS A PRODUCT AGAIN** for each job that configures it, with
   its state emptied, and when it ends by itself: Obot starts its own database
   and does not always wait for it.
