@@ -207,8 +207,11 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetPivSettings
         | Operation::GetYubiOtpSettings
         | Operation::GetSshUserCaSettings
+        | Operation::ExportPasskeyAttestationEvidence
         | Operation::GetOpenPgpSettings
         | Operation::GetTotpSettings
+        | Operation::GetHardwareTokensSettings
+        | Operation::GetOathTokensSettings
         | Operation::GetOid4vpSettings
         | Operation::GetOid4vciSettings
         | Operation::GetOauth2Settings
@@ -530,6 +533,18 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetScim
         | Operation::GetScimMonitor
         | Operation::GetGnap
+        | Operation::GetHardwareTokens
+        | Operation::ReportHardwareTokenLost
+        | Operation::GetOathTokens
+        | Operation::GetYubiOtpTokens
+        | Operation::ImportYubiOtpCsv
+        | Operation::AssignYubiOtp
+        | Operation::RemoveYubiOtp
+        | Operation::AddYkvalClient
+        | Operation::RemoveYkvalClient
+        | Operation::ImportPskcSeedFile
+        | Operation::AssignOathToken
+        | Operation::RemoveOathToken
         | Operation::GetGnapMonitor
         | Operation::RevokeGnapGrant
         | Operation::DeleteGnapResourceSet
@@ -800,6 +815,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
         | "/admin-api/gnap/:action"
+        | "/admin-api/hardware-tokens/:action"
         | "/admin-api/uma/:action"
         | "/admin-api/scep/:action"
         | "/admin-api/verifier-request/:action"

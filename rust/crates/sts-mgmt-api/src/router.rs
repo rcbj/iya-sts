@@ -1533,7 +1533,32 @@ fn run(
             return picture(svg);
         }
     }
-    send(method, row.path, Some(row), answered)
+    let file = match row.operation {
+        Operation::ExportPasskeyAttestationEvidence
+            if answered.status == 200 =>
+        {
+            answered.body["credentialId"].as_str().map(evidence_file)
+        }
+        _ => None,
+    };
+    let mut response = send(method, row.path, Some(row), answered);
+    if let Some(name) = file {
+        let said = format!("attachment; filename=\"{name}\"");
+        // The name is of letters, digits and three marks.
+        if let Ok(value) = HeaderValue::from_str(&said) {
+            let headers = response.headers_mut();
+            headers.insert(header::CONTENT_DISPOSITION, value);
+        }
+    }
+    response
+}
+
+/// The file one passkey's evidence is saved as.
+fn evidence_file(credential_id: &str) -> String {
+    let kept = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    let id = credential_id.chars();
+    let id: String = id.map(|c| if kept(c) { c } else { '_' }).collect();
+    format!("passkey-evidence-{id}.json")
 }
 
 /// A drawing, as a document of its own.

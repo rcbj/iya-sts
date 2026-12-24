@@ -5,8 +5,8 @@
 //! and `common/mfa_mechanisms.ts`'s `ofEvent()` (#457, #475). The issuance
 //! policy holds them to the named authentication policy's lists.
 //!
-//! No hardware token register is kept in this runtime, so nothing satisfies
-//! `attested-hardware`: a policy that lists it alone refuses everybody.
+//! `attested-hardware` is asked of the hardware token register again each
+//! time: a token reported lost since the sign-in proves nothing of it now.
 
 use serde_json::{json, Value};
 
@@ -28,7 +28,10 @@ fn text<'a>(event: &'a Value, path: &str) -> &'a str {
 
 /// The sign-in mechanisms one authentication event satisfies.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn of_event(event: &Value) -> Vec<&'static str> {
+pub fn of_event(
+    event: &Value,
+    token_is_active: impl Fn(&str) -> bool,
+) -> Vec<&'static str> {
     if event.get("authenticated") == Some(&json!(false)) {
         return Vec::new();
     }
@@ -52,6 +55,10 @@ pub fn of_event(event: &Value) -> Vec<&'static str> {
     }
     if holds("pop") {
         out.push("wallet");
+    }
+    let token = text(event, "/context/credential/hardwareToken/key");
+    if !token.is_empty() && token_is_active(token) {
+        out.push("attested-hardware");
     }
     out
 }
@@ -98,33 +105,43 @@ mod tests {
     #[test]
     fn a_partners_password_is_not_this_services() {
         let password = event("local", &["pwd"], "pwd", "password");
-        assert_eq!(of_event(&password), ["password"]);
+        assert_eq!(of_event(&password, |_| true), ["password"]);
         assert_eq!(second_factor_of_event(&password), None);
         let partner = event("federation", &["pwd"], "mfa", "");
-        assert_eq!(of_event(&partner), ["federation"]);
+        assert_eq!(of_event(&partner, |_| true), ["federation"]);
     }
 
     #[test]
     fn a_password_with_a_code_is_two_mechanisms_and_one_second_factor() {
         let code = event("local", &["pwd", "otp"], "mfa", "totp");
-        assert_eq!(of_event(&code), ["password", "password-mfa"]);
+        assert_eq!(of_event(&code, |_| true), ["password", "password-mfa"]);
         assert_eq!(second_factor_of_event(&code), Some("totp"));
     }
 
     #[test]
     fn a_passkey_is_a_second_factor_only_after_another() {
         let alone = event("local", &["hwk"], "mfa", "webauthn");
-        assert_eq!(of_event(&alone), ["webauthn"]);
+        assert_eq!(of_event(&alone, |_| true), ["webauthn"]);
         assert_eq!(second_factor_of_event(&alone), None);
         let both = event("local", &["pwd", "hwk"], "mfa", "webauthn");
         assert_eq!(second_factor_of_event(&both), Some("securityKey"));
     }
 
     #[test]
+    fn a_key_on_a_token_is_attested_hardware_while_the_token_is_active() {
+        let mut key = event("local", &["hwk"], "mfa", "webauthn");
+        key["context"]["credential"]["hardwareToken"] =
+            json!({ "key": "yubico/1" });
+        let active = |one: &str| one == "yubico/1";
+        assert_eq!(of_event(&key, active), ["webauthn", "attested-hardware"]);
+        assert_eq!(of_event(&key, |_| false), ["webauthn"]);
+    }
+
+    #[test]
     fn what_authenticated_nobody_satisfies_nothing() {
         let mut none = event("local", &["pwd"], "mfa", "password");
         none["authenticated"] = json!(false);
-        assert!(of_event(&none).is_empty());
+        assert!(of_event(&none, |_| true).is_empty());
         assert_eq!(second_factor_of_event(&none), None);
     }
 }

@@ -176,6 +176,7 @@ pub trait Settings: Send + Sync {
 pub trait ModeQuestions: Send + Sync {
     fn verifies_credentials(&self) -> bool;
     fn revokes_access_tokens_at_sign_out(&self) -> bool;
+    fn requires_attested_hardware_of_everyone(&self) -> bool;
 }
 
 /// `common/realms.js`: whether the ambient realm is being removed, and every
@@ -219,6 +220,8 @@ pub trait Accounts: Send + Sync {
 pub trait SignInPolicy: Send + Sync {
     /// `allows(mechanism, role)`, `role` `primary` or `second-factor`.
     fn allows(&self, mechanism: &str, role: &str) -> bool;
+    /// Whether the policy's `requireAttestedHardware` is `always`.
+    fn require_attested_hardware(&self) -> bool;
     fn declared_mechanisms(
         &self,
         application: &str,
@@ -289,6 +292,21 @@ pub trait CredentialChecks: Send + Sync {
     ) -> Option<Value>;
     /// `{ code, why, reason }`, or `None`.
     fn recovery_refusal_at_session(
+        &self,
+        username: &str,
+        credential: &Value,
+    ) -> Option<Value>;
+    /// Whether this is the default realm's built-in administrator, exempt
+    /// from the hardware rules so that somebody can always sign in.
+    fn built_in_administrator(&self, username: &str) -> bool;
+    /// Whether the service-account policy exempts this account from second
+    /// factors.
+    fn exempt_service_account(&self, username: &str) -> bool;
+    /// `hardwareTokenOf()`: the ACTIVE hardware token the credential that
+    /// answered is on, as its attestation said: `{ key, vendor, model,
+    /// source, smartCard, … }`. `None` where the register lists none, and
+    /// where it cannot be asked: nothing is claimed then.
+    fn hardware_token_of(
         &self,
         username: &str,
         credential: &Value,

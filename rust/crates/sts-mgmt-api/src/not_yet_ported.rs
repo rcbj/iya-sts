@@ -108,21 +108,8 @@ macro_rules! not_yet_ported {
         | Operation::ApproveHeldAct
         | Operation::RefuseHeldAct
         | Operation::WithdrawHeldAct
-        | Operation::GetHardwareTokensSettings
-        | Operation::GetOathTokensSettings
         | Operation::RekeyPkiCaIntoHsm
         | Operation::GetNewSecretDestinationForm
-        | Operation::GetHardwareTokens
-        | Operation::ReportHardwareTokenLost
-        | Operation::GetOathTokens
-        | Operation::ImportPskcSeedFile
-        | Operation::AssignOathToken
-        | Operation::RemoveOathToken
-        | Operation::ImportYubiOtpCsv
-        | Operation::AssignYubiOtp
-        | Operation::RemoveYubiOtp
-        | Operation::AddYkvalClient
-        | Operation::RemoveYkvalClient
         | Operation::GetOpenPgpKeys
         | Operation::IssueOpenPgpChallenge
         | Operation::RegisterOpenPgpKey
@@ -133,7 +120,6 @@ macro_rules! not_yet_ported {
         | Operation::SetSmimeCertificate
         | Operation::RevokeUserSshCertificate
         | Operation::IssueUserSshCertificate
-        | Operation::GetYubiOtpTokens
         | Operation::GetUserSshCertificates
         | Operation::GetCspReports
         | Operation::GetRegistrationPending

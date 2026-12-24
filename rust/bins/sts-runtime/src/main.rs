@@ -95,6 +95,7 @@ mod family_devices;
 mod family_federation;
 mod family_gate;
 mod family_gnap;
+mod family_hardware_tokens;
 mod family_home;
 mod family_issuance;
 mod family_kerberos;
@@ -178,6 +179,8 @@ mod transactions_tests;
 mod trust;
 #[cfg(test)]
 mod turn_tests;
+#[cfg(test)]
+mod two_nodes_tests;
 #[cfg(test)]
 mod unit_tests;
 mod value_sources;

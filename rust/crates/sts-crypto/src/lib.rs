@@ -33,6 +33,7 @@ mod mac;
 pub mod pkcs7;
 pub mod pq;
 pub mod pq_x509;
+pub mod pskc;
 pub mod random;
 pub mod raw_sig;
 mod rdf;

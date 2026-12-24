@@ -1401,3 +1401,13 @@ On the cutover release's list (D21) as well.
   the sign-in that made the change always was.
 * `reevaluate()` of conditional access gives an error where the risk could not
   be read or the sessions not ended.
+
+### 11.10 A deliberate difference in the numbers of the audit log
+
+On the cutover release's list (D21) as well.
+
+* **A shared store that does not answer at the start stops the start.** Each
+  node leases the numbers of its audit rows and delegations from the store, in
+  blocks. Where the first block cannot be leased, Node logs it and numbers in a
+  range of its own until the store answers; Rust does that only for a store
+  that is lost after the start.
