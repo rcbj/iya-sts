@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC -->
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1120" width="1400" height="1120"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1240" width="1400" height="1240"
      font-family="Helvetica, Arial, sans-serif" font-size="14" role="img"
      aria-labelledby="title desc">
   <title id="title">How the parts of agent identity work together</title>
-  <desc id="desc">An administrator registers the agent. Alice delegates reading payroll to it for one day and asks it for a summary. The agent calls the payroll tool through a gateway, which gets a token for that tool only. Before anything is read, the gateway or the tool asks Iya-STS whether it may. Paying is refused, and so is every call after Alice takes the delegation back.</desc>
+  <desc id="desc">An administrator registers the agent. Alice delegates reading payroll to it for one day and asks it for a summary. The agent calls the payroll tool through a gateway, which speaks MCP. Before anything is read, the gateway or the tool asks Iya-STS over AuthZEN whether it may, and the gateway gets a token for that tool only by OAuth 2.0 Token Exchange. Paying is refused, and so is every call after Alice takes the delegation back.</desc>
   <style>
     .person { fill: #fdf0dc; stroke: #b9770e; stroke-width: 1.5; }
     .work { fill: #e6f4ea; stroke: #2e7d46; stroke-width: 1.5; }
@@ -19,13 +19,14 @@
     .q { font-style: italic; font-size: 15px; fill: #1f5fbf; }
     .text { fill: #33475b; font-size: 14px; }
     .act { fill: #1b2733; font-size: 14px; }
+    .spec { fill: #6b2fa0; font-weight: bold; font-size: 13.5px; }
     .line { stroke: #33475b; stroke-width: 1.8; fill: none; }
     .tip { fill: #33475b; }
     .dot { fill: #1f5fbf; }
     .num { fill: #ffffff; font-weight: bold; font-size: 14px; }
     .small { fill: #ffffff; font-weight: bold; font-size: 12px; }
   </style>
-  <rect width="1400" height="1120" fill="#ffffff"/>
+  <rect width="1400" height="1240" fill="#ffffff"/>
   <text class="title" x="40" y="38">How the parts work together: Alice’s assistant reads payroll</text>
   <rect class="person" x="40" y="70" width="220" height="72" rx="8"/>
   <text class="head" x="150.0" y="96" text-anchor="middle">Administrator</text>
@@ -82,47 +83,65 @@
   <circle class="dot" cx="150" cy="330" r="13"/><text class="num" x="150" y="335" text-anchor="middle">1</text>
   <text class="act" x="170" y="335">registers</text>
   <text class="act" x="170" y="352">the agent</text>
+  <text class="spec" x="170" y="369">no standard</text>
   <polyline class="line" points="390,142 390,529"/>
   <polygon class="tip" points="390,540 384,529 396,529"/>
   <circle class="dot" cx="390" cy="330" r="13"/><text class="num" x="390" y="335" text-anchor="middle">2</text>
   <text class="act" x="410" y="335">delegates: “read</text>
   <text class="act" x="410" y="352">payroll, for one day”</text>
+  <text class="spec" x="410" y="369">OAuth 2.0 scopes</text>
   <polyline class="line" points="555,95 700,95 700,259"/>
   <polygon class="tip" points="700,270 694,259 706,259"/>
-  <circle class="dot" cx="700" cy="170" r="13"/><text class="num" x="700" y="175" text-anchor="middle">3</text>
-  <text class="act" x="720" y="175">“Summarize this week’s payroll exceptions”</text>
+  <circle class="dot" cx="700" cy="160" r="13"/><text class="num" x="700" y="165" text-anchor="middle">3</text>
+  <text class="act" x="720" y="165">signs in and asks: “Summarize this week’s payroll exceptions”</text>
+  <text class="spec" x="720" y="182">OAuth 2.0, PKCE</text>
+  <polyline class="line" points="790,342 790,529"/>
+  <polygon class="tip" points="790,540 784,529 796,529"/>
+  <polygon class="tip" points="790,342 784,353 796,353"/>
+  <circle class="dot" cx="790" cy="372" r="13"/><text class="num" x="790" y="377" text-anchor="middle">4</text>
+  <text class="act" x="810" y="377">gets a token for</text>
+  <text class="act" x="810" y="394">the gateway only</text>
+  <text class="spec" x="810" y="411">Token Exchange</text>
   <polyline class="line" points="810,306 879,306"/>
   <polygon class="tip" points="890,306 879,300 879,312"/>
-  <circle class="dot" cx="832" cy="250" r="13"/><text class="num" x="832" y="255" text-anchor="middle">4</text>
-  <text class="act" x="852" y="255">calls the tool</text>
-  <polyline class="line" points="930,353 930,529"/>
-  <polygon class="tip" points="930,540 924,529 936,529"/>
-  <polygon class="tip" points="930,342 924,353 936,353"/>
-  <circle class="dot" cx="930" cy="420" r="13"/><text class="num" x="930" y="425" text-anchor="middle">5</text>
-  <text class="act" x="950" y="425">gets a token</text>
-  <text class="act" x="950" y="442">for payroll only</text>
-  <polyline class="line" points="1110,306 1179,306"/>
-  <polygon class="tip" points="1190,306 1179,300 1179,312"/>
-  <circle class="dot" cx="1125" cy="250" r="13"/><text class="num" x="1125" y="255" text-anchor="middle">6</text>
-  <text class="act" x="1145" y="255">calls payroll with that token</text>
+  <circle class="dot" cx="832" cy="232" r="13"/><text class="num" x="832" y="237" text-anchor="middle">5</text>
+  <text class="act" x="852" y="237">calls the tool</text>
+  <text class="spec" x="852" y="254">MCP</text>
   <polyline class="line" points="1080,342 1080,529"/>
   <polygon class="tip" points="1080,540 1074,529 1086,529"/>
-  <polyline class="line" points="1280,342 1280,400 1165,400 1165,529"/>
+  <polygon class="tip" points="1080,342 1074,353 1086,353"/>
+  <circle class="dot" cx="1080" cy="370" r="13"/><text class="num" x="1080" y="375" text-anchor="middle">6</text>
+  <text class="act" x="1100" y="375">asks: “May it read?”</text>
+  <text class="spec" x="1100" y="392">AuthZEN, XACML</text>
+  <polyline class="line" points="930,342 930,529"/>
+  <polygon class="tip" points="930,540 924,529 936,529"/>
+  <polygon class="tip" points="930,342 924,353 936,353"/>
+  <circle class="dot" cx="930" cy="440" r="13"/><text class="num" x="930" y="445" text-anchor="middle">7</text>
+  <text class="act" x="950" y="445">gets a token</text>
+  <text class="act" x="950" y="462">for payroll only</text>
+  <text class="spec" x="950" y="479">Token Exchange</text>
+  <polyline class="line" points="1110,306 1179,306"/>
+  <polygon class="tip" points="1190,306 1179,300 1179,312"/>
+  <circle class="dot" cx="1125" cy="232" r="13"/><text class="num" x="1125" y="237" text-anchor="middle">8</text>
+  <text class="act" x="1145" y="237">calls payroll with that token</text>
+  <text class="spec" x="1145" y="254">MCP</text>
+  <polyline class="line" points="1280,342 1280,430 1165,430 1165,529"/>
   <polygon class="tip" points="1165,540 1159,529 1171,529"/>
-  <circle class="dot" cx="1165" cy="440" r="13"/><text class="num" x="1165" y="445" text-anchor="middle">7</text>
-  <text class="act" x="1185" y="445">the gateway or the tool</text>
-  <text class="act" x="1185" y="462">asks: “May it read?”</text>
-  <text class="head" x="40" y="782">Step by step</text>
-  <circle class="dot" cx="52" cy="803" r="10"/><text class="small" x="52" y="807" text-anchor="middle">1</text><text class="text" x="72" y="808">An administrator registers the agent. That gives it an identity, and no right to do anything.</text>
-  <circle class="dot" cx="52" cy="827" r="10"/><text class="small" x="52" y="831" text-anchor="middle">2</text><text class="text" x="72" y="832">Alice delegates: read payroll, for one day, and nothing else.</text>
-  <circle class="dot" cx="52" cy="851" r="10"/><text class="small" x="52" y="855" text-anchor="middle">3</text><text class="text" x="72" y="856">Alice asks the assistant to summarize this week’s payroll exceptions.</text>
-  <circle class="dot" cx="52" cy="875" r="10"/><text class="small" x="52" y="879" text-anchor="middle">4</text><text class="text" x="72" y="880">The assistant calls the payroll tool. The call goes through the gateway.</text>
-  <circle class="dot" cx="52" cy="899" r="10"/><text class="small" x="52" y="903" text-anchor="middle">5</text><text class="text" x="72" y="904">The gateway gets a token from Iya-STS that only the payroll tool accepts. Alice’s own token goes no further.</text>
-  <circle class="dot" cx="52" cy="923" r="10"/><text class="small" x="52" y="927" text-anchor="middle">6</text><text class="text" x="72" y="928">The gateway calls the payroll tool with it.</text>
-  <circle class="dot" cx="52" cy="947" r="10"/><text class="small" x="52" y="951" text-anchor="middle">7</text><text class="text" x="72" y="952">Before anything is read, the gateway or the tool asks Iya-STS whether it may. The answer is yes, and the tool answers.</text>
-  <text class="head" x="40" y="990">And when it should not work</text>
-  <text class="text" x="42" y="1018">The assistant tries to pay somebody.</text><text class="no" x="500" y="1018">Refused. Alice only passed on reading.</text>
-  <text class="text" x="42" y="1042">Alice takes the delegation back while the assistant is working.</text><text class="no" x="500" y="1042">The next call is refused, even with the token it already has.</text>
-  <text class="text" x="42" y="1066">Somebody places a hold on Alice’s agents at this gateway.</text><text class="no" x="500" y="1066">The next call is refused until the hold is lifted.</text>
-  <text class="text" x="42" y="1090">The gateway or the tool cannot reach Iya-STS.</text><text class="no" x="500" y="1090">Nothing runs.</text>
+  <circle class="dot" cx="1190" cy="470" r="13"/><text class="num" x="1190" y="475" text-anchor="middle">6</text>
+  <text class="act" x="1210" y="475">or the tool asks</text>
+  <text class="head" x="40" y="782">Step by step</text><text class="head" x="800" y="782">Protocol or specification</text>
+  <circle class="dot" cx="52" cy="803" r="10"/><text class="small" x="52" y="807" text-anchor="middle">1</text><text class="text" x="72" y="808">An administrator registers the agent. That gives it an identity, and no right to do anything.</text><text class="spec" x="800" y="808">No standard yet: Iya-STS’s own register</text>
+  <circle class="dot" cx="52" cy="827" r="10"/><text class="small" x="52" y="831" text-anchor="middle">2</text><text class="text" x="72" y="832">Alice delegates: read payroll, for one day, and nothing else.</text><text class="spec" x="800" y="832">Scopes are OAuth 2.0 (RFC 6749). The delegation is Iya-STS’s own record</text>
+  <circle class="dot" cx="52" cy="851" r="10"/><text class="small" x="52" y="855" text-anchor="middle">3</text><text class="text" x="72" y="856">Alice signs in to the application the assistant lives in, and asks for the summary.</text><text class="spec" x="800" y="856">OAuth 2.0 authorization code (RFC 6749), with PKCE (RFC 7636)</text>
+  <circle class="dot" cx="52" cy="875" r="10"/><text class="small" x="52" y="879" text-anchor="middle">4</text><text class="text" x="72" y="880">The assistant exchanges Alice’s token for its own. It names both, and is for the gateway only.</text><text class="spec" x="800" y="880">Token Exchange (RFC 8693), JWT access token (RFC 9068)</text>
+  <circle class="dot" cx="52" cy="899" r="10"/><text class="small" x="52" y="903" text-anchor="middle">5</text><text class="text" x="72" y="904">The assistant calls the payroll tool. The call goes to the gateway.</text><text class="spec" x="800" y="904">Model Context Protocol (MCP), bearer token (RFC 6750)</text>
+  <circle class="dot" cx="52" cy="923" r="10"/><text class="small" x="52" y="927" text-anchor="middle">6</text><text class="text" x="72" y="928">Before anything is read, the gateway or the tool asks Iya-STS whether it may.</text><text class="spec" x="800" y="928">AuthZEN Authorization API 1.0, decided with XACML 3.0</text>
+  <circle class="dot" cx="52" cy="947" r="10"/><text class="small" x="52" y="951" text-anchor="middle">7</text><text class="text" x="72" y="952">The gateway exchanges the token for one that only the payroll tool accepts.</text><text class="spec" x="800" y="952">Token Exchange (RFC 8693)</text>
+  <circle class="dot" cx="52" cy="971" r="10"/><text class="small" x="52" y="975" text-anchor="middle">8</text><text class="text" x="72" y="976">The gateway calls the payroll tool with it. The tool checks it and answers.</text><text class="spec" x="800" y="976">MCP, keys from a JWK Set (RFC 7517)</text>
+  <text class="head" x="40" y="1016">And when it should not work</text>
+  <text class="text" x="42" y="1044">The assistant tries to pay somebody.</text><text class="no" x="500" y="1044">Refused. Alice only passed on reading.</text>
+  <text class="text" x="42" y="1068">Alice takes the delegation back while the assistant is working.</text><text class="no" x="500" y="1068">The next call is refused, even with the token it already has.</text>
+  <text class="text" x="42" y="1092">Somebody places a hold on Alice’s agents at this gateway.</text><text class="no" x="500" y="1092">The next call is refused until the hold is lifted.</text>
+  <text class="text" x="42" y="1116">The gateway or the tool cannot reach Iya-STS.</text><text class="no" x="500" y="1116">Nothing runs.</text>
+  <text class="head" x="40" y="1160">Good to know</text><text class="text" x="42" y="1186">Steps 4 to 8 are as they are with agentgateway, which asks for the decision itself. With the other tested gateways the tool asks.</text><text class="text" x="42" y="1210">With Bifrost and Obot, Alice’s sign-in is for the tool, so there is no exchange in steps 4 and 7.</text>
 </svg>
