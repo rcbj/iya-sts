@@ -2891,10 +2891,12 @@ owns the store, and reimplementing any of it here is how the console and an
   not touch refresh tokens' claims. Its `/admin/users` page lists every userid
   presented to this service in an interaction that SUCCEEDED, across all twelve
   families, and drills into one's sessions and the tokens issued on each. Two rules
-  hold it up and both are easy to break by accident: **one row is one local name**
-  (`alice`, `alice@REALM` and her `urn:uuid:<entryUUID>` are one identity — a
-  subject is resolved through the directory's subject resolver rather than
-  parsed, so a rename cannot silently split a user in two, and the retired
+  hold it up and both are easy to break by accident: **one row is one person**
+  (`alice`, her principal in this realm's own Kerberos realm and her
+  `urn:uuid:<entryUUID>` are one identity, and any other name with an `@` is
+  a row of its own, #3215 — a subject is resolved through the directory's
+  subject resolver rather than parsed, so a rename cannot silently split a
+  user in two, and the retired
   `urn:sts:user:alice` is still read), and **a token is placed under a session by
   the optional third argument to `signJwt()`**, never by a claim — no token here
   carries a session identifier and adding one would change what every client receives.

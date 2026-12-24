@@ -388,8 +388,7 @@ class AccountReview {
       // (`account_state.ts`'s `keyOf()`): a name it was not filed under
       // would read as holding nothing.
       keyOf: function (username: string): string {
-        const stats = require('./admin_stats');
-        return String(stats.identityKeyOf(username) || username);
+        return String(helpers.personKeyOf(username) || username);
       }
     };
   }

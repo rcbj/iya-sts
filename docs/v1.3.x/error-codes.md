@@ -5359,7 +5359,7 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0002` | An attestation named no vendor and serial the hardware token register can key a token by; nothing was recorded (#1955). | — |
 | `STS-HWTOKEN-0003` | A credential of an unknown kind, or with an empty reference, was offered to the hardware token register (#1955). | — |
 | `STS-HWTOKEN-0004` | A hardware token's credential named a person with no directory entry to hold it (#1955). | — |
-| `STS-HWTOKEN-0005` | The lost-key act named a hardware token that is not in the realm's register, or (at the portal) not held by the caller (#1955); or a report or an unblock named a passkey or a token nobody there holds (#3147). | HTTP 404 (the page with the sentence) |
+| `STS-HWTOKEN-0005` | The lost-key act named a hardware token that is not in the realm's register, or (at the portal) not held by the caller (#1955); or a report or an unblock named a passkey or a token nobody there holds (#3147), or a merge or the naming of a maker one that is not there (#3195). | HTTP 404 (the page with the sentence) |
 | `STS-HWTOKEN-0006` | The lost-key act named a hardware token already reported lost (#1955). | HTTP 409 (the page with the sentence) |
 | `STS-HWTOKEN-0007` | A credential on a hardware token reported lost could not be retired: its kind's retire action refused or threw. The token is marked lost; the credential named on the audit row is still live and must be removed by hand (#1955). | — |
 | `STS-HWTOKEN-0008` | A retire action for a hardware token credential kind was refused at installation: it named an unknown kind, no label or no retire function (#1955, rule 3e). | — |
@@ -5367,7 +5367,7 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0010` *(retired)* | At the portal's lost-key act a credential on the token was registered by another person, so it was left for an administrator to retire (#1955). Retired by #3147: a report retires every credential on the device. | — |
 | `STS-HWTOKEN-0011` | A passkey was written and the hardware token register could not record the token its attestation named; the key stands, and the token is recorded when it is next registered (#1955). | — |
 | `STS-HWTOKEN-0012` | A hardware token act named an action that is not one of the page's (#1955). | HTTP 400 (the page with the sentence) |
-| `STS-HWTOKEN-0013` | The hardware token list, a report or an unblock failed with an unexpected error at /admin-api; the log line has the stack (#1955). | HTTP 500 |
+| `STS-HWTOKEN-0013` | The hardware token list, a report, an unblock, a merge or the naming of a maker failed with an unexpected error at /admin-api; the log line has the stack (#1955, #3195). | HTTP 500 |
 | `STS-HWTOKEN-0014` | The directory offered the token entries library no locate(), locateAsync(), write() or holdersAsync(), so nothing was installed: no hardware, OATH or YubiKey OTP token is written onto its holder's entry until one is, and every index write is marked pending (#2051). | none — logged |
 | `STS-HWTOKEN-0015` | A token's value could not be written onto its holder's entry (stsHardwareToken, stsOathToken or stsYubiOtpToken); the index row is marked pending and the hardware-tokens.entries job writes it again (#2051). | none — logged |
 | `STS-HWTOKEN-0016` | The hardware-tokens.entries job, or the manual rebuild of the token indexes from the entries, could not read a store or the directory; nothing more was done this run (#2051). | none — logged |
@@ -5383,6 +5383,12 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0026` | A credential was refused on a hardware device that holds another person's credential in the realm: product mode, with allowSharedDevices off in the realm's default passkey policy. What the door had already written was taken back (#3168). | — |
 | `STS-HWTOKEN-0027` | A credential was refused on a hardware device because whether somebody else holds the device could not be settled: another registration on it was under way, or the store could not be asked (#3168). | — |
 | `STS-HWTOKEN-0028` | A named passkey policy was not saved: allowSharedDevices is the realm's, set in the default profile only (#3168). | — |
+| `STS-HWTOKEN-0029` | A device was not given to a person, because it or another with its serial number was imported by a file that named no maker, and the other one was reported lost, or is somebody else's in a realm where a device has one holder. Name the maker of the one that has none (#3195). | — |
+| `STS-HWTOKEN-0030` | Two hardware token records were not merged: their serial numbers or makers are different, one record was named twice, the record to keep names no maker and the other does, or they have more credentials between them than one record holds (#3195). | — |
+| `STS-HWTOKEN-0031` | Two hardware token records were not merged, or not to the end: another change to the device was under way, or the store or a holder's directory entry could not be written. Merging them again finishes it (#3195). | — |
+| `STS-HWTOKEN-0032` | A maker's name given for a hardware token has no letter or digit in it, or is "unknown"; nothing was changed (#3195). | — |
+| `STS-HWTOKEN-0033` | The maker of a hardware token was not named: the token has one, that maker's device with the same serial number is on record already (merge the two), or another change to it was under way (#3195). | — |
+| `STS-HWTOKEN-0034` | A hardware token was reported lost, and whether another node had just merged its record into another one could not be told, because the store could not be written or read. What the report named is blocked and retired; report the device again (#3195). | — |
 
 ## STS-OATH
 
@@ -5428,6 +5434,8 @@ Raised from: common/hotp.ts, common/credentials.ts, common/pskc.ts, common/oath_
 | `STS-OATH-0049` | An imported OATH token that is assigned was asked to be removed; it is retired by reporting the token lost instead (#1955). | — |
 | `STS-OATH-0050` | An Account API act on a one-time code token was refused: unknown, or too many attempts in the code budget (#1955). | HTTP 400 |
 | `STS-OATH-0051` | A claim of an imported HOTP token was refused: the code it presented was already spent by another request, so it proves nothing about who holds the token (#1955). | HTTP 400 (the portal or the Account API) |
+| `STS-OATH-0052` | A maker's name given for an imported OATH token has no letter or digit in it, or is "unknown"; nothing was imported or changed (#3195). | — |
+| `STS-OATH-0053` | The maker of an imported OATH token was not named: the token has one, or the inventory already has a token of that maker, serial number and key id (#3195). | — |
 
 ## STS-YUBIOTP
 
