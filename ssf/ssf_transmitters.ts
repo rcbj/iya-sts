@@ -89,6 +89,7 @@ import audit = require('../common/audit');
 import mode = require('../common/mode');
 import stsCrypto = require('../common/crypto');
 import fedBlocks = require('../federation/federation_blocks');
+import clusterClaims = require('../cluster/cluster_claims');
 // The shapes of what this realm sends to and receives from a partner
 // (#1579): a leaf.
 import SsfModel = require('./ssf_model');
@@ -198,6 +199,10 @@ const POLLER = stsCrypto.randomBytes(8).toString('hex');
 // How often a poll-now looks again at another process's mark.
 const POLL_MARK_RECHECK_MS = 250;
 
+// The claims one SET takes (`receive()`): while it is acted on, and after.
+const SET_HANDLING = 'ssf.partner-set-handling';
+const SET_DONE = 'ssf.partner-set-done';
+
 interface TransmittersDeps {
   log: typeof helpers.log;
   config: typeof config;
@@ -206,6 +211,7 @@ interface TransmittersDeps {
   audit: typeof audit;
   mode: typeof mode;
   blocks: typeof fedBlocks;
+  clusterClaims: typeof clusterClaims;
   now: () => number;
   // Lazily, each: the outbound door, the key cache, the federation register,
   // the links, the policy, the sign-out, the sessions, the account lock, the
@@ -269,6 +275,7 @@ class SsfTransmitters {
     return {
       log: helpers.log, config: config, realms: realms,
       errorCodes: errorCodes, audit: audit, mode: mode, blocks: fedBlocks,
+      clusterClaims: clusterClaims,
       now: function (): number {
         return Date.now();
       },
@@ -1462,6 +1469,10 @@ class SsfTransmitters {
           if (result.ok) {
             ack.push(jti);
             out.acted += result.acted || 0;
+          } else if (result.retry) {
+            // Neither acknowledged nor refused, so the partner keeps it and
+            // the next poll collects it again.
+            out.refused++;
           } else {
             out.refused++;
             setErrs[jti] = { err: result.err, description: result.description };
@@ -1618,6 +1629,13 @@ class SsfTransmitters {
       : (typeof raw === 'string' ? raw
         : String((raw && raw.token) || ''))).trim();
     const result = await this.receive(record, token, 'push');
+    if (!result.ok && result.retry) {
+      log.debug("Leaving SsfTransmitters.pushRoute(). To be sent again.");
+      res.setHeader('Retry-After', String(Math.ceil(
+        120 * 1000 / 1000)));
+      return refuse(503, result.code, result.err,
+                    result.description);
+    }
     if (!result.ok) {
       log.debug("Leaving SsfTransmitters.pushRoute(). " + result.err);
       return refuse(400, result.code || 'STS-SSF-0118', result.err,
@@ -1651,6 +1669,23 @@ class SsfTransmitters {
   // -------------------------------------------------------------------------
   // ONE SET: verified, then acted on, then recorded. `{ ok, acted } |
   // { ok: false, err, description, code }` — RFC 8935 / 8936 error codes.
+  //
+  // **A `jti` COUNTS AS SEEN ONLY ONCE A SET THAT VERIFIED WAS ACTED ON.** It
+  // was looked up in the inbox before anything was checked, and the inbox
+  // keeps refused SETs too, so a forged SET naming a `jti` made the partner's
+  // own SET a duplicate: acknowledged and never acted on. The lookup was
+  // also apart from the act, with the signature between them, so two copies
+  // arriving together were both acted on.
+  //
+  // **AND THE INBOX IS NOT WHAT REMEMBERS IT.** It is a page's list, capped at
+  // `ssf.foreignInboxMax` with the oldest dropped, so an old SET could be
+  // sent again once enough others had arrived — an account-disabled after
+  // the account-enabled that lifted it. Two cluster claims remember instead:
+  // `SET_HANDLING` while one copy is acted on, short, so a process that goes
+  // away in the middle leaves the partner's next attempt to act; and
+  // `SET_DONE` afterwards, for as long as a claim lives. A SET whose `iat` is
+  // older than that is recorded and not acted on, which is what keeps the
+  // memory's end from being a second way in.
   // -------------------------------------------------------------------------
   /**
    * Takes one SET from a partner: verifies it (signature, `typ`, `iss`,
@@ -1661,7 +1696,7 @@ class SsfTransmitters {
    * @param token - the SET, as a compact JWS
    * @param via - `poll` or `push`
    * @returns a promise of `{ ok, acted }` or `{ ok: false, err, description,
-   * code }`
+   * code }`, with `retry` when the partner should send the SET again
    */
   async receive(record: Json, token: string, via: string): Promise<Json> {
     const { log, mode, now } = this.deps;
@@ -1687,12 +1722,6 @@ class SsfTransmitters {
         'This is not a Security Event Token.', 'STS-SSF-0118', via);
     }
     this.heldTo('set-claims', claims, { open: true }, 'received');
-    const key = record.fedId + '|' + String(claims.jti || '');
-    if (claims.jti && inbox.get(key)) {
-      // A SET seen before: acknowledged, never acted on twice.
-      log.debug("Leaving SsfTransmitters.receive(). A duplicate.");
-      return { ok: true, acted: 0, duplicate: true };
-    }
     const issuer = (state.config && state.config.issuer) || '';
     let problem = '';
     let err = 'invalid_request';
@@ -1711,6 +1740,10 @@ class SsfTransmitters {
     } else if (!claims.jti || !claims.events ||
                typeof claims.events !== 'object') {
       problem = 'a SET needs a jti and events';
+    } else if (!Number.isFinite(claims.iat) || claims.iat * 1000 > now() +
+               24 * 3600 * 1000) {
+      // REQUIRED by RFC 8417 section 2.2, and what says how old a SET is.
+      problem = 'a SET needs an iat, and one that is not in the future';
     }
     if (problem) {
       log.debug("Leaving SsfTransmitters.receive(). " + problem);
@@ -1723,13 +1756,128 @@ class SsfTransmitters {
         'does not verify against the partner\'s keys: ' + verified.why,
         'STS-SSF-0121', via);
     }
+    const claimed = verified.ok ? await this.takeSet(record, claims)
+                                : { state: 'unverified' };
+    if (claimed.state === 'duplicate') {
+      // A SET acted on before: acknowledged, never acted on twice.
+      log.debug("Leaving SsfTransmitters.receive(). A duplicate.");
+      return { ok: true, acted: 0, duplicate: true };
+    }
+    if (claimed.state === 'busy' || claimed.state === 'unknown') {
+      log.debug("Leaving SsfTransmitters.receive(). " + claimed.state);
+      return { ok: false, retry: true, err: 'invalid_request',
+        code: 'STS-SSF-0170', description: claimed.state === 'busy'
+          ? 'This Security Event Token is being handled. Send it again ' +
+            'shortly.'
+          : 'Whether this Security Event Token was handled before could not ' +
+            'be confirmed. Send it again shortly.' };
+    }
+    try {
+      const result = await this.actOnSet(record, claims, verified, via,
+                                         claimed.state === 'stale');
+      if (claimed.state === 'mine') {
+        await this.setDone(record, claims);
+      }
+      log.debug("Leaving SsfTransmitters.receive(). Handled.");
+      return result;
+    } finally {
+      // Given back last, so a second copy finds the SET done or not begun.
+      if (claimed.handling) {
+        await this.deps.clusterClaims.release(claimed.handling);
+      }
+    }
+  }
+
+  // Whether a verified SET is this caller's to act on: `mine`, `duplicate`
+  // (acted on before), `stale` (too old for the memory of the ones acted
+  // on), `busy` (another copy is being acted on) or `unknown` (the claim
+  // store could not be asked). A caller told `mine` gives `handling` back.
+  private async takeSet(record: Json, claims: Json): Promise<Json> {
+    const { log, now, errorCodes } = this.deps;
+    log.debug("Entering SsfTransmitters.takeSet().");
+    const value = record.fedId + '|' + String(claims.jti);
+    const unknown = function (why: unknown): Json {
+      log.debug("Entering unknown().");
+      log.error(errorCodes.tag('STS-SSF-0170') + 'ssf: the claim store ' +
+                'could not be asked whether a SET from ' + record.fedId +
+                ' was already acted on (' + (why || 'no reason given') +
+                '); it is not acted on, and the partner is asked to send it ' +
+                'again.');
+      log.debug("Leaving unknown().");
+      return { state: 'unknown' };
+    };
+    if (claims.iat * 1000 < now() -
+        29 * 24 * 3600 * 1000) {
+      log.debug("Leaving SsfTransmitters.takeSet(). Too old.");
+      return { state: 'stale' };
+    }
+    const handling = await this.deps.clusterClaims.claim({
+      scope: SET_HANDLING, value: value,
+      ttlMs: 120 * 1000 });
+    if (!handling.ok) {
+      log.debug("Leaving SsfTransmitters.takeSet(). Not taken: " +
+                handling.reason);
+      return handling.reason === 'used' ? { state: 'busy' }
+                                        : unknown(handling.why);
+    }
+    let done = false;
+    try {
+      done = await this.deps.clusterClaims.isClaimed({ scope: SET_DONE,
+                                                       value: value });
+    } catch (e) {
+      log.debug("Caught in SsfTransmitters.takeSet(): " +
+                ((e && e.message) || e));
+      await this.deps.clusterClaims.release(handling.handle);
+      log.debug("Leaving SsfTransmitters.takeSet(). Store unavailable.");
+      return unknown((e && e.message) || e);
+    }
+    const row = inbox.get(value);
+    if (done || (row && row.verified)) {
+      // The row alone: acted on before these claims existed, or the claim
+      // could not be written after the act.
+      await this.deps.clusterClaims.release(handling.handle);
+      log.debug("Leaving SsfTransmitters.takeSet(). Done before.");
+      return { state: 'duplicate' };
+    }
+    log.debug("Leaving SsfTransmitters.takeSet(). Taken.");
+    return { state: 'mine', handling: handling.handle };
+  }
+
+  // Remembers a SET that was acted on, for as long as a claim lives.
+  private async setDone(record: Json, claims: Json): Promise<void> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering SsfTransmitters.setDone().");
+    const kept = await this.deps.clusterClaims.claim({ scope: SET_DONE,
+      value: record.fedId + '|' + String(claims.jti),
+      ttlMs: 30 * 24 * 3600 * 1000 });
+    if (!kept.ok && kept.reason !== 'used') {
+      log.error(errorCodes.tag('STS-SSF-0170') + 'ssf: a SET from ' +
+                record.fedId + ' was acted on and the claim store could not ' +
+                'remember it (' + (kept.why || 'no reason given') + '); a ' +
+                'copy is recognised while its row is in the inbox.');
+    }
+    log.debug("Leaving SsfTransmitters.setDone().");
+  }
+
+  // Acts on one SET that passed `receive()`'s checks, where it verified and
+  // is not `stale`, and records it.
+  private async actOnSet(record: Json, claims: Json, verified: Json,
+                         via: string, stale: boolean): Promise<Json> {
+    const { log, now, errorCodes } = this.deps;
+    log.debug("Entering SsfTransmitters.actOnSet().");
     const events = Object.keys(claims.events);
     const subject = claims.sub_id || null;
     const mapped = verified.ok ? this.personFor(record, subject)
                                : { username: '', why: 'unverified' };
     const reactions: Json[] = [];
     let acted = 0;
-    if (verified.ok) {
+    if (stale) {
+      log.warn(errorCodes.tag('STS-SSF-0171') + 'ssf: a SET from ' +
+               record.fedId + ' was issued more than ' +
+               29 * 24 * 3600 + ' seconds ago; it is ' +
+               'recorded and not acted on.');
+    }
+    if (verified.ok && !stale) {
       for (const uri of events) {
         const done = await this.actOn(record, uri, claims.events[uri] || {},
                                       mapped, subject, String(claims.jti));
@@ -1743,7 +1891,8 @@ class SsfTransmitters {
     }
     this.record(record, {
       jti: String(claims.jti), via: via, receivedAt: now(),
-      verified: !!verified.ok, refusal: '', why: verified.ok ? ''
+      verified: !!verified.ok, refusal: '', why: verified.ok
+        ? (stale ? 'too old to act on' : '')
         : 'unverified: ' + verified.why,
       events: events, subject: subject, person: mapped.username || '',
       mapping: mapped.why || '', reactions: reactions,
@@ -1755,7 +1904,7 @@ class SsfTransmitters {
       (verified.ok ? 1 : 0);
     current.counts.acted = (current.counts.acted || 0) + acted;
     this.save(current);
-    log.debug("Leaving SsfTransmitters.receive(). " + acted + " acted.");
+    log.debug("Leaving SsfTransmitters.actOnSet(). " + acted + " acted.");
     return { ok: true, acted: acted };
   }
 
@@ -1833,14 +1982,17 @@ class SsfTransmitters {
     const { log } = this.deps;
     log.debug("Entering SsfTransmitters.record().");
     const cap = Math.max(10, this.setting('ssf.foreignInboxMax'));
+    // A SET that did not verify has a row of its own: it names whatever `jti`
+    // its sender wrote, and must not stand in for the partner's.
+    const key = record.fedId + (row.verified ? '|' : '|unverified|') +
+      row.jti;
     if (inbox.size >= cap) {
       const oldest = inbox.keys().next().value;
       if (oldest !== undefined) {
         inbox.delete(oldest);
       }
     }
-    inbox.set(record.fedId + '|' + row.jti, Object.assign({
-      relationship: record.fedId }, row));
+    inbox.set(key, Object.assign({ relationship: record.fedId }, row));
     log.debug("Leaving SsfTransmitters.record().");
   }
 

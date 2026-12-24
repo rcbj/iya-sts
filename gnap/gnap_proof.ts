@@ -460,6 +460,11 @@ class GnapProof {
       return this.refusal('STS-GNAP-0262',
                           'the key proof\'s JOSE header is not JSON.');
     }
+    if (!header || typeof header !== 'object' || Array.isArray(header)) {
+      log.debug("Leaving GnapProof.checkJwsLayer(). Header is no object.");
+      return this.refusal('STS-GNAP-0262',
+                          'the key proof\'s JOSE header is not a JSON object.');
+    }
     if (allowedTypes.indexOf(header.typ) < 0) {
       log.debug("Leaving GnapProof.checkJwsLayer(). typ " + header.typ);
       return this.refusal('STS-GNAP-0263',
@@ -520,19 +525,23 @@ class GnapProof {
                 "the request.");
       return payloads;
     }
-    const verified = payloads.candidates.some((middle) => {
-      return this.verifyJwsBytes(header.alg, descriptor, parts[0] + '.' +
-                                 middle,
-                                 signature);
+    const middle = payloads.candidates.find((one) => {
+      return this.verifyJwsBytes(header.alg, descriptor,
+                                 parts[0] + '.' + one, signature);
     });
-    if (!verified) {
+    if (middle === undefined) {
       log.debug("Leaving GnapProof.checkJwsLayer(). Signature does not " +
                 "verify.");
       return this.refusal('STS-GNAP-0270',
                           'the key proof\'s signature does not verify ' +
                           'against the presented key.');
     }
-    const once = store.rememberOutcome('jws|' + parts[2], this.maxAgeS() * 2);
+    // REMEMBERED BY WHICH SIGNATURE IT IS, never by how it was written:
+    // `parts[2]` respelled, or an ECDSA s negated, is the same proof
+    // (`common/crypto.js`'s `jwsSignatureName()`).
+    const replayKey = 'jws|' + this.deps.stsCrypto.jwsSignatureName(
+      header.alg, parts[0] + '.' + middle, signature);
+    const once = store.rememberOutcome(replayKey, this.maxAgeS() * 2);
     if (once === 'full') {
       log.debug("Leaving GnapProof.checkJwsLayer(). The history is full.");
       return this.refusal('STS-GNAP-0718',
@@ -545,7 +554,7 @@ class GnapProof {
       return this.refusal('STS-GNAP-0271',
                           'this key proof has already been used.');
     }
-    this.noteReplayKey(ctx, 'jws|' + parts[2]);
+    this.noteReplayKey(ctx, replayKey);
     log.debug("Leaving GnapProof.checkJwsLayer().");
     return { ok: true, header: header, payload: parts[1] };
   }

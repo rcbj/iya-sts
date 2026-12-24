@@ -402,7 +402,7 @@ class GnapSubject {
         out.push({ format: 'aliases', identifiers: identifiers });
         return;
       }
-      if (made[format]) {
+      if (Object.prototype.hasOwnProperty.call(made, format)) {
         const one = made[format]();
         if (one) {
           out.push(one);

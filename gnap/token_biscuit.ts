@@ -713,6 +713,13 @@ class TokenBiscuit {
     const client = one('data($v) <- client_instance($v)');
     const label = one('data($v) <- label($v)');
     const grant = one('data($v) <- grant($v)');
+    // A start this cannot read is a refusal, never the token without one: the
+    // model reads undefined as a member that is not there.
+    if (nbf && this.seconds(nbf) === undefined) {
+      log.debug("Leaving TokenBiscuit.readModel(). not_before is no date.");
+      return this.refusal('STS-GNAP-0323', 'the biscuit\'s not_before fact ' +
+                          'is not a date.');
+    }
     const audSet = this.query(answers, 'data($v) <- audience($v)')
       .map(function (r) {
         return r[0];

@@ -579,7 +579,8 @@ const RISC_EVENT_URIS = RISC_EVENTS.map(function (row) {
 /**
  * Every catalogue row, keyed by its event type URI.
  */
-const EVENT_BY_URI = {};
+// No prototype: a partner's SET names its events in whatever words it likes.
+const EVENT_BY_URI = Object.create(null);
 EVENTS.forEach(function (row) {
   EVENT_BY_URI[row.uri] = row;
 });

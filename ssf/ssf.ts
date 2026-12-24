@@ -737,13 +737,14 @@ class SharedSignals {
    * Rewrites an event's subject as a stream's owning client knows the person:
    * an `iss_sub` user (or a complex subject's `user` and `device`) becomes that
    * client's pairwise or ephemeral value. A public client, and a stream no
-   * client owns, get the subject unchanged.
+   * client owns, get the subject unchanged. Null when the client's value
+   * cannot be worked out, and the event is then not for sending.
    *
    * @param record - the stream
    * @param subject - the event's subject
    * @returns the subject for this receiver
    */
-  subjectForReceiver(record: Json, subject: Json): Json {
+  subjectForReceiver(record: Json, subject: Json): Json | null {
     const { log } = this.deps;
     log.debug('Entering SharedSignals.subjectForReceiver().');
     const owner = String((record && record.createdBy) || '');
@@ -778,12 +779,15 @@ class SharedSignals {
         }
       }
     } catch (e: any) {
-      // A pairwise client with no sector: the event goes with the subject
-      // it was built with, and the log says why.
+      // A pairwise client with no sector (OIDC Core section 8.1), or one
+      // whose value could not be derived. It went with the subject it was
+      // built with, which is the public `sub` that client registered not to
+      // be told; no event is the lesser loss, and the caller records it.
       log.debug('Caught in SharedSignals.subjectForReceiver(): ' +
                 ((e && e.message) || e));
       log.warn('ssf: ' + ((e && e.message) || e));
-      return subject;
+      log.debug('Leaving SharedSignals.subjectForReceiver(). Not known.');
+      return null;
     }
     log.debug('Leaving SharedSignals.subjectForReceiver().');
     return copy;
@@ -969,7 +973,22 @@ class SharedSignals {
     // 2026-09-22. It is added here, after the subject-list check above,
     // because "the subject that identifies a stream itself is always
     // implicitly added to the stream".
-    const subject = this.subjectForReceiver(record, asked.subject) ||
+    const told = this.subjectForReceiver(record, asked.subject);
+    if (asked.subject && !told) {
+      log.debug('Leaving SharedSignals.transmitNow(). No subject this ' +
+                'receiver may be told.');
+      return Promise.resolve(this.transmitRefused('STS-SSF-0172', record, uri,
+        {
+          ok: false, delivered: false, jti: '',
+          why: 'The client that owns this stream is told a pairwise or ' +
+               'ephemeral subject, and the one for this person could not be ' +
+               'worked out — usually because it has no redirect URI, or ' +
+               'several hosts of them, and names no sector_identifier_uri. ' +
+               'The event is ' +
+               'not sent with the public subject. Give the client a ' +
+               'sector_identifier_uri on /admin/applications.' }));
+    }
+    const subject = told ||
       (pipeEvent ? { format: 'opaque', id: String(record.stream_id) } : null);
     const claims: Json = events.buildSet({
       issuer: record.iss,
