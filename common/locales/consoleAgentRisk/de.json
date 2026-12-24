@@ -1,5 +1,5 @@
 {
-  "lead": "Die Risikostufe eines Agenten und worauf sie beruht. Die Richtlinie <code>agent-authorization</code> entscheidet, was eine Stufe bewirkt. Ein als kompromittiert markierter Agent wird abgelehnt, was immer eine Richtlinie sagt. Öffnen Sie einen Agenten unter Agenten, um ihn zu bewerten oder zu markieren.",
+  "lead": "Die Risikostufe eines Agenten und worauf sie beruht. Die Richtlinie <code>agent-authorization</code> entscheidet, was eine Stufe bewirkt. Ein als kompromittiert markierter Agent wird abgelehnt, was immer eine Richtlinie sagt. Öffnen Sie einen Agenten auf der Seite Agenten, um ihn zu bewerten oder zu markieren.",
   "marked": "Als kompromittiert markierte Agenten",
   "assessments": "Bewertungen",
   "agent": "Agent",

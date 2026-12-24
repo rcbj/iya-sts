@@ -1,5 +1,5 @@
 {
-  "lead": "En agents risknivå och vad den bygger på. Policyn <code>agent-authorization</code> avgör vad en nivå innebär. En agent som är märkt som komprometterad avvisas vad en policy än säger. Öppna en agent från Agenter för att poängsätta eller märka den.",
+  "lead": "En agents risknivå och vad den bygger på. Policyn <code>agent-authorization</code> avgör vad en nivå innebär. En agent som är märkt som komprometterad avvisas vad en policy än säger. Öppna en agent på sidan Agenter för att poängsätta eller märka den.",
   "marked": "Agenter märkta som komprometterade",
   "assessments": "Bedömningar",
   "agent": "Agent",

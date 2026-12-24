@@ -1,5 +1,5 @@
 {
-  "lead": "Ang antas ng panganib ng isang ahente, at kung ano ang pinagbabatayan nito. Ang patakarang <code>agent-authorization</code> ang nagpapasya kung ano ang epekto ng isang antas. Tinatanggihan ang ahenteng minarkahang nakompromiso, anuman ang sabihin ng patakaran. Buksan ang isang ahente mula sa Mga ahente para bigyan ito ng score o markahan ito.",
+  "lead": "Ang antas ng panganib ng isang ahente, at kung ano ang pinagbabatayan nito. Ang patakarang <code>agent-authorization</code> ang nagpapasya kung ano ang epekto ng isang antas. Tinatanggihan ang ahenteng minarkahang nakompromiso, anuman ang sabihin ng patakaran. Buksan ang isang ahente sa pahinang Mga ahente para bigyan ito ng score o markahan ito.",
   "marked": "Mga ahenteng minarkahang nakompromiso",
   "assessments": "Mga pagtatasa",
   "agent": "Ahente",
