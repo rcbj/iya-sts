@@ -42,6 +42,7 @@ const BRIEF_MS = 25000;
 const WORLD = {
   people: ['alice'],
   agents: [AGENT],
+  unattended: [AGENT],
   classes: ['read=read', 'post=reversible', 'close=consequential'],
   services: [{ name: 'ledger', tools: [
     { name: 'ledger-read', description: 'Reads the open items.',

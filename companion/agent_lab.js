@@ -301,6 +301,10 @@ class Lab {
       services: services.services, backends: legacy.backends, model: model,
       gateway: { audience: String(gateway.audience),
                  client: String(gateway.client),
+                 // The resource server a token for the gateway names, where
+                 // that is another client. A realm in product mode answers
+                 // nobody else about the token.
+                 asksAs: String((gateway.api || {}).client || gateway.client),
                  // What an agent asks for at the gateway; left out, it is
                  // the scope of the tool it is about to call.
                  scope: String(gateway.scope || "") } } };
@@ -323,6 +327,11 @@ class Lab {
       return { status: HttpStatus.BAD_REQUEST, body: { ok: false, why: why } };
     }
     this.config = read.config;
+    this.service.secrets.clear();
+    if (b.gateway.api) {
+      this.service.secrets.set(String(b.gateway.api.client),
+                               String(b.gateway.api.secret || ""));
+    }
     this.services.setup(read.config.services);
     this.backends.setup(read.config.backends);
     delete this.config.backends;

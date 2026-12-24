@@ -64,6 +64,7 @@ class AgentLabService extends PepAppIdentity {
     this.issuer = "";
     this.pep = "";
     this.keys = new Map();
+    this.secrets = new Map();
     this.held = { token: "", until: 0 };
     this.proofs = new ProofCheck();
     log.debug("Leaving AgentLabService.constructor().");
@@ -238,9 +239,11 @@ class AgentLabService extends PepAppIdentity {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded",
                    Accept: "application/json" },
-        body: new URLSearchParams({ client_id: client, token: token,
+        body: new URLSearchParams(Object.assign({ client_id: client,
+          token: token }, this.secrets.has(client) ? {
+          client_secret: this.secrets.get(client) } : {
           client_assertion_type: ASSERTION,
-          client_assertion: this.assertion(client) }).toString() });
+          client_assertion: this.assertion(client) })).toString() });
       out = r.status === HttpStatus.OK ? JSON.parse(r.text) : null;
     } catch (e) {
       log.debug("Caught in AgentLabService.introspect(): " +

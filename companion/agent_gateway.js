@@ -123,7 +123,7 @@ class AgentGateway {
     let why = read.why || (this.lab.signals.stopped(read) ? "stopped" : "");
     if (!why && asks) {
       const now = await this.lab.service.introspect(
-        this.lab.config.gateway.client, read.token);
+        this.lab.config.gateway.asksAs, read.token);
       why = now && now.active === true ? "" : now ? "not-active"
         : "not-established";
     }

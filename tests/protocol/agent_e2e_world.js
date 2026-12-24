@@ -112,6 +112,7 @@ function s256(value) {
  * @param {object} spec - the scenario's: `people`, `agents`, `services`,
  *   `peers`, `issuers` (a name, or `{ name, people }` where some of the
  *   people have an account), `rules` (the model's), `classes`, `overrides`,
+ *   `unattended`, the agents that also run with nobody present,
  *   `backends`: `{ name, kind, records, over }`, kind `saml` or `kerberos`,
  *   which take no token of this service's (`over: 'ws-trust'` for a ticket
  *   asked for at that endpoint). A service whose tools name one as their
@@ -243,6 +244,8 @@ async function make(root, spec, gateway, state) {
   const site = placeOf('web');
   const pep = clientOf('pep');
   const own = w.gatewayClient = clientOf('gateway');
+  w.gatewayApi = clientOf('gateway-api');
+  secrets[w.gatewayApi] = 'Secret-' + kit.stamp() + kit.stamp();
   const landing = w.front.at(lab + '/landed');
 
   async function application(identifier, jwk, fields) {
@@ -250,7 +253,7 @@ async function make(root, spec, gateway, state) {
     secrets[identifier] = secrets[identifier] ||
       'Secret-' + kit.stamp() + kit.stamp();
     await kit.admin(base, '/applications/create', { identifier: identifier,
-      kind: 'oauth2-client', name: identifier, protocols: ['oauth2'],
+      kind: 'oauth2-client', name: identifier, protocols: ['oauth2', 'oidc'],
       fields: Object.assign({ oauthClientId: [identifier],
         oauthConfidential: 'TRUE',
         oauthAllowedScope: permissions.concat('openid'),
@@ -373,7 +376,9 @@ async function make(root, spec, gateway, state) {
     const r = await kit.call('POST', COMPANION + '/agent-lab/_setup',
       Object.assign({ lab: id, base: base, caPem: anchors(),
         discovery: SEEING,
-        gateway: { audience: w.audience, client: own, pep: pep },
+        gateway: { audience: w.audience, client: own, pep: pep,
+                   api: { client: w.gatewayApi,
+                          secret: secrets[w.gatewayApi] } },
         agents: (spec.agents || []).map(function (name) {
           return { name: name, client: clientOf(name) };
         }), tools: [],
@@ -419,8 +424,7 @@ async function make(root, spec, gateway, state) {
   const callers = (spec.agents || []).concat('gateway').map(clientOf);
   // What was there before: a relying party of assertions, or a Kerberos
   // service with a keytab. Each is one more place a token can be for.
-  const receivers = [clientOf('gateway-api')];
-  w.gatewayApi = receivers[0];
+  const receivers = [w.gatewayApi];
   for (const one of spec.backends || []) {
     const audience = placeOf(one.name);
     const kept = w.backends[one.name] = { name: one.name, kind: one.kind,
@@ -509,15 +513,6 @@ async function make(root, spec, gateway, state) {
     await api(receivers[receivers.length - 1], null,
               w.peers[one.name].audience);
   }
-  // A bridge asks for what is behind it with the permission it was called
-  // with.
-  for (const name of Object.keys(w.services).filter(isAgent)) {
-    const service = w.services[name];
-    for (const one of w.permissions(service.audience, scopes)) {
-      await kit.admin(base, '/permissions/grant-permission',
-                      { client: service.client, permission: one });
-    }
-  }
   // A token an agent was called with is for the gateway or for a peer, and
   // what is behind that is asked for with it.
   const doors = [receivers[0]].concat(Object.keys(w.peers).map(
@@ -592,6 +587,19 @@ async function make(root, spec, gateway, state) {
     return !w.services[one];
   })) {
     await party(name, set.keys[clientOf(name)]);
+  }
+  // A client that asks for itself is issued a permission by its role.
+  if (spec.unattended) {
+    const role = 'unattended-' + stamp;
+    await kit.admin(base, '/roles/create-role', { role: role });
+    for (const name of spec.unattended) {
+      await kit.admin(base, '/roles/add-member', { role: role,
+        kind: 'application', member: clientOf(name) });
+    }
+    for (const one of permissions) {
+      await kit.admin(base, '/roles/add-permission',
+                      { role: role, permission: one });
+    }
   }
   await party('gateway', gateway.inCompanion ? set.keys[own] : null,
               gateway.clientFields ? gateway.clientFields(w) : {});
