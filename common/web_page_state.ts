@@ -30,6 +30,14 @@
 // Nothing that was waiting is sent: the page says so, and the person makes
 // the change again.
 //
+// **WHAT WAS PRESSED IS SAID TOO (#3028, 2026-12-24)**, where the page left
+// in the middle of an act: `save()` with `notSent` keeps that, and the words
+// on the button. An approval holds no choice to put back, so the page came
+// back in silence and looked as if it had been approved. `take()` answers
+// `notSent`, naming the button only while the page shows one of those words
+// (the request may have gone, or the language changed), and `keyOf()` is the
+// one sentence for every state.
+//
 // A `web_` MODULE: it requires nothing and logs nothing. It runs in a
 // browser; a test drives it with stand-ins.
 // ---------------------------------------------------------------------------
@@ -44,6 +52,38 @@ class WebPageState {
    * How long what was kept may be put back, in milliseconds.
    */
   static readonly MAX_AGE_MS = 30 * 60 * 1000;
+
+  /**
+   * The longest button label a page repeats; a longer one is not named.
+   */
+  static readonly LABEL_MAX = 60;
+
+  /**
+   * The words on a button, as the page shows them.
+   *
+   * @param el - the button, or null
+   * @returns the words, or '' for none or too many
+   */
+  static labelOf(el: Json): string {
+    const words = String((el && el.textContent) || '').replace(/\s+/g, ' ')
+      .trim();
+    return words.length > WebPageState.LABEL_MAX ? '' : words;
+  }
+
+  /**
+   * The `browser` catalog's sentence for what `take()` answered.
+   *
+   * @param done - `take()`'s answer
+   * @returns the key, or '' where nothing is to be said
+   */
+  static keyOf(done: Json): string {
+    const state = String((done && done.state) || 'none');
+    if (state === 'notSent') {
+      return done.act ? 'browser.notSentAct' : 'browser.notSent';
+    }
+    return state === 'other' ? 'browser.stateOtherPerson'
+      : (state === 'restored' ? 'browser.stateRestored' : '');
+  }
 
   /**
    * Whether a form control's value may be kept across a sign-in: never a
@@ -186,7 +226,9 @@ class WebPageState {
    *   `now` where a test gives one
    * @param key - the storage key
    * @param facts - `{ prefix, path, subject, submitting }`: the realm, the
-   *   page, the person, and the form being sent, if any
+   *   page, the person, and the form being sent, if any; with `notSent`, an
+   *   act was pressed and not sent, `act` the words on its button, and
+   *   `noChoices` keeps no form's choices
    * @returns whether anything was kept
    */
   static save(env: Json, key: string, facts: Json): boolean {
@@ -194,16 +236,21 @@ class WebPageState {
     if (!facts || !facts.subject || !doc || !doc.querySelectorAll) {
       return false;
     }
-    const forms = doc.querySelectorAll('form');
+    const forms = facts.noChoices ? [] : doc.querySelectorAll('form');
     const kept: Json[] = [];
     for (let i = 0; i < forms.length; i++) {
       kept.push(WebPageState.formSnapshot(forms[i],
                                           forms[i] === facts.submitting));
     }
+    const record: Json = {
+      prefix: facts.prefix, path: facts.path, subject: facts.subject,
+      at: env.now ? env.now() : Date.now(), forms: kept };
+    if (facts.notSent) {
+      record.notSent = true;
+      record.act = String(facts.act || '');
+    }
     try {
-      env.sessionStorage.setItem(key, JSON.stringify({
-        prefix: facts.prefix, path: facts.path, subject: facts.subject,
-        at: env.now ? env.now() : Date.now(), forms: kept }));
+      env.sessionStorage.setItem(key, JSON.stringify(record));
     } catch {
       // NO ROOM, or storage refused: the page comes back without what it
       // held, as it did before.
@@ -220,7 +267,9 @@ class WebPageState {
    * @param key - the storage key
    * @param facts - `{ prefix, path, subject }` of the page now drawn
    * @returns `{ state, restored, unplaced }`: `state` is `none` (nothing
-   *   for this page), `other` (another person signed in) or `restored`
+   *   for this page), `other` (another person signed in), `restored`, or
+   *   `notSent` (no choice was put back and an act was not sent), which has
+   *   `act`, the words of a button the page shows, or ''
    */
   static take(env: Json, key: string, facts: Json): Json {
     const none = { state: 'none', restored: 0, unplaced: 0 };
@@ -239,6 +288,13 @@ class WebPageState {
       return none;
     }
     if (!saved.subject || saved.subject !== facts.subject) {
+      // Another person is not told what the one before pressed, and without
+      // choices there is nothing to say.
+      if (saved.notSent && !(saved.forms || []).some(function (form: Json) {
+        return (form.fields || []).length > 0;
+      })) {
+        return none;
+      }
       return { state: 'other', restored: 0, unplaced: 0 };
     }
     const doc = env.document;
@@ -249,6 +305,17 @@ class WebPageState {
       list.push(forms[i]);
     }
     const done = WebPageState.restoreForms(list, saved.forms);
+    if (!done.restored && saved.notSent) {
+      const buttons = doc && doc.querySelectorAll
+        ? doc.querySelectorAll('button') : [];
+      let shown = '';
+      for (let i = 0; i < buttons.length && !shown; i++) {
+        const words = WebPageState.labelOf(buttons[i]);
+        shown = words === saved.act ? words : '';
+      }
+      return { state: 'notSent', restored: 0, unplaced: done.unplaced,
+               act: shown };
+    }
     return { state: done.restored ? 'restored' : 'none',
              restored: done.restored, unplaced: done.unplaced };
   }

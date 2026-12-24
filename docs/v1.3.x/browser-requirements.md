@@ -305,7 +305,7 @@ What a person sees:
 | The browser blocked the window | A bar says "This change needs your permission. Open the window to give it.", with **Continue** (opens it again) and **Cancel** |
 | The window was refused | "Permission to make this change was not given: " and the reason |
 | A different account signed in | "That sign-in was another account, so nothing was sent." |
-| `window.open` or `BroadcastChannel` does not exist | The page leaves for the authorization page and comes back. The change that asked for permission is not sent and has to be made again. First, each application saves the choices on the page: checkboxes, radio buttons and lists, never typed text or secrets (`common/web_page_state.ts`). When the page comes back for the same person, they are put back, with "You are signed in again. The choices on this page were put back, and nothing was sent: make the change again to send it." |
+| `window.open` or `BroadcastChannel` does not exist | The page leaves for the authorization page and comes back. The change that asked for permission is not sent and has to be made again. First, each application saves the choices on the page: checkboxes, radio buttons and lists, never typed text or secrets (`common/web_page_state.ts`). When the page comes back for the same person, they are put back, with "You are signed in again. The choices on this page were put back, and nothing was sent: make the change again to send it." In the portal, a page with no such choice says that nothing was sent, and names the button that was pressed. |
 
 The console also uses a window when a session needs signing in again:
 

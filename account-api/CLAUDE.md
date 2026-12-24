@@ -213,7 +213,7 @@ POST's answer by these members, and every provider keeps to them:
 | `view` | The page drawn from it, in place — a secret, codes, a key, download links shown ONCE, never on a URL or in the history. A view that draws its own refusal says so (`refused`, `notOffered`, `tooMany`) and the refusal is not drawn twice. |
 | `go` | Another portal page, with the message. |
 | `errors` (with `ok: false`) | The page asked again, with the refusal. |
-| `stepUp` | A sign-in again with `prompt=login` and the `acr_values` or `maxAge` it names, back to the page (CIBA, GNAP, and the recent sign-in above). A GET's view may answer it too. |
+| `stepUp` | A sign-in again with `prompt=login` and the `acr_values` or `maxAge` it names, back to the page (CIBA, GNAP, and the recent sign-in above). A GET's view may answer it too. An act so answered is not sent again: the page says once that it was not sent (`portal/CLAUDE.md`, *An act a sign-in interrupted*). |
 | `location` | Another site (a Claims Provider's sign-in, a connected account's provider). |
 | `leaving` (with `location`) | The leaving notice's dialog instead of going (#2588, ASVS 5.0.0 3.7.3): set by a provider whose `location` is outside this service while `security.protocolLeavingNotice` holds — `RedirectNotice.enabled()` and `leaves()`, as GNAP's `/gnap-api` does. A new provider that answers an outside `location` sets it too. |
 | `files` | Each saved, `{ name, mime, base64 }`. |

@@ -77,6 +77,7 @@ function person(who) {
   let driver = null;
   let steps = null;
   let signedIn = false;
+  const unsent = [];
 
   function script(text) {
     log.debug('Entering script().');
@@ -265,6 +266,10 @@ function person(who) {
     log.debug('Entering press(). ' + what);
     let mark = '';
     const once = async function () {
+      const note = await shows('#not-sent');
+      if (note) {
+        unsent.push(note);
+      }
       mark = crypto.randomBytes(8).toString('hex');
       const said = await script(`
         const asked = arguments[0];
@@ -582,6 +587,11 @@ function person(who) {
     },
     signedIn: function () {
       return signedIn;
+    },
+    // What the portal said of an act that a sign-in interrupted, each time
+    // this person pressed a button and it was there to read.
+    unsent: function () {
+      return unsent.slice();
     } };
 }
 

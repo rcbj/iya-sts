@@ -1,0 +1,379 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: portal_not_sent.js
+//
+// ===========================================================================
+// THE PORTAL SAYS THAT WHAT WAS PRESSED WAS NOT SENT (#3028), in process.
+//
+// An act the account API answers with `stepUp` sends the page's own window to
+// a fresher or stronger sign-in, and nothing sends the act again. The real
+// `PortalRuntime` presses a button, leaves, and a second one, on the same
+// session storage, is the page that comes back:
+//
+//   A  an agent's approval, a sign-in request (CIBA), a GNAP grant and a
+//      change that needs a recent sign-in: the page names the button, in the
+//      page's own words, and sends nothing
+//   B  once: the page asked again says nothing
+//   C  a button the page no longer shows is not named, nor is a long one, and
+//      a label is text, never markup
+//   D  another person, another realm and another page are told nothing
+//   E  a sign-in for another reason says nothing: one that was given up and
+//      a later one, a step-up a link asked for, a page read again after an
+//      act was done
+//   F  a session that ended under an act, on either API, is said too
+//   G  leaving for permission with no window to ask in: the choices put back
+//      where there are some, one sentence, and the act where there are none
+// ===========================================================================
+
+const fs = require('fs');
+const nodeCrypto = require('crypto');
+const path = require('path');
+const HttpStatus = require('../common/http_status');
+const PortalRuntime = require('../portal/web_portal_runtime');
+const messages = require('../common/web_messages');
+
+const log = require('bunyan').createLogger({ name: 'portal_not_sent',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const APPROVALS = '/portal/agent-approvals';
+const REQUESTS = '/portal/ciba';
+
+const words = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'common',
+  'locales', 'browser', 'en.json'), 'utf8'));
+
+function translator() {
+  log.debug('Entering translator().');
+  const flat = {};
+  Object.keys(words).forEach(function (key) {
+    flat['browser.' + key] = words[key];
+  });
+  log.debug('Leaving translator().');
+  return messages.WebTranslator.fromData({ catalogs: { en: flat } });
+}
+
+function storage() {
+  log.debug('Entering storage().');
+  const held = {};
+  log.debug('Leaving storage().');
+  return { held: held,
+    getItem: function (k) {
+      return k in held ? held[k] : null;
+    },
+    setItem: function (k, v) {
+      held[k] = String(v);
+    },
+    removeItem: function (k) {
+      delete held[k];
+    } };
+}
+
+function button(label) {
+  log.debug('Entering button().');
+  log.debug('Leaving button().');
+  return { textContent: label, getAttribute: function () {
+    return null;
+  } };
+}
+
+function form(action, box, admin) {
+  log.debug('Entering form().');
+  log.debug('Leaving form().');
+  return { elements: box ? [box] : [], getAttribute: function (name) {
+    return name === 'action' ? action : (name === 'data-admin' && admin) ||
+      null;
+  } };
+}
+
+// The portal on a page: `asked` is `{ page, query, subject, prefix, buttons,
+// forms, answers }`, and `answers(method, path)` is what the API says.
+function portal(store, asked) {
+  log.debug('Entering portal().');
+  const seen = { sent: [], left: [], said: [] };
+  const main = { insertAdjacentHTML: function (where, html) {
+    seen.said.push(html);
+  } };
+  const prefix = asked.prefix || '';
+  const rt = new PortalRuntime({
+    crypto: nodeCrypto.webcrypto,
+    sessionStorage: store,
+    now: function () {
+      return 1000000;
+    },
+    formDataOf: function () {
+      return new Map([['id', 'one']]);
+    },
+    location: { pathname: prefix + asked.page, search: asked.query || '',
+      hash: asked.hash || '', origin: 'https://sts.example',
+      href: 'https://sts.example' + prefix + asked.page,
+      assign: function (to) {
+        seen.left.push(to);
+      } },
+    document: {
+      querySelector: function (css) {
+        return css === '.main' ? main : null;
+      },
+      querySelectorAll: function (css) {
+        return css === 'button' ? asked.buttons || []
+          : (css === 'form' ? asked.forms || [] : []);
+      } }
+  });
+  rt.prefix = prefix;
+  rt.subject = asked.subject || 'sub-ann';
+  rt.accessToken = 'held';
+  rt.expiresAt = 1e12;
+  rt.t = translator();
+  rt.ensureFormTable = function () {
+    rt.formTable = {};
+    [APPROVALS, REQUESTS, '/portal/keys'].forEach(function (page) {
+      rt.formTable['POST ' + page] = { access: 'person',
+        path: page.replace('/portal/', '/account-api/') };
+    });
+    return Promise.resolve(true);
+  };
+  rt.authorizeUrl = function (state, verifier, extra) {
+    seen.extra = extra || {};
+    return Promise.resolve('https://sts.example/oauth2/authorize');
+  };
+  rt.sendOnce = function (method, target) {
+    seen.sent.push(method + ' ' + new URL(target,
+      'https://sts.example').pathname);
+    const said = asked.answers(method, target);
+    if (said.needsSignIn) {
+      // A token that stopped being one: the runtime's own answer to that.
+      rt.accessToken = '';
+      return PortalRuntime.prototype.dispatch.call(rt, method, target);
+    }
+    return Promise.resolve({ status: said.status, headers: {
+      get: function (name) {
+        return name === 'WWW-Authenticate' ? said.challenge || null : null;
+      } }, json: function () {
+      return Promise.resolve(said.json);
+    } });
+  };
+  rt.seen = seen;
+  log.debug('Leaving portal().');
+  return rt;
+}
+
+// The sentence on the page that came back, as a person reads it.
+function sentence(rt) {
+  log.debug('Entering sentence().');
+  rt.restorePageState();
+  log.debug('Leaving sentence().');
+  return rt.seen.said.join('|').replace(/<[^>]*>/g, '');
+}
+
+function named(label) {
+  log.debug('Entering named().');
+  log.debug('Leaving named().');
+  return words.notSentAct.replace('{act}', label);
+}
+
+function stepUp(status, step) {
+  log.debug('Entering stepUp().');
+  log.debug('Leaving stepUp().');
+  return function () {
+    return { status: status, json: { ok: false, errors: ['Sign in again.'],
+                                     stepUp: step } };
+  };
+}
+
+// Presses a button on a page whose API answers so, and gives the storage.
+async function press(page, label, answers, more) {
+  log.debug('Entering press(). ' + label);
+  const store = storage();
+  const here = Object.assign({ page: page, answers: answers }, more);
+  const rt = portal(store, here);
+  if (here.stays) {
+    // The page asked again while the window is on its way out.
+    rt.route = function () {
+      return Promise.resolve();
+    };
+  }
+  await rt.submit((here.forms || [form(page)])[0], button(label));
+  log.debug('Leaving press().');
+  return { store: store, rt: rt };
+}
+
+async function checkActs(t) {
+  log.debug('Entering checkActs().');
+  const acts = [
+    ['an agent\'s approval', APPROVALS, 'Approve', HttpStatus.FORBIDDEN,
+      { acrValues: 'phr', prompt: 'login', maxAge: 300 }],
+    ['a sign-in request (CIBA)', REQUESTS, 'Approve', HttpStatus.FORBIDDEN,
+      { acrValues: 'mfa', prompt: 'login' }],
+    ['a GNAP grant', REQUESTS, 'Allow access', HttpStatus.FORBIDDEN,
+      { acrValues: 'phr', prompt: 'login' }],
+    ['a change that needs a recent sign-in', '/portal/keys', 'Remove',
+      HttpStatus.OK, { prompt: 'login', maxAge: 900 }]];
+  for (const [what, page, label, status, step] of acts) {
+    const left = await press(page, label, stepUp(status, step));
+    t.check(left.rt.seen.left.length === 1 &&
+            left.rt.seen.sent.length === 1 &&
+            left.rt.seen.extra.acr_values === (step.acrValues || '') &&
+            left.rt.seen.extra.prompt === 'login',
+            'A. ' + what + ' is sent once and leaves to sign in',
+            JSON.stringify(left.rt.seen));
+    const back = portal(left.store, { page: page, buttons: [button('Other'),
+      button('\n  ' + label + ' ')] });
+    const said = sentence(back);
+    t.check(said === named(label) && back.seen.sent.length === 0 &&
+            /class="err" role="status" id="not-sent"/
+              .test(back.seen.said[0]),
+            'A. ' + what + ': the page that comes back says it was not ' +
+            'sent, and sends nothing', said);
+    t.equal(sentence(portal(left.store, { page: page,
+                                          buttons: [button(label)] })), '',
+            'B. ' + what + ': once');
+  }
+  log.debug('Leaving checkActs().');
+}
+
+async function checkNames(t) {
+  log.debug('Entering checkNames().');
+  const step = stepUp(HttpStatus.FORBIDDEN, { prompt: 'login' });
+  let left = await press(APPROVALS, 'Approve', step);
+  t.equal(sentence(portal(left.store, { page: APPROVALS,
+                                        buttons: [button('Refresh')] })),
+          words.notSent, 'C. a button that is gone is not named');
+  const long = 'x'.repeat(61);
+  left = await press(APPROVALS, long, step);
+  t.check(!JSON.stringify(left.store.held).includes(long) &&
+          sentence(portal(left.store, { page: APPROVALS,
+            buttons: [button(long)] })) === words.notSent,
+          'C. a long label is neither kept nor named');
+  left = await press(APPROVALS, '<img src=x>', step);
+  const back = portal(left.store, { page: APPROVALS,
+                                    buttons: [button('<img src=x>')] });
+  sentence(back);
+  t.check(back.seen.said.length === 1 && !/<img/.test(back.seen.said[0]) &&
+          /&lt;img/.test(back.seen.said[0]), 'C. a label is text',
+          back.seen.said[0]);
+  log.debug('Leaving checkNames().');
+}
+
+async function checkOthers(t) {
+  log.debug('Entering checkOthers().');
+  const step = stepUp(HttpStatus.FORBIDDEN, { prompt: 'login' });
+  const others = [['another person', { subject: 'sub-ben' }],
+    ['another realm', { prefix: '/realm/other' }],
+    ['another page', { page: '/portal/keys' }]];
+  for (const [what, change] of others) {
+    const left = await press(APPROVALS, 'Approve', step);
+    const back = portal(left.store, Object.assign({ page: APPROVALS,
+      buttons: [button('Approve')] }, change));
+    t.equal(sentence(back), '', 'D. ' + what + ' is told nothing');
+  }
+  log.debug('Leaving checkOthers().');
+}
+
+async function checkReasons(t) {
+  log.debug('Entering checkReasons().');
+  const step = stepUp(HttpStatus.FORBIDDEN, { prompt: 'login' });
+  const again = { page: APPROVALS, buttons: [button('Approve')] };
+  const left = await press(APPROVALS, 'Approve', step);
+  // The person gave that sign-in up and opened the portal afresh.
+  await portal(left.store, again).beginSignIn(APPROVALS);
+  t.equal(sentence(portal(left.store, again)), '',
+          'E. a sign-in given up says nothing at the next one');
+
+  const link = portal(storage(), { page: REQUESTS, query: '?gnapstepup=one',
+    answers: stepUp(HttpStatus.OK, { prompt: 'login', acrValues: 'phr' }) });
+  link.formTable = {};
+  await link.route();
+  t.check(link.seen.left.length === 1 &&
+          sentence(portal(link.env.sessionStorage, { page: REQUESTS,
+            buttons: [button('Approve')] })) === '',
+          'E. a step-up a link asked for lost no act',
+          JSON.stringify(link.seen));
+
+  const done = await press(APPROVALS, 'Approve', function (method) {
+    return method === 'POST' ? { status: HttpStatus.OK, json: { ok: true } }
+      : { needsSignIn: true };
+  });
+  t.check(done.rt.seen.left.length === 1 &&
+          sentence(portal(done.store, again)) === '',
+          'E. an act that was done is not called unsent, where the page ' +
+          'asked again met the end of the session',
+          JSON.stringify(done.rt.seen));
+  log.debug('Leaving checkReasons().');
+}
+
+async function checkEnded(t) {
+  log.debug('Entering checkEnded().');
+  const again = { page: APPROVALS, buttons: [button('Approve')] };
+  const ended = await press(APPROVALS, 'Approve', function () {
+    return { needsSignIn: true };
+  });
+  t.equal(sentence(portal(ended.store, again)), named('Approve'),
+          'F. a session that ended under an act is said');
+  const store = storage();
+  const rt = portal(store, again);
+  rt.ownerAccess = function () {
+    return Promise.resolve({ token: '', signIn: true });
+  };
+  await rt.submit(form('', null, '/admin-api/applications/update'),
+                  button('Approve'));
+  t.check(rt.seen.left.length === 1 &&
+          sentence(portal(store, again)) === named('Approve'),
+          'F. and under an owner\'s act on the management API');
+  log.debug('Leaving checkEnded().');
+}
+
+async function checkPermission(t) {
+  log.debug('Entering checkPermission().');
+  const refused = function () {
+    return { status: HttpStatus.FORBIDDEN, json: { ok: false },
+      challenge: 'DPoP error="insufficient_scope", scope="account:manage"' };
+  };
+  const box = function (checked) {
+    return { name: 'kind', type: 'checkbox', value: 'yes', checked: checked };
+  };
+  const plain = await press(APPROVALS, 'Approve', refused, { stays: true });
+  t.check(plain.rt.seen.left.length === 1 &&
+          sentence(portal(plain.store, { page: APPROVALS,
+            buttons: [button('Approve')], forms: [form(APPROVALS)] })) ===
+            named('Approve'),
+          'G. with no choice on the page, the act is said',
+          JSON.stringify(plain.rt.seen));
+  const ticked = await press('/portal/keys', 'Save', refused,
+    { stays: true, forms: [form('/portal/keys', box(true))] });
+  const drawn = box(false);
+  t.check(sentence(portal(ticked.store, { page: '/portal/keys',
+            buttons: [button('Save')],
+            forms: [form('/portal/keys', drawn)] })) ===
+            words.stateRestored && drawn.checked === true,
+          'G. with one, it is put back, and one sentence says both');
+  // The forms of requests that wait differ in their hidden fields alone.
+  const stepped = await press(REQUESTS, 'Approve',
+    stepUp(HttpStatus.FORBIDDEN, { prompt: 'login' }),
+    { forms: [form(REQUESTS, box(true))] });
+  const other = box(false);
+  t.check(sentence(portal(stepped.store, { page: REQUESTS,
+            buttons: [button('Approve')],
+            forms: [form(REQUESTS, other)] })) === named('Approve') &&
+          other.checked === false,
+          'G. a step-up puts no tick on a request that took its place');
+  log.debug('Leaving checkPermission().');
+}
+
+async function run(t) {
+  log.debug('Entering run().');
+  await checkActs(t);
+  await checkNames(t);
+  await checkOthers(t);
+  await checkReasons(t);
+  await checkEnded(t);
+  await checkPermission(t);
+  log.debug('Leaving run().');
+}
+
+module.exports = {
+  name: 'portal_not_sent',
+  describe: 'The portal says once, to the same person, that the act a ' +
+            'fresh or stronger sign-in interrupted was not sent',
+  run: run
+};
