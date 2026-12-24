@@ -276,8 +276,7 @@ async function sessions(w, who) {
   const before = await count(who, '#host-sessions tbody tr[data-id]');
   const r = await kit.call('POST', BASE + '/oauth2/token',
     new URLSearchParams({ grant_type: 'client_credentials',
-      client_id: CLIENT, client_secret: SECRET }).toString(),
-    { 'content-type': 'application/x-www-form-urlencoded' });
+      client_id: CLIENT, client_secret: SECRET }));
   await who.until('the session is live', async function () {
     return (await read('?host=' + w.host)).sessions.length === 1;
   }, 20000);
