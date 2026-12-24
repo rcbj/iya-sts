@@ -438,7 +438,10 @@ the data file's entry. **A video with no id is drawn from its MP4, and only
 the six YubiKey videos may have none** (rcbj: they are not uploaded, and
 keep their MP4s in `v1.3.x/videos/` and `v1.2.x/videos/`); their links are
 `[x.mp4](videos/x.mp4)`. `introduction-video.md` (#3196), whose video is
-not uploaded either, keeps its own `<video>` tag. The player is YouTube's
+not uploaded either, keeps its own `<video>` tag. **No other MP4 is in the
+repository**: an uploaded video's file was removed from both folders, and
+an old `.../videos/x.mp4` address answers 404 (GitHub Pages cannot redirect
+a file that is not a page). The player is YouTube's
 privacy-enhanced one, in a box of the recordings' shape (1280 by 1040,
 `.video-embed` in `assets/main.scss`). `tests/docs_videos.js` holds it.
 A new video is uploaded first, and its page names it by the file name it
