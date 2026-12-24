@@ -24,6 +24,19 @@ base="${STS_SAMPLE_BASE:-https://127.0.0.1:38081}"
 revocation="${STS_SAMPLE_REVOCATION:-http://127.0.0.1:38082}"
 spiffe="${STS_SAMPLE_SPIFFE:-127.0.0.1:38092}"
 
+# It signs in and enrolls certificates, so a loopback service only: asked
+# before anything is sent or written.
+for address in "$base" "$revocation" "$spiffe"; do
+  host="${address#*://}"
+  case "${host%%/*}" in
+    127.0.0.1:*|localhost:*|\[::1\]:*) ;;
+    *)
+      echo "capture-token-certificates.sh: $address is not loopback" >&2
+      exit 1
+      ;;
+  esac
+done
+
 mkdir -p "$out"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

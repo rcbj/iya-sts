@@ -234,11 +234,12 @@ A limit on **all** headers counts cookies too, and the smallest limit on the
 path is the one that decides.
 
 **This service's own limit is 64 KB for all request headers together.** Past
-it the answer is `431`, logged as `STS-HTTP-0026`. Every row of the table above
-fits, a DPoP request signed with ML-DSA-87 in both places included. Lower it
-with [`http.maxHeaderBytes`](configuration.md), for every listener or for one of
-them. The limit was 16 KB before this setting existed, and refused that
-ML-DSA-87 request.
+it an HTTP/1.1 request is answered `431`, logged as `STS-HTTP-0026`, and an
+HTTP/2 request has its stream refused with no status. Every row of the table
+above fits, a DPoP request signed with ML-DSA-87 in both places included. Lower
+the HTTP/1.1 limit with [`http.maxHeaderBytes`](configuration.md), for every
+listener or for one of them; the HTTP/2 one is fixed. Over HTTP/1.1 the limit
+was 16 KB before this setting existed, and refused that ML-DSA-87 request.
 
 A cookie is held to about 4 KB by browsers, which no ML-DSA-65 token fits. An
 application should keep tokens on its server and give the browser a session

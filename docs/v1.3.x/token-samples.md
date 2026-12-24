@@ -11,7 +11,7 @@ development-mode container reached at `https://127.0.0.1:38081`, so
 `127.0.0.1:38081` in a value below is the address the request arrived on.
 That address becomes the issuer, and yours will differ. Every value was
 produced by the service. Nothing here was written by hand, apart from the
-cuts listed below.
+cuts listed below and the `CODE_FROM_THE_REDIRECT` in one request.
 
 **Cuts.** Long base64 values are shortened with `…` wherever a token is shown
 decoded. That covers JWT signatures, XML `SignatureValue`, `DigestValue` and
@@ -97,7 +97,7 @@ every mode: `typ` is `at+jwt`, it is signed with the realm key published at
 ```bash
 curl -X POST https://127.0.0.1:38081/oauth2/token \
   -d grant_type=authorization_code -d client_id=sts-client-k2AztGZP5HU \
-  -d code=qVqFgarG41wqzJk_HdOcC9ZJoLT5iY4A \
+  -d code=CODE_FROM_THE_REDIRECT \
   -d redirect_uri=https://client.example.org/cb
 ```
 
@@ -2475,8 +2475,6 @@ identity provider's builder, issued under the realm's OAuth 2.0 issuer — the
 
 ### WS-Trust RSTR carrying a JWT
 
-*Earlier capture (see the note at the top).*
-
 The same request with
 `<wst:TokenType>urn:ietf:params:oauth:token-type:jwt</wst:TokenType>`. The
 JWT is decoded under [Other JWTs](#ws-trust-jwt).
@@ -2491,7 +2489,7 @@ JWT is decoded under [Other JWTs](#ws-trust-jwt).
       <wst:RequestSecurityTokenResponse>
         <wst:TokenType>urn:ietf:params:oauth:token-type:jwt</wst:TokenType>
         <wst:RequestedSecurityToken>
-          <wsse:BinarySecurityToken xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" ValueType="urn:ietf:params:oauth:token-type:jwt">eyJhbGciOiJSUzI1NiIsInR5cCI6ImF0K2p3dCIsImtpZCI6InN0cy01ZThjYzBjOGNiNDQiLCJ4NXUiOiJodHRwczovLzEyNy4wLjAuMTozODA4MS9wa2kvY2hhaW4vZGVmYXVsdC85YmIyOWFjZTRjYWQ5ZWNjYTA2OWZmM2VhYTM2OWQzYTNiMmYwMjAwODIyYmEzMmM4ZmJkNDRlNzM0ZjdlOTFiLnBlbSJ9.eyJncm91cHMiOlsiZGV2ZWxvcGVycyJdLCJpc3MiOiJodHRwczovLzEyNy4wLjAuMTozODA4MSIsInN1YiI6InVybjp1dWlkOjAxNmRjOGYxLTFiYzQtNTVkOS05NjU3LTliMmViYjNjZDRkMiIsIm5hbWUiOiJhbGljZSIsImlhdCI6MTc5MTQ3OTc3NSwiZXhwIjoxNzkxNDgzMzc1LCJqdGkiOiJKSVVWMEpFUWFzbzNYeFdRMWtwb3p2Y0UiLCJhdWQiOiJodHRwczovL3JwLmV4YW1wbGUub3JnLyJ9.BU6suB85mee1RoLVHMpi6iC35SSrK4CfVXgrKNRUk6HxjQr2Cj9JNIQZr7U5EPgptzFO5F1H3J3G0jrBvweCZT2KFwg65naiefsk9NJvzE3aOa0mZaq45q9W0gwQVVe8qjJ0gj4MBvbQrkTLfKDGl5pdLY7IWqNu9AToaj-pJ3oXhcPHX1LmC5Htt2OY0qvTN2QMFT7EixgVzPqbGUq1yXVEK4jg7pUBFxKXU4fjWctpYB_dVRF63D4ybvI5QRWJv5BQo-FTDgKT8dQKTmqibgSp9LXjb3xZ_or7HmdREFtFLtKjz82KeH-o8egBHqo0dXoCeClrcUIJnk0EXQo9rw</wsse:BinarySecurityToken>
+          <wsse:BinarySecurityToken xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" ValueType="urn:ietf:params:oauth:token-type:jwt">eyJhbGciOiJFUzM4NCIsInR5…</wsse:BinarySecurityToken>
         </wst:RequestedSecurityToken>
         <wsp:AppliesTo xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsa="http://www.w3.org/2005/08/addressing">
           <wsa:EndpointReference>
@@ -2499,8 +2497,8 @@ JWT is decoded under [Other JWTs](#ws-trust-jwt).
           </wsa:EndpointReference>
         </wsp:AppliesTo>
         <wst:Lifetime xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">
-          <wsu:Created>2026-10-08T17:16:15.924Z</wsu:Created>
-          <wsu:Expires>2026-10-08T18:16:15.924Z</wsu:Expires>
+          <wsu:Created>2026-12-24T13:29:56.186Z</wsu:Created>
+          <wsu:Expires>2026-12-24T14:29:56.186Z</wsu:Expires>
         </wst:Lifetime>
         <wst:KeyType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Bearer</wst:KeyType>
       </wst:RequestSecurityTokenResponse>
@@ -5186,7 +5184,10 @@ ANIX7-K46ZZ  TZ3QJ-PFAKS  76PY3-OZFXB  QIF7B-OSI3G  JS54N-7PT4F
 
 Some things this service issues are deliberately **not** self-describing.
 They are random handles to a record on the server, and decoding one tells a
-client nothing. They are the same in every algorithm:
+client nothing. They are the same in every algorithm.
+
+*Earlier capture (see the note at the top)*, so the session and the codes here
+are not the ones in the samples above:
 
 | Value | Sample | Where |
 |---|---|---|
