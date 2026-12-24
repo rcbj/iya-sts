@@ -22745,8 +22745,10 @@ const CODES = [
     spec: 'none — a warning in the log' },
   { code: 'STS-SSF-0110',
     summary: 'No reaction to a signal this service\'s own console or portal ' +
-      'received could be decided: the signal-response policy is disabled, ' +
-      'missing or does not load. The event is recorded and nothing is ended.',
+      'or a federation partner sent could be decided. Where the ' +
+      'signal-response policy is disabled, nothing is done. Where it does ' +
+      'not load or could not be evaluated, the event is kept and decided ' +
+      'again by the ssf.owed-signals job.',
     spec: '' },
   { code: 'STS-SSF-0111',
     summary: 'A reaction the signal-response policy permitted to a received ' +
@@ -23028,6 +23030,24 @@ const CODES = [
       'could not be worked out (usually a pairwise client with no sector, ' +
       'OpenID Connect Core 8.1). It is not sent with the public subject.',
     spec: 'none (recorded); the event is not delivered to that stream' },
+  { code: 'STS-SSF-0173',
+    summary: 'Signals this service received are still to be decided on: the ' +
+      'signal-response policy, what the person holds or the cluster\'s ' +
+      'claim store could not be read. They are kept in the order they ' +
+      'arrived, and the ssf.owed-signals job asks again every minute.',
+    spec: 'none (logged)' },
+  { code: 'STS-SSF-0174',
+    summary: 'A received signal nobody could decide on was not accepted, ' +
+      'because as many as are kept for one receiver are waiting already. ' +
+      'The transmitter is asked to send it again, or keeps it for the next ' +
+      'poll. Put the signal-response policy right.',
+    spec: 'HTTP 503 with Retry-After; a poll neither acknowledges nor ' +
+      'refuses it' },
+  { code: 'STS-SSF-0175',
+    summary: 'A received signal waited longer to be decided on than this ' +
+      'service remembers the reactions it took, and was given up. Nothing ' +
+      'more is done about it.',
+    spec: 'none (logged)' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
