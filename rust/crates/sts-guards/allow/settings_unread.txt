@@ -174,10 +174,6 @@ oauth2.clientAttestationTrustedKeys
 
 [strict] OAuth agent | nobody registers a client: /oauth2/register is not served
 
-[strict] OAuth agent | a Kerberos token is neither taken nor given in an exchange
-oauth2.tokenExchangeKerberosInput
-oauth2.tokenExchangeKerberosOutput
-
 [strict] trust agent | nobody signs in by a certificate: /tls/sign-in is not served
 certSignIn.handoff
 certSignIn.requireRevocation

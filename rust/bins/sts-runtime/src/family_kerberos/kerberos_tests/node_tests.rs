@@ -100,6 +100,8 @@ impl Pair {
                 "keys": { "source": "persisted", "kekProvider": "file",
                           "kekFile": kek.to_str().unwrap() },
                 "adminApi": { "authRequired": false },
+                // The store keeps what a failed run made.
+                "realms": { "maxCount": 1000 },
                 "risk": { "assessSignIns": false },
                 "global": { "publicBaseUrl": "https://sts.example" },
             });
@@ -145,6 +147,12 @@ impl Pair {
     }
 
     async fn stop(self) {
+        // Its realm goes with a test that passed.
+        let kept = &self.one.stack.lifecycle;
+        if self.one.stack.registry.get(&self.id).is_some() {
+            assert!(kept.remove(&self.id).is_ok());
+            self.one.stack.persistence.flush().await.unwrap();
+        }
         self.two.stack.stop().await;
         self.one.stack.stop().await;
         std::fs::remove_file(self.kek).unwrap();
@@ -273,7 +281,11 @@ async fn code_sent(
     let reply = send(at, Over::Tcp, &request).await;
     match KdcRep::read(&reply) {
         Ok(_) => Ok(()),
-        Err(_) => Err(refused(&reply)),
+        Err(_) => {
+            let no = KrbError::read(&reply).unwrap();
+            println!("refused at {at}: {} {:?}", no.error_code, no.e_text);
+            Err(no.error_code)
+        }
     }
 }
 
