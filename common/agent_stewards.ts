@@ -83,6 +83,7 @@ interface AgentStewardsDeps {
   administration: () => Json;
   delegations: () => Json;
   hosts: () => Json;
+  limits: () => Json;
 }
 
 /** One write: who asks, and the entry as it is or would be named. */
@@ -152,6 +153,11 @@ class AgentStewards {
         log.debug("Entering hosts().");
         log.debug("Leaving hosts().");
         return require('./agent_hosts');
+      },
+      limits: function limits(): Json {
+        log.debug("Entering limits().");
+        log.debug("Leaving limits().");
+        return require('./agent_limits');
       }
     };
   }
@@ -160,21 +166,21 @@ class AgentStewards {
    * Every group an entry is in, at any depth.
    *
    * @param dn - the entry
-   * @returns the entry's own key and each group's
+   * @returns the DN of the entry and of each group, by its key
    */
-  private above(dn: string): Set<string> {
+  above(dn: string): Map<string, string> {
     const { log } = this.deps;
     log.debug("Entering AgentStewards.above().");
     const ldap = this.deps.directory();
     const { dnKey } = this.deps.ownership();
-    const seen = new Set<string>([dnKey(dn)]);
+    const seen = new Map<string, string>([[dnKey(dn), dn]]);
     const waiting = [dn];
     while (waiting.length) {
       const found = ldap.groupsOfUser(waiting.pop());
       (found.groups || []).forEach(function (group: Json): void {
         const key = dnKey(group.dn);
         if (!seen.has(key)) {
-          seen.add(key);
+          seen.set(key, String(group.dn));
           waiting.push(String(group.dn));
         }
       });
@@ -201,6 +207,25 @@ class AgentStewards {
       (cred: Json) => String(cred.ref));
     log.debug("Leaving AgentStewards.clientsOf(). " + out.length);
     return out;
+  }
+
+  /**
+   * The client a caller's credential was issued to, and every client of the
+   * agents it is.
+   *
+   * @param actor - `Agents.actorIsAgent()`'s actor
+   * @returns the ids; it throws where an agent cannot be read
+   */
+  clientIdsOf(actor: Json): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentStewards.clientIdsOf().");
+    const agents = this.deps.agents();
+    const out = [String(actor.clientId || '')];
+    agents.agentsOf(actor).forEach((id: string) => {
+      out.push(...this.clientsOf(agents.one(id)));
+    });
+    log.debug("Leaving AgentStewards.clientIdsOf(). " + out.length);
+    return out.filter(Boolean);
   }
 
   /**
@@ -330,7 +355,8 @@ class AgentStewards {
     log.debug("Entering AgentStewards.statesOf().");
     const { dnKey } = this.deps.ownership();
     const named = this.namesFor(ids, String(write.actor.clientId || ''));
-    const above = write.dn ? this.above(write.dn) : new Set<string>();
+    const above = write.dn ? this.above(write.dn) :
+      new Map<string, string>();
     const clients = new Set((write.clients || []).filter(Boolean));
     const out = (Object.keys(STATES) as (keyof typeof STATES)[]).filter(
       (one) => named[one].some((name) => !!name && (
@@ -341,6 +367,22 @@ class AgentStewards {
   }
 
   /**
+   * Whether an agent is refused a write: because of who answers for it, or
+   * because of the rights the entry has or gives (`agent_limits.ts`).
+   *
+   * @param write - the caller, the entry and the act
+   * @returns null when it may be made, and otherwise the refusal
+   */
+  refusal(write: Write): { ok: false, errors: string[] } | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentStewards.refusal().");
+    const refused = this.answerRefusal(write) ||
+      this.deps.limits().entryRefusal(write);
+    log.debug("Leaving AgentStewards.refusal(). " + !!refused);
+    return refused;
+  }
+
+  /**
    * Whether the policy refuses a write because of who asks and whose entry
    * it is.
    *
@@ -348,15 +390,15 @@ class AgentStewards {
    * @returns null when it may be made, and otherwise the refusal, with its
    *   error code marked on it
    */
-  refusal(write: Write): { ok: false, errors: string[] } | null {
+  private answerRefusal(write: Write): { ok: false, errors: string[] } | null {
     const { log } = this.deps;
-    log.debug("Entering AgentStewards.refusal(). " + write.act);
+    log.debug("Entering AgentStewards.answerRefusal(). " + write.act);
     const agents = this.deps.agents();
     let kind = 'agent';
     let state: string[] = [];
     try {
       if (!agents.actorIsAgent(write.actor)) {
-        log.debug("Leaving AgentStewards.refusal(). Not an agent.");
+        log.debug("Leaving AgentStewards.answerRefusal(). Not an agent.");
         return null;
       }
       const ids = agents.agentsOf(write.actor);
@@ -365,7 +407,7 @@ class AgentStewards {
       }
       state = this.statesOf(ids, write);
     } catch (e) {
-      log.debug("Caught in AgentStewards.refusal(): " +
+      log.debug("Caught in AgentStewards.answerRefusal(): " +
         ((e && (e as Error).message) || e));
       kind = 'unreadable';
       state = [];
@@ -375,7 +417,7 @@ class AgentStewards {
       caller: { standing: ['none'], kind: kind, dn: '', keys: [],
         name: String(write.actor.name || write.actor.clientId || ''),
         door: write.door } });
-    log.debug("Leaving AgentStewards.refusal(). " + !!refused);
+    log.debug("Leaving AgentStewards.answerRefusal(). " + !!refused);
     return refused;
   }
 
@@ -426,6 +468,8 @@ const instance = new AgentStewards(AgentStewards.defaultDeps());
 
 export = {
   AgentStewards: AgentStewards,
+  above: instance.above.bind(instance),
+  clientIdsOf: instance.clientIdsOf.bind(instance),
   refusal: instance.refusal.bind(instance),
   applicationRefusal: instance.applicationRefusal.bind(instance),
   applicationGuard: instance.applicationGuard.bind(instance)

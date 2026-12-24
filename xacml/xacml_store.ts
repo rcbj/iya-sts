@@ -98,6 +98,7 @@ import InstanceSlot = require('../common/instance_slot');
 // The ambient realm a revision is reconciled in (#2352); loaded long before
 // this module, so the require moves nothing.
 import realms = require('../common/realms');
+import ProtectedFields = require('../common/protected_fields');
 // The engine's vocabulary. Nothing here reads it, but the original required it
 // at this point, and an `import` whose name is unused is dropped by the
 // compiler — so it stays a bare require, which is kept, to leave the load
@@ -202,6 +203,7 @@ interface XacmlStoreDeps {
   log: { debug(message: string): void; warn(message: string): void };
   errorCodes: {
     tag(code: string): string;
+    codeOf(target: any): string;
     mark<T>(target: T, code: string): T;
   };
   xml: { parsePolicy(document: string): any };
@@ -931,6 +933,12 @@ class XacmlStore {
         options?: WriteOptions | null): WriteResult {
     const { log, errorCodes } = this.deps;
     log.debug('Entering XacmlStore.write(). name=' + name);
+    const limited = ProtectedFields.limitRefusal({ write: 'policy' });
+    if (limited) {
+      log.debug('Leaving XacmlStore.write(). It limits agents.');
+      return errorCodes.mark({ ok: false, why: limited.errors.join(' ') },
+                             errorCodes.codeOf(limited));
+    }
     const settings = options || {};
     if (!this.haveDirectory()) {
       log.debug('Leaving XacmlStore.write(). No directory.');
@@ -1140,6 +1148,10 @@ class XacmlStore {
   remove(name: string, options?: { security?: boolean }): boolean {
     const { log } = this.deps;
     log.debug('Entering XacmlStore.remove(). name=' + name);
+    if (ProtectedFields.limitRefusal({ write: 'policy' })) {
+      log.debug('Leaving XacmlStore.remove(). It limits agents.');
+      return false;
+    }
     if (!this.haveDirectory()) {
       log.debug('Leaving XacmlStore.remove(). No directory.');
       return false;

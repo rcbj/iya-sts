@@ -70,6 +70,8 @@ class CompanionProperties {
   static AGENT_TIMEOUT_MS = 60 * 1000;
   // companion/agent_services.js
   static LAB_RECORDS = 1000;
+  // companion/agent_signals.js
+  static LAB_STOPS = 1000;
   // companion/social_idps.js
   static MAP_CAP = 2000;
 }

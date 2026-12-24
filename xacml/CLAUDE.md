@@ -4595,6 +4595,17 @@ realm's policy may use it), the request in `agent_verdicts.ts`, and for a rule
 its word in `CODES`. `tests/agent_authz.js` asks each rule by itself, and
 `tests/agent_verdicts.js` asks through the doors.
 
+### What limits agents is a third built-in policy (`agent_limits_policy.ts`)
+
+An agent with Admin Write could edit the realm's policies, so the rule that it
+may not is in none of them. `agent-governance` is built like the boundary and
+asked by `common/agent_limits.ts` about an administrative WRITE of an agent,
+never about a token. The lists of settings, operations and areas are in the
+policy and nowhere else. Its two required facts are who asks and that what is
+written was read. **Never route it through `access_gate.ts`**: `xacml.enabled`,
+`xacml.enforceAccess` and the `access-control` entry are among what it protects
+(`tests/agent_limits.js`, section D).
+
 ### The never list, the classes and the pause rules (section 23)
 
 * **THE NEVER LIST IS THE BOUNDARY'S** (`forbidden`, STS-AGENT-0710), so no

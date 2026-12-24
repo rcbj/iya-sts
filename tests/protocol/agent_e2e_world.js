@@ -616,7 +616,7 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering taskOf(). ' + agent);
     const wanted = asked.scopes || (w.grants[agent] || {}).scopes || scopes;
     const body = { message: asked.message, pauseAfter: asked.pauseAfter,
-      self: asked.self, assertion: asked.assertion,
+      pauseAt: asked.pauseAt, self: asked.self, assertion: asked.assertion,
       workload: asked.workload, tools: [], peers: [] };
     // The realm holds a token to the first audience it was exchanged for, so
     // each place has one of its own, and the model shares a service's.
@@ -630,7 +630,10 @@ async function make(root, spec, gateway, state) {
           scope: wanted.join(' '), subjectToken: token,
           details: (asked.details || {})[name], headers: at.headers,
           header: gateway.header }
-          : { headers: at.headers }, meta: asked.meta });
+          : { headers: at.headers }, meta: asked.meta,
+        known: ((asked.known || {})[name] || []).map(function (tool) {
+          return gateway.toolName(w.services[name], tool);
+        }) });
     }
     for (const name of asked.peers || []) {
       // `at.gate` is a gateway that is let in at with a token of its own,
@@ -667,7 +670,10 @@ async function make(root, spec, gateway, state) {
    * @param {object} asked - `person`, or `self` for an agent nobody asked,
    *   or `assertion` for another organization's; `workload`, the JWT-SVID it
    *   shows as the actor token; `message`; `services`;
-   *   `peers`; `scopes`; `details` by service; `meta` by tool; `pauseAfter`
+   *   `peers`; `scopes`; `details` by service; `meta` by tool; `pauseAfter`;
+   *   `pauseAt: 'call'`, which waits with the model's first call to make;
+   *   `known`, by service, the tools somebody told the agent of, which it
+   *   tries though the gateway did not list them
    * @returns {Promise<object>} `{ status, answer, steps, run }`
    */
   w.ask = async function (agent, asked) {

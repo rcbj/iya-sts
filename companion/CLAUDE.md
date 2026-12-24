@@ -360,6 +360,19 @@ the lab's own. `agent_lab.js`'s header lists their paths:
   `workload` in a task is a JWT-SVID it shows as the actor token.
   `agent_a2a.js`: an agent that others ask, over A2A 1.0.
 * `agent_issuers.js`: another organization's issuer.
+* `agent_signals.js`: the lab's end of a Shared Signals push stream (RFC 8935).
+  A verified event stops every token issued up to then for the agent, the
+  delegation or the session it names, before the realm is asked anything. Each
+  door asks it. **A lost event may not let anybody in**: the model door and the
+  A2A front also ask the realm by introspection, and the MCP door asks AuthZEN,
+  so the event only makes the answer sooner. **`POST _fault` with
+  `signature-only`** on `gateway` or `service:{name}` turns all of that off: it
+  is the party that never asks, and shows that a withdrawn agent goes on until
+  its token expires. The gateway still needs a decision for each tool call.
+
+**A tool that is not there and one that is not permitted are refused in the
+same words**, by the gateway and the service. Two answers would tell a caller
+what discovery hid from it.
 * `agent_arrivals.js`: what reached each of them. **A job asserts on this,
   never on what an agent said it sent.** A row has a token's claims and never
   the token. A job names the secrets it knows, and each row answers which of

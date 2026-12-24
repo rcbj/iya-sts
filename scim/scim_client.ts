@@ -5935,9 +5935,14 @@ class ScimClients {
       }
       if (given.name !== undefined && String(given.name).trim() &&
           String(given.name).trim() !== before.name) {
-        applications().updateApplication(before.identifier, {
+        const named = applications().updateApplication(before.identifier, {
           attribute: 'appName', mode: 'set', value: String(given.name).trim(),
           actor: actor });
+        if (!named.ok) {
+          log.debug("Leaving ScimClients.actHere(). The name was refused.");
+          return this.refusal(errorCodes.codeOf(named) || 'STS-SCIMC-0017',
+                              named.errors || []);
+        }
       }
       this.forget(before);
       this.changed(before.identifier, 'was changed', actor);

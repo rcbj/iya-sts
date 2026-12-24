@@ -298,10 +298,41 @@ read its registration with the registration access token
 refused with `403` and `access_denied`. An administrator, or an owner of the
 application, changes it instead.
 
-**An access-control policy stored before this release** does not hold these
-rules. The built-in ones are then asked beside it, and both have to permit, so
-nothing has to be rebuilt. Store it from the template again to change the
-rules about agents.
+**An agent does not change what limits agents.** An agent whose client or
+person holds Admin Write or `admin:security` uses the management API like any
+other caller, except for these. Each is refused with `403`, in its own realm
+and, for an agent of the default realm, in every realm:
+
+- the settings its rules are read from, set or reset, alone or among others, for
+  the service or on a realm: every setting that begins with `agents.`,
+  `xacml.`, `conditionalAccess.`, `authzen.`, `risk.`, `roles.`, `admin.`,
+  `adminApi.`, `delegation.`, `transactions.`, `scim.agent`, `scim.auth`,
+  `scim.scope`, or `portalPages.agent`, and `global.mode`,
+  `scim.protectAdministrators`, `oid4vci.agentCredentials`,
+  `oauth2.delegatedPermissionsEnforced`, `oauth2.clientAssertionSkewS`, and
+  `authn.deviceBoundSessions`
+- policies, and what they read: everything under `/admin-api/xacml` (including
+  approving an access request), conditional access policies, an application's
+  fine-grained policy, a role's eligibility policy, an import of policies,
+  attribute sources, risk datasets, an agent's risk, and stored signals
+- a role or a group that gives it what it may do, and adding itself to a role
+- who administers this service: the console's roster, a role or group that
+  gives one of this service's permissions, a person or application that holds
+  administrator rights, and this service's own applications
+- a revocation it would undo (a token, a session, a credential, or a
+  certificate on hold), a reset of every setting at once, and the removal of a
+  realm.
+
+The people, groups, and roles in this list are refused over SCIM and the account
+API as well. This rule is built in. It is not part of the access-control
+policy, so no parameter, no edited policy, and no setting turns it off, and an
+operation it does not know is refused. An administrator makes each of these
+changes as before.
+
+**An access-control policy stored before this release** does not hold the rules
+about who answers for an agent. The built-in ones are then asked beside it, and
+both have to permit, so nothing has to be rebuilt. Store it from the template
+again to change the rules about agents.
 
 **When no policy decides**, because the stored one is disabled, does not load,
 or `xacml.enforceAccess` is off, these operations are refused in every mode.
