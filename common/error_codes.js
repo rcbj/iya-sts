@@ -3399,7 +3399,8 @@ const CODES = [
     summary: 'A manual run was refused: no job by that id is registered.',
     spec: '' },
   { code: 'STS-SCHED-0005',
-    summary: 'A manual run was refused: the job runs on its schedule only.',
+    summary: 'A manual run was refused: the job runs on its schedule only, ' +
+      'or is asked for through its owner\'s own act, which the refusal names.',
     spec: '' },
   { code: 'STS-SCHED-0006',
     summary: 'A manual run was refused: the job is off (its setting, ' +
@@ -3490,6 +3491,10 @@ const CODES = [
       'scheduled run until it ends or its slot does, after which the next ' +
       'slot is due.',
     spec: '' },
+  { code: 'STS-SCHED-0025',
+    summary: 'A run asked for by hand was refused: as many runs of the job ' +
+      'as it allows are already waiting in the realm (#1651).',
+    spec: '/admin-api HTTP 503 with Retry-After and {ok:false, errors}' },
   { code: 'STS-KEYS-0001',
     summary: 'The artifact logger handed to an XML encryption threw and was ' +
       'ignored.',
@@ -6764,6 +6769,11 @@ const CODES = [
       'was refused rather than made over other anchors.',
     spec: 'an internal reason; the attestation or the decision asked for ' +
       'is refused under its own code' },
+  { code: 'STS-PKI-0337',
+    summary: 'A scheduled run of a certificate authority build was stopped ' +
+      'before the new branch was kept, because it had timed out or another ' +
+      'node had taken it over (#1651); nothing was changed.',
+    spec: '' },
   { code: 'STS-PKI-0338',
     summary: 'Revocations of certificates the Root issued were found on the ' +
       'row of a realm, where an earlier release kept one asked for without ' +
@@ -6784,6 +6794,11 @@ const CODES = [
       'the list was changed; a write that failed is retried, and the next ' +
       'start looks again (#3228).',
     spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0343',
+    summary: 'GET /admin-api/pki/run named a run this realm does not have: ' +
+      'an unknown id, another realm\'s run or another job\'s, or one the ' +
+      'run history has since removed (#1651).',
+    spec: '/admin-api HTTP 404 with {ok:false, errors}' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },

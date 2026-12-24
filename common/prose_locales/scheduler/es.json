@@ -591,6 +591,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Renueva la raíz, luego cada CA intermedia y luego cada CA emisora dentro de su plazo de antelación (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) con la misma clave y el mismo sujeto, de modo que todo lo que firmó se sigue verificando. Una raíz renovada se publica junto a la que reemplaza hasta que esta caduca. Una CA importada la renueva su operador."
   },
+  "sched.jobs.pki.hierarchy-now.title": {
+    "en": "36462b9b489f6bd8",
+    "text": "Reconstrucción de la autoridad de certificación, a mano"
+  },
+  "sched.jobs.pki.hierarchy-now.describe": {
+    "en": "d19ae5a61740246e",
+    "text": "Construye la autoridad de certificación del dominio o una rama, o renueva los certificados bajo una CA emisora, para una petición que pidió no esperar."
+  },
   "sched.jobs.pki.hsm-key-destroy.title": {
     "en": "aa2a4e974e6865f9",
     "text": "Destrucción de claves de CA sustituidas en el HSM"

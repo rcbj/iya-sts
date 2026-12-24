@@ -591,6 +591,14 @@
     "en": "8879042a18ef5cc5",
     "text": "依序續期根 CA、每個中繼 CA 和每個簽發 CA（在其提前期 pki.rootRenewalLeadDays、pki.caRenewalLeadDays 內），使用相同的金鑰和主體，因此它簽署的一切仍可驗證。續期後的根憑證與被取代的根憑證並列發布，直到後者到期。匯入的 CA 由其營運者續期。"
   },
+  "sched.jobs.pki.hierarchy-now.title": {
+    "en": "36462b9b489f6bd8",
+    "text": "手動重建憑證授權單位"
+  },
+  "sched.jobs.pki.hierarchy-now.describe": {
+    "en": "d19ae5a61740246e",
+    "text": "為要求不等待的請求建立該領域的憑證授權單位或其中一個分支，或續期某個簽發 CA 下的憑證。"
+  },
   "sched.jobs.pki.hsm-key-destroy.title": {
     "en": "aa2a4e974e6865f9",
     "text": "銷毀 HSM 中已被取代的 CA 金鑰"
