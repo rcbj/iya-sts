@@ -3725,6 +3725,8 @@
   "selfService.privacyUrl|description": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters.",
   "agents.requireAttestation|label": "Require a current attestWorkload digest",
   "agents.requireAttestation|description": "On, an agent is issued nothing and its SPIFFE credentials do not resolve unless one holds an unexpired attestWorkload digest. Off, the default, an agent with no digest is not asked for one; an agent that has any still needs a current one. A read that fails refuses. Only a Security Administrator may change it.",
+  "agents.unassessedRisk|label": "Risk of an agent nobody assessed",
+  "agents.unassessedRisk|description": "What the agent authorization policy is told of an agent that has no risk assessment: LOW, MEDIUM or HIGH, which the policy treats as any other level, or refuse, which issues it nothing and accepts none of its tokens until it is assessed. One agent's own value replaces this one. Records that cannot be read refuse whatever this says. Only a Security Administrator may change it.",
   "agents.operationClasses|label": "Classes of operations",
   "agents.operationClasses|description": "What an operation does, as operation=class: read, reversible or consequential. The access-control policy about AI agents (agent-authorization) says which classes an agent runs alone, read and reversible unless it is changed. An operation of any other class needs a person's approval of that one action, and so does one that is not listed here. Empty, the default, every operation does. An agent or a delegation may only make an operation stricter. Only a Security Administrator may change it.",
   "agents.neverOperations|label": "Operations no agent may do",
