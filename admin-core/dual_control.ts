@@ -827,7 +827,10 @@ class DualControl {
     let out: string | null = '';
     if (held && typeof held.basis === 'function') {
       const read = function (): string {
-        return held.basis(row.body, self.rowContext());
+        log.debug("Entering read().");
+        const basis = held.basis(row.body, self.rowContext());
+        log.debug("Leaving read().");
+        return basis;
       };
       try {
         out = row.realm ? realms.run(realms.get(row.realm), read) : read();
@@ -2016,6 +2019,8 @@ class DualControl {
     // (`persistence.atomicUnits`): with them off nothing is rolled back.
     const undone = failed && !late && writeScope.atomicUnits();
     const code = ok ? '' : (undone ? 'STS-ADMIN-0988' : 'STS-ADMIN-0980');
+    // The replay's own code for an act it did not run, where it has one.
+    const recorded = !failed && !ok && answer.errorCode || code;
     let said = ok ? 'ran' + late
       : (failed ? (undone ? 'failed when it ran, and what it changed was ' +
                             'undone'
@@ -2039,7 +2044,7 @@ class DualControl {
     }
     const entry = { action: 'admin.dual-control.approved', category: 'admin',
                     actor: row.requester.name, target: row.id,
-                    errorCode: code, outcome: ok ? 'success' : 'failure',
+                    errorCode: recorded, outcome: ok ? 'success' : 'failure',
                     summary: row.what + ' (' + row.operationId + '), asked ' +
                              'by ' + row.requester.name + ', approved by ' +
                              caller.name + ', ' + said + '.',
@@ -2052,7 +2057,7 @@ class DualControl {
       audit.audit(entry);
     });
     log.debug("Leaving DualControl.recordOutcome().");
-    return { ok: ok, status: status, ended: ended, code: code };
+    return { ok: ok, status: status, ended: ended, code: recorded };
   }
 
   /**

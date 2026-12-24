@@ -6526,8 +6526,9 @@ const ENDPOINTS: EndpointEntry[] = [
           'process — state, pid, socket, starts, failures, last exit and ' +
           'last error, and the allowed address ranges in product mode. ' +
           'admin:read and read-only: the settings are config/set, and who ' +
-          'may use the debugger is the two console roles. Answered by the ' +
-          'front process, which is the only one holding the listener. ' +
+          'may use the debugger is whoever holds Admin Read or Admin Write. ' +
+          'Answered by the front process, which is the only one holding the ' +
+          'listener. ' +
           'Mirrors GET /admin/debugger.' },
   { path: '/admin-api/database', group: 'Management API',
     name: 'PostgreSQL metrics and schema statistics', specs: [],

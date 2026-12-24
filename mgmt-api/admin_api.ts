@@ -2679,11 +2679,10 @@ class AdminApi {
       security = { kind: 'unknown' };
     }
     if (security && row.authority !== 'SECURITY_ADMIN') {
-      log.error(errorCodes.tag('STS-ADMIN-1140') + 'dual control: ' +
-                row.id + ' (' + row.operationId + ') now needs a Security ' +
-                'Administrator; it was not run.');
+      // Not logged: the audit row of the approval carries the code.
       log.debug("Leaving AdminApi.replayHeld(). Another authority now.");
-      return Promise.resolve({ status: HttpStatus.CONFLICT, body: {
+      return Promise.resolve({ status: HttpStatus.CONFLICT,
+                               errorCode: 'STS-ADMIN-1140', body: {
         ok: false, errors: ['The act now needs a Security Administrator, ' +
                             'and was asked for without one. Ask for it ' +
                             'again.'] } });
@@ -5298,8 +5297,8 @@ class AdminApi {
       // THE EMBEDDED PROTOCOL DEBUGGER (2026-09-13).
       // `debuggerAdmin.debuggerView()` and nothing else — rule 7 — and
       // read-only: the debugger's settings are `config/set` like every other
-      // row, and who may USE it is the two console roles, granted at
-      // `rbac/grant`. Pinned to the front process, which is the only one
+      // row, and who may USE it is whoever holds Admin Read or Admin Write,
+      // granted at `rbac/grant`. Pinned to the front process, which is the only one
       // holding the listener and the api child.
       // ---------------------------------------------------------------------
       { method: 'GET', path: BASE + '/debugger', tag: 'Service',
