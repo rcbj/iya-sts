@@ -174,6 +174,10 @@ async function pages(t, w) {
                                         page: '2' });
   same(t, [other.body.holds.map((one) => one.id), other.body.total,
            other.body.paging.pages], [[w.ann1], 2, 2], '1. page by page');
+  const past = (await call(w.ada, '', { host: w.one, per: '1',
+                                        page: '99' })).body;
+  same(t, [past.holds.map((one) => one.id), past.paging.page],
+       [[w.ann1], 2], '1. past the last page is the last page');
   const every = await sorted({});
   t.check(three.every((one) => every.indexOf(one) >= 0),
           '1. and with nothing named every host\'s', JSON.stringify(every));
@@ -273,6 +277,9 @@ async function reasons(t, w) {
            await ids(w, { person: w.ann.name })],
        [[w.ann1], [w.ann2], [w.ann2, w.ann1]],
        '3. it is found as restored, after the ones held');
+  const listed = (await call(w.ada, '', { person: w.ann.name })).body.holds;
+  same(t, listed.map((one) => one.mayRestore), [true, false],
+       '3. and a restored one is not offered again');
   // Not the notices of it, which are rows of their own.
   same(t, audit.list().filter((one) => one.target === w.ann1 &&
     /^agent\.hold\./.test(one.action)).map(
