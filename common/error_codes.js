@@ -34845,6 +34845,13 @@ const CODES = [
       'refuses the token as a disabled one does (STS-API-0122), and a ' +
       'session that cannot be read as an ended one (STS-API-0126).',
     spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
+  { code: 'STS-API-0155',
+    summary: 'A management API request about one realm was refused because ' +
+      'its access token was issued by another realm and names an agent ' +
+      'there (its subject, its client or somebody in its actor chain). An ' +
+      'agent works in its own realm only, whatever roles it holds ' +
+      '(#3028). To have it work in this realm, register it here.',
+    spec: 'HTTP 401 { error: "invalid_token" }' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +
@@ -37150,6 +37157,11 @@ const CODES = [
       'refuses the token as a disabled one does (STS-REPORT-0012), and a ' +
       'session that cannot be read as an ended one (STS-REPORT-0013).',
     spec: 'HTTP 503 { error: "temporarily_unavailable" }' },
+  { code: 'STS-REPORT-0065',
+    summary: 'A report API request about one realm was refused because its ' +
+      'access token was issued by another realm and names an agent there. ' +
+      'An agent works in its own realm only (#3028). As STS-API-0155.',
+    spec: 'HTTP 401 { error: "invalid_token" }' },
   { code: 'STS-AUDIT-0001',
     summary: 'An audit export destination was refused because its ' +
       'configuration is not usable: an unknown action or type, a missing ' +

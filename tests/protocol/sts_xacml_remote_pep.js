@@ -3380,8 +3380,10 @@ async function anAgentIsNeverForwardedByTheEdge(realm, agent, secret) {
     "answered " + exchanged.status + " " + exchanged.text.slice(0, 300));
   const token = exchanged.json.access_token;
   const own = await signIn(EDGE_API);
+  // Its https listener: a product realm refuses a proxy reached in the clear.
+  const origin = pep.proxyHttpsUrl || pep.proxyUrl;
   await act("set-pep-proxy", { name: PEP_NAME, proxy: {
-    enabled: true, upstream: pep.upstreamUrl, publicBaseUrl: pep.proxyUrl,
+    enabled: true, upstream: pep.upstreamUrl, publicBaseUrl: origin,
     upstreamTimeoutMs: PROXY_TIMEOUT_MS, maxBodyBytes: PROXY_MAX_BODY,
     routes: [{ id: "agents", path: "/pep-app/agents", match: "prefix",
                methods: ["GET", "POST"], mechanisms: ["oauth2"],
@@ -3394,7 +3396,7 @@ async function anAgentIsNeverForwardedByTheEdge(realm, agent, secret) {
   const page = "/pep-app/agents/page";
   const send = async function (bearer, method) {
     const before = hitsOn(await upstreamHits(), page);
-    const r = await proxyRequest(method, pep.proxyUrl + page, {
+    const r = await proxyRequest(method, origin + page, {
       headers: { authorization: "Bearer " + bearer } });
     return { r: r, hits: hitsOn(await upstreamHits(), page) - before };
   };
