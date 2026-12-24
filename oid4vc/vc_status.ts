@@ -1690,9 +1690,9 @@ class VcStatus {
     if (cwt) {
       said = String(opts.cwtAnchorsPem || '');
     } else if (opts.key) {
-      const key = typeof opts.key.export === 'function'
-        ? opts.key.export({ type: 'spki', format: 'der' }).toString('base64')
-        : JSON.stringify(opts.key);
+      // A KeyObject, or an issuer's post-quantum key as its JWK (#657).
+      const key = opts.key.kty ? JSON.stringify(opts.key)
+                               : stsCrypto.exportSpkiPem(opts.key);
       said = key + ' ' + (opts.algs || []).join(' ');
     }
     log.debug("Leaving VcStatus.verifierOf().");
