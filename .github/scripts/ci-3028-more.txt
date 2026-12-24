@@ -1,0 +1,2 @@
+sts_sign_in_interrupted
+sts_admin_api_operations
