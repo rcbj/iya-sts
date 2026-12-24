@@ -469,14 +469,16 @@ function person(who) {
     options.setIsUserConsenting(true);
     await driver.addVirtualAuthenticator(options);
     await open('/portal/keys');
-    const before = (await driver.getCredentials()).length;
+    const listed = function () {
+      return script('return document.querySelectorAll("li > .ico").length;');
+    };
+    const before = await listed();
     await driver.findElement(By.css('button[name="kind"][value="passkey"]'))
       .click();
-    await until('the passkey is made', async function () {
-      return (await driver.getCredentials()).length > before;
-    });
-    await until('the page has it', async function () {
-      return await script(DRAWN, MARK, '') === 'drawn';
+    // The realm has it when the page lists it. The authenticator has it before
+    // that, and a page left in between never sends it.
+    await until('the page lists the passkey', async function () {
+      return await listed() > before;
     });
     log.debug('Leaving enrol().');
   }
