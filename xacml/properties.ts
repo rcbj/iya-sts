@@ -81,5 +81,9 @@ class XacmlProperties {
   // the longest text.
   static readonly EXPLANATION_PAGE = 200;
   static readonly EXPLANATION_TEXT_MAX = 1024;
+  // xacml/agent_explanations.ts: the most rows a full realm drops at once,
+  // and the longest agents.decisionRetentionDays.
+  static readonly EXPLANATIONS_DROPPED = 1000;
+  static readonly EXPLANATION_DAYS_MAX = 3650;
 }
 export = XacmlProperties;

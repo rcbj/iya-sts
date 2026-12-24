@@ -96,6 +96,7 @@ more than one family needs it, not because it felt general.
 | `agent_metrics.ts`, `agent_host_sessions.ts` | **THE AGENT COUNTERS, AND WHEN A HOST'S SESSION OPENS (#3028).** `admin_stats.snapshot()`'s `agents`. Their section below. |
 | `agent_sessions.ts`, `agent_projection.ts`, `agent_correlation.ts`, `agent_retention.ts` | **EXECUTION SESSIONS, WHAT A TOKEN IS BOUND TO, AND WHAT HAPPENED IN A SESSION (#3028)**, with the job that tidies them. *agent_store.ts* below. |
 | `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
+| `token_party.ts` | **WHO A TOKEN IS ABOUT, A PERSON OR AN APPLICATION (#3028)**, and their entry: whose delegation an agent is acting on. `oauth-oidc/CLAUDE.md`, *An agent's grants*. |
 | `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. |
 | `agent_governance.ts`, `agent_handover.ts`, `agent_operations.ts`, `agent_pause_rules.ts`, `agent_refusals.ts`, `agent_watch.ts`, `agent_reviews.ts`, `agent_drills.ts`, `agent_inventory.ts`, `agent_accountability.ts`, `agent_audit_trail.ts` | **WHO ANSWERS FOR AN AGENT, WHAT STOPS IT, AND WHAT CAN BE SHOWN AFTERWARDS (#3028, section 23).** *agent_governance.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
@@ -20132,8 +20133,14 @@ none of these is an identity.
    `tests/agent_hosts_nodes.js` G holds it.
 3. Write through `put()` and `change()` only. A row edited in place is not
    journalled.
-4. Give every lookup a request makes an index key, and use `keys()`. `all()`
-   is for a list an administrator asks for and for making room.
+4. Give every lookup a request makes an index key, and use `keys()`, or
+   `count()` where the number is enough. `all()` is for a list an
+   administrator asks for and for a scheduler job. **A register at its cap
+   makes room on a request**, so it files its rows by the hour (`hourOf()` in
+   `indexBy`) and drops at most `BATCH` of the oldest (`oldest()`); what is
+   past its retention is the job's. `tests/agent_hot_path_reads.js` measures
+   every door with 10 agents and with 1,000: a new door is one entry in its
+   `doors`, a register with a cap one in `full`.
 5. Write `mergeRow` as a rule about the row: per-field revisions (a host),
    the marks a restore saw (a hold), a one-way flag (a link). It is the same
    from either side and settles after one; `settles()` in

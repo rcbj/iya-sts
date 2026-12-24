@@ -552,7 +552,8 @@ function roleLost(t) {
     '10. and denies it once it is not', JSON.stringify(judged(kin)));
   const gnap = require('../gnap/gnap_grants');
   const grants = new gnap.GnapGrants(gnap.GnapGrants.defaultDeps());
-  const derived = grants.relationshipFor(kin.a, who.name, '');
+  const derived = grants.relationshipFor(kin.a, '',
+    { username: who.name });
   t.check(!!derived && derived.scopes.join() === VIEW,
     '10. GNAP derives from what is held', JSON.stringify(derived));
   const asked = delegations.liveById(kin.parent);

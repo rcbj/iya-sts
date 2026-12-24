@@ -54,16 +54,12 @@
 // development issues anyway and writes the refusal on the act's row as
 // "would have been refused: …".
 //
-// **AN AGENT PARTY IS A FURTHER CONSTRAINT (#3028).** When the subject or
-// the actor is an agent, `decide()` requires `live()` in that one
-// direction and, when the policy allowed the act, replaces the allowed
-// scope with `intersect()`. The reverse direction is a different
-// relationship. An `act` chain is not read. A client id, a bare UUID,
-// `ou=secret-agents`, `ou=agentsmith`, and a person under `ou=users` are
-// not agents. A `urn:uuid:` is an agent only when the register holds
-// that id. A DN whose immediate parent RDN is exactly `ou=agents` is an
-// agent. When neither party is an agent, the object the policy built is
-// returned unchanged. The agent constraint is enforced in every mode.
+// **AN AGENT PARTY IS DECIDED ELSEWHERE (#3028).** What an agent may be
+// issued is the agent issuance policy's (`agent_issuance.ts`), asked by each
+// door after this one. `agentParty()` only says who is an agent: a client
+// id, a bare UUID, `ou=secret-agents`, `ou=agentsmith`, and a person under
+// `ou=users` are not. A `urn:uuid:` is one only when the register holds
+// that id, and a DN when its immediate parent RDN is exactly `ou=agents`.
 //
 // A LIBRARY (rule 3): no route, no store of its own — `ou=applications` and
 // the person's entry are the store, read through `applications.js` and
@@ -151,14 +147,6 @@ interface DecideQuestion {
   // this service performs. NO OTHER DOOR SENDS IT, and nothing here reads
   // it: the facts gathered and the questions asked are the same either way.
   authzen?: Json;
-  // #3028. Present only when the door asks for that dimension. Omitted
-  // scopes mean the relationship's own scopes. `targets` is not an
-  // audience list. Ignored when neither party is an agent.
-  scopes?: string[];
-  heldScopes?: string[];
-  audiences?: string[];
-  resources?: string[];
-  operations?: string[];
 }
 
 // What `decide()` answers. `refusal` says which rule refused, so each door can
@@ -179,15 +167,6 @@ interface Decision {
   intermediary: string;
   decidedBy: string;
   targets: Array<{ asked: string; application: string }>;
-  // #3028. Set only on the copy returned when an agent party was
-  // allowed. Absent on the policy's own object, including every
-  // decision whose parties are not agents.
-  scopes?: string[];
-  audiences?: string[];
-  resources?: string[];
-  operations?: string[];
-  delegation?: string;
-  approval?: string;
 }
 
 /**
@@ -812,13 +791,10 @@ class DelegationPolicy {
         question.protocol + ' ' + (decision.semantics || 'act') + ' by "' +
         actor.id + '" for "' + subject.id + '": ' + decision.why);
     }
-    // An agent party is a further constraint. Neither party an agent
-    // returns this same object, with no scope fields added.
-    const outcome = this.constrainAgents(question, decision);
     log.debug("Leaving DelegationPolicy.decide(). " +
-              (outcome.allowed ? 'Allowed, ' + outcome.semantics + '.'
-                       : 'Refused: ' + outcome.refusal));
-    return outcome;
+              (allowed ? 'Allowed, ' + semantics + '.'
+                       : 'Refused: ' + decision.refusal));
+    return decision;
   }
 
   /**
@@ -826,8 +802,8 @@ class DelegationPolicy {
    * UUID are not. A DN is an agent only when its immediate parent RDN
    * is exactly `ou=agents`. A `urn:uuid:` is an agent only when the
    * register holds that id. A missing register, or a throw, fails
-   * closed for a urn: the urn is treated as an agent so `live()` is
-   * required. A register answer of null is not an agent, which is how
+   * closed for a urn: the urn is treated as an agent, which needs a
+   * delegation. A register answer of null is not an agent, which is how
    * a person's `urn:uuid:` stays a person.
    *
    * @param text - the subject or the actor, as the door named it
@@ -931,229 +907,6 @@ class DelegationPolicy {
     const yes = key === 'ou=agents';
     log.debug("Leaving DelegationPolicy.agentsParent(). " + yes);
     return yes;
-  }
-
-  /**
-   * The name `live()` compares. An agent is passed as given, so a
-   * `urn:uuid:` and the DN of that same UUID share an identity. A
-   * party the classifier already accepts is passed as given. Anything
-   * else is the directory DN from `delegationFactsFor`, never `sub`:
-   * a person's `urn:uuid:` is an agent to the classifier and would
-   * select a different pair. The direction is not swapped here.
-   *
-   * @param text - the subject or the actor
-   * @param agent - whether `agentParty` said this text is an agent
-   * @returns the name to hand to `live()`
-   */
-  canonicalParty(text: string, agent: boolean): string {
-    const { log, credentials } = this.deps;
-    log.debug("Entering DelegationPolicy.canonicalParty().");
-    const raw = String(text || '').trim();
-    if (agent) {
-      log.debug("Leaving DelegationPolicy.canonicalParty(). Agent.");
-      return raw;
-    }
-    const delegations = require('./agent_delegations');
-    let party: Json = null;
-    try {
-      party = delegations.AgentDelegations.party(raw);
-    } catch (e) {
-      log.debug("Caught in DelegationPolicy.canonicalParty(): " +
-                ((e && e.message) || e));
-      party = null;
-    }
-    if (party && party.kind !== 'agent') {
-      log.debug("Leaving DelegationPolicy.canonicalParty(). Named.");
-      return raw;
-    }
-    let dn = '';
-    try {
-      const facts = credentials.delegationFactsFor(raw) || {};
-      if (typeof facts.dn === 'string') {
-        dn = facts.dn.trim();
-      }
-    } catch (e) {
-      // No directory name. live() is asked with the text as given,
-      // which fails closed when that text is not a party.
-      log.debug("Caught in DelegationPolicy.canonicalParty(): " +
-                ((e && e.message) || e));
-      dn = '';
-    }
-    const out = dn || raw;
-    log.debug("Leaving DelegationPolicy.canonicalParty().");
-    return out;
-  }
-
-  /**
-   * What `intersect()` is asked. Scopes are the question's when it
-   * names them, otherwise the relationship's own list, so an omitted
-   * scope is not a widening and is not taken from `targets`. The other
-   * dimensions are passed only when the question carries them.
-   *
-   * @param question - the door's question
-   * @param relationship - the live relationship
-   * @returns the overlap request
-   */
-  overlapAsk(question: DecideQuestion, relationship: Json): Json {
-    const { log } = this.deps;
-    log.debug("Entering DelegationPolicy.overlapAsk().");
-    const asked: Json = {};
-    if (Object.prototype.hasOwnProperty.call(question, 'scopes')) {
-      asked.scopes = question.scopes;
-    } else {
-      asked.scopes = Array.isArray(relationship.scopes) ?
-        relationship.scopes.slice() : [];
-    }
-    if (Object.prototype.hasOwnProperty.call(question, 'heldScopes')) {
-      asked.heldScopes = question.heldScopes;
-    }
-    if (Object.prototype.hasOwnProperty.call(question, 'audiences')) {
-      asked.audiences = question.audiences;
-    }
-    if (Object.prototype.hasOwnProperty.call(question, 'resources')) {
-      asked.resources = question.resources;
-    }
-    if (Object.prototype.hasOwnProperty.call(question, 'operations')) {
-      asked.operations = question.operations;
-    }
-    log.debug("Leaving DelegationPolicy.overlapAsk().");
-    return asked;
-  }
-
-  /**
-   * An enforced refusal for an agent party. The sentence and the code
-   * are the engine's. The code is marked and is not a field of the
-   * object. There is no scope to issue.
-   *
-   * @param question - the door's question, for the log line
-   * @param result - the engine's refusal, or null when the hop had
-   *   no id or no approval
-   * @returns the decision
-   */
-  agentRefusal(question: DecideQuestion, result: Json): Decision {
-    const { log } = this.deps;
-    log.debug("Entering DelegationPolicy.agentRefusal().");
-    const codes = require('./error_codes');
-    const errors = result && result.errors;
-    const why = (errors && errors[0]) || 'That delegation is not live.';
-    const code = (result && codes.codeOf(result)) || 'STS-AGENT-0072';
-    const decision: Decision = {
-      allowed: false,
-      enforced: true,
-      refusal: 'policy',
-      why: why,
-      authorizedBy: '',
-      attribute: '',
-      semantics: '',
-      audience: '',
-      intermediary: '',
-      decidedBy: '',
-      targets: []
-    };
-    codes.mark(decision, code);
-    log.info('delegation_policy: REFUSED agent ' + question.protocol +
-      ' by "' + question.actor + '" for "' + question.subject +
-      '": ' + why);
-    log.debug("Leaving DelegationPolicy.agentRefusal().");
-    return decision;
-  }
-
-  /**
-   * Requires one live hop from the subject to the actor when either
-   * is an agent, then replaces an allowed scope with the overlap.
-   * The reverse hop is not tried. `question.act` is not read. When
-   * neither party is an agent, `decision` is returned as it was.
-   * When the policy already refused and the hop and the overlap both
-   * succeed, `decision` is returned as it was: a live relationship
-   * does not overturn the policy. A failed hop or an empty overlap
-   * is enforced in every mode.
-   *
-   * @param question - the door's question
-   * @param decision - the policy's decision
-   * @returns that decision, or a constrained copy, or a refusal
-   */
-  constrainAgents(question: DecideQuestion, decision: Decision): Decision {
-    const { log } = this.deps;
-    log.debug("Entering DelegationPolicy.constrainAgents().");
-    const subjectAgent = this.agentParty(question.subject);
-    const actorAgent = this.agentParty(question.actor);
-    if (!subjectAgent && !actorAgent) {
-      log.debug("Leaving DelegationPolicy.constrainAgents(). Neither.");
-      return decision;
-    }
-    const delegations = require('./agent_delegations');
-    const subject = this.canonicalParty(question.subject, subjectAgent);
-    const actor = this.canonicalParty(question.actor, actorAgent);
-    let hop: Json = null;
-    try {
-      hop = delegations.live(subject, actor);
-    } catch (e) {
-      // live() threw. The act is refused. The other direction is not
-      // a second try.
-      log.debug("Caught in DelegationPolicy.constrainAgents(): " +
-                ((e && e.message) || e));
-      hop = null;
-    }
-    if (!hop || hop.ok !== true) {
-      const refused = this.agentRefusal(question, hop);
-      log.debug("Leaving DelegationPolicy.constrainAgents(). Not live.");
-      return refused;
-    }
-    const relationship = hop.relationship || {};
-    const id = typeof relationship.id === 'string' ?
-      relationship.id.trim() : '';
-    const approval = relationship.approval;
-    if (!id || typeof approval !== 'string' || !approval) {
-      const refused = this.agentRefusal(question, null);
-      log.debug("Leaving DelegationPolicy.constrainAgents(). No row.");
-      return refused;
-    }
-    let hit: Json = null;
-    try {
-      hit = delegations.intersect(relationship,
-        this.overlapAsk(question, relationship));
-    } catch (e) {
-      log.debug("Caught in DelegationPolicy.constrainAgents(): " +
-                ((e && e.message) || e));
-      hit = null;
-    }
-    if (!hit || hit.ok !== true || !Array.isArray(hit.scopes) ||
-        hit.scopes.length === 0) {
-      const refused = this.agentRefusal(question, hit);
-      log.debug("Leaving DelegationPolicy.constrainAgents(). Empty.");
-      return refused;
-    }
-    if (decision.allowed !== true) {
-      log.debug("Leaving DelegationPolicy.constrainAgents(). Policy.");
-      return decision;
-    }
-    const next: Decision = {
-      allowed: decision.allowed,
-      enforced: decision.enforced,
-      refusal: decision.refusal,
-      why: decision.why,
-      authorizedBy: decision.authorizedBy,
-      attribute: decision.attribute,
-      semantics: decision.semantics,
-      audience: decision.audience,
-      intermediary: decision.intermediary,
-      decidedBy: decision.decidedBy,
-      targets: decision.targets,
-      scopes: hit.scopes.slice(),
-      delegation: id,
-      approval: approval
-    };
-    if (Array.isArray(hit.audiences)) {
-      next.audiences = hit.audiences.slice();
-    }
-    if (Array.isArray(hit.resources)) {
-      next.resources = hit.resources.slice();
-    }
-    if (Array.isArray(hit.operations)) {
-      next.operations = hit.operations.slice();
-    }
-    log.debug("Leaving DelegationPolicy.constrainAgents(). Allowed.");
-    return next;
   }
 
   // The attribute each refusal is about, for the act's row.
@@ -1650,7 +1403,6 @@ export = {
   agentParty: slot.forward('agentParty'),
   // The names the token exchange already asks. Client id is not resolved here.
   agentsParent: slot.forward('agentsParent'),
-  canonicalParty: slot.forward('canonicalParty'),
   rowText: slot.forward('rowText'),
   mayActClaimFor: slot.forward('mayActClaimFor'),
   list: slot.forward('list'),

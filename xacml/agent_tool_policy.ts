@@ -171,8 +171,7 @@ class AgentToolPolicy {
         return require('./xacml_pip');
       },
       hasAgents: function (): boolean {
-        return require('../common/credentials')
-          .agentStore('hasAgentEntries', []) === true;
+        return require('../common/agents').anyAgent();
       }
     };
   }

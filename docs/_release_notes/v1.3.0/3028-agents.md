@@ -158,6 +158,10 @@ the service cannot answer. **A route of the reverse proxy that agents use now
 needs the PEP in `AUTHZEN_PEPS` with the application in its scope, and a
 delegation that lists the route's resource and action.**
 
+**An application can delegate to an agent as a person can.** The agent
+exchanges the application's own token, and the delegation used is always the
+one made by the party that token is about.
+
 A **Security Administrator** can register an outside agent platform: its
 issuer, its keys, who answers for it, and the most its agents may be given.
 A Workload Authorization Grant or an Identity Assertion Authorization Grant

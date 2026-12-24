@@ -91,7 +91,7 @@ const ROWS = {
   // The key is a random UUID, so a deleted row is never written again.
   tombstone: true,
   indexBy: function (row: ExplanationRow): string[] {
-    return ['agent:' + row.agentId].concat(
+    return ['agent:' + row.agentId, AgentStore.hourOf(row.at)].concat(
       row.sessionId ? ['session:' + row.sessionId] : []);
   },
   expiresAt: function (row: ExplanationRow): number {
@@ -240,25 +240,38 @@ class AgentExplanations {
   }
 
   /**
-   * Makes room: the oldest tenth of the realm's rows goes, and what went
-   * before its time is recorded.
+   * Makes room: the oldest tenth of what the realm keeps goes, at most
+   * `EXPLANATIONS_DROPPED` rows, and what went before its time is recorded.
+   * Only the rows that go are read.
    */
   private evict(): void {
     const { log, store } = this.deps;
     log.debug("Entering AgentExplanations.evict().");
-    const rows = store.all().sort(function (a, b): number {
-      return a.at - b.at;
-    });
     const now = this.deps.now();
-    const gone = rows.slice(0, rows.length -
-      Math.floor(this.deps.cap() * 0.9));
-    gone.forEach(function (row): void {
-      store.remove(row.id);
-    });
-    const early = gone.filter(function (row): boolean {
-      return row.expiresAt > now;
+    const limit = Math.min(XacmlProperties.EXPLANATIONS_DROPPED,
+      store.size() - Math.floor(this.deps.cap() * 0.9));
+    const since = function (days: number): string[] {
+      log.debug("Entering since().");
+      log.debug("Leaving since().");
+      return store.oldest(now - (days + 1) * DAY_MS, now, limit);
+    };
+    let keys = since(this.deps.days());
+    if (!keys.length) {
+      // Every row is older than a retention period that was shortened.
+      keys = since(XacmlProperties.EXPLANATION_DAYS_MAX);
+    }
+    const early: ExplanationRow[] = [];
+    keys.forEach(function (key): void {
+      const row = store.get(key);
+      store.remove(key);
+      if (row && row.expiresAt > now) {
+        early.push(row);
+      }
     });
     if (early.length) {
+      early.sort(function (a, b): number {
+        return a.at - b.at;
+      });
       this.tell(early, now);
     }
     log.debug("Leaving AgentExplanations.evict().");
