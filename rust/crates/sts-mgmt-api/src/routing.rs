@@ -421,6 +421,8 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AnswerUserCibaRequest
         | Operation::BeginUserPasskeyEnrolment
         | Operation::FinishUserPasskeyEnrolment
+        | Operation::RequireUserSecondFactor
+        | Operation::StopRequiringUserSecondFactor
         | Operation::ImportUserU2fKey
         | Operation::IssueApplicationSoftwareStatement
         | Operation::RevokeApplicationRegistration

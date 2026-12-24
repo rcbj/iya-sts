@@ -147,6 +147,12 @@ pub trait SetupPorts: Send + Sync {
         let _ = identifier;
         None
     }
+    /// The passkey policy of an application's page, of its view; None where
+    /// the process does not say.
+    fn application_passkey_policies(&self, row: &Json) -> Option<Json> {
+        let _ = row;
+        None
+    }
     /// The `softwareStatements` of an application's page, of its view; None
     /// where the process does not say.
     fn application_software_statements(&self, row: &Json) -> Option<Json> {

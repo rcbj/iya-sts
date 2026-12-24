@@ -61,8 +61,6 @@ macro_rules! not_yet_ported {
         | Operation::SetUserMail
         | Operation::DisableUserPasskeys
         | Operation::DisableUserSecondFactors
-        | Operation::RequireUserSecondFactor
-        | Operation::StopRequiringUserSecondFactor
         | Operation::RotateServiceAccountPassword
         | Operation::ExportUserLdif
         | Operation::ImportUserLdif
