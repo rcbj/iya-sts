@@ -8332,8 +8332,8 @@
     "text": "Mga hinihinging claim"
   },
   "oid4vp.claims|description": {
-    "en": "4591b11de4d5e5c7",
-    "text": "Ang PANIMULANG request ng Verifier, at — ito ang bahaging dapat malaman — ang target na binabalikan ng Reset nito. Hindi ito ang live na listahan: pagmamay-ari iyon ng /admin/vc-verifier-config, at kinokopya nito ito sa startup. Kaya ang pagbabago nito rito ay nagbabago sa kung ano ang ibubunga ng susunod na Reset, at ang request sa wire ay magbabago lang kapag pinindot na ang Reset na iyon (o tinawag ang POST /admin-api/verifier-request/reset). Sinadyang reset target ito sa halip na live value: ang deployment na nag-configure nito ay dapat makakuha pabalik ng SARILI NITONG listahan mula sa Reset at hindi ng mga default ng catalogue. Ang claim na hindi mini-mint ng issuer na ito ay lehitimong hingin at ito ang paraan para maabot ang \"not satisfied\" na path."
+    "en": "244ecf8e468eab1e",
+    "text": "Ang PANIMULANG request ng Verifier, at — ito ang bahaging dapat malaman — ang target na binabalikan ng Reset nito. Hindi ito ang live na listahan: pagmamay-ari iyon ng /admin/vc-verifier-config, at kinokopya nito ito sa startup. Kaya ang pagbabago nito rito ay nagbabago sa kung ano ang ibubunga ng susunod na Reset, at ang request sa wire ay magbabago lang kapag pinindot na ang Reset na iyon (o tinawag ang POST /admin-api/verifier-request/defaults). Sinadyang reset target ito sa halip na live value: ang deployment na nag-configure nito ay dapat makakuha pabalik ng SARILI NITONG listahan mula sa Reset at hindi ng mga default ng catalogue. Ang claim na hindi mini-mint ng issuer na ito ay lehitimong hingin at ito ang paraan para maabot ang \"not satisfied\" na path."
   },
   "oid4vp.presentationRequestTtlS|label": {
     "en": "1686a3d4983e6c6b",
@@ -8558,6 +8558,14 @@
   "oid4vci.didHolderBinding|description": {
     "en": "89f8d541b4738289",
     "text": "Ang mga credential configuration na ang mga credential ay naka-bind sa DID ng tao sa halip na sa isang key. Para sa bawat isang nakapangalan, dapat pangalanan ng proof ng wallet ang key nito sa pamamagitan ng kid na isang did:jwk o did:key URL na pinatunayan ng tao sa kanilang pahinang Self-issued IDs (hindi sapat ang entry ng administrator), at dala ng credential ang DID na iyon: cnf.kid sa isang dc+sd-jwt, credentialSubject.id, sub at cnf.kid sa isang jwt_vc_json, credentialSubject.id sa isang ldp_vc. Sinasabi ng metadata ang did:jwk at did:key para rito. Pareho ang DID na dala ng bawat kopya ng isang batch, kaya maiuugnay ang mga ito sa isa't isa — iyan ang kapalit. Kapag walang laman, naka-bind sa key ang bawat configuration, gaya ng dati. Hindi iniaalok ang did:web."
+  },
+  "oid4vci.agentCredentials|label": {
+    "en": "97e34f47b9cee2ea",
+    "text": "Mga kredensyal ng ahente"
+  },
+  "oid4vci.agentCredentials|description": {
+    "en": "2ce4264d08c4d9f3",
+    "text": "Kung nag-aalok ang issuer na ito ng dalawa pang dc+sd-jwt configuration: AgentCredential, tungkol sa isang ahente sa rehistro ng mga ahente, at DelegationCredential, tungkol sa isang delegasyon sa ahente. NAKA-OFF bilang default. Ibinibigay lang ang bawat isa sa ahenteng iyon, sa may-ari nito o sa isang administrator, batay sa na-verify na access token sa bawat mode; tinutukoy ng Credential Request kung alin (agent_id, delegation_id). Wala itong ipinagkakaloob: muling binabasa ng verifier dito ang rehistro, at sinasabi ng status list na suspendido o invalid sa sandaling sabihin iyon ng rehistro. Sariling uri ng serbisyong ito ang mga type."
   },
   "did.personPublishing|label": {
     "en": "e68b6af2230600ec",
@@ -9278,6 +9286,22 @@
   "scim.protectAdministrators|description": {
     "en": "4eb32f124b42b255",
     "text": "NAKABUKAS bilang default: tinatanggihan ng /scim/v2, mula sa bawat tumatawag — kasama ang isang Security Administrator — ang anumang pagsulat ng isang grupong nagbibigay ng isa sa sariling mga tungkulin ng serbisyong ito sa realm na ito (ang mga grupo ng console na admin.readGroup, admin.writeGroup at admin.securityGroup, ang mga grupong pinangalanan ng roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup at roles.pivKeyRecoveryGroup, at ang mga grupong nakalista sa mga tungkulin ng SSF at ng ulat: isang paglikha, isang paglikha o pagpapalit ng pangalan na tumutukoy sa isa sa mga ito, isang PUT, isang PATCH, isang pagbura, pati sa loob ng isang Bulk) at anumang pagbabago o pagbura ng User ng isang taong may hawak na tungkulin sa console dito o siyang bootstrap administrator ng realm, na may 403 at isang SCIM Error. Hindi nagbabago ang mga pagbasa. Kaya ang isang SCIM client, paano man ito saklawin, ay hindi makagagawa ng sinuman na administrator ng realm na ito o makapagbabago ng isa. NAKASARA, pinapayagan ang mga pagsulat na iyon gaya ng bago ang 1.2.0, at ang grupo ng Security Administrator at ang mga may hawak nito ay nangangailangan pa rin ng tumatawag na may SECURITY_ADMIN."
+  },
+  "scim.agents|label": {
+    "en": "f53f66dfface21fd",
+    "text": "Agent resource"
+  },
+  "scim.agents|description": {
+    "en": "4dab52abf0a8ae94",
+    "text": "Kung sumasagot ang /scim/v2/Agents, at kung inililista ng /ResourceTypes at /Schemas ang Agent resource. NAKA-OFF bilang default. Dumadaan ang pagsusulat sa mga aksyon ng /admin-api/agents: bukod sa scim:write, may ADMIN_WRITE ang tumatawag, o siya ang may-ari o tagapagpatakbo ng ahente; tinatanggihan ang isang ahente, at ina-audit ang bawat aksyon. Kailangan ng pagbasa ang ADMIN_READ o ADMIN_WRITE bukod sa scim:read, o ang pagmamay-ari o pagpapatakbong iyon para sa isang ahente. Mula ang mga pangalan sa isang nag-expire na indibidwal na Internet-Draft (draft-wzdk-scim-agent-resource-00), hindi sa isang pamantayan, at maaaring magbago."
+  },
+  "scim.agentGovernance|label": {
+    "en": "fb2ec0a4ced19643",
+    "text": "Governance extension ng Agent resource"
+  },
+  "scim.agentGovernance|description": {
+    "en": "e9f30238c0ee1a0f",
+    "text": "Kung dala ng isang Agent sa SCIM ang extension ng draft-kushwaha-scim-agent-governance-00: ang estado ng siklo ng buhay kasama ang dahilan nito, ang antas ng awtonomiya, at kung kailan may bisa ang ahente. NAKA-OFF bilang default, at walang epekto kung wala ang scim.agents. Ang pagsulat ng estado ay gumagawa ng kaparehong aksyon ng /admin-api/agents, na may parehong mga pagsusuri. Ang ahenteng winakasan ay binabasa noon bilang archived, at ang binura sa pamamagitan ng SCIM ay nananatiling hindi mahanap. Mula ang mga pangalan sa isang indibidwal na Internet-Draft at maaaring magbago."
   },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
@@ -11434,6 +11458,14 @@
   "audit.maxEvents|description": {
     "en": "b782ff490e6009af",
     "text": "Ilang audit event ang pinananatili ng /admin/audit bago itapon ang pinakaluma. Ang naitapon ay BINIBILANG at ipinapakita, kaya sinasabi ng isang pinutol na log na ito ay pinutol sa halip na ipahiwatig na ang limitasyon na ang lahat ng naging laman. Ang pagbaba nito ay may bisa sa susunod na event para sa ipinapakita ng pahina. Kung naka-imbak ang log sa isang database, inaalis ng retention ang labis, ngunit pinananatili ng store ang hindi bababa sa 1000 pinakabagong event at bawat event ng huling tatlumpung araw sa bawat realm."
+  },
+  "audit.retentionDays|label": {
+    "en": "ce5aec6c888f939f",
+    "text": "Panatilihin ang bawat event nang (araw)"
+  },
+  "audit.retentionDays|description": {
+    "en": "4d95da35dcc4f0da",
+    "text": "Pinananatili sa database ang bawat audit event ng realm nang hindi bababa sa ganito katagal, anuman ang sabihin ng audit.maxEvents; saklaw ng 184 ang alinmang anim na buwan. Ang 0, ang default, ay ipinauubaya ito sa bilang na iyon. Bawat realm ang nagtatakda ng sarili nito. Ipinapakita pa rin ng page ang pinakabagong audit.maxEvents. Kung hindi nakaimbak sa database ang log, ang bilang ang nagpapasya, at binibilang at ipinapakita ang mga event na inaalis nito bago ang takdang oras."
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",
@@ -14487,6 +14519,22 @@
     "en": "807b209cdd2761ef",
     "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
   },
+  "portalPages.agentDelegations|label": {
+    "en": "983e6f630e20f848",
+    "text": "Ipakita ang Mga delegasyon ng ahente"
+  },
+  "portalPages.agentDelegations|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
+  },
+  "portalPages.agentSponsorships|label": {
+    "en": "31251329542b46f6",
+    "text": "Ipakita ang Mga sponsorship ng ahente"
+  },
+  "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "Ipakita ang Mag-sign in ng device"
@@ -14852,8 +14900,120 @@
     "text": "Humiling ng kasalukuyang attestWorkload digest"
   },
   "agents.requireAttestation|description": {
-    "en": "e4dc733bbc60ce34",
-    "text": "Naka-on, tinatanggihan ang paglutas ng isang kredensyal na SPIFFE maliban kung mayroon itong attestWorkload digest na hindi pa nag-e-expire (STS-AGENT-0015). Naka-off, ang default, hindi nagbabago ang paglutas. Ang nabigong pagbasa ay hindi itinuturing na naka-off."
+    "en": "3874fdf60de84996",
+    "text": "Naka-on, walang ibinibigay sa ahente at hindi nalulutas ang mga kredensyal na SPIFFE nito maliban kung may isa sa mga iyon na may attestWorkload digest na hindi pa nag-e-expire. Naka-off, ang default, hindi hinihingan ng digest ang ahenteng wala nito; ang ahenteng mayroon nito ay kailangan pa rin ng kasalukuyang digest. Tumatanggi ang nabigong pagbasa. Security Administrator lang ang makapagbabago nito."
+  },
+  "agents.unassessedRisk|label": {
+    "en": "94c8c8d61a129567",
+    "text": "Panganib ng ahenteng walang nagtasa"
+  },
+  "agents.unassessedRisk|description": {
+    "en": "b20017674d1a1a94",
+    "text": "Ang sinasabi sa patakaran sa awtorisasyon ng ahente tungkol sa ahenteng walang pagtatasa ng panganib: LOW, MEDIUM o HIGH, na itinuturing ng patakaran na gaya ng ibang antas, o refuse, na walang ibinibigay rito at hindi tinatanggap ang alinman sa mga token nito hanggang sa matasa ito. Pinapalitan ito ng sariling halaga ng isang ahente. Tumatanggi ang mga record na hindi mabasa anuman ang sabihin nito. Security Administrator lang ang makapagbabago nito."
+  },
+  "agents.operationClasses|label": {
+    "en": "f0837e89b7f3a71f",
+    "text": "Mga klase ng operasyon"
+  },
+  "agents.operationClasses|description": {
+    "en": "91c63f56b45136e4",
+    "text": "Ang ginagawa ng isang operasyon, bilang operasyon=klase: read, reversible o consequential. Ang access-control policy tungkol sa mga AI na ahente (agent-authorization) ang nagsasabi kung aling mga klase ang pinapatakbo ng ahente nang mag-isa: read at reversible maliban kung baguhin ito. Ang operasyon ng alinmang ibang klase ay nangangailangan ng pag-apruba ng isang tao sa isang aksyong iyon, gayundin ang operasyong hindi nakalista rito. Kapag blangko, ang default, kailangan ito ng bawat operasyon. Ang ahente o delegasyon ay maaari lang maghigpit pa sa isang operasyon. Security Administrator lang ang makapagbabago nito."
+  },
+  "agents.neverOperations|label": {
+    "en": "bf7ed8478cf1df35",
+    "text": "Mga operasyong hindi maaaring gawin ng anumang ahente"
+  },
+  "agents.neverOperations|description": {
+    "en": "2e7bb8197d2f04c4",
+    "text": "Tinatanggihan sa bawat ahente ng realm, anuman ang pinapayagan ng delegasyon nito at sinuman ang mag-apruba. Inihahambing nang hindi pinapansin ang laki ng titik. Tinatanggihan din ang saklaw na may parehong pangalan. Security Administrator lang ang makapagbabago nito."
+  },
+  "agents.neverResources|label": {
+    "en": "49c7d60ebfb2a099",
+    "text": "Mga resource na hindi maaaring gamitin ng anumang ahente"
+  },
+  "agents.neverResources|description": {
+    "en": "680821cb2b79fa1b",
+    "text": "Tinatanggihan sa bawat ahente ng realm, anuman ang pinapayagan ng delegasyon nito at sinuman ang mag-apruba: ang tatanggap o resource na isa sa mga ito, o nagsisimula sa isa sa mga ito. Hindi maisusulat dito ang may kuwit; ilagay iyon sa ahente. Security Administrator lang ang makapagbabago nito."
+  },
+  "agents.reviewIntervalDays|label": {
+    "en": "9b92092b4b98934d",
+    "text": "Suriin ang mga ahente tuwing (araw)"
+  },
+  "agents.reviewIntervalDays|description": {
+    "en": "464369c8d6a26bed",
+    "text": "Gaano kadalas sinusuri ang isang ahente at ang mga delegasyon nito: kinukumpirma, pinakikitid o winawakasan ng isang administrator na hindi nito may-ari, kahalili o tagapagpatakbo. Pinaaalalahanan ang mga taong may pananagutan dito at ang mga administrator dalawang linggo bago nito, at sinasabihan kapag lampas na sa takda. Ang 0, ang default, ay walang pagsusuri maliban kung may sariling pagitan ang ahente. Nagkakabisa ang pagbabago mula sa susunod na pagsusuri ng bawat ahente."
+  },
+  "agents.accountablePerson|label": {
+    "en": "85ed77ed86313169",
+    "text": "Taong nananagot sa mga ahente"
+  },
+  "agents.accountablePerson|description": {
+    "en": "1ed6103448f69e4f",
+    "text": "Ang username ng nag-iisang taong bumabasa at lumalagda sa user portal ng talaan ng pananagutan sa mga ahente ng realm. Kapag blangko, ang default, walang lumalagda rito. Wala itong ibinibigay na karapatan sa isang ahente. Security Administrator lang ang makapagbabago nito."
+  },
+  "agents.auditTrailExport|label": {
+    "en": "02ba8c3ba15e90a6",
+    "text": "I-export ang audit trail ng isang ahente (draft-sharif-agent-audit-trail-12)"
+  },
+  "agents.auditTrailExport|description": {
+    "en": "4ab9c2b1ad7bce67",
+    "text": "Naka-on, maaaring i-export ng administrator ang hawak ng realm tungkol sa isang ahente o isang session bilang kadena ng mga nilagdaang record na masusuri ng ibang panig, sa /admin-api/agent-audit-trail. Ang format ay ang sa draft-sharif-agent-audit-trail-12, isang indibidwal na Internet-Draft na maaaring magbago. Ang serbisyo ang sumusulat ng mga record, hindi kailanman ang ahente. Naka-off, ang default, walang ine-export."
+  },
+  "agents.decisionRetentionDays|label": {
+    "en": "7825e1c0336d81d0",
+    "text": "Panatilihin ang mga pasya tungkol sa mga ahente (araw)"
+  },
+  "agents.decisionRetentionDays|description": {
+    "en": "6370930f1f7960d2",
+    "text": "Gaano katagal iniingatan ang record kung bakit pinayagan o tinanggihan ang isang ahente. Saklaw ng 184 ang alinmang anim na buwan. Pinananatili ng record ang panahong nakatakda noong isinulat ito. Nililimitahan ng agents.decisionsKept kung ilan ang mga ito, at ang inaalis niyon nang mas maaga ay binibilang, ina-audit at ipinapakita kasama ng mga pasya."
+  },
+  "agents.decisionsKept|label": {
+    "en": "ced5d6cb1461c54f",
+    "text": "Pinakamaraming pasya tungkol sa mga ahente na iniingatan"
+  },
+  "agents.decisionsKept|description": {
+    "en": "41b8fadcb59753b4",
+    "text": "Ilan sa mga record na iyon ang hawak ng realm. Iniingatan ng bawat process ang mga ito sa memory, mga isang kilobyte bawat isa. Kapag lumampas, inaalis ang pinakalumang ikasampung bahagi, hanggang 1,000 sa bawat pagkakataon."
+  },
+  "agents.personDelegationDepth|label": {
+    "en": "bd1fad6ab08dff8d",
+    "text": "Pinakamaraming magkakasunod na ahenteng maaaring payagan ng isang tao"
+  },
+  "agents.personDelegationDepth|description": {
+    "en": "2e544e33c9f207d9",
+    "text": "Gaano kalalim ang delegasyong maibibigay ng isang tao sa user portal: ilang ahente ang maaaring kumilos nang magkakasunod batay rito, kasama ang una at ang gateway na nagpapalit ng mga token. Kailangan ng 3 ang ahenteng humihiling sa ibang ahente sa pamamagitan ng ganoong gateway. Tinatanggihan ng access-control policy ang mas malalim, na maibibigay pa rin ng isang administrator. Hindi binabago ng pagbabago rito ang delegasyong ibinigay bago nito."
+  },
+  "agents.approvalLifetimeS|label": {
+    "en": "5f5a14fcd0b8e216",
+    "text": "Tagal ng bisa ng kahilingan para sa pag-apruba (segundo)"
+  },
+  "agents.approvalLifetimeS|description": {
+    "en": "7a2f50382c7145dc",
+    "text": "Gaano katagal naghihintay ang transaksyong ipinapaapruba ng ahente sa isang tao. Pagkalipas ng kalahati nito, ang kahilingang hindi sinagot ng unang tagapag-apruba ay napupunta sa kahaliling grupo, kapag mayroon."
+  },
+  "agents.approvalAuthenticationAgeS|label": {
+    "en": "eb98035273343069",
+    "text": "Pinakamatandang pag-sign in na maaaring mag-apruba (segundo)"
+  },
+  "agents.approvalAuthenticationAgeS|description": {
+    "en": "6c18310f51ec2617",
+    "text": "Ang taong mas matagal na rito ang pag-sign in ay magsa-sign in muli bago mag-apruba ng transaksyon ng ahente."
+  },
+  "agents.approvedTokenLifetimeS|label": {
+    "en": "1e8906bd767c0710",
+    "text": "Tagal ng bisa ng token ng inaprubahang transaksyon (segundo)"
+  },
+  "agents.approvedTokenLifetimeS|description": {
+    "en": "c9990b957c40f5a4",
+    "text": "Ang pinakamatagal na bisa ng access token na inisyu para sa inaprubahang transaksyon. Walang refresh token na inisyu kasama nito."
+  },
+  "agents.transactionTokenLifetimeS|label": {
+    "en": "fc69f5b66e37f490",
+    "text": "Tagal ng bisa ng Transaction Token (segundo)"
+  },
+  "agents.transactionTokenLifetimeS|description": {
+    "en": "c6e29c626c871aa5",
+    "text": "Ang pinakamatagal na bisa ng isang Transaction Token. Ang kapalit ay hindi kailanman tumatagal nang higit sa token na pinapalitan nito."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",
