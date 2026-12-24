@@ -1062,8 +1062,8 @@ delivery IN ORDER per resource (one row, one attempt in flight, so two
 changes to one person can never cross on the wire) and COALESCING (ten
 changes while a provider is down are one PUT when it is back), and different
 resources go in parallel up to `scimClient.concurrency`. A change landing
-while its row is in flight requeues it when the attempt ends (`changedAt`
-against `lastAttemptAt`, `finished()`); a change landing on a DEAD row marks
+while its row is in flight requeues it when the attempt ends (`changes`
+against `covered`, `owes()`, below); a change landing on a DEAD row marks
 it `pendingChange` and leaves it dead, because a dead letter is an operator's
 to retry and the retry sends the current state anyway. **Each client has its
 own retry and dead-letter queue** — its rows of the one store, by
@@ -1089,6 +1089,34 @@ sweep takes a read barrier (`persistence.syncNow()`, through the queue's
 committed before it — that entry included — is applied first.
 `tests/scim_client.js` T holds both in one process; the cross-node race
 itself is held only by the `cluster` mode's run of `sts_scim_client`.
+
+**AND A CHANGE MARKED AT ONE NODE WHILE ANOTHER SENDS IS NOT LOST IN THE
+MERGE (#1906, 2026-12-23).** The sender compared `changedAt` with
+`lastAttemptAt` on its own copy, which the other node's change might not have
+reached, and the merge by rank then kept the sender's copy whole: `sent`, the
+change dropped, nothing left to requeue it. The two times were two nodes'
+clocks besides. A row now carries `changes`, the last change PER PROCESS,
+which only that process writes and only upwards, and `covered`, the `changes`
+the standing attempt had caught up with. `ScimClients.mergeDelivery()` (the
+store's `mergeRow`, with `mergeOnApply`) keeps the ranked copy and the larger
+of each process's stamp; `covered` goes with the attempt and is never joined,
+because an attempt that was fenced out says nothing of what the later one
+read. `owes()` asks whether any stamp is above the one covered, in
+`finished()` and, since the two copies may meet only in the store, of every
+landed row at every sweep (the queue's `renew` hook), before retention.
+**What an attempt covers is the row as it stood BEFORE the read barrier**
+(the queue's `onAttempt` hook and `attempt()`'s `seen`), with this process's
+own changes, whose entries it holds, and no other's where the barrier failed:
+a flush can merge another node's mark into the row here ahead
+of the entry it is for. **While the barrier keeps
+failing, a due row owing only another process's change WAITS** (the queue's
+`awaitsBarrier` hook, `onlyForeign()`) instead of being sent at every sweep,
+and one line per `scimClient.summaryS` says so (`STS-SCIMC-0039`). Every other
+doubt is a send repeated, never a change dropped. At most `CHANGE_SOURCES_MAX` processes are told apart, the oldest
+covered dropped first. While a cluster is being upgraded, a node of an older
+build still merges the old way. `tests/scim_client_change_nodes.js`; the
+`cluster` mode's `sts_scim_client` changes a person at one node after another
+while the row is being sent.
 
 **TWO THINGS ABOUT THAT KEY WERE WRONG UNTIL 2026-10-13**, both because every
 other kind of the queue keys its rows by a RANDOM id and this one keys by a

@@ -1749,6 +1749,8 @@ declares two things at `realms.map()` (`common/realms.js`):
   `ssf/ssf_transmitters.ts`),
   `authzen.accessRequests` (2026-12-17, `AccessRequests.mergeTasks()`, a
   decision kept by its claim),
+  `scimClient.deliveries` (2026-12-23, #1906,
+  `ScimClients.mergeDelivery()`, each process's last change kept),
   whose merges never keep an older state over a newer one (a state that only
   moves forward, removals as tombstones). With the window on, the window's
   own decision stands for sessions. A merge that throws takes the arriving
@@ -1756,7 +1758,7 @@ declares two things at `realms.map()` (`common/realms.js`):
   arriving row whole** — `oauth2_bcp.refreshTokens`, `admin_stats.tokenHolders`,
   `oauth2.opaqueAccessTokens`, the delivery queues
   (`oauth2.cibaDeliveries`, `oauth2.backchannelDeliveries`,
-  `oauth2.commandDeliveries`, `scimClient.deliveries`, `cells.deliveries`,
+  `oauth2.commandDeliveries`, `cells.deliveries`,
   `mail.outbox`) and `scheduler.runs` — and a store that declares it owes a
   merge that converges from an OLDER arriving row too.
   `tests/session_window.js`, `windowOffMergeCase()`.
