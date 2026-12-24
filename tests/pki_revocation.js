@@ -676,6 +676,86 @@ async function run(t) {
           'list again, so no later file in this process inherits a revoked ' +
           'branch');
 
+  // THE ROOT'S LIST IS ONE LIST, WHATEVER SCOPE NAMES IT (#3228). A realm
+  // named with `root` was answered "revoked" and written to that realm's row,
+  // which neither the Root's CRL nor its responder reads. What is asserted is
+  // what a relying party is served, at the Root's own address and at the one
+  // under the realm's segment, which the same key signs.
+  const atRoot = intermediates[0].serialHex;
+  const rootPem = pki.serviceRoot().certificatePem;
+  const served = async function (scope) {
+    const list = await revocation.buildCrl(scope, 'root');
+    const out = { count: list.count, number: list.crlNumber };
+    if (haveOpenSsl()) {
+      const file = path.join(scratch, 'root.crl');
+      fs.writeFileSync(file, list.der);
+      out.onCrl = execFileSync('openssl',
+        ['crl', '-inform', 'DER', '-in', file, '-noout', '-text'],
+        { encoding: 'utf8' }).toLowerCase().replace(/[^0-9a-f]/g, '')
+        .indexOf(atRoot.replace(/^0+/, '').toLowerCase()) >= 0;
+      out.ocsp = (await ask(scope, 'root', rootPem, atRoot)).certStatus;
+    }
+    return out;
+  };
+  const wasServed = await served(rootScope);
+  const namedRealm = revocation.revoke(REALM, 'root', {
+    serialHex: atRoot, reason: 'certificateHold' });
+  const isServed = [await served(rootScope), await served(REALM)];
+  t.check(namedRealm.ok && !namedRealm.already &&
+          isServed.every(function (one) {
+            return one.count === wasServed.count + 1 &&
+                   (!haveOpenSsl() || (one.onCrl && one.ocsp === 'revoked'));
+          }),
+          'a revocation at the Root that names a realm is on the Root\'s ' +
+          'published CRL and its OCSP answer, at the service\'s address and ' +
+          'at the realm\'s', JSON.stringify([namedRealm, wasServed, isServed]));
+  t.check(isServed[1].number > isServed[0].number,
+          'and the two addresses number one list, so the later is the newer',
+          JSON.stringify(isServed));
+  t.check(!((pki.rawRowFor(REALM).revoked || {}).root || []).length &&
+          revocation.revoke(rootScope, 'root', { serialHex: atRoot,
+            reason: 'superseded' }).already === true,
+          'nothing is kept on the realm\'s row, and the service is told it is ' +
+          'already revoked');
+  t.check(revocation.distributionPoints(REALM, 'root').http ===
+            revocation.distributionPoints(rootScope, 'root').http &&
+          revocation.crlDn(REALM, 'root') ===
+            revocation.crlDn(rootScope, 'root'),
+          'the Root\'s list has one address, whatever scope is named');
+  const letGo = revocation.release(REALM, 'root', atRoot);
+  const afterwards = await served(rootScope);
+  t.check(letGo.ok && afterwards.count === wasServed.count &&
+          (!haveOpenSsl() ||
+           (!afterwards.onCrl && afterwards.ocsp === 'good')),
+          'and a hold released naming the realm leaves the Root\'s list',
+          JSON.stringify([letGo, afterwards]));
+  // One an earlier release left on a realm's row: named, and never published.
+  const realmRow = pki.rawRowFor(REALM);
+  realmRow.revoked = Object.assign({}, realmRow.revoked, { root: [
+    { serialHex: atRoot, revokedAt: new Date().toISOString(),
+      reason: 'superseded', reasonCode: 4, subject: '', note: '' }] });
+  pki.saveRow(REALM, realmRow);
+  const isNamed = function () {
+    return revocation.strayRootRevocations().some(function (one) {
+      return (one.scope || 'default') === (REALM || 'default') &&
+             one.serialHex === revocation.normalSerial(atRoot);
+    });
+  };
+  const stray = isNamed();
+  const unpublished = await served(REALM);
+  revocation.revoke(rootScope, 'root', { serialHex: atRoot,
+                                         reason: 'certificateHold' });
+  const madeGood = !isNamed();
+  revocation.release(rootScope, 'root', atRoot);
+  t.check(stray && madeGood && unpublished.count === wasServed.count,
+          'one an earlier release kept on a realm\'s row is named at start, ' +
+          'is not published by itself, and is named no more once it is ' +
+          'revoked again', JSON.stringify([stray, madeGood, unpublished]));
+  const cleared = pki.rawRowFor(REALM);
+  cleared.revoked = Object.assign({}, cleared.revoked);
+  delete cleared.revoked.root;
+  pki.saveRow(REALM, cleared);
+
   const joseBefore = revocation.listFor(REALM, 'jose').length;
   const intermediateBefore = revocation.listFor(REALM, 'intermediate').length;
   const leaves = revocation.issuedList(REALM, 'jose').length;

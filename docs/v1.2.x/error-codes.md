@@ -1312,6 +1312,7 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0333` | A certificate authority key just made in the HSM could not be entered in the register of keys destroyed once superseded (#2354). The CA is built as usual; the pki.hsm-key-destroy job enters the key at its next run while a CA holds it, and one that no CA ever held stays in the token. | none — the CA is built |
 | `STS-PKI-0334` | The Certificate Workbench was asked to issue with a key algorithm its cryptographic approach does not offer — a classical key under Pure post-quantum or Composite, or a post-quantum one under Classical (#3091). Nothing was generated. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0335` | The Certificate Workbench was asked to sign a certificate with a signature algorithm its cryptographic approach does not allow — an RSA or ECDSA issuer under Pure post-quantum, for one (#3091). The sentence names the signatures the signing key can make under the approach, or says it can make none. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0338` | Revocations of certificates the Root issued were found on the row of a realm, where an earlier release kept one asked for without the service scope. No published list carries them. Each is named; a service administrator revokes it again on the Root's list if it should be revoked (#3228). | none (logged at start) |
 
 ## STS-ENROLL
 

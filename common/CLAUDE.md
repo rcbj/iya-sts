@@ -9875,6 +9875,14 @@ the listener-loadable key, the algorithms, the process chain, the lifetimes —
 BEFORE the queue, so a body refused for what it asks for is answered at once.
 `tests/pki_build_wait.js` holds all three.
 
+**THE ROOT'S LIST IS ON THE SERVICE ROW, WHATEVER SCOPE A CALLER NAMES
+(#3228)**: every function of `pki_revocation.js` that takes a scope and an
+authority goes through `owningScope()`, or a realm named with `root` reads and
+writes a row the Root's CRL never does. `admin_scope.ts` keeps both acts on
+that list a service administrator's. What earlier releases left on a realm's
+row is named at start (`strayRootRevocations()`, `STS-PKI-0338`) and never
+published by itself: a realm's administrator could have written it.
+
 **CRL NUMBERS ACROSS NODES** — `pki_revocation.js`'s `agreedCrlNumber()` advances
 the clock-based candidate in `cluster/cluster_counters.js` wherever a shared
 store is open, stepping past any number another node used; a store that cannot

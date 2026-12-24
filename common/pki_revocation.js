@@ -285,6 +285,26 @@ function rowFor(scopeId) {
 }
 
 /**
+ * The scope whose row holds an authority's list. **THE ROOT'S IS THE SERVICE
+ * ROW WHATEVER SCOPE A CALLER NAMES (#3228)**: `authorityFor()` always read
+ * the one Root, while the list was read from and written to the row of the
+ * scope passed in. So a revocation asked for at `ca=root` in a realm said
+ * "revoked" and went where neither the Root's CRL nor its responder looks,
+ * and the Root's list fetched under a realm's segment came back signed, newer
+ * and without the Root's revocations. Every function here that takes a scope
+ * and an authority reads it through this one.
+ *
+ * @param scopeId - the scope a caller named
+ * @param caId - the authority's CA id
+ * @returns the service scope for the Root, otherwise the scope as a string
+ */
+function owningScope(scopeId, caId) {
+  log.debug("Entering owningScope().");
+  log.debug("Leaving owningScope().");
+  return String(caId) === 'root' ? pki.SERVICE_SCOPE : String(scopeId);
+}
+
+/**
  * Returns a copy of one authority's revocation list.
  *
  * @param scopeId - the scope holding the authority
@@ -294,7 +314,7 @@ function rowFor(scopeId) {
  */
 function listFor(scopeId, caId) {
   log.debug("Entering listFor().");
-  const row = rowFor(scopeId);
+  const row = rowFor(owningScope(scopeId, caId));
   const held = (row && row.revoked) || {};
   log.debug("Leaving listFor().");
   return (held[String(caId)] || []).slice();
@@ -363,7 +383,7 @@ function isRevoked(scopeId, caId, serialHex) {
 function revoke(scopeId, caId, spec) {
   log.debug('Entering revoke(). scope=' + scopeId + ' ca=' + caId +
             ' serial=' + (spec && spec.serialHex));
-  const id = String(scopeId);
+  const id = owningScope(scopeId, caId);
   const authority = authorityFor(id, caId);
   if (!authority) {
     log.debug('Leaving revoke(). No such authority.');
@@ -472,7 +492,7 @@ function revoke(scopeId, caId, spec) {
  */
 function markRotation(scopeId, caId, serialHex, kid) {
   log.debug("Entering markRotation().");
-  const id = String(scopeId);
+  const id = owningScope(scopeId, caId);
   const wanted = normalSerial(serialHex);
   const row = rowFor(id);
   if (!row || !kid) {
@@ -560,7 +580,7 @@ function statusChanged(scopeId, caId, serialHex) {
  */
 function release(scopeId, caId, serialHex) {
   log.debug('Entering release(). serial=' + serialHex);
-  const id = String(scopeId);
+  const id = owningScope(scopeId, caId);
   const held = isRevoked(id, caId, serialHex);
   if (!held) {
     log.debug('Leaving release(). Not revoked.');
@@ -599,6 +619,52 @@ function release(scopeId, caId, serialHex) {
                 'has it** until that list expires, which is what makes a ' +
                 'hold the only reversible reason and still not an instant ' +
                 'one.' };
+}
+
+// ---------------------------------------------------------------------------
+// REVOCATIONS ON THE ROOT'S LIST THAT EARLIER RELEASES KEPT ON A REALM'S ROW
+// (#3228). They were answered as made and never published. **THEY ARE NOT PUT
+// ON THE ROOT'S LIST BY THEMSELVES**: until #3174 a realm's own administrator
+// could write one, and the Root's list is the service's to change, so
+// publishing them would let one realm have revoked another's Intermediate. So
+// the start names them, and a service administrator revokes each again. One
+// that has since been put on the Root's list is not named.
+// ---------------------------------------------------------------------------
+/**
+ * Lists the revocations of the Root's certificates found on a row that is not
+ * the Root's, and logs them once per call when there are any.
+ *
+ * @returns rows `{ scope, serialHex, reason, revokedAt }`
+ */
+function strayRootRevocations() {
+  log.debug("Entering strayRootRevocations().");
+  const out = [];
+  pki.knownScopes().concat([pki.PROCESS_SCOPE]).forEach(function (id) {
+    if (id === pki.SERVICE_SCOPE) {
+      return;
+    }
+    const row = rowFor(id);
+    ((row && row.revoked && row.revoked.root) || []).forEach(function (one) {
+      if (!isRevoked(pki.SERVICE_SCOPE, 'root', one.serialHex)) {
+        out.push({ scope: String(id), serialHex: normalSerial(one.serialHex),
+                   reason: String(one.reason || ''),
+                   revokedAt: String(one.revokedAt || '') });
+      }
+    });
+  });
+  if (out.length) {
+    log.warn(errorCodes.tag('STS-PKI-0338') + 'pki_revocation: ' + out.length +
+             ' revocation(s) of a certificate the Root issued were kept on ' +
+             'the row of a realm by an earlier release, and are on no ' +
+             'published list: ' + out.slice(0, 10).map(function (one) {
+               return one.serialHex + ' (' + one.reason + ', in "' +
+                      (one.scope || 'default') + '")';
+             }).join(', ') + '. If one should be revoked, a service ' +
+             'administrator revokes it again on Certificate authority, on ' +
+             'the Root\'s list.');
+  }
+  log.debug("Leaving strayRootRevocations(). " + out.length);
+  return out;
 }
 
 /**
@@ -792,7 +858,7 @@ function scopeFromSegment(segment) {
  */
 function distributionPoints(scopeId, caId) {
   log.debug("Entering distributionPoints().");
-  const segment = scopeSegment(scopeId);
+  const segment = scopeSegment(owningScope(scopeId, caId));
   const file = segment + '/' + String(caId);
   const dn = crlDn(scopeId, caId);
   log.debug("Leaving distributionPoints().");
@@ -838,8 +904,8 @@ function distributionPoints(scopeId, caId) {
  */
 function crlDn(scopeId, caId) {
   log.debug("Entering crlDn().");
-  const base = directoryBaseFor(scopeId);
-  const id = String(scopeId);
+  const id = owningScope(scopeId, caId);
+  const base = directoryBaseFor(id);
   let branch = '';
   if (id === pki.SERVICE_SCOPE) {
     branch = 'ou=service,';
@@ -974,6 +1040,8 @@ module.exports = {
   reason: reason,
   authorities: authorities,
   authorityFor: authorityFor,
+  owningScope: owningScope,
+  strayRootRevocations: strayRootRevocations,
   listFor: listFor,
   isRevoked: isRevoked,
   markRotation: markRotation,
@@ -1502,14 +1570,16 @@ function crlInputsOf(scopeId, caId) {
  */
 async function buildCrl(scopeId, caId) {
   log.debug('Entering buildCrl(). scope=' + scopeId + ' ca=' + caId);
-  const key = String(scopeId) + '/' + String(caId);
-  const inputs = crlInputsOf(scopeId, caId);
+  // One authority, one key: the CRL number counts under it too.
+  const id = owningScope(scopeId, caId);
+  const key = id + '/' + String(caId);
+  const inputs = crlInputsOf(id, caId);
   const running = crlsInFlight.get(key);
   if (running && running.inputs === inputs) {
     log.debug('Leaving buildCrl(). Sharing the signing in flight.');
     return running.made;
   }
-  const made = signNewCrl(scopeId, caId);
+  const made = signNewCrl(id, caId);
   const entry = { inputs: inputs, made: made };
   crlsInFlight.set(key, entry);
   const forget = function () {
@@ -1721,7 +1791,7 @@ function publishSoon(scopeId, caId) {
   // (STS-STORE-0039, STS-WORKER-0027). So it asks for the same coalesced
   // publication of the scope: a burst of revocations is one list per
   // authority that changed.
-  publishScopeSoon(scopeId);
+  publishScopeSoon(owningScope(scopeId, caId));
   log.debug("Leaving publishSoon().");
 }
 
@@ -2307,7 +2377,7 @@ async function answerOcsp(scopeId, caId, requestDer) {
     if (!caughtUp && !isRevoked(scopeId, caId, serial) &&
         !issuedHere(scopeId, caId, serial)) {
       caughtUp = true;
-      await catchUpWithTheStore(scopeId);
+      await catchUpWithTheStore(owningScope(scopeId, caId));
     }
     const revoked = isRevoked(scopeId, caId, serial);
     if (revoked) {
@@ -2560,6 +2630,7 @@ async function stapleFor(leafPems, issuerPem) {
 function issuedList(scopeId, caId) {
   log.debug('Entering issuedList(). scope=' + scopeId + ' ca=' + caId);
   const id = String(caId);
+  const scope = owningScope(scopeId, caId);
   const out = [];
   const seen = Object.create(null);
   function add(serialHex, subject, notAfter, kind, label) {
@@ -2580,13 +2651,13 @@ function issuedList(scopeId, caId) {
   // 1. The leaves this use case's Issuing CA certified — the signing keys of
   //    this realm, the TLS server certificates, a remote PEP's listener, a
   //    person's or application's TLS client certificate.
-  pki.certificatesFor(scopeId, id).forEach(function (one) {
+  pki.certificatesFor(scope, id).forEach(function (one) {
     add(one.serialHex, one.subject, one.notAfter, 'leaf',
         one.label || one.slot || '');
   });
 
   // 2. An Intermediate signed this scope's Issuing CAs.
-  const row = rowFor(scopeId);
+  const row = rowFor(scope);
   if (id === 'intermediate' && row) {
     Object.keys(row.issuing || {}).forEach(function (useCaseId) {
       const tier = row.issuing[useCaseId];
@@ -2626,7 +2697,7 @@ function issuedList(scopeId, caId) {
   //    in the OBJECT STORE rather than the certificate register, and an
   //    operator who minted one from this authority expects to be able to
   //    revoke it here.
-  pki.objects(scopeId).forEach(function (one) {
+  pki.objects(scope).forEach(function (one) {
     add(one.serialHex, one.subject, one.notAfter, 'object',
         one.label || one.name || '');
   });
@@ -2640,7 +2711,7 @@ function issuedList(scopeId, caId) {
   //    certificate that sends a relying party here to ask. Guarded, because a
   //    `pki.js` without the accessor has no such records.
   if (typeof pki.issuedKeyPairsFor === 'function') {
-    pki.issuedKeyPairsFor(scopeId, id).forEach(function (one) {
+    pki.issuedKeyPairsFor(scope, id).forEach(function (one) {
       add(one.serialHex, one.subject, one.notAfter, 'key-pair',
           one.identifier ? (one.subjectKind || 'application') + ' ' +
                            one.identifier + ' (' + (one.purpose || 'jwt') + ')'

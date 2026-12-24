@@ -15259,6 +15259,7 @@ async function publishStartupCrls() {
     // A LIST THE DIRECTORY ALREADY HOLDS AS IT WOULD BE SIGNED NOW IS LEFT
     // ALONE (#639): `pki_revocation.js`, `stillCurrent()`.
     const counts = { kept: 0 };
+    require('./pki_revocation').strayRootRevocations();
     const published = await require('./pki_revocation').publishAll(scopes,
       { unlessCurrent: true, counts: counts });
     if (published || counts.kept) {

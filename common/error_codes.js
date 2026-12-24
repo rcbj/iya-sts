@@ -6752,6 +6752,13 @@ const CODES = [
       'make under the approach, or says it can make none.',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
+  { code: 'STS-PKI-0338',
+    summary: 'Revocations of certificates the Root issued were found on the ' +
+      'row of a realm, where an earlier release kept one asked for without ' +
+      'the service scope. No published list carries them. Each is named; a ' +
+      'service administrator revokes it again on the Root\'s list if it ' +
+      'should be revoked (#3228).',
+    spec: 'none (logged at start)' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
