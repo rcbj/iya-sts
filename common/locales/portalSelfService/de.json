@@ -40,7 +40,7 @@
   "say.notStored": "Das Verzeichnis hat diese Änderung nicht gespeichert.",
   "say.field": "Dieses Feld kann nicht gesetzt werden.",
   "say.notYours": "Diese Sitzung gehört nicht Ihnen.",
-  "say.deleted": "Ihr Löschantrag wurde erfasst. Dieses Konto ist deaktiviert.",
+  "say.deleted": "Die Löschung wurde beantragt. Dieses Konto ist deaktiviert, und die Entfernung wartet auf das Ende der Aufbewahrungsfrist.",
   "say.exported": "Ihre Daten wurden exportiert.",
   "say.nameAttribute": "Nennen Sie ein Attribut, das geändert werden soll.",
   "say.namedTwice": "Das Feld \"{name}\" ist zweimal genannt.",
@@ -74,7 +74,7 @@
   "say.editor.format.boolean": "Der Wert für {name} ist nicht TRUE oder FALSE.",
   "say.editor.format.email": "Der Wert für {name} ist keine E-Mail-Adresse, etwa alice@example.com.",
   "deletionHeading": "Dieses Konto löschen",
-  "deletionSub": "Eine Löschanfrage deaktiviert das Konto sofort und wird erfasst.",
-  "deletionConfirm": "Ich verstehe, dass dieses Konto jetzt deaktiviert wird.",
+  "deletionSub": "Eine Löschanfrage deaktiviert das Konto sofort. Es wird nach Ablauf der Aufbewahrungsfrist entfernt.",
+  "deletionConfirm": "Ich verstehe, dass dieses Konto jetzt deaktiviert und später gelöscht wird.",
   "delete": "Löschung beantragen"
 }

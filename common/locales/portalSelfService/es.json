@@ -40,7 +40,7 @@
   "say.notStored": "El directorio no guardó ese cambio.",
   "say.field": "Ese campo no se puede establecer.",
   "say.notYours": "Esa sesión no es suya.",
-  "say.deleted": "Se registró su solicitud de eliminación. Esta cuenta está desactivada.",
+  "say.deleted": "Se solicitó la eliminación. Esta cuenta está desactivada y su eliminación espera al final del periodo de retención.",
   "say.exported": "Sus datos se exportaron.",
   "say.nameAttribute": "Indique un atributo que cambiar.",
   "say.namedTwice": "El campo \"{name}\" se indica dos veces.",
@@ -74,7 +74,7 @@
   "say.editor.format.boolean": "El valor de {name} no es TRUE ni FALSE.",
   "say.editor.format.email": "El valor de {name} no es una dirección de correo electrónico, como alice@example.com.",
   "deletionHeading": "Eliminar esta cuenta",
-  "deletionSub": "Solicitar la eliminación desactiva la cuenta de inmediato y registra la solicitud.",
-  "deletionConfirm": "Entiendo que esta cuenta se desactivará ahora.",
+  "deletionSub": "Solicitar la eliminación desactiva la cuenta de inmediato. Se elimina tras el período de retención.",
+  "deletionConfirm": "Entiendo que esta cuenta se desactivará ahora y se eliminará más tarde.",
   "delete": "Solicitar la eliminación"
 }

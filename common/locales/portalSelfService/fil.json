@@ -40,7 +40,7 @@
   "say.notStored": "Hindi inimbak ng directory ang pagbabagong iyon.",
   "say.field": "Hindi maaaring itakda ang field na iyon.",
   "say.notYours": "Hindi sa iyo ang session na iyon.",
-  "say.deleted": "Naitala ang iyong kahilingan sa pagbura. Naka-disable ang account na ito.",
+  "say.deleted": "Hiniling ang pagbura. Naka-disable ang account na ito, at hinihintay ng pag-alis ang pagtatapos ng retention period.",
   "say.exported": "Na-export ang iyong data.",
   "say.nameAttribute": "Pangalanan ang attribute na babaguhin.",
   "say.namedTwice": "Dalawang beses binanggit ang field na \"{name}\".",
@@ -74,7 +74,7 @@
   "say.editor.format.boolean": "Ang value para sa {name} ay hindi TRUE o FALSE.",
   "say.editor.format.email": "Ang value para sa {name} ay hindi email address, gaya ng alice@example.com.",
   "deletionHeading": "Burahin ang account na ito",
-  "deletionSub": "Ang paghiling ng pagbura ay agad na nagdi-disable ng account at itinatala ang iyong kahilingan.",
-  "deletionConfirm": "Nauunawaan ko na idi-disable ang account na ito ngayon.",
+  "deletionSub": "Ang paghiling ng pagbura ay agad na nagdi-disable ng account. Inaalis ito pagkatapos ng panahon ng pagpapanatili.",
+  "deletionConfirm": "Nauunawaan ko na idi-disable ang account na ito ngayon at buburahin sa ibang pagkakataon.",
   "delete": "Humiling ng pagbura"
 }

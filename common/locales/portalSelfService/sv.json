@@ -40,7 +40,7 @@
   "say.notStored": "Katalogen sparade inte den ändringen.",
   "say.field": "Det fältet kan inte anges.",
   "say.notYours": "Den sessionen är inte din.",
-  "say.deleted": "Din begäran om radering har registrerats. Kontot är inaktiverat.",
+  "say.deleted": "Radering har begärts. Kontot är inaktiverat, och borttagningen väntar på att lagringsperioden går ut.",
   "say.exported": "Dina uppgifter exporterades.",
   "say.nameAttribute": "Ange ett attribut att ändra.",
   "say.namedTwice": "Fältet \"{name}\" anges två gånger.",
@@ -74,7 +74,7 @@
   "say.editor.format.boolean": "Värdet för {name} är inte TRUE eller FALSE.",
   "say.editor.format.email": "Värdet för {name} är inte en e-postadress, till exempel alice@example.com.",
   "deletionHeading": "Radera det här kontot",
-  "deletionSub": "En begäran om radering inaktiverar kontot direkt och registreras.",
-  "deletionConfirm": "Jag förstår att det här kontot inaktiveras nu.",
+  "deletionSub": "En begäran om radering inaktiverar kontot direkt. Det tas bort efter lagringstiden.",
+  "deletionConfirm": "Jag förstår att det här kontot inaktiveras nu och raderas senare.",
   "delete": "Begär radering"
 }

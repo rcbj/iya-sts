@@ -40,7 +40,7 @@
   "say.notStored": "目錄未儲存該變更。",
   "say.field": "無法設定該欄位。",
   "say.notYours": "該工作階段不是您的。",
-  "say.deleted": "您的刪除要求已記錄。此帳戶已停用。",
+  "say.deleted": "已要求刪除。此帳戶已停用，刪除將在保留期結束後進行。",
   "say.exported": "您的資料已匯出。",
   "say.nameAttribute": "請指定要變更的屬性。",
   "say.namedTwice": "欄位 \"{name}\" 被指定了兩次。",
@@ -74,7 +74,7 @@
   "say.editor.format.boolean": "{name} 的值不是 TRUE 或 FALSE。",
   "say.editor.format.email": "{name} 的值不是電子郵件地址，例如 alice@example.com。",
   "deletionHeading": "刪除此帳戶",
-  "deletionSub": "申請刪除會立即停用帳戶，並記錄您的要求。",
-  "deletionConfirm": "我了解此帳戶現在會被停用。",
+  "deletionSub": "申請刪除會立即停用帳戶。帳戶將在保留期結束後被刪除。",
+  "deletionConfirm": "我了解此帳戶現在會被停用，之後會被刪除。",
   "delete": "申請刪除"
 }

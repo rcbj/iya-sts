@@ -40,7 +40,7 @@
   "say.notStored": "L’annuaire n’a pas enregistré cette modification.",
   "say.field": "Ce champ ne peut pas être défini.",
   "say.notYours": "Cette session n’est pas l’une des vôtres.",
-  "say.deleted": "Votre demande de suppression a été enregistrée. Ce compte est désactivé.",
+  "say.deleted": "La suppression a été demandée. Ce compte est désactivé, et son retrait attend la fin de la période de conservation.",
   "say.exported": "Vos données ont été exportées.",
   "say.nameAttribute": "Indiquez un attribut à modifier.",
   "say.namedTwice": "Le champ \"{name}\" est indiqué deux fois.",
@@ -74,7 +74,7 @@
   "say.editor.format.boolean": "La valeur de {name} n’est ni TRUE ni FALSE.",
   "say.editor.format.email": "La valeur de {name} n’est pas une adresse e-mail, comme alice@example.com.",
   "deletionHeading": "Supprimer ce compte",
-  "deletionSub": "Demander la suppression désactive le compte immédiatement et enregistre votre demande.",
-  "deletionConfirm": "Je comprends que ce compte sera désactivé maintenant.",
+  "deletionSub": "Demander la suppression désactive le compte immédiatement. Il est supprimé après la période de conservation.",
+  "deletionConfirm": "Je comprends que ce compte sera désactivé maintenant et supprimé plus tard.",
   "delete": "Demander la suppression"
 }
