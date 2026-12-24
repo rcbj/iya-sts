@@ -885,7 +885,9 @@ class CaService {
     log.debug('Entering CaService.standingOf().');
     let facts: Json = null;
     try {
+      // A standing is held under its realm: without one none is ever found.
       facts = require('../risk/risk_engine').factsForIssuance({
+        realm: this.deps.realms.currentId(),
         subject: { kind: 'user', name: name, authenticated: true }
       });
     } catch (e) {

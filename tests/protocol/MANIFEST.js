@@ -3088,6 +3088,8 @@ const JOBS = [
   // the identity-provider-initiated doors of WS-Federation, SAML 2.0 and
   // SAML 1.1: stepped up once, refused when still unmet (wsfed_initiation
   // g, saml_initiation D).
+  // A risk that rises ends a session through conditional access.
+  { file: 'sts_risk_ends_session.js', browser: false, local: true },
   { file: 'sts_risk_initiation.js', browser: false, local: true,
     optIn: '444' },
   // ---------------------------------------------------------------------
