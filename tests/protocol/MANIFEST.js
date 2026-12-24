@@ -2108,6 +2108,9 @@ const JOBS = [
   // nothing at either (its modifyTimestamp held). STS_TEST_NODE_URLS names
   // the nodes.
   { file: 'sts_unit_atomicity.js', browser: false, local: true },
+  // #3251: a new realm's first keys asked for at every node at once: one set,
+  // the current and the next key of each algorithm together.
+  { file: 'sts_realm_first_keys.js', browser: false, local: true },
   // D12 (#444): the directory's socket rules in a product and a
   // development realm — binds and reads (directory_read_security,
   // directory_read_authorization), writes (directory_write_authorization),
