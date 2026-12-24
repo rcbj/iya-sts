@@ -94,6 +94,15 @@ const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "")
   .slice(-10);
 
 let checks = 0;
+// An address that is gone: nothing is there, or not for this method (ASVS
+// 5.0.0 4.1.4), where a page of the same path is read with GET.
+function isGone(status) {
+  log.debug("Entering isGone().");
+  log.debug("Leaving isGone().");
+  return status === HttpStatus.NOT_FOUND ||
+         status === HttpStatus.METHOD_NOT_ALLOWED;
+}
+
 function check(what, fn) {
   log.debug("Entering check().");
   fn();
@@ -805,8 +814,7 @@ async function sectionSteps(rb, app) {
   const oldScript = await send(base + "/authn/webauthn.js");
   check("F11. the old step form POST and /authn/webauthn.js are gone",
         function () {
-    assert.strictEqual(oldPost.status, HttpStatus.NOT_FOUND, String(oldPost
-      .status));
+    assert.ok(isGone(oldPost.status), String(oldPost.status));
     assert.strictEqual(oldScript.status, HttpStatus.NOT_FOUND, String(oldScript
       .status));
   });
@@ -1191,8 +1199,7 @@ async function sectionConsent(rb) {
                cookie: b.cookie },
     body: "consent=" + encodeURIComponent(denyOpen.id) + "&action=allow" });
   check("G13. POST /oauth2/consent is gone", function () {
-    assert.strictEqual(oldPost.status, HttpStatus.NOT_FOUND, String(oldPost
-      .status));
+    assert.ok(isGone(oldPost.status), String(oldPost.status));
   });
   log.debug("Leaving sectionConsent().");
 }
@@ -1206,7 +1213,7 @@ async function sectionAudit(rb, app) {
     body: "authn_id=" + encodeURIComponent(authnSignin.pendingIdOf(at)) +
           "&username=" + user("old") + "&password=x&action=login" });
   check("H1. POST /authn/login is gone", function () {
-    assert.strictEqual(old.status, HttpStatus.NOT_FOUND, String(old.status));
+    assert.ok(isGone(old.status), String(old.status));
   });
   const rows = await send(rb + "/admin-api/audit?per=500");
   const text = rows.raw;
