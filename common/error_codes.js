@@ -27720,6 +27720,57 @@ const CODES = [
       'store every process shares could not say whether it is bound ' +
       'already. Nothing was changed (#3028).',
     spec: '' },
+  // The schemas on an agent's entry (#3267).
+  { code: 'STS-AGENT-0852',
+    summary: 'An agent named a transaction that is not what its schema ' +
+      'for the operation says, such as a consequential one ' +
+      'without a reason. Nobody was asked and nothing was spent ' +
+      '(#3267).',
+    spec: 'RFC 9396 invalid_authorization_details (400); RFC 9635 ' +
+      'invalid_request (400)' },
+  { code: 'STS-AGENT-0853',
+    summary: 'The JSON Schemas on an agent\'s entry could not be read, ' +
+      'are not what their digest says, or could not be stored. ' +
+      'Its transaction is refused and can be sent again. The log ' +
+      'line says why (#3267).',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-AGENT-0854',
+    summary: 'This service\'s own answer about an agent\'s transaction is ' +
+      'not what the schema of that answer says. It is a fault of ' +
+      'this service: nothing was issued, no approval was spent ' +
+      'and the agent is told only to try again (#3267).',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-AGENT-0855',
+    summary: 'A JSON Schema registered for an agent was rejected: it is ' +
+      'not one, it uses a keyword, a pattern or a kind of value ' +
+      'that is not allowed, or no delegation of the agent names ' +
+      'the operation. Nothing was stored (#3267).',
+    spec: '' },
+  { code: 'STS-AGENT-0856',
+    summary: 'An agent holds as many versions of its JSON Schemas as it ' +
+      'can, so a new one was not stored: 75 percent for those a ' +
+      'delegation makes, all of it for those a security administrator ' +
+      'registers. An operation that needs it is refused. Register a ' +
+      'version for that operation (#3267).',
+    spec: 'HTTP 409 on /admin-api; RFC 6749 invalid_request (400); ' +
+      'RFC 9635 invalid_request (400)' },
+  { code: 'STS-AGENT-0857',
+    summary: 'The versions of an agent\'s JSON Schemas take 60 percent or ' +
+      'more of what one agent can hold. Nothing is refused yet ' +
+      '(#3267).',
+    spec: '' },
+  { code: 'STS-AGENT-0858',
+    summary: 'A write would have changed, removed or added a version of ' +
+      'an agent\'s JSON Schemas on its entry. Nobody may, whatever ' +
+      'their role: a new version is registered through the ' +
+      'management API (#3267).',
+    spec: 'LDAP insufficientAccessRights (50)' },
+  { code: 'STS-AGENT-0859',
+    summary: 'A consequential transaction of an agent that was ' +
+      'registered before its schemas did not say why. It was let ' +
+      'through and recorded. A security administrator makes it a ' +
+      'refusal by registering a version (#3267).',
+    spec: '' },
   // What the security review of the agent code found: 0870 to 0889.
   { code: 'STS-AGENT-0870',
     summary: 'An LDAP add, modify or rename wrote an agent, a delegation or ' +

@@ -16,6 +16,7 @@
   "approvals.currency": "Devise",
   "approvals.transaction": "Transaction",
   "approvals.details": "Détails envoyés par l’agent",
+  "approvals.detailsUnchecked": "Détails envoyés par l’agent que personne n’a décrits à ce service, et qui ne sont donc pas vérifiés",
   "approvals.agent": "Agent",
   "approvals.through": "Par l’intermédiaire de",
   "approvals.for": "Pour le compte de",

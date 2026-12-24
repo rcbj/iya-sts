@@ -123,6 +123,9 @@ interface Held {
   unassessedRisk: string;
   // 'TRUE' while it is marked as compromised, or ''.
   compromised: string;
+  // `agent_schemas.ts`'s versions (#3267), one JSON value each.
+  requestSchemas: string[];
+  responseSchemas: string[];
   // `agent_governance.ts`'s members, kept together.
   governance: ReturnType<typeof governance.none>;
   // What each DN of the row was stored as (`agent_party.ts`), for the write.
@@ -265,7 +268,7 @@ const BINDING_SCOPE = 'agent-credential';
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
   'restrict', 'unrestrict', 'expire', 'revoke', 'terminate', 'quarantine',
   'releaseQuarantine', 'askSponsor', 'review', 'runDrill',
-  'setApprovalPolicy', 'setUnassessedRisk']
+  'setApprovalPolicy', 'setUnassessedRisk', 'registerSchema']
   .concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
@@ -770,6 +773,12 @@ class Agents {
     }
     if (held.compromised) {
       attributes.stsAgentCompromised = [held.compromised];
+    }
+    if (held.requestSchemas.length > 0) {
+      attributes.stsAgentRequestSchema = held.requestSchemas.slice();
+    }
+    if (held.responseSchemas.length > 0) {
+      attributes.stsAgentResponseSchema = held.responseSchemas.slice();
     }
     Object.assign(attributes, governance.attributesOf(held.governance));
     helpers.log.debug("Leaving Agents.attributesOf().");
@@ -2098,6 +2107,10 @@ class Agents {
       approvalPolicy: String(concept.approvalPolicy || ''),
       unassessedRisk: String(concept.unassessedRisk || ''),
       compromised: String(concept.compromised || ''),
+      requestSchemas: Array.isArray(concept.requestSchemas) ?
+        concept.requestSchemas.slice() : [],
+      responseSchemas: Array.isArray(concept.responseSchemas) ?
+        concept.responseSchemas.slice() : [],
       governance: governance.fromConcept(concept)
     };
     if (row.bound) {
@@ -2144,6 +2157,25 @@ class Agents {
   }
 
   /**
+   * Adds versions of its schemas to an agent (#3267). `agent_schemas.ts`
+   * calls it, and nothing else adds one.
+   *
+   * @param id - the agent's id
+   * @param all - every value of the two attributes, the stored ones first
+   * @returns true when the directory stored them
+   */
+  addSchemas(id: string,
+      all: { requestSchemas: string[], responseSchemas: string[] }): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.addSchemas().");
+    const held = this.one(id);
+    const ok = !!held && require('./protected_fields').appending(
+      (): boolean => this.write(Object.assign({}, held, all)));
+    log.debug("Leaving Agents.addSchemas(). " + ok);
+    return ok;
+  }
+
+  /**
    * Replaces the entry with the concept's attributes.
    *
    * @param held - the agent
@@ -2153,8 +2185,16 @@ class Agents {
     const { log, credentials } = this.deps;
     log.debug("Entering Agents.write(). " + held.identifier);
     const before = this.counted(held.identifier);
+    // An act that waited holds the entry as it was. A schema version stored
+    // meanwhile is kept: nobody removes one (#3267).
+    const now = before ? this.one(held.identifier) : null;
+    const kept = now ? Object.assign({}, held, {
+      requestSchemas: Array.from(new Set(
+        now.requestSchemas.concat(held.requestSchemas))),
+      responseSchemas: Array.from(new Set(
+        now.responseSchemas.concat(held.responseSchemas))) }) : held;
     const ok = !!credentials.agentStore('writeAgentEntry',
-      [held.identifier, Agents.attributesOf(held), held.bound]);
+      [held.identifier, Agents.attributesOf(kept), held.bound]);
     if (ok && before && !before.counted) {
       // An entry an LDAP client added, changed here for the first time.
       require('./agent_metrics').met(held.identifier);
@@ -2627,9 +2667,44 @@ class Agents {
       log.debug("Leaving Agents.perform(). Risk of one nobody assessed.");
       return said;
     }
+    if (asked === 'registerSchema') {
+      // A promise: it is claimed across the cluster.
+      const added = this.registerSchema(held, form, actor);
+      log.debug("Leaving Agents.perform(). A schema.");
+      return added;
+    }
     const moved = this.move(held, asked, form, actor);
     log.debug("Leaving Agents.perform().");
     return moved;
+  }
+
+  /**
+   * Registers the next version of a schema of one operation (#3267). The
+   * policy has admitted a Security Administrator and nobody else.
+   *
+   * @param held - the agent
+   * @param form - the body
+   * @param actor - the token's subject
+   * @returns a promise of the result
+   */
+  private async registerSchema(held: Held, form: Json, actor: Caller):
+      Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering Agents.registerSchema().");
+    if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+      const refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+      log.debug("Leaving Agents.registerSchema(). Ended.");
+      return refused;
+    }
+    const done = await require('./agent_schemas').register(held.identifier,
+      form, actor.name);
+    log.debug("Leaving Agents.registerSchema(). " + done.ok);
+    return done.ok !== true ? done : { ok: true,
+      message: 'Version ' + done.version + ' was registered, with the ' +
+        'digest ' + done.digest + '.',
+      agent: this.viewOf(this.one(held.identifier) || held) };
   }
 
   /**
@@ -2887,6 +2962,10 @@ class Agents {
     governed.value.review = governance.dated(
       governance.reviewOf(governed.value), Date.now());
     const id = stsCrypto.randomUuid();
+    // Version 1 of its schemas, in the write that makes it (#3267).
+    const { AgentSchemas } = require('./agent_schemas');
+    const schemas = AgentSchemas.values(
+      AgentSchemas.first('required', Date.now()));
     const held: Held = {
       identifier: id,
       dn: '',
@@ -2907,6 +2986,8 @@ class Agents {
       approvalPolicy: '',
       unassessedRisk: '',
       compromised: '',
+      requestSchemas: schemas.request,
+      responseSchemas: schemas.response,
       governance: governed.value
     };
     if (Agents.present(form, 'approvalPolicy') ||
@@ -3104,6 +3185,8 @@ class Agents {
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
       compromised: held.compromised,
+      requestSchemas: held.requestSchemas.slice(),
+      responseSchemas: held.responseSchemas.slice(),
       governance: governed.value
     };
     const changed = CHANGEABLE.filter(function (field): boolean {
@@ -3285,6 +3368,8 @@ class Agents {
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
       compromised: held.compromised,
+      requestSchemas: held.requestSchemas.slice(),
+      responseSchemas: held.responseSchemas.slice(),
       governance: held.governance
     };
     if (!this.write(next)) {
@@ -6345,6 +6430,7 @@ export = {
   one: slot.forward('one'),
   registered: slot.forward('registered'),
   act: slot.forward('act'),
+  addSchemas: slot.forward('addSchemas'),
   clientTokensAtStake: slot.forward('clientTokensAtStake'),
   agentsOf: slot.forward('agentsOf'),
   waiting: slot.forward('waiting'),

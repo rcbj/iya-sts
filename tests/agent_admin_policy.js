@@ -163,6 +163,11 @@ const RULES = [
   ['agent', 'setUnassessedRisk', ADMIN, {}, 'STS-AGENT-0514'],
   ['agent', 'setUnassessedRisk', OWNER, { relations: ['owner'] },
    'STS-AGENT-0514'],
+  // What its requests must hold.
+  ['agent', 'registerSchema', SECURITY, {}, 'Permit'],
+  ['agent', 'registerSchema', ADMIN, {}, 'STS-AGENT-0514'],
+  ['agent', 'registerSchema', OWNER, { relations: ['owner'] },
+   'STS-AGENT-0514'],
   ['agent-risk', 'assess', ADMIN, {}, 'Permit'],
   ['agent-risk', 'assess', OWNER, { relations: ['owner'] }, WRITE],
   // Marking is Admin Write's, and taking the mark off is not.

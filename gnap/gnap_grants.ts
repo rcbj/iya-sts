@@ -3016,6 +3016,12 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.settleTransaction(). Waiting.");
       return { parked: parked };
     }
+    if (settled.error === 'temporarily_unavailable') {
+      log.debug("Leaving GnapGrants.settleTransaction(). Unavailable.");
+      return { refused: this.keepGrant(req, grant, this.refusal(settled.code,
+        settled.sentence, 'request_denied',
+        HttpStatus.SERVICE_UNAVAILABLE)) };
+    }
     const asIs = ['invalid_request', 'invalid_authorization_details'];
     const denied = settled.error === 'access_denied';
     log.debug("Leaving GnapGrants.settleTransaction(). " + settled.code);

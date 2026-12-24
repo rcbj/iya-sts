@@ -269,11 +269,13 @@ class AgentsPage {
    * @param c - the render context
    * @param live - its live delegations
    * @param sessions - its newest sessions
+   * @param schemas - the versions of its schemas
    * @param state - the page's state after a search
    * @returns the HTML
    */
   static detail(t: Json, agent: Json, c: Json, live: Json[] = [],
-                sessions: Json[] = [], state: Json = null): string {
+                sessions: Json[] = [], schemas: Json = {},
+                state: Json = null): string {
     const esc = WebKit.esc;
     const change = agent.lifecycleChange;
     const changeCell = change
@@ -340,6 +342,8 @@ class AgentsPage {
         (forms ? forms.change : '') +
         (c.security ? AgentsPage.policyForm(t, agent) +
           AgentsPage.riskForm(t, agent) : '')],
+      ['schemas', WebKit.frame(AgentsPage.schemaTable(t, schemas)) +
+        (c.security ? AgentsPage.schemaForm(t, agent) : '')],
       ['state', forms ? AgentsPage.acts(t, agent) + forms.quarantine +
         forms.review + forms.drill : ''],
       ['record', WebKit.frame(AgentsPage.sessionTable(t, sessions) +
@@ -348,7 +352,82 @@ class AgentsPage {
       '</a></p>' + WebKit.subTabbedPanels(String(agent.displayName ||
         agent.id), panels.map(([name, html]): Json => ({
         id: 'agent-' + name, html: html, docs: DocLinks.forConsolePage(PAGE),
-        label: t.text('consoleAgents.tab', { name: name }) })));
+        label: name === 'schemas' ? t.text('consoleAgents.schemas')
+          : t.text('consoleAgents.tab', { name: name }) })));
+  }
+
+  /**
+   * The versions of the agent's schemas, and what an administrator has to
+   * know of them: that a missing reason is only recorded, that they are
+   * nearly full, or that they cannot be read.
+   *
+   * @param t - the translator
+   * @param schemas - `versions`, `fullPercent`, `reasonOnlyRecorded` and
+   *   `unreadable`
+   * @returns the HTML
+   */
+  static schemaTable(t: Json, schemas: Json): string {
+    const esc = WebKit.esc;
+    const said = schemas || {};
+    const rows = (said.versions || []).map(function (one: Json): string {
+      return '<tr><td><code>' + esc(one.operation) + '</code></td><td>' +
+        t.html('consoleAgents.schemaUse', { use: one.use }) + '</td><td>' +
+        esc(one.version) + (one.current ? ' ' +
+          t.html('consoleAgents.schemaCurrent') : '') + '</td><td>' +
+        t.html('consoleAgents.schemaSource', { source: one.source }) +
+        '</td><td>' + t.html('consoleAgents.schemaReason',
+          { reason: one.reason }) + '</td><td>' + esc(one.at) + ' ' +
+        esc(one.by) + '</td><td><details><summary><code>' +
+        esc(one.digest) + '</code></summary><pre>' + esc(one.schema) +
+        '</pre></details></td></tr>';
+    }).join('');
+    const notes = [said.unreadable ? 'schemaUnreadable' : '',
+      said.reasonOnlyRecorded ? 'schemaReasonOnlyRecorded' : '',
+      said.nearlyFull ? 'schemaNearlyFull' : ''].filter(Boolean)
+      .map((name) => WebKit.note(t.html('consoleAgents.' + name,
+        {}))).join('') + (said.maxVersions ? WebKit.note(t.html(
+      'consoleAgents.schemaLimit', { percent: said.fullPercent,
+        versions: said.maxVersions, characters: said.maxCharacters })) : '');
+    return notes + '<div class="wide">' +
+      '<table class="grid" id="agent-schemas"><caption>' +
+      t.html('consoleAgents.schemas') + '</caption><thead><tr>' +
+      ['schemaOperation', 'schemaUseHead', 'schemaVersion',
+       'schemaSourceHead', 'schemaReasonHead', 'schemaRegistered',
+       'schemaDigest'].map(function (name: string): string {
+        return '<th>' + t.html('consoleAgents.' + name) + '</th>';
+      }).join('') + '</tr></thead><tbody>' + rows +
+      '</tbody></table></div>';
+  }
+
+  /**
+   * Registers the next version of one schema: a Security Administrator's.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @returns the HTML
+   */
+  static schemaForm(t: Json, agent: Json): string {
+    const pick = function (name: string, label: string,
+                           values: string[], key: string): string {
+      return '<div class="formrow"><label for="agents-schema-' + name +
+        '">' + t.html('consoleAgents.' + label) + '</label><select id="' +
+        'agents-schema-' + name + '" name="' + name + '">' +
+        values.map((one) => '<option value="' + one + '">' +
+          t.html('consoleAgents.' + key, { [name]: one }) + '</option>')
+          .join('') + '</select></div>';
+    };
+    return WebKit.frame(AgentsPage.form(String(agent.id || ''),
+      'registerSchema', AgentsPage.textRow('agents-schema-operation',
+        'operation', t.html('consoleAgents.schemaOperation'), '', 128) +
+        pick('use', 'schemaUseHead', ['request', 'result'], 'schemaUse') +
+        pick('source', 'schemaSourceHead', ['administrator', 'mcp'],
+             'schemaSource') +
+        '<div class="formrow"><label for="agents-schema-schema">' +
+        t.html('consoleAgents.schemaText') + '</label><textarea ' +
+        'id="agents-schema-schema" name="schema" rows="8" ' +
+        'maxlength="16384"></textarea></div><p>' +
+        t.html('consoleAgents.schemaHelp') + '</p>',
+      t.html('consoleAgents.registerSchema')));
   }
 
   /**
@@ -680,7 +759,8 @@ class AgentsPage {
     const lead = WebKit.note(t.html('consoleAgents.lead'));
     if (v.agent) {
       return lead + AgentsPage.detail(t, v.agent, c, v.liveDelegations || [],
-                                      v.sessions || [], v.state);
+                                      v.sessions || [], v.schemas || {},
+                                      v.state);
     }
     if (v.found === false) {
       return lead + WebKit.note(t.html('consoleAgents.notFound'));

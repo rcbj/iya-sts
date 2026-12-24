@@ -144,6 +144,8 @@ interface Bound {
 }
 
 interface Asked extends Bound {
+  /** What `agent_schemas.check()` answered. `settle()` adds it. */
+  checked?: Json;
   /** `ciba` or `webauthn`, as the relationship says. */
   approval: string;
   /** Whom the agent acts for, as the register names them. */
@@ -184,6 +186,10 @@ interface ApprovalRow extends Bound {
   hostId: string;
   /** The standing approval this was a run of, or ''. */
   standingId: string;
+  /** The versions it was checked with (#3267), which a waiting one keeps. */
+  schemas?: Json;
+  /** The details no schema says anything of. */
+  unchecked?: string[];
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
@@ -241,6 +247,8 @@ interface ApprovalDeps {
   ended(row: ApprovalRow): Json;
   /** The standing approvals (`agent_standing.ts`). */
   standing(): Json;
+  /** The schemas on the agent's entry (`agent_schemas.ts`). */
+  schemas(): Json;
   /** Whether the delegation covers one operation on one resource. */
   covers(relationshipId: string, operation: string,
          resource: string): boolean;
@@ -340,6 +348,9 @@ class AgentApprovals {
       },
       standing: function (): Json {
         return require('./agent_standing');
+      },
+      schemas: function (): Json {
+        return require('./agent_schemas');
       },
       sessions: function (): Json {
         return require('./agent_sessions');
@@ -660,6 +671,18 @@ class AgentApprovals {
     return out;
   }
 
+  // The versions a row's request was judged by, or null where the row is of
+  // another request, or of none.
+  private versionsOf(row: ApprovalRow | null | undefined, hash: string,
+      asked: Asked): Json {
+    const { log, now } = this.deps;
+    log.debug("Entering AgentApprovals.versionsOf().");
+    const same = !!row && row.expiresAt + RETAIN_MS > now() &&
+      (row.hash === hash || this.elsewhere(row, asked));
+    log.debug("Leaving AgentApprovals.versionsOf(). " + same);
+    return (same && row!.schemas) || null;
+  }
+
   // The refusal of a request whose row was written for other facts.
   private otherwise(row: ApprovalRow, asked: Asked): Json {
     const { log } = this.deps;
@@ -735,13 +758,14 @@ class AgentApprovals {
    * decided everything else about the token first, so an approval is not
    * spent on a request that would have been refused anyway.
    *
-   * @param asked - what the token would be issued for
+   * @param request - what the token would be issued for
    * @returns a promise of `{ ok: true, approvalId }` once and only once, or
    *   a refusal carrying the token endpoint's `error`
    */
-  async settle(asked: Asked): Promise<Json> {
+  async settle(request: Asked): Promise<Json> {
     const { log, store, now } = this.deps;
     log.debug("Entering AgentApprovals.settle().");
+    let asked = request;
     const hash = this.transactionHash(asked);
     if (!hash) {
       log.debug("Leaving AgentApprovals.settle(). Incomplete.");
@@ -761,6 +785,23 @@ class AgentApprovals {
     }
     const key = stsCrypto.digest('sha256', JSON.stringify(
       [asked.relationshipId, asked.transaction.transaction_id]), 'base64url');
+    // The agent's own schemas come after every check above, so they can only
+    // refuse more. One that waits is held to the versions it was asked with,
+    // also where it was asked while this waited.
+    let kept = this.versionsOf(store.get(key), hash, asked);
+    let checked: Json;
+    let judged: string;
+    do {
+      judged = JSON.stringify(kept);
+      checked = await this.deps.schemas().check(asked.agentId,
+                                                asked.transaction, kept);
+      kept = this.versionsOf(store.get(key), hash, asked);
+    } while (kept && JSON.stringify(kept) !== judged);
+    if (checked.ok !== true) {
+      log.debug("Leaving AgentApprovals.settle(). Not what its schema says.");
+      return checked;
+    }
+    asked = Object.assign({}, asked, { checked: checked });
     const row = store.get(key);
     let out: Json;
     if (!row || row.expiresAt + RETAIN_MS <= now()) {
@@ -930,9 +971,11 @@ class AgentApprovals {
       widened: !first.length, askedAt: at,
       widenAt: at + Math.floor(lifetime / 2), expiresAt: at + lifetime,
       state: 'pending', answeredBy: '', answeredAt: 0, amr: [], goodUntil: 0,
-      hostId: asked.hostId || '', standingId: ''
+      hostId: asked.hostId || '', standingId: '',
+      schemas: asked.checked.used, unchecked: asked.checked.unchecked
     };
     store.put(key, row);
+    this.deps.schemas().used(row, asked.checked.warned);
     this.record(row, 'agent.approval.requested', asked.agentId, 'success',
       'An agent asked for the approval of one transaction.');
     require('./agent_metrics').record('approvalsRequested', asked.agentId);
@@ -1092,9 +1135,11 @@ class AgentApprovals {
       expiresAt: at + setting('agents.approvalLifetimeS') * 1000,
       state: 'spent', answeredBy: run.chosenBy, answeredAt: at, amr: [],
       goodUntil: at + setting('agents.approvedTokenLifetimeS') * 1000,
-      hostId: asked.hostId || '', standingId: id
+      hostId: asked.hostId || '', standingId: id,
+      schemas: asked.checked.used, unchecked: asked.checked.unchecked
     };
     store.put(key, row);
+    this.deps.schemas().used(row, asked.checked.warned);
     standing.ran(id, asked);
     this.record(row, 'agent.approval.spent', row.agentId, 'success',
       'Run ' + run.run + ' of a standing approval was issued one token.');
@@ -1394,7 +1439,8 @@ class AgentApprovals {
       transactionId: t.transaction_id, operation: t.actions[0],
       resource: t.identifier,
       details: Object.keys(t.details || {}).map(function (name) {
-        return { name: name, value: t.details[name] };
+        return { name: name, value: t.details[name],
+                 checked: !!row.unchecked && row.unchecked.indexOf(name) < 0 };
       }),
       ...(t.payee ? { payee: t.payee, amount: t.amount,
                       currency: t.currency } : {}),

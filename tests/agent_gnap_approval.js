@@ -197,6 +197,10 @@ function surround() {
     } },
     mail: function () {
       return { send: function () {} };
+    },
+    // Its agent is in no register.
+    schemas: function () {
+      return require('./tools/agent_schemas_open');
     }
   });
   Object.assign(standing.deps, kit.deps({ policy: kit.CHOOSING }));

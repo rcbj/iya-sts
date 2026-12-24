@@ -16,6 +16,7 @@
   "approvals.currency": "货币",
   "approvals.transaction": "交易",
   "approvals.details": "代理发送的详细信息",
+  "approvals.detailsUnchecked": "代理发送的、无人向此服务说明过的详细信息，因此未经检查",
   "approvals.agent": "代理",
   "approvals.through": "经由",
   "approvals.for": "代表",

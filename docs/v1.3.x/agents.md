@@ -557,7 +557,8 @@ clamped to the last page. `?agent=<id>` reads one agent.
 `create`, `update`, `activate`, `suspend`, `resume`, `restrict`,
 `unrestrict`, `expire`, `revoke`, `terminate`, `quarantine` and
 `releaseQuarantine`. `askSponsor`, `review` and `runDrill` are described under
-[Governance of agents](agent-governance.md). The credential actions are
+[Governance of agents](agent-governance.md), and `registerSchema` under
+[What a request must hold](#what-a-request-must-hold). The credential actions are
 `issueCredential`, `rotateCredential`, `activateCredential`,
 `suspendCredential`, `revokeCredential`, `attestWorkload` and
 `resolveCredential`. The caller is the subject of the access token, not a
@@ -1178,7 +1179,8 @@ its overview, its people, its credentials, what it may do, stopping and
 reviewing it, and its sessions and audit trail.
 The filter is a GET. Update, each lifecycle act, and the
 credential acts are posted on the page. One agent shows its governance, its
-credentials, its attestation digests and its newest sessions, with a link to
+credentials, its attestation digests, its
+[schemas](#what-a-request-must-hold) and its newest sessions, with a link to
 its [delegations](agent-delegation.md#in-the-console) and the forms for what
 binds it, a request for a new sponsor, the quarantine, a review and a shutdown
 drill. **The drill stops a live agent**, and the page says so before the button.
@@ -1234,7 +1236,7 @@ of `authorization_details` (RFC 9396):
 | `transaction_id` | Required. The agent's own id, up to 128 characters |
 | `actions` | Required. The operation: a list of exactly one, up to 128 characters |
 | `identifier` | Required. The resource it acts on, up to 512 characters |
-| `details` | Optional. Up to 10 names, each with a text of up to 256 characters. The person sees them exactly as sent |
+| `details` | Up to 10 names, each with a text of up to 256 characters. The person sees them exactly as sent. A consequential operation that is no payment has to say why, in `reason`; see [the schemas](#what-a-request-must-hold) |
 | `payee`, `amount`, `currency` | For a payment, all three. The amount is a decimal number in a string |
 
 `actions` and `identifier` are RFC 9396's own common members, with its
@@ -1266,8 +1268,9 @@ agent repeats the same request until it is answered.
 | `access_denied` | It was denied, or its approval was withdrawn |
 | `expired_token` | Nobody answered in time, or the approval was not used in time |
 | `invalid_grant` | The approval was already spent |
-| `invalid_authorization_details` | A transaction that is not whole, or that the delegation does not cover |
-| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, or an agent that may not act |
+| `invalid_authorization_details` | A transaction that is not whole, that the delegation does not cover, or that is not what [its schema](#what-a-request-must-hold) says |
+| `temporarily_unavailable` | Status 503. The schemas could not be read. Nothing was spent, and the same request can be sent again |
+| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, an agent that may not act, or one that holds [as many schema versions as it can](#limits) |
 
 **An approval covers what the person saw and nothing else**: the agent, the
 delegation, the execution session, the scopes, the audiences and every member
@@ -1305,3 +1308,119 @@ withdrawn until it is spent.
 A request waits for `agents.approvalLifetimeS` (one hour), at most twenty per
 delegation. The audit log records the request, the group it was put to, the
 answer, the expiry and the spend, each with who was asked and who answered.
+
+## What a request must hold
+
+Each agent's entry holds **JSON Schemas for its transactions**. A request that
+names a transaction is checked against the one for its operation before
+anybody is asked, and so is the answer this service gives. **Nobody has to
+supply them.** They are made when the agent is registered, and the answer to
+the registration does not mention them. `GET /admin-api/agents?agent=<id>` and
+the agent's page in the console show every version.
+
+| Use | What it describes | Checked |
+|---|---|---|
+| `request` | The transaction the agent names | Before a person is asked |
+| `issued` | The transaction the token carries | Before the approval is spent |
+| `pending` | The answer while a person is asked | Before a person is asked |
+| `result` | What a tool answers, when somebody registered it | Never: this service does not see it |
+
+An agent has one of each for every operation (`*`), and a `request` and an
+`issued` one for each operation its delegations name. A generated `request`
+schema names the operation, the resources of those delegations, and the
+members a transaction has. **A consequential operation has to say why**: either
+`details.reason` or the three members of a payment.
+
+**A schema only refuses.** Everything that is asked without one is asked as
+before: the delegation, the policy, a hold, the agent's lifecycle and the
+person. A request a schema accepts can still be refused by any of them.
+
+### Versions
+
+**A stored version is never changed or removed**, by the console, the
+management API, SCIM, LDAP or this service, whatever the role. A change is
+another version with the next number, and the newest one is what a new request
+is checked with. Each says who made it, when, and the digest of its content; a
+version that is not what its digest says makes every transaction of the agent
+unavailable.
+
+**A delegation makes the next version by itself** when it names an operation or
+a resource the newest does not, or makes an operation consequential. A
+resource that is no longer delegated stays in the schema and is refused by the
+delegation. After 32 resources, or 8 versions for one operation, the schema
+stops naming resources and the delegation alone says which.
+
+**A request that waits keeps the version it was checked with**, while its
+approval is pending and until it is spent. That never permits more than today:
+the delegation, the agent, its holds and the policy are read again at the
+moment the approval is spent, and one of them that refuses spends nothing.
+
+### A closer schema
+
+A [Security Administrator](security-administrator.md) can say what the details
+of an operation are, with an MCP tool's `inputSchema` or a schema of their own:
+
+```
+POST /admin-api/agents/registerSchema
+{ "id": "<agent>", "operation": "delete_record", "source": "mcp",
+  "schema": "{\"type\":\"object\",\"properties\":{\"count\":{\"type\":\"integer\",\"maximum\":50}},\"required\":[\"count\"]}" }
+```
+
+| Member | |
+|---|---|
+| `operation` | One a delegation of the agent names, or `*` |
+| `use` | `request`, the default, or `result` for a tool's `outputSchema` |
+| `source` | `administrator`, the default, or `mcp` |
+| `schema` | The schema of `details`, up to 16384 characters. Without one, only the reason becomes required |
+
+* **No detail it does not name is accepted** any more, except `reason`. Before
+  there is such a schema, the approval page shows the details under *nobody
+  described to this service*, so that the person does not take them for
+  checked.
+* A property is a text, a number, an integer or a boolean. A detail is always
+  sent as a text, and is read as what the schema says it is.
+* `$ref`, combinations such as `anyOf`, and a pattern that could take long are
+  refused, so checking a request never fetches anything and is short. A
+  property of another kind is left out where it is optional, and the whole
+  schema is refused where it is required.
+
+### An agent registered before there were schemas
+
+It gets its versions at its first transaction. **A missing reason is then
+only recorded** (`agent.schema.warned` in the audit log), so that an agent at
+work does not stop. The agent's page says so. Registering a version for the
+operation `*`, with no schema, makes it a refusal.
+
+### Limits
+
+One agent holds up to 256 versions for requests, 256 for answers, and 262144
+characters in all. These are fixed and no setting. **The last quarter is kept
+for versions that somebody registers**, so whoever delegates many operations to
+an agent cannot keep a stricter version out. **What is stored comes from the
+delegations and never from a request**: however many different transactions an
+agent names, it gets no further version by that.
+
+From 60 percent the agent's page and the log warn. Past 75 percent an operation
+that has its version goes on as before, and one that needs a new version is
+refused: with 409 by the management API, and with `invalid_request` by the
+token endpoint and by GNAP. No version is removed to make room.
+
+1. **Register a version for that operation** with `registerSchema`. It uses the
+   room that was kept. One for `*` needs room for a version of every operation
+   it changes.
+2. **When that room is used too, only another agent is left, and it starts from
+   nothing.** It has another id. The first agent's delegations, approvals,
+   standing approvals, credentials, risk and history stay with the first agent:
+   each delegation has to be granted again by whoever may grant it. The first
+   agent keeps working for the operations that have their version.
+
+### What is a standard's, and what is Iya-STS's
+
+| | |
+|---|---|
+| **Standard** | JSON Schema 2020-12, the language of every version. RFC 9396's `authorization_details`, with its `type`, `actions` and `identifier`, and its error `invalid_authorization_details`. MCP's `inputSchema` and `outputSchema`, which are JSON Schema |
+| **Iya-STS's own** | The type `agent_transaction` and its other members. The record a version is stored in: `operation`, `use`, `version`, `source`, `reason`, `at`, `by`, `digest` and `schema`. The attributes `stsAgentRequestSchema` and `stsAgentResponseSchema`, the rule about the reason, and the act `registerSchema` |
+
+No published standard says how the registration of an agent carries the
+schemas of its requests, so that part is built from what the registration and
+its delegations already say.

@@ -1371,6 +1371,22 @@
     "en": "a019830625c566dd",
     "text": "एक एजेंट होल्ड हटाया गया"
   },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "एजेंट के स्कीमा के संस्करण संग्रहीत किए गए"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "एजेंट के स्कीमा के संस्करण संग्रहीत नहीं किए गए"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "एजेंट के लेन-देन की उसके स्कीमा से जाँच की गई"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "एजेंट के लेन-देन ने कारण नहीं बताया, और यह दर्ज किया गया"
+  },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",
     "text": "एक एजेंट ने किसी व्यक्ति से लेन-देन का अनुमोदन माँगा"

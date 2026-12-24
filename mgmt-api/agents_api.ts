@@ -113,7 +113,8 @@ const OPERATION: Record<string, string> = {
   attestWorkload: 'attestWorkload',
   resolveCredential: 'resolveCredential',
   setApprovalPolicy: 'setAgentApprovalPolicy',
-  setUnassessedRisk: 'setAgentUnassessedRisk'
+  setUnassessedRisk: 'setAgentUnassessedRisk',
+  registerSchema: 'registerAgentSchema'
 };
 
 /**
@@ -220,8 +221,9 @@ class AgentsApi {
 
   /**
    * The failure answer for a code. 0005 and 0830 are 404. 0006, 0373, 0727,
-   * 0831, 0850 and 0851 are 503. Every other refusal is 400. The code stays
-   * on the response; the JSON does not carry it.
+   * 0831, 0850, 0851 and 0853 are 503. 0856 is 409: trying again does not
+   * help. Every other refusal is 400. The code stays on the response; the
+   * JSON does not carry it.
    *
    * @param res - the response
    * @param code - the error code
@@ -238,8 +240,11 @@ class AgentsApi {
       this.sendJson(res, HttpStatus.NOT_FOUND, body);
     } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373' ||
         code === 'STS-AGENT-0727' || code === 'STS-AGENT-0831' ||
-        code === 'STS-AGENT-0850' || code === 'STS-AGENT-0851') {
+        code === 'STS-AGENT-0850' || code === 'STS-AGENT-0851' ||
+        code === 'STS-AGENT-0853') {
       this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, body);
+    } else if (code === 'STS-AGENT-0856') {
+      this.sendJson(res, HttpStatus.CONFLICT, body);
     } else if (forbidden || FORBIDDEN.indexOf(code) >= 0) {
       this.sendJson(res, HttpStatus.FORBIDDEN, body);
     } else {
@@ -352,6 +357,8 @@ class AgentsApi {
                 found: true,
                 agent: view.agent,
                 liveDelegations: self.live(String(view.agent.id)),
+                schemas: require('../common/agent_schemas').view(
+                  self.deps.loadAgents().one(String(view.agent.id))),
                 sessions: require('../common/agent_sessions')
                   .recentOf(String(view.agent.id), SESSIONS_MAX)
                   .map(require('./agent_sessions_api').actingIn)
