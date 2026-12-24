@@ -278,6 +278,9 @@ answers:
 | `ownerAgentHostActions` | `read, place, restore, update` | What an owner or an operator of a host may do to it and to the holds on it |
 | `operatorProtectedAttributes` | `owner, deputy, sponsor, operators, owners, roles`, and what limits the agent: `forbiddenOperations, forbiddenResources, operationClasses, pauseRules, pauseConditions` | What an operator may not change |
 | `agentCredentialRelations` | `self, owner` | Who, besides an administrator, is issued a [credential about an agent](oid4vci.md#credentials-about-agents): the agent itself, its owner, or an `operator` |
+| `supervisorAgentActions` | `read, suspend, resume, quarantine, releaseQuarantine, review` | What an [Agent Supervisor](agent-governance.md#the-agent-supervisor) may do to an agent. An act that is not one of these is never given |
+| `supervisorDelegationActions` | `read, suspend, resume` | What an Agent Supervisor may do to a delegation |
+| `supervisorHoldActions` | `read, place, restore` | What an Agent Supervisor may do about a hold |
 | `forbidLiftingOwnHold` | `yes` | Whether a person is refused who lifts the hold on themselves, an administrator included |
 
 An agent, and a token an agent acts with, administers nothing.
@@ -1014,7 +1017,9 @@ another host. To stop more, suspend the
 [delegation](agent-delegation.md#in-the-console), suspend or quarantine the
 agent, or suspend the [platform](#agent-platforms).
 
-An administrator places and lifts holds. So does an owner or an operator
+An administrator places and lifts holds. So does an
+[Agent Supervisor](agent-governance.md#the-agent-supervisor) in the user
+portal. So does an owner or an operator
 of that host, with a token that carries `owner:write`, on that host alone; an
 administrator can take this away with the `ownerAgentHostActions` parameter
 of the access-control policy. An agent never does, whatever its token
@@ -1025,13 +1030,13 @@ A hold stops standing approvals from being used and removes none of them. The
 answer lists the ones the person has on that host, or `null` when they cannot
 be read.
 
-The person and every administrator of the realm are told when a hold is placed
-and when it is lifted, by mail and under **Agent notifications** on the
+The person and the realm's Agent Supervisors, or every administrator where it
+has none, are told when a hold is placed and when it is lifted, by mail and under **Agent notifications** on the
 portal. Placing a hold that is already in place, and a refused request to lift
 one, tell nobody. A message that cannot be sent is recorded in the audit log
 as `agent.notice.failed` and does not undo the hold. A notice is kept for 90
-days, and a person keeps their newest 200. At most 100 administrators are told
-of one hold.
+days, and a person keeps their newest 200. At most 100 supervisors or
+administrators are told of one hold.
 
 A realm holds at most 10000 holds. Lifted ones make room for new ones. When
 every one is still held, a new hold is refused until somebody lifts one: a

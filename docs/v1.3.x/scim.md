@@ -194,7 +194,8 @@ asks — a Security Administrator included** (#2733). That covers:
 * a group that confers one of this service's own roles in the realm: the
   console's `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`;
   the groups named by `roles.remotePepGroup`, `roles.xacmlUserGroup`,
-  `roles.authzenPepGroup` and `roles.pivKeyRecoveryGroup`; and the groups the
+  `roles.authzenPepGroup`, `roles.pivKeyRecoveryGroup` and
+  `roles.agentSupervisorGroup`; and the groups the
   SSF and report roles list (seeded as `ssf-read`, `ssf-manage`,
   `report-users`, `report-admins`). A create, `PUT`, `PATCH` or `DELETE` of
   one is refused, and so is a `POST` or a rename whose `displayName` is one
@@ -851,7 +852,8 @@ of this service's own roles (below).
   Security Administrator) or is its bootstrap administrator is never sent;
 * a group that confers one of this service's own roles — the console's
   three, the groups of `roles.remotePepGroup`, `roles.xacmlUserGroup`,
-  `roles.authzenPepGroup` and `roles.pivKeyRecoveryGroup`, and the groups
+  `roles.authzenPepGroup`, `roles.pivKeyRecoveryGroup` and
+  `roles.agentSupervisorGroup`, and the groups
   the SSF and report roles list — is never sent, whatever `groupMode` says;
 * a group that is pushed leaves its administrator members out.
 

@@ -52,8 +52,62 @@ does not expire, and it is answered once.
 
 An agent in quarantine is refused at every door, as a suspended one is, and
 its entry is frozen. Its owner, deputy and operators can neither change it nor
-lift the state. An administrator lifts it with `releaseQuarantine`, and the
-agent is then **suspended**, so that starting it again is a second act.
+lift the state. An administrator lifts it with `releaseQuarantine`, or an
+[Agent Supervisor](#the-agent-supervisor) in the user portal, and the agent is
+then **suspended**, so that starting it again is a second act.
+
+## The Agent Supervisor
+
+An Agent Supervisor is a person of the realm who stops agents, lifts what was
+stopped, and reviews agents, in the user portal. The role is for somebody with
+a business responsibility. It gives no access to the admin console, no scope of
+the management API, and no right over people. An administrator can still do
+everything a supervisor does.
+
+`roles.agentSupervisorGroup` names the directory group whose members hold the
+role, in each realm. **It is empty by default, and nobody is a supervisor until
+an administrator names a group**, for example `agent-supervisors`. A group that
+was already there gives nobody the role. A change of its members counts as a
+change of a group that gives one of this service's own roles: SCIM and an
+owner of the group cannot make it, and it waits for a second administrator
+where the realm asks for [two-person approval](admin-console.md#two-person-approval).
+
+[Agent supervision](user-facing-pages.md#agent-supervision) in the portal shows
+what waits for somebody: agents in quarantine, holds, reviews that are overdue,
+and suspended agents. A supervisor can
+
+- suspend and resume an agent, put it in quarantine, and lift the quarantine
+- suspend and resume one of its delegations
+- place and lift a [hold](agents.md#restriction-holds)
+- do the [periodic review](#periodic-review).
+
+The realm's access-control policy decides each act, and the
+[parameters](agents.md#who-may-administer-an-agent-is-a-policy) of its template
+narrow them.
+
+**A supervisor lifts nothing on what is their own.** They can stop an agent
+that they own, operate, sponsor or are the deputy for. Resuming it, lifting its
+quarantine, reviewing it, and lifting a hold on themselves or at a host of
+their own are refused, and another supervisor or an administrator does it.
+
+A delegation that its delegator suspended in the portal is resumed by the
+delegator, and not by a supervisor. **The owner of an agent can resume it after
+a supervisor suspended it.** The owner cannot lift a quarantine, so quarantine
+is the act that holds against the owner.
+
+Where two supervisors act on the same agent, delegation or hold at the same
+time, one act is done. The other person is told who was first, and when. Each
+act is in the audit log as `agent.supervision`, with the supervisor's name.
+
+**Supervisors are told in place of the administrators** when a hold is placed
+or lifted, when an agent is suspended or put in quarantine, and once when a
+review is overdue. Where the realm has no supervisor whose account is enabled,
+or the service cannot read who they are, the administrators are told, so
+nothing is missed when the last supervisor leaves. At most 100 are told of one
+event.
+
+Only a person of the realm is a supervisor. A person of another realm, an
+application, an agent, and a token that somebody else acts with are not.
 
 ## A start date
 
@@ -173,8 +227,9 @@ agent's page says so.
 
 `agents.reviewIntervalDays` says how often each agent is reviewed. An
 administrator can give one agent an interval of its own. The people of an
-agent are reminded two weeks before, and they and the administrators are told
-once when it is overdue. An overdue review stops nothing by itself. A pause
+agent are reminded two weeks before, and they and the
+[supervisors](#the-agent-supervisor), or the administrators, are told once when
+it is overdue. An overdue review stops nothing by itself. A pause
 rule can.
 
 A review has one answer for the agent and one for **each live delegation**:
