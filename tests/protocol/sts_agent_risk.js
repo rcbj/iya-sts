@@ -174,7 +174,8 @@ async function decides(w, agent) {
   const session = await kit.session(BASE, claims(next).sessionId);
   job.check('5. and the session\'s record names the assessment', function () {
     assert.ok(JSON.stringify(session).indexOf('MEDIUM ' +
-      medium.assessmentId) >= 0, JSON.stringify(session).slice(0, 600));
+      medium.assessmentId) >= 0, 'not ' + medium.assessmentId + ' in ' +
+      JSON.stringify(session.correlation.events));
   });
   await policy({ refuseRisk: 'MEDIUM,HIGH' });
   await denied(w, agent, DENIED, '2. and denied where the policy names it');
