@@ -412,7 +412,8 @@ principal, so a token whose subject is a person is still an agent's.
 2026-12-23). `stewardRefusal()` is asked in the four User and Group handlers,
 before the first thing they write, so a Bulk and a create are covered. It is
 `common/agent_stewards.ts` that gathers the facts and the access-control
-policy that answers. `tests/agent_answers_for.js`.
+policy that answers. `tests/agent_answers_for.js`,
+`tests/agent_own_client.js`.
 
 ---
 

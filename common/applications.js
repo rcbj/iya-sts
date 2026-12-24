@@ -221,6 +221,7 @@ const OAuthModel = require('../oauth-oidc/oauth_model');
 // oauthLocalizedClientMetadata. A library; it requires helpers and, lazily,
 // i18n. It requires nothing that requires this file.
 const LocalizedText = require('./localized_text');
+const ProtectedFields = require('./protected_fields');
 
 // ---------------------------------------------------------------------------
 // THE KINDS. One per way an application can present itself to this service.
@@ -13208,7 +13209,16 @@ function updateApplication(identifier, change) {
     }
   }
   record.lastAt = record.lastAt || Date.now();
-  save(record, { actor: asked.actor || '' });
+  if (!save(record, { actor: asked.actor || '' })) {
+    // The policy refused this caller this entry (#3028), so nothing was
+    // written and nothing is recorded as if it had been.
+    const writing = ProtectedFields.principal();
+    const refused = writing && writing.refused && writing.refused.answer;
+    if (refused) {
+      log.debug("Leaving updateApplication(). The policy refused it.");
+      return refused;
+    }
+  }
   // The ATTRIBUTE is named and the value is not, because two of the editable
   // attributes are credentials. That is the same rule every LDAP row in this
   // service follows and it is why it is applied here rather than judged per

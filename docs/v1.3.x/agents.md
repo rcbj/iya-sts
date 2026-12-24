@@ -267,14 +267,32 @@ answers:
 An agent, and a token an agent acts with, administers nothing.
 
 **An agent does not change who answers for it.** An agent that was given a
-right to write people and groups, over [SCIM](scim.md) or in the management
-API, writes all of them but the ones that are its own owner, the owner's
-deputy, its sponsor or an operator. A group that is one counts with each of its
-members and each group nested in it. Creating, changing, disabling, and
-deleting such an entry, and changing its members, are refused with `403`. This
-is asked for every agent the token names. No parameter changes it. While no
-policy decides, or with `permitAgentAdministration` set to `no`, an agent
-writes no person and no group.
+right to write people, groups, and applications, over [SCIM](scim.md) or in the
+management API, writes all of them but these:
+
+- its own owner, the owner's deputy, its sponsor (or a person asked to become
+  it), and its operators
+- whoever may approve what it asks for, on each delegation it acts on that has
+  not been revoked or expired: the person the delegation begins with, the
+  sponsor, and the
+  [backup approver group](agent-approvals.md)
+- the owners and operators of the agent host its client runs on, who can lift
+  a hold
+- its own OAuth client, and the OAuth client of an agent above it in a
+  delegation.
+
+A group that is one of these counts with each of its members and each group
+nested in it. Creating, changing, disabling, and deleting such an entry is
+refused with `403`, and so are changing its members, roles, permissions, or
+credentials. This is asked for every agent the token names. No parameter
+changes it. While no policy decides, or with `permitAgentAdministration` set
+to `no`, an agent writes no person, group, or application.
+
+A client that registered itself, and that an agent holds as a credential, can
+read its registration with the registration access token
+([RFC 7592](https://www.rfc-editor.org/rfc/rfc7592)). An update or a delete is
+refused with `403` and `access_denied`. An administrator, or an owner of the
+application, changes it instead.
 
 **An access-control policy stored before this release** does not hold these
 rules. The built-in ones are then asked beside it, and both have to permit, so

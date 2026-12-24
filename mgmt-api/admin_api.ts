@@ -1734,7 +1734,15 @@ class AdminApi {
     // action built around the refusal, the caller is told it was not
     // allowed, and why, as every other refusal of this gate is — a 403.
     const principal = ProtectedFields.principal();
-    if (principal && principal.refused && status >= HttpStatus.BAD_REQUEST &&
+    // A refusal with its own code (#3028) is said whatever the action made
+    // of it: the entry was not written.
+    const own = principal && principal.refused && principal.refused.answer;
+    if (own && status !== HttpStatus.INTERNAL_SERVER_ERROR) {
+      errorCodes.mark(res, errorCodes.codeOf(own));
+      status = HttpStatus.FORBIDDEN;
+      body = { error: 'forbidden', errors: own.errors };
+    } else if (principal && principal.refused &&
+        status >= HttpStatus.BAD_REQUEST &&
         status < HttpStatus.INTERNAL_SERVER_ERROR) {
       errorCodes.mark(res, 'STS-API-0152');
       status = HttpStatus.FORBIDDEN;
@@ -12814,14 +12822,98 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
-  // AN AGENT AND THE PEOPLE AND GROUPS THAT ANSWER FOR IT (#3028, rcbj
-  // 2026-12-23). The four resources whose acts write a person or a group:
-  // `/users`, `/mfa` (a person's factors), `/groups`, and `/rbac`, whose
-  // grant writes the members of a role's group.
+  // AN AGENT AND WHO ANSWERS FOR IT (#3028, rcbj 2026-12-23). The resources
+  // whose acts write a person, a group or an application, and the members of
+  // a body that name one. It is asked before the act: some issue a key or a
+  // certificate before they write the entry. An application is asked about
+  // again where it is written, so an act that names one another way is
+  // refused there (`ProtectedFields.applicationRefusal()`).
   // ---------------------------------------------------------------------------
   /**
-   * Asks the access-control policy whether an agent may write the person or
-   * the group a request names.
+   * The entries one request of the management API names, by kind.
+   *
+   * @param path - its path under the API's base
+   * @param body - its parsed body
+   * @returns the names of people, groups and applications
+   */
+  private entriesNamed(path: string, body: any): Record<string, string[]> {
+    const { log, rbac, config } = this.deps;
+    log.debug("Entering AdminApi.entriesNamed().");
+    const out: Record<string, string[]> = { person: [], group: [],
+      application: [] };
+    const add = function (kind: string, ...members: string[]): void {
+      members.forEach(function (one) {
+        const text = String(body[one] == null ? '' : body[one]).trim();
+        if (text) {
+          out[kind].push(text);
+        }
+      });
+    };
+    // A role that belongs to an application is named with it.
+    const ofRole = function (name: unknown): void {
+      const text = String(name == null ? '' : name);
+      const cut = text.lastIndexOf('@');
+      if (cut >= 0) {
+        out.application.push(text.slice(cut + 1).trim());
+      }
+    };
+    const at = path.split('/')[1];
+    const act = path.slice(path.lastIndexOf('/') + 1);
+    if (['users', 'mfa', 'registration', 'hardware-tokens', 'openpgp',
+      'kerberos', 'claim-providers'].indexOf(at) >= 0) {
+      add('person', 'user', 'username');
+    }
+    if (at === 'users' && act === 'import-ldif') {
+      const file = body.file || {};
+      out.person.push(String(personLdif.usernameOf(
+        String(body.ldif || '').trim() ? body.ldif : (file.text || '')) ||
+        '').trim());
+    }
+    if (at === 'groups') {
+      add('group', 'group', 'displayName');
+    }
+    if (at === 'rbac') {
+      const role = rbac.roleFor(body.role);
+      out.group.push(role ? String(config.value(role.setting) || '') : '');
+    }
+    if (['applications', 'saml2', 'saml11', 'wsfed', 'uma', 'permissions',
+      'kerberos', 'xacml', 'secret-destinations', 'scim',
+      'roles'].indexOf(at) >= 0) {
+      add('application', 'application', 'client', 'identifier');
+    }
+    if (at === 'permissions') {
+      add('application', 'resource');
+    }
+    if (at === 'secret-destinations' || at === 'scim') {
+      add('application', 'id');
+    }
+    if (at === 'roles') {
+      ofRole(body.role);
+      if (body.kind === 'application') {
+        add('application', 'member');
+      }
+    }
+    // The four that say which kind they name.
+    const kind = String((at === 'pki' ? body.target : body.kind) ||
+      'application').trim();
+    if (['est', 'acme', 'scep', 'pki'].indexOf(at) >= 0) {
+      add(kind === 'person' ? 'person' : 'application', 'identifier');
+    }
+    if (at === 'ownership') {
+      if (kind === 'role') {
+        ofRole(body.name);
+      } else {
+        add(kind === 'service-account' ? 'person'
+          : (kind === 'group' ? 'group' : 'application'), 'name');
+      }
+    }
+    log.debug("Leaving AdminApi.entriesNamed().");
+    return out;
+  }
+
+  /**
+   * Asks the access-control policy whether an agent may write what a
+   * request names.
    *
    * @param req - the request, inside the gate
    * @param path - its path under the API's base
@@ -12830,49 +12922,43 @@ class AdminApi {
    * @returns the refusal, or null; a caller that is no agent is not refused
    */
   stewardRefusalOf(req: any, path: string, caller: any, claims: any): any {
-    const { log, parseBody, rbac, config } = this.deps;
+    const { log, parseBody } = this.deps;
     log.debug("Entering AdminApi.stewardRefusalOf().");
-    const asked = /^\/(users|mfa|groups|rbac)\/([^/]+)$/.exec(path);
-    if (!asked) {
-      log.debug("Leaving AdminApi.stewardRefusalOf(). Not one of the four.");
-      return null;
-    }
     const ldap = require('../ldap/ldap_server');
-    const body: any = parseBody(req) || {};
-    const text = function (value: unknown): string {
-      log.debug("Entering text().");
-      log.debug("Leaving text().");
-      return String(value == null ? '' : value).trim();
-    };
-    const group = asked[1] === 'groups' || asked[1] === 'rbac';
-    let names: string[] = [];
-    if (asked[1] === 'rbac') {
-      const role = rbac.roleFor(body.role);
-      names = [role ? text(config.value(role.setting)) : ''];
-    } else if (group) {
-      names = [text(body.group), text(body.displayName)];
-    } else {
-      names = [text(body.user), text(body.username)];
-      if (asked[2] === 'import-ldif') {
-        names.push(text(personLdif.usernameOf(text(body.ldif) ? body.ldif
-          : ((body.file || {}).text || ''))));
-      }
-    }
-    const act = asked[2] === 'create' || asked[2] === 'import-ldif' ?
-      'create' : (asked[2] === 'delete' ? 'delete' : 'update');
-    const { AgentAdministration } = require('../common/agent_administration');
+    const stewards = require('../common/agent_stewards');
+    const named = this.entriesNamed(path, parseBody(req) || {});
+    const actor = this.agentActorOf(caller, claims);
+    const last = path.slice(path.lastIndexOf('/') + 1);
+    const act = last === 'create' || last === 'import-ldif' ? 'create' :
+      (last === 'delete' || last === 'forget' ? 'delete' : 'update');
     let refused: any = null;
-    names.filter(Boolean).forEach(function (name) {
-      refused = refused || require('../common/agent_stewards').refusal({
-        actor: { name: caller.name, kind: caller.kind, sub: caller.sub,
-          clientId: caller.clientId,
-          parties: AgentAdministration.partiesOf(claims) },
-        kind: group ? 'directory-group' : 'directory-person', act: act,
-        dn: group ? (/=/.test(name) ? name : ldap.groupDnFor(name))
-          : String(ldap.groupsOfUser(name).dn || name), door: 'admin-api' });
+    named.person.filter(Boolean).forEach(function (name) {
+      refused = refused || stewards.refusal({ actor: actor, act: act,
+        kind: 'directory-person', door: 'admin-api',
+        dn: String(ldap.groupsOfUser(name).dn || name) });
+    });
+    named.group.filter(Boolean).forEach(function (name) {
+      refused = refused || stewards.refusal({ actor: actor, act: act,
+        kind: 'directory-group', door: 'admin-api',
+        dn: /=/.test(name) ? name : ldap.groupDnFor(name) });
+    });
+    named.application.filter(Boolean).forEach(function (name) {
+      refused = refused || stewards.applicationRefusal({ actor: actor,
+        act: act, name: name, door: 'admin-api' });
     });
     log.debug("Leaving AdminApi.stewardRefusalOf(). " + !!refused);
     return refused;
+  }
+
+  // The caller as `Agents.actorIsAgent()` takes one.
+  private agentActorOf(caller: any, claims: any): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.agentActorOf().");
+    const { AgentAdministration } = require('../common/agent_administration');
+    log.debug("Leaving AdminApi.agentActorOf().");
+    return { name: caller.name, kind: caller.kind, sub: caller.sub,
+      clientId: caller.clientId,
+      parties: AgentAdministration.partiesOf(claims) };
   }
 
   // ---------------------------------------------------------------------------
@@ -14689,6 +14775,8 @@ class AdminApi {
     return {
       door: 'admin-api',
       who: String(caller.name || ''),
+      applicationRefusal: require('../common/agent_stewards')
+        .applicationGuard(this.agentActorOf(caller, claims), 'admin-api'),
       holdsAdminWrite: function (): boolean {
         if (scopes.indexOf('admin:write') < 0) {
           return false;
