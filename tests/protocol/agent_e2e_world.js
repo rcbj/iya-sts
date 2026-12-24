@@ -569,6 +569,19 @@ async function make(root, spec, gateway, state) {
     return token;
   };
 
+  // `meta` by the name the gateway lists each tool under.
+  function metaOf(name, meta) {
+    log.debug('Entering metaOf(). ' + name);
+    const out = {};
+    w.services[name].tools.forEach(function (one) {
+      if ((meta || {})[one.name]) {
+        out[gateway.toolName(w.services[name], one.name)] = meta[one.name];
+      }
+    });
+    log.debug('Leaving metaOf().');
+    return out;
+  }
+
   // Where an agent works, and what lets it in: at each service and at the
   // model through the gateway, and at each peer. `subject()` is a token to
   // exchange, a new one each time.
@@ -589,7 +602,7 @@ async function make(root, spec, gateway, state) {
           scope: wanted.join(' '), subjectToken: token,
           details: (asked.details || {})[name], headers: at.headers,
           header: gateway.header }
-          : { headers: at.headers }, meta: asked.meta });
+          : { headers: at.headers }, meta: metaOf(name, asked.meta) });
     }
     for (const name of asked.peers || []) {
       // `at.gate` is a gateway that is let in at with a token of its own,

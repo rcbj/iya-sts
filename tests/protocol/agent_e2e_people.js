@@ -411,8 +411,9 @@ function person(who) {
       return present(css);
     });
     const shown = await shows(css);
-    await press(act, { form: css + ' form', values: values || {},
-                       button: 'button[data-act="' + act + '"]' });
+    const button = 'button[data-act="' + act + '"]';
+    await press(act, { form: css + ' form:has(' + button + ')',
+                       values: values || {}, button: button });
     log.debug('Leaving answer().');
     return shown;
   }

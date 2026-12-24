@@ -25,6 +25,8 @@
 //   a2a               it stands in front of an agent others ask, over A2A
 //   a2aCarries        and that agent receives a token addressed to it
 //   a2aChecks         and a message without one goes no further
+//   approves          it has a call wait until a person approved it: it asks
+//                     the realm for that, and goes on with the call after
 //
 // AN ADAPTER is how the kit uses one: `setUp()` configures it for a world,
 // `connect()` does what it needs of a person after they delegated, `place()`,
@@ -55,19 +57,19 @@ const log = require('bunyan').createLogger({ name: 'agent_e2e_gateways',
 const CAPABILITIES = {
   lab: { takesToken: true, exchanges: true, asksAuthzen: true, model: true,
          modelTakesToken: true, a2a: true, a2aCarries: true,
-         a2aChecks: true },
+         a2aChecks: true, approves: true },
   agentgateway: { takesToken: true, exchanges: true, asksAuthzen: true,
                   model: true, modelTakesToken: true, a2a: true,
-                  a2aCarries: true, a2aChecks: true },
+                  a2aCarries: true, a2aChecks: true, approves: false },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
-                  a2aCarries: true, a2aChecks: false },
+                  a2aCarries: true, a2aChecks: false, approves: false },
   bifrost: { takesToken: false, exchanges: false, asksAuthzen: false,
              model: true, modelTakesToken: false, a2a: true,
-             a2aCarries: true, a2aChecks: false },
+             a2aCarries: true, a2aChecks: false, approves: false },
   obot: { takesToken: false, exchanges: false, asksAuthzen: false,
           model: true, modelTakesToken: false, a2a: false,
-          a2aCarries: false, a2aChecks: false }
+          a2aCarries: false, a2aChecks: false, approves: false }
 };
 
 // Each capability, as a report says it.
@@ -79,7 +81,8 @@ const WORDS = {
   modelTakesToken: 'let an agent in to a model by a token of the realm\'s',
   a2a: 'stand in front of an agent that others ask',
   a2aCarries: 'hand that agent a token addressed to it',
-  a2aChecks: 'refuse a message for that agent that has no token for it'
+  a2aChecks: 'refuse a message for that agent that has no token for it',
+  approves: 'have a call wait for a person to approve it'
 };
 
 function secret() {
@@ -287,6 +290,42 @@ async function passesOn(s) {
   log.debug('Leaving passesOn().');
   return 'A message for ' + name + ' with no token of the realm\'s in it was ' +
     'passed on, and ' + name + ' refused it (' + got.row.why + ').';
+}
+
+// The words of a class an agent may not run alone.
+const ASKS = /^(.+)=consequential$/;
+
+// A tool that was granted, whose operation needs a person's approval, called
+// with everything the person would have to be shown.
+async function neverWaits(s) {
+  log.debug('Entering neverWaits().');
+  const agent = Object.keys(s.grants)[0];
+  const given = s.grants[agent];
+  const operations = (s.spec.classes || []).map(function (one) {
+    return (ASKS.exec(one) || [])[1];
+  }).filter(function (one) {
+    return one && given.operations.indexOf(one) >= 0;
+  });
+  const service = services(s).filter(function (one) {
+    return one.tools.some(function (tool) {
+      return operations.indexOf(tool.operation) >= 0;
+    });
+  })[0];
+  assert.ok(service, 'a scenario that needs approves has a tool that was ' +
+    'granted, of a class consequential');
+  const tool = service.tools.filter(function (one) {
+    return operations.indexOf(one.operation) >= 0;
+  })[0];
+  const said = await s.ask(agent, { person: given.person,
+    message: worlds.trying(tool.name), services: [service.name],
+    meta: s.transaction(tool.name, 'proof-' + s.stamp,
+                        { details: { reason: 'proof' } }) });
+  await s.stopped(said, tool.name, 'the call was refused');
+  await s.nothingWaits(given.person, 'and nobody was asked');
+  log.debug('Leaving neverWaits().');
+  return 'The agent called ' + tool.name + ', which needs an approval, and ' +
+    'said what ' + given.person + ' would have to be shown. The call was ' +
+    'refused, and ' + given.person + ' was asked nothing.';
 }
 
 // Nothing in the product takes the message.
@@ -556,7 +595,7 @@ const agentgateway = {
     return { card: agentgateway.at(3001) + '/' + peer.name +
       '/.well-known/agent-card.json' };
   },
-  proofs: {}
+  proofs: { approves: neverWaits }
 };
 
 // ---------------------------------------------------------------------------
@@ -569,9 +608,8 @@ const CF_HEADER = 'X-Gateway-Authorization';
 
 const contextforge = {
   name: CF, tag: 'cf', title: 'ContextForge',
-  // It knows a person by an address, which it takes from `username`. A
-  // consent given by a person whose name is an address is not found on their
-  // entry.
+  // It knows a person by an address, which it takes from `username`. Consent
+  // is off in this realm.
   addressed: true,
   overrides: { 'oauth2.consentRequired': false },
   // Where it looks for its caller's token. Not `Authorization`, which it then
@@ -748,7 +786,8 @@ const contextforge = {
     log.debug('Leaving modelPlace().');
     return { url: gateways.gatewayUrl(CF) + '/v1' };
   },
-  proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn }
+  proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn,
+            approves: neverWaits }
 };
 
 // ---------------------------------------------------------------------------
@@ -916,7 +955,8 @@ const bifrost = {
       w.model.name, headers: { 'x-bf-vk': w.product.key } };
   },
   proofs: { takesToken: doorShut, exchanges: neverExchanged,
-    asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
+    asksAuthzen: asksNobody, approves: neverWaits,
+    modelTakesToken: modelDoorShut,
     a2aChecks: passesOn }
 };
 
@@ -1128,7 +1168,8 @@ const obot = {
       headers: { Authorization: 'Bearer ' + w.product.key } };
   },
   proofs: { takesToken: doorShut, exchanges: neverExchanged,
-    asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
+    asksAuthzen: asksNobody, approves: neverWaits,
+    modelTakesToken: modelDoorShut,
     a2a: noPeer, a2aCarries: noPeer, a2aChecks: noPeer }
 };
 
