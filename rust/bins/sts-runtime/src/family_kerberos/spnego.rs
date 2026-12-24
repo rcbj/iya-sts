@@ -20,7 +20,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Value as Json};
 use sts_authn::ports as authn;
-use sts_authn_api::flow::Call;
+use sts_authn_api::flow::{Call, SignIn, StartedHere};
 use sts_core::errors::codes;
 use sts_core::realm as ambient;
 use sts_core::realm_store::{RealmMap, RealmView, Reason, Retain, StoreSpec};
@@ -507,24 +507,66 @@ impl KerberosFamily {
             ),
         )
         .await??;
-        Ok(self.answered(&page, told))
+        let mut session = authn::Response::default();
+        let mut response = self.answered(&page, told, &mut session);
+        if let Some(record) = &page.record {
+            self.sources_read(&page, record, &session, &mut response)
+                .await;
+        }
+        Ok(response)
+    }
+
+    // Before the browser is sent back (#94): where a source refuses the
+    // sign-in, whoever was waiting for it is told so instead.
+    async fn sources_read(
+        &self,
+        page: &Pages<'_>,
+        record: &Json,
+        session: &authn::Response,
+        response: &mut Response,
+    ) {
+        let Some(started) = StartedHere::of(session, record) else {
+            return;
+        };
+        let signin = &self.shared.deps.signin;
+        let call = page.call();
+        let read = signin.read_sources(&started, &call.request).await;
+        let Err(refused) = read else {
+            return;
+        };
+        let target = SignIn::refused_target(
+            &page.record_text("returnTo"),
+            "access_denied",
+            &refused.why,
+        );
+        let location = signin.location_of(&call, &target);
+        let mut back =
+            sts_http::redirect_with(StatusCode::SEE_OTHER, &location);
+        for line in &session.cookies {
+            put(back.headers_mut(), "Set-Cookie", line, false);
+        }
+        *response = sts_http::mark(back, refused.code);
     }
 
     // What each verdict is answered with, its headers on every one of them.
-    fn answered(self: &Arc<Self>, page: &Pages<'_>, told: Told) -> Response {
+    fn answered(
+        self: &Arc<Self>,
+        page: &Pages<'_>,
+        told: Told,
+        session: &mut authn::Response,
+    ) -> Response {
         let Told {
             verdict,
             headers,
             names,
         } = &told;
-        let mut session = authn::Response::default();
         let status = StatusCode::from_u16(verdict.status)
             .unwrap_or(StatusCode::UNAUTHORIZED);
         for (_, line) in headers.iter().filter(|(n, _)| *n == "Set-Cookie") {
             session.append_cookie(line.clone());
         }
         let mut response = if verdict.ok() && !verdict.mutual_off {
-            self.start(page, verdict, names, &mut session)
+            self.start(page, verdict, names, session)
         } else if verdict.ok() {
             let client = verdict.client.as_deref().unwrap_or("");
             tracing::info!(
@@ -707,7 +749,7 @@ impl KerberosFamily {
             factors.acr
         );
         if let Some(record) = &page.record {
-            return self.complete(page, record, response, &request);
+            return self.complete(page, record, response);
         }
         let view = json!({
             "door": "spnego", "kind": "signed-in",
@@ -729,7 +771,6 @@ impl KerberosFamily {
         page: &Pages<'_>,
         record: &Json,
         response: &authn::Response,
-        request: &authn::Request,
     ) -> Response {
         let signin = &self.shared.deps.signin;
         let id = record["id"].as_str().unwrap_or("");
@@ -739,12 +780,7 @@ impl KerberosFamily {
             id,
             &page.record_text("returnTo"),
         );
-        let call = Call {
-            request: request.clone(),
-            base: page.arrived.base.clone(),
-            prefix: page.arrived.prefix.clone(),
-        };
-        let location = signin.location_of(&call, &target);
+        let location = signin.location_of(&page.call(), &target);
         sts_http::redirect_with(StatusCode::SEE_OTHER, &location)
     }
 }
@@ -782,6 +818,14 @@ impl Pages<'_> {
     fn record_text(&self, name: &str) -> String {
         let value = self.record.as_ref().and_then(|r| r[name].as_str());
         value.unwrap_or("").to_string()
+    }
+
+    fn call(&self) -> Call {
+        Call {
+            request: self.arrived.session_request(),
+            base: self.arrived.base.clone(),
+            prefix: self.arrived.prefix.clone(),
+        }
     }
 
     // `pendingView()`.

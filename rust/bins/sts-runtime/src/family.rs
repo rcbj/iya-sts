@@ -130,6 +130,8 @@ pub struct Opened {
     /// An operation of such a socket is a unit of work it opens itself.
     pub units: Arc<sts_core::unit::Units>,
     pub load: Arc<sts_cluster::scheduler::RuntimeLoad>,
+    /// Where a family asks for a run of a job of its own.
+    pub scheduler: std::sync::Weak<sts_cluster::scheduler::Scheduler>,
     /// `devices.challenges`, which EST's nonces are rows of too.
     pub challenges: sts_core::realm_store::RealmMap<serde_json::Value>,
 }
@@ -215,12 +217,16 @@ pub struct FamilyDeps {
     pub selected: crate::family_oid4vc::SelectedClaims,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// The mail channel, for what a family tells a person.
+    pub mail: Arc<sts_mail::channel::Mail>,
     /// The transaction registry, asked before a marked operation.
     pub transactions: Arc<sts_transactions::Transactions>,
     /// Certificate trust, and the one way out (`outbound`).
     pub trust: Arc<crate::trust::Trust>,
     /// Whether several nodes share the store.
     pub clustered: bool,
+    /// This node among them, for a lease of a family's own.
+    pub cluster: Arc<dyn sts_cluster::scheduler::Cluster>,
     /// What the console and the points' own doors share of the remote
     /// enforcement points.
     pub(crate) points: Arc<crate::pep_ports::PepShared>,
@@ -673,6 +679,9 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         saml11,
         ws_federation,
         ws_trust,
+        crate::family_attribute_sources::AttributeSources::family(
+            shared.clone(),
+        ),
         crate::family_authzen::Authzen::family(shared.clone()),
         crate::family_home::Home::family(shared.clone()),
         crate::family_piv::Piv::family(shared.clone()),
@@ -680,6 +689,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_ca_renewal::CaRenewal::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
+        crate::family_report::ReportFamily::family(shared.clone())?,
         crate::family_devices::Devices::family(shared.clone()),
         crate::family_device_bound::DeviceBoundSessions::family(shared.clone()),
         crate::family_verifications::Verifications::family(shared.clone()),

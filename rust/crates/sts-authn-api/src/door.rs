@@ -799,6 +799,22 @@ impl AuthnApi {
         let Some(mut answer) = answer else {
             return Sent::unrouted();
         };
+        // BEFORE THE BROWSER IS SENT BACK, and so before anything is issued
+        // to the session (#94).
+        if let Some(started) = answer.started.take() {
+            let read = self.signin.read_sources(&started, &call.request);
+            if let Err(refused) = read.await {
+                let back = self.signin.return_to_caller(
+                    &call,
+                    &started.record,
+                    Some(("access_denied", &refused.why)),
+                    None,
+                );
+                let cookies = std::mem::take(&mut answer.cookies);
+                answer = back.marked(refused.code);
+                answer.cookies = cookies;
+            }
+        }
         cookies.append(&mut answer.cookies);
         cookies.append(&mut call.request.accounts.take_appended());
         answer.cookies = cookies;

@@ -46,7 +46,7 @@ mod wire;
 #[cfg(test)]
 mod federation_tests;
 
-pub(crate) use ports::{record_of, Keys};
+pub(crate) use ports::{record_of, relationships, Keys};
 
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -76,7 +76,7 @@ use sts_registers::js::locale_compare;
 use tokio::runtime::Handle;
 
 use self::pages::Pages;
-use self::ports::{entry_of, relationships, Rules};
+use self::ports::{entry_of, Rules};
 use self::stores::Stores;
 use self::wire::Arrived;
 use crate::admin_api::LiveDir;

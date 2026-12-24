@@ -23,8 +23,7 @@
 //! development, which this runtime's sign-in path does not create), the
 //! application register's own count (`applications.recordAuthentication()`
 //! — an application's `appAuthentications` is not moved by a Rust
-//! sign-in), and the register's process counters (`nums`). The audit row
-//! goes to the log, as this runtime's other audit rows do.
+//! sign-in), and the register's process counters (`nums`).
 
 use std::sync::Arc;
 
@@ -56,6 +55,7 @@ pub struct Identity {
 pub struct IdentityRecords {
     users: RealmMap<Json>,
     directory: Arc<sts_authn_api::wiring::DirectoryPorts>,
+    audit: Arc<sts_audit::AuditLog>,
 }
 
 // `DN_SHAPED`: `^[A-Za-z][A-Za-z0-9-]*=`.
@@ -107,6 +107,7 @@ impl IdentityRecords {
         lifecycle: &Arc<RealmLifecycle>,
         handles: &Arc<StoreHandles>,
         directory: Arc<sts_authn_api::wiring::DirectoryPorts>,
+        audit: Arc<sts_audit::AuditLog>,
     ) -> IdentityRecords {
         let spec = StoreSpec {
             merge: Merge::Own,
@@ -122,6 +123,7 @@ impl IdentityRecords {
         IdentityRecords {
             users: RealmMap::new(lifecycle, handles, spec),
             directory,
+            audit,
         }
     }
 
@@ -345,9 +347,7 @@ impl IdentityRecords {
         } else {
             tracing::debug!("{line}");
         }
-        tracing::info!(
-            "audit: {}",
-            json!({
+        self.audit.audit(&json!({
                 "action": "authentication", "actor": identity.key,
                 "actorForm": identity.form, "protocol": protocol,
                 "channel": "internal", "address": address,
@@ -366,8 +366,7 @@ impl IdentityRecords {
                     "authenticationsSoFar": total,
                     "note": claim_text(info.get("note")),
                 },
-            })
-        );
+        }));
         Some(record)
     }
 }

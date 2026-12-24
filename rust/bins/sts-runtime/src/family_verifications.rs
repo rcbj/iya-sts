@@ -115,7 +115,10 @@ impl Verifications {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
         let due = retention::Due::declare(&shared.deps);
-        shared.deps.signals.followed_by(due.clone());
+        shared.deps.signals.followed_by(
+            crate::account_events::Keeps::EvidenceRetention,
+            due.clone(),
+        );
         Arc::new(Verifications { shared, due })
     }
 

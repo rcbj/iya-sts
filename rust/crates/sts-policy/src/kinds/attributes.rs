@@ -17,6 +17,7 @@
 //! The custom attribute register, `ou=attributeDefinitions`, is the realm's
 //! own and this kind's three acts: define, update (#700) and remove.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -26,13 +27,14 @@ use sts_model::domain::{AttributePolicy as Concept, User};
 
 use super::common::{self, Found, From, Inherit, DEFAULT_PROFILE};
 use crate::js::{self, Object};
-use crate::ports::{Container, Ports};
+use crate::ports::{Container, PolicyEntry, Ports};
 use crate::selection::{self, Holders, Ranked, Reference, SelectionSpec};
 use crate::tables::{self, Field};
 use crate::Answer;
 
 const NOUN: &str = "attribute policy";
-const REFERENCE: &str = "stsAttributePolicy";
+/// What a person or a group names its policy in.
+pub const REFERENCE: &str = "stsAttributePolicy";
 const PRECEDENCE: &str = "stsAttributePolicyPrecedence";
 /// Required of every person whatever the profile says.
 pub const ALWAYS_REQUIRED: [&str; 3] = ["uid", "cn", "sn"];
@@ -83,6 +85,14 @@ pub struct Definition {
     /// only.
     pub masked: bool,
     pub dn: String,
+}
+
+/// The profiles of the people being counted, each read once.
+pub struct Judge {
+    entries: Vec<PolicyEntry>,
+    is_default: bool,
+    by_groups: bool,
+    lists: HashMap<String, Vec<String>>,
 }
 
 impl Definition {
@@ -474,6 +484,61 @@ impl<'a> AttributePolicy<'a> {
             None => DEFAULT_PROFILE.into(),
         };
         self.read(realm, &Value::String(name))
+    }
+
+    /// `missingJudge()`: what the count of the people who lack something
+    /// asks of each. `group_names` says whether a group names a policy: where
+    /// none does, nobody's groups are read.
+    #[tracing::instrument(level = "debug", skip(self, group_names))]
+    pub fn judge(
+        &self,
+        realm: &str,
+        group_names: impl Fn(&str) -> bool,
+    ) -> Judge {
+        let entries = self.entries(realm).unwrap_or_default();
+        let named = selection::named(Some(&entries), &spec());
+        Judge {
+            by_groups: named.iter().any(|one| group_names(&one.name)),
+            is_default: named.is_empty(),
+            entries,
+            lists: HashMap::new(),
+        }
+    }
+
+    /// The attributes a person's profile requires, lower-cased, by their
+    /// username and what they name themselves.
+    // A hot path (once for each person counted): no span, and a reference
+    // to a policy the realm does not hold is no line of the log.
+    pub fn judged<'j>(
+        &self,
+        realm: &str,
+        judge: &'j mut Judge,
+        username: &str,
+        reference: &str,
+    ) -> &'j [String] {
+        let mut references = Vec::new();
+        if !judge.is_default {
+            references.push(Reference::new("person", username, reference));
+        }
+        if judge.by_groups {
+            let held = self.ports.directory;
+            let held = held.person_group_references(realm, username, REFERENCE);
+            let held = held.unwrap_or_default();
+            references.extend(selection::group_references(&held));
+        }
+        let key: Vec<String> =
+            references.iter().map(|one| js::fold(&one.value)).collect();
+        let entries = &judge.entries;
+        judge.lists.entry(key.join("|")).or_insert_with(|| {
+            let name = if references.is_empty() {
+                DEFAULT_PROFILE.to_string()
+            } else {
+                selection::rank(Some(entries), &spec(), &references).name
+            };
+            let profile = self.read(realm, &Value::String(name));
+            let required = Self::required_of(&profile);
+            required.iter().map(|one| one.to_lowercase()).collect()
+        })
     }
 
     /// `required(subject)`: the whole list in force for the subject.

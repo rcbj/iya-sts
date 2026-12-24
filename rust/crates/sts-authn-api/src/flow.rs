@@ -41,7 +41,7 @@ use sts_credentials::Verdict;
 use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::pending::PendingStores;
-use crate::ports::SignInFacts;
+use crate::ports::{SignInFacts, SignInSources, SourceRefusal};
 
 mod after_partner;
 mod partners;
@@ -97,6 +97,32 @@ pub struct Answer {
     /// The transaction registry's refusal of a marked operation, which is
     /// held to the refusal every operation declares (#2491).
     pub registry: bool,
+    /// The session this answer started, whose sources are read before it is
+    /// sent ([`SignIn::read_sources`]).
+    pub started: Option<Box<StartedHere>>,
+}
+
+/// A session an answer started, and the step it was started for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StartedHere {
+    pub id: String,
+    pub username: String,
+    pub record: Json,
+}
+
+impl StartedHere {
+    /// `res.locals.stsStartedSession`; nothing for a session started with
+    /// no name.
+    // Hot path (each sign-in): no span.
+    pub fn of(response: &Response, record: &Json) -> Option<StartedHere> {
+        let started = response.locals.get("stsStartedSession")?;
+        let username = text(started.get("username"));
+        (!username.is_empty()).then(|| StartedHere {
+            id: text(started.get("id")),
+            username,
+            record: record.clone(),
+        })
+    }
 }
 
 impl Answer {
@@ -110,6 +136,7 @@ impl Answer {
             headers: Vec::new(),
             code: None,
             registry: false,
+            started: None,
         }
     }
 
@@ -224,6 +251,9 @@ pub struct SignIn {
     pub post_login: Arc<crate::post_login::PostLoginRegister>,
     /// The partners people sign in through, filled by their family.
     pub homes: Arc<sts_authn::home_realms::HomeRealmsSlot>,
+    /// The databases a sign-in reads the person from, filled by their
+    /// family.
+    pub sources: std::sync::OnceLock<Arc<dyn SignInSources>>,
 }
 
 /// The issuance policy's sentence, as the screen says it.
@@ -494,10 +524,10 @@ impl SignIn {
 
     /// `returnToCaller(res, record, error, description)`: the 303 a form
     /// got, as the answer naming where to go. The attribute sources a
-    /// sign-in reads (#94) and the account set's ticket (#561) are not in
-    /// this runtime yet: with none configured and the setting off, Node
-    /// goes straight on, as this does.
-    fn return_to_caller(
+    /// sign-in reads (#94) are the caller's to wait for, once this has said
+    /// what it would answer ([`SignIn::read_sources`]).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn return_to_caller(
         &self,
         call: &Call,
         record: &Json,
@@ -515,18 +545,90 @@ impl SignIn {
             );
         }
         if let Some((error, description)) = error {
-            target.push(if target.contains('?') { '&' } else { '?' });
-            target.push_str(&format!(
-                "authn_error={}&authn_error_description={}",
-                encode_component(error),
-                encode_component(description)
-            ));
+            target = SignIn::refused_target(&target, error, description);
         }
         Answer::json(
             200,
             json!({ "ok": true, "next": "redirect",
                     "location": self.location_of(call, &target) }),
         )
+    }
+
+    /// Where a caller is sent back to with why nobody signed in.
+    #[tracing::instrument(level = "debug", skip(target))]
+    pub fn refused_target(
+        target: &str,
+        error: &str,
+        description: &str,
+    ) -> String {
+        format!(
+            "{target}{}authn_error={}&authn_error_description={}",
+            if target.contains('?') { '&' } else { '?' },
+            encode_component(error),
+            encode_component(description)
+        )
+    }
+
+    /// `afterSignIn()`: reads the person of a session just started from the
+    /// databases that say so. An `Err` where the sign-in is refused over
+    /// one, and then the session has been ended.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn read_sources(
+        &self,
+        started: &StartedHere,
+        request: &Request,
+    ) -> Result<(), SourceRefusal> {
+        let Some(sources) = self.sources.get() else {
+            return self.refused_unread(&started.id, request);
+        };
+        let read = sources.at_sign_in(&started.username, &request.address);
+        let read = read.await;
+        if read.is_err() {
+            self.end_unread(&started.id, request);
+        }
+        read
+    }
+
+    /// The same for a caller on a thread of the blocking pool.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn read_sources_here(
+        &self,
+        rt: &tokio::runtime::Handle,
+        started: &StartedHere,
+        request: &Request,
+    ) -> Result<(), SourceRefusal> {
+        let Some(sources) = self.sources.get() else {
+            return self.refused_unread(&started.id, request);
+        };
+        let read = sources.at_sign_in_here(rt, &started.username);
+        if read.is_err() {
+            self.end_unread(&started.id, request);
+        }
+        read
+    }
+
+    /// The sign-in where nothing here reads the sources: whether one of them
+    /// says `refuse` is not known, so it is refused.
+    fn refused_unread(
+        &self,
+        id: &str,
+        request: &Request,
+    ) -> Result<(), SourceRefusal> {
+        self.end_unread(id, request);
+        Err(SourceRefusal {
+            code: codes::STS_ATTR_0012,
+            why: "The attribute sources could not be read.".to_string(),
+        })
+    }
+
+    fn end_unread(&self, id: &str, request: &Request) {
+        let via = "an attribute source at sign-in";
+        let ended =
+            self.sessions
+                .drop_session(id, via, true, Some(request), "policy");
+        if ended.is_none() {
+            tracing::debug!("the session had ended already");
+        }
     }
 
     // -------------------------------------------------------------------
@@ -1637,6 +1739,7 @@ impl SignIn {
         if started.is_some() {
             let mut answer =
                 self.return_to_caller(call, record, None, Some(&response));
+            answer.started = StartedHere::of(&response, record).map(Box::new);
             answer.cookies = response.cookies;
             return answer;
         }

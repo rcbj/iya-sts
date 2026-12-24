@@ -159,6 +159,14 @@ docker run --rm --label com.docker.compose.project=none \
   "${TAG}" bash -c \
   "cp models/generated/openapi.authn.json /out/authn/ && \
    chown $(id -u):$(id -g) /out/authn/openapi.authn.json"
+# sts-report's copy (#444, phase 9): the document /report-api serves, whose
+# caps and operators the query grammar is read from.
+mkdir -p rust/crates/sts-report/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-report/src/generated:/out/report" \
+  "${TAG}" bash -c \
+  "cp models/generated/openapi.report.json /out/report/ && \
+   chown $(id -u):$(id -g) /out/report/openapi.report.json"
 # sts-gnap's copy of the GNAP model (#444, phase 8): the very file
 # gnap/gnap_model.ts reads, which the crate reads whole.
 mkdir -p rust/crates/sts-gnap/src/generated

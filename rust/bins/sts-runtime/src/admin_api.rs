@@ -1491,7 +1491,8 @@ impl PersonWriter {
                 if let Some(refusal) = refusal {
                     return rp::Marked {
                         value: json!({ "ok": false,
-                                       "errors": [refusal.message] }),
+                                       "errors": [refusal.message],
+                                       "missing": refusal.names }),
                         code: Some(codes::STS_LDAP_0162),
                     };
                 }
@@ -3013,6 +3014,19 @@ impl Registers {
 
     /// The role permissions (`role_permissions.ts`) over these registers.
     #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn permissions_in(
+        &self,
+        mode: &Arc<Mode>,
+        registry: &Arc<sts_core::realm::RealmRegistry>,
+        audit: Arc<sts_audit::AuditLog>,
+    ) -> Arc<sts_registers::role_permissions::RolePermissions> {
+        let mode = RegMode {
+            mode: mode.clone(),
+            registry: registry.clone(),
+        };
+        self.permissions(Arc::new(mode), audit)
+    }
+
     fn permissions(
         &self,
         mode: Arc<RegMode>,
@@ -3516,6 +3530,7 @@ impl AdminStack {
                 builder,
                 seeder: seeder.clone(),
                 views: Arc::new(views::Views {
+                    people: people.clone(),
                     review: parts.review.clone(),
                     person_acts: person_acts.clone(),
                     mode: mode.clone(),
