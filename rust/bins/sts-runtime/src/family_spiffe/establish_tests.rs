@@ -86,7 +86,8 @@ impl Nodes {
 
     /// `AttestAgent` at a node, from where the evidence has been verified:
     /// evidence that attests an agent once, and spends nothing itself.
-    async fn attests(&self, node: usize, agent: &str, csr: Vec<u8>) -> bool {
+    async fn attests(&self, node: usize, agent: &str) -> Result<(), String> {
+        let csr = request_for(None).0;
         let on = &self.both[node];
         let spiffe = on.families.the_arc::<Spiffe>();
         let verified = Attested {
@@ -107,7 +108,8 @@ impl Nodes {
             method.as_unit(admit).await
         };
         let here = on.registry.get(&self.id).unwrap();
-        realm::run(here, work).await.is_ok()
+        let done = realm::run(here, work).await;
+        done.map(|_| ()).map_err(|refused| format!("{refused:?}"))
     }
 
     /// How often a node's register says an agent has attested.
@@ -203,18 +205,15 @@ async fn attested_once(which: (&str, &str), units: bool) {
     assert!(on.ready(0).await && on.ready(1).await, "{what}");
     for n in 0..6 {
         let agent = format!("spiffe://{}.example/spire/agent/{n}", on.id);
-        let [a, b] = [0, 1].map(|_| request_for(None).0);
-        let (a, b) =
-            tokio::join!(on.attests(0, &agent, a), on.attests(1, &agent, b));
-        assert!(a != b, "{what}, agent {n}: {a} {b}");
+        let (a, b) = tokio::join!(on.attests(0, &agent), on.attests(1, &agent));
+        assert!(a.is_ok() != b.is_ok(), "{what}, agent {n}: {a:?} {b:?}");
         for node in [0, 1, 0] {
             on.attestations(node, &agent).await;
         }
         for node in 0..2 {
             let times = on.attestations(node, &agent).await;
             assert_eq!(times, 1, "{what}, agent {n} at {node}");
-            let again = request_for(None).0;
-            assert!(!on.attests(node, &agent, again).await, "{what}");
+            assert!(on.attests(node, &agent).await.is_err(), "{what}");
         }
     }
     on.stop().await;
