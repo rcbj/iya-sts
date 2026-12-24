@@ -43,7 +43,7 @@ const log = require('bunyan').createLogger({
   level: process.env.LOG_LEVEL || 'info'
 });
 
-const ALICE = 'cn=Alice,ou=people,dc=example,dc=com';
+const ALICE = 'uid=accepted-alice,ou=users,dc=example,dc=com';
 const ADMIN = 'cn=Admin,ou=people,dc=example,dc=com';
 const CLIENT = 'accepted-host-3028';
 const OTHER = 'accepted-host-other';
@@ -456,6 +456,10 @@ function run(t) {
       'fixture: the projection methods are on the instances',
       typeof grants.projectDerived + ' ' +
         typeof trust.projectDelegation);
+    // Somebody of the directory: a host names who has the DN.
+    require('../ldap/ldap_server').createUser('accepted-alice', {
+      invent: false, attributes: { cn: 'accepted-alice', givenName: 'Alice',
+        sn: 'Accepted', mail: 'accepted-alice@example.test' } });
     indexChecks(t);
     oneHost(t, grants, trust, ids, seen);
     twoHosts(t, grants, trust, ids, seen);

@@ -16759,7 +16759,7 @@ function listAgentEntries() {
   log.debug('Entering listAgentEntries().');
   const out = entriesUnder(agentsDn()).filter(function (stored) {
     return normalizeDn(stored.dn) !== normalizeDn(agentsDn());
-  }).map(agentPartyRow);
+  }).map(copiedDeviceEntry);
   log.debug('Leaving listAgentEntries(). ' + out.length + '.');
   return out;
 }
@@ -16884,7 +16884,7 @@ function agentEntriesBySlot(slot, text, describe, limit) {
   for (const key of keys) {
     const stored = cache.unreadable.has(key) ? null : entries.get(key);
     if (stored) {
-      rows.push(agentPartyRow(stored));
+      rows.push(stored);
     }
     if (limit && rows.length >= limit) {
       break;
@@ -16900,7 +16900,7 @@ function agentEntriesBySlot(slot, text, describe, limit) {
     }
   });
   log.debug('Leaving agentEntriesBySlot(). ' + rows.length + '.');
-  return { rows: rows, unreadable: unreadable };
+  return { rows: agentPartyRows(rows), unreadable: unreadable };
 }
 
 const HOUR_MS_OF_INDEX = 60 * 60 * 1000;
@@ -17045,9 +17045,11 @@ function delegationEntryDn(cn) {
 
 function listDelegationEntries() {
   log.debug('Entering listDelegationEntries().');
-  const out = entriesUnder(delegationsDn()).filter(function (stored) {
-    return normalizeDn(stored.dn) !== normalizeDn(delegationsDn());
-  }).map(agentPartyRow);
+  const container = normalizeDn(delegationsDn());
+  const out = agentPartyRows(entriesUnder(container).filter(
+    function (stored) {
+      return normalizeDn(stored.dn) !== container;
+    }));
   log.debug('Leaving listDelegationEntries(). ' + out.length + '.');
   return out;
 }
@@ -17099,11 +17101,11 @@ function delegationEntriesAt(keys) {
   keys.forEach(function (key) {
     const stored = entries.get(key);
     if (stored) {
-      out.push(agentPartyRow(stored));
+      out.push(stored);
     }
   });
   log.debug('Leaving delegationEntriesAt().');
-  return out;
+  return agentPartyRows(out);
 }
 
 // One page of the relationships: the arguments are
@@ -17178,9 +17180,10 @@ function agentPlatformEntryDn(cn) {
 function listAgentPlatformEntries() {
   log.debug('Entering listAgentPlatformEntries().');
   const container = normalizeDn(agentPlatformsDn());
-  const out = entriesUnder(agentPlatformsDn()).filter(function (stored) {
-    return normalizeDn(stored.dn) !== container;
-  }).map(agentPartyRow);
+  const out = agentPartyRows(entriesUnder(container).filter(
+    function (stored) {
+      return normalizeDn(stored.dn) !== container;
+    }));
   log.debug('Leaving listAgentPlatformEntries(). ' + out.length + '.');
   return out;
 }
@@ -17314,17 +17317,66 @@ function bindAgentParties(dn, attributes, bound) {
 // One stored row as a register reads it. `bound` is what each DN was stored
 // as, and the register's write hands it back: one that was read before a
 // rename is stored as who it was.
-function agentPartyRow(stored) {
+function agentPartyRow(stored, seen) {
   log.debug('Entering agentPartyRow().');
   const row = copiedDeviceEntry(stored);
   row.bound = {};
   changeAgentParties(row.attributes, function (value) {
-    const now = agentParty.now(value);
+    const known = seen && seen.get(value);
+    const now = known || agentParty.now(value);
+    if (seen) {
+      seen.set(value, now);
+    }
     row.bound[now.trim().toLowerCase()] = value;
     return now;
   });
   log.debug('Leaving agentPartyRow().');
   return row;
+}
+
+// Several rows, each party read once however many of them name it.
+function agentPartyRows(rows) {
+  log.debug('Entering agentPartyRows().');
+  const seen = new Map();
+  const out = rows.map(function (stored) {
+    return agentPartyRow(stored, seen);
+  });
+  log.debug('Leaving agentPartyRows(). ' + seen.size + ' part(ies).');
+  return out;
+}
+
+// The parties an LDAP write under one of the three containers brings that
+// this directory does not hold. As a group's members
+// (`membersNamingNothing()`), one the entry held before is not asked about.
+function partiesNamingNobody(dn, before, after) {
+  log.debug('Entering partiesNamingNobody().');
+  const had = new Set();
+  const missing = [];
+  if (AGENT_PARTY_CONTAINERS.test(normalizeDn(dn))) {
+    changeAgentParties(Object.assign({}, before || {}), function (value) {
+      had.add(value.trim().toLowerCase());
+      return value;
+    });
+    changeAgentParties(Object.assign({}, after), function (value) {
+      if (!had.has(value.trim().toLowerCase()) &&
+          !agentParty.isSomebody(value)) {
+        missing.push(value);
+      }
+      return value;
+    });
+  }
+  log.debug('Leaving partiesNamingNobody(). ' + missing.length);
+  return missing;
+}
+
+function refusePartyOfNobody(req, operation, dn, missing) {
+  log.debug('Entering refusePartyOfNobody().');
+  log.debug('Leaving refusePartyOfNobody().');
+  return ldapRefusal(req, 'STS-AGENT-0870', operation + ' of ' + dn +
+    ' named ' + missing.join(', ') + ', and nothing is stored there',
+    coded('STS-AGENT-0870', new ldap.ConstraintViolationError('an agent, a ' +
+      'delegation and a platform name only entries that exist; nothing is ' +
+      'stored at ' + missing.join(', '))), dn);
 }
 
 // The slots of the agent index to look in for one a register names by DN.
@@ -24854,6 +24906,11 @@ function ldapAddNow(req, res, next) {
           'exist; nothing is stored at ' + nothing.join(', ')), dn));
     }
   }
+  const nobodyAdded = partiesNamingNobody(dn, null, addedLowered);
+  if (nobodyAdded.length) {
+    log.debug('Leaving the LDAP add handler. A party that is nobody.');
+    return next(refusePartyOfNobody(req, 'an add', dn, nobodyAdded));
+  }
   stampLdapRegistration(req, dn, attributes);
   const addedEntry = putEntry(dn, attributes, { origin: 'ldap add' });
   // An application added over the socket WITH credentials (#221): each is
@@ -25786,6 +25843,12 @@ function ldapModifyNow(req, res, next) {
     });
     working.pwdreset = ['TRUE'];
   }
+  const nobodyNamed = partiesNamingNobody(stored.dn, stored.attributes,
+                                          working);
+  if (nobodyNamed.length) {
+    log.debug('Leaving the LDAP modify handler. A party that is nobody.');
+    return next(refusePartyOfNobody(req, 'a modify', dn, nobodyNamed));
+  }
   if (!agentClientsTaken(stored.dn, stored.attributes, working)) {
     log.debug('Leaving the LDAP modify handler. The clients of an agent.');
     return next(ldapRefusal(req, 'STS-AGENT-0694', 'a modify of ' + dn +
@@ -26042,6 +26105,13 @@ server.modifyDN('', function (req, res, next) {
   }
   const before = attributeSnapshot(stored);
   const nameBefore = isPersonEntry(stored) ? personNameOf(stored) : '';
+  // Moved into one of the agents' containers, so are its parties.
+  const nobodyMoved = AGENT_PARTY_CONTAINERS.test(normalizeDn(dn)) ? []
+    : partiesNamingNobody(target, null, before);
+  if (nobodyMoved.length) {
+    log.debug('Leaving the LDAP modifyDN handler. A party that is nobody.');
+    return next(refusePartyOfNobody(req, 'a rename', dn, nobodyMoved));
+  }
   // Moved under ou=agents, it names its clients for the first time.
   if (!agentClientsTaken(target, isAgentDn(dn) ? before : null, before)) {
     log.debug('Leaving the LDAP modifyDN handler. The clients of an agent.');

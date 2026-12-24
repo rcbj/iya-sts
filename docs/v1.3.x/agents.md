@@ -241,6 +241,9 @@ who it was and that nobody has, and somebody created later under the same name i
 not the owner, the operator, the deputy, or the delegator. An LDAP client reads
 these attributes as they are stored: `entryUUID=`, the entry's `entryUUID`, `+`,
 and the distinguished name it had. It can write an ordinary distinguished name.
+A name that nobody in the directory has is refused, so an owner is added before
+the agent. In a service of several cells, name a person in the cell they are
+homed in; the other cells show the stored reference and keep it.
 A restriction hold is on the person and not on their name, in the same way.
 
 | | Owner | Operator | Administrator |

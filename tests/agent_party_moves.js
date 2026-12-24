@@ -25,6 +25,9 @@
 //    An LDAP client that writes a DN names who has it, and once.
 // 6. The delete of a sponsor suspends what they sponsored, and a person who
 //    is homed in another cell has not left.
+// 7. In a cell that does not hold the person, a write keeps who is named: the
+//    cell they are homed in reads them. A door refuses a name nobody has, and
+//    stores nothing.
 // ===========================================================================
 
 const kit = require('./agent_grant_kit.js');
@@ -335,6 +338,62 @@ function main() {
     ldap.deletePerson(sixth, { door: 'a re-homing', moved: true });
     note(states(last) === 'active active',
       '6. nor of one who is homed in another cell', states(last));
+
+    // --- 7.
+    const homed = w.person('homed');
+    const away = setting(homed);
+    const entry = JSON.parse(JSON.stringify(
+      ldap.locateEntry(homed).stored));
+    ldap.deletePerson(homed, { door: 'a re-homing', moved: true });
+    note(all(names(away), PERSON, function (one) {
+      return !same(one, homed);
+    }) && states(away) === 'active active',
+    'fixture: this cell does not hold them', states(away));
+    // Nobody answers for the agent here, so here it can only be stopped.
+    const here = [w.agents.act('suspend', { id: away.owned }, 'agk'),
+    w.hosts.update({ administrator: true, name: 'agk', realm: 'example' },
+      away.host, { displayName: 'changed' })];
+    note(here.every(function (one) {
+      return one.ok === true;
+    }), 'fixture: and changes what names them', JSON.stringify(here));
+    ldap.directoryHooks.applyEntry('default', homed.toLowerCase(), {
+      dn: homed, attributes: entry.attributes, createdAt: entry.createdAt,
+      modifiedAt: entry.modifiedAt, origin: 'test' });
+    note(all(names(away), PERSON, function (one) {
+      return same(one, homed);
+    }), '7. where they are held, each still names them',
+    JSON.stringify(names(away)));
+    const absent = homed.replace(/^uid=[^,]+/, 'uid=absent-' + w.stamp);
+    const kept = 'cn=' + away.kept + ',ou=agents,' +
+      homed.split(',').slice(2).join(',');
+    const ldapWrite = async function (operation, shape) {
+      try {
+        const got = await ldap.performOperation(operation, Object.assign({
+          boundDn: operatorDn, channel: 'ldaps' }, shape));
+        return JSON.stringify(got);
+      } catch (e) {
+        return String((e && e.message) || e);
+      }
+    };
+    const made7 = 'cn=00000000-0000-4000-8000-0000000000b7,ou=agents,' +
+      homed.split(',').slice(2).join(',');
+    const said = [await ldapWrite('modify', { dn: kept, changes: [{
+      operation: 'replace', modification: { type: 'stsAgentOperator',
+        values: [absent] } }] }),
+    await ldapWrite('add', { dn: made7, attributes: [
+      { type: 'objectClass', values: ['top', 'stsAgent'] },
+      { type: 'cn', values: ['00000000-0000-4000-8000-0000000000b7'] },
+      { type: 'owner', values: [absent] }] })];
+    note(said.every(function (one) {
+      return one.indexOf('name only entries that exist') >= 0;
+    }) && same(names(away).operator, homed) && !ldap.locateEntry(made7).stored,
+    '7. an LDAP write that names nobody is refused, and stores nothing',
+    JSON.stringify(said));
+    const refused = w.hosts.update({ administrator: true, name: 'agk',
+      realm: 'example' }, away.host, { operators: [absent] });
+    note(refused.ok === false && codes.codeOf(refused) === 'STS-AGENT-0872' &&
+      same(names(away).hostOperator, homed),
+    '7. and so is a host\'s operator', JSON.stringify(refused));
   });
 }
 

@@ -26,8 +26,12 @@
 // UUID (`keyOf()`), and a question by DN is asked as the UUID of who has the
 // DN now (`keys()`).
 //
-// A name that nobody had when it was written is stored with no entry's UUID:
-// somebody made there later is not who was meant.
+// A name that nobody has is refused by the doors (`isSomebody()`): an agent
+// is given its owner in the cell they are homed in, and after their entry is
+// there. One that reaches the store all the same is stored with no entry's
+// UUID: somebody made there later is not who was meant. In a cell that does
+// not hold the person a reference reads as nobody's, and a write there keeps
+// it as it is.
 //
 // An agent is left as it is written. Its name is its own UUID.
 //
@@ -203,6 +207,30 @@ class AgentParty {
     }
     log.debug("Leaving AgentParty.now().");
     return out;
+  }
+
+  /**
+   * Whether a name is somebody's now. The doors ask it of a name a write
+   * brings, and refuse one that is nobody's: it would be stored as nobody's
+   * for good, and somebody homed in another cell, or whose entry is not
+   * written yet, was meant. It throws where the directory cannot be read.
+   *
+   * @param value - a DN, or a reference
+   * @returns false for a DN nobody has and an entry that is not there
+   */
+  isSomebody(value: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentParty.isSomebody().");
+    const text = String(value == null ? '' : value).trim();
+    const found = AgentParty.parse(text);
+    let place: Place | null | undefined;
+    if (found) {
+      place = this.deps.of(found.uuid);
+    } else if (AgentParty.movable(text)) {
+      place = this.deps.at(text);
+    }
+    log.debug("Leaving AgentParty.isSomebody().");
+    return place !== null;
   }
 
   /**

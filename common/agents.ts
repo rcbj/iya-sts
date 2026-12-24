@@ -1490,6 +1490,10 @@ class Agents {
   /**
    * Every agent, read through the concept. The container is not one.
    *
+   * WHOM EACH NAMES IS AS IT IS STORED (`agent_party.ts`) and not where they
+   * are now, which is a read of the directory for each: the caller asks it
+   * of the agents it shows, by `one()`.
+   *
    * @returns the agents
    */
   entries(): Held[] {
@@ -1538,7 +1542,19 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.views().");
     log.debug("Leaving Agents.views().");
-    return this.entries().map((held: Held): Json => this.viewOf(held));
+    const seen = new Map<string, string>();
+    const now = function (stored: string): string {
+      const dn = seen.get(stored) || agentParty.now(stored);
+      seen.set(stored, dn);
+      return dn;
+    };
+    return this.entries().map((held: Held): Json => {
+      const view = this.viewOf(held);
+      return Object.assign(view, { owner: held.owner ? now(held.owner) : null,
+        sponsor: held.sponsor ? now(held.sponsor) : null,
+        operators: held.operators.map(now) },
+      view.deputy ? { deputy: now(view.deputy) } : {});
+    });
   }
 
   /**
@@ -2136,6 +2152,8 @@ class Agents {
       { kind: 'none', dn: '' };
     const ownerDn = (who.kind === 'person' || who.kind === 'group' ||
       who.kind === 'application') ? who.dn.toLowerCase() : '';
+    const ownerKeys = ownerDn ? agentParty.keys(ownerDn) : [];
+    // Part of a name is looked for in the name they had when they were named.
     const ownerText = ownerAsked && !ownerDn ? ownerAsked.toLowerCase() :
       '';
     const known = !life || STATES.indexOf(life) >= 0;
@@ -2145,7 +2163,8 @@ class Agents {
       if (life && seen !== life) {
         return false;
       }
-      if (ownerDn && held.owner.toLowerCase() !== ownerDn) {
+      if (ownerDn && held.owner.toLowerCase() !== ownerDn &&
+          ownerKeys.indexOf(agentParty.AgentParty.keyOf(held.owner)) < 0) {
         return false;
       }
       if (ownerText &&
@@ -2171,7 +2190,7 @@ class Agents {
     const paging = this.pageOf(query, ordered.length);
     const page = ordered.slice(paging.offset,
       paging.offset + paging.perPage).map(function (held: Held): Json {
-      return self.viewOf(held);
+      return self.viewOf(self.one(held.identifier) || held);
     });
     const out = {
       kind: 'list',

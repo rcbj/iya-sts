@@ -33,7 +33,7 @@ const STEP = 'AGENT_METRICS_STEP';
 const FILE = 'AGENT_METRICS_FILE';
 const ADMIN = { dn: 'uid=root,ou=users,dc=example', name: 'root',
                 administrator: true, groups: [] };
-const ALICE = 'uid=alice,ou=users,dc=example';
+const ALICE = 'uid=alice,ou=users,dc=example,dc=com';
 const ACTS = 200;
 
 // The metrics over the real stores, with a register of three agents.
@@ -70,6 +70,10 @@ function rowOf(report) {
 async function first(t, node, handed) {
   log.debug("Entering first().");
   const hosts = require('../common/agent_hosts');
+  // Somebody of the directory: a host names who has the DN.
+  require('../ldap/ldap_server').createUser('alice', { invent: false,
+    attributes: { cn: 'alice', givenName: 'Alice', sn: 'Metrics',
+      mail: 'alice@example.test' } });
   const made = hosts.create(ADMIN, { displayName: 'Gateway',
                                      owners: [ALICE], clientId: 'gateway' });
   await node.minted.flush();

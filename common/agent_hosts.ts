@@ -94,6 +94,9 @@ const NAME_OWNER_DN = 'Name an owner by distinguished name.';
 
 const NAME_OPERATOR_DN = 'Name an operator by distinguished name.';
 
+const NAME_SOMEBODY = 'Name owners and operators that are in this directory. ' +
+  'In a service of several cells, name a person in the cell they are homed in.';
+
 const NAME_ROLES = 'Name the roles as a list.';
 
 const NAME_SPIFFE = 'Name the SPIFFE IDs as a list.';
@@ -191,7 +194,7 @@ interface HostDeps {
   hosts: AgentStore<HostRow>;
   sessions: AgentStore<SessionRow>;
   /** Whom an owner or an operator names. */
-  party: Pick<typeof agentParty, 'bind' | 'now' | 'keys'>;
+  party: Pick<typeof agentParty, 'bind' | 'now' | 'keys' | 'isSomebody'>;
   /** Whether a token this service issued has been revoked. */
   revoked(jti: string): boolean;
   /** The statistics, which keep what a dropped row counted. */
@@ -802,6 +805,20 @@ class AgentHosts {
     return stored.map((one) => party.now(one));
   }
 
+  // Refuses a list that brings a name nobody has. One the row holds already
+  // may be sent back.
+  private nobodyIn(dns: string[], held: string[]):
+      Refused | null {
+    const { log, party } = this.deps;
+    log.debug("Entering AgentHosts.nobodyIn().");
+    const had = held.concat(this.placesOf(held)).map((one) =>
+      this.dnKey(one));
+    const missing = dns.some((one) => had.indexOf(this.dnKey(one)) < 0 &&
+      !party.isSomebody(one));
+    log.debug("Leaving AgentHosts.nobodyIn(). " + missing);
+    return missing ? this.refuse('STS-AGENT-0872', NAME_SOMEBODY) : null;
+  }
+
   private boundOf(dns: string[]): string[] {
     const { log, party } = this.deps;
     log.debug("Entering AgentHosts.boundOf().");
@@ -1137,6 +1154,11 @@ class AgentHosts {
         return parsed.result;
       }
       operators = parsed.values;
+    }
+    const nobody = this.nobodyIn(owners.values.concat(operators), []);
+    if (nobody) {
+      log.debug("Leaving AgentHosts.create(). Nobody by that name.");
+      return nobody;
     }
     let roles: string[] = [];
     if (this.has(body, 'roles')) {
@@ -1638,6 +1660,12 @@ class AgentHosts {
         return parsed.result;
       }
       operators = parsed.values;
+    }
+    const nobody = this.nobodyIn(owners.concat(operators),
+      row.owners.concat(row.operators));
+    if (nobody) {
+      log.debug("Leaving AgentHosts.update(). Nobody by that name.");
+      return nobody;
     }
     let roles = row.roles;
     if (this.has(body, 'roles')) {
