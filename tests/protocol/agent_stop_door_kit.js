@@ -139,7 +139,7 @@ function doorsOf(w, pep, agent, held) {
     }],
     ['client credentials', async function () {
       return exchangeKit.issued(await w.token(agent.client,
-        { grant_type: 'client_credentials' }));
+        { grant_type: 'client_credentials', scope: 'openid' }));
     }],
     ['introspection', async function () {
       return (await w.introspect(held)).active === true;
@@ -179,7 +179,7 @@ async function owners(base) {
   const secret = 'Secret-' + kit.stamp() + kit.stamp();
   const redirect = 'https://' + client + '.example.net/cb';
   await kit.admin(base, '/applications/create', { identifier: client,
-    kind: 'oauth2-client', name: client, protocols: ['oauth2'],
+    kind: 'oauth2-client', name: client, protocols: ['oauth2', 'oidc'],
     fields: { oauthClientId: [client], oauthClientSecret: secret,
       oauthConfidential: 'TRUE', oauthGrantType: ['authorization_code'],
       oauthResponseType: ['code'], oauthRedirectUri: [redirect],

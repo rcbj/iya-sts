@@ -64,6 +64,7 @@ const REALM = ('agf' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
 const BASE = ROOT + '/realm/' + REALM;
 const SECRET = 'Secret-' + kit.stamp() + kit.stamp();
 const PORTAL = 'agf-portal-' + STAMP;
+const PORTAL_SITE = 'https://' + PORTAL + '.example.com/';
 const JWT = exchanges.TYPE + 'jwt';
 
 const job = kit.counter(log);
@@ -87,12 +88,13 @@ function portal(form) {
       scope: state.world.scope, resource: state.world.audience }, form)));
 }
 
-function present(claims, typ) {
+// `more` is what else the request says.
+function present(claims, typ, more) {
   log.debug('Entering present(). ' + typ);
   log.debug('Leaving present().');
-  return portal({ grant_type: platforms.GRANT,
+  return portal(Object.assign({ grant_type: platforms.GRANT,
     assertion: state.outside.sign(Object.assign({ aud: state.issuer,
-      sub: state.world.username }, claims), { typ: typ || 'JWT' }) });
+      sub: state.world.username }, claims), { typ: typ || 'JWT' }) }, more));
 }
 
 async function setUp() {
@@ -108,8 +110,11 @@ async function setUp() {
     fields: { oauthClientId: [PORTAL], oauthClientSecret: SECRET,
       oauthConfidential: 'TRUE',
       oauthTokenEndpointAuthMethod: 'client_secret_post',
-      oauthAllowedScope: [state.world.scope],
+      oauthAllowedScope: [state.world.scope, 'openid'],
       oauthDelegatedPermission: [state.world.scope],
+      oauthAudience: [PORTAL_SITE],
+      appAllowedToDelegateTo: [state.world.tool],
+      appDelegationSemantics: ['delegation', 'impersonation'],
       oauthGrantType: [platforms.GRANT, 'refresh_token',
         'urn:ietf:params:oauth:grant-type:token-exchange'],
       oauthAssertionIssuer: [state.outside.issuer],
@@ -229,7 +234,9 @@ async function originAfter(token) {
 async function began() {
   log.debug('Entering began().');
   const origin = { iss: state.outside.issuer, sub: state.world.username };
-  const got = await present({});
+  // For the portal itself, which is how an agent's client may exchange it.
+  const mine = { scope: 'openid', resource: PORTAL_SITE };
+  const got = await present({}, 'JWT', mine);
   const token = got.json.access_token;
   assert.ok(exchanges.issued(got), got.text.slice(0, 300));
   job.check('7. an ordinary client\'s token does not name the other issuer',
@@ -240,8 +247,8 @@ async function began() {
   job.check('7. an agent\'s exchange of it does', function () {
     assert.deepStrictEqual(direct, origin);
   });
-  const again = await portal({ grant_type: 'refresh_token',
-    refresh_token: got.json.refresh_token || '' });
+  const again = await portal(Object.assign({ grant_type: 'refresh_token',
+    refresh_token: got.json.refresh_token || '' }, mine));
   assert.ok(exchanges.issued(again), again.text.slice(0, 300));
   const renewed = await originAfter(again.json.access_token);
   job.check('7. also after the client renewed it', function () {
@@ -249,9 +256,11 @@ async function began() {
       .sts_origin, undefined);
     assert.deepStrictEqual(renewed, origin);
   });
-  const passed = await portal({ grant_type: exchanges.EXCHANGE,
+  const passed = await portal(Object.assign({
+    grant_type: exchanges.EXCHANGE,
     subject_token: again.json.access_token,
-    subject_token_type: exchanges.TYPE + 'access_token' });
+    subject_token_type: exchanges.TYPE + 'access_token',
+    exchange_semantics: 'impersonation' }, mine));
   assert.ok(exchanges.issued(passed), passed.text.slice(0, 300));
   const second = await originAfter(passed.json.access_token);
   job.check('7. or exchanged it itself', function () {

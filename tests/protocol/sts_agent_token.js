@@ -73,6 +73,7 @@ const kit = require('./agent_job_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
 const portalSignin = require('./portal_signin.js');
 const registry = require('./sts_applications.js');
+const facts = require('./service_facts.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -1007,6 +1008,9 @@ async function heldNow() {
   const renewed = await token(agent.client, { grant_type: 'refresh_token',
     refresh_token: vault.json.refresh_token });
   issued(renewed, 'the vault\'s refresh');
+  // Product mode revokes what a person was issued when a role of theirs is
+  // taken away. Development narrows it to the scopes still held.
+  const product = await facts.isProduct(BASE + '/admin-api');
   const again = await token(agent.client, { grant_type: 'refresh_token',
     refresh_token: paid.json.refresh_token });
   issued(again, 'the payment\'s refresh');
@@ -1018,8 +1022,8 @@ async function heldNow() {
   const renews = await introspect(refresh, false,
                                   agent.client);
   await member(false, PAYER);
-  const narrowed = await introspect(paid.json.access_token);
-  const renewsLess = await introspect(refresh, false,
+  const narrowed = await introspect(paid.json.access_token, product);
+  const renewsLess = await introspect(refresh, product,
                                       agent.client);
   const emptied = await introspect(payOnly, true);
   await member(false, KEEPER);
@@ -1027,11 +1031,11 @@ async function heldNow() {
   job.check('14. a token has the scopes the person still holds, and is ' +
     'not active with none', function () {
     assert.strictEqual(full.scope, READ_NAME + ' pay');
-    assert.strictEqual(narrowed.active, true, JSON.stringify(narrowed));
-    assert.strictEqual(narrowed.scope, READ_NAME);
+    assert.strictEqual(narrowed.active, !product, JSON.stringify(narrowed));
+    assert.strictEqual(narrowed.scope, product ? undefined : READ_NAME);
     assert.strictEqual(renews.scope.split(' ').length, 2, renews.scope);
     // A refresh token is for no API, so it has what was granted.
-    assert.strictEqual(renewsLess.scope, READ);
+    assert.strictEqual(renewsLess.scope, product ? undefined : READ);
     assert.strictEqual(emptied.active, false, JSON.stringify(emptied));
   });
   job.check('14. nor for an API the person may no longer use', function () {

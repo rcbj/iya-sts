@@ -633,7 +633,7 @@ async function doors(w, agent) {
   const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const itself = 'https://' + keyed + '.example.com/';
   await w.application(keyed, { oauthGrantType: ['client_credentials'],
-    oauthAudience: [itself],
+    oauthAudience: [itself], wstrustAppliesTo: [itself],
     oauthTokenEndpointAuthMethod: 'private_key_jwt',
     oauthJwks: JSON.stringify({ keys: [Object.assign(
       pair.publicKey.export({ format: 'jwk' }),
