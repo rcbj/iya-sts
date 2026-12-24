@@ -563,5 +563,6 @@ module.exports = {
   describe: 'WS-Trust copies an agent projection\'s situation onto ' +
     'the JWT only when each field is a non-empty string (#3028)',
   run: require('./tools/operation_classes').during('op-use=read',
-    require('./tools/delegators_hold_all').during(run))
+    require('./tools/delegators_hold_all').during(
+      require('./tools/agents_all_registered').during(run)))
 };

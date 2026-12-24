@@ -236,18 +236,16 @@ class TransactionTool {
   }
 
   // An action whose arguments are one flat list, as the approved one says
-  // them: a payment's three are members of their own there. A name that is
-  // also one of its details stays a detail, and the member is then missing.
+  // them: a payment's three are members of their own there.
   spread(action, agreed) {
     log.debug("Entering TransactionTool.spread().");
     const out = { operation: action.operation, resource: action.resource,
                   details: Object.assign({}, action.arguments) };
     const has = function (it, name) {
-      return Object.prototype.hasOwnProperty.call(it || {}, name);
+      return Object.prototype.hasOwnProperty.call(it, name);
     };
     PAYMENT.forEach(function (name) {
-      if (has(out.details, name) && has(agreed, name) &&
-          !has(agreed.details, name)) {
+      if (has(out.details, name) && has(agreed, name)) {
         out[name] = out.details[name];
         delete out.details[name];
       }

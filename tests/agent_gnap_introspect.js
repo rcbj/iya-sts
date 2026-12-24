@@ -649,5 +649,6 @@ module.exports = {
   describe: 'GNAP introspection copies situation, subject, actor, ' +
     'relationshipId and sessionId from the stored token only, as ' +
     'non-empty strings (#3028)',
-  run: require('./tools/delegators_hold_all').during(run)
+  run: require('./tools/delegators_hold_all').during(
+      require('./tools/agents_all_registered').during(run))
 };
