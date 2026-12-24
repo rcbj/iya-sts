@@ -1478,6 +1478,10 @@ user's page.
   request's context**: a stream's events run where the stream was made, so the
   second check on one connection would otherwise lose the ambient realm
   (`tests/authzen_ext_authz.js` J).
+* **The issuer is judged at the address the gateway's own request names**, as at
+  every other door, and that is `:authority` here. Envoy sends its cluster's
+  name unless told otherwise, so the examples name the public address. It also
+  offers TLS 1.2 at most by default. Both were found with the real gateway.
 * **A gateway names an application only when it has several**
   (`gatewayApplicationOf()`): its own identifier is always in its scope and is
   not what it asks about.

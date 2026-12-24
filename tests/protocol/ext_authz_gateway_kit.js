@@ -135,8 +135,10 @@ async function play(gateway, jobLog) {
     };
     await gateways.until(name + ' answers with its configuration', 90,
       async function () {
-        return (await client('').request('ping')).status ===
-          HttpStatus.UNAUTHORIZED;
+        const r = await client('').request('ping');
+        assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED,
+                           r.status + ' ' + r.text.slice(0, 300));
+        return true;
       });
 
     // A request that must not arrive, and what its sender is told.

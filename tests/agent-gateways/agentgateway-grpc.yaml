@@ -13,8 +13,8 @@ binds:
     - policies:
         extAuthz:
           host: "@STS_HOST@:@STS_PORT@"
-          policies: &sts
-            backendTLS:
+          policies:
+            backendTLS: &tls
               root: /gateway/ca.pem
               hostname: "@STS_HOST@"
               # The certificate the realm issued to this gateway, which is
@@ -36,7 +36,12 @@ binds:
     - policies:
         extAuthz:
           host: "@RELAY_HOST@:@RELAY_PORT@"
-          policies: *sts
+          policies:
+            # Iya-STS's own address, where the relay's is what is dialled.
+            requestHeaderModifier:
+              set:
+                host: "@STS_HOST@:@STS_PORT@"
+            backendTLS: *tls
           protocol:
             grpc: {}
           failureMode: deny

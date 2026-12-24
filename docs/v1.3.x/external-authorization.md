@@ -68,7 +68,7 @@ http_filters:
     transport_api_version: V3
     failure_mode_allow: false
     grpc_service:
-      envoy_grpc: { cluster_name: iya-sts }
+      envoy_grpc: { cluster_name: iya-sts, authority: "sts.example.com" }
       timeout: 5s
     with_request_body:
       max_request_bytes: 65536
@@ -100,6 +100,7 @@ clusters:
       sni: sts.example.com
       common_tls_context:
         alpn_protocols: ["h2"]
+        tls_params: { tls_maximum_protocol_version: TLSv1_3 }
         tls_certificates:
         - certificate_chain: { filename: /etc/envoy/gateway.crt }
           private_key: { filename: /etc/envoy/gateway.key }
@@ -138,11 +139,30 @@ binds:
       - host: "files.internal:8080"
 ```
 
+If the gateway reaches Iya-STS at another address than its public one, name
+the public one in `policies`, beside `backendTLS`:
+
+```yaml
+            requestHeaderModifier:
+              set:
+                host: "sts.example.com"
+            backendTLS:
+              hostname: "sts.example.com"
+```
+
 **Do not set `cache`.** A kept answer outlives a revocation, and would let an
 approved call through again.
 
 ### What the gateway must be told
 
+- **Iya-STS's own address**, with its port if it is not 443. A token is good
+  only at the address in its `iss`. Where
+  [`global.publicBaseUrl`](configuration.md) is set, that is the address, and
+  otherwise it is the one the gateway's request names. Envoy sends the name of
+  the cluster unless `authority` says otherwise, and every token is then
+  refused as `invalid_token`.
+- **TLS 1.3.** Iya-STS accepts nothing older unless it is configured to, and
+  Envoy offers TLS 1.2 at most unless `tls_maximum_protocol_version` is set.
 - **Send the body, as bytes** (`pack_as_bytes`, `packAsBytes`), and refuse a
   body that is over the limit instead of sending a part of it. Without the
   body Iya-STS cannot know which tool a request calls, and refuses it.
