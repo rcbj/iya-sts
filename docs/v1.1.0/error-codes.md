@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5798** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5802** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -91,15 +91,15 @@ is an ordinary outcome.
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 99
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 303
-* [Management API (`STS-API`)](#sts-api) — 97
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 304
+* [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 122
-* [Account API (`STS-ACCOUNT`)](#sts-account) — 23
+* [Account API (`STS-ACCOUNT`)](#sts-account) — 24
 * [Sign-out (`STS-LOGOUT`)](#sts-logout) — 15
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
 * [Registries (`STS-REG`)](#sts-reg) — 192
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
-* [Reporting (`STS-REPORT`)](#sts-report) — 59
+* [Reporting (`STS-REPORT`)](#sts-report) — 60
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 16
 
 ## STS-HTTP
@@ -426,8 +426,8 @@ Raised from: persistence/.
 | `STS-STORE-0081` | A request worker could not read, by key, the directory rows another worker had written that a dispatched LDAP write was handed in place of the read barrier's change-log pull (#626), so it pulled the whole change log instead, as every write did before. | none — the write waits for the pull and is answered as before |
 | `STS-STORE-0082` | The live readers of the change log could not be read, so no dead process was dropped from the fan-in of merge-own stores this time; nothing is dropped on a failed read, and the next change-log pull tries again a minute later (#618). | none — the fan-in keeps what it held |
 | `STS-STORE-0083` | The store is owed a tuning of schema version 19 (#630) — a table's storage parameters, or the retired btree on sts_minted.written_at — and the role this service dials with does not own the table to make it. Nothing is wrong without it, only slower: run postgres/schema.sql as the owner. | none — the store opens without it |
-| `STS-STORE-0084` | An on-demand minted store (#820) could not read a row or an index from the store through its bridge — a timeout, a refused connection, a thread that failed. The row is answered as absent, which every reader of these stores refuses: a refresh token not found is not honoured. | none |
-| `STS-STORE-0085` | An on-demand minted store (#820) read a row whose sealed body will not open under this process's keys. It is answered as absent. | none |
+| `STS-STORE-0084` | An on-demand minted store (#820) could not read a row or an index from the store through its bridge — a timeout, a refused connection, a thread that failed. The row is answered as absent for that read, which the readers of these stores refuse: a refresh token not found is not honoured. A reader to whom absent would let something in is told the read failed, and refuses: a management, report or account API request is answered 503 (STS-API-0154, STS-REPORT-0064, STS-ACCOUNT-0102). | none |
+| `STS-STORE-0085` | An on-demand minted store (#820) read a row whose sealed body will not open under this process's keys. It is answered as absent, or, as for STS-STORE-0084, the reader is told it could not be read. | none |
 | `STS-STORE-0086` | The front process could not complete the index of an indexed on-demand minted store (#820): a write of its index rows or of the completion mark failed. Nothing is lost — the store stays read back whole at the next start, which tries again. | none |
 | `STS-STORE-0087` | Another process's rows of a store read when its page is drawn (`contributionsOnRead`, #820) could not be read. Nothing is lost: they stay noted and are read at the next refresh, and the page draws what this process already holds. | none |
 | `STS-STORE-0088` | A replicated directory change of a realm this process never came to define waited ten minutes for the realm and was dropped. | — |
@@ -5944,6 +5944,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0990` | A change of a named authorization server was not made, because the claim store could not be asked (#1590). | HTTP 503 { ok: false, errors } |
 | `STS-ADMIN-1132` | A token, or a set holding one, was not restored: it was issued under an OAuth grant that was revoked, and every token of a revoked grant stays refused while the grant's revocation is kept (#1590). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1133` | A token revoke or restore was given a value that is not a jti this realm knows, nor a token it can read a jti out of (an opaque handle it did not issue, an encrypted token that will not open, a JWT with no jti). Nothing was changed, and the action neither kept nor logged the value (#2863). | HTTP 400 (API) or a 303 with error= |
+| `STS-ADMIN-1137` | A token revoke or restore was given a JWT of another realm, or one this service did not issue: no key of this realm signed it and its jti is not recorded here. Nothing was changed. A token is revoked in the realm that issued it, which the answer names where the token's issuer does (#3219). | HTTP 400 (API) or a 303 with error= |
 
 ## STS-API
 
@@ -6050,6 +6051,7 @@ Raised from: mgmt-api/.
 | `STS-API-0145` | A change to how somebody signs in was refused because the administrator did not sign in recently enough. | HTTP 401 (RFC 9470) |
 | `STS-API-0146` | An answer was refused by its response model (STS-API-0139) in a process where every plain object or array inherits an enumerable member: something wrote to Object.prototype or Array.prototype, so every closed model refuses every answer. The log line names the members, once per set of names; the process needs a restart and the write that polluted it a fix. | — |
 | `STS-API-0147` | A remote PEP's decision-record push (POST /admin-api/pep-audit) arrived on a token that does not carry xacml:pep-audit or whose subject is not in the remote PEPs' group (REMOTE_PEPS) now, or a token carrying xacml:pep-audit was presented at another operation (#1827). Refused at the gate itself, so that the separation does not depend on xacml.enforceAccess. | HTTP 403, an error message |
+| `STS-API-0154` | A management API request was refused because the token register, which says which sign-on session the access token was issued on, could not be read, or because the realm that issued the token is gone. Nothing was changed. The failed read is logged as STS-STORE-0084 or STS-STORE-0085. An account that cannot be read refuses the token as a disabled one does (STS-API-0122), and a session that cannot be read as an ended one (STS-API-0126). | HTTP 503 { error: "temporarily_unavailable" } |
 
 ## STS-PORTAL
 
@@ -6213,6 +6215,7 @@ Raised from: account-api/.
 | `STS-ACCOUNT-0021` | A query parameter of an /account-api request held a value its declared type does not, and was refused before the handler ran (#1483). | HTTP 400 with {ok:false, errors} |
 | `STS-ACCOUNT-0022` | An /account-api request carried a custom header that its operation does not declare and no specification or known proxy, CDN or tracing family defines, and was refused before the handler ran (#1483). | HTTP 400 with {ok:false, errors} |
 | `STS-ACCOUNT-0023` | A token was refused because the person it names no longer exists. | HTTP 401 |
+| `STS-ACCOUNT-0102` | An /account-api request was refused because the token register, which says which sign-on session the access token was issued on, could not be read (#3219). The failed read is logged as STS-STORE-0084 or STS-STORE-0085. | HTTP 503 { error: "temporarily_unavailable" } |
 
 ## STS-LOGOUT
 
@@ -6560,6 +6563,7 @@ Raised from: report/.
 | `STS-REPORT-0058` | A /report-api request carried a custom header that its operation does not declare and no specification or known proxy, CDN or tracing family defines, and was refused before the operation ran (#1483). | HTTP 400 {error:invalid_query, error_description} |
 | `STS-REPORT-0059` | A token was refused because the person it names no longer exists. | HTTP 401 |
 | `STS-REPORT-0060` | A stored report definition no longer holds to the Reports API model (a filter naming a parameter longer than 64 characters, saved before #1579 bounded it), so it is answered without its document and parameters, and a run of it is refused for its query. | recorded |
+| `STS-REPORT-0064` | A report API request was refused because the token register, which says which sign-on session the access token was issued on, could not be read. The failed read is logged as STS-STORE-0084 or STS-STORE-0085. An account that cannot be read refuses the token as a disabled one does (STS-REPORT-0012), and a session that cannot be read as an ended one (STS-REPORT-0013). | HTTP 503 { error: "temporarily_unavailable" } |
 
 ## STS-AUDIT
 
