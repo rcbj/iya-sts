@@ -12,7 +12,7 @@ mod plain;
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -121,6 +121,212 @@ async fn a_door_that_had_read_a_session_does_not_put_it_back() {
     }
 }
 
+/// A browser with dora and emil signed in, and the set that holds them.
+struct Browser {
+    plain: Arc<Plain>,
+    sessions: Arc<Sessions>,
+    jar: Jar,
+    emil: String,
+    set: String,
+    _life: Arc<RealmLifecycle>,
+}
+
+impl Browser {
+    fn new() -> Browser {
+        let plain = Plain::new(NOW, true);
+        let (sessions, life) =
+            plain::service(&plain, &StoreHandles::new(), None);
+        let mut jar = Jar::default();
+        sign_in(&sessions, &mut jar, "dora").unwrap();
+        let emil = id_of(&sign_in(&sessions, &mut jar, "emil").unwrap());
+        let sets = sessions.account_sets().store().entries();
+        assert_eq!(sets.len(), 1);
+        later(&plain, 5000.0);
+        Browser {
+            plain,
+            sessions,
+            jar,
+            emil,
+            set: sets[0].0.clone(),
+            _life: life,
+        }
+    }
+
+    /// Another request, done by another thread when `door` reads the clock
+    /// or a setting for the `at`-th time; whether it came to that.
+    async fn during<T>(
+        &mut self,
+        on: bool,
+        at: usize,
+        other: impl FnOnce(&Sessions) + Send + 'static,
+        door: impl FnOnce(&Sessions, &mut Jar) -> T,
+    ) -> (bool, Option<T>) {
+        let there = self.sessions.clone();
+        *self.plain.reads.lock().unwrap() = Some(at);
+        *self.plain.meanwhile.lock().unwrap() = Some(Box::new(move || {
+            std::thread::spawn(move || other(&there)).join().unwrap();
+        }));
+        let work = async { door(&self.sessions, &mut self.jar) };
+        let ended = in_memory(on).run("a request", work, |_| true).await;
+        let answer = match ended {
+            Ended::Committed(answer) => Some(answer),
+            _ => None,
+        };
+        (
+            self.plain.meanwhile.lock().unwrap().take().is_none(),
+            answer,
+        )
+    }
+
+    fn held(&self) -> Option<Value> {
+        self.sessions.account_sets().store().get(&self.set)
+    }
+
+    /// The picker shows them as signed in, in the set the cookie opens or, with
+    /// none, in the one it begins.
+    fn lists(&self, name: &str) -> bool {
+        let asked = self.jar.request();
+        asked.accounts.lock().response_open = true;
+        let shown = self.sessions.browser_accounts(&asked);
+        let all = shown["accounts"].as_array().unwrap();
+        all.iter()
+            .any(|one| one["username"] == name && !one["signedInAt"].is_null())
+    }
+}
+
+type Door = fn(&Sessions, &mut Jar);
+
+fn fay_signs_in(s: &Sessions, jar: &mut Jar) {
+    sign_in(s, jar, "fay").unwrap();
+}
+
+fn the_picker_is_drawn(s: &Sessions, jar: &mut Jar) {
+    s.browser_accounts(&jar.request());
+}
+
+fn dora_is_chosen(s: &Sessions, jar: &mut Jar) {
+    let shown = s.browser_accounts(&jar.request());
+    let all = shown["accounts"].as_array().unwrap();
+    let dora = all.iter().find(|one| one["username"] == "dora");
+    let Some(dora) = dora else {
+        return;
+    };
+    let mut response = Response::default();
+    s.accounts_act(
+        &jar.request(),
+        &mut response,
+        &json!({ "id": "one", "returnTo": "/oauth2/authorize" }),
+        &json!({ "action": "select", "account": dora["key"] }),
+        &|to| to.to_string(),
+    );
+    jar.take(&response);
+}
+
+const DOORS: [(&str, Door); 3] = [
+    ("a sign-in", fay_signs_in),
+    ("the picker", the_picker_is_drawn),
+    ("a choice", dora_is_chosen),
+];
+
+/// Whatever moment of a request another one signs somebody out at, the
+/// browser's set does not list them as signed in again.
+#[tokio::test]
+async fn an_account_signed_out_of_is_not_put_back_into_the_set() {
+    for on in [false, true] {
+        for (name, door) in DOORS {
+            let mut at = 0;
+            loop {
+                let mut b = Browser::new();
+                let emil = b.emil.clone();
+                let out = move |s: &Sessions| {
+                    assert!(s
+                        .end_session_by_id(&emil, "a sign-out", "user")
+                        .is_some());
+                };
+                let (met, done) = b.during(on, at, out, door).await;
+                if !met {
+                    break;
+                }
+                let said = format!("{name}, units {on}, reading {at}");
+                let set = b.held().unwrap();
+                assert!(set["sessions"].get(&b.emil).is_none(), "{said}");
+                if name == "a sign-in" && done.is_some() {
+                    assert!(b.lists("fay"), "{said}: {set}");
+                }
+                at += 1;
+            }
+            assert!(at > 3, "{name}, units {on}: read {at} times");
+        }
+    }
+}
+
+/// A set that is deleted while a request has it in hand stays deleted, and
+/// whoever signs in is in one that the browser's cookie opens.
+#[tokio::test]
+async fn a_set_that_went_is_not_put_back() {
+    for on in [false, true] {
+        for (name, door) in DOORS {
+            let mut at = 0;
+            loop {
+                let mut b = Browser::new();
+                let id = b.set.clone();
+                let goes = move |s: &Sessions| {
+                    s.account_sets().store().delete(&id);
+                };
+                let (met, done) = b.during(on, at, goes, door).await;
+                if !met {
+                    break;
+                }
+                let said = format!("{name}, units {on}, reading {at}");
+                assert!(b.held().is_none(), "{said}");
+                if name == "a sign-in" && done.is_some() {
+                    assert!(b.lists("fay"), "{said}");
+                }
+                at += 1;
+            }
+            assert!(at > 3, "{name}, units {on}: read {at} times");
+        }
+    }
+}
+
+/// The expiry job deletes an empty set, and not one somebody has signed in
+/// with since it looked.
+#[tokio::test]
+async fn a_set_somebody_signs_in_with_is_not_swept() {
+    let (mut at, mut kept) = (0, 0);
+    loop {
+        let mut b = Browser::new();
+        let sessions = b.held().unwrap()["sessions"].clone();
+        for id in sessions.as_object().unwrap().keys() {
+            let out = b.sessions.end_session_by_id(id, "a sign-out", "user");
+            assert!(out.is_some());
+        }
+        // Past the time it remembers them.
+        later(&b.plain, 31.0 * 24.0 * 3_600_000.0);
+        let browser = Arc::new(Mutex::new(b.jar.clone()));
+        let its = browser.clone();
+        let comes = move |s: &Sessions| {
+            sign_in(s, &mut its.lock().unwrap(), "fay").unwrap();
+        };
+        let sweeps = |s: &Sessions, _: &mut Jar| {
+            s.account_sets()
+                .sweep(&mut |sid| s.session_by_id(sid).is_some())
+        };
+        let (met, counts) = b.during(false, at, comes, sweeps).await;
+        let counts = counts.unwrap();
+        if !met {
+            assert_eq!((counts.sets, counts.deleted), (1, 1));
+            assert!(b.held().is_none());
+            break;
+        }
+        b.jar = browser.lock().unwrap().clone();
+        assert!(b.lists("fay"), "reading {at}: {counts:?}");
+        kept += u64::from(b.held().is_some());
+        at += 1;
+    }
+    assert!(kept > 0, "nobody came while it was looked at");
+}
+
 /// One node over a database, whose sessions are stored.
 struct Node {
     sessions: Arc<Sessions>,
@@ -210,6 +416,7 @@ async fn two_nodes(database: Database) {
     std::fs::set_permissions(&kek, mine).unwrap();
     for on in [false, true] {
         ended_on_one(&url, &kek, on).await;
+        one_set_at_two(&url, &kek, on).await;
     }
     std::fs::remove_file(&kek).unwrap();
 }
@@ -264,6 +471,77 @@ async fn ended_on_one(url: &str, kek: &Path, on: bool) {
     let back = |id: &String| three.sessions.session_by_id(id).is_some();
     assert!(!all.iter().any(back), "units {on}: stored again");
     for node in [&one, &two, &Arc::new(three)] {
+        node.persistence.stop().await.unwrap();
+    }
+}
+
+/// One browser at two nodes: emil is signed out of at one while fay signs in
+/// at the other, and both nodes draw the picker.
+async fn one_set_at_two(url: &str, kek: &Path, on: bool) {
+    let one = Arc::new(Node::start(url, kek, on).await);
+    let two = Arc::new(Node::start(url, kek, on).await);
+    for node in [&one, &two] {
+        let mut settings = node.plain.settings.lock().unwrap();
+        settings.insert("authn.multipleAccounts".into(), json!(true));
+    }
+    let mut joined = 0;
+    for round in 0..30 {
+        let said = format!("units {on}, round {round}");
+        let mut jar = Jar::default();
+        let both = || {
+            sign_in(&one.sessions, &mut jar, "dora").unwrap();
+            sign_in(&one.sessions, &mut jar, "emil").unwrap()
+        };
+        let Ended::Committed(emil) = one.request(both).await else {
+            panic!("{said}: the sign-ins were refused");
+        };
+        let emil = id_of(&emil);
+        let row = one.sessions.session_by_id(&emil).unwrap();
+        let set = row["accountSetId"].as_str().unwrap().to_string();
+        two.settle().await;
+        let mut asked = Vec::new();
+        for node in [&one, &one, &two] {
+            let (node, jar) = (node.clone(), jar.clone());
+            asked.push(tokio::spawn(async move {
+                let draws = || node.sessions.browser_accounts(&jar.request());
+                node.request(draws).await;
+            }));
+        }
+        let (at_two, mut its) = (two.clone(), jar.clone());
+        let fay = tokio::spawn(async move {
+            let comes = || sign_in(&at_two.sessions, &mut its, "fay").unwrap();
+            match at_two.request(comes).await {
+                Ended::Committed(fay) => Some(id_of(&fay)),
+                _ => None,
+            }
+        });
+        let out = || {
+            one.sessions
+                .end_session_by_id(&emil, "a sign-out", "user")
+                .is_some()
+        };
+        let out = one.request(out).await;
+        for one in asked {
+            one.await.unwrap();
+        }
+        let fay = fay.await.unwrap();
+        two.settle().await;
+        one.settle().await;
+        two.settle().await;
+        for node in [&one, &two] {
+            let held = node.sessions.account_sets().store().get(&set).unwrap();
+            let lists = |id: &str| held["sessions"].get(id).is_some();
+            if matches!(out, Ended::Committed(true)) {
+                assert!(!lists(&emil), "{said}: put back: {held}");
+            }
+            if let Some(fay) = &fay {
+                assert!(lists(fay), "{said}: lost: {held}");
+                joined += 1;
+            }
+        }
+    }
+    assert!(joined > 0, "units {on}: she was refused every time");
+    for node in [&one, &two] {
         node.persistence.stop().await.unwrap();
     }
 }

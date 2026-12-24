@@ -982,6 +982,27 @@ where
         }
     }
 
+    /// Deletes a row for what it holds, and only while it holds that: whether
+    /// it went. One written since it was looked at is looked at again.
+    // Hot path (a store's own operations): no span.
+    pub fn delete_where(&self, key: &str, test: impl Fn(&V) -> bool) -> bool {
+        if let Some(mine) = self.staged() {
+            // Somebody else's write of it meanwhile refuses the unit.
+            return mine.get(key).is_some_and(|row| test(&row))
+                && self.delete(key);
+        }
+        while let Some(row) = self.part.get(key) {
+            if !test(&row) {
+                return false;
+            }
+            let note = || self.inner.note(&self.realm, key);
+            if self.part.swap(key, &Some(row), None, note) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Every key reported BEFORE the clear: afterwards there is nothing
     /// left to name.
     pub fn clear(&self) {
