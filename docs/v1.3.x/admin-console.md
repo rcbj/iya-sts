@@ -237,7 +237,7 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Act | Held when |
 |---|---|
 | Removing a trust realm | always |
-| Granting an administrator role (`/admin/rbac`, a member of `ADMIN_READ`, `ADMIN_WRITE` or `SECURITY_ADMIN` on `/admin/roles` or a client conferring one, a member of one of their groups, or creating one of those groups with members in it) | always, for those roles |
+| Granting an administrator role (`/admin/rbac`, a member of `ADMIN_READ`, `ADMIN_WRITE` or `SECURITY_ADMIN` on `/admin/roles` or a client conferring one, a member of one of their groups) | always, for those roles |
 | Changing which group holds an administrator role (`admin.readGroup`, `admin.writeGroup`, `admin.securityGroup`) | always, whoever is in the group |
 | Revoking Admin Write or Security Administrator from one of its last two holders | when it would leave fewer than two |
 | Re-keying the Root, an Intermediate's branch or an Issuing CA | always |
@@ -300,6 +300,9 @@ program calling `/admin-api` gets HTTP **202** with `pending: true`,
   administrator role if the role, its group, or the members of a group about
   to hold it have changed since it was asked for: it is listed as `failed`
   (`STS-ADMIN-1140`), and is asked for again.
+* **An administrator role's group is created with nobody in it.** With members
+  the create is refused (`STS-ADMIN-1142`). Each member is added afterwards,
+  and each waits for the second administrator.
 * **Withdraw.** Only the administrator who asked may withdraw the act.
 * **Expiry.** An act nobody decides expires after
   `admin.dualControlLifetimeHours` (24 by default) and never runs. Ask
