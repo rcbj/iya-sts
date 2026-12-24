@@ -182,7 +182,7 @@ async function theConsole(w) {
   });
   const gone = await revokes(w.admin, page, function (serial) {
     return kit.admin(BASE, '/applications/revoke-tls-client-certificate',
-      { application: CLIENT, serialHex: serial, reason: 'superseded' });
+      { application: CLIENT, serialHex: serial, reason: 'cessationOfOperation' });
   });
   check('2. where that row has gone, the reason is on no other', function () {
     assert.deepStrictEqual(gone.after, gone.before.filter(function (row) {

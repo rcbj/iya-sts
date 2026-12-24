@@ -157,7 +157,11 @@ function person(who) {
       return await present('#username') || await seen();
     });
     if (await present('#username')) {
-      await driver.findElement(By.css('#username')).sendKeys(who.username);
+      // The screen holds the name already where the page asked for this person
+      // again, and another name typed after it is another person.
+      const name = await driver.findElement(By.css('#username'));
+      await name.clear();
+      await name.sendKeys(who.username);
       await driver.findElement(By.css('input[name=password]'))
         .sendKeys(who.password);
       await driver.findElement(By.id('kc-login')).click();
