@@ -25,6 +25,7 @@ use std::process::{Child, Command};
 use mysql_async::prelude::Queryable as _;
 use serde_json::{json, Value as Json};
 use sts_guards::databases;
+use sts_oidfed::federation_keys::ROTATE_JOB;
 
 use super::super::LiveDir;
 use super::tests::{product, started, Scratch};
@@ -421,23 +422,27 @@ fn secrets(stack: &Stack) -> Vec<(String, i64)> {
         .collect()
 }
 
-/// The random Kerberos keys of a product realm, made now. The hourly rotation
-/// makes them on its first run, soon after a start and beside this test: a
-/// start that took long enough held two entries the one before it did not.
+/// The random Kerberos keys and the Federation Entity Keys of a product
+/// realm, made now. The hourly rotations make them on their first run, soon
+/// after a start and beside this test: a start that took long enough held
+/// entries the one before it did not.
 async fn keyed(stack: &Stack) {
-    let id = "krb5.krbtgt-rotate";
-    let job = stack.families.jobs().into_iter().find(|job| job.id == id);
-    let context = sts_cluster::schedule::RunContext {
-        realm: "default".into(),
-        run_id: "one".into(),
-        trigger: "test".into(),
-        params: Json::Null,
-        still_owner: std::sync::Arc::new(|| true),
-        now_ms: std::sync::Arc::new(|| {
-            chrono::Utc::now().timestamp_millis() as f64
-        }),
-    };
-    job.unwrap().run.unwrap()(context).await.unwrap();
+    for id in ["krb5.krbtgt-rotate", ROTATE_JOB] {
+        let job = stack.families.jobs().into_iter().find(|job| job.id == id);
+        let context = sts_cluster::schedule::RunContext {
+            realm: "default".into(),
+            run_id: "one".into(),
+            trigger: "test".into(),
+            params: Json::Null,
+            still_owner: std::sync::Arc::new(|| true),
+            now_ms: std::sync::Arc::new(|| {
+                chrono::Utc::now().timestamp_millis() as f64
+            }),
+        };
+        let run = job.unwrap().run.unwrap();
+        let one = stack.registry.default_realm();
+        sts_core::realm::run(one, run(context)).await.unwrap();
+    }
     stack.persistence.flush().await.unwrap();
 }
 
