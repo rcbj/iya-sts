@@ -3464,9 +3464,8 @@ write. **A GROUP's owners likewise** (rcbj, 2026-12-19): `member`,
 `uniqueMember` and `memberUid` of one entry in this realm's `ou=groups`
 (`AdminApi.ownerMayChangeGroupMembers()`), the subject owning it and it
 open to its owners now — and never a console roster group (read, write,
-or the Security Administrator's, refused by DN: `ownership.protectionOf()`
-names `admin.readGroup` and `admin.writeGroup` but NOT
-`admin.securityGroup`). A role's or a group's name is not covered.
+or the Security Administrator's, refused by DN beside
+`ownership.protectionOf()`, which names the three too). A role's or a group's name is not covered.
 `tests/protected_fields.js` D10–D17, and `tests/protocol/sts_portal_owner_edits.js`
 over HTTP. The directory refuses (`STS-LDAP-0308`); `sendJson()` turns any
 4xx answer made after such a refusal into a 403 (`STS-API-0152`), so the
