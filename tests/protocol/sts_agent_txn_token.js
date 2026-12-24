@@ -254,12 +254,14 @@ async function whatItSays(w, agent) {
       assert.notStrictEqual(second.txn, claims.txn);
       assert.strictEqual(second.tctx.session, claims.tctx.session);
     });
-  const rows = await kit.call('GET', BASE + '/admin-api/audit?per=200' +
-    '&action=agent.transaction-token.issued');
-  const row = (rows.json.rows || rows.json.events || []).filter(
-    function (one) {
-      return one.detail && one.detail.txn === claims.txn;
-    })[0];
+  const its = function (one) {
+    return one.detail && one.detail.txn === claims.txn;
+  };
+  const rows = await kit.auditRows(BASE, 'per=200' +
+    '&action=agent.transaction-token.issued', function (all) {
+    return all.some(its);
+  });
+  const row = rows.rows.filter(its)[0];
   job.check('2. the audit log has the txn beside the session, and not the ' +
     'token', function () {
     assert.ok(row, 'no row for ' + claims.txn);

@@ -73,12 +73,15 @@ function denied(r) {
 
 async function audited(action, target) {
   log.debug('Entering audited(). ' + action);
-  const r = await kit.call('GET', API + '/audit?per=200&action=' + action);
-  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
-  log.debug('Leaving audited().');
-  return (r.json.rows || r.json.events || []).filter(function (row) {
+  const its = function (row) {
     return row.target === target;
-  });
+  };
+  const said = await kit.auditRows(BASE, 'per=200&action=' + action,
+    function (all) {
+      return all.some(its);
+    });
+  log.debug('Leaving audited().');
+  return said.rows.filter(its);
 }
 
 async function walk(place) {
