@@ -333,7 +333,6 @@ profilePhoto.cacheFederated
 [feature] directory agent | attribute sources
 
 [feature] directory agent | risk scoring and its datasets
-risk.geoMinimumCount
 
 [feature] directory agent | reports
 report.artifactBytesPerPerson

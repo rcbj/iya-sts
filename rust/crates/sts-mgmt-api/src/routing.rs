@@ -742,6 +742,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RecountPasskeyReport
         | Operation::GetRisk
         | Operation::GetRiskMetrics
+        | Operation::GetGeolocation
         | Operation::UploadRiskDataset
         | Operation::ImportRiskDataset
         | Operation::ActivateRiskDataset
