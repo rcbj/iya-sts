@@ -424,6 +424,16 @@ const JOBS = [
   // assessments than are kept. In a realm of its own. `local: true`: the
   // operations are ours.
   { file: 'sts_agent_risk.js',           browser: false, local: true },
+  // THE SAME IN THE CONSOLE, IN CHROME: an administrator scores and marks an
+  // agent and is refused taking the mark off, a Security Administrator takes
+  // it off, and a person with no role sees nothing. `local: true`: the page
+  // is ours. The realm is removed.
+  { file: 'sts_agent_risk_console.js',   browser: true, local: true },
+  // WHAT TIME DOES TO AN AGENT (#3028): an emailed evidence link after its
+  // fifteen minutes, and an agent in quarantine counted against its
+  // platform's limit once its place is no longer held. In a service the job
+  // starts itself, in memory, whose clock it moves.
+  { file: 'sts_agent_moved_clock.js',    browser: false, local: true },
   // WHO ADMINISTERS AN AGENT, BY THE REALM'S ACCESS-CONTROL POLICY (#3028):
   // an owner, an operator, a stranger and an administrator ask the same
   // thing before and after the policy is edited, and with none deciding.
@@ -3909,6 +3919,12 @@ const LOCAL_HELPERS = [
   // something else: a person, a web application, and agents that hold a
   // delegation. Not a job.
   'agent_exchange_kit.js',
+  // A SERVICE AN AGENT JOB STARTS ITSELF, WITH A CLOCK IT MOVES (#3028). Not
+  // a job.
+  'agent_own_service_kit.js',
+  // THE PEOPLE OF AN AGENT SCENARIO (#3028): each a browser of their own on
+  // the portal or the console. Not a job.
+  'agent_e2e_people.js',
   // THE COMPANION'S AGENT LAB, SET UP FOR A REALM (#3028): its clients with
   // the keys the lab made, their delegations and the tools. Not a job.
   'agent_lab_kit.js',

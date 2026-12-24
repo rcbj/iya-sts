@@ -60,6 +60,8 @@
 //    delegation of one is not used for a token about the other, and the
 //    application's own token is served on its own delegation.
 //
+// 22. A Kerberos ticket exchanged for in a session is on that session's record.
+//
 // SET UP AS AN INSTALLATION IS, so it runs in product mode as well: the tool
 // defines what is delegated as permissions of its API, the person's token is
 // for the web application, which delegates to the APIs, and each API accepts
@@ -116,6 +118,8 @@ const READ_NAME = 'agx.read';
 const WRITE_NAME = 'agx.write';
 const READ = AUDIENCE + READ_NAME;
 const WRITE = AUDIENCE + WRITE_NAME;
+const KERBEROS = 'http://docs.oasis-open.org/wss/' +
+  'oasis-wss-kerberos-token-profile-1.1#GSS_Kerberosv5_AP_REQ';
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const TYPE = 'urn:ietf:params:oauth:token-type:';
 const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -646,6 +650,54 @@ async function readAgain() {
     }
   }
   log.debug('Leaving readAgain().');
+}
+
+// A ticket carries no session claim, so its session's record is the only
+// place that says which one it was issued in.
+async function asTicket() {
+  log.debug('Entering asTicket().');
+  const agent = await agentClient('ticket');
+  await kit.host(BASE, world.alice, agent.client);
+  const spn = 'HTTP/ticket-' + STAMP + '.example.com';
+  const service = 'https://ticket-' + STAMP + '.example.com';
+  await kit.admin(BASE, '/kerberos/principals/create-service', { spn: spn });
+  const listed = await kit.call('GET', BASE + '/admin-api/applications?q=' +
+    encodeURIComponent('ticket-' + STAMP + '.example.com'));
+  const id = (listed.text.match(new RegExp('HTTP/ticket-' + STAMP +
+    '\\.example\\.com@[A-Za-z0-9.-]+')) || [])[0];
+  assert.ok(id, 'the service\'s entry: ' + listed.text.slice(0, 400));
+  await kit.admin(BASE, '/applications/add', { application: id,
+    attribute: 'oauthAudience', value: service });
+  for (const from of [agent.client, WEB]) {
+    await kit.admin(BASE, '/applications/add', { application: from,
+      attribute: 'appAllowedToDelegateTo', value: id });
+  }
+  await kit.admin(BASE, '/applications/add', { application: id,
+    attribute: 'appAllowedToActOnBehalfOf', value: agent.client });
+  const held = await kit.delegate(BASE, world.alice, agent.urn, world.alice,
+    { scopes: [READ], heldScopes: [READ], audiences: [service] });
+  const session = await kit.openSession(BASE, agent.urn, held.id, service);
+  await kit.admin(BASE, '/config/set', {
+    key: 'oauth2.tokenExchangeKerberosOutput', value: true });
+  const r = await exchange(agent.client, await signIn(), {
+    resource: service, scope: READ, requested_token_type: KERBEROS,
+    agent_session: session.id });
+  await kit.admin(BASE, '/config/reset', {
+    key: 'oauth2.tokenExchangeKerberosOutput' });
+  const about = await kit.session(BASE, session.id);
+  job.check('22. a Kerberos ticket an agent exchanged for is an issuance ' +
+    'of its session', function () {
+    assert.strictEqual(r.json.issued_token_type, KERBEROS,
+      r.text.slice(0, 400));
+    const ref = crypto.createHash('sha1').update(Buffer.from(
+      r.json.access_token, 'base64url')).digest('base64');
+    assert.deepStrictEqual(about.correlation.events.filter(function (one) {
+      return one.kind === 'issuance';
+    }).map(function (one) {
+      return one.ref;
+    }), [ref], JSON.stringify(about.correlation.events));
+  });
+  log.debug('Leaving asTicket().');
 }
 
 async function atTheTool() {
@@ -1415,7 +1467,9 @@ async function main() {
   log.debug('Entering main().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'agent tokens (#3028)',
-    overrides: { 'mail.transport': 'off' } });
+    // A KDC of its own, or there is no key to make a ticket with.
+    overrides: { 'mail.transport': 'off', 'krb5.enabled': true,
+                 'krb5.realm': REALM.toUpperCase() + '.TEST' } });
   await kit.classify(BASE);
   await registry.ensurePerson(BASE, ALICE, PASSWORD);
   await registry.ensurePerson(BASE, BOB, PASSWORD);
@@ -1444,6 +1498,7 @@ async function main() {
   await approvals();
   await renewal();
   await sessions();
+  await asTicket();
   await atTheTool();
   await whoIsAnAgent();
   await held();
@@ -1457,7 +1512,7 @@ async function main() {
   await many();
   await formerly();
   await stopped();
-  assert.ok(job.checks >= 80, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 81, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

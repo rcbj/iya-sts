@@ -2437,7 +2437,7 @@ Scope: `admin:read`.
 
 Records a score, which stands in place of every earlier assessment of this agent. A later one by anybody counts again. The agent authorization policy says what a level changes: it may refuse the agent, and it may end its execution sessions.
 
-**Mirrors** `POST /admin/agent-risk/assess` on the admin console.
+**Mirrors** `POST /admin/agent-risk` on the admin console.
 
 Scope: `admin:write`.
 
@@ -2525,7 +2525,7 @@ Scope: `admin:write`.
 
 A Security Administrator's act. The policies decide about the agent again. Its lifecycle does not change: an agent that is suspended stays suspended.
 
-**Mirrors** `POST /admin/agent-risk/clearCompromise` on the admin console.
+**Mirrors** `POST /admin/agent-risk` on the admin console.
 
 Scope: `admin:security`.
 
@@ -2612,7 +2612,7 @@ Scope: `admin:security`.
 
 The agent is suspended, issued nothing, and none of its tokens is accepted until the mark is taken off. Resuming the agent does not take it off, and neither does a low score.
 
-**Mirrors** `POST /admin/agent-risk/compromise` on the admin console.
+**Mirrors** `POST /admin/agent-risk` on the admin console.
 
 Scope: `admin:write`.
 
@@ -3111,7 +3111,7 @@ Scope: `admin:read`.
 
 Puts back one that ended on a new kind of error or on risk, with the runs it had left. That kind of error does not end it again. One that was revoked, or whose date or runs are over, is refused.
 
-**Mirrors** `POST /admin/agent-standing/restore` on the admin console.
+**Mirrors** `POST /admin/agent-standing` on the admin console.
 
 Scope: `admin:write`.
 
@@ -3182,7 +3182,7 @@ Scope: `admin:write`.
 
 Ends it for good. The agent's next request asks the person. A token already issued stays good until it expires.
 
-**Mirrors** `POST /admin/agent-standing/revoke` on the admin console.
+**Mirrors** `POST /admin/agent-standing` on the admin console.
 
 Scope: `admin:write`.
 
@@ -3253,7 +3253,7 @@ Scope: `admin:write`.
 
 Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent-approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.
 
-**Mirrors** `POST /admin/agent-standing/schedule` on the admin console.
+**Mirrors** `POST /admin/agent-standing` on the admin console.
 
 Scope: `admin:write`.
 

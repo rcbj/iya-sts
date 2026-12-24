@@ -21,6 +21,9 @@
 // 6. The governance extension (section 23), off by default: the states it
 //    writes are the register's acts, one it does not allow is refused, and an
 //    owner releases no quarantine.
+// 7. No write over SCIM, by an administrator or by an agent, changes what an
+//    agent counts as while nobody has assessed it, nor its compromise mark,
+//    however the member is spelled.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -89,6 +92,90 @@ async function governance(R, admin, steward, id, register) {
     assert.strictEqual(answers[1], HttpStatus.BAD_REQUEST, answers.join());
   });
   log.debug('Leaving governance().');
+}
+
+// What an agent counts as and its mark are a Security Administrator's, at
+// /admin-api. `writers` are the callers, each holding ADMIN_WRITE, and `own`
+// the agent that one of them is.
+async function riskIsNotHere(R, writers, resource, own) {
+  log.debug('Entering riskIsNotHere().');
+  const target = await writers.administrator('POST', '/Agents',
+    Object.assign({}, resource, { displayName: 'Assessed elsewhere' }));
+  assert.strictEqual(target.status, HttpStatus.CREATED, target.text);
+  const id = target.json.id;
+  const stands = async function (which) {
+    const r = await kit.call('GET', R.base + '/admin-api/agent-risk?agent=' +
+      which);
+    const entry = await kit.call('GET', R.base + '/admin-api/agents?agent=' +
+      which);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    return [r.json.risk.level, r.json.risk.compromised,
+            entry.json.agent.unassessedRisk || ''];
+  };
+  await kit.admin(R.base, '/agents/setUnassessedRisk',
+    { id: id, risk: 'refuse' });
+  await kit.admin(R.base, '/agent-risk/compromise', { agent: id });
+  const before = await stands(id);
+  assert.deepStrictEqual(before.slice(0, 2), ['REFUSE', true]);
+  const values = { unassessedRisk: 'LOW', stsAgentUnassessedRisk: 'LOW',
+    risk: 'LOW', compromised: false, stsAgentCompromised: '' };
+  const said = [];
+  const born = [];
+  for (const who of Object.keys(writers)) {
+    const write = writers[who];
+    const full = Object.assign({}, resource, values, {
+      [EXT]: Object.assign({}, resource[EXT], values) });
+    const answers = [['PUT', await write('PUT', '/Agents/' + id, full)]];
+    for (const name of Object.keys(values)) {
+      for (const path of [name, EXT + ':' + name]) {
+        answers.push([path, await write('PATCH', '/Agents/' + id,
+          patch(path, values[name]))]);
+      }
+    }
+    answers.push(['no path', await write('PATCH', '/Agents/' + id, {
+      schemas: [PATCH], Operations: [{ op: 'replace', value: values }] })]);
+    // A new one that would say HIGH of itself, or that it is compromised.
+    const made = await write('POST', '/Agents', Object.assign({}, full, {
+      displayName: 'Born ' + who, unassessedRisk: 'HIGH', compromised: true,
+      stsAgentUnassessedRisk: 'HIGH', stsAgentCompromised: 'TRUE',
+      [EXT]: Object.assign({}, full[EXT], { unassessedRisk: 'HIGH',
+        compromised: true, stsAgentUnassessedRisk: 'HIGH',
+        stsAgentCompromised: 'TRUE' }) }));
+    answers.push(['POST', made]);
+    if (made.status === HttpStatus.CREATED) {
+      born.push([who].concat(await stands(made.json.id)));
+    }
+    for (const one of answers) {
+      const now = await stands(id);
+      if (JSON.stringify(now) !== JSON.stringify(before)) {
+        said.push(who + ' ' + one[0] + ' ' + one[1].status + ' ' + now);
+      }
+    }
+    log.info(who + ': ' + answers.map((one) => one[0] + ' ' +
+      one[1].status).join(', '));
+  }
+  const mine = await stands(own);
+  for (const name of Object.keys(values)) {
+    const r = await writers.agent('PATCH', '/Agents/' + own,
+      patch(EXT + ':' + name, name === 'compromised' ? true : 'HIGH'));
+    const now = await stands(own);
+    if (JSON.stringify(now) !== JSON.stringify(mine)) {
+      said.push('the agent on itself ' + name + ' ' + r.status + ' ' + now);
+    }
+  }
+  job.check('7. no PUT or PATCH changes what an agent counts as or its ' +
+    'mark', function () {
+    assert.deepStrictEqual(said, []);
+  });
+  job.check('7. and one registered over SCIM has the realm\'s, and no mark',
+    function () {
+      assert.ok(born.some((one) => one[0] === 'administrator'),
+        'the administrator registered none');
+      born.forEach(function (one) {
+        assert.deepStrictEqual(one.slice(1), ['LOW', false, '']);
+      });
+    });
+  log.debug('Leaving riskIsNotHere().');
 }
 
 async function test() {
@@ -295,6 +382,9 @@ async function test() {
     assert.strictEqual(freely.status, HttpStatus.OK,
       freely.text.slice(0, 400));
   });
+
+  await riskIsNotHere(R, { administrator: admin, agent: itself }, resource,
+    id);
 
   const seen = [];
   for (const active of [false, true]) {

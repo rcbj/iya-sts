@@ -3027,8 +3027,9 @@ act: whose entry it names (`entriesNamed()`, `common/agent_stewards.ts`) and
 whether the route or a setting in its body is something that limits agents
 (`common/agent_limits.ts`). **A new first path segment here is refused for an
 agent until it is in `AREAS` of `xacml/agent_limits_policy.ts`**, and an act
-that writes a policy, gives rights or undoes a revocation goes in that file's
-other lists. `tests/agent_limits.js` F2 fails for a segment nobody listed.
+that writes a policy, gives rights, undoes a revocation, or changes what is
+trusted, recorded or accepted goes in that file's other lists.
+`tests/agent_limits.js` F2 fails for a segment nobody listed.
 
 ## THE AGENT OPERATIONS ASK ONE DOOR (#3028, 2026-12-23)
 

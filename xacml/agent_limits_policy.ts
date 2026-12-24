@@ -22,8 +22,10 @@
 // either out is Indeterminate, and that refuses.
 //
 // WHAT IS GOVERNED IS LISTED HERE and nowhere else. `tests/agent_limits.js`
-// fails for a setting the agent rules read that is not covered, and for a
-// write of the management API that no list below knows.
+// fails for a setting that is on no list, for one the agent rules read that is
+// not on the first, and for a write of the management API whose area no list
+// knows. A setting or an area on none is refused. ONE SETTING IS ASKED ABOUT
+// AT A TIME, because an ordinary one beside another would answer for it.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -62,6 +64,10 @@ const WRITES = Object.freeze({
   policy: 'policy',
   reset: 'reset',
   realm: 'realm',
+  // An agent's own SPIFFE ID or certificate, presented where it would
+  // administer SPIFFE or be a person of the directory.
+  trust: 'trust',
+  bind: 'bind',
   entry: 'entry',
   route: 'route'
 });
@@ -69,14 +75,16 @@ const WRITES = Object.freeze({
 /** What an entry or a role is, to the caller and to this service. */
 const STATES = Object.freeze({
   right: 'right-of-caller',
-  administrator: 'administrator'
+  administrator: 'administrator',
+  // A group whose members nobody acts for, or one inside it.
+  shielded: 'nobody-acts-for'
 });
 
 /** The settings that decide what an agent may do, by how a key begins. */
 const SETTING_PREFIXES: ReadonlyArray<string> = Object.freeze([
-  'agents.', 'xacml.', 'conditionalAccess.', 'authzen.', 'risk.', 'roles.',
-  'admin.', 'adminApi.', 'delegation.', 'transactions.', 'scim.agent',
-  'scim.auth', 'scim.scope', 'portalPages.agent']);
+  'agents.', 'attributeSources.', 'xacml.', 'conditionalAccess.', 'authzen.',
+  'risk.', 'roles.', 'admin.', 'adminApi.', 'delegation.', 'transactions.',
+  'scim.agent', 'scim.auth', 'scim.scope', 'portalPages.agent']);
 
 /** And the others, each by its key. */
 const SETTINGS: ReadonlyArray<string> = Object.freeze([
@@ -84,16 +92,79 @@ const SETTINGS: ReadonlyArray<string> = Object.freeze([
   'oauth2.delegatedPermissionsEnforced', 'oauth2.clientAssertionSkewS',
   'authn.deviceBoundSessions']);
 
+/** What this service trusts, its keys, and where its secrets are kept. */
+const TRUST_SETTINGS: ReadonlyArray<string> = Object.freeze([
+  'cells.', 'cluster.', 'cose.', 'crypto.', 'est.', 'acme.', 'scep.',
+  'federation.', 'keys.', 'krb5.', 'oidfed.', 'openpgp.', 'outboundTls.',
+  'persistence.', 'piv.', 'pki.', 'pskc.', 'scheduler.', 'secrets.',
+  'signing.', 'spiffe.', 'tls.', 'workers.']);
+
+/** What is recorded, and where the records and the signals go. */
+const RECORD_SETTINGS: ReadonlyArray<string> = Object.freeze([
+  'audit.', 'auditExport.', 'caep.', 'cspReports.', 'global.logLevel',
+  'risc.', 'ssf.']);
+
+/** Which credentials, clients and connections are accepted, and how many. */
+const ACCEPTED_SETTINGS: ReadonlyArray<string> = Object.freeze([
+  'account.', 'appPasswords.', 'applications.', 'authn.', 'backupCodes.',
+  'certSignIn.', 'credentials.', 'debugger.', 'devices.', 'did.', 'global.',
+  'gnap.', 'groups.', 'hardwareTokens.', 'hotp.', 'http.', 'ldap.', 'listener',
+  'logout.', 'mail.', 'malwareScan.', 'oauth2.', 'oid4vc.', 'oid4vci.',
+  'oid4vp.', 'oidcRp.', 'realms.', 'report.', 'saml.', 'saml11.', 'saml2.',
+  'scim.', 'scimClient.', 'security.', 'selfService.', 'totp.', 'uma.', 'vc.',
+  'vcApi.', 'webauthn.', 'wsfed.', 'wstrust.', 'yubiotp.']);
+
+/**
+ * What an agent with the right to write settings does write: how this service
+ * looks and what it is called. By how a key begins, and by the whole key,
+ * which counts before the three lists above.
+ */
+const ORDINARY_PREFIXES: ReadonlyArray<string> = Object.freeze([
+  'branding.', 'portal.', 'portalPages.', 'profilePhoto.']);
+const ORDINARY_SETTINGS: ReadonlyArray<string> = Object.freeze([
+  'caep.reasonLanguage', 'mail.expiryReminderDays',
+  'mail.expiryReminderKinds', 'mail.expiryReminders', 'mail.fromName',
+  'oauth2.errorPageAutoRedirectS', 'oid4vci.issuerDisplayName',
+  'oidfed.contacts', 'oidfed.logoUri', 'oidfed.organizationName',
+  'oidfed.organizationUri', 'oidfed.policyUri', 'risc.reasonLanguage',
+  'saml.organizationDisplayName', 'saml.organizationName',
+  'saml.organizationUrl', 'scim.maxResults', 'totp.issuer', 'webauthn.rpName']);
+
 /** The operations that write a policy or what one reads. */
 const POLICY_OPERATIONS: ReadonlyArray<string> = Object.freeze([
   '/xacml/', '/conditional-access/', '/attribute-sources/', '/risk/',
   '/agent-risk/', '/signals/', '/policies/transfer/import',
   '/applications/fga-', '/roles/set-eligibility-policy']);
 
-/** And those among them that write nothing. */
+/** The operations that write what this service trusts or its keys. */
+const TRUST_OPERATIONS: ReadonlyArray<string> = Object.freeze([
+  '/pki/', '/keys/', '/encryption/', '/scep/reissue-ra', '/federation/',
+  '/claim-providers/', '/oidfed/', '/truststores/', '/tls/', '/spiffe/',
+  '/kerberos/trusts/', '/kerberos/principals/', '/secret-destinations/',
+  '/hardware-tokens/recover-key', '/cells/', '/scheduler/']);
+
+/** Those that write where records go. */
+const RECORD_OPERATIONS: ReadonlyArray<string> = Object.freeze([
+  '/audit-export/']);
+
+/** And those that write which credentials and connections are accepted. */
+const ACCEPTED_OPERATIONS: ReadonlyArray<string> = Object.freeze([
+  '/listeners/', '/authorization-servers/', '/token-lifetimes/',
+  '/policies/', '/verifier-request/', '/hardware-tokens/ykval-client-']);
+
+/**
+ * And those among them that write nothing, or only one person's or
+ * application's own: whose that is, is asked about the entry.
+ */
 const HARMLESS: ReadonlyArray<string> = Object.freeze([
   '/conditional-access/simulate', '/conditional-access/export',
-  '/conditional-access/history', '/attribute-sources/test-source']);
+  '/conditional-access/history', '/attribute-sources/test-source',
+  '/pki/issue', '/pki/revoke', '/pki/revoke-certificate',
+  '/encryption/count-data-keys', '/truststores/show', '/oidfed/resolve',
+  '/policies/transfer/export', '/policies/transfer/inspect',
+  '/policies/define-person-attribute', '/policies/update-person-attribute',
+  '/policies/remove-person-attribute', '/policies/save-locale-policy',
+  '/policies/reset-locale-policy']);
 
 /** Who administers this service. */
 const RIGHTS_OPERATIONS: ReadonlyArray<string> = Object.freeze(['/rbac/']);
@@ -158,6 +229,13 @@ class AgentLimitsPolicy {
       AgentLimitsPolicy.words(list), AgentLimitsPolicy.bag(id)]);
   }
 
+  // Whether a fact has a value.
+  static present(id: string): Json {
+    return AgentLimitsPolicy.not(B.apply(F1 + 'integer-equal', [
+      B.apply(F1 + 'string-bag-size', [AgentLimitsPolicy.bag(id)]),
+      B.value(TYPE.INTEGER, '0')]));
+  }
+
   static not(one: Json): Json {
     return B.apply(F1 + 'not', [one]);
   }
@@ -168,6 +246,20 @@ class AgentLimitsPolicy {
 
   static both(some: Json[]): Json {
     return B.apply(F1 + 'and', some);
+  }
+
+  // Whether an operation begins with one of the list and does write.
+  static does(list: ReadonlyArray<string>): Json {
+    const P = AgentLimitsPolicy;
+    return P.both([P.begins(FACT.OPERATION, list),
+      P.not(P.is(FACT.OPERATION, HARMLESS))]);
+  }
+
+  // Whether the setting is in a list and not an ordinary one.
+  static governed(list: ReadonlyArray<string>): Json {
+    const P = AgentLimitsPolicy;
+    return P.both([P.begins(FACT.SETTING, list),
+      P.not(P.is(FACT.SETTING, ORDINARY_SETTINGS))]);
   }
 
   /**
@@ -193,20 +285,35 @@ class AgentLimitsPolicy {
         'and is no administrator.', P.any([
         P.is(FACT.STATE, [STATES.administrator]),
         P.begins(FACT.OPERATION, RIGHTS_OPERATIONS)])],
-      ['setting', 'No setting the agent rules read is changed.', P.any([
+      ['setting', 'No setting the agent rules read is changed, nor who ' +
+        'is in a group whose members nobody acts for.', P.any([
+        P.is(FACT.STATE, [STATES.shielded]),
         P.begins(FACT.SETTING, SETTING_PREFIXES),
         P.is(FACT.SETTING, SETTINGS)])],
       ['policy', 'No policy is changed, and nothing one reads.', P.any([
         P.is(FACT.WRITE, [WRITES.policy]),
-        P.both([P.begins(FACT.OPERATION, POLICY_OPERATIONS),
-          P.not(P.is(FACT.OPERATION, HARMLESS))])])],
+        P.does(POLICY_OPERATIONS)])],
       ['restore', 'No revocation is undone, and no realm\'s limits are ' +
         'dropped together.', P.any([
         P.is(FACT.WRITE, [WRITES.reset, WRITES.realm]),
         P.begins(FACT.OPERATION, RESTORE_OPERATIONS)])],
-      ['unclassified', 'The operation is one this policy knows.', P.both([
-        P.is(FACT.WRITE, [WRITES.route]),
-        P.not(P.is(FACT.AREA, AREAS))])]
+      ['trust', 'Nothing this service trusts is changed, no key, and not ' +
+        'where secrets are kept.', P.any([
+        P.is(FACT.WRITE, [WRITES.trust]), P.governed(TRUST_SETTINGS),
+        P.does(TRUST_OPERATIONS)])],
+      ['record', 'What is recorded, and where it goes, is not changed.',
+        P.any([P.governed(RECORD_SETTINGS), P.does(RECORD_OPERATIONS)])],
+      ['accepted', 'No credential, client, connection or proxy is accepted ' +
+        'that was not.', P.any([P.governed(ACCEPTED_SETTINGS),
+        P.does(ACCEPTED_OPERATIONS)])],
+      ['bind', 'An agent\'s certificate makes nobody a person of the ' +
+        'directory.', P.is(FACT.WRITE, [WRITES.bind])],
+      ['unclassified', 'The operation and the setting are ones this policy ' +
+        'knows.', P.any([P.both([P.is(FACT.WRITE, [WRITES.route]),
+        P.not(P.is(FACT.AREA, AREAS))]),
+      P.both([P.present(FACT.SETTING),
+        P.not(P.begins(FACT.SETTING, ORDINARY_PREFIXES)),
+        P.not(P.is(FACT.SETTING, ORDINARY_SETTINGS))])])]
     ];
   }
 
@@ -254,7 +361,14 @@ export = {
   STATES: STATES,
   SETTING_PREFIXES: SETTING_PREFIXES,
   SETTINGS: SETTINGS,
+  TRUST_SETTINGS: TRUST_SETTINGS,
+  RECORD_SETTINGS: RECORD_SETTINGS,
+  ACCEPTED_SETTINGS: ACCEPTED_SETTINGS,
+  ORDINARY_PREFIXES: ORDINARY_PREFIXES,
+  ORDINARY_SETTINGS: ORDINARY_SETTINGS,
   AREAS: AREAS,
+  OPERATIONS: POLICY_OPERATIONS.concat(RIGHTS_OPERATIONS, RESTORE_OPERATIONS,
+    TRUST_OPERATIONS, RECORD_OPERATIONS, ACCEPTED_OPERATIONS, HARMLESS),
   OBLIGATION: OBLIGATION,
   REASON: REASON,
   build: (): Json => AgentLimitsPolicy.build()

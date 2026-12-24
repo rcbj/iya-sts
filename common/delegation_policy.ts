@@ -1409,5 +1409,6 @@ export = {
   resolveTarget: slot.forward('resolveTarget'),
   applicationFor: slot.forward('applicationFor'),
   partyFacts: slot.forward('partyFacts'),
-  subjectProtected: slot.forward('subjectProtected')
+  subjectProtected: slot.forward('subjectProtected'),
+  protectedGroupKeys: slot.forward('protectedGroupKeys')
 };

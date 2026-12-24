@@ -5704,6 +5704,10 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0687` | An agent asked over the management API to undo a revocation, to reset every setting at once or to remove a realm. Nothing was written (#3028). | HTTP 403 |
 | `STS-AGENT-0688` | An agent asked for a write of the management API that the built-in policy about what limits agents does not know. Nothing was written (#3028). | HTTP 403 |
 | `STS-AGENT-0689` | An agent's write was refused because who asked, or what the write would change, could not be read, or the built-in policy about what limits agents gave no answer. Nothing was written (#3028). | HTTP 403 |
+| `STS-AGENT-0690` | An agent asked over the management API to change what this service trusts, one of its keys or authorities, a federation, a truststore, SPIFFE, or where secrets are kept, or presented its SVID to administer SPIFFE. Nothing was written (#3028). | HTTP 403 |
+| `STS-AGENT-0691` | An agent asked over the management API to change what is recorded, or where the records and the signals are sent. Nothing was written (#3028). | HTTP 403 |
+| `STS-AGENT-0692` | An agent asked over the management API to change which credentials, clients, connections or proxies this service accepts. Nothing was written (#3028). | HTTP 403 |
+| `STS-AGENT-0693` | A SASL EXTERNAL bind presented a certificate that is a credential of an agent, or whose agent could not be read, and was refused (#3028). | LDAP 49 invalidCredentials |
 | `STS-AGENT-0694` | An OAuth client was not recorded on an agent, because the tokens it already held could not be revoked. Nothing was changed (#3028). | — |
 | `STS-AGENT-0700` | An agent in quarantine was to be changed or taken out of it by somebody who may not. Only an administrator releases one, and its entry is frozen until then (#3028). | — |
 | `STS-AGENT-0701` | The deputy named for an agent is not one enabled person of the realm, or is the agent's owner (#3028). | — |
