@@ -428,24 +428,16 @@ class AgentsPage {
       '</label> ';
     // An end is not made weaker: expired, then revoked, then terminated.
     const ended = ['revoked', 'terminated'].indexOf(agent.lifecycle);
-    const buttons = AgentsPage.form(id, 'activate', reason,
-        t.html('consoleAgents.activate')) +
-      AgentsPage.form(id, 'suspend', reason,
-        t.html('consoleAgents.suspend')) +
+    // One act on a line, with the reason that is its own.
+    const act = (name: string, danger?: boolean): string =>
+      '<div class="formrow">' + AgentsPage.form(id, name, reason,
+        t.html('consoleAgents.' + name), danger) + '</div>';
+    const buttons = act('activate') + act('suspend') +
       // Lifting a restriction is an act of its own, never a resume.
-      (agent.lifecycle === 'restricted' ?
-        AgentsPage.form(id, 'unrestrict', reason,
-          t.html('consoleAgents.unrestrict')) :
-        AgentsPage.form(id, 'resume', reason,
-          t.html('consoleAgents.resume')) +
-        AgentsPage.form(id, 'restrict', reason,
-          t.html('consoleAgents.restrict'))) +
-      (ended >= 0 ? '' : AgentsPage.form(id, 'expire', reason,
-        t.html('consoleAgents.expire'))) +
-      (ended > 0 ? '' : AgentsPage.form(id, 'revoke', reason,
-        t.html('consoleAgents.revoke'), true)) +
-      AgentsPage.form(id, 'terminate', reason,
-        t.html('consoleAgents.terminate'), true);
+      (agent.lifecycle === 'restricted' ? act('unrestrict')
+        : act('resume') + act('restrict')) +
+      (ended >= 0 ? '' : act('expire')) +
+      (ended > 0 ? '' : act('revoke', true)) + act('terminate', true);
     return WebKit.frame(buttons);
   }
 
