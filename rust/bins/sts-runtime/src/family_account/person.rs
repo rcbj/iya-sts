@@ -8,7 +8,10 @@
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, known, ErrorCode};
+use sts_core::log::tag;
+use sts_core::time::now_ms_f64;
 use sts_credentials::limits::Limit;
+use sts_crypto::secrets::verify_secret;
 use sts_directory::Directory;
 use sts_http::i18n;
 use sts_mgmt_api::account::{refuse, Asked, Out};
@@ -18,11 +21,15 @@ use tokio::runtime::Handle;
 
 use super::secrets::detail;
 use super::Account;
-use crate::admin_api::PersonWriter;
+use crate::admin_api::{PendingName, PersonWriter, NOT_A_LINK};
 use crate::family_delegation::delegates::Delegates;
+use crate::family_federation::people::Alone;
 
 /// `pseudonym_rules`' `CAP`.
 const PSEUDONYMS: usize = 8;
+
+/// What the claim on a person's name is filed under, whoever creates one.
+const USERNAME: &str = "directory.username";
 
 /// `PortalProperties.SEARCH_MIN`, and `LdapProperties`' most answered.
 const SEARCH_MIN: usize = 3;
@@ -221,6 +228,133 @@ impl Account {
         Some(Out::ok(
             json!({ "ok": true, "message": self.said(who, key) }),
         ))
+    }
+
+    /// `GET /account-api/verify-pseudonym` and its `POST`
+    /// (`PortalPseudonyms.verify()`): the link checked, and with `spend` the
+    /// name it is for made one the person signs in with. The link is the
+    /// credential, so every way it fails is told the same sentence.
+    ///
+    /// The name is claimed from every node, as whoever creates a person of
+    /// that name claims it, and the link is spent in the act that adds it:
+    /// of two requests that carry it, one does.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn verify_pseudonym(
+        &self,
+        asked: &Asked<'_>,
+        spend: bool,
+    ) -> Out {
+        let (who, token) = if spend {
+            (asked.said("user"), asked.said("token"))
+        } else {
+            let sent = asked.headers.get("x-link-token");
+            let sent = sent.and_then(|v| v.to_str().ok()).unwrap_or("");
+            (asked.asked("user").to_string(), sent.to_string())
+        };
+        let who = who.trim();
+        let refused = |status, code, why: &str| {
+            let view = json!({ "view": { "refused": why } });
+            refuse(status, code, why.into(), view)
+        };
+        let limits = &self.shared.deps.limits;
+        let allowed = Handle::current().block_on(limits.attempt_shared(
+            "mail-verify",
+            asked.address,
+            who,
+            &Limit::default(),
+        ));
+        if !allowed.ok() {
+            let code = allowed.code.unwrap_or(codes::STS_HTTP_0017);
+            return refused(429, code, &detail(&allowed));
+        }
+        let Some(link) = self.pending_name(who, &token) else {
+            return refused(400, codes::STS_PORTAL_0624, NOT_A_LINK);
+        };
+        if !spend {
+            return Out::ok(json!({ "address": link.address,
+                                   "username": who, "token": token }));
+        }
+        let added = self.confirm_name(who, &link);
+        if added["ok"] != json!(true) {
+            // Somebody who is gone has no link either.
+            let code = known(added["code"].as_str().unwrap_or(""))
+                .unwrap_or(codes::STS_PORTAL_0624);
+            let why = added["sentence"].as_str().unwrap_or(NOT_A_LINK);
+            let status = if code == codes::STS_LDAP_0093 {
+                503
+            } else {
+                400
+            };
+            return refused(status, code, why);
+        }
+        let view = json!({ "verified": true, "address": link.address,
+                           "username": who });
+        Out::ok(json!({ "ok": true, "view": view }))
+    }
+
+    /// `pseudonymTokenMatches()`: the link this person's entry waits for,
+    /// where it is this one and has not ended.
+    fn pending_name(&self, who: &str, token: &str) -> Option<PendingName> {
+        if who.is_empty() || token.is_empty() {
+            return None;
+        }
+        let held = self.shared.door.read(|tree, r| {
+            let one = tree.locate(r, who)?;
+            tree.is_person_dn(r, &one.dn)
+                .then(|| PendingName::of(one))?
+        })??;
+        let ends = held.expires.trim().parse::<f64>().unwrap_or(0.0);
+        // Written so that what is no number has ended.
+        if !(ends >= now_ms_f64()) {
+            return None;
+        }
+        let fold = held.address.trim().to_lowercase();
+        let said = format!("{token}\n{fold}");
+        verify_secret(&said, &held.hash).then_some(held)
+    }
+
+    // The name added, and its link gone with it, or why not.
+    fn confirm_name(&self, who: &str, link: &PendingName) -> Json {
+        let undecided = || {
+            json!({ "ok": false, "code": codes::STS_LDAP_0093.as_str(),
+                    "sentence": "Whether that name is already taken could \
+                                 not be decided." })
+        };
+        let door = &self.shared.door;
+        // Whoever has the claim may be waiting for the turn.
+        let _turn = sts_core::unit::inside().then(|| door.turn());
+        let fold = link.address.trim().to_lowercase();
+        let alone =
+            Alone::take(&self.shared, &Handle::current(), USERNAME, &fold);
+        let _alone = match alone {
+            Ok(alone) => alone,
+            Err(why) => {
+                tracing::warn!(
+                    "{}account-api: a sign-in name was not confirmed: {why}",
+                    tag(codes::STS_LDAP_0093)
+                );
+                return undecided();
+            }
+        };
+        let done = door.act(
+            |dir| {
+                let writer = PersonWriter {
+                    dir: dir.clone(),
+                    mode: self.shared.deps.mode.clone(),
+                    selected: self.shared.deps.selected.clone(),
+                };
+                let address = &link.address;
+                let done =
+                    writer.change_pseudonyms(who, "add", address, Some(link));
+                if done["ok"] == json!(true) {
+                    Ok(done)
+                } else {
+                    Err(done)
+                }
+            },
+            undecided,
+        );
+        done.unwrap_or_else(|why| why)
     }
 
     // ---- who may act for them ---------------------------------------------

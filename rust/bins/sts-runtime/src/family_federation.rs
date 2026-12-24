@@ -22,6 +22,7 @@ pub(crate) mod connect;
 mod console;
 mod consumer_answer;
 mod dial;
+mod evidence;
 mod fapi;
 mod finish;
 mod groups;
@@ -111,6 +112,8 @@ pub struct Federation {
     /// Said when a relationship was registered at its partner.
     registered: tokio::sync::Notify,
     me: Weak<Federation>,
+    /// Which client certificates were written and presented.
+    evidence: evidence::Evidence,
     /// The runtime, for what follows a write made on any thread.
     rt: OnceLock<Handle>,
 }
@@ -317,6 +320,7 @@ impl Federation {
         let live = shared.deps.live.clone();
         let me = Arc::new_cyclic(|me| Federation {
             me: me.clone(),
+            evidence: evidence::Evidence::default(),
             registered: tokio::sync::Notify::new(),
             stores,
             begin,

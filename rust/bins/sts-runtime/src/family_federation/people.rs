@@ -35,6 +35,7 @@ use tokio::runtime::Handle;
 use super::ports::{entry_of, record_of, relationship, relationships_in};
 use super::{Federation, Turns};
 use crate::admin_api::LiveDir;
+use crate::family::Shared;
 
 const CLAIM: &str = "federation.people";
 // How long whoever has it may take, where it never says that it is done.
@@ -62,7 +63,7 @@ pub(super) struct Relinked {
 ///
 /// The registers' turn is taken before it, never after: a holder that waited
 /// for the turn would wait for whoever has the turn and waits for this.
-pub(super) struct Alone {
+pub(crate) struct Alone {
     claims: Arc<dyn Claims>,
     persistence: Arc<Persistence>,
     rt: Handle,
@@ -78,31 +79,36 @@ impl Drop for Alone {
         self.rt.block_on(async {
             if let Err(e) = self.persistence.settle_writes().await {
                 // It is owed to the store still, and the answer waits for it.
-                tracing::warn!("federation: a person is not stored yet: {e}");
+                tracing::warn!("directory: a person is not stored yet: {e}");
             }
             self.claims.release(&handle).await;
         });
     }
 }
 
-impl Federation {
-    /// Takes it, or says why it could not be had.
-    #[tracing::instrument(level = "debug", skip(self, rt))]
-    pub(super) fn alone(&self, rt: &Handle, id: &str) -> Result<Alone, String> {
-        let deps = &self.shared.deps;
+impl Alone {
+    /// Takes `id` of a claim's scope, or says why it could not be had.
+    #[tracing::instrument(level = "debug", skip(shared, rt))]
+    pub(crate) fn take(
+        shared: &Shared,
+        rt: &Handle,
+        scope: &str,
+        id: &str,
+    ) -> Result<Alone, String> {
+        let deps = &shared.deps;
         let here = realm::current_id();
         let patience = deps.persistence.may_wait(unit::time()).min(PATIENCE);
         let until = Instant::now() + patience;
         let claims = &deps.claims;
         let claim = rt.block_on(async {
             loop {
-                match claims.claim(CLAIM, id, &here, CLAIM_MS).await {
+                match claims.claim(scope, id, &here, CLAIM_MS).await {
                     Ok(claim) => return Ok(claim),
                     Err(ClaimRefused::Store(why)) => {
                         // An answer carries what this says, and not what the
                         // store did.
                         tracing::error!(
-                            "{}federation: whether another node is writing \
+                            "{}directory: whether another node is writing \
                              somebody could not be asked: {why}",
                             tag(codes::STS_CLUSTER_0013)
                         );
@@ -125,7 +131,7 @@ impl Federation {
         let time = unit::time().at_most(READ_WITHIN);
         rt.block_on(deps.persistence.caught_up(time))
             .map_err(|behind| behind.to_string())?;
-        self.shared.door.refresh();
+        shared.door.refresh();
         if unit::inside() {
             // What is written is stored when the operation is, or never.
             mine.handle = None;
@@ -144,6 +150,14 @@ impl Federation {
             });
         }
         Ok(mine)
+    }
+}
+
+impl Federation {
+    /// [`Alone`] in one relationship, or why it could not be had.
+    #[tracing::instrument(level = "debug", skip(self, rt))]
+    pub(super) fn alone(&self, rt: &Handle, id: &str) -> Result<Alone, String> {
+        Alone::take(&self.shared, rt, CLAIM, id)
     }
 
     /// `writeFederationLink()`: the value given to a person, or taken away.
@@ -411,6 +425,7 @@ impl WriteObserver for Federation {
     // Called for every write of a directory, perhaps under a lock of the
     // writer's: what follows is done once it is stored. No span.
     fn wrote(&self, realm: &str, writes: Vec<EntryWrite>) {
+        self.evidence.overwritten(&writes);
         let gone = taken(&writes);
         if gone.is_empty() {
             return;

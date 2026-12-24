@@ -29,7 +29,10 @@ use std::sync::Arc;
 use sts_core::ordered::Ordered;
 use sts_crypto::wss_keys::wss_certificate_handles;
 use sts_ldap::service_dn::normalize_dn;
-use sts_store::codec::{certificate_digests_of, CERTIFICATE_ATTRIBUTES};
+use sts_store::codec::{
+    certificate_digests_of, granting_group_keys_of, CERTIFICATE_ATTRIBUTES,
+    GRANTING_ATTRIBUTES,
+};
 
 use crate::directory::Directory;
 use crate::entry::{Entry, EntryExt};
@@ -106,9 +109,16 @@ pub enum Field {
     /// The lower-case name of an attribute an application has a value of,
     /// for the few that are asked for so ([`APPLICATION_HAS`]).
     ApplicationHas,
+    /// What an entry names a group by that is given something for being it
+    /// (`grantingGroupKeysOf()`, Node's `grantinggroup`): a name trimmed and
+    /// lower-cased, a DN also normalised.
+    GrantingGroup,
+    /// Each `cn` after the one [`Field::CommonName`] files, trimmed and
+    /// lower-cased.
+    OtherCommonName,
 }
 
-const FIELDS: usize = 24;
+const FIELDS: usize = 26;
 
 /// The attributes [`Field::ApplicationValue`] files. An application is
 /// looked for by each at a request, so none may cost the number of them.
@@ -399,6 +409,19 @@ fn postings(entry: &Entry) -> Vec<Posting> {
         put(Field::CertificateBinding, one);
     }
     put(Field::CommonName, Directory::group_name(entry));
+    for v in entry.values("cn").iter().skip(1) {
+        put(Field::OtherCommonName, folded(v));
+    }
+    // Read only where one is held: nearly every entry holds none.
+    if GRANTING_ATTRIBUTES
+        .iter()
+        .any(|a| !entry.values(a).is_empty())
+    {
+        for key in granting_group_keys_of(&entry.attributes) {
+            put(Field::GrantingGroup, normalize_dn(Some(&key)));
+            put(Field::GrantingGroup, key);
+        }
+    }
     let key = normalize_dn(Some(&entry.dn));
     for dn in above(&key).filter(|dn| dn.starts_with("ou=")) {
         if !dn.starts_with("ou=users,") && !dn.starts_with("ou=groups,") {
