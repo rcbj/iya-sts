@@ -57,6 +57,8 @@
 //   R4. a JWT inside OnBehalfOf is not the requester's credential: with
 //       nothing in the security header product still refuses
 //       (STS-WSTRUST-0009).
+//   R5. a JWT that names a key (`cnf`) is accepted in product only on the
+//       connection made with the certificate it is bound to;
 //
 // AND AN APPLICATION AUTHENTICATES AS ITSELF, WITH NO PERSON ENTRY (#519,
 // section S; rcbj: no service account beside the application):
@@ -109,6 +111,8 @@ delete process.env.CONFIG_FILE;
 // An address compared by parsing it, not searched for as text
 // (`protocol/url_match.js`).
 const urls = require('./protocol/url_match.js');
+const nodeCrypto = require('crypto');
+
 const config = require('../common/config');
 const realms = require('../common/realms');
 const HttpStatus = require('../common/http_status');
@@ -713,6 +717,50 @@ function jwtCredential(t) {
               'R4 (product). a JWT inside OnBehalfOf is not the requester\'s ' +
               'credential', r.status + ' ' + r.errorCode + ' ' +
               String(r.body).slice(0, 300));
+      // R5. A JWT that names a key is a credential with proof of that key.
+      const der = Buffer.from('wj-r5-certificate');
+      const socket = function (raw) {
+        log.debug("Entering socket().");
+        log.debug("Leaving socket().");
+        return { authorized: false, getPeerCertificate: function () {
+          return { raw: raw };
+        } };
+      };
+      const thumbprint = nodeCrypto.createHash('sha256').update(der)
+        .digest('base64url');
+      const bound = function (jti, cnf, raw) {
+        log.debug("Entering bound(). " + jti);
+        log.debug("Leaving bound().");
+        return inMode(m, function () {
+          return wstrust.handleRst(
+            rst(bst(sign(Object.assign({}, base, { jti: jti, cnf: cnf }))),
+                BACK, about, JWT),
+            'application/soap+xml',
+            { base: AS_BASE,
+              connection: { socket: raw ? socket(raw) : null } });
+        });
+      };
+      const x5t = { 'x5t#S256': thumbprint };
+      [['no certificate on the connection', x5t, null],
+       ['another certificate on the connection', x5t,
+        Buffer.from('wj-r5-another')],
+       ['a DPoP key', { jkt: thumbprint }, der],
+       ['a certificate and a DPoP key', Object.assign({ jkt: 'k' }, x5t),
+        der],
+       ['a cnf that is no object', 'x', der]].forEach(function (one, i) {
+        r = bound('wj-r5-' + i, one[1], one[2]);
+        t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+                r.errorCode === 'STS-WSTRUST-0088' &&
+                /wst:FailedAuthentication</.test(String(r.body)),
+                'R5a (product). a bound JWT is refused with ' + one[0],
+                r.status + ' ' + r.errorCode + ' ' +
+                String(r.body).slice(0, 300));
+      });
+      r = bound('wj-r5-ok', x5t, der);
+      t.check(r.status === HttpStatus.OK && jwtOf(r).verified,
+              'R5b (product). a certificate-bound JWT is accepted on the ' +
+              'connection made with its certificate', r.status + ' ' +
+              r.errorCode + ' ' + String(r.body).slice(0, 300));
     }
   });
   log.debug("Leaving jwtCredential().");
