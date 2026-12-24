@@ -380,8 +380,9 @@ account in the portal: a person cannot delegate `account:manage`.
 **An agent works in one realm.** A person who administers the default realm
 reaches every realm's management API with one token. An agent does not: a token
 of an agent of the default realm is answered `401` by every other realm's
-management API, whatever roles the agent holds. To have an agent work in another
-realm, register it there.
+management API and reports API, whatever roles the agent holds, and so is one an
+agent uses for a person. To have an agent work in another realm, register it
+there.
 
 The people, groups, and roles in this list are refused over SCIM and the account
 API as well. This rule is built in. It is not part of the access-control
