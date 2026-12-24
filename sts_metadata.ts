@@ -6492,6 +6492,13 @@ const ENDPOINTS: EndpointEntry[] = [
           'its default. A service-wide use case is assigned from the default ' +
           'realm only. Needs admin:write. Written to ou=truststores, so a ' +
           'change survives a restart.' },
+  { path: '/admin-api/pki/run', group: 'Management API',
+    name: 'One hierarchy act that runs after its answer',
+    specs: ['openapi'],
+    what: 'NON-SPEC. A `build`, `build-scope` or `recertify` sent with ' +
+          '`async` answers 201 with a `runId`; this answers that run: ' +
+          'queued, running, done or failed, and once it is over what the ' +
+          'act answered. Only this realm\'s runs.' },
   { path: '/admin-api/pki/:action', group: 'Management API',
     name: 'Build a hierarchy, issue a key pair, author a certificate',
     specs: ['rfc5280'],

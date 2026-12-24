@@ -639,6 +639,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Erneuert die Root, dann jede Intermediate, dann jede Issuing CA innerhalb ihrer Vorlaufzeit (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) mit demselben Schlüssel und Subject, sodass alles, was sie signiert hat, weiterhin verifiziert wird. Eine erneuerte Root wird neben der ersetzten veröffentlicht, bis diese abläuft. Eine importierte CA erneuert ihr Betreiber."
   },
+  "sched.jobs.pki.hierarchy-now.title": {
+    "en": "36462b9b489f6bd8",
+    "text": "Neubau der Zertifizierungsstelle, von Hand"
+  },
+  "sched.jobs.pki.hierarchy-now.describe": {
+    "en": "d19ae5a61740246e",
+    "text": "Baut die Zertifizierungsstelle des Bereichs oder einen Zweig oder erneuert die Zertifikate unter einer ausstellenden CA, für eine Anfrage, die nicht warten wollte."
+  },
   "sched.jobs.pki.hsm-key-destroy.title": {
     "en": "aa2a4e974e6865f9",
     "text": "Vernichtung abgelöster CA-Schlüssel im HSM"
