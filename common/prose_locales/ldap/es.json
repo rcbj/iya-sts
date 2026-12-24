@@ -1019,6 +1019,10 @@
     "en": "a97604c8265b331c",
     "text": "CUÁNTO VIVE UN TOKEN DE ACCESO EMITIDO A ESTE CLIENTE, en segundos, prevaleciendo sobre oauth2.accessTokenTtlS solo para él. Se convierte en el `exp` del token, así que se fija en el momento de la firma y nada aquí puede acortar un token ya emitido. Póngalo en 30 en un cliente para ver cómo ese cliente renueva mientras todos los demás siguen igual."
   },
+  "applications.schema.attributes.oauthAccessTokenFormat.what": {
+    "en": "edc4782dd53a201a",
+    "text": "Si un token de acceso para esta aplicación es un JWT de RFC 9068 (`jwt`) o un identificador opaco (`opaque`); reemplaza a oauth2.accessTokenFormat. Se lee en el servidor de recursos al que va destinado el token, encontrado por su audiencia, y después en el cliente; si ninguno lo define, decide la configuración del dominio. Si un token es para varios servidores de recursos que no coinciden, es opaco. El servidor de recursos lee un token opaco en el endpoint de introspección. Se decide al emitirlo, así que los tokens ya emitidos conservan su formato."
+  },
   "applications.schema.attributes.oauthIdTokenTtlS.what": {
     "en": "8cc6c14509612cb8",
     "text": "Lo mismo para el ID Token de OIDC, prevaleciendo sobre oauth2.idTokenTtlS. Es independiente del del token de acceso porque los dos van a lectores distintos: un ID Token se consume una vez al iniciar sesión y un token de acceso se presenta mientras dure."

@@ -3124,8 +3124,8 @@
     "text": "访问令牌格式"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "新的访问令牌是 RFC 9068 JWT（jwt，默认）还是 256 位不透明句柄（opaque）。不透明令牌的声明留在此领域；刷新令牌仍是嵌套 JWT，ID 令牌仍是 JWT。已经签发的令牌保持其签发时的形态。"
+    "en": "c796970a7063485b",
+    "text": "新的访问令牌是 RFC 9068 JWT（jwt，默认）还是 256 位不透明句柄（opaque）。不透明令牌的声明留在此领域；刷新令牌仍是嵌套 JWT，ID 令牌仍是 JWT。已经签发的令牌保持其签发时的形态。应用程序的 oauthAccessTokenFormat 优先于此项：先看资源服务器的，再看客户端的。"
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3660,8 +3660,8 @@
     "text": "记住的不透明访问令牌（每个领域）"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "此领域记住多少个不透明访问令牌。存满时先丢掉过期的行，再拒绝继续签发（STS-OAUTH-0979），而不是逐出一个仍有效的令牌。当 oauth2.accessTokenFormat 为 opaque 时适用。"
+    "en": "9ed8f5e7da6e0500",
+    "text": "此领域记住多少个不透明访问令牌。存满时先丢掉过期的行，再拒绝继续签发（STS-OAUTH-0979），而不是逐出一个仍有效的令牌。当 oauth2.accessTokenFormat 或某个应用程序的 oauthAccessTokenFormat 为 opaque 时适用。"
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",

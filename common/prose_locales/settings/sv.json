@@ -3124,8 +3124,8 @@
     "text": "Format för åtkomsttoken"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "Om en ny åtkomsttoken är en RFC 9068 JWT (jwt, standardvärdet) eller ett ogenomskinligt handtag på 256 bitar (opaque). Anspråken för en ogenomskinlig token stannar i denna sfär; uppdateringstoken förblir nästlade JWT och ID-token förblir JWT. En token som redan utfärdats behåller den form den präglades med."
+    "en": "c796970a7063485b",
+    "text": "Om en ny åtkomsttoken är en RFC 9068 JWT (jwt, standardvärdet) eller ett ogenomskinligt handtag på 256 bitar (opaque). Anspråken för en ogenomskinlig token stannar i denna sfär; uppdateringstoken förblir nästlade JWT och ID-token förblir JWT. En token som redan utfärdats behåller den form den präglades med. Före detta avgör en applikations oauthAccessTokenFormat: först resursserverns, sedan klientens."
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3660,8 +3660,8 @@
     "text": "Ogenomskinliga åtkomsttoken som sparas (per sfär)"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "Hur många ogenomskinliga åtkomsttoken denna sfär sparar. När det är fullt tas utgångna rader bort och ytterligare utfärdande nekas (STS-OAUTH-0979) i stället för att vräka en giltig token. Gäller när oauth2.accessTokenFormat är opaque."
+    "en": "9ed8f5e7da6e0500",
+    "text": "Hur många ogenomskinliga åtkomsttoken denna sfär sparar. När det är fullt tas utgångna rader bort och ytterligare utfärdande nekas (STS-OAUTH-0979) i stället för att vräka en giltig token. Gäller när oauth2.accessTokenFormat, eller en applikations oauthAccessTokenFormat, är opaque."
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",

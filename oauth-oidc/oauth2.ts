@@ -4520,7 +4520,8 @@ class OAuth2Server {
     const plan = this.accessTokenUnsigned(base, reserved);
     // #501: an opaque handle is not signed. signJwt would log the compact
     // JWS. The claims were already built; the store keeps them.
-    if (opaqueAccessToken.issuesOpaque()) {
+    if (opaqueAccessToken.issuesOpaqueTo(opts.client_id,
+                                         plan.payload.aud)) {
       log.debug("Leaving OAuth2Server.accessTokenAsync(). Opaque.");
       return opaqueAccessToken.mint(plan.payload, plan.context);
     }
@@ -4546,7 +4547,8 @@ class OAuth2Server {
     const { log, signJwt } = this.deps;
     log.debug("Entering OAuth2Server.accessToken().");
     const plan = this.accessTokenUnsigned(base, opts);
-    if (opaqueAccessToken.issuesOpaque()) {
+    if (opaqueAccessToken.issuesOpaqueTo(opts.client_id,
+                                         plan.payload.aud)) {
       log.debug("Leaving OAuth2Server.accessToken(). Opaque.");
       return opaqueAccessToken.mint(plan.payload, plan.context);
     }
