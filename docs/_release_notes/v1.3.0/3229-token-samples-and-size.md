@@ -1,6 +1,6 @@
 ---
 title: "Token samples in three algorithms, and what a larger token meets"
-kind: documentation
+kind: changed
 issue: 3229
 pr: 3233
 ---
