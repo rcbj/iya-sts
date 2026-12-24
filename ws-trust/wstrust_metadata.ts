@@ -51,7 +51,7 @@
 // header order (sp:Lax); whole elements only, by wsu:Id
 // (sp:OnlySignEntireHeadersAndBody). It is written once per algorithm
 // suite: sp:Basic256Sha256 in RequesterAuthentication, on the eight ports
-// every client reads, and the IYA-STS suite (SUITE_NS) in
+// every client reads, and the Iya-STS suite (SUITE_NS) in
 // RequesterAuthenticationIyaSuite, on eight ports of its own (IYA, below).
 // Each port's messages offer encryption only under its own suite
 // (offers()).
@@ -123,7 +123,7 @@ const TNS = 'urn:iya-sts:ws-trust:metadata';
 const SP_NS = 'http://docs.oasis-open.org/ws-sx/ws-securitypolicy/200702';
 const INCLUDE = SP_NS + '/IncludeToken/AlwaysToRecipient';
 const NEVER = SP_NS + '/IncludeToken/Never';
-// THE IYA-STS ALGORITHM SUITE (rcbj on #1908, 2026-11-18): what product
+// THE Iya-STS ALGORITHM SUITE (rcbj on #1908, 2026-11-18): what product
 // signs and encrypts with, which no WS-SecurityPolicy 1.2 or 1.3 suite names
 // (none has AES-GCM). An assertion of this service's own under
 // sp:AlgorithmSuite, the extension section 6.1 leaves open and Apache CXF
@@ -140,8 +140,8 @@ const SUITE_PREFIX = 'iyasp';
 const SUITE_NAME = 'Basic256GcmRsaOaepSha256';
 // THE SUITE HAS PORTS OF ITS OWN. Apache CXF builds every policy in a WSDL
 // and refuses a policy whose sp:AlgorithmSuite it has no loader for, and an
-// alternative it cannot build takes the whole policy with it: with the IYA
-// suite inside RequesterAuthentication, CXF 4.0.5 could use no port at all
+// alternative it cannot build takes the whole policy with it: with the
+// Iya-STS suite inside RequesterAuthentication, CXF 4.0.5 could use no port at all
 // (#1908's review). In a policy of its own, attached to bindings and ports
 // of its own (this suffix), CXF logs "Failed to build the policy" and uses
 // every other port as before; a client with a loader for SUITE_NS, or one
@@ -180,7 +180,7 @@ type Flags = {
   // 'basic256sha256', 'iya', or '' for neither.
   responseSuite?: string;
   // Kept for the tests that say only "an answer may be encrypted", read
-  // as the IYA-STS suite.
+  // as the Iya-STS suite.
   encryptsResponses?: boolean;
   // #1668: the realm's XML Encryption certificate, base64 DER, which the
   // ports carry as their endpoint identity while
@@ -455,7 +455,7 @@ class WsTrustMetadata {
 
   /**
    * Which suite the service-wide response cipher is: sp:Basic256Sha256's
-   * AES-256-CBC with RSA-OAEP-MGF1P, or the IYA-STS suite's AES-256-GCM with
+   * AES-256-CBC with RSA-OAEP-MGF1P, or the Iya-STS suite's AES-256-GCM with
    * RSA-OAEP over SHA-256 (`WsEncryption.effectiveTransport()`, which turns
    * rsa-oaep-mgf1p into rsa-oaep where legacy hashes are refused). An
    * application's own cipher is not the document's: it is one document for
@@ -581,7 +581,7 @@ class WsTrustMetadata {
           'use="encryption" of ' + base + '/saml2/metadata; the signing ' +
           'certificate is at ' + base + '/sts/cert.',
       'The message signature is an AsymmetricBinding under ' +
-        'sp:Basic256Sha256 and under the IYA-STS suite ' + SUITE_NS + ' ' +
+        'sp:Basic256Sha256 and under the Iya-STS suite ' + SUITE_NS + ' ' +
         SUITE_NAME + ': SHA-256, AES-256-GCM, RSA-OAEP with SHA-256 and ' +
         'MGF1-SHA-256, RSA-SHA256 and exclusive c14n.',
       flags.signsResponses
@@ -594,7 +594,7 @@ class WsTrustMetadata {
       'WS-MetadataExchange (2004/09) answers at ' + base + '/sts/mex, ' +
         'with this document, the token capability document and its ' +
         'schema as three sections. The token capability document, at ' +
-        base + '/sts/metadata/capabilities, is an IYA-STS extension ' +
+        base + '/sts/metadata/capabilities, is an Iya-STS extension ' +
         '(namespace ' + CAP_NS + ', schema ' + base +
         '/sts/metadata/capabilities.xsd) listing every credential, every ' +
         'issued type, and each pair as supported, conditional or ' +
@@ -631,7 +631,7 @@ class WsTrustMetadata {
         'at ' + address + '. The address of this document is not an RST ' +
         'address.',
       'Eight more ports, each named with the suffix IyaSuite, are the ' +
-        'same contract with the message signature under the IYA-STS ' +
+        'same contract with the message signature under the Iya-STS ' +
         'suite alone, kept apart so a client that cannot build that suite ' +
         'still uses the other eight.',
       'Every operation authenticates the requester first. A credential ' +
@@ -879,7 +879,7 @@ class WsTrustMetadata {
    * accepts ciphertext no map names, and reads the suite's ciphers —
    * sp:Basic256Sha256's AES-256-CBC and RSA-OAEP-MGF1P only where broken
    * algorithms and legacy hashes are allowed (never in product), the
-   * IYA-STS suite's always. An answer: the service-wide response cipher is
+   * Iya-STS suite's always. An answer: the service-wide response cipher is
    * the suite's.
    *
    * @param flags - the realm's flags
@@ -904,7 +904,7 @@ class WsTrustMetadata {
   }
 
   /**
-   * The IYA-STS algorithm suite's schema: one empty assertion, in the
+   * The Iya-STS algorithm suite's schema: one empty assertion, in the
    * manner of WS-SecurityPolicy 1.2's own (`sp:QNameAssertionType`), for a
    * validator to read beside the published ones. Not served: the suite is
    * named, and its algorithms listed, in `docs/v1.3.x/ws-trust.md`.

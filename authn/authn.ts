@@ -17166,7 +17166,7 @@ class Authn {
     const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
       scripts: shellScripts,
-      title: 'Sign in — IYA STS',
+      title: 'Sign in — Iya-STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-step-fragment',
                      this.deps.mode.hidesStepIds() ? '1' : '']] as

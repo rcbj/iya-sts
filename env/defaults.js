@@ -617,7 +617,7 @@ var config = {
   // --- WebAuthn --------------------------------------------------------
   webauthn: {
     enabled: true,                                                       // Offer security keys (WebAuthn)
-    rpName: "IYA STS",                                                   // Relying party name
+    rpName: "Iya-STS",                                                   // Relying party name
     rpId: "",                                                            // RP ID override
     allowedOrigins: "",                                                  // Allowed origins
     u2fAppIds: "",                                                       // Legacy U2F AppIDs
@@ -1222,7 +1222,7 @@ var config = {
     proofIatWindowS: 600,                                              // Proof of possession iat window (s)
     cNonceTtlS: 300,                                                   // c_nonce lifetime (s)
     cNonceCacheSize: 10000,                                            // c_nonce values held (per realm)
-    issuerDisplayName: "Iya STS Credential Issuer",                    // Issuer display name
+    issuerDisplayName: "Iya-STS Credential Issuer",                    // Issuer display name
     domainLinkageLifetimeS: 31536000,                                  // Domain Linkage Credential lifetime (s)
     sdJwtIssuerDid: false,                                             // Name the SD-JWT VC issuer by DID; restart to apply
     ldpVcIssuerDid: false,                                             // Name the ldp_vc issuer by DID; restart to apply

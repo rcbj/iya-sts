@@ -944,7 +944,7 @@ class ConsentScreen {
     const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
       scripts: shellScripts,
-      title: 'Allow access? — IYA STS',
+      title: 'Allow access? — Iya-STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-authn', authnAt],
                     ['data-sts-step-fragment',

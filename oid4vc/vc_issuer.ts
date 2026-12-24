@@ -777,7 +777,7 @@ class VcIssuer {
       display: [{
         name: String(config.value('oid4vci.issuerDisplayName') || ''),
         locale: 'en-US',
-        logo: { uri: base + '/images/logo.png', alt_text: 'Iya STS' }
+        logo: { uri: base + '/images/logo.png', alt_text: 'Iya-STS' }
       }]
     };
     meta.credential_configurations_supported[VCI_CONFIG_ID] = {
