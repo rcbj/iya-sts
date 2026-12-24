@@ -2971,7 +2971,8 @@ class HardwareTokens {
   // LOCK, since it must never wait for one: both records are written in one
   // commit, which merges in what another node wrote, and then read again.
   // Where the one that stays was reported lost meanwhile, what came to it is
-  // retired too; where the other changed, it is left, to be merged again. A
+  // retired too; where the other changed, it is left, to be merged again,
+  // and where the change is a loss the one that stays is reported lost. A
   // report not in the store by then finds the merge itself (`markLost()`).
   // -------------------------------------------------------------------------
   /**
@@ -3109,6 +3110,22 @@ class HardwareTokens {
       // Reported lost or unblocked by itself. A report of the one that stays
       // reaches both, and is no reason to stop.
       const stays = HardwareTokens.isBlocked(register.get(key));
+      // A REPORT THAT LOOKED BEFORE THIS MERGE WAS IN THE STORE did not see
+      // the one that stays, which holds the device's credentials by now.
+      if (left && !stays && HardwareTokens.isBlocked(left) &&
+          !HardwareTokens.isBlocked(from)) {
+        const ended = await this.markRecordLost({ key: key, actor: s.actor,
+          via: s.via, initiatingEntity: 'admin',
+          reason: (left.lost || {}).reason }, { sibling: true });
+        retired = retired.concat(ended.retired || []);
+        notRetired = notRetired.concat(ended.notRetired || []);
+        log.debug("Leaving HardwareTokens.merge(). The other was lost.");
+        return partly(ended.ok
+          ? 'The other record was reported lost while the two were being ' +
+            'merged, and so is this one now.'
+          : 'The other record was reported lost while the two were being ' +
+            'merged, and this one could not be.');
+      }
       if (!left || refsOf(left).join() !== refsOf(from).join() ||
           (HardwareTokens.isBlocked(left) && !stays) ||
           (HardwareTokens.isBlocked(from) &&
@@ -3406,6 +3423,11 @@ class HardwareTokens {
           await sibling(into);
         }
       } catch (e) {
+        // A merge this process knows of needs no store.
+        const known = this.mergedInto(key);
+        if (known && known !== key) {
+          await sibling(known);
+        }
         log.error(this.deps.errorCodes.tag('STS-HWTOKEN-0034') +
                   'hardware_tokens: whether token ' + key + ', reported ' +
                   'lost, was merged into another record meanwhile could ' +

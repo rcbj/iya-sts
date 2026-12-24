@@ -14979,8 +14979,8 @@ this directory has to know beside it:
   `merge()` takes the device's lock and **a loss report does not, since it must
   never wait**, so a merge reads both records again after its commit,
   and a report looks for a merge after its own: one of the two sees the
-  other. It
-  keeps `mergedKeys`, so a session or a certificate naming the old key still
+  other. **That holds only while a read sees every other node's commit**: a
+  read sent to a replica that lags would break it. The merge keeps `mergedKeys`, so a session or a certificate naming the old key still
   finds the record (`byKey()`), and `mergedVendors`, which a block and an
   unblock cover too. Both are on the entry's value, or a rebuild would lose
   them.

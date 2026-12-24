@@ -30,7 +30,8 @@
 //      holding the question when the answer is written
 //   I  a record reported lost here while the other node merges it into
 //      another: the report reaches that one, though it was not to be seen
-//      when the report began
+//      when the report began; and the other order, where the merge is the
+//      one that finds the report
 //
 // What one process does is `hardware_tokens.js`'s.
 // ===========================================================================
@@ -41,7 +42,7 @@ const log = require('bunyan').createLogger({ name: 'hardware_token_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'hardware_tokens.register';
-const ASSERTIONS = 22;
+const ASSERTIONS = 24;
 const RUN = Date.now().toString(36);
 const WHO = 'htn-carol-' + RUN;
 
@@ -449,6 +450,35 @@ async function body(t, node) {
   t.check(report.ok && gone.indexOf('i-' + RUN + '-1') >= 0 &&
           gone.indexOf('moved') >= 0, 'I. and what is on it is retired',
           gone.join(',') + ' ' + JSON.stringify(report));
+
+  // The other order: the report looked before the merge was in the store.
+  const stays = await make('i2-' + RUN);
+  const goes = seed('i2-' + RUN, 'moved2', 'unknown').token.key;
+  await node.minted.flush();
+  let lost = false;
+  const merging = register({ committed: async function () {
+    if (!lost) {
+      lost = true;
+      there(goes, function (row) {
+        row.status = 'lost';
+        row.lost = { reason: 'stolen', at: new Date().toISOString(),
+                     by: 'admin', via: 'test',
+                     retired: [{ kind: 'hotp', ref: 'moved2', ok: true }] };
+      });
+    }
+    await node.minted.flush();
+  } });
+  gone.splice(0);
+  const halfway = await merging.merge({ key: stays, duplicate: goes,
+    actor: 'admin', via: 'test' });
+  await node.minted.flush();
+  t.equal(node.stored(HANDLE, stays).status + ' ' +
+          node.stored(HANDLE, goes).status, 'lost lost', 'I. A RECORD ' +
+          'REPORTED LOST AT THE OTHER NODE AS IT IS MERGED HERE: the one ' +
+          'that stays is lost too');
+  t.check(!halfway.ok && gone.indexOf('i2-' + RUN + '-1') >= 0, 'I. and its ' +
+          'own credential is retired', gone.join(',') + ' ' +
+          JSON.stringify(halfway));
   log.debug("Leaving body().");
 }
 

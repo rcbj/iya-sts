@@ -559,6 +559,10 @@ async function checkRefused(t) {
           audited('unknown/' + lostGone) === 1,
           '6i. THE OTHER ONE REPORTED LOST MEANWHILE is left there, and the ' +
           'audit says how far it got', JSON.stringify(stopped));
+  t.check(tokens.byKey('example-keys/' + lostGone).status === 'lost' &&
+          !tokens.evidenceFor('hotp', 'k-' + lostGone).hardware,
+          '6i-ii. AND THE ONE THAT STAYS IS LOST AT ONCE, its own credential ' +
+          'retired');
   const finished = await merge('example-keys/' + lostGone,
                                'unknown/' + lostGone);
   t.check(finished.ok && finished.token.blocked, '6j. and merged again, the ' +
