@@ -102,6 +102,10 @@ async function repeated(t) {
   t.check(page.rows[0].repeat && page.standing.length === 1 &&
     page.standing[0].id === 'st-1' && page.standingTotal === 1,
   'E. the page lists what still repeats', JSON.stringify(page));
+  t.equal(page.rows[0].agents.map(function (one) {
+    return one.id;
+  }).join(), 'urn:uuid:a,urn:uuid:b',
+  'E. and whom each request came through, the one that acts first');
   let html = draw(page);
   t.check(html.indexOf('name="standing"') >= 0 &&
     html.indexOf('value="up-to:size"') >= 0 &&

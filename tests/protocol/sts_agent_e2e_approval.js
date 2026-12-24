@@ -209,7 +209,7 @@ async function approved(s, grant, asked) {
   facts: { person: 'alice', tool: TOOL, outcome: 'refused' },
   token: { none: 'No token for a payment was issued.' },
   received: { at: 'service:payroll' },
-  audit: { action: 'agent.approval.denied', outcome: 'success',
+  audit: { action: 'agent.approval.denied', outcome: 'refused',
            contains: ['correction-2'] } });
   log.debug('Leaving approved().');
 }

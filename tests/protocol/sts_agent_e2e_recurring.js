@@ -88,7 +88,7 @@ async function runs(s, transaction, terms, what) {
     assert.deepStrictEqual(ran.arguments, terms);
   });
   log.debug('Leaving runs().');
-  return ran;
+  return { claims: ran.claims, own: s.tokenFor(said, 'payroll') };
 }
 
 // One that is outside, which she is asked about and denies.
@@ -176,10 +176,9 @@ async function approvedOnce(s, grant) {
   await s.step({ number: 2, say: 'The next week the assistant asked the ' +
     'gateway to make the payment again.',
   facts: { person: 'alice', tool: TOOL, outcome: 'done' },
-  page: { none: NOBODY }, token: 'received',
+  page: { none: NOBODY }, token: ran.own,
   received: { at: 'service:payroll', arguments: WEEKLY },
-  audit: { action: 'agent.session.opened', agent: 'assistant',
-           q: s.agents.assistant.id } });
+  audit: { action: 'agent.session.opened', session: ran.own.sessionId } });
   await s.step({ number: 3, say: 'The gateway exchanged the token. The ' +
     'payment was inside what Alice had approved, so she was not asked.',
   facts: facts, page: { who: 'alice', open: '/portal/agent-approvals',
@@ -207,7 +206,7 @@ async function outside(s, grant) {
   page: { who: 'alice', text: other, shows: [OTHER.payee] },
   token: { none: 'No token for a payment was issued.' },
   received: { at: 'service:payroll' },
-  audit: { action: 'agent.approval.denied', outcome: 'success',
+  audit: { action: 'agent.approval.denied', outcome: 'refused',
            contains: ['week-3-other'] } });
   await asksAgain(s, 'week-3-more', LARGER, 'a larger amount waits for her');
   await runs(s, 'week-3', SMALLER, 'a smaller one is inside, and is paid');

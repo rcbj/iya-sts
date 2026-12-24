@@ -439,8 +439,19 @@ function person(who) {
     const shown = await shows(css);
     // Each answer is a form of its own.
     const button = 'button[data-act="' + act + '"]';
-    await press(act, { form: css + ' form:has(' + button + ')',
-                       values: values || {}, button: button });
+    const once = function () {
+      return press(act, { form: css + ' form:has(' + button + ')',
+                          values: values || {}, button: button });
+    };
+    await once();
+    if (await present(css + ' ' + button)) {
+      // It asked for the passkey first. The page is back, and what waits
+      // still waits: the person answers it now.
+      await once();
+    }
+    await until('it was answered', async function () {
+      return !await present(css + ' ' + button);
+    });
     log.debug('Leaving answer().');
     return shown;
   }

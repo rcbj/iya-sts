@@ -278,7 +278,7 @@ function stage(scenario, w, report) {
     s.check('the log says that ' + who + ' denied ' + transaction,
       function () {
         assert.strictEqual(rows.length, 1, r.text.slice(0, 800));
-        assert.strictEqual(rows[0].outcome, 'success');
+        assert.strictEqual(rows[0].outcome, 'refused');
         assert.strictEqual(rows[0].actor, w.people[who].username);
         assert.strictEqual(rows[0].detail.answeredBy,
                            w.people[who].username);

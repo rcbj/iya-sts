@@ -135,6 +135,14 @@ function never(t, k, ask, w) {
   silent(t, ask(w), '3. the policy refuses it as well');
   world.editPolicy(k);
   says(t, ask(w), w, 'ciba', '3. and the other way round');
+  // Here the rule that asks for a person is met first, in another policy.
+  const careful = world.ready(k, { approval: 'webauthn' });
+  world.editPolicy(k, { deniedOperations: 'read' });
+  silent(t, ask(careful, { operation: 'read' }),
+         '3. and where the approval is asked for first');
+  world.editPolicy(k);
+  says(t, ask(careful, { operation: 'read' }), careful, 'webauthn',
+       '3. and the other way round');
   silent(t, ask(w, { operation: 'erase' }), '3. nobody delegated it');
   const config = require('../common/config');
   config.setOverride('agents.neverOperations', 'pay');
