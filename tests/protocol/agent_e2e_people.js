@@ -184,6 +184,11 @@ function person(who) {
   async function open(path) {
     log.debug('Entering open(). ' + path);
     await begin();
+    if (path.indexOf('#') >= 0) {
+      // An address with a fragment that the browser is at already is not
+      // loaded again, and the page would be the old one.
+      await driver.get('about:blank');
+    }
     await driver.get(who.base + path);
     const drawn = async function () {
       return await script(DRAWN, MARK, '') === 'drawn' &&

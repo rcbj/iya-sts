@@ -117,11 +117,16 @@ function stage(scenario, w, report) {
   };
 
   // Every row that reached a party, once. No party but the provider may have
-  // been given one of the run's secrets, and the provider only its own key.
+  // been given one of the run's secrets, the provider only its own key.
   async function collect() {
     log.debug('Entering collect().');
     for (const row of await w.arrived()) {
-      const allowed = row.party === 'model' ? [PROVIDER_KEY] : [];
+      // Another organization's issuer is shown the tokens it issued.
+      const allowed = row.party === 'model' ? [PROVIDER_KEY]
+        : (/^issuer:/.test(row.party) ? Object.keys(w.secrets).filter(
+          function (name) {
+            return name.indexOf(worlds.IDENTITY) >= 0;
+          }) : []);
       s.check('nothing that is somebody else\'s reached ' + row.party,
         function () {
           assert.deepStrictEqual(row.holds.filter(function (name) {

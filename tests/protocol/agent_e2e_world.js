@@ -68,6 +68,8 @@ function anchors() {
 // scenario's `overrides` say otherwise.
 const PORTAL_HOPS = 2;
 const HOPS = 'agents.personDelegationDepth';
+// What a person's token from another organization's issuer is called.
+const IDENTITY = 'identity token';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The words that have the model call one tool with nothing in it.
@@ -610,7 +612,7 @@ async function make(root, spec, gateway, state) {
       code: landed.searchParams.get('code'), code_verifier: verifier }));
     assert.ok(got.json.id_token, who + ' at ' + issuer + ': ' + got.status +
       ' ' + got.text.slice(0, 300));
-    w.secrets[who + '\'s identity token ' + Object.keys(w.secrets).length] =
+    w.secrets[who + '\'s ' + IDENTITY + ' ' + Object.keys(w.secrets).length] =
       got.json.id_token;
     log.debug('Leaving signInAt().');
     return { token: got.json.id_token, shown: shown,
@@ -816,4 +818,4 @@ async function make(root, spec, gateway, state) {
 }
 
 module.exports = { make: make, trying: trying, COMPANION: COMPANION,
-  SEEING: SEEING };
+  SEEING: SEEING, IDENTITY: IDENTITY };
