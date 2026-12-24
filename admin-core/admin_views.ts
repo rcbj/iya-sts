@@ -9562,11 +9562,9 @@ class AdminViews {
     // WHO HAS SIGNED IN, ASKED PER NAME WHILE THE REGISTER IS ON DEMAND
     // (2026-10-22, #820). `allUserKeys()` built every key — about 940,000 on
     // 8081, synchronously, per view — to mark which candidates have signed
-    // in and to union the ones who signed in with no entry. While the token
-    // register is on demand (`stats.userKeyTest()` answers a test) the
-    // candidates are the directory's people alone, as a windowed directory's
-    // always were, and "seen" is asked of each name on the page; held whole
-    // the union is built as it always was.
+    // in. While the token register is on demand (`stats.userKeyTest()` answers
+    // a test) "seen" is asked of each name on the page; held whole, the list
+    // of keys is asked for. The candidates are the directory's people alone.
     const onDemand = typeof stats.userKeyTest === 'function' &&
       !!stats.userKeyTest();
     // A WINDOW PAGES THE STORE (#359). The list below is every person, which
