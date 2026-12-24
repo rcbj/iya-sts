@@ -302,7 +302,7 @@ impl KeyDoors {
     /// application })`: the classical key's assertion verified and spent,
     /// and the registration armed. A refused proof drops the upgrade.
     #[tracing::instrument(level = "debug", skip(self, assertion, opts))]
-    pub fn prove_key_upgrade(
+    pub async fn prove_key_upgrade(
         &self,
         username: &str,
         upgrade_id: &str,
@@ -316,14 +316,16 @@ impl KeyDoors {
         };
         let of = js::string_or_empty(held["upgrade"].get("credentialId"));
         let key = self.held_key(&name, &of);
-        let (answer, algorithm) =
-            match self.proved(&name, &held, key.as_ref(), assertion, opts) {
-                Ok((armed, algorithm)) => (Verdict::of(armed), algorithm),
-                Err(refused) => {
-                    self.abandon_key_enrolment(&name);
-                    (refused, String::new())
-                }
-            };
+        let (answer, algorithm) = match self
+            .proved(&name, &held, key.as_ref(), assertion, opts)
+            .await
+        {
+            Ok((armed, algorithm)) => (Verdict::of(armed), algorithm),
+            Err(refused) => {
+                self.abandon_key_enrolment(&name);
+                (refused, String::new())
+            }
+        };
         // The ceremony's row, however it ends.
         let is_ok = answer.ok();
         self.d.ports.ceremony(&json!({
@@ -340,7 +342,7 @@ impl KeyDoors {
         answer
     }
 
-    fn proved(
+    async fn proved(
         &self,
         name: &str,
         held: &Json,
@@ -440,12 +442,14 @@ impl KeyDoors {
                 ),
             ));
         }
-        let spent = self.spend_assertion(&json!({
-            "username": name, "credentialId": id_of(key),
-            "signCount": verdict["signCount"], "flags": verdict["flags"],
-            "challenge": held["challenge"],
-            "ttlMs": js::num(self.key_enrolment_ttl_ms()),
-        }));
+        let spent = self
+            .spend_assertion(&json!({
+                "username": name, "credentialId": id_of(key),
+                "signCount": verdict["signCount"], "flags": verdict["flags"],
+                "challenge": held["challenge"],
+                "ttlMs": js::num(self.key_enrolment_ttl_ms()),
+            }))
+            .await;
         if !spent.ok() {
             let detail = text(&spent.value, "detail");
             return Err(no(
@@ -508,7 +512,7 @@ impl KeyDoors {
     /// application })`: the new passkey verified against ML-DSA only, and
     /// written in the classical one's place or beside it, in one write.
     #[tracing::instrument(level = "debug", skip(self, credential, opts))]
-    pub fn confirm_key_upgrade(
+    pub async fn confirm_key_upgrade(
         &self,
         username: &str,
         upgrade_id: &str,
@@ -521,7 +525,7 @@ impl KeyDoors {
             Ok(held) => held,
             Err(refused) => return refused,
         };
-        let answer = self.upgraded(&name, &held, credential, opts);
+        let answer = self.upgraded(&name, &held, credential, opts).await;
         let is_ok = answer.ok();
         let written = is_ok
             .then(|| js::string_or_empty(answer.value.get("credentialId")))
@@ -549,7 +553,7 @@ impl KeyDoors {
         answer
     }
 
-    fn upgraded(
+    async fn upgraded(
         &self,
         name: &str,
         held: &Json,
@@ -631,14 +635,16 @@ impl KeyDoors {
         } else {
             Mode::Replace
         };
-        let stored = self.add_claimed(
-            name,
-            &key,
-            Some(&Upgrade {
-                credential_id: of.clone(),
-                mode,
-            }),
-        );
+        let stored = self
+            .add_claimed(
+                name,
+                &key,
+                Some(&Upgrade {
+                    credential_id: of.clone(),
+                    mode,
+                }),
+            )
+            .await;
         if !stored.ok() {
             // The proof stands over a refusal that may go away. Where the
             // classical key itself is gone there is nothing to upgrade.

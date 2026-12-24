@@ -1718,13 +1718,10 @@ impl SignIn {
         if truthy(step.get("upgradeId")) {
             let bound =
                 json!({ "origin": expected_origin, "rpId": expected_rp_id });
-            return Outcome::Answered(self.post_login_upgrade_act(
-                call,
-                id,
-                step,
-                &credential,
-                bound,
-            ));
+            return Outcome::Answered(
+                self.post_login_upgrade_act(call, id, step, &credential, bound)
+                    .await,
+            );
         }
         let response = &credential["response"];
         let threw = |code: ErrorCode, why: String| -> Outcome {
@@ -2785,7 +2782,7 @@ impl SignIn {
     /// the upgrade. A refusal leaves the classical passkey as it was; where
     /// the upgrade was dropped it is begun again, so that the page may try
     /// again.
-    fn post_login_upgrade_act(
+    async fn post_login_upgrade_act(
         &self,
         call: &Call,
         id: &str,
@@ -2803,9 +2800,11 @@ impl SignIn {
         let answer = if is_proof {
             self.keys
                 .prove_key_upgrade(&username, &upgrade, credential, &bound)
+                .await
         } else {
             self.keys
                 .confirm_key_upgrade(&username, &upgrade, credential, &bound)
+                .await
         };
         if !answer.ok() {
             if self.keys.pending_key_upgrade_for(&username).is_none() {

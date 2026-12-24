@@ -44,9 +44,7 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 use narrowing::Demand;
 
 use crate::pending::PendingStores;
-use crate::ports::{
-    OnConnection, PostLogin, SignInFacts, SignInSources, SourceRefusal,
-};
+use crate::ports::{OnConnection, SignInFacts, SignInSources, SourceRefusal};
 
 mod after_first;
 mod after_partner;

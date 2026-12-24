@@ -17,8 +17,7 @@
 //! a challenge and a key's counter are good once among all nodes. The owner
 //! of a user handle is found by the directory's index of handles.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 use sts_cluster::schedule::BoxFuture;

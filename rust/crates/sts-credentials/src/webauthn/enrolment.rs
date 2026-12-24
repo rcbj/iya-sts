@@ -1321,10 +1321,10 @@ impl KeyDoors {
         username: &str,
         credential: &Json,
     ) -> Verdict {
-        self.add_claimed(username, credential, None)
+        self.add_claimed(username, credential, None).await
     }
 
-    fn add_claimed(
+    async fn add_claimed(
         &self,
         username: &str,
         credential: &Json,
