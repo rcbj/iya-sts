@@ -20034,9 +20034,9 @@ source scan quotes verbatim stays in that file.
 puts inside its `ds:Signature` is unsigned while the document still
 verifies. A reader that then looks an element up by name can find that one
 first. `crypto.js`'s `verifyXmlSignature()` refuses a signature carrying any
-element that is not a signature's own (`foreignSignatureContent()`,
-`STS-KEYS-0301`): the parts XML Signature defines, and inside `KeyInfo` the
-names listed in `KEY_INFO_ELEMENTS`. A new KeyInfo form owes a name there.
+element that is not a signature's own (`strangerInSignature()`,
+`STS-KEYS-0267`): the names listed in `SIGNATURE_PART_NAMES`. A new KeyInfo
+form owes a name there.
 
 **The other half is the reader's**: take what is acted on from the element
 the verifier returned, never from the document again.
