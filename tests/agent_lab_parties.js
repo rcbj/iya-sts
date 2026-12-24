@@ -479,7 +479,15 @@ function push(w, event, more) {
     'content-type': 'application/secevent+jwt' });
 }
 
-async function doors(w, token, more) {
+// A token for the gateway and one for its peer, issued together: which of them
+// an event stops is told by when they were issued.
+function both(w, more) {
+  log.debug('Entering both().');
+  log.debug('Leaving both().');
+  return [w.realm.agent(GATEWAY, more), w.realm.agent(PEER, more)];
+}
+
+async function doors(w, tokens) {
   log.debug('Entering doors().');
   const send = async function (path, body, bearer) {
     log.debug('Entering send(). ' + path);
@@ -489,13 +497,14 @@ async function doors(w, token, more) {
     return r.status;
   };
   const out = [
-    await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, token),
+    await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+               tokens[0]),
     await send('/ai/v1/chat/completions', { model: 'small',
-      messages: [{ role: 'user', content: 'hi' }] }, token),
+      messages: [{ role: 'user', content: 'hi' }] }, tokens[0]),
     await send('/a2a/helper', { jsonrpc: '2.0', id: '1',
       method: 'SendMessage', params: { message: { messageId: '1',
         role: 'ROLE_USER', parts: [{ text: 'hi' }] } } },
-    w.realm.agent(PEER, more))].join();
+    tokens[1])].join();
   log.debug('Leaving doors(). ' + out);
   return out;
 }
@@ -521,7 +530,8 @@ async function signals(t, w) {
                    said: { current_status: 'suspended' } };
   const stranger = crypto.generateKeyPairSync('ec',
     { namedCurve: 'P-256' }).privateKey;
-  const token = w.realm.agent(GATEWAY);
+  const tokens = both(w);
+  const token = tokens[0];
   const refused = [];
   for (const more of [{ authorization: 'Bearer other' }, { typ: 'JWT' },
     { key: stranger }, { iss: 'https://other.example' },
@@ -533,7 +543,7 @@ async function signals(t, w) {
     '400 invalid_request', '400 invalid_key', '400 invalid_issuer',
     '400 invalid_audience'].join(), '10b. what is not the realm\'s word on ' +
     'this stream is refused');
-  t.equal(await doors(w, token), '200,200,200', '10c. and stops nobody');
+  t.equal(await doors(w, tokens), '200,200,200', '10c. and stops nobody');
   const each = {};
   const cases = {
     suspended: status,
@@ -557,7 +567,7 @@ async function signals(t, w) {
     const taken = await push(w, cases[name]);
     w.realm.questions.length = 0;
     w.realm.introspected.length = 0;
-    each[name] = [taken.status, await doors(w, token),
+    each[name] = [taken.status, await doors(w, tokens),
       w.realm.questions.length + w.realm.introspected.length > 0].join(' ');
   }
   const stops = '202 401,401,401 false';
@@ -587,15 +597,15 @@ async function signals(t, w) {
   t.equal(again.status, HttpStatus.OK, '10e. and so is a token issued since');
   await listen();
   w.realm.live = false;
-  const shut = (await doors(w, token)).split(',').slice(1).join();
+  const shut = (await doors(w, tokens)).split(',').slice(1).join();
   await w.at('/_fault', { party: 'gateway', fault: 'signature-only' });
-  const open = [await doors(w, token)];
+  const open = [await doors(w, tokens)];
   await push(w, status);
   const old = { exp: Math.floor(Date.now() / 1000) - 120 };
-  open.push(await doors(w, token),
-            await doors(w, w.realm.agent(GATEWAY, old), old));
+  open.push(await doors(w, tokens),
+            await doors(w, both(w, old)));
   await w.at('/_fault', { party: 'gateway', fault: '' });
-  open.push(await doors(w, token));
+  open.push(await doors(w, tokens));
   w.realm.live = true;
   t.equal(shut, '401,401', '10f. told nothing, the model and the agent ' +
     'behind the gateway are shut by asking');
