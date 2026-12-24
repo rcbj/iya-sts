@@ -27,12 +27,6 @@ impl Run {
         two.peer.clone_from(&self.peer);
         two
     }
-
-    /// How many sessions somebody is signed in to.
-    pub(super) fn live(&self) -> usize {
-        let store = self.stack.signin.sessions.store().in_realm("default");
-        store.pick(|_, row| row["authenticated"] == true).len()
-    }
 }
 
 async fn once_at_two_nodes(url: &str, units: bool) {
