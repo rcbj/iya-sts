@@ -2925,6 +2925,13 @@ one waits for its turn (`inTurn()`), at most two seconds. A hold has
 its own claim, and its two refusals are answered the same way. The act's row
 in the audit log is `agent.supervision`, beside the register's own.
 
+**An agent's state never stands alone where part of it is still suspended.** A
+resume brings back no credential and no delegation, so a row and the page
+carry `stillSuspended`, and each suspended delegation `resumedBy`. The hosts
+come from `AgentQuestion.hostsOf()`, which counts a suspended credential so a
+hold can be placed before it is activated; the decision (`hosts()` there)
+counts an active one only.
+
 ## `portal_agent_delegations.ts`: a person's own delegations (#3028, 2026-12-23)
 
 **None of the three agent pages decides who may.** `portal_agent_door.ts`

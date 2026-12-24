@@ -1058,6 +1058,29 @@ model AgentSupervisionWaiting {
   `count`: integer;
 }
 
+@js(#{`description`:"What of an agent is still suspended although the agent itself is not. Resuming the agent brings back neither. Empty for an agent that is itself stopped."})
+model AgentStillSuspended {
+  `credentials`: AgentSuspendedCredential[];
+  @js(#{`description`:"How many of the live delegations to it are suspended."})
+  `delegations`: integer;
+  @js(#{`description`:"The agents it passed a delegation on to that is still suspended. Each is resumed on that agent's page."})
+  `passedOn`: AgentSuspendedPassedOn[];
+}
+
+model AgentSuspendedPassedOn {
+  `id`: string;
+  `name`: string;
+}
+
+@js(#{`description`:"A suspended credential. An administrator, or the owner or an operator of the agent, activates it."})
+model AgentSuspendedCredential {
+  `id`: string;
+  `ref`: string;
+  @js(#{`description`:"Who suspended it. Empty for this service."})
+  `by`: string;
+  `at`: string;
+}
+
 @js(#{`description`:"An agent, or a hold on one person at one agent host."})
 model AgentSupervisionRow {
   `kind`: "agent" | "hold";
@@ -1080,6 +1103,7 @@ model AgentSupervisionRow {
   `hostName`?: string;
   @js(#{`description`:"Whether the access-control policy would let this person lift the hold now."})
   `mayRestore`?: boolean;
+  `stillSuspended`?: AgentStillSuspended;
 }
 
 model AgentSupervisionView {
@@ -1110,6 +1134,8 @@ model AgentSupervisionDelegation {
   `seen`: string;
   `maySuspend`: boolean;
   `mayResume`: boolean;
+  @js(#{`description`:"Who can resume a suspended delegation now: `you`; `delegator`, who suspended it; `sponsor`, when it first needs a sponsor who can still sign in; `another`, another supervisor or an administrator. Empty where it is not suspended."})
+  `resumedBy`: string;
 }
 
 model AgentSupervisionHost {
@@ -1240,7 +1266,7 @@ op getAgentSupervision(
     `operationId`:"getSupervisedAgent",
     `tags`:#["Agent supervision"],
     `summary`:"One agent, for an Agent Supervisor",
-    `description`:"The agent, its live delegations, the agent hosts it runs on, and what the person may do to each now.\n\nThe door of the portal's `GET /portal/agent-supervision/agent`.",
+    `description`:"The agent, its live delegations, the agent hosts it runs on or would run on again once a suspended credential is activated, and what the person may do to each now.\n\nThe door of the portal's `GET /portal/agent-supervision/agent`.",
     `parameters`:#[
       #{
         `name`:"id",

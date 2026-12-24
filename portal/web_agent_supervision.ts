@@ -110,6 +110,56 @@ class AgentSupervisionPages {
   }
 
   /**
+   * An agent's state, and that part of it is still suspended where it is:
+   * the state alone would read as if all of it worked.
+   *
+   * @param agent - the agent's row
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static state(agent: Json, t: Json): string {
+    const still = agent.stillSuspended || {};
+    const credentials = (still.credentials || []).length;
+    const delegations = (Number(still.delegations) || 0) +
+      (still.passedOn || []).length;
+    return t.html('portalAgents.sponsorship.lifecycle',
+      { value: agent.state }) + (credentials || delegations
+      ? '. <strong class="still-suspended">' + AgentSupervisionPages.word(t,
+        'stillCount', { credentials: credentials,
+          delegations: delegations }) + '</strong>' : '');
+  }
+
+  /**
+   * What is still suspended of an agent that is not, and who can bring it
+   * back.
+   *
+   * @param agent - the agent's row
+   * @param t - the translator
+   * @returns the HTML, or '' where nothing is
+   */
+  static still(agent: Json, t: Json): string {
+    const word = AgentSupervisionPages.word;
+    const still = agent.stillSuspended || {};
+    const credentials: Json[] = still.credentials || [];
+    const delegations = Number(still.delegations) || 0;
+    const passed: Json[] = still.passedOn || [];
+    return !credentials.length && !delegations && !passed.length ? ''
+      : '<div class="warn" id="still-suspended"><p>' +
+        word(t, 'stillLead') + '</p>' + (credentials.length
+        ? '<ul>' + credentials.map(function (one): string {
+          return '<li><code>' + kit.esc(one.ref) + '</code></li>';
+        }).join('') + '</ul><p>' + word(t, 'stillCredentials') + '</p>'
+        : '') + (delegations ? '<p>' + word(t, 'stillDelegations',
+        { count: delegations }) + '</p>' : '') + (passed.length
+        ? '<p>' + word(t, 'stillPassedOn') + '</p><ul>' +
+        passed.map(function (one): string {
+          return '<li><a href="' + kit.esc(AgentSupervisionPages.ONE +
+            kit.queryOf({ id: one.id })) + '">' + kit.esc(one.name) +
+            '</a></li>';
+        }).join('') + '</ul>' : '') + '</div>';
+  }
+
+  /**
    * The kinds that wait, each a link with its count.
    *
    * @param view - the operation's answer
@@ -158,7 +208,7 @@ class AgentSupervisionPages {
       rows.map(function (row): string[] {
         return ['<a href="' + kit.esc(AgentSupervisionPages.ONE +
           kit.queryOf({ id: row.id })) + '">' + kit.esc(row.name) + '</a>',
-        t.html('portalAgents.sponsorship.lifecycle', { value: row.state })]
+        AgentSupervisionPages.state(row, t)]
           .concat(AgentSupervisionPages.cells(row, t),
             [kit.esc(String(row.owner || '')),
               kit.esc(String(row.reviewDue || ''))]);
@@ -247,8 +297,7 @@ class AgentSupervisionPages {
     }).join('');
     return '<div class="card"><h2>' + kit.esc(agent.name) + '</h2><table>' +
       row(t.html('portalAgents.delegation.status'),
-        t.html('portalAgents.sponsorship.lifecycle',
-          { value: agent.state })) +
+        AgentSupervisionPages.state(agent, t)) +
       row(word('by'), said[0]) + row(word('since'), said[1]) +
       row(word('reason'), said[2]) +
       row(t.html('portalAgents.sponsorship.purpose'),
@@ -257,7 +306,7 @@ class AgentSupervisionPages {
       row(t.html('portalAgents.accountability.sponsor'),
         kit.esc(String(agent.sponsor || ''))) +
       row(word('reviewDue'), kit.esc(String(agent.reviewDue || ''))) +
-      '</table>' +
+      '</table>' + AgentSupervisionPages.still(agent, t) +
       (view.own ? '<p class="sub" id="own">' + word('own') + '</p>' : '') +
       act('resume', false) + act('releaseQuarantine', false) +
       act('suspend', true) + act('quarantine', true) +
@@ -276,7 +325,8 @@ class AgentSupervisionPages {
           AgentDelegationPages.status(one.status, t),
           name ? AgentSupervisionPages.act(t,
             { on: 'delegation', act: name, id: one.id, seen: one.seen },
-            name === 'suspend') : ''];
+            name === 'suspend') : (one.status === 'suspended'
+            ? word('resumedBy', { value: one.resumedBy }) : '')];
       }), t) +
       (hosts ? '<h3>' + word('hosts') + '</h3><p class="sub">' +
         word('holdLead') + '</p>' + hosts : '') +

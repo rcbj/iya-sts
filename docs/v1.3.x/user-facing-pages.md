@@ -372,7 +372,9 @@ who did it, when and why. An agent is also found by its id, or by the username
 of its owner, deputy, operator or sponsor.
 
 A row opens `/portal/agent-supervision/agent`: the agent, its delegations and
-the agent hosts it runs on. It has a button for each act the access-control
+the agent hosts it runs on. When the agent was resumed and some of its
+credentials or delegations are still suspended, the page says which, and who
+can bring them back. It has a button for each act the access-control
 policy allows at that moment, and a field for the reason. A review answers for
 the agent and for each delegation. An agent with more than 200 delegations is
 reviewed by an administrator.

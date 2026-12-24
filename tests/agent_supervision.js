@@ -34,6 +34,7 @@ const ldap = require('../ldap/ldap_server');
 const rbac = require('../admin-ui/admin_rbac');
 const accountState = require('../common/account_state');
 const agents = require('../common/agents');
+const applications = require('../common/applications');
 const audit = require('../common/audit');
 const delegations = require('../common/agent_delegations');
 const hosts = require('../common/agent_hosts');
@@ -324,18 +325,25 @@ async function theirOwn(t, cast) {
   log.debug('Leaving theirOwn().');
 }
 
-// An agent with more delegations than the page draws says so, with the number.
-async function tooMany(t, cast) {
-  log.debug('Entering tooMany().');
-  t.log.info('=== 5a. more delegations than the page shows ===');
+// The page's words, as the browser reads them.
+function english() {
+  log.debug('Entering english().');
   const words = JSON.parse(fs.readFileSync(path.join(__dirname, '..',
     'common', 'locales', 'portalAgents', 'en.json'), 'utf8'));
   const flat = {};
   Object.keys(words).forEach(function (key) {
     flat['portalAgents.' + key] = words[key];
   });
-  const T = messages.WebTranslator.fromData({ locale: 'en',
-                                              catalogs: { en: flat } });
+  log.debug('Leaving english().');
+  return messages.WebTranslator.fromData({ locale: 'en',
+                                           catalogs: { en: flat } });
+}
+
+// An agent with more delegations than the page draws says so, with the number.
+async function tooMany(t, cast) {
+  log.debug('Entering tooMany().');
+  t.log.info('=== 5a. more delegations than the page shows ===');
+  const T = english();
   const drawn = function (view) {
     return Pages.one(view, { t: T });
   };
@@ -397,14 +405,134 @@ async function tooMany(t, cast) {
   log.debug('Leaving tooMany().');
 }
 
+// An OAuth client, and an agent host it runs at.
+function clientAt(t, cast, name) {
+  log.debug('Entering clientAt().');
+  const client = name + '-' + STAMP;
+  const app = applications.createApplication({ identifier: client,
+    protocols: ['oauth2'], fields: { oauthClientId: [client] } });
+  const host = hosts.create(ADMIN, { displayName: 'Host of ' + name,
+    owners: [cast.own], clientId: client });
+  t.check(app.ok && host.ok, 'fixture: the client ' + name + ' and its host',
+    JSON.stringify([app, host]).slice(0, 400));
+  log.debug('Leaving clientAt().');
+  return { client: client, host: host.host.id };
+}
+
+// A resume of the agent activates no credential and resumes no delegation,
+// so its page may not say "Active" and nothing else.
+async function stillStopped(t, cast) {
+  log.debug('Entering stillStopped().');
+  t.log.info('=== 5b. what a resume of the agent leaves suspended ===');
+  const T = english();
+  const agent = agentOf('own', 'own');
+  const live = clientAt(t, cast, 'live');
+  const gone = clientAt(t, cast, 'gone');
+  const bind = function (client) {
+    const made = agents.act('issueCredential', { id: agent,
+      kind: 'oauth-client', ref: client }, ADMIN);
+    assert.ok(made.ok, JSON.stringify(made));
+    return agents.credentialViews(agents.one(agent)).find(function (one) {
+      return one.ref === client;
+    }).id;
+  };
+  const kept = bind(live.client);
+  const revoked = agents.act('revokeCredential', { id: agent,
+    credential: bind(gone.client) }, ADMIN);
+  // What the agent itself passed on is suspended with it, too.
+  const next = agentOf('own', 'own', { displayName: 'Next in line' });
+  const line = agents.delegate({ delegator: cast.own,
+    delegate: 'urn:uuid:' + agent, sponsor: cast.own, scopes: [],
+    audiences: [AUDIENCE], resources: [AUDIENCE],
+    operations: ['records.read'], expiresAt: FUTURE, depth: 2,
+    delegates: ['urn:uuid:' + next] });
+  const passed = delegations.grant({ delegator: 'urn:uuid:' + agent,
+    delegate: 'urn:uuid:' + next, sponsor: cast.own, scopes: [],
+    heldScopes: [], parent: line.relationship.id,
+    audiences: [AUDIENCE], resources: [AUDIENCE],
+    operations: ['records.read'], expiresAt: FUTURE });
+  t.check(revoked.ok && line.ok && passed.ok, 'fixture: a credential that ' +
+    'is revoked, a delegation, and one the agent passed on',
+  JSON.stringify([revoked, line, passed]).slice(0, 600));
+  const listed = async function () {
+    const view = (await call('getAgentSupervision', 'sue',
+      { query: { find: agent } })).body;
+    return Pages.list(view, { t: T });
+  };
+  const hostIds = function (view) {
+    return view.hosts.map(function (one) {
+      return one.id;
+    });
+  };
+  const whole = await one('sue', agent);
+  t.check(whole.agent.stillSuspended.credentials.length === 0 &&
+    whole.agent.stillSuspended.delegations === 0 &&
+    Pages.one(whole, { t: T }).indexOf('still-suspended') < 0 &&
+    (await listed()).indexOf('still-suspended') < 0,
+  '5b. nothing is said where nothing is suspended',
+  JSON.stringify(whole.agent));
+
+  await onAgent('sue', agent, 'suspend');
+  const off = await one('sue', agent);
+  t.check(off.agent.state === 'suspended' &&
+    off.agent.stillSuspended.credentials.length === 0 &&
+    Pages.one(off, { t: T }).indexOf('still-suspended') < 0,
+  '5b. nor where the agent itself is', JSON.stringify(off.agent));
+  t.equal(hostIds(off).join(' '), live.host,
+    '5b. its page has the host of a suspended credential, and not of a ' +
+    'revoked one');
+  t.check(off.hosts[0].mayPlace === true && Pages.one(off, { t: T })
+    .indexOf('name="host" value="' + live.host + '"') >= 0,
+  '5b. and the form for a hold there', JSON.stringify(off.hosts));
+
+  await onAgent('sue', agent, 'resume');
+  const on = await one('sue', agent);
+  const still = on.agent.stillSuspended;
+  const html = Pages.one(on, { t: T });
+  t.check(on.agent.state === 'active' && still.credentials.length === 1 &&
+    still.credentials[0].ref === live.client &&
+    still.credentials[0].by === 'sue' && still.delegations === 1 &&
+    on.delegations[0].resumedBy === 'you' &&
+    JSON.stringify(still.passedOn) ===
+      JSON.stringify([{ id: next, name: 'Next in line' }]),
+  '5b. after a resume the answer names what is still suspended',
+  JSON.stringify(on));
+  t.check(html.indexOf('id="still-suspended"') >= 0 &&
+    html.indexOf('<code>' + live.client + '</code>') >= 0 &&
+    /an administrator, or the owner or an operator/.test(html) &&
+    /class="still-suspended"/.test(await listed()),
+  '5b. and the page and the list say so, and who can bring it back', html);
+
+  const back = agents.act('activateCredential', { id: agent,
+    credential: kept }, ADMIN);
+  const half = (await one('sue', agent)).agent.stillSuspended;
+  t.check(back.ok && half.credentials.length === 0 && half.delegations === 1,
+    '5b. an activated credential is no longer named',
+    JSON.stringify([back, half]).slice(0, 600));
+  const row = (await one('sue', agent)).delegations[0];
+  await act('sue', { on: 'delegation', act: 'resume', id: row.id,
+                     seen: row.seen });
+  const onward = (await one('sue', next)).delegations[0];
+  await act('sue', { on: 'delegation', act: 'resume', id: onward.id,
+                     seen: onward.seen });
+  const done = await one('sue', agent);
+  t.check(done.agent.stillSuspended.delegations === 0 &&
+    done.agent.stillSuspended.passedOn.length === 0 &&
+    Pages.one(done, { t: T }).indexOf('still-suspended') < 0,
+  '5b. and with both delegations resumed the page says active alone',
+  JSON.stringify(done.agent));
+  log.debug('Leaving stillStopped().');
+}
+
 async function paused(t, cast) {
   log.debug('Entering paused().');
   t.log.info('=== 4. what its delegator paused ===');
   const line = (await one('sue', cast.agent)).delegations[0];
   delegations.suspend(line.id, { actor: 'own', through: 'portal' });
   const now = (await one('sue', cast.agent)).delegations[0];
-  t.check(now.status === 'suspended' && now.mayResume === false,
-    '4. it has no button', JSON.stringify(now));
+  t.check(now.status === 'suspended' && now.mayResume === false &&
+    now.resumedBy === 'delegator',
+  '4. it has no button, and the page says who resumes it', JSON.stringify(now));
   const tried = await act('sue', { on: 'delegation', act: 'resume',
                                    id: now.id, seen: now.seen });
   t.check(tried.status === HttpStatus.FORBIDDEN &&
@@ -579,6 +707,7 @@ async function run(t) {
     await atOnce(t, cast);
     await waiting(t, cast);
     await tooMany(t, cast);
+    await stillStopped(t, cast);
     theNotices(t);
   });
   realms.remove(REALM);

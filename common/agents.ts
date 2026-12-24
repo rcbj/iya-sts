@@ -6390,6 +6390,7 @@ export = {
   stewardedBy: slot.forward('stewardedBy'),
   write: slot.forward('write'),
   viewOf: slot.forward('viewOf'),
+  credentialViews: slot.forward('credentialViews'),
   stop: slot.forward('stop'),
   recordReassign: slot.forward('recordReassign'),
   reassigned: (raw: string, kind: string, actor: string, from: string,
