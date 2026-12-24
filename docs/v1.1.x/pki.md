@@ -1290,7 +1290,9 @@ curl -X POST https://sts.example/admin-api/keys/rotate \
 which answers `202` with a `runId` to follow at
 `/admin-api/scheduler?run=<runId>`. **An emergency**, for keys presumed
 compromised, is `POST /admin-api/keys/emergency` with
-`{"confirm": "compromised"}` (or the Emergency form): every key is replaced
+`{"confirm": "compromised"}` (or the Emergency form; **Run now** of
+`signing.rotate-now` needs the same `confirm` in its `params`, from 1.1.2):
+every key is replaced
 with a new one — not the published next key — with no grace, the old
 certificates are revoked for `keyCompromise`, the refresh-token keys are
 replaced, and every session of the realm is ended. Everything signed before

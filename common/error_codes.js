@@ -19380,6 +19380,13 @@ const CODES = [
       'the delivery is retried, the service provider is not paused, and a ' +
       'cell asked for its share of such a group refuses to answer.',
     spec: 'none — nothing is sent' },
+  { code: 'STS-SCIMC-0039',
+    summary: 'A process could not catch up with the store before a sweep ' +
+      'of the outbound SCIM deliveries, so due deliveries that hold only ' +
+      'another process\'s change were left for a later sweep. At most one ' +
+      'line per scimClient.summaryS in a process; they are sent once it ' +
+      'catches up.',
+    spec: 'none (a log line)' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -32392,6 +32399,12 @@ const CODES = [
       'in the realm that issued it, which the answer names where the ' +
       'token\'s issuer does (#3219).',
     spec: 'HTTP 400 (API) or a 303 with error=' },
+  { code: 'STS-ADMIN-1138',
+    summary: 'A change of a realm\'s two-person approval settings was sent ' +
+      'in one request with a setting of the whole service. Different ' +
+      'administrators decide the two, so nothing was changed; send them ' +
+      'apart (#3174).',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
