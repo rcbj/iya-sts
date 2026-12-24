@@ -215,6 +215,29 @@ function stage(scenario, w, report) {
   };
 
   /**
+   * What the token for a service may do: the tool's scope where the gateway
+   * asks for that, and else what was granted of all the service has.
+   *
+   * @param {string} agent - whose grant it is
+   * @param {string} name - the tool that is called
+   * @returns {string[]} the scopes
+   */
+  s.carries = function (agent, name) {
+    log.debug('Entering carries(). ' + name);
+    const service = w.serviceOf(name);
+    const scopes = service.tools.filter(function (tool) {
+      return !gateway.scopePerTool || tool.name === name;
+    }).map(function (tool) {
+      return tool.scope;
+    }).filter(function (scope, at, all) {
+      return all.indexOf(scope) === at &&
+        w.grants[agent].scopes.indexOf(scope) >= 0;
+    });
+    log.debug('Leaving carries().');
+    return scopes;
+  };
+
+  /**
    * Whose decision a call through this gateway was: the caller's where the
    * gateway asks the realm, and the gateway's own where the service does.
    *

@@ -146,7 +146,10 @@ it reads keys from, set
   `SSO_API_TOKEN_AUTH_ENABLED=true` and `MCP_REQUIRE_AUTH=true`. It knows a
   person by an address, and an agent's token carries none but the person's
   name in `username`. Set `email_claim` to `username` in the provider's
-  `provider_metadata`, for people whose user names are addresses.
+  `provider_metadata`, for people whose user names are addresses. An
+  [agent that runs with nobody present](agent-delegation.md#an-agent-that-runs-with-nobody-present)
+  has a token about no person, without `username`, and ContextForge set up
+  this way answers it with 401.
 - Register each tool server with `oauth_config` set to
   `grant_type: token-exchange`, the realm's token endpoint, the server's
   audience as `target_audience`, and `subject_token_type` set to the access

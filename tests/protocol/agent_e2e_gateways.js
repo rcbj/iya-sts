@@ -63,7 +63,7 @@ const CAPABILITIES = {
                   retrieves: false },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
-                  a2aCarries: true, a2aChecks: false, unattended: true,
+                  a2aCarries: true, a2aChecks: false, unattended: false,
                   retrieves: false },
   bifrost: { takesToken: false, exchanges: false, asksAuthzen: false,
              model: true, modelTakesToken: false, a2a: true,
@@ -321,6 +321,30 @@ async function calledForSomebody(s) {
     'service saw ' + who + ' and not the agent.';
 }
 
+// The agent has a good token of its own, and the product lets nobody in who is
+// not a person it can name.
+async function knowsNoAgent(s) {
+  log.debug('Entering knowsNoAgent().');
+  const agent = Object.keys(s.grants)[0];
+  const service = services(s)[0];
+  const said = await s.ask(agent, { self: true, services: [service.name],
+    message: worlds.trying(service.tools[0].name) });
+  const own = s.tokenFor(said, service.name);
+  assert.ok(own, JSON.stringify(said).slice(0, 1500));
+  assert.strictEqual(own.sub, s.agents[agent].urn, JSON.stringify(own));
+  assert.strictEqual(own.username, undefined, JSON.stringify(own));
+  const listed = said.steps.filter(function (one) {
+    return one.step === 'tools';
+  })[0] || {};
+  assert.strictEqual(listed.status, HttpStatus.UNAUTHORIZED,
+                     JSON.stringify(said).slice(0, 1500));
+  assert.deepStrictEqual(await s.reached(service.party), []);
+  log.debug('Leaving knowsNoAgent().');
+  return 'The agent worked with nobody present and had a token of its own ' +
+    'for the gateway. The gateway takes a person\'s address from a token, ' +
+    'this one is about no person, and it answered 401.';
+}
+
 // The question goes to the model, and nothing is read for the person first.
 async function readsNothing(s) {
   log.debug('Entering readsNothing().');
@@ -369,6 +393,8 @@ const NOTHING = async function () {
 const lab = {
   name: 'lab', tag: 'lab', title: 'the lab\'s own gateway',
   inCompanion: true,
+  // The others ask for every scope of a service, whatever tool is called.
+  scopePerTool: true,
   limits: ['It is this repository\'s own, written to do every step.'],
   here: function () {
     log.debug('Entering here().');
@@ -800,7 +826,7 @@ const contextforge = {
     return { url: gateways.gatewayUrl(CF) + '/v1' };
   },
   proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn,
-    retrieves: readsNothing }
+    unattended: knowsNoAgent, retrieves: readsNothing }
 };
 
 // ---------------------------------------------------------------------------
