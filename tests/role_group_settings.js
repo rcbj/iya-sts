@@ -22,6 +22,8 @@
 //    group is closed to its owner, and a partner's token neither creates nor
 //    joins it. An ordinary group is open to both, so neither refusal is a
 //    switch that is off.
+//    A console role's group also stands with the groups nobody acts for
+//    (`common/delegation_policy.ts`).
 // 4. A group that is a member of such a group gives its members no role.
 // ===========================================================================
 
@@ -49,6 +51,7 @@ function childMain() {
     const ownership = require(ROOT + '/common/ownership');
     const federation = require(ROOT + '/federation/federation');
     const adminApi = require(ROOT + '/mgmt-api/admin_api');
+    const delegation = require(ROOT + '/common/delegation_policy');
     const settings = JSON.parse(process.env.RGS_SETTINGS);
     const person = function (name) {
       return ldap.createUser(name, {}).dn;
@@ -72,6 +75,10 @@ function childMain() {
       '3. and one a partner names is made and joined',
       JSON.stringify(joined));
 
+    ldap.addGroupMember(plain, person('rgs-ordinary'));
+    note(!delegation.subjectProtected('rgs-ordinary'),
+      '3. somebody in an ordinary group may be acted for');
+
     for (const key of settings) {
       // A name nobody has, so a partner's token would have to create it.
       const name = 'rgs-' + key.replace(/\W/g, '-').toLowerCase();
@@ -93,6 +100,14 @@ function childMain() {
         'is closed to its owner', JSON.stringify(facts));
       note(!changes(dn), '3. ' + key + ': an owner changes none of its ' +
         'members');
+      if (/^admin\./.test(key)) {
+        const held = name + '-member';
+        ldap.addGroupMember(dn, person(held));
+        note(delegation.list().protectedGroups.indexOf(name) >= 0 &&
+          delegation.subjectProtected(held), '3. ' + key + ': nobody acts ' +
+          'for a member of its group',
+        JSON.stringify(delegation.list().protectedGroups));
+      }
       // Whoever is in a group that is in it.
       const inner = ldap.createGroup(name + '-inner',
         { members: [partner] }).dn;
@@ -112,6 +127,26 @@ function childMain() {
                                 JSON.stringify(findings));
     process.exit(0);
   });
+}
+
+// Runs `body` with a setting at a value, and leaves the setting as it was:
+// an override that was there before is put back, not cleared.
+function withSetting(key, value, body) {
+  log.debug('Entering withSetting().');
+  const config = require('../common/config');
+  const before = config.persistableOverrides();
+  const had = Object.prototype.hasOwnProperty.call(before, key);
+  config.setOverride(key, value);
+  try {
+    return body();
+  } finally {
+    if (had) {
+      config.setOverride(key, before[key]);
+    } else {
+      config.clearOverride(key);
+    }
+    log.debug('Leaving withSetting().');
+  }
 }
 
 // The settings `common/roles.js` knows: each built-in's group, found by
@@ -134,10 +169,7 @@ function known(t) {
     .forEach(function (row) {
       const key = keys.filter(function (one) {
         const probe = 'rgs-probe';
-        config.setOverride(one, probe);
-        const moved = row.groupOf() === probe;
-        config.clearOverride(one);
-        return moved;
+        return withSetting(one, probe, () => row.groupOf() === probe);
       })[0];
       t.check(!!key, '1. ' + row.name + ' is held through the group of a ' +
         'setting');
@@ -152,7 +184,6 @@ function known(t) {
 
 function run(t) {
   log.debug('Entering run().');
-  const config = require('../common/config');
   const roles = require('../common/roles');
   const ownership = require('../common/ownership');
   const wanted = known(t);
@@ -162,6 +193,10 @@ function run(t) {
   };
   t.check(same(roles.GROUP_SETTINGS), '1. and the list has each of them',
     JSON.stringify(roles.GROUP_SETTINGS));
+  t.check(roles.CONSOLE_GROUP_SETTINGS.slice().sort().join() ===
+    wanted.filter((key) => /^admin\./.test(key)).sort().join(),
+  '1. and the console\'s part of it is each of the console\'s',
+  JSON.stringify(roles.CONSOLE_GROUP_SETTINGS));
   t.check(same(ownership.GRANTING_GROUP_SETTINGS) &&
     same(ownership.Ownership.GRANTING_GROUP_SETTINGS),
   '2. ownership reads that list',
@@ -169,11 +204,8 @@ function run(t) {
   if (fs.existsSync(path.join(ROOT, 'common', 'registration_policy.js'))) {
     const Policy = require('../common/registration_policy');
     const missing = wanted.filter(function (key) {
-      config.setOverride(key, 'rgs-live');
-      const has = Policy.liveGroupNames()
-        .indexOf('rgs-live') >= 0;
-      config.clearOverride(key);
-      return !has;
+      return !withSetting(key, 'rgs-live',
+        () => Policy.liveGroupNames().indexOf('rgs-live') >= 0);
     });
     t.check(!missing.length, '2. self-registration knows each of them',
             missing.join());

@@ -847,6 +847,17 @@ function isConsoleRole(name) {
   return !!consoleRoleFor(name);
 }
 
+/**
+ * The configuration keys naming a group that grants a console role to its
+ * members: the console roster's groups.
+ */
+const CONSOLE_GROUP_SETTINGS = Object.freeze(CONSOLE_ROLES.reduce(
+  function (out, row) {
+    return out.concat(row.groupSettings);
+  }, []).filter(function (key, at, all) {
+  return all.indexOf(key) === at;
+}));
+
 // THE SETTINGS THAT NAME A ROLE'S GROUP, ALL OF THEM (#3274): each built-in
 // role's that is held through a group, and the console roles'. Whatever keeps
 // such a group closed reads this (`common/ownership.ts`, and the federated
@@ -857,13 +868,12 @@ function isConsoleRole(name) {
  * The configuration keys naming a group that grants a built-in or a console
  * role to its members.
  */
-const GROUP_SETTINGS = Object.freeze(CONSOLE_ROLES.reduce(function (out, row) {
-  return out.concat(row.groupSettings);
-}, []).concat(BUILT_IN.filter(function (row) {
-  return !!row.groupSetting;
-}).map(function (row) {
-  return String(row.groupSetting);
-})).filter(function (key, at, all) {
+const GROUP_SETTINGS = Object.freeze(CONSOLE_GROUP_SETTINGS.concat(
+  BUILT_IN.filter(function (row) {
+    return !!row.groupSetting;
+  }).map(function (row) {
+    return String(row.groupSetting);
+  })).filter(function (key, at, all) {
   return all.indexOf(key) === at;
 }));
 
@@ -2832,6 +2842,7 @@ module.exports = {
   builtInCatalogue: builtInCatalogue,
   CONSOLE_ROLES: CONSOLE_ROLES,
   GROUP_SETTINGS: GROUP_SETTINGS,
+  CONSOLE_GROUP_SETTINGS: CONSOLE_GROUP_SETTINGS,
   CONSOLE_ROLE_APPLICATION: CONSOLE_ROLE_APPLICATION,
   APPLICATION_SEPARATOR: APPLICATION_SEPARATOR,
   MEMBER_TYPES: MEMBER_TYPES,

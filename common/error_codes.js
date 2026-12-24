@@ -15921,10 +15921,10 @@ const CODES = [
   { code: 'STS-FED-0164',
     summary: 'A group name in a partner\'s assertion was refused because ' +
       'the group grants something by being held: a group a setting names ' +
-      '(admin.readGroup, admin.writeGroup, roles.remotePepGroup, ' +
-      'roles.xacmlUserGroup), a group a role, an owner value, an ' +
-      'application\'s delegation subject group or a relationship\'s ' +
-      'fedSubjectGroup names, or a group an XACML policy names. ' +
+      'as the group of a built-in or a console role, a group a role, an ' +
+      'owner value, an application\'s delegation subject group or a ' +
+      'relationship\'s fedSubjectGroup names, or a group an XACML policy ' +
+      'names. ' +
       'Provisioning never creates such a group and never adds anybody to ' +
       'one; the sign-in stands (#358).',
     spec: 'none (audited; the sign-in proceeds)' },
