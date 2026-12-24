@@ -25,8 +25,14 @@
 //      OpenID4VP, in `dc+sd-jwt` and `jwt_vc_json`, and one presented with
 //      another key signs nobody in; what the first disclosed is kept as an
 //      identity verification;
-//   4. THE did CLAIM'S SETTING: off, nothing is released to a person and a
-//      client for whom all else holds and discovery is silent; on, both are.
+//   4. WHOM IT IS ISSUED TO: a deferred issuance is asked again at
+//      collection, so a DID removed while it waited is refused there and one
+//      still proved is issued; an access token this realm did not sign names
+//      nobody; a disabled account is issued nothing;
+//   5. THE did CLAIM'S SETTING: off, nothing is released to a person and a
+//      client for whom all else holds and discovery is silent; on, both are;
+//      and a claim an administrator configured under that name releases
+//      nothing, in the ID Token or at UserInfo.
 //
 // THE WALLET IS INDEPENDENT: its keys, JWS and DIDs are node's own `crypto`.
 // ---------------------------------------------------------------------------
@@ -41,6 +47,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const consentScreen = require("./consent_screen.js");
 const walletSignin = require("./wallet_signin.js");
+const portal = require("./portal_signin.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -83,9 +90,10 @@ const WALLET_REDIRECT = "https://wallet.sts-did-binding.example.test/cb";
 const SD_JWT = "IdentityCredential";
 const JWT_VC = "IdentityCredentialJwtVcJson";
 const LDP_VC = "IdentityCredentialLdpVc";
+const PRE_AUTH = "urn:ietf:params:oauth:grant-type:pre-authorized_code";
 
 // Enough checks that a section which stopped running is noticed.
-const FLOOR = 18;
+const FLOOR = 24;
 
 let checks = 0;
 function check(what, fn) {
@@ -388,6 +396,16 @@ async function requestCredentials(meta, configId, accessToken, key, hows) {
   log.debug("Leaving requestCredentials(). " + r.status);
   return { status: r.status, json: r.json, text: r.text,
            credentials: credentials, credential: credentials[0] || null };
+}
+
+// Refused for whom it is about, or because the token is no token here.
+function refusedPerson(r) {
+  log.debug("Entering refusedPerson().");
+  log.debug("Leaving refusedPerson().");
+  return r.status >= HttpStatus.BAD_REQUEST &&
+         r.status < HttpStatus.INTERNAL_SERVER_ERROR && r.json &&
+         ["credential_request_denied", "invalid_token"]
+           .indexOf(r.json.error) >= 0 && !r.credential;
 }
 
 function refusedProof(r) {
@@ -701,8 +719,112 @@ async function didBound(realm, holder, other) {
               stolen.text.slice(0, 300));
   });
   log.debug("Leaving didBound().");
-  return { jwkKey: jwkKey, keyKey: keyKey, sd: sd.credential,
-           vc: vc.credential };
+  return { jwkKey: jwkKey, keyKey: keyKey, others: others,
+           sd: sd.credential, vc: vc.credential };
+}
+
+// A deferred issuance the holder starts from the offer they make on their
+// portal, asked for with `key`'s DID. Answers { first, token, tx }.
+async function deferred(meta, client, key) {
+  log.debug("Entering deferred().");
+  const made = await client.act("/portal/wallet",
+                                { configuration: SD_JWT, mode: "deferred" });
+  const offer = (made.json && made.json.offer) || {};
+  const grant = ((offer.credentialOffer || {}).grants || {})[PRE_AUTH] || {};
+  const form = { grant_type: PRE_AUTH,
+                 "pre-authorized_code": grant["pre-authorized_code"] || "" };
+  if (offer.txCode) {
+    form.tx_code = offer.txCode;
+  }
+  const redeemed = await hop(null, "POST", base + "/oauth2/token",
+                             { form: form });
+  const token = redeemed.json && redeemed.json.access_token;
+  assert.ok(token, "the deferred offer was not redeemed: " + made.status +
+            " " + made.text.slice(0, 300) + " / " +
+            redeemed.text.slice(0, 300));
+  const first = await requestCredentials(meta, SD_JWT, token, key,
+                                         [{ kid: key.kid }]);
+  log.debug("Leaving deferred(). " + first.status);
+  return { first: first, token: token,
+           tx: first.json && first.json.transaction_id };
+}
+
+async function collect(meta, waiting) {
+  log.debug("Entering collect().");
+  const r = await hop(null, "POST", meta.deferred_credential_endpoint, {
+    headers: { authorization: "Bearer " + waiting.token },
+    json: { transaction_id: waiting.tx } });
+  const one = ((r.json && r.json.credentials) || [])[0];
+  log.debug("Leaving collect(). " + r.status);
+  return { status: r.status, json: r.json, text: r.text,
+           credential: one ? one.credential : null };
+}
+
+async function whom(realm, holder, other, held) {
+  log.debug("Entering whom().");
+  log.info("=== 4. whom a DID-bound credential is issued to ===");
+  const meta = realm.meta;
+  await setting("oid4vci.deferredReadyMs", 0);
+  const late = didJwkKey();
+  const proved = await enrolByProof(holder.browser, late);
+  assert.strictEqual(proved.status, HttpStatus.SEE_OTHER,
+                     String(proved.text).slice(0, 300));
+  const client = await portal.signInToThePortal(base, HOLDER, null,
+                                                { password: PASSWORD });
+  const going = await deferred(meta, client, late);
+  const staying = await deferred(meta, client, held.jwkKey);
+  await ok(api + "/users/remove-self-issued-subject",
+           { user: HOLDER, subject: late.did }, "removed the DID");
+  const gone = await collect(meta, going);
+  const kept = await collect(meta, staying);
+  check("a deferred issuance whose DID was removed while it waited is " +
+        "refused at collection", function () {
+    assert.strictEqual(going.first.status, HttpStatus.ACCEPTED,
+                       going.first.text.slice(0, 300));
+    assert.ok(going.tx, going.first.text.slice(0, 300));
+    assert.ok(refusedPerson(gone), gone.status + " " +
+              gone.text.slice(0, 300));
+  });
+  check("one whose DID is still proved is issued, bound to it", function () {
+    assert.strictEqual(kept.status, HttpStatus.OK, kept.text.slice(0, 300));
+    assert.deepStrictEqual(sdPayload(kept.credential).cnf,
+                           { kid: held.jwkKey.kid });
+  });
+  const real = payloadOf(holder.token);
+  const forged = signed({ typ: "at+jwt", kid: "not-this-realms" },
+    Object.assign({}, real, { jti: crypto.randomUUID() }), didJwkKey());
+  const from = await requestCredentials(meta, SD_JWT, forged, held.jwkKey,
+                                        [{ kid: held.jwkKey.kid }]);
+  check("an access token this realm did not sign, naming the holder, is " +
+        "issued nothing", function () {
+    assert.ok(refusedPerson(from), from.status + " " +
+              from.text.slice(0, 300));
+  });
+  const ask = function () {
+    return requestCredentials(meta, SD_JWT, other.token, held.others,
+                              [{ kid: held.others.kid }]);
+  };
+  const before = await ask();
+  await ok(api + "/users/disable", { user: OTHER, reason: "did binding" },
+           "disabled the account");
+  const after = await ask();
+  check("an account is issued a credential until it is disabled, and none " +
+        "after", function () {
+    assert.strictEqual(before.status, HttpStatus.OK,
+                       before.text.slice(0, 300));
+    assert.ok(refusedPerson(after), after.status + " " +
+              after.text.slice(0, 300));
+  });
+  log.debug("Leaving whom().");
+}
+
+async function userInfo(token) {
+  log.debug("Entering userInfo().");
+  const r = await hop(null, "GET", base + "/oauth2/userinfo",
+                      { headers: { authorization: "Bearer " + token } });
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug("Leaving userInfo().");
+  return r.json;
 }
 
 async function presented(holder, held) {
@@ -736,7 +858,7 @@ async function presented(holder, held) {
 
 async function claim(holder, held) {
   log.debug("Entering claim().");
-  log.info("=== 4. the did claim's setting ===");
+  log.info("=== 5. the did claim's setting ===");
   await ok(api + "/users/set-preferred-self-issued-subject",
            { user: HOLDER, subject: held.jwkKey.did },
            "preferred the person's proved DID");
@@ -762,6 +884,27 @@ async function claim(holder, held) {
     assert.strictEqual((on.idClaims || {}).did, held.jwkKey.did,
                        on.landed + " " + JSON.stringify(on.idClaims));
   });
+  const typed = "did:example:typed-by-an-administrator";
+  await ok(api + "/claims/add", { set: "id_token", name: "did",
+                                  value: typed }, "configured the claim");
+  await ok(api + "/userinfo-claims/add", { set: "userinfo", name: "did",
+                                           value: typed },
+           "configured the claim at UserInfo");
+  const unasked = await signInTo(RP, "openid", cookie);
+  const asked = await signInTo(RP, "openid did", cookie);
+  const answers = [await userInfo(unasked.accessToken),
+                   await userInfo(asked.accessToken)];
+  check("a claim configured under that name is in no ID Token and no " +
+        "UserInfo answer of a client that did not ask for the scope",
+        function () {
+    assert.ok(unasked.idClaims, unasked.landed);
+    assert.strictEqual(unasked.idClaims.did, undefined);
+    assert.strictEqual(answers[0].did, undefined);
+  });
+  check("and one that did is told the person's own DID", function () {
+    assert.strictEqual((asked.idClaims || {}).did, held.jwkKey.did);
+    assert.strictEqual(answers[1].did, held.jwkKey.did);
+  });
   log.debug("Leaving claim().");
 }
 
@@ -774,6 +917,7 @@ async function test() {
   await keyBound(realm, holder);
   const held = await didBound(realm, holder, other);
   await presented(holder, held);
+  await whom(realm, holder, other, held);
   await claim(holder, held);
   assert.ok(checks >= FLOOR, "only " + checks + " checks ran; a section " +
             "has stopped being called.");
