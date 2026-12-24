@@ -798,7 +798,7 @@ function reportAuthenticateToken(req: any, res: any, presentation: any,
   // Judged where it was issued, which is the realm these checks run in: the
   // default realm for a service administrator's token (above).
   const standing = TokenStanding.refusal(claims,
-    String(require('../common/realms').currentId()));
+    String(require('../common/realms').currentId()), asked);
   if (standing === 'unreadable') {
     reportSend(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-REPORT-0064',
                'temporarily_unavailable',
@@ -811,6 +811,13 @@ function reportAuthenticateToken(req: any, res: any, presentation: any,
       'That access token was issued on a sign-on session that has ' +
       'ended.');
     log.debug("Leaving reportAuthenticateToken(). Session ended.");
+    return null;
+  }
+  if (standing === 'elsewhere') {
+    reportUnauthenticated(res, 'STS-REPORT-0065', 'invalid_token',
+      'That access token was issued to an agent of another realm. An agent ' +
+      'works in its own realm only.');
+    log.debug("Leaving reportAuthenticateToken(). An agent of another realm.");
     return null;
   }
   if (standing === 'registration') {

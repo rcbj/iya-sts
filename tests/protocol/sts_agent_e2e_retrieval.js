@@ -28,6 +28,7 @@
 
 const assert = require('assert');
 const e2e = require('./agent_e2e_kit.js');
+const HttpStatus = require('../../common/http_status');
 
 const log = require('bunyan').createLogger({
   name: 'sts_agent_e2e_retrieval',
@@ -221,7 +222,7 @@ async function refusals(s, on) {
     const other = await s.askModel('bob', QUESTION);
     await nothing('Bob let nobody read for him, and has no answer', other);
     s.check('and the provider was not asked', function () {
-      assert.notStrictEqual(other.status, 200, other.text);
+      assert.notStrictEqual(other.status, HttpStatus.OK, other.text);
       assert.ok(text(other).indexOf(THEIRS) < 0, other.text);
     });
     const his = await s.grant('bob', 'gateway', {
