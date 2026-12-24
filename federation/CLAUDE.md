@@ -3417,3 +3417,12 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## A sign-out asks after its signer too (2026-12-23)
+
+`federation_slo.ts`'s `signerRefusal()` asks the revocation verdict of the key a
+LogoutRequest, a LogoutResponse or a Logout Token verified against, as
+`federation_sp.ts` asks it of a sign-in (`STS-PKI-0129`), and before the message
+is spent, so a refusal does not use it up. An absent issuer and an unreadable
+`NotOnOrAfter` are refused. `tests/federation_signout.js` 2i-ii, 5g-ii, 5g-iii
+and 5h-ii.

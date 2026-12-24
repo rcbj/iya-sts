@@ -218,6 +218,27 @@ function childMain() {
          '5. a name an XACML policy names as an attribute value is refused',
          JSON.stringify(wroteRow) + ' ' + policyCase);
 
+    // 5b. The name as the PDP compares it, however the document writes it.
+    const spelled = [['fga r&d', 'fga r&amp;d'],
+                     ['fga-cdata', '<![CDATA[fga-cdata]]>'],
+                     ['fga-ref', '&#102;ga-ref']];
+    const missed = [];
+    for (const one of spelled) {
+      const row = xacmlStore.read('fga-policy');
+      xacmlStore.write('fga-policy', String(row.document).replace(
+        /(XMLSchema#string">)[\s\S]*?(<\/AttributeValue>)/,
+        function (_all, open, close) {
+          return open + one[1] + close;
+        }), { enabled: false });
+      r = await apply([one[0]]);
+      if (reasonOf(r, one[0]) !== 'grants' || exists(one[0])) {
+        missed.push([one[0], r]);
+      }
+    }
+    note(missed.length === 0,
+         '5b. and so is one the document writes with a reference or in CDATA',
+         JSON.stringify(missed));
+
     // 6. A group this relationship made, later named by a role. A second
     // person asserted through the same relationship is not added to it.
     const OTHER = 'fga-other';
