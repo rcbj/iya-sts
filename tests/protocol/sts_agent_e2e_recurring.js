@@ -236,8 +236,24 @@ async function outside(s, grant) {
   // Two in all: the approved one, and one more.
   const again = await pay(s, 'week-5', WEEKLY);
   s.waits(again, 'fixture: another activity is asked for');
-  await s.people.alice.answer('', 'approve',
-    { standing: true, days: '1', runs: '2' });
+  // In a browser that opens no window, permission to answer is asked for on
+  // the page's own address, and the page comes back.
+  const alice = s.people.alice;
+  const before = alice.presses().length;
+  await alice.noWindows(true);
+  await alice.answer('', 'approve', { standing: true, days: '1', runs: '2' });
+  await alice.noWindows(false);
+  const presses = alice.presses().slice(before);
+  s.check('with no window to ask in, Alice was told that nothing was sent, ' +
+    'and her tick was back on the request she had made it on', function () {
+    assert.ok(presses.length > 1, JSON.stringify(presses));
+    assert.deepStrictEqual(presses[0].ticked, [], JSON.stringify(presses));
+    assert.ok(presses.slice(1).every(function (one) {
+      return one.ticked.join() === 'standing' &&
+        /choices on this page were put back.*nothing was sent/
+          .test(one.said);
+    }), JSON.stringify(presses));
+  });
   const paid = await s.goOn('assistant', again);
   s.check('fixture: its first run is paid', function () {
     assert.strictEqual(paid.status, 'done',

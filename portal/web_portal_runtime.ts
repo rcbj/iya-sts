@@ -436,7 +436,7 @@ class PortalRuntime extends SpaClient {
       this.prefix + String(saved.returnTo || kit.BASE));
     await this.route();
     // What the page held when a step had to leave it (#2220).
-    this.restorePageState();
+    await this.restorePageState();
     // AN ACCOUNT THIS TAB ADDED TO THE BROWSER is announced, so the other
     // tabs' menus are read again (#561); a reload as the same account is
     // not a change.
@@ -922,20 +922,20 @@ class PortalRuntime extends SpaClient {
    */
   async leaveForStepUp(scope: string, prompt: string): Promise<void> {
     // THE PAGE'S CHOICES GO FIRST (#2220), as the console's do (#508).
-    this.savePageState();
+    const kept = await this.savePageState();
     await this.beginSignIn(this.here() + String(this.env.location.hash || ''),
-      prompt ? { scope: scope, prompt: prompt, max_age: '0', kept: true }
-             : { scope: scope, kept: true });
+      prompt ? { scope: scope, prompt: prompt, max_age: '0', kept: kept }
+             : { scope: scope, kept: kept });
   }
 
   /**
    * Keeps the page's choices across a sign-in that leaves it (#2220,
    * `common/web_page_state.ts`).
    *
-   * @returns nothing
+   * @returns whether anything was kept
    */
-  savePageState(): void {
-    WebPageState.save(this.env, RESTORE_KEY, {
+  savePageState(): Promise<boolean> {
+    return WebPageState.save(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject,
       notSent: typeof this.pressedAct === 'string', act: this.pressedAct });
   }
@@ -944,9 +944,7 @@ class PortalRuntime extends SpaClient {
    * Leaves the page to sign in, in the middle of an act or not (#3028): a
    * fresher or stronger sign-in an act was answered with, or a session that
    * ended under it. The act is not sent again, and the page says so when it
-   * is back. Only that is kept: the forms of requests that wait differ in
-   * their hidden fields alone, and a tick put back on another request's
-   * form would be a choice nobody made.
+   * is back.
    *
    * @param returnTo - the path and query to land on after
    * @param extra - `beginSignIn()`'s
@@ -954,9 +952,7 @@ class PortalRuntime extends SpaClient {
    */
   async leaveInAct(returnTo: string, extra?: Json): Promise<void> {
     const kept = typeof this.pressedAct === 'string' &&
-      WebPageState.save(this.env, RESTORE_KEY, {
-        prefix: this.prefix, path: this.here(), subject: this.subject,
-        notSent: true, act: this.pressedAct, noChoices: true });
+      await this.savePageState();
     await this.beginSignIn(returnTo,
                            Object.assign({}, extra, { kept: kept }));
   }
@@ -968,8 +964,8 @@ class PortalRuntime extends SpaClient {
    *
    * @returns nothing
    */
-  restorePageState(): void {
-    const done = WebPageState.take(this.env, RESTORE_KEY, {
+  async restorePageState(): Promise<void> {
+    const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
     const key = WebPageState.keyOf(done);
     if (!key) {

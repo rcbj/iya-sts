@@ -632,8 +632,11 @@ function formOf(action) {
   log.debug("Entering formOf().");
   const box = { name: 'notify', type: 'checkbox', value: 'yes',
                 checked: true };
-  const select = { name: 'kind', type: 'select-one', value: 'b' };
-  const text = { name: 'mail', type: 'text', value: 'ann@example.test' };
+  const select = { name: 'kind', type: 'select-one', options: [
+    { value: 'a', selected: false, defaultSelected: true },
+    { value: 'b', selected: true, defaultSelected: false }] };
+  const text = { name: 'mail', type: 'text', value: 'ann@example.test',
+                 defaultValue: '' };
   const out = { box: box, select: select, text: text, elements: [box, select,
     text], getAttribute: function (name) {
     return name === 'action' ? action : null;
@@ -660,28 +663,29 @@ async function checkPageState(t) {
   };
   const before = formOf('/portal/x');
   const envOf = function (form) {
-    return { sessionStorage: storage, now: function () {
-      return 1000;
-    }, document: { querySelectorAll: function () {
+    return { crypto: nodeCrypto.webcrypto, sessionStorage: storage,
+      now: function () {
+        return 1000;
+      }, document: { querySelectorAll: function () {
       return [form];
     } } };
   };
   const facts = { prefix: '', path: '/portal/x', subject: 'sub-ann' };
-  WebPageState.save(envOf(before), 'k', facts);
+  await WebPageState.save(envOf(before), 'k', facts);
   t.check(held.k && held.k.indexOf('ann@example.test') < 0,
           'G1. the choices are kept, and nothing typed', held.k);
   const after = formOf('/portal/x');
   after.box.checked = false;
-  after.select.value = 'a';
+  after.select.options[1].selected = false;
   after.text.value = '';
-  const done = WebPageState.take(envOf(after), 'k', facts);
+  const done = await WebPageState.take(envOf(after), 'k', facts);
   t.check(done.state === 'restored' && after.box.checked === true &&
-          after.select.value === 'b' && after.text.value === '' &&
-          !('k' in held),
+          after.select.options[1].selected === true &&
+          after.text.value === '' && !('k' in held),
           'G2. taken once, the same page and person get the choices back',
           JSON.stringify(done));
-  WebPageState.save(envOf(before), 'k', facts);
-  const other = WebPageState.take(envOf(formOf('/portal/x')), 'k',
+  await WebPageState.save(envOf(before), 'k', facts);
+  const other = await WebPageState.take(envOf(formOf('/portal/x')), 'k',
     Object.assign({}, facts, { subject: 'sub-ben' }));
   t.equal(other.state, 'other', 'G3. another person gets nothing back');
 
@@ -703,15 +707,8 @@ async function checkPageState(t) {
   };
   await PortalRuntime.prototype.leaveForStepUp.call(fake, 'account:manage',
                                                     '');
-  const reportText = fs.readFileSync(path.join(ROOT, 'report',
-    'web_report_pages.ts'), 'utf8');
-  const at = reportText.indexOf('async leaveForStepUp(');
-  const body = reportText.slice(at, at + 600);
-  t.check(order.join() === 'save,leave' &&
-          body.indexOf('WebPageState.save(') > 0 &&
-          body.indexOf('WebPageState.save(') <
-            body.indexOf('this.beginSignIn(') &&
-          typeof ReportRuntime.prototype.restorePageState === 'function',
+  await ReportRuntime.prototype.leaveForStepUp.call(fake, 'report:use', '');
+  t.check(order.join() === 'save,leave,save,leave',
           'G4. the portal and the reports application keep the page\'s ' +
           'choices before they leave for permission', order.join());
   log.debug("Leaving checkPageState().");

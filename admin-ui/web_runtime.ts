@@ -120,7 +120,6 @@ const POPUP_CHANNEL = 'sts-console-signin';
 // What a page held when a sign-in had to leave it (#508), kept across the
 // redirect and put back after, for at most RESTORE_MAX_AGE_MS.
 const RESTORE_KEY = 'sts-console-restore';
-const RESTORE_MAX_AGE_MS = 30 * 60 * 1000;
 // What `sendOnce()` answers when the request needs a sign-in first.
 const NEEDS_SIGN_IN = { needsSignIn: true };
 // What it answers for a request the tab's account changed under (#561):
@@ -289,13 +288,18 @@ class ConsoleRuntime extends SpaClient {
    * @param returnTo - the path and query to land on after
    * @param extra - for a switch (#561): `login_hint` (the account; '' for
    *   none), `prompt`, `expect` (the subject the answer must be for) and
-   *   `another` (a sign-in as another account); nothing otherwise
+   *   `another` (a sign-in as another account); `kept` where the page's
+   *   state was kept for this sign-in; nothing otherwise
    * @returns nothing
    */
   async beginSignIn(returnTo: string, extra?: Json): Promise<void> {
     const verifier = this.random(32);
     const state = this.random(16);
     const asked = extra || {};
+    if (!asked.kept) {
+      // What was kept belongs to the sign-in the page left for (#3028).
+      this.env.sessionStorage.removeItem(RESTORE_KEY);
+    }
     // `expect` and `another` are written only where a switch set them, so
     // the record of an ordinary sign-in is the one it always was.
     const record: Json = { verifier: verifier, state: state,
@@ -405,7 +409,7 @@ class ConsoleRuntime extends SpaClient {
     this.env.history.replaceState(null, '', this.prefix + to);
     await this.route();
     // What the page held when the sign-in had to leave it (#508).
-    this.restorePageState();
+    await this.restorePageState();
     // AN ACCOUNT THIS TAB ADDED TO THE BROWSER is announced, so the other
     // tabs' menus are read again (#561); a reload as the same account is
     // not a change.
@@ -483,8 +487,8 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async leaveToSignIn(): Promise<void> {
-    this.savePageState();
-    await this.beginSignIn(this.hereWithFragment());
+    const kept = await this.savePageState();
+    await this.beginSignIn(this.hereWithFragment(), { kept: kept });
   }
 
   /**
@@ -617,9 +621,10 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async leaveForStepUp(scope: string, prompt: string): Promise<void> {
-    this.savePageState();
+    const kept = await this.savePageState();
     await this.beginSignIn(this.hereWithFragment(), prompt
-      ? { scope: scope, prompt: prompt, max_age: '0' } : { scope: scope });
+      ? { scope: scope, prompt: prompt, max_age: '0', kept: kept }
+      : { scope: scope, kept: kept });
   }
 
   /**
@@ -880,128 +885,37 @@ class ConsoleRuntime extends SpaClient {
 
   // --- what the page held, across a redirect (#508) ------------------------
 
-  // THE THREE BELOW ARE `common/web_page_state.ts`'s SINCE #2220, shared
-  // with the portal and the reports application, which keep their page's
-  // choices across a sign-in that leaves the page too; kept here by name,
-  // as the console's tests call them.
+  // `common/web_page_state.ts` since #3028, sentences and all, as the portal
+  // and the reports application have it.
   /**
-   * Whether a form control's value may be kept across a sign-in.
+   * Keeps the choices the page holds, and that an act was not sent, for
+   * after a redirect.
    *
-   * @param el - the control
-   * @returns true when it is kept
+   * @returns whether anything was kept
    */
-  static keepsField(el: Json): boolean {
-    return WebPageState.keepsField(el);
+  async savePageState(): Promise<boolean> {
+    const act = this.submitting;
+    return !!this.view && WebPageState.save(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject,
+      notSent: !!(act && act.unsent), act: act && act.label });
   }
 
   /**
-   * What one form holds, as kept across a sign-in.
-   *
-   * @param form - the form
-   * @param pending - whether it is the form being sent
-   * @returns `{ action, pending, fields }`
-   */
-  static formSnapshot(form: Json, pending: boolean): Json {
-    return WebPageState.formSnapshot(form, pending);
-  }
-
-  /**
-   * Puts kept values back into the forms drawn.
-   *
-   * @param forms - the forms drawn, in document order
-   * @param saved - `formSnapshot()`'s answers, in the same order
-   * @returns `{ restored, unplaced }`, counts of values
-   */
-  static restoreForms(forms: Json[], saved: Json[]): Json {
-    return WebPageState.restoreForms(forms, saved);
-  }
-
-  /**
-   * Keeps what the page holds in sessionStorage, for after a redirect.
+   * After a sign-in that left the page: puts its choices back for the same
+   * realm, page and person, and says once that nothing was sent.
    *
    * @returns nothing
    */
-  savePageState(): void {
-    const doc = this.env.document;
-    if (!this.view || !this.subject || !doc || !doc.querySelectorAll) {
-      return;
+  async restorePageState(): Promise<void> {
+    const done = await WebPageState.take(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject });
+    const key = WebPageState.keyOf(done);
+    if (key && this.t.has(key)) {
+      this.noteOnPage('<div class="' +
+        (done.state === 'restored' ? 'ok' : 'err') + '"' +
+        (done.state === 'notSent' ? ' id="not-sent"' : '') + '>' +
+        this.t.html(key, { act: done.act || '' }) + '</div>');
     }
-    const forms = doc.querySelectorAll('form');
-    const kept: Json[] = [];
-    for (let i = 0; i < forms.length; i++) {
-      kept.push(ConsoleRuntime.formSnapshot(forms[i],
-                                            forms[i] === this.submitting));
-    }
-    try {
-      this.env.sessionStorage.setItem(RESTORE_KEY, JSON.stringify({
-        prefix: this.prefix, path: this.here(), subject: this.subject,
-        at: this.env.now ? this.env.now() : Date.now(), forms: kept }));
-    } catch {
-      // NO ROOM, or storage refused: the sign-in still goes, and the page
-      // comes back without what was typed, as it did before #508.
-      return;
-    }
-  }
-
-  /**
-   * After a sign-in that left the page: puts back what it held, for the
-   * same realm, page and person, and says nothing was sent.
-   *
-   * @returns nothing
-   */
-  restorePageState(): void {
-    let saved: Json = null;
-    try {
-      saved = JSON.parse(this.env.sessionStorage.getItem(RESTORE_KEY) ||
-                         'null');
-    } catch {
-      // Not JSON: nothing this page kept, and nothing to put back.
-      saved = null;
-    }
-    this.env.sessionStorage.removeItem(RESTORE_KEY);
-    const now = this.env.now ? this.env.now() : Date.now();
-    if (!saved || saved.prefix !== this.prefix ||
-        saved.path !== this.here() ||
-        now - Number(saved.at || 0) > RESTORE_MAX_AGE_MS) {
-      return;
-    }
-    if (!saved.subject || saved.subject !== this.subject) {
-      // In English where no catalog has it yet (drawReauthBar()).
-      const t = this.t;
-      this.noteOnPage(kit.warn(t.has('consoleRuntime.otherPerson.typed')
-        ? t.html('consoleRuntime.otherPerson.typed')
-        : 'A different person signed in, so what was typed on this page ' +
-          'before was not put back.'));
-      return;
-    }
-    const doc = this.env.document;
-    const forms = doc && doc.querySelectorAll ? doc.querySelectorAll('form')
-                                              : [];
-    const list: Json[] = [];
-    for (let i = 0; i < forms.length; i++) {
-      list.push(forms[i]);
-    }
-    const done = ConsoleRuntime.restoreForms(list, saved.forms);
-    if (!done.restored && !done.unplaced) {
-      return;
-    }
-    // In English where no catalog has it yet (drawReauthBar()).
-    const t = this.t;
-    const said = t.has('consoleRuntime.restored');
-    this.noteOnPage('<div class="ok">' +
-      (said ? t.html('consoleRuntime.restored')
-            : 'You are signed in again. What you had typed on this page was ' +
-              'put back, and nothing was sent: press the button again to ' +
-              'send it.') +
-      (done.unplaced
-        ? (said ? t.html('consoleRuntime.restored.unplaced',
-                         { n: done.unplaced })
-                : ' ' + done.unplaced + ' value' +
-                  (done.unplaced === 1 ? '' : 's') +
-                  ' could not be put back, because the page no longer has ' +
-                  'a place for ' + (done.unplaced === 1 ? 'it' : 'them') +
-                  '.')
-        : '') + '</div>');
   }
 
   // --- the management API --------------------------------------------------
@@ -1033,6 +947,10 @@ class ConsoleRuntime extends SpaClient {
    * @returns the response, or null when a sign-in began
    */
   async send(method: string, target: string, body?: Json): Promise<Json> {
+    if (this.submitting) {
+      // A read after the act was done is not the act (#3028).
+      this.submitting.unsent = method !== 'GET';
+    }
     // A REQUEST THAT NEEDS A SIGN-IN WAITS FOR ONE (#508) and is then sent,
     // once: the sign-in again (`signInAgain()`) leaves the page as it is,
     // and the act the reader pressed completes when they are back. A false
@@ -3647,12 +3565,14 @@ class ConsoleRuntime extends SpaClient {
       this.go(page + (qs ? '?' + qs : '') + target.hash);
       return;
     }
-    // WHICH FORM WAS PRESSED, for a sign-in that has to leave the page
-    // while it is being sent (#508).
+    // WHAT WAS PRESSED, for a sign-in that has to leave the page while it is
+    // being sent (#508, #3028).
     const self = this;
-    this.submitting = form;
+    const act = { label: WebPageState.labelOf(event.submitter),
+                  unsent: false };
+    this.submitting = act;
     const done = function () {
-      if (self.submitting === form) {
+      if (self.submitting === act) {
         self.submitting = null;
       }
     };
