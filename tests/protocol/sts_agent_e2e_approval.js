@@ -203,9 +203,7 @@ async function approved(s, grant, asked) {
 
   const second = await pay(s, 'correction-2');
   s.waits(second, 'a second payment needs a second approval');
-  await s.people.alice.answer('', 'deny');
-  const denied = await s.goOn('assistant', second);
-  await unpaid(s, denied, 'and is not made when she denies it');
+  await s.denies('alice', 'assistant', second, TOOL, 'correction-2');
   await s.step({ number: 'A', say: 'The assistant asked to pay again. Alice ' +
     'was asked again, and denied it.',
   facts: { person: 'alice', tool: TOOL, outcome: 'refused' },

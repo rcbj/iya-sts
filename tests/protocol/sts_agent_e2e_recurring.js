@@ -96,9 +96,8 @@ async function asksAgain(s, transaction, terms, what) {
   log.debug('Entering asksAgain(). ' + transaction);
   const said = await pay(s, transaction, terms);
   s.waits(said, what);
-  const shown = await s.people.alice.answer('', 'deny');
-  await s.stopped(await s.goOn('assistant', said), TOOL,
-                  'and is not paid when she denies it');
+  const shown = await s.denies('alice', 'assistant', said, TOOL,
+                               transaction);
   log.debug('Leaving asksAgain().');
   return shown;
 }
@@ -135,7 +134,7 @@ async function scenario(s) {
     assert.ok(plain.indexOf(WEEKLY.payee) >= 0, plain);
     assert.ok(plain.indexOf('Let the agent do this again') < 0, plain);
   });
-  await s.people.alice.answer('', 'deny');
+  await s.denies('alice', 'assistant', once, TOOL, 'week-0');
   await kit.admin(s.base, '/xacml/create-from-template', {
     template: 'agent-approval', name: 'repeat', p_personChooses: 'yes',
     p_administratorChooses: 'no', p_maxDays: '90', p_maxRuns: '100' });
