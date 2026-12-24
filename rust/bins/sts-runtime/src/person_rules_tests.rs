@@ -228,12 +228,14 @@ async fn a_person_an_application_makes_is_given_its_language() {
     ];
     for (n, (application, language)) in applications.into_iter().enumerate() {
         let name = format!("p{n}");
+        let turn = stack.admin.a_turn();
         stack.admin.dir.reload();
         let options = json!({ "invent": false, "origin": "scim",
             "requiredExempt": "scim", "application": application });
         let made = writer.create(&name, &options);
         assert!(made.code.is_none(), "{:?}", made.value);
         stack.admin.dir.write_back();
+        drop(turn);
         assert_eq!(
             w.attribute(&name, "preferredlanguage"),
             [language],

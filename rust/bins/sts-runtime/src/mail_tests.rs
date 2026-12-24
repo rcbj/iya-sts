@@ -45,6 +45,7 @@ fn chose(stack: &Stack, name: &str, how: &str) {
 }
 
 fn wrote(stack: &Stack, name: &str, attribute: &str, values: Vec<String>) {
+    let _turn = stack.admin.a_turn();
     {
         let mut tree = stack.admin.dir.tree();
         let r = LiveDir::realm_index(&tree, realm::DEFAULT_ID).unwrap();

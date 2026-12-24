@@ -149,23 +149,33 @@ async fn saved(p: Process, start: impl Fn() -> Process) {
     next.persistence.stop().await.unwrap();
 }
 
-/// A writer that goes away while the row is written leaves it owed.
+/// A writer that goes away while the row is written leaves it owed. The
+/// database may have finished the row all the same, on a busy machine, so
+/// it is done again until one went away in time; what was sealed opens
+/// either way.
 async fn dropped(p: &Process, driver: Arc<dyn Driver>) {
     let keys = p.persistence.data_keys();
-    let sealed = keys.seal("theirs", "sessions", "dropped").unwrap();
-    let gone = tokio::time::timeout(Duration::ZERO, keys.settle()).await;
-    let row = async {
+    for n in 0..20 {
+        let realm = format!("dropped{n}");
+        let sealed = keys.seal("theirs", "sessions", &realm).unwrap();
+        let gone = tokio::time::timeout(Duration::ZERO, keys.settle()).await;
+        let row = format!("dek:service:{realm}");
         let rows = driver.load_keys().await.unwrap();
-        rows.iter().any(|(k, _)| k == "dek:service:dropped")
-    };
-    let stored = row.await;
-    assert!(gone.is_ok() || !stored, "it was dropped before it wrote");
-    keys.settle().await.unwrap();
-    let start =
-        DataKeys::start(p.settings.clone(), &p.lifecycle, Some(driver.clone()));
-    let next = start.await.unwrap();
-    let opened = next.open(&sealed, "sessions");
-    assert_eq!(opened.as_deref(), Some("theirs"));
+        let in_time = gone.is_err() && !rows.iter().any(|(k, _)| *k == row);
+        keys.settle().await.unwrap();
+        let start = DataKeys::start(
+            p.settings.clone(),
+            &p.lifecycle,
+            Some(driver.clone()),
+        );
+        let next = start.await.unwrap();
+        let opened = next.open(&sealed, "sessions");
+        assert_eq!(opened.as_deref(), Some("theirs"));
+        if in_time {
+            return;
+        }
+    }
+    panic!("no writer went away before its row was written");
 }
 
 async fn a_key_is_not_saved(engine: Engine, atomic: bool) {
