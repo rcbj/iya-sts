@@ -991,6 +991,10 @@
     "en": "134b88075c58eab3",
     "text": "操作员为某人导入了 U2F 安全密钥"
   },
+  "audit.actions.admin.security.setting.label": {
+    "en": "1740e9ce7b70288f",
+    "text": "仅安全管理员可更改的设置被更改"
+  },
   "audit.actions.admin.password.reset.label": {
     "en": "079b0b2fbe1a3633",
     "text": "操作员重置了某人的密码"
@@ -1194,6 +1198,238 @@
   "audit.actions.spiffe.entry.delete.label": {
     "en": "53297b800cad6afc",
     "text": "删除了注册条目"
+  },
+  "audit.actions.agent.lifecycle.label": {
+    "en": "8ca5bc58a5f175c6",
+    "text": "AI 代理已注册，或其生命周期已更改"
+  },
+  "audit.actions.agent.reassign.label": {
+    "en": "b61e58613e29f152",
+    "text": "AI 代理更换了所有者或发起人"
+  },
+  "audit.actions.agent.update.label": {
+    "en": "1609046a015e3f1b",
+    "text": "AI 代理的描述、用途、到期时间或能力已更改"
+  },
+  "audit.actions.agent.operators.label": {
+    "en": "9bb4022429a162ca",
+    "text": "AI 代理的运营者已更改"
+  },
+  "audit.actions.agent.decisions.dropped.label": {
+    "en": "c902f916265bbdbc",
+    "text": "有关代理的决定在期满之前被移除"
+  },
+  "audit.actions.agent.review.label": {
+    "en": "da16afa846a0e7c2",
+    "text": "代理及其委托已经过审查"
+  },
+  "audit.actions.agent.review.due.label": {
+    "en": "9987cd5fe2b4f5e7",
+    "text": "代理的审查已到期"
+  },
+  "audit.actions.agent.accountability.signed.label": {
+    "en": "eab640efcfcc371c",
+    "text": "代理问责记录已签署"
+  },
+  "audit.actions.agent.drill.label": {
+    "en": "5ae0f29a11489e5b",
+    "text": "对代理进行了停机演练"
+  },
+  "audit.actions.agent.paused.label": {
+    "en": "e367b74700944318",
+    "text": "暂停规则停止了一个代理"
+  },
+  "audit.actions.agent.sponsor.offer.label": {
+    "en": "ac6cabc437d58793",
+    "text": "已请某人担任发起人已离开的 AI 代理的发起人，或找不到可请的人"
+  },
+  "audit.actions.agent.sponsor.answer.label": {
+    "en": "b502a3b8998063fd",
+    "text": "某人接受或拒绝担任 AI 代理的发起人"
+  },
+  "audit.actions.agent.credential.label": {
+    "en": "526e50868f08b23d",
+    "text": "AI 代理的凭证被签发、轮换或更改"
+  },
+  "audit.actions.agent.attestation.label": {
+    "en": "355897f3f662ab17",
+    "text": "为 AI 代理记录了一项工作负载证明"
+  },
+  "audit.actions.agent.risk.assessed.label": {
+    "en": "ed9ca4c97aed6dd7",
+    "text": "AI 代理的风险已评估"
+  },
+  "audit.actions.agent.risk.compromised.label": {
+    "en": "21d76782f9832673",
+    "text": "AI 代理被标记为已遭入侵"
+  },
+  "audit.actions.agent.risk.cleared.label": {
+    "en": "b0330749e0ee3c02",
+    "text": "AI 代理的遭入侵标记被移除"
+  },
+  "audit.actions.agent.evidence.offered.label": {
+    "en": "a8f0a756a8449d58",
+    "text": "已向某人邮寄工作负载证据链接"
+  },
+  "audit.actions.agent.delegation.cascaded.label": {
+    "en": "60194ca7e65f0864",
+    "text": "委托随其代理或发起人一起被暂停或撤销"
+  },
+  "audit.actions.agent.platform.label": {
+    "en": "918f3d816a528bbe",
+    "text": "代理平台的注册已更改"
+  },
+  "audit.actions.agent.workload.label": {
+    "en": "c618d2734b4335df",
+    "text": "AI 代理出示了其工作负载身份"
+  },
+  "audit.actions.agent.workload.refused.label": {
+    "en": "86e4fbcd74a74f8a",
+    "text": "AI 代理出示的工作负载身份被拒绝"
+  },
+  "audit.actions.agent.administration.refused.label": {
+    "en": "2978c0d8eb178ad7",
+    "text": "对代理登记册的写入被拒绝"
+  },
+  "audit.actions.delegation.administration.refused.label": {
+    "en": "63069dadd41ddabc",
+    "text": "对代理委托的写入被拒绝"
+  },
+  "audit.actions.delegation.grant.label": {
+    "en": "2a6f2eee9c480be6",
+    "text": "代理委托已授予"
+  },
+  "audit.actions.delegation.suspend.label": {
+    "en": "ff6a9192de750cd2",
+    "text": "代理委托已暂停"
+  },
+  "audit.actions.delegation.resume.label": {
+    "en": "f5b1e26567c310f7",
+    "text": "代理委托已恢复"
+  },
+  "audit.actions.delegation.sponsor.label": {
+    "en": "b0025d536dcbaf2a",
+    "text": "另一人成为代理委托的发起人"
+  },
+  "audit.actions.delegation.narrow.label": {
+    "en": "080400c21c5c836f",
+    "text": "审查收窄了一项代理委托"
+  },
+  "audit.actions.delegation.complete.label": {
+    "en": "1cfd7e2f7b63cf46",
+    "text": "代理委托的操作已列出"
+  },
+  "audit.actions.delegation.revoke.label": {
+    "en": "91063e9e63fd74f7",
+    "text": "代理委托已撤销"
+  },
+  "audit.actions.agent.session.opened.label": {
+    "en": "88ee87e2a770f599",
+    "text": "代理执行会话已打开"
+  },
+  "audit.actions.agent.session.terminated.label": {
+    "en": "d1bcd292d2ea795f",
+    "text": "代理执行会话已终止"
+  },
+  "audit.actions.agent.host.created.label": {
+    "en": "f41aff036c69eca8",
+    "text": "代理主机已创建"
+  },
+  "audit.actions.agent.host.updated.label": {
+    "en": "5f34574048cc8bcf",
+    "text": "代理主机已更改"
+  },
+  "audit.actions.agent.host.deleted.label": {
+    "en": "d3f28161a8395c41",
+    "text": "代理主机已删除"
+  },
+  "audit.actions.agent.host.session-ended.label": {
+    "en": "9efbbb45155ec198",
+    "text": "代理主机会话已结束"
+  },
+  "audit.actions.agent.hold.placed.label": {
+    "en": "23ef31a686108b2f",
+    "text": "代理在某台主机上被设置了限制保留"
+  },
+  "audit.actions.agent.hold.restored.label": {
+    "en": "a019830625c566dd",
+    "text": "代理限制保留已解除"
+  },
+  "audit.actions.agent.approval.requested.label": {
+    "en": "a9396d04ed248a3f",
+    "text": "代理请求某人批准一笔交易"
+  },
+  "audit.actions.agent.approval.escalated.label": {
+    "en": "ddc76f29aedd35c0",
+    "text": "无人答复的代理交易已转给一个组"
+  },
+  "audit.actions.agent.approval.approved.label": {
+    "en": "cae9026e4289d708",
+    "text": "某人批准了代理的交易"
+  },
+  "audit.actions.agent.approval.denied.label": {
+    "en": "158900c68eb5cbaf",
+    "text": "某人拒绝了代理的交易"
+  },
+  "audit.actions.agent.approval.cancelled.label": {
+    "en": "4cd1b70c4e2a13a5",
+    "text": "某人在批准被使用之前将其撤回"
+  },
+  "audit.actions.agent.approval.expired.label": {
+    "en": "dcbfa458e96b72a6",
+    "text": "无人及时答复代理的交易"
+  },
+  "audit.actions.agent.approval.spent.label": {
+    "en": "bb8da57dc8e1fb19",
+    "text": "一项批准被用于代理的令牌"
+  },
+  "audit.actions.agent.notice.failed.label": {
+    "en": "c2b41386b673e32b",
+    "text": "未能将代理限制保留通知某人"
+  },
+  "audit.actions.agent.standing.granted.label": {
+    "en": "b8974164d1ce62ca",
+    "text": "某人允许代理重复执行一项操作"
+  },
+  "audit.actions.agent.standing.ended.label": {
+    "en": "15984b3659fea80b",
+    "text": "一项长期批准已结束"
+  },
+  "audit.actions.agent.standing.revoked.label": {
+    "en": "2193af1e0948f9da",
+    "text": "一项长期批准已撤销"
+  },
+  "audit.actions.agent.standing.restored.label": {
+    "en": "c8d897bb5736428e",
+    "text": "一项长期批准在审查后已恢复"
+  },
+  "audit.actions.agent.standing.shortened.label": {
+    "en": "49efd625a2335cea",
+    "text": "一项长期批准的期限或次数已缩短"
+  },
+  "audit.actions.agent.transaction-token.issued.label": {
+    "en": "dbe9a70f73143cfa",
+    "text": "已签发一个 Transaction Token"
+  },
+  "audit.actions.agent.transaction-token.replaced.label": {
+    "en": "41e7c047c19584b6",
+    "text": "已替换一个 Transaction Token"
+  },
+  "audit.actions.agent.session.administration.refused.label": {
+    "en": "232084621657ff2b",
+    "text": "对代理会话的写入被拒绝"
+  },
+  "audit.actions.agent.host.administration.refused.label": {
+    "en": "e0e153f188d0e02a",
+    "text": "对代理主机的写入被拒绝"
+  },
+  "audit.actions.agent.hold.administration.refused.label": {
+    "en": "8159eb5a9281a4a0",
+    "text": "对代理限制保留的写入被拒绝"
+  },
+  "audit.actions.agent.risk.administration.refused.label": {
+    "en": "7ef03eba412a7ce4",
+    "text": "对代理风险的写入被拒绝"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

@@ -991,6 +991,10 @@
     "en": "134b88075c58eab3",
     "text": "操作員為某人匯入了 U2F 安全金鑰"
   },
+  "audit.actions.admin.security.setting.label": {
+    "en": "1740e9ce7b70288f",
+    "text": "僅安全管理員可變更的設定被變更"
+  },
   "audit.actions.admin.password.reset.label": {
     "en": "079b0b2fbe1a3633",
     "text": "營運者重設了某人的密碼"
@@ -1194,6 +1198,238 @@
   "audit.actions.spiffe.entry.delete.label": {
     "en": "53297b800cad6afc",
     "text": "刪除了註冊項目"
+  },
+  "audit.actions.agent.lifecycle.label": {
+    "en": "8ca5bc58a5f175c6",
+    "text": "AI 代理程式已註冊，或其生命週期已變更"
+  },
+  "audit.actions.agent.reassign.label": {
+    "en": "b61e58613e29f152",
+    "text": "AI 代理程式更換了擁有者或發起人"
+  },
+  "audit.actions.agent.update.label": {
+    "en": "1609046a015e3f1b",
+    "text": "AI 代理程式的描述、用途、到期時間或能力已變更"
+  },
+  "audit.actions.agent.operators.label": {
+    "en": "9bb4022429a162ca",
+    "text": "AI 代理程式的操作者已變更"
+  },
+  "audit.actions.agent.decisions.dropped.label": {
+    "en": "c902f916265bbdbc",
+    "text": "有關代理程式的決定在期滿之前被移除"
+  },
+  "audit.actions.agent.review.label": {
+    "en": "da16afa846a0e7c2",
+    "text": "代理程式及其委派已經過審查"
+  },
+  "audit.actions.agent.review.due.label": {
+    "en": "9987cd5fe2b4f5e7",
+    "text": "代理程式的審查已到期"
+  },
+  "audit.actions.agent.accountability.signed.label": {
+    "en": "eab640efcfcc371c",
+    "text": "代理程式問責記錄已簽署"
+  },
+  "audit.actions.agent.drill.label": {
+    "en": "5ae0f29a11489e5b",
+    "text": "對代理程式進行了停機演練"
+  },
+  "audit.actions.agent.paused.label": {
+    "en": "e367b74700944318",
+    "text": "暫停規則停止了一個代理程式"
+  },
+  "audit.actions.agent.sponsor.offer.label": {
+    "en": "ac6cabc437d58793",
+    "text": "已請某人擔任發起人已離開的 AI 代理程式的發起人，或找不到可請的人"
+  },
+  "audit.actions.agent.sponsor.answer.label": {
+    "en": "b502a3b8998063fd",
+    "text": "某人接受或拒絕擔任 AI 代理程式的發起人"
+  },
+  "audit.actions.agent.credential.label": {
+    "en": "526e50868f08b23d",
+    "text": "AI 代理程式的憑證被簽發、輪替或變更"
+  },
+  "audit.actions.agent.attestation.label": {
+    "en": "355897f3f662ab17",
+    "text": "為 AI 代理程式記錄了一項工作負載證明"
+  },
+  "audit.actions.agent.risk.assessed.label": {
+    "en": "ed9ca4c97aed6dd7",
+    "text": "AI 代理程式的風險已評估"
+  },
+  "audit.actions.agent.risk.compromised.label": {
+    "en": "21d76782f9832673",
+    "text": "AI 代理程式被標記為已遭入侵"
+  },
+  "audit.actions.agent.risk.cleared.label": {
+    "en": "b0330749e0ee3c02",
+    "text": "AI 代理程式的遭入侵標記被移除"
+  },
+  "audit.actions.agent.evidence.offered.label": {
+    "en": "a8f0a756a8449d58",
+    "text": "已向某人寄送工作負載證據連結"
+  },
+  "audit.actions.agent.delegation.cascaded.label": {
+    "en": "60194ca7e65f0864",
+    "text": "委派隨其代理程式或發起人一起被暫停或撤銷"
+  },
+  "audit.actions.agent.platform.label": {
+    "en": "918f3d816a528bbe",
+    "text": "代理程式平台的註冊已變更"
+  },
+  "audit.actions.agent.workload.label": {
+    "en": "c618d2734b4335df",
+    "text": "AI 代理程式出示了其工作負載身分"
+  },
+  "audit.actions.agent.workload.refused.label": {
+    "en": "86e4fbcd74a74f8a",
+    "text": "AI 代理程式出示的工作負載身分被拒絕"
+  },
+  "audit.actions.agent.administration.refused.label": {
+    "en": "2978c0d8eb178ad7",
+    "text": "對代理程式登錄的寫入被拒絕"
+  },
+  "audit.actions.delegation.administration.refused.label": {
+    "en": "63069dadd41ddabc",
+    "text": "對代理程式委派的寫入被拒絕"
+  },
+  "audit.actions.delegation.grant.label": {
+    "en": "2a6f2eee9c480be6",
+    "text": "代理程式委派已授予"
+  },
+  "audit.actions.delegation.suspend.label": {
+    "en": "ff6a9192de750cd2",
+    "text": "代理程式委派已暫停"
+  },
+  "audit.actions.delegation.resume.label": {
+    "en": "f5b1e26567c310f7",
+    "text": "代理程式委派已恢復"
+  },
+  "audit.actions.delegation.sponsor.label": {
+    "en": "b0025d536dcbaf2a",
+    "text": "另一人成為代理程式委派的發起人"
+  },
+  "audit.actions.delegation.narrow.label": {
+    "en": "080400c21c5c836f",
+    "text": "審查縮減了一項代理程式委派"
+  },
+  "audit.actions.delegation.complete.label": {
+    "en": "1cfd7e2f7b63cf46",
+    "text": "代理程式委派的操作已列出"
+  },
+  "audit.actions.delegation.revoke.label": {
+    "en": "91063e9e63fd74f7",
+    "text": "代理程式委派已撤銷"
+  },
+  "audit.actions.agent.session.opened.label": {
+    "en": "88ee87e2a770f599",
+    "text": "代理程式執行工作階段已開啟"
+  },
+  "audit.actions.agent.session.terminated.label": {
+    "en": "d1bcd292d2ea795f",
+    "text": "代理程式執行工作階段已終止"
+  },
+  "audit.actions.agent.host.created.label": {
+    "en": "f41aff036c69eca8",
+    "text": "代理程式主機已建立"
+  },
+  "audit.actions.agent.host.updated.label": {
+    "en": "5f34574048cc8bcf",
+    "text": "代理程式主機已變更"
+  },
+  "audit.actions.agent.host.deleted.label": {
+    "en": "d3f28161a8395c41",
+    "text": "代理程式主機已刪除"
+  },
+  "audit.actions.agent.host.session-ended.label": {
+    "en": "9efbbb45155ec198",
+    "text": "代理程式主機工作階段已結束"
+  },
+  "audit.actions.agent.hold.placed.label": {
+    "en": "23ef31a686108b2f",
+    "text": "代理程式在某部主機上被設定了限制保留"
+  },
+  "audit.actions.agent.hold.restored.label": {
+    "en": "a019830625c566dd",
+    "text": "代理程式限制保留已解除"
+  },
+  "audit.actions.agent.approval.requested.label": {
+    "en": "a9396d04ed248a3f",
+    "text": "代理程式請求某人核准一筆交易"
+  },
+  "audit.actions.agent.approval.escalated.label": {
+    "en": "ddc76f29aedd35c0",
+    "text": "無人答覆的代理程式交易已轉給一個群組"
+  },
+  "audit.actions.agent.approval.approved.label": {
+    "en": "cae9026e4289d708",
+    "text": "某人核准了代理程式的交易"
+  },
+  "audit.actions.agent.approval.denied.label": {
+    "en": "158900c68eb5cbaf",
+    "text": "某人拒絕了代理程式的交易"
+  },
+  "audit.actions.agent.approval.cancelled.label": {
+    "en": "4cd1b70c4e2a13a5",
+    "text": "某人在核准被使用之前將其撤回"
+  },
+  "audit.actions.agent.approval.expired.label": {
+    "en": "dcbfa458e96b72a6",
+    "text": "無人及時答覆代理程式的交易"
+  },
+  "audit.actions.agent.approval.spent.label": {
+    "en": "bb8da57dc8e1fb19",
+    "text": "一項核准被用於代理程式的權杖"
+  },
+  "audit.actions.agent.notice.failed.label": {
+    "en": "c2b41386b673e32b",
+    "text": "未能將代理程式限制保留通知某人"
+  },
+  "audit.actions.agent.standing.granted.label": {
+    "en": "b8974164d1ce62ca",
+    "text": "某人允許代理程式重複執行一項操作"
+  },
+  "audit.actions.agent.standing.ended.label": {
+    "en": "15984b3659fea80b",
+    "text": "一項長期核准已結束"
+  },
+  "audit.actions.agent.standing.revoked.label": {
+    "en": "2193af1e0948f9da",
+    "text": "一項長期核准已撤銷"
+  },
+  "audit.actions.agent.standing.restored.label": {
+    "en": "c8d897bb5736428e",
+    "text": "一項長期核准在審查後已恢復"
+  },
+  "audit.actions.agent.standing.shortened.label": {
+    "en": "49efd625a2335cea",
+    "text": "一項長期核准的期限或次數已縮短"
+  },
+  "audit.actions.agent.transaction-token.issued.label": {
+    "en": "dbe9a70f73143cfa",
+    "text": "已簽發一個 Transaction Token"
+  },
+  "audit.actions.agent.transaction-token.replaced.label": {
+    "en": "41e7c047c19584b6",
+    "text": "已取代一個 Transaction Token"
+  },
+  "audit.actions.agent.session.administration.refused.label": {
+    "en": "232084621657ff2b",
+    "text": "對代理程式工作階段的寫入被拒絕"
+  },
+  "audit.actions.agent.host.administration.refused.label": {
+    "en": "e0e153f188d0e02a",
+    "text": "對代理程式主機的寫入被拒絕"
+  },
+  "audit.actions.agent.hold.administration.refused.label": {
+    "en": "8159eb5a9281a4a0",
+    "text": "對代理程式限制保留的寫入被拒絕"
+  },
+  "audit.actions.agent.risk.administration.refused.label": {
+    "en": "7ef03eba412a7ce4",
+    "text": "對代理程式風險的寫入被拒絕"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",
