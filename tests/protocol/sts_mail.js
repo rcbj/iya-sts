@@ -318,6 +318,84 @@ async function deadLetter(code, what, pattern) {
   log.debug("Leaving deadLetter().");
 }
 
+// THE REALM'S OWN WORDING OF A MESSAGE: written, sent, and taken back. The
+// message is captured, so what was sent is read where it waits.
+async function ownWording() {
+  log.debug("Entering ownWording().");
+  const wording = async function () {
+    log.debug("Entering wording().");
+    const r = await call("GET", refusalsApi("/mail?lang=en&" +
+                                            "template=test-message"));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    log.debug("Leaving wording().");
+    return r.json.template;
+  };
+  const sent = async function () {
+    log.debug("Entering sent().");
+    const queued = await ok(refusalsApi("/mail/test"), { user: "mr-one" },
+                            "sent a test message");
+    const message = await until("the message to be captured",
+      async function () {
+        const r = await call("GET", refusalsApi("/mail/outbox?message=" +
+          encodeURIComponent(queued.message_id)));
+        const one = r.json && r.json.message;
+        return one && one.state === "captured" ? one : null;
+      }, 45000);
+    assert.ok(message, "never captured: " + queued.message_id);
+    log.debug("Leaving sent().");
+    return message;
+  };
+  const builtIn = await wording();
+  const own = { template: "test-message", lang: "en",
+                subject: "Our own words, {{service}}",
+                text: "Our own words.", html: "<p>Our own words.</p>" };
+  const wrong = {
+    "a message there is not": { template: "no-such-message" },
+    "a tag that names no language": { lang: "not a tag" },
+    "no subject": { subject: "" },
+    "an address of its own": { text: "See https://elsewhere.example/" },
+    "a placeholder nobody fills": { html: "<p>{{nobodyFillsThis}}</p>" }
+  };
+  for (const what of Object.keys(wrong)) {
+    const r = await call("POST", refusalsApi("/mail/save-template"),
+                         Object.assign({}, own, wrong[what]));
+    check("7. a wording with " + what + " is refused", function () {
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
+                         r.text.slice(0, 300));
+    });
+  }
+  const untouched = await wording();
+  check("7. and none of those changed the message", function () {
+    assert.deepStrictEqual(untouched, builtIn);
+    assert.strictEqual(builtIn.own, false);
+  });
+  await ok(refusalsApi("/mail/save-template"), own, "saved a wording");
+  const saved = await wording();
+  const reworded = await sent();
+  check("7. the realm's own wording is shown and is what is sent",
+        function () {
+    assert.strictEqual(saved.own, true);
+    assert.strictEqual(saved.subject, own.subject);
+    assert.ok(/^Our own words, \S/.test(reworded.subject), reworded.subject);
+    assert.ok(/Our own words\./.test(reworded.text), reworded.text);
+  });
+  await ok(refusalsApi("/mail/reset-template"),
+           { template: "test-message", lang: "en" }, "took the wording back");
+  const again = await wording();
+  const plain = await sent();
+  const twice = await call("POST", refusalsApi("/mail/reset-template"),
+                           { template: "test-message", lang: "en" });
+  check("7. taken back, the built-in wording is shown and sent, and there " +
+        "is none left to take back", function () {
+    assert.deepStrictEqual(again, builtIn);
+    assert.ok(!/Our own words/.test(plain.subject + plain.text),
+              plain.subject);
+    assert.strictEqual(twice.status, HttpStatus.BAD_REQUEST,
+                       twice.text.slice(0, 300));
+  });
+  log.debug("Leaving ownWording().");
+}
+
 async function refusals() {
   log.debug("Entering refusals().");
   log.info("=== 7. the channel's refusals and dead letters ===");
@@ -348,6 +426,7 @@ async function refusals() {
   await refusedTest("STS-MAIL-0023", "a From that is not one plain mailbox");
   await call("POST", refusalsApi("/config/reset"), { key: "mail.from" });
 
+  await ownWording();
   await settings({ "mail.transport": "smtp", "mail.smtpHost": "127.0.0.1",
                    "mail.smtpPort": "1", "mail.smtpTls": "starttls",
                    "mail.smtpAuth": "none", "mail.attempts": "1" });

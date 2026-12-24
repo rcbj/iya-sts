@@ -370,6 +370,10 @@ impl Mode for Replay {
     fn verifies_credentials(&self) -> bool {
         self.answer("mode", "verifiesCredentials", json!([])) == json!(true)
     }
+    fn requires_evidence_to_clear_factor(&self) -> bool {
+        self.answer("mode", "requiresEvidenceToClearFactor", json!([]))
+            == json!(true)
+    }
     fn refuses_token_for_gone_subject(&self) -> bool {
         self.answer("mode", "refusesTokenForGoneSubject", json!([]))
             == json!(true)
@@ -412,6 +416,27 @@ impl Credentials for Replay {
             "setAccountDisabled",
             json!([name, disabled, options]),
         )
+    }
+    fn remove_primary_keys(&self, name: &str) -> Marked {
+        self.marked("credentials", "removePrimaryKeys", json!([name]))
+    }
+    fn remove_second_factors(&self, name: &str) -> Marked {
+        self.marked("credentials", "removeSecondFactors", json!([name]))
+    }
+    fn set_mfa_required(&self, name: &str, required: bool) -> Marked {
+        self.marked("credentials", "setMfaRequired", json!([name, required]))
+    }
+    fn mfa_requirement_for(&self, name: &str) -> Value {
+        self.answer("credentials", "mfaRequirementFor", json!([name]))
+    }
+    fn mechanisms_for(&self, name: &str) -> Value {
+        self.answer("credentials", "mechanismsFor", json!([name]))
+    }
+    fn create_app_password(&self, name: &str, spec: &Value) -> Marked {
+        self.marked("credentials", "createAppPassword", json!([name, spec]))
+    }
+    fn revoke_app_password(&self, name: &str, id: &str) -> Marked {
+        self.marked("credentials", "revokeAppPassword", json!([name, id]))
     }
     fn generate_password(&self, name: &str) -> Result<String, String> {
         Ok(self
@@ -469,6 +494,15 @@ impl Logout for Replay {
         options: &Value,
     ) -> Value {
         self.answer("logout", "terminate", json!([key, selection, options]))
+    }
+    fn end_factor_sessions(
+        &self,
+        name: &str,
+        factor: &Value,
+        options: &Value,
+    ) -> Value {
+        let args = json!([name, factor, options]);
+        self.answer("logout", "endFactorSessions", args)
     }
 }
 
@@ -669,6 +703,13 @@ impl AccountSignals for Replay {
         self.call(
             "accountSignals",
             "credentialChangeRequired",
+            json!([change]),
+        );
+    }
+    fn recovery_information_changed(&self, change: &Value) {
+        self.call(
+            "accountSignals",
+            "recoveryInformationChanged",
             json!([change]),
         );
     }

@@ -61,6 +61,8 @@ const TRIES: usize = 8;
 /// looked at since. A row that another node saved is that node's to publish.
 #[derive(Default)]
 pub struct Saved {
+    // realm: emptied at the next look, which publishes nothing for a realm
+    // whose authorities or directory are gone.
     scopes: Mutex<BTreeSet<String>>,
     told: Notify,
 }

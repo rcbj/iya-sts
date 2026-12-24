@@ -19,6 +19,8 @@
 //! the permissions an entry exposes — are pure and live here; the rest of
 //! the application register is the [`Applications`] port.
 
+pub mod groups;
+
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};

@@ -128,7 +128,7 @@ pub fn refusal(method: &str, path: &str, query: &str) -> Option<Response> {
         tracing::warn!(
             "validation: refused a request to {} {} — {} on \"{}\".",
             method,
-            path,
+            sts_audit::log::redacted_path(path),
             kind,
             key
         );

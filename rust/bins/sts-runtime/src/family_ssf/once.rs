@@ -32,6 +32,7 @@ const WAITS: Duration = Duration::from_secs(5);
 /// The SETs this process is taking.
 #[derive(Default)]
 pub(super) struct Taking {
+    // realm: only while one request runs.
     keys: Mutex<HashSet<String>>,
     ended: Notify,
 }

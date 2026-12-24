@@ -60,6 +60,10 @@ pub struct FlushBatch {
     pub directory: Option<DirectoryChange>,
     pub upserts: Vec<MintedWrite>,
     pub deletes: Vec<MintedWrite>,
+    /// One operation's writes, or several operations': refused where a realm
+    /// of it is gone, when a flush would leave its rows out
+    /// ([`crate::realm_rows`]).
+    pub refuse_gone: bool,
 }
 
 /// What the store decided while it wrote a batch.
@@ -175,7 +179,10 @@ impl FlushBatch {
     /// change, so the store merges them into the row it holds.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn pick(&self, atoms: &[Atom]) -> FlushBatch {
-        let mut out = FlushBatch::default();
+        let mut out = FlushBatch {
+            refuse_gone: self.refuse_gone,
+            ..FlushBatch::default()
+        };
         if let Some(part) = &self.realms {
             let mut delta = RealmsDelta::default();
             if atoms.contains(&Atom::RealmsRemoved) {

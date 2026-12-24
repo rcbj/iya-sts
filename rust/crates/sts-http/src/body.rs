@@ -275,7 +275,7 @@ pub fn refusal(refused: &Refused, method: &Method, path: &str) -> Response {
          saw it ({}, HTTP {}).",
         tag(refused.code),
         method,
-        path,
+        sts_audit::log::redacted_path(path),
         refused.kind,
         refused.status
     );

@@ -47,7 +47,7 @@ pub const ATTEMPT_SCOPE: &str = "mail.attempt";
 pub const DELIVER_JOB: &str = "mail.deliver";
 
 /// The settings a transport is built from — its fingerprint.
-pub const TRANSPORT_KEYS: [&str; 33] = [
+pub const TRANSPORT_KEYS: [&str; 36] = [
     "mail.transport",
     "mail.from",
     "mail.smtpPreset",
@@ -69,6 +69,9 @@ pub const TRANSPORT_KEYS: [&str; 33] = [
     "mail.dkimKeyProvider",
     "mail.dkimKeyRef",
     "mail.dkimKeyField",
+    "mail.dkimNextSelector",
+    "mail.dkimNextKeyField",
+    "mail.dkimSwitchAt",
     "mail.sesRegion",
     "mail.sesConfigurationSet",
     "mail.acsEndpoint",
@@ -83,6 +86,16 @@ pub const TRANSPORT_KEYS: [&str; 33] = [
     "mail.timeoutMs",
 ];
 
+/// How long a transport found unbuildable is believed so, and how long a
+/// built one is kept: its secrets are read again within the hour.
+const PROBE_AGAIN_MS: i64 = 60 * 1000;
+const REBUILD_AFTER_MS: i64 = 60 * 60 * 1000;
+const AMBIGUITY_SCOPE: &str = "mail.ambiguity";
+const AMBIGUITY_CLAIM_MS: i64 = 24 * 60 * 60 * 1000;
+/// The sign-up link of an account that is not there yet: its body is kept no
+/// longer than the link is good for.
+const SIGNUP: &str = "registration-signup";
+
 /// One outbox row, as Node stores it (the compatible upgrade reads a 1.x
 /// row as it is).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -96,6 +109,8 @@ pub struct Message {
     pub template: String,
     pub lang: String,
     pub dedup: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dedup_also: Vec<String>,
     pub subject: String,
     pub text: String,
     pub html: String,
@@ -161,6 +176,7 @@ pub trait MailStore: Send + Sync {
 /// The in-memory store a test and a development process use.
 #[derive(Default)]
 pub struct MemoryStore {
+    // realm: held by a test or a run without a store.
     maps: Mutex<HashMap<(String, Store), IndexMap<String, Json>>>,
 }
 
@@ -262,6 +278,27 @@ pub trait TransportBuilder: Send + Sync {
     ) -> BoxFuture<'a, Result<Arc<dyn Transport>, SendError>>;
 }
 
+/// How a person chose their mail to be encrypted (`encryptionFor()`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Encryption {
+    None,
+    /// They chose it, and it cannot be done: `smime` or `openpgp`, and why.
+    /// Their mail is not sent in the clear instead.
+    Unavailable {
+        chosen: String,
+        why: String,
+    },
+}
+
+/// The register of what each person's mail is encrypted to.
+pub trait Encryptions: Send + Sync {
+    fn encryption_for(&self, username: &str, address: &str) -> Encryption;
+}
+
+/// The realms there are, for a job that goes through each.
+pub type Realms =
+    Arc<dyn Fn() -> Vec<Arc<sts_core::realm::Realm>> + Send + Sync>;
+
 /// Everything the channel is built from.
 pub struct MailDeps {
     pub settings: Arc<Settings>,
@@ -274,6 +311,7 @@ pub struct MailDeps {
     pub locales: Arc<dyn LocalePolicy>,
     pub links: Arc<dyn LinkBases>,
     pub audit: Arc<dyn AuditSink>,
+    pub encryptions: Arc<dyn Encryptions>,
     pub transports: Arc<dyn TransportBuilder>,
     pub administrators: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
     pub now: Arc<dyn Fn() -> i64 + Send + Sync>,
@@ -293,6 +331,10 @@ pub struct SendRequest {
     pub values: Map<String, Json>,
     pub links: Map<String, Json>,
     pub dedup_key: String,
+    /// Other keys the same message answers for, and how long it does where
+    /// not `mail.dedupWindowS`.
+    pub dedup_also: Vec<String>,
+    pub dedup_window_s: Option<i64>,
     pub via: String,
     pub actor: String,
     /// For `sendToFormerAddress()`.
@@ -323,6 +365,13 @@ impl SendRequest {
             values: map("values"),
             links: map("links"),
             dedup_key: text("dedupKey"),
+            dedup_also: v["dedupAlso"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|key| js::text_or_empty(Some(key)))
+                .collect(),
+            dedup_window_s: v["dedupWindowS"].as_i64(),
             via: text("via"),
             actor: text("actor"),
             former_address: text("formerAddress"),
@@ -407,16 +456,72 @@ fn iso(ms: i64) -> String {
         .unwrap_or_default()
 }
 
-/// A built transport, per realm, with the fingerprint of what it was
-/// built from.
-type Built = HashMap<String, (String, Arc<dyn Transport>)>;
+/// A built transport, with the fingerprint of what it was built from and
+/// when.
+#[derive(Clone)]
+struct Built {
+    print: String,
+    at: i64,
+    transport: Arc<dyn Transport>,
+}
+
+/// Why a realm's transport could not be built.
+#[derive(Clone)]
+struct BuildProblem {
+    print: String,
+    at: i64,
+    why: String,
+}
+
+/// Which transport is in force, and why (`resolveTransport()`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Resolved {
+    pub transport: String,
+    pub setting: String,
+    /// `named`, `development`, `configured`, `none` or `ambiguous`.
+    pub basis: &'static str,
+    pub settings: Vec<&'static str>,
+    pub candidates: Vec<&'static str>,
+}
+
+/// What became of a realm's messages since the last line about them.
+#[derive(Default)]
+struct Tally {
+    counts: HashMap<&'static str, u64>,
+    by_code: std::collections::BTreeMap<&'static str, u64>,
+}
 
 /// The channel.
 pub struct Mail {
     deps: MailDeps,
-    built: Mutex<Built>,
-    build_problems: Mutex<HashMap<String, (i64, String)>>,
+    // realm: forgotten with it.
+    built: Mutex<HashMap<String, Built>>,
+    // realm: forgotten with it.
+    build_problems: Mutex<HashMap<String, BuildProblem>>,
+    // realm: forgotten with it.
+    probing: Mutex<HashMap<String, String>>,
+    // realm: forgotten with it.
+    ambiguous: Mutex<HashMap<String, String>>,
+    // realm: forgotten with it.
+    tallies: Mutex<HashMap<String, Tally>>,
+    // realm: forgotten with it.
+    summaries: Mutex<HashMap<String, i64>>,
     in_flight_here: Mutex<i64>,
+    /// Itself, for the work it starts and does not wait for.
+    me: std::sync::OnceLock<std::sync::Weak<Mail>>,
+}
+
+fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    held.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// One of the messages under way in this process, however it ends.
+struct UnderWay<'a>(&'a Mutex<i64>);
+
+impl Drop for UnderWay<'_> {
+    fn drop(&mut self) {
+        *lock(self.0) -= 1;
+    }
 }
 
 impl Mail {
@@ -425,9 +530,37 @@ impl Mail {
     pub fn new(deps: MailDeps) -> Mail {
         Mail {
             deps,
-            built: Mutex::new(HashMap::new()),
-            build_problems: Mutex::new(HashMap::new()),
+            built: Mutex::default(),
+            build_problems: Mutex::default(),
+            probing: Mutex::default(),
+            ambiguous: Mutex::default(),
+            tallies: Mutex::default(),
+            summaries: Mutex::default(),
             in_flight_here: Mutex::new(0),
+            me: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// The channel of a running service, which starts work of its own.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn running(deps: MailDeps) -> Arc<Mail> {
+        let made = Arc::new(Mail::new(deps));
+        made.me.get_or_init(|| Arc::downgrade(&made));
+        made
+    }
+
+    /// Starts work nobody waits for, in the realm it was asked in.
+    fn started<F>(&self, work: impl FnOnce(Arc<Mail>) -> F)
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let me = self.me.get().and_then(std::sync::Weak::upgrade);
+        if let (Some(me), Ok(_)) = (me, tokio::runtime::Handle::try_current()) {
+            let realm = sts_core::realm::current();
+            sts_core::unit::background(
+                "the mail channel keeps its own account of each message",
+                sts_core::realm::run(realm, work(me)),
+            );
         }
     }
 
@@ -447,31 +580,204 @@ impl Mail {
         Templates::get()
     }
 
-    /// `effectiveTransport()`: `default` is `capture` in development and
-    /// `off` in product.
+    /// `configuredTransports()`: the transports whose settings are
+    /// configured, each with the settings that say so.
     #[tracing::instrument(level = "debug", skip(self))]
-    pub fn effective_transport(&self) -> String {
+    pub fn configured_transports(
+        &self,
+    ) -> Vec<(&'static str, Vec<&'static str>)> {
+        let set = |key: &str| !js::trim(&self.text(key)).is_empty();
+        let named = |key: &str| set(key) && js::trim(&self.text(key)) != "none";
+        let preset = js::trim(&self.text("mail.smtpPreset")).to_string();
+        let found = [
+            (
+                "smtp",
+                vec![
+                    ("mail.smtpHost", set("mail.smtpHost")),
+                    (
+                        "mail.smtpPreset",
+                        !["", "custom"].contains(&preset.as_str()),
+                    ),
+                ],
+            ),
+            (
+                "ses",
+                vec![
+                    (
+                        "mail.sesRegion",
+                        set("mail.sesRegion") && preset != "aws-ses-smtp",
+                    ),
+                    (
+                        "mail.sesConfigurationSet",
+                        set("mail.sesConfigurationSet"),
+                    ),
+                ],
+            ),
+            (
+                "acs",
+                vec![
+                    ("mail.acsEndpoint", set("mail.acsEndpoint")),
+                    (
+                        "mail.acsConnectionStringProvider",
+                        named("mail.acsConnectionStringProvider"),
+                    ),
+                ],
+            ),
+            (
+                "gmail",
+                vec![("mail.gmailKeyProvider", named("mail.gmailKeyProvider"))],
+            ),
+        ];
+        found
+            .into_iter()
+            .map(|(transport, by)| {
+                let by = by.into_iter().filter(|(_, is)| *is);
+                (transport, by.map(|(key, _)| key).collect::<Vec<_>>())
+            })
+            .filter(|(_, by)| !by.is_empty())
+            .collect()
+    }
+
+    /// `resolveTransport()`: the transport `mail.transport` names; for
+    /// `default`, `capture` in development and in product the ONE that is
+    /// configured, or `off`. Two are not ranked: nothing is sent until the
+    /// setting names one.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn resolve_transport(&self) -> Resolved {
         let named = self.text("mail.transport");
         let named = if named.is_empty() {
             "default".to_string()
         } else {
             named
         };
-        if named == "default" {
-            return if self.deps.mode.captures_mail() {
-                "capture".to_string()
-            } else {
-                "off".to_string()
-            };
+        let mut out = Resolved {
+            transport: named.clone(),
+            setting: named,
+            basis: "named",
+            settings: Vec::new(),
+            candidates: Vec::new(),
+        };
+        if out.setting != "default" {
+            self.note_ambiguity(&out);
+            return out;
         }
-        named
+        if self.deps.mode.captures_mail() {
+            out.transport = "capture".to_string();
+            out.basis = "development";
+            self.note_ambiguity(&out);
+            return out;
+        }
+        let mut found = self.configured_transports();
+        if found.len() == 1 {
+            let (transport, by) = found.remove(0);
+            out.transport = transport.to_string();
+            out.basis = "configured";
+            out.settings = by;
+        } else {
+            out.transport = "off".to_string();
+            out.basis = if found.is_empty() {
+                "none"
+            } else {
+                "ambiguous"
+            };
+            for (transport, by) in found {
+                out.candidates.push(transport);
+                out.settings.extend(by);
+            }
+        }
+        self.note_ambiguity(&out);
+        out
     }
 
-    /// `available()`.
+    /// `noteAmbiguity()`: says once that a realm has more than one transport
+    /// configured, and once for the cluster.
+    fn note_ambiguity(&self, resolved: &Resolved) {
+        let noted = if resolved.basis == "ambiguous" {
+            resolved.candidates.join(",")
+        } else {
+            String::new()
+        };
+        let realm = self.deps.realm.id();
+        {
+            let mut held = lock(&self.ambiguous);
+            if held.get(&realm).map_or("", String::as_str) == noted {
+                return;
+            }
+            held.insert(realm.clone(), noted.clone());
+        }
+        if noted.is_empty() {
+            return;
+        }
+        let line = format!(
+            "{}mail: mail.transport is \"default\" in the \"{realm}\" realm \
+             and more than one transport is configured ({}, by {}), so \
+             nothing is sent until mail.transport names one.",
+            sts_core::log::tag(codes::STS_MAIL_0248),
+            resolved.candidates.join(", "),
+            resolved.settings.join(", ")
+        );
+        self.started(|me| async move {
+            let claimed = me
+                .deps
+                .claims
+                .claim(AMBIGUITY_SCOPE, &noted, AMBIGUITY_CLAIM_MS, &realm)
+                .await;
+            // A line written twice is better than one nobody wrote.
+            if claimed.ok || claimed.reason != "used" {
+                tracing::warn!("{line}");
+            }
+        });
+    }
+
+    /// `effectiveTransport()`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn effective_transport(&self) -> String {
+        self.resolve_transport().transport
+    }
+
+    /// `available()`: whether there is a transport to send through. One that
+    /// `default` found configured is, only while it can be built.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn available(&self) -> bool {
-        let t = self.effective_transport();
-        t != "off" && !(t == "capture" && !self.deps.mode.captures_mail())
+        let resolved = self.resolve_transport();
+        let t = resolved.transport.as_str();
+        if t == "off" || (t == "capture" && !self.deps.mode.captures_mail()) {
+            return false;
+        }
+        resolved.basis != "configured" || self.configured_builds()
+    }
+
+    /// `configuredBuilds()`: no where this process knows that it does not
+    /// build. Where nothing is known it is yes, and a build is started, so
+    /// that the next question has an answer.
+    fn configured_builds(&self) -> bool {
+        let realm = self.deps.realm.id();
+        let print = self.fingerprint(&self.transport_config());
+        if lock(&self.built)
+            .get(&realm)
+            .is_some_and(|b| b.print == print)
+        {
+            return true;
+        }
+        let problem = lock(&self.build_problems).get(&realm).cloned();
+        let known = problem.filter(|p| p.print == print);
+        let again = known
+            .as_ref()
+            .is_none_or(|p| self.now() - p.at >= PROBE_AGAIN_MS);
+        if again {
+            let mut probing = lock(&self.probing);
+            if probing.get(&realm) != Some(&print) {
+                probing.insert(realm.clone(), print);
+                drop(probing);
+                self.started(|me| async move {
+                    if let Err(e) = me.transport().await {
+                        tracing::debug!("mail: no transport: {}", e.message);
+                    }
+                    lock(&me.probing).remove(&realm);
+                });
+            }
+        }
+        known.is_none()
     }
 
     /// `fromAddress()`: `mail.from`, or `no-reply@` the realm's domain.
@@ -541,7 +847,7 @@ impl Mail {
 
     /// `fingerprint(cfg)`: a digest of what a transport was built from.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn fingerprint(cfg: &Json) -> String {
+    pub fn fingerprint(&self, cfg: &Json) -> String {
         let mut values: Vec<Json> = TRANSPORT_KEYS
             .iter()
             .map(|k| {
@@ -553,6 +859,12 @@ impl Mail {
         for k in ["transport", "smtpHost", "smtpPort"] {
             values.push(cfg.get(k).cloned().unwrap_or(Json::Null));
         }
+        // The moment a DKIM selector is to be switched changes what the
+        // transport signs with.
+        let given = |k: &str| js::text_or_empty(cfg.get(k));
+        let at = chrono::DateTime::parse_from_rfc3339(&given("dkimSwitchAt"));
+        let due = at.is_ok_and(|at| self.now() >= at.timestamp_millis());
+        values.push(json!(due && !given("dkimNextSelector").is_empty()));
         let text = Json::Array(values).to_string();
         sts_crypto::b64::encode(
             &sts_crypto::jws_alg::Hash::Sha256.digest(text.as_bytes()),
@@ -573,38 +885,100 @@ impl Mail {
                 false,
             ));
         }
-        let print = Mail::fingerprint(&cfg);
-        let held = self
-            .built
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(&realm)
-            .cloned();
-        if let Some((p, t)) = &held {
-            if p == &print {
-                return Ok(t.clone());
+        let print = self.fingerprint(&cfg);
+        let held = lock(&self.built).get(&realm).cloned();
+        if let Some(held) = held {
+            if held.print == print && self.now() - held.at < REBUILD_AFTER_MS {
+                return Ok(held.transport);
             }
         }
-        match self.deps.transports.build(&cfg).await {
-            Ok(made) => {
-                self.built
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .insert(realm.clone(), (print, made.clone()));
-                self.build_problems
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .remove(&realm);
-                Ok(made)
+        let made = self.deps.transports.build(&cfg).await;
+        let at = self.now();
+        match made {
+            Ok(transport) => {
+                let built = Built {
+                    print,
+                    at,
+                    transport: transport.clone(),
+                };
+                lock(&self.built).insert(realm.clone(), built);
+                lock(&self.build_problems).remove(&realm);
+                Ok(transport)
             }
             Err(e) => {
-                self.build_problems
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .insert(realm, (self.now(), e.message.clone()));
+                let why = e.message.clone();
+                let problem = BuildProblem { print, at, why };
+                lock(&self.build_problems).insert(realm, problem);
                 Err(e)
             }
         }
+    }
+
+    /// `counts()`: the realm's messages by state.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn counts(&self) -> Json {
+        let mut out = [0u64; 4];
+        for row in self.rows(&self.deps.realm.id()) {
+            if let Some(at) = STATES.iter().position(|s| *s == row.state) {
+                out[at] += 1;
+            }
+        }
+        json!({ "pending": out[0], "sent": out[1], "captured": out[2],
+                "dead": out[3] })
+    }
+
+    /// `status()`: the channel in this realm, and no secret of it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn status(&self) -> Json {
+        let cfg = self.transport_config();
+        let resolved = self.resolve_transport();
+        let realm = self.deps.realm.id();
+        let problem = lock(&self.build_problems).get(&realm).cloned();
+        let text = |k: &str| js::text_or_empty(cfg.get(k));
+        let dkim = if text("dkimDomain").is_empty() {
+            "off".to_string()
+        } else {
+            format!(
+                "{} d={} s={}",
+                text("dkimAlgorithm"),
+                text("dkimDomain"),
+                text("dkimSelector")
+            )
+        };
+        let relay = (cfg["transport"] == "smtp").then(|| {
+            json!({ "host": cfg["smtpHost"], "port": cfg["smtpPort"],
+                    "tls": cfg["smtpTls"], "auth": cfg["smtpAuth"],
+                    "dkim": dkim })
+        });
+        let on = |key: &str| self.deps.settings.value_of(key).as_bool();
+        json!({
+            "realm": realm,
+            "mode": self.deps.mode.current(),
+            "setting": cfg["setting"],
+            "transport": cfg["transport"],
+            "resolved": { "basis": resolved.basis,
+                          "settings": resolved.settings,
+                          "candidates": resolved.candidates },
+            "available": self.available(),
+            "from": cfg["from"],
+            "linkBase": self.link_base(),
+            "linkBasePinned":
+                !js::trim(&self.text("global.publicBaseUrl")).is_empty(),
+            "relay": relay,
+            "buildProblem": problem
+                .map(|p| json!({ "why": p.why, "at": iso(p.at) })),
+            "counts": self.counts(),
+            "categories": Mail::templates()
+                .map(|t| t.categories()).unwrap_or_default(),
+            "selfServiceReset": on("mail.selfServiceReset"),
+            "securityNotices": on("mail.securityNotices"),
+        })
+    }
+
+    fn rows(&self, realm: &str) -> Vec<Message> {
+        let held = self.deps.store.entries(realm, Store::Outbox);
+        let row = |(_, row)| serde_json::from_value(row).ok();
+        held.into_iter().filter_map(row).collect()
     }
 
     /// `linkBase()`: `global.publicBaseUrl` and the realm's prefix; with
@@ -1019,8 +1393,7 @@ impl Mail {
     ) -> (i64, i64) {
         let since = self.now() - self.int("mail.rateWindowS") * 1000;
         let (mut all, mut cat) = (0, 0);
-        for (_, row) in self.deps.store.entries(realm, Store::Outbox) {
-            let row: Message = serde_json::from_value(row).unwrap_or_default();
+        for row in self.rows(realm) {
             if row.username == username && row.queued_at >= since {
                 all += 1;
                 if row.category == category {
@@ -1031,18 +1404,97 @@ impl Mail {
         (all, cat)
     }
 
-    fn duplicate_of(&self, realm: &str, dedup: &str) -> Option<Message> {
-        let window = self.int("mail.dedupWindowS") * 1000;
+    fn duplicate_of(
+        &self,
+        realm: &str,
+        dedup: &str,
+        window_s: Option<i64>,
+    ) -> Option<Message> {
+        let window = window_s
+            .filter(|one| *one >= 0)
+            .unwrap_or_else(|| self.int("mail.dedupWindowS"));
         if dedup.is_empty() || window <= 0 {
             return None;
         }
-        let since = self.now() - window;
-        self.deps
-            .store
-            .entries(realm, Store::Outbox)
-            .into_iter()
-            .filter_map(|(_, row)| serde_json::from_value::<Message>(row).ok())
-            .find(|row| row.dedup == dedup && row.queued_at >= since)
+        let since = self.now() - window * 1000;
+        self.rows(realm).into_iter().find(|row| {
+            (row.dedup == dedup || row.dedup_also.iter().any(|k| k == dedup))
+                && row.queued_at >= since
+        })
+    }
+
+    fn dedup_digest(username: &str, template: &str, key: &str) -> String {
+        let text = format!("{username}\n{template}\n{key}");
+        let digest = sts_crypto::jws_alg::Hash::Sha256.digest(text.as_bytes());
+        sts_crypto::b64::encode(&digest).chars().take(22).collect()
+    }
+
+    /// `queuedWithin()`: whether a message to this person from this template
+    /// about this key was queued in the last `window_s` seconds. The outbox
+    /// is the record, so the answer is the cluster's.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn queued_within(
+        &self,
+        username: &str,
+        template: &str,
+        key: &str,
+        window_s: i64,
+    ) -> bool {
+        let dedup = Mail::dedup_digest(username, template, key);
+        self.duplicate_of(&self.deps.realm.id(), &dedup, Some(window_s))
+            .is_some()
+    }
+
+    /// `pendingAtCap()`: how many messages wait, where that is as many as
+    /// the outbox may hold.
+    fn pending_at_cap(&self, realm: &str) -> Option<usize> {
+        let cap = usize::try_from(self.int("mail.maxRows")).unwrap_or(1);
+        let rows = self.rows(realm);
+        let waits = rows.iter().filter(|r| r.state == "pending").count();
+        (waits >= cap.max(1)).then_some(waits)
+    }
+
+    /// `encryptionPlan()`: why a message may not go out as it is, if it may
+    /// not. What a person chose, or a setting asks for, and this service
+    /// cannot do is a message not sent, and never one sent in the clear.
+    fn encryption_refused(
+        &self,
+        spec: &TemplateSpec,
+        username: &str,
+        address: &str,
+    ) -> Option<(ErrorCode, String)> {
+        let chosen = if username.is_empty() {
+            Encryption::None
+        } else {
+            self.deps.encryptions.encryption_for(username, address)
+        };
+        if let Encryption::Unavailable { chosen, why } = chosen {
+            let chosen = if chosen == "smime" {
+                "S/MIME"
+            } else {
+                "OpenPGP"
+            };
+            return Some((
+                codes::STS_MAIL_0241,
+                format!(
+                    "{username} chose {chosen} for their mail and {why}, so \
+                     the message is not sent in the clear"
+                ),
+            ));
+        }
+        let required = self.deps.settings.value_of("mail.encryptionRequired");
+        let required = required.as_list().iter().any(|one| one == &spec.id);
+        required.then(|| {
+            let who = if username.is_empty() {
+                "a group has no key".to_string()
+            } else {
+                format!("{username} has chosen no mail encryption")
+            };
+            (
+                codes::STS_MAIL_0240,
+                format!("mail.encryptionRequired names {}, and {who}", spec.id),
+            )
+        })
     }
 
     /// `send(req)`: every check, then a row per recipient; the queued rows
@@ -1292,17 +1744,33 @@ impl Mail {
                 ));
             }
         }
+        let person = if who.group { "" } else { username };
+        if let Some((code, why)) =
+            self.encryption_refused(spec, person, &who.address)
+        {
+            return Queued::Refused(self.refuse(req, username, code, why));
+        }
+        let digest = |key: &String| Mail::dedup_digest(username, &spec.id, key);
         let dedup = if req.dedup_key.is_empty() {
             String::new()
         } else {
-            let text = format!("{}\n{}\n{}", username, spec.id, req.dedup_key);
-            let digest = sts_crypto::b64::encode(
-                &sts_crypto::jws_alg::Hash::Sha256.digest(text.as_bytes()),
-            );
-            digest.chars().take(22).collect()
+            digest(&req.dedup_key)
         };
-        if let Some(dup) = self.duplicate_of(&realm, &dedup) {
+        if let Some(dup) = self.duplicate_of(&realm, &dedup, req.dedup_window_s)
+        {
             return Queued::Duplicate(self.view(&dup, false));
+        }
+        if let Some(full) = self.pending_at_cap(&realm) {
+            return Queued::Refused(self.refuse(
+                req,
+                username,
+                codes::STS_MAIL_0244,
+                format!(
+                    "the outbox already holds {full} unsent message(s) in \
+                     this realm, its cap (mail.maxRows); a message is \
+                     refused until some are sent or dead-lettered"
+                ),
+            ));
         }
         let (all, in_cat) =
             self.recent_counts(&realm, username, &spec.category);
@@ -1430,6 +1898,7 @@ impl Mail {
             template: spec.id.clone(),
             lang: lang.clone(),
             dedup,
+            dedup_also: req.dedup_also.iter().map(digest).collect(),
             subject: rendered.subject.clone(),
             text: rendered.text.clone(),
             html: Templates::html_document(&rendered.html, &lang),
@@ -1454,7 +1923,8 @@ impl Mail {
                                spec.category, username),
             "detail": { "message": id, "template": spec.id,
                         "category": spec.category, "to": who.address,
-                        "via": row.via, "transport": row.transport }
+                        "via": row.via, "transport": row.transport,
+                        "encryption": "none" }
         }));
         Queued::Row(self.view(&row, false))
     }
@@ -1600,7 +2070,7 @@ impl Mail {
         row.finished_at = self.now();
         row.in_flight = 0;
         row.next_attempt_at = 0;
-        if state == "sent" {
+        if state == "sent" || (state == "dead" && row.template == SIGNUP) {
             row.text.clear();
             row.html.clear();
         }
@@ -1610,6 +2080,15 @@ impl Mail {
         }
         let row = written.clone();
         let dead = state == "dead";
+        self.tally(
+            &row.realm,
+            match state {
+                "sent" => "sent",
+                "captured" => "captured",
+                _ => "dead",
+            },
+            sts_core::errors::known(code),
+        );
         self.deps.audit.audit(json!({
             "action": if dead { "mail.dead" } else { "mail.sent" },
             "outcome": if dead { "error" } else { "success" },
@@ -1635,6 +2114,66 @@ impl Mail {
                 "providerId": row.provider_id }
         }));
         written
+    }
+
+    fn tally(&self, realm: &str, what: &'static str, code: Option<ErrorCode>) {
+        let mut held = lock(&self.tallies);
+        let one = held.entry(realm.to_string()).or_default();
+        *one.counts.entry(what).or_default() += 1;
+        if let Some(code) = code {
+            *one.by_code.entry(code.as_str()).or_default() += 1;
+        }
+    }
+
+    /// `summarise()`: one line for what became of a realm's messages, and
+    /// none for each of them.
+    fn summarise(&self, realm: &str) {
+        let at = self.now();
+        let every = self.int("mail.deliverS").max(60) * 1000;
+        {
+            let mut told = lock(&self.summaries);
+            if at - told.get(realm).copied().unwrap_or(0) < every {
+                return;
+            }
+            if !lock(&self.tallies).contains_key(realm) {
+                return;
+            }
+            told.insert(realm.to_string(), at);
+        }
+        let Some(tally) = lock(&self.tallies).remove(realm) else {
+            return;
+        };
+        let n = |what: &str| tally.counts.get(what).copied().unwrap_or(0);
+        let by_code: Vec<String> = tally
+            .by_code
+            .iter()
+            .map(|(code, n)| format!("{code} {n}"))
+            .collect();
+        let line = format!(
+            "mail in the \"{realm}\" realm since the last summary: {} sent, \
+             {} captured, {} retried, {} taken over from a lapsed lease, {} \
+             deferred (claim store unavailable), {} dead-lettered{}.",
+            n("sent"),
+            n("captured"),
+            n("retried"),
+            n("takenOver"),
+            n("deferred"),
+            n("dead"),
+            if by_code.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", by_code.join(", "))
+            }
+        );
+        if n("dead") + n("deferred") > 0 {
+            tracing::warn!(
+                "{}{line} Dead letters are listed on /admin/mail/outbox and \
+                 retried from there.",
+                sts_core::log::tag(codes::STS_MAIL_0028)
+            );
+        } else {
+            tracing::info!("{line}");
+        }
     }
 
     fn lease_ms(&self) -> i64 {
@@ -1675,6 +2214,7 @@ impl Mail {
             .await;
         if !answer.ok {
             return if answer.reason == "store" {
+                self.tally(realm, "deferred", Some(codes::STS_MAIL_0020));
                 "deferred".into()
             } else {
                 "claimed-elsewhere".into()
@@ -1685,6 +2225,9 @@ impl Mail {
         }) else {
             return "gone".into();
         };
+        if row.in_flight == n && row.fence_at > 0 {
+            self.tally(realm, "takenOver", None);
+        }
         let started = self.now();
         let fence = if answer.claimed_at != 0 {
             answer.claimed_at
@@ -1771,26 +2314,151 @@ impl Mail {
             format!("{} (attempt {}; trying again)", failure.message, n);
         current.next_attempt_at = self.now() + backoff;
         self.write_row(current);
+        self.tally(realm, "retried", Some(code));
         "retry".into()
     }
 
     /// `dispatch(rows)`: attempt what was just queued.
     #[tracing::instrument(level = "debug", skip(self, rows))]
     pub async fn dispatch(&self, rows: &[Json]) {
-        let realm = self.deps.realm.id();
-        for row in rows {
-            if row.get("state").and_then(Json::as_str) != Some("pending") {
-                continue;
-            }
-            let id = row.get("id").and_then(Json::as_str).unwrap_or("");
-            let at = row
-                .get("realm")
-                .and_then(Json::as_str)
-                .filter(|r| !r.is_empty())
-                .unwrap_or(&realm)
-                .to_string();
-            self.attempt(&at, id).await;
+        let here = self.deps.realm.id();
+        let due = rows.iter().filter(|row| row["state"] == "pending");
+        let due = due.map(|row| {
+            let realm = row["realm"].as_str().filter(|r| !r.is_empty());
+            let id = row["id"].as_str().unwrap_or("");
+            (realm.unwrap_or(&here).to_string(), id.to_string())
+        });
+        self.attempt_all(due.collect()).await;
+    }
+
+    /// The attempts of these messages, `mail.concurrency` of them at a time
+    /// in this process. What finds no room is the job's.
+    async fn attempt_all(&self, due: Vec<(String, String)>) -> i64 {
+        use futures_util::StreamExt;
+        let limit = self.int("mail.concurrency").max(1);
+        let lanes = usize::try_from(limit).unwrap_or(1).min(due.len().max(1));
+        let attempts = due.into_iter().map(|(realm, id)| async move {
+            let _here = {
+                let mut here = lock(&self.in_flight_here);
+                if *here >= limit {
+                    return 0;
+                }
+                *here += 1;
+                UnderWay(&self.in_flight_here)
+            };
+            self.attempt(&realm, &id).await;
+            1
+        });
+        futures_util::stream::iter(attempts)
+            .buffer_unordered(lanes)
+            .fold(0, |sum, one| async move { sum + one })
+            .await
+    }
+
+    /// Sends what was queued once the work it is part of is stored, with
+    /// nobody waiting for it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn send_after_commit(&self, rows: Vec<Json>) {
+        let me = self.me.get().and_then(std::sync::Weak::upgrade);
+        let (false, Some(me)) = (rows.is_empty(), me) else {
+            return;
+        };
+        let realm = sts_core::realm::current();
+        sts_core::unit::after_commit(move || {
+            sts_core::realm::run_sync(realm, || {
+                me.started(|me| async move { me.dispatch(&rows).await });
+            });
+        });
+    }
+
+    /// `sendToSignupAddress()`: the link of an account that is not there
+    /// yet, to the address that asked for one. The row is under a digest of
+    /// the mailbox, so its limits are the address's.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn send_to_signup_address(
+        &self,
+        req: &SendRequest,
+        address: &str,
+    ) -> SendResult {
+        let mut out = SendResult::default();
+        let spec = Mail::templates().and_then(|t| t.built_in(SIGNUP)).cloned();
+        let (Some(spec), true) = (spec, req.template == SIGNUP) else {
+            return out;
+        };
+        if !self.available() {
+            out.error = Some("no mail transport is configured".into());
+            return out;
         }
+        let base = self.link_base();
+        if base.is_empty() {
+            out.error = Some("global.publicBaseUrl is not set".into());
+            return out;
+        }
+        let address = js::trim(address).to_string();
+        let mailbox = mailbox_key(&address);
+        let digest =
+            sts_crypto::jws_alg::Hash::Sha256.digest(mailbox.as_bytes());
+        let digest = sts_crypto::b64::encode(&digest);
+        let key = format!("signup:{}", digest.get(..22).unwrap_or(&digest));
+        let who = Recipient {
+            username: key.clone(),
+            address,
+            verified: false,
+            language: String::new(),
+            name: String::new(),
+            group: false,
+        };
+        match self.queue_one(req, &spec, &key, &base, None, Some(who)) {
+            Queued::Refused(r) => {
+                out.error = Some(r.why.clone());
+                out.refused.push(r);
+            }
+            Queued::Duplicate(v) => out.duplicates.push(v),
+            Queued::Row(v) => out.queued.push(v),
+        }
+        out.ok = out.queued.len() + out.duplicates.len() > 0;
+        out
+    }
+
+    /// `withdrawBody()`: takes the link out of a sign-up message, sent or
+    /// not, once it is good for nothing.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn withdraw_body(&self, realm: &str, id: &str) -> bool {
+        let Some(mut row) = self.live_row(realm, id).filter(|row| {
+            row.template == SIGNUP
+                && !(row.text.is_empty() && row.html.is_empty())
+                && row.in_flight == 0
+        }) else {
+            return false;
+        };
+        row.text.clear();
+        row.html.clear();
+        if row.state == "pending" {
+            self.finish(
+                row,
+                "dead",
+                codes::STS_MAIL_0252.as_str(),
+                "withdrawn: the sign-up link it carried is no longer valid",
+            );
+        } else {
+            self.write_row(row);
+        }
+        true
+    }
+
+    /// `forgetPerson()`: what a person declined, once they are gone.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn forget_person(&self, username: &str) -> bool {
+        let realm = self.deps.realm.id();
+        let mut held = false;
+        for key in [username.to_string(), username.to_lowercase()] {
+            let store = &self.deps.store;
+            if store.get(&realm, Store::Preferences, &key).is_some() {
+                store.delete(&realm, Store::Preferences, &key);
+                held = true;
+            }
+        }
+        held
     }
 
     /// `retry(id, actor)`: a dead letter queued again, as generation + 1.
@@ -1883,24 +2551,24 @@ impl Mail {
         let at = self.now();
         let keep_ms = self.int("mail.retentionS").max(1) * 1000;
         let cap = self.int("mail.maxRows").max(1);
-        let rows = self.deps.store.entries(&realm, Store::Outbox);
-        let size = rows.len() as i64;
+        let link_ms =
+            self.int("mail.verificationTtlMinutes").max(1) * 60 * 1000;
+        let rows = self.rows(&realm);
+        let size = i64::try_from(rows.len()).unwrap_or(i64::MAX);
         let mut due = Vec::new();
         let mut finished = Vec::new();
         let mut stale = Vec::new();
-        for (id, row) in rows {
-            let Ok(row) = serde_json::from_value::<Message>(row) else {
-                continue;
-            };
-            if row.state == "pending" {
-                if at - row.queued_at > keep_ms {
-                    stale.push(row);
-                } else if row.next_attempt_at <= at {
-                    due.push(id);
-                }
-                continue;
+        for row in rows {
+            let body = !(row.text.is_empty() && row.html.is_empty());
+            if row.template == SIGNUP && body && at - row.queued_at >= link_ms {
+                self.withdraw_body(&realm, &row.id);
+            } else if row.state != "pending" {
+                finished.push(row);
+            } else if at - row.queued_at > keep_ms {
+                stale.push(row);
+            } else if row.next_attempt_at <= at {
+                due.push((realm.clone(), row.id));
             }
-            finished.push(row);
         }
         let mut dead = 0;
         for row in stale {
@@ -1925,27 +2593,8 @@ impl Mail {
                 removed += 1;
             }
         }
-        let limit = self.int("mail.concurrency").max(1);
-        let mut attempted = 0;
-        for id in due {
-            {
-                let mut here = self
-                    .in_flight_here
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner());
-                if *here >= limit {
-                    break;
-                }
-                *here += 1;
-            }
-            attempted += 1;
-            self.attempt(&realm, &id).await;
-            let mut here = self
-                .in_flight_here
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            *here -= 1;
-        }
+        let attempted = self.attempt_all(due).await;
+        self.summarise(&realm);
         json!({ "attempted": attempted, "removed": removed, "dead": dead })
     }
 
@@ -1957,12 +2606,26 @@ impl Mail {
         if self.deps.mode.current() != "product" {
             return String::new();
         }
-        let t = self.effective_transport();
+        let resolved = self.resolve_transport();
+        let t = &resolved.transport;
         if t == "off" {
             return String::new();
         }
         match self.transport().await {
             Ok(_) => String::new(),
+            Err(e) if resolved.basis == "configured" => {
+                tracing::error!(
+                    "{}mail: mail.transport is \"default\" in the \"{}\" \
+                     realm and the \"{t}\" transport is configured ({}) but \
+                     cannot be built; the service starts, and every message \
+                     is a dead letter until it can: {}",
+                    sts_core::log::tag(codes::STS_MAIL_0249),
+                    self.deps.realm.id(),
+                    resolved.settings.join(", "),
+                    e.message
+                );
+                String::new()
+            }
             Err(e) => {
                 let code = if e.code == codes::STS_MAIL_0003 {
                     codes::STS_MAIL_0003
@@ -1984,12 +2647,12 @@ impl Mail {
     }
 
     /// Registers `mail.deliver` with the scheduler: a cluster job, once,
-    /// on the leader, every `mail.deliverS`. The runtime runs it in each
-    /// realm (Node's `sweep()` walks `realms.list()`).
+    /// on the leader, every `mail.deliverS`, in each of `realms`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn register_jobs(
         me: &Arc<Mail>,
         scheduler: &sts_cluster::scheduler::Scheduler,
+        realms: Realms,
     ) -> Result<bool, String> {
         use sts_cluster::schedule::{JobSpec, Schedule, Unit};
         if scheduler.job(DELIVER_JOB).is_some() {
@@ -2010,10 +2673,51 @@ impl Mail {
         );
         let mail = me.clone();
         spec.run = Some(Arc::new(move |_ctx| {
-            let mail = mail.clone();
-            Box::pin(async move { Ok(mail.sweep().await) })
+            let (mail, realms) = (mail.clone(), realms.clone());
+            Box::pin(async move {
+                let mut told = Map::new();
+                for realm in realms() {
+                    let swept = mail.sweep();
+                    let swept = sts_core::realm::run(realm, swept).await;
+                    for (name, n) in swept.as_object().into_iter().flatten() {
+                        let so_far = told.get(name).and_then(Json::as_i64);
+                        let n = n.as_i64().unwrap_or(0);
+                        told.insert(
+                            name.clone(),
+                            json!(so_far.unwrap_or(0) + n),
+                        );
+                    }
+                }
+                Ok(Json::Object(told))
+            })
         }));
         scheduler.register(spec)?;
         Ok(true)
     }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for Mail {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        lock(&self.built).remove(id);
+        lock(&self.build_problems).remove(id);
+        lock(&self.probing).remove(id);
+        lock(&self.ambiguous).remove(id);
+        lock(&self.tallies).remove(id);
+        lock(&self.summaries).remove(id);
+    }
+}
+
+/// `mailboxKey()`: an address without its case and its `+` part, so that one
+/// mailbox is one mailbox to the limits.
+fn mailbox_key(address: &str) -> String {
+    let lower = js::trim(address).to_lowercase();
+    let Some((local, domain)) = lower.rsplit_once('@') else {
+        return lower;
+    };
+    let local = match local.split_once('+') {
+        Some((before, _)) if !before.is_empty() => before,
+        _ => local,
+    };
+    format!("{local}@{domain}")
 }

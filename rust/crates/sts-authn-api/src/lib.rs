@@ -36,6 +36,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod body;
+pub mod breached;
 pub mod door;
 pub mod flow;
 pub mod model;

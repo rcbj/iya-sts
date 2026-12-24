@@ -16,6 +16,19 @@ impl Driver for MemoryDriver {
     fn name(&self) -> &'static str {
         "memory"
     }
+
+    fn follow_realms(&self, _: crate::realm_rows::RealmsOf) {}
+
+    // A dataset is loaded into a database's tables: this has none of them,
+    // so it holds no dataset.
+    fn risk_models<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: &'a [String],
+    ) -> StoreFuture<'a, Option<crate::driver::RiskModels>> {
+        Box::pin(async { Ok(None) })
+    }
     fn open(&self) -> StoreFuture<'_, ()> {
         Box::pin(async { Ok(()) })
     }

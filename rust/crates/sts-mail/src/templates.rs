@@ -25,7 +25,7 @@ use crate::sanitize;
 const TABLE: &str = include_str!("../tables/mail_templates.json");
 
 /// A message category, and whether a person may decline it.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize, PartialEq)]
 pub struct Category {
     pub id: String,
     pub optional: bool,

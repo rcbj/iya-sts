@@ -404,6 +404,9 @@ impl sts_oauth::token_endpoint::GrantSessions for NoSessions {
 struct RecordedClients(Json);
 
 impl sts_oauth::clients::Clients for RecordedClients {
+    fn permissions_held_by(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
     // This service's own objects are seeded in every realm.
     fn seeded(&self, identifier: &str) -> bool {
         identifier.starts_with("sts-")

@@ -26,7 +26,9 @@ use super::read::{withhold_fields, WITHHELD_FIELDS};
 use super::record::{first_of, values_of, Record};
 use super::tables::Tables;
 use super::write::primary_name_attributes;
-use super::{access_types, own_claims, refused, ApplicationRegistry, Marked};
+use super::{
+    access_types, ldif, own_claims, refused, ApplicationRegistry, Marked,
+};
 
 /// `APPLICATION_ACTIONS`: every action Node's switch takes, in its order.
 pub const APPLICATION_ACTIONS: &[&str] = &[
@@ -623,6 +625,11 @@ impl ApplicationRegistry {
                 let asked = crate::js::trim(&text(body, "secret")).to_string();
                 self.reveal_secret(&identifier, &asked, actor)
             }
+            "export-ldif" => {
+                let credentials = ldif::credentials_asked(body);
+                self.export_ldif(&identifier, credentials, actor)
+            }
+            "import-ldif" => self.import_ldif(&ldif::document_of(body), actor),
             "forget" => refused_by(
                 codes::STS_ADMIN_0535,
                 self.delete_application(&identifier, &json!({})),

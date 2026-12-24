@@ -168,6 +168,9 @@ impl CredentialDirectory for Stand {
     fn read_mfa_required(&self, _name: &str) -> Hook<bool> {
         Ok(false)
     }
+    fn write_mfa_required(&self, _: &str, _: bool) -> Hook<bool> {
+        Ok(false)
+    }
     fn read_totp(&self, name: &str) -> Hook<Option<String>> {
         self.code("totp", name)
     }

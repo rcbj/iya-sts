@@ -31,6 +31,7 @@ struct Slot {
 /// A process's KDC certificates. Shared by every request.
 #[derive(Debug, Default)]
 pub struct KdcCertificates {
+    // realm: forgotten with it.
     slots: Mutex<HashMap<String, Arc<Slot>>>,
 }
 
@@ -79,5 +80,15 @@ impl KdcCertificates {
                 Err(why)
             }
         }
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for KdcCertificates {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
     }
 }

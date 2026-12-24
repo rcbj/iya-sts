@@ -57,14 +57,20 @@
 #![cfg_attr(not(test), deny(clippy::large_futures))]
 
 mod account_events;
+mod account_review;
 mod admin_api;
 mod admin_families;
 mod admin_node;
 mod application_documents;
+#[cfg(test)]
+mod application_lookup_tests;
 mod assertion_issuers;
 mod assertion_keys;
 #[cfg(test)]
 mod assertion_keys_tests;
+mod breach_ranges;
+#[cfg(test)]
+mod breach_tests;
 mod browser_sso;
 mod certificates;
 mod check_session;
@@ -114,12 +120,15 @@ mod let_go;
 mod listener;
 mod listeners;
 mod live_copy;
+mod mail;
+mod malware;
 mod minted_index;
 #[cfg(test)]
 mod minted_index_tests;
 mod oauth;
 mod outbound;
 mod own_rows;
+mod passkey_trust;
 mod pep_nudge;
 mod pep_ports;
 mod person_editing;
@@ -128,6 +137,9 @@ mod person_rules;
 mod person_rules_tests;
 mod pki;
 mod policy_watch;
+mod realm_removal;
+#[cfg(test)]
+mod realm_removal_tests;
 mod remote_intents;
 mod request_uris;
 mod saml;
@@ -136,6 +148,7 @@ mod serial_turn;
 mod sightings;
 #[cfg(test)]
 mod signature_policy_tests;
+mod smtp;
 mod solo;
 mod stack;
 #[cfg(test)]

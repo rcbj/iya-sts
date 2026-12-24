@@ -97,8 +97,10 @@ pub(super) struct Asking<'a> {
     pub own_certificates: Vec<String>,
     pub realm_keys: Vec<Arc<DecryptionKey>>,
     /// The claims made for this request, by the value.
+    // realm: only while one request runs.
     pub claimed: Mutex<HashMap<String, Handle>>,
     /// The applications' decryption keys that were found for it.
+    // realm: only while one request runs.
     pub opened: Mutex<HashMap<String, Option<Arc<DecryptionKey>>>>,
 }
 

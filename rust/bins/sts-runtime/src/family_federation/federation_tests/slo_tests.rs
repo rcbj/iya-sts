@@ -265,7 +265,7 @@ async fn a_saml_partner_is_told_and_its_answer_is_taken_once() {
     assert_eq!(back(&says(&id, "Success"), "fed-x").await.status, 400);
     let yes = back(&says(&id, "Success"), relay).await;
     assert_eq!(yes.status, 200, "{}", yes.text);
-    assert!(yes.text.contains("partnerConfirmed"), "{}", yes.text);
+    assert!(yes.text.contains("confirmed that you are"), "{}", yes.text);
     assert_eq!(back(&says(&id, "Success"), relay).await.status, 400);
 
     // One that answers another request.

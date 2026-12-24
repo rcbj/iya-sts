@@ -52,6 +52,7 @@ use crate::batch::{Atom, Dropped, FlushBatch, OverridesPart, RealmsPart};
 use crate::committer::{Committer, Fate, Poison};
 use crate::driver::{Driver, StoreError, StoreFuture, StoreResult};
 use crate::model::{DirectoryChange, StoredEntry};
+use crate::realm_rows::RealmRow;
 use crate::sealed_settings::SealedSettings;
 use crate::shadow::{EntryLookup, Looked, Shadow, Snapshot, Walk};
 
@@ -468,6 +469,17 @@ impl Persistence {
             ),
             me: me.clone(),
         });
+        if let Some(driver) = &me.driver {
+            let weak = Arc::downgrade(&me);
+            driver.follow_realms(Arc::new(move |id: &str| {
+                weak.upgrade()
+                    .map_or(RealmRow::Unasked, |me| me.realm_row(id))
+            }));
+        }
+        let weak = Arc::downgrade(&me);
+        lifecycle.owed_by(Arc::new(move |id: &str| {
+            weak.upgrade().is_some_and(|me| me.owes_removal(id))
+        }));
         let weak = Arc::downgrade(&me);
         lifecycle.on_change(Arc::new(move |event| {
             let Some(me) = weak.upgrade() else {
@@ -486,6 +498,31 @@ impl Persistence {
             me.directory_changed(None);
         }));
         me
+    }
+
+    /// What the store is asked about a realm before a row of it is stored.
+    // Hot path (every transaction): no span.
+    fn realm_row(&self, id: &str) -> RealmRow {
+        if id == DEFAULT_ID {
+            return RealmRow::Unasked;
+        }
+        match self.lifecycle.registry().get(id) {
+            Some(realm) => match realm.created_at {
+                Some(at) if self.shadow().realm(id).is_some() => {
+                    RealmRow::Made(at)
+                }
+                _ => RealmRow::Unasked,
+            },
+            None if self.lifecycle.accepts_rows(id) => RealmRow::Unasked,
+            None => RealmRow::Gone,
+        }
+    }
+
+    /// Whether this process removed the realm and the store still has it: a
+    /// realm defined under its id then would be stored over it.
+    fn owes_removal(&self, id: &str) -> bool {
+        let st = self.state();
+        st.enabled && !st.stopped && st.removed_here.contains(id)
     }
 
     fn state(&self) -> Placed<std::sync::MutexGuard<'_, State>> {
@@ -1478,6 +1515,7 @@ impl Persistence {
             origin,
         );
         let weak = self.me.clone();
+        self.lifecycle.forgotten_by(minted.fan_in());
         minted.set_scheduler(Arc::new(move || {
             if let Some(p) = weak.upgrade() {
                 p.schedule();
@@ -1754,7 +1792,7 @@ impl Persistence {
         // unwrap stops the start here.
         let keys = crate::keystore::DataKeys::start(
             self.settings.clone(),
-            self.lifecycle.mode(),
+            &self.lifecycle,
             self.driver.clone(),
         )
         .await?;
@@ -2196,6 +2234,12 @@ impl Persistence {
             })
             .cloned()
             .collect();
+        // A realm new here came with data keys that were read while the id
+        // was gone, or was its predecessor's.
+        let arrived = stored
+            .iter()
+            .any(|row| self.lifecycle.registry().get(&id_of(row)).is_none());
+        let rekeyed = arrived || !recreated.is_empty();
         let mut pending = false;
         self.quietly(|| {
             for row in &stored {
@@ -2221,6 +2265,12 @@ impl Persistence {
                 self.shadow().forget_realm(id);
             }
         });
+        if rekeyed {
+            self.data_keys()
+                .load(false)
+                .await
+                .map_err(crate::driver::StoreError::new)?;
+        }
         // A realm defined here and not stored yet is owed too.
         pending |= !self
             .shadow()

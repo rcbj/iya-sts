@@ -198,6 +198,73 @@ mod azure;
 #[cfg(feature = "gcp")]
 mod gcp;
 
+// THE MAIL SECRETS (#63), each with a provider of its own: what one does not
+// say is the key-encryption key's. They are read where a transport is built
+// ([`Secrets::text_of`]).
+/// The SMTP relay password.
+pub static MAIL_SMTP_PASSWORD: Spec = Spec {
+    id: "mail-smtp-password",
+    label: "the SMTP relay password",
+    provider: "mail.smtpPasswordProvider",
+    file: "mail.smtpPasswordRef",
+    ref_: "mail.smtpPasswordRef",
+    field: "mail.smtpPasswordField",
+    default_field: "smtpPassword",
+    fallback: Some(&KEK),
+    vault: None,
+    region: None,
+    token: None,
+    kms_capable: false,
+};
+
+/// The DKIM private key.
+pub static MAIL_DKIM_KEY: Spec = Spec {
+    id: "mail-dkim-key",
+    label: "the DKIM private key",
+    provider: "mail.dkimKeyProvider",
+    file: "mail.dkimKeyRef",
+    ref_: "mail.dkimKeyRef",
+    field: "mail.dkimKeyField",
+    default_field: "dkimKey",
+    fallback: Some(&KEK),
+    vault: None,
+    region: None,
+    token: None,
+    kms_capable: false,
+};
+
+/// The Azure Communication Services connection string.
+pub static MAIL_ACS_CONNECTION_STRING: Spec = Spec {
+    id: "mail-acs-connection-string",
+    label: "the Azure Communication Services connection string",
+    provider: "mail.acsConnectionStringProvider",
+    file: "mail.acsConnectionStringRef",
+    ref_: "mail.acsConnectionStringRef",
+    field: "mail.acsConnectionStringField",
+    default_field: "acsConnectionString",
+    fallback: Some(&KEK),
+    vault: None,
+    region: None,
+    token: None,
+    kms_capable: false,
+};
+
+/// The Gmail API service account key.
+pub static MAIL_GMAIL_KEY: Spec = Spec {
+    id: "mail-gmail-key",
+    label: "the Gmail API service account key",
+    provider: "mail.gmailKeyProvider",
+    file: "mail.gmailKeyRef",
+    ref_: "mail.gmailKeyRef",
+    field: "mail.gmailKeyField",
+    default_field: "gmailServiceAccount",
+    fallback: Some(&KEK),
+    vault: None,
+    region: None,
+    token: None,
+    kms_capable: false,
+};
+
 /// The crate each cloud provider is reached through, and the sts-core
 /// feature that builds it in, for `missingModule()`'s refusal.
 #[allow(dead_code)] // every provider is built in by default
@@ -623,6 +690,8 @@ impl Secrets {
         answer.map_err(|failure| {
             let which = if std::ptr::eq(spec, &KEK) {
                 codes::STS_KEYS_0043
+            } else if spec.id.starts_with("mail-") {
+                codes::STS_MAIL_0006
             } else {
                 codes::STS_KEYS_0044
             };
@@ -637,6 +706,37 @@ impl Secrets {
                 failure.message
             )
         })
+    }
+
+    /// `readSecretText()`: a mail secret as text, trimmed; `None` where its
+    /// provider is `none`. `Err` is a read that failed, or found nothing.
+    #[tracing::instrument(level = "debug", skip_all, fields(secret = spec.id))]
+    pub async fn text_of(
+        &self,
+        spec: &'static Spec,
+    ) -> Result<Option<String>, (ErrorCode, String)> {
+        if !self.configured_for(spec) {
+            return Ok(None);
+        }
+        let read = self.read(spec).await;
+        let bytes = match read.map_err(|why| (codes::STS_MAIL_0006, why))? {
+            Secret::Value { bytes, .. } => bytes,
+            Secret::Remote(_) => Vec::new(),
+        };
+        let text = String::from_utf8_lossy(&bytes).trim().to_string();
+        if text.is_empty() {
+            return Err((
+                codes::STS_MAIL_0007,
+                format!(
+                    "{}{} is \"{}\" and what it read for {} is empty.",
+                    tag(codes::STS_MAIL_0007),
+                    spec.provider,
+                    self.text(spec.provider),
+                    spec.label
+                ),
+            ));
+        }
+        Ok(Some(text))
     }
 
     fn boxed<'a>(

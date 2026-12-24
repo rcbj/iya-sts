@@ -15,7 +15,7 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
-use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::realm_lifecycle::{ForgetsRealm, RealmLifecycle};
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
 use sts_directory::{Directory, EntryExt};
@@ -73,6 +73,12 @@ pub(crate) struct PepShared {
     latest: Arc<Latest>,
 }
 
+impl ForgetsRealm for PepShared {
+    fn forget_realm(&self, realm: &str) {
+        locked(&self.latest).retain(|(at, _), _| at != realm);
+    }
+}
+
 impl PepShared {
     /// Declares the points' last words, so it is made before the store
     /// opens.
@@ -81,7 +87,7 @@ impl PepShared {
         from: &crate::admin_api::AdminParts,
         families: Arc<AdminFamilies>,
     ) -> Arc<PepShared> {
-        Arc::new(PepShared {
+        let shared = Arc::new(PepShared {
             settings: from.settings.clone(),
             mode: from.mode.clone(),
             registry: from.registry.clone(),
@@ -93,7 +99,9 @@ impl PepShared {
             families,
             liveness: Arc::new(Heard::declare(&from.lifecycle, &from.handles)),
             latest: Arc::default(),
-        })
+        });
+        from.lifecycle.forgotten_by(&shared);
+        shared
     }
 
     /// The register and its acts over one copy of the directory.

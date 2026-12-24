@@ -3,9 +3,18 @@
 
 //! WHICH KEY EXCHANGE A CONNECTION NEGOTIATED (`tls/key_exchange.ts`,
 //! #2220), read off the session the server holds: the IANA Supported Groups
-//! code point, its name, and whether it is post-quantum.
+//! code point, its name, and whether it is post-quantum. And how many
+//! connections of each listener negotiated which, since this process
+//! started: a measurement of what clients send, kept by nobody and bounded.
+
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use serde_json::{json, Value as Json};
+
+/// The groups counted by name on one listener, and the listeners counted.
+const MAX_GROUPS: usize = 32;
+const MAX_LISTENERS: usize = 64;
 
 /// The context tag OpenSSL's `SSL_SESSION_ASN1` keeps `kex_group` under.
 const KEX_GROUP_TAG: u8 = 0xb3;
@@ -117,8 +126,134 @@ pub fn negotiated(group: Group) -> Json {
     }
 }
 
+/// One group's connections on one listener.
+struct Count {
+    said: Json,
+    connections: u64,
+    last_at: String,
+}
+
+struct Listener {
+    id: String,
+    label: String,
+    groups: BTreeMap<String, Count>,
+}
+
+/// What the listeners of one process negotiated.
+pub struct Counts {
+    since: String,
+    held: Mutex<(Vec<Listener>, u64)>,
+}
+
+impl Default for Counts {
+    fn default() -> Counts {
+        Counts {
+            since: sts_core::time::iso_now(),
+            held: Mutex::default(),
+        }
+    }
+}
+
+/// This process's: a socket is one process's, whatever realm is asked on it.
+pub static COUNTS: LazyLock<Counts> = LazyLock::new(Counts::default);
+
+impl Counts {
+    /// `record()`: one completed handshake.
+    // Hot path (every handshake): no span.
+    pub fn record(&self, listener: &str, label: &str, group: Group) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let (rows, dropped) = &mut *held;
+        let at = match rows.iter().position(|one| one.id == listener) {
+            Some(at) => at,
+            None if rows.len() >= MAX_LISTENERS => {
+                *dropped += 1;
+                return;
+            }
+            None => {
+                rows.push(Listener {
+                    id: listener.to_string(),
+                    label: label.to_string(),
+                    groups: BTreeMap::new(),
+                });
+                rows.len() - 1
+            }
+        };
+        let groups = &mut rows[at].groups;
+        let mut said = negotiated(group);
+        let mut name = said["group"].as_str().unwrap_or("").to_string();
+        if !groups.contains_key(&name) && groups.len() >= MAX_GROUPS {
+            name = "other".to_string();
+            said = json!({ "group": name, "codePoint": null,
+                           "postQuantum": false, "hybrid": false });
+        }
+        let count = groups.entry(name).or_insert(Count {
+            said,
+            connections: 0,
+            last_at: String::new(),
+        });
+        count.connections += 1;
+        count.last_at = sts_core::time::iso_now();
+    }
+
+    /// `report()`: the counts, each listener's most used group first.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn report(&self) -> Json {
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut total, mut quantum, mut unknown) = (0, 0, 0);
+        let mut listeners = Vec::new();
+        for row in &held.0 {
+            let (mut here, mut quantum_here) = (0, 0);
+            // By name already; the sort keeps that among equals.
+            let mut groups: Vec<(&String, &Count)> =
+                row.groups.iter().collect();
+            groups.sort_by_key(|(_, one)| std::cmp::Reverse(one.connections));
+            for (name, one) in &groups {
+                here += one.connections;
+                if one.said["postQuantum"] == true {
+                    quantum_here += one.connections;
+                }
+                if ["unknown", "other"].contains(&name.as_str()) {
+                    unknown += one.connections;
+                }
+            }
+            total += here;
+            quantum += quantum_here;
+            let groups: Vec<Json> = groups
+                .into_iter()
+                .map(|(_, one)| {
+                    let mut said = one.said.clone();
+                    said["connections"] = json!(one.connections);
+                    said["lastAt"] = json!(one.last_at);
+                    said
+                })
+                .collect();
+            listeners.push(json!({
+                "listener": row.id, "label": row.label, "connections": here,
+                "postQuantum": quantum_here, "groups": groups,
+            }));
+        }
+        json!({
+            "since": self.since,
+            "connections": total,
+            "postQuantum": quantum,
+            "classical": total - quantum - unknown,
+            "unknown": unknown,
+            "listeners": listeners,
+            "droppedListeners": held.1,
+            "note": "The key exchange each completed TLS handshake \
+                     negotiated on this node's listeners since its front \
+                     process started, read from the session the server \
+                     holds. Post-quantum means an ML-KEM group, alone or in \
+                     a hybrid. The counts are this node's, and are not kept \
+                     across a restart.",
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)] // tests
+
     use super::*;
 
     // SEQUENCE { INTEGER 1, [19] { INTEGER 0x11ec } }
@@ -151,5 +286,34 @@ mod tests {
             Group::Code(0x11ec)
         );
         assert_eq!(negotiated(Group::KeyTransport)["group"], "none");
+    }
+
+    #[test]
+    fn connections_are_counted_by_listener_and_group_within_bounds() {
+        let counts = Counts::default();
+        for group in [0x001d, 0x11ec, 0x11ec] {
+            counts.record("main", "The main listener", Group::Code(group));
+        }
+        counts.record("ldaps", "LDAPS", Group::Unknown);
+        let said = counts.report();
+        assert_eq!(said["connections"], 4);
+        assert_eq!(said["postQuantum"], 2);
+        assert_eq!(said["classical"], 1);
+        assert_eq!(said["unknown"], 1);
+        let main = &said["listeners"][0];
+        assert_eq!(main["groups"][0]["group"], "X25519MLKEM768");
+        assert_eq!(main["groups"][0]["connections"], 2);
+        // However many groups and listeners a client could make up.
+        for code in 0x9000..0x9100 {
+            counts.record("main", "", Group::Code(code));
+            counts.record(&format!("custom:{code}"), "", Group::Unknown);
+        }
+        let said = counts.report();
+        let main = said["listeners"][0]["groups"].as_array().unwrap();
+        assert_eq!(main.len(), MAX_GROUPS + 1);
+        assert_eq!(main[0]["group"], "other");
+        let listeners = said["listeners"].as_array().unwrap();
+        assert_eq!(listeners.len(), MAX_LISTENERS);
+        assert_eq!(said["droppedListeners"], 256 - 62);
     }
 }

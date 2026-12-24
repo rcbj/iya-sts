@@ -213,7 +213,9 @@ struct Token {
 /// this service was given, and what each service provider can do.
 #[derive(Default)]
 pub struct Remembered {
+    // realm: forgotten with it.
     tokens: Mutex<HashMap<String, Token>>,
+    // realm: forgotten with it.
     discovered: Mutex<HashMap<String, Arc<Discovered>>>,
 }
 
@@ -322,7 +324,7 @@ impl Provider<'_> {
         let now = self.host.now_ms();
         if !fresh {
             let held = tokens();
-            let usable = held.get(&c.identifier).filter(|t| {
+            let usable = held.get(&self.of()).filter(|t| {
                 t.expires_at > now + TOKEN_MARGIN_MS
                     && t.endpoint == c.token_endpoint
                     && t.client_id == c.oauth_client_id
@@ -331,7 +333,7 @@ impl Provider<'_> {
                 return Ok(usable.token.clone());
             }
         }
-        tokens().remove(&c.identifier);
+        tokens().remove(&self.of());
         let secret = self.secrets.oauth_client_secret(&c.identifier);
         let mut form = Serializer::new(String::new());
         form.append_pair("grant_type", "client_credentials");
@@ -399,7 +401,7 @@ impl Provider<'_> {
             endpoint: c.token_endpoint.clone(),
             client_id: c.oauth_client_id.clone(),
         };
-        tokens().insert(c.identifier.clone(), held);
+        tokens().insert(self.of(), held);
         Ok(token)
     }
 
@@ -537,7 +539,18 @@ impl Provider<'_> {
     }
 
     fn key(&self) -> String {
-        format!("{}|{}", self.client.identifier, self.client.base_url)
+        format!("{}|{}", self.of(), self.client.base_url)
+    }
+
+    // The client by its realm: another realm's of the same name is another
+    // client, and a token is given to one of them.
+    // A hot path (every request): no span.
+    fn of(&self) -> String {
+        format!(
+            "{}|{}",
+            sts_core::realm::current_id(),
+            self.client.identifier
+        )
     }
 
     /// Forgets what the service provider can do.
@@ -950,5 +963,20 @@ fn resource_type(out: &mut Discovered, one: &Value) -> Option<bool> {
             None
         }
         _ => None,
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for Remembered {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        let of = format!("{id}|");
+        self.tokens
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|key, _| !key.starts_with(&of));
+        self.discovered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|key, _| !key.starts_with(&of));
     }
 }
