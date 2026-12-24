@@ -1241,7 +1241,7 @@
   },
   "audit.actions.agent.sponsor.offer.label": {
     "en": "ac6cabc437d58793",
-    "text": "已请某人担任发起人已离开的 AI 代理的发起人，或找不到可请的人"
+    "text": "某个 AI 代理的发起人已离开，已请某人接任，或找不到可请的人"
   },
   "audit.actions.agent.sponsor.answer.label": {
     "en": "b502a3b8998063fd",
@@ -1269,7 +1269,7 @@
   },
   "audit.actions.agent.evidence.offered.label": {
     "en": "a8f0a756a8449d58",
-    "text": "已向某人邮寄工作负载证据链接"
+    "text": "已通过电子邮件向某人发送工作负载证据链接"
   },
   "audit.actions.agent.delegation.cascaded.label": {
     "en": "60194ca7e65f0864",

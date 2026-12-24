@@ -1241,7 +1241,7 @@
   },
   "audit.actions.agent.sponsor.offer.label": {
     "en": "ac6cabc437d58793",
-    "text": "已請某人擔任發起人已離開的 AI 代理程式的發起人，或找不到可請的人"
+    "text": "某個 AI 代理程式的發起人已離開，已請某人接任，或找不到可請的人"
   },
   "audit.actions.agent.sponsor.answer.label": {
     "en": "b502a3b8998063fd",
@@ -1269,7 +1269,7 @@
   },
   "audit.actions.agent.evidence.offered.label": {
     "en": "a8f0a756a8449d58",
-    "text": "已向某人寄送工作負載證據連結"
+    "text": "已透過電子郵件向某人傳送工作負載證據連結"
   },
   "audit.actions.agent.delegation.cascaded.label": {
     "en": "60194ca7e65f0864",
