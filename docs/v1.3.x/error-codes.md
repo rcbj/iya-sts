@@ -5831,6 +5831,16 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0884` | Another Agent Supervisor's act on the same agent or delegation did not end in time. This one did nothing (#3271). | HTTP 409 |
 | `STS-AGENT-0885` | The agents, holds or delegations could not be read or changed for an Agent Supervisor, and the request was not carried out (#3271). | HTTP 503 |
 | `STS-AGENT-0886` | A person who is no Agent Supervisor of the realm, or whom the access-control policy does not let read agents, asked for the supervision page (#3271). | HTTP 403 |
+| `STS-AGENT-0890` | The access-control policy does not let whoever sent a client registration register the agent it describes: by default only an agent described in a trusted software statement registers itself (#3309). | HTTP 403, access_denied |
+| `STS-AGENT-0891` | The agent_registration member of a client registration is not what version 1 of the extension defines. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
+| `STS-AGENT-0892` | A client registration named an owner or a sponsor for its agent outside a trusted software statement. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
+| `STS-AGENT-0893` | Another agent was registering itself in the realm at that moment. Nothing was registered (#3309). | HTTP 503 |
+| `STS-AGENT-0894` | An agent could not register itself: the claim that keeps such registrations one at a time, or the store behind it, did not answer. Nothing was registered (#3309). | HTTP 503 |
+| `STS-AGENT-0895` | An agent was not registered because agents.registrationsWaiting agents that registered themselves are pending already (#3309). | HTTP 503 |
+| `STS-AGENT-0896` | An agent registered itself as an instance of its software that has a client already. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
+| `STS-AGENT-0897` | The registration of an agent failed part way and was taken back, or the agent could not be made: the log line says why. Check that agents.registrationSponsor names an enabled person (#3309). | HTTP 503 |
+| `STS-AGENT-0898` | Part of an agent's registration that was taken back is still there. The log line names the agent and the client: end the one and delete the other (#3309). | — |
+| `STS-AGENT-0899` | The sponsor that a publisher named for an agent was not asked. The agent is registered, and the person agents.registrationSponsor names still answers for it (#3309). | — |
 
 ## STS-HWTOKEN
 

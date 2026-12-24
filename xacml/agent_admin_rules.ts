@@ -61,7 +61,8 @@ const ATTRIBUTE = {
   // (owner:read), `administrator-read` (Admin Read, for a report),
   // `supervisor` (in the realm's group of Agent Supervisors, #3271),
   // `person` (signed in to the user portal), `open` (development's
-  // management API with no token) or `internal` (this service's own code).
+  // management API with no token), `internal` (this service's own code) or
+  // `registrant` (whoever sent a client registration, #3309).
   STANDING: NS + 'caller-standing',
   // What the caller is: `person`, `application`, `agent`, `delegated` (a
   // token somebody else acts with), `nobody`, or `unreadable`.
@@ -110,6 +111,7 @@ const DEFAULTS = {
     'forbiddenOperations, forbiddenResources, operationClasses, ' +
     'pauseRules, pauseConditions',
   credential: 'self, owner',
+  registrant: 'publisher',
   supervisedAgent: 'read, suspend, resume, quarantine, releaseQuarantine, ' +
     'review',
   supervisedDelegation: 'read, suspend, resume',
@@ -156,6 +158,15 @@ const PARAMETERS = [
           'place; `operator`. It is the verifiable credential about an ' +
           'agent, or about a delegation to it, that the OpenID4VCI issuer ' +
           'offers. `none` leaves the administrator.' },
+  { name: 'agentRegistrants',
+    label: 'Whose agents may register themselves',
+    dflt: DEFAULTS.registrant, type: 'list',
+    help: 'Comma- or newline-separated: `publisher`, an agent described in ' +
+          'a software statement this realm trusts; `anyone`, an agent ' +
+          'described by the request alone. Such an agent is made pending ' +
+          'and can do nothing until it is activated. `none` allows ' +
+          'nobody. Nothing is registered while ' +
+          'agents.registrationSponsor is empty.' },
   { name: 'supervisorAgentActions',
     label: 'What an Agent Supervisor does to an agent',
     dflt: DEFAULTS.supervisedAgent, type: 'list',
@@ -307,6 +318,15 @@ class AgentAdminRules {
     // whose assertions about agents this realm believes.
     const secured = or(act(...SECURITY_ACTS), kind('agent-platform'));
 
+    // AN AGENT THAT REGISTERS ITSELF (#3309): one act, which makes a pending
+    // agent, and nothing else is ever asked with this standing.
+    const registrants = listed('agentRegistrants', DEFAULTS.registrant);
+    const registers = and(kind('agent'), act('register'));
+    const registered = and(standing('registrant'), registers, or(never,
+      ...['publisher', 'anyone'].filter((one) =>
+        registrants.indexOf(one) >= 0).map((one) =>
+        state('described-by-' + one))));
+
     // AN AGENT SUPERVISOR (#3271): a person of this realm, in the portal, on
     // any agent. Where the agent is theirs in any way, the role lifts
     // nothing; what they may do as its owner is the owner's arm below.
@@ -353,6 +373,7 @@ class AgentAdminRules {
           act(...listed('ownerAgentHostActions', DEFAULTS.host))))),
       supervised,
       itself,
+      registered,
       writesEntry,
       and(credential, caller('person'), owners('owner-read'), or(never,
         ...receives('owner', owner),
@@ -474,6 +495,9 @@ class AgentAdminRules {
       ['not-accountable', 'The accountability record is signed by the ' +
         'person the realm names.',
         and(kind('agent-accountability'), not(admitted))],
+      ['registrant', 'An agent registers itself only as this policy ' +
+        'allows, and does nothing else with that.',
+        and(standing('registrant'), not(registered))],
       ['needs-write', 'The caller is no administrator, and does not own ' +
         'or operate this for the act.', not(admitted)],
       ['operator-owner', 'An operator changes neither the owner nor the ' +
