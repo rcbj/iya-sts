@@ -252,16 +252,16 @@ async function stranger(s, name) {
   const at = s.gateway.peerPlace(s, peer);
   const before = (await s.reached('peer:' + peer.name)).length;
   const agent = Object.keys(s.grants)[0];
-  const headers = Object.assign({ Authorization: 'Bearer nothing',
-                                  'A2A-Version': '1.0' },
-                                at.headers);
-  const access = at.gate ? { audience: s.audience, header: s.gateway.gateHeader,
-    scope: s.grants[agent].scopes.join(' '), headers: headers }
-    : { headers: headers };
+  // The card is asked for as any caller would. The message has the junk.
   const send = async function (method, url, body) {
     log.debug('Entering send(). ' + method);
+    const headers = Object.assign({ 'A2A-Version': '1.0' }, body
+      ? { Authorization: 'Bearer nothing' } : {}, at.headers);
     const r = await s.at('/agents/' + agent + '/call', { url: url,
-      method: method, body: body, access: access,
+      method: method, body: body,
+      access: at.gate ? { audience: s.audience, header: s.gateway.gateHeader,
+        scope: s.grants[agent].scopes.join(' '), headers: headers }
+        : { headers: headers },
       subjectToken: at.gate ? await s.signIn(s.grants[agent].person)
         : undefined });
     log.debug('Leaving send(). ' + r.json.status);

@@ -60,6 +60,7 @@ const log = require('bunyan').createLogger({ name: 'agent_e2e_kit',
   level: process.env.LOG_LEVEL || 'info' });
 
 const WITNESSES = ['page', 'token', 'received', 'audit'];
+const DECISION = 'authzen.decision';
 const OUTCOMES = ['done', 'refused'];
 const PROVIDER_KEY = 'the model provider\'s key';
 // The gateways a run of this suite started, as the launcher starts them: all
@@ -344,9 +345,11 @@ function stage(scenario, w, report) {
     let why = '';
     for (const one of found) {
       const id = (one.detail || {}).decisionId;
-      if (!id) {
+      if (asked.action !== DECISION) {
         break;
       }
+      assert.ok(id, 'the row of a decision does not say which: ' +
+        JSON.stringify(one));
       const d = await kit.call('GET', w.base + '/admin-api/agent-decisions?' +
         'id=' + encodeURIComponent(id));
       const made = (d.json || {}).decision || {};
