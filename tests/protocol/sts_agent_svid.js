@@ -220,7 +220,9 @@ async function main() {
     selectors: 'transport:tcp, endpoint:' + settings['spiffe.grpcHost'] +
       ':' + port };
   try {
-    await walk(place);
+    await kit.classified(BASE, function () {
+      return walk(place);
+    });
   } finally {
     for (const id of entries) {
       await kit.call('POST', API + '/spiffe/entries/delete', { entry: id });
@@ -231,7 +233,7 @@ async function main() {
   log.debug('Leaving main().');
 }
 
-kit.classified(BASE, main).catch(function (e) {
+main().catch(function (e) {
   log.error(e.stack || e.message);
   process.exit(1);
 });
