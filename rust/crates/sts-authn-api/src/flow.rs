@@ -508,6 +508,7 @@ impl SignIn {
     /// got, as the answer naming where to go. The attribute sources a
     /// sign-in reads (#94) are the caller's to wait for, once this has said
     /// what it would answer ([`SignIn::read_sources`]).
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn return_to_caller(
         &self,
         call: &Call,
@@ -560,7 +561,7 @@ impl SignIn {
         request: &Request,
     ) -> Result<(), SourceRefusal> {
         let Some(sources) = self.sources.get() else {
-            return Ok(());
+            return self.refused_unread(&started.id, request);
         };
         let read = sources.at_sign_in(&started.username, &request.address);
         let read = read.await;
@@ -579,13 +580,27 @@ impl SignIn {
         request: &Request,
     ) -> Result<(), SourceRefusal> {
         let Some(sources) = self.sources.get() else {
-            return Ok(());
+            return self.refused_unread(&started.id, request);
         };
         let read = sources.at_sign_in_here(rt, &started.username);
         if read.is_err() {
             self.end_unread(&started.id, request);
         }
         read
+    }
+
+    /// The sign-in where nothing here reads the sources: whether one of them
+    /// says `refuse` is not known, so it is refused.
+    fn refused_unread(
+        &self,
+        id: &str,
+        request: &Request,
+    ) -> Result<(), SourceRefusal> {
+        self.end_unread(id, request);
+        Err(SourceRefusal {
+            code: codes::STS_ATTR_0012,
+            why: "The attribute sources could not be read.".to_string(),
+        })
     }
 
     fn end_unread(&self, id: &str, request: &Request) {

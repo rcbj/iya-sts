@@ -59,6 +59,7 @@ pub(crate) fn sources_of(dir: &LiveDir) -> Vec<Source> {
 }
 
 /// The realm's sources, for an act that has the tree.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn sources_in(tree: &Directory, r: usize) -> Vec<Source> {
     sorted(tree.in_container(r, SOURCES).into_iter().map(source_of))
 }
@@ -84,6 +85,7 @@ fn dn_of(tree: &Directory, r: usize, id: &str) -> String {
 }
 
 /// `writeAttributeSourceEntry()`: false where the directory would not.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn write_source(
     tree: &mut Directory,
     r: usize,
@@ -121,6 +123,7 @@ pub(super) fn write_source(
 }
 
 /// `deleteAttributeSourceEntry()`.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn delete_source(tree: &mut Directory, r: usize, id: &str) -> bool {
     let dn = dn_of(tree, r, id);
     tree.remove_entry(r, &dn, "attribute-sources").is_some()

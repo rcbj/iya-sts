@@ -88,6 +88,7 @@ impl<'a> PolicyReads<'a> {
         }
     }
 
+    // A hot path (asked for every person written): no span.
     pub(crate) fn ports(&self) -> Ports<'_> {
         Ports {
             directory: self,
