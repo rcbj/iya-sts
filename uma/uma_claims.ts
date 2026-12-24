@@ -201,6 +201,25 @@ class UmaClaims {
   }
 
   /**
+   * Whether a token this realm signed is an ID Token: OpenID Connect gives
+   * it no type of its own, and every other token signed here says what it
+   * is — in the header's `typ`, in a `typ` claim, or, a logout token or a
+   * security event, by carrying `events`.
+   *
+   * @param typ - the JOSE header's `typ`
+   * @param claims - the claims
+   * @returns true for an ID Token
+   */
+  static isIdToken(typ: unknown, claims: Json): boolean {
+    log.debug("Entering UmaClaims.isIdToken().");
+    const c = claims || {};
+    const kind = String(typ || '').toLowerCase();
+    const is = (!kind || kind === 'jwt') && !c.typ && !c.events;
+    log.debug("Leaving UmaClaims.isIdToken(). " + is);
+    return is;
+  }
+
+  /**
    * Verifies a pushed claim_token: an ID Token of this realm or of a
    * declared assertion issuer, audienced to the client, naming a person of
    * this realm.
@@ -242,7 +261,7 @@ class UmaClaims {
       const jwt = this.deps.loadJwt();
       const aud = [].concat(claims.aud || []).map(String);
       if (!jwt.isHostedIssuer(claims.iss, base) ||
-          jwt.isAccessTokenType(jwt.typOf(token)) ||
+          !UmaClaims.isIdToken(jwt.typOf(token), claims) ||
           aud.indexOf(clientId) < 0 ||
           !(Number(claims.exp) > nowSec())) {
         log.debug("Leaving UmaClaims.verifyClaimToken(). Not usable.");
@@ -526,7 +545,7 @@ class UmaClaims {
    * @param req - the request
    * @param res - the response
    */
-  interaction(req: Req, res: Res): void {
+  async interaction(req: Req, res: Res): Promise<void> {
     const self = this;
     const { log, config, errorCodes, applications, store, helpers } =
       this.deps;
@@ -566,13 +585,8 @@ class UmaClaims {
       log.debug("Leaving UmaClaims.interaction(). No registered address.");
       return;
     }
-    const ticket = store.ticket(one(q.ticket));
-    const ended = ['granted', 'denied', 'expired', 'submitted'];
-    if (!ticket || ticket.rotated || ended.indexOf(ticket.state) >= 0 ||
-        (ticket.client && ticket.client !== clientId)) {
-      errorCodes.mark(res, ticket && ticket.client &&
-                      ticket.client !== clientId ? 'STS-UMA-0409'
-                                                 : 'STS-UMA-0407');
+    const unusable = function (): void {
+      log.debug("Entering unusable().");
       const refused = UmaClaims.back(target,
         { authorization_state: 'not_authorized', state: state });
       res.set('Cache-Control', 'no-store');
@@ -583,6 +597,16 @@ class UmaClaims {
       if (!RedirectNotice.redirect(res, HttpStatus.FOUND, refused)) {
         res.redirect(HttpStatus.FOUND, refused);
       }
+      log.debug("Leaving unusable().");
+    };
+    const ticket = store.ticket(one(q.ticket));
+    const ended = ['granted', 'denied', 'expired', 'submitted'];
+    if (!ticket || ticket.rotated || ended.indexOf(ticket.state) >= 0 ||
+        (ticket.client && ticket.client !== clientId)) {
+      errorCodes.mark(res, ticket && ticket.client &&
+                      ticket.client !== clientId ? 'STS-UMA-0409'
+                                                 : 'STS-UMA-0407');
+      unusable();
       log.debug("Leaving UmaClaims.interaction(). The ticket is unusable.");
       return;
     }
@@ -601,6 +625,19 @@ class UmaClaims {
       log.debug("Leaving UmaClaims.interaction(). To the sign-in screen.");
       res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
                                                     where);
+      return;
+    }
+    // THE TICKET IS SPENT HERE AS AT THE GRANT, once on every node: two
+    // visits at once, or a visit and a grant, would each rotate it, and one
+    // ticket would become two that work.
+    const spent = await store.spend('ticket', ticket.key,
+      Math.max(1, (Number(ticket.expiresAt) || 0) - self.deps.nowSec()),
+      'STS-UMA-0407');
+    if (!spent.ok) {
+      // error-code: none — spend()'s code, STS-UMA-0407 or STS-UMA-0001.
+      errorCodes.mark(res, spent.errorCode);
+      unusable();
+      log.debug("Leaving UmaClaims.interaction(). The ticket is spent.");
       return;
     }
     const username = String((session.user || {}).username || '');
@@ -637,9 +674,9 @@ class UmaClaims {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering UmaClaims.registerRoutes().");
-    app.get(CLAIMS_PATH, function (req, res) {
+    app.get(CLAIMS_PATH, async function (req, res) {
       log.debug('Entering GET ' + CLAIMS_PATH + '.');
-      self.interaction(req, res);
+      await self.interaction(req, res);
       log.debug('Leaving GET ' + CLAIMS_PATH + '.');
     });
     routed = true;
