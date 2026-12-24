@@ -31839,6 +31839,36 @@ async function delegateCandidates(needle, options) {
 }
 
 /**
+ * The groups of this realm whose name contains `needle`, for the portal's
+ * field that takes a group (#3322): the same three characters and the same
+ * ten as `delegateCandidates()`. It reads the group index, which every
+ * process holds and a write to a group renews, and walks no directory.
+ *
+ * @param needle - the text the person typed
+ * @param keep - whether a group, by its DN, is offered at all
+ * @returns `{ groups: [{ cn, dn }], more }`, by name
+ */
+function groupCandidates(needle, keep) {
+  log.debug('Entering groupCandidates().');
+  const wanted = String(needle || '').trim().toLowerCase();
+  const kept = [];
+  if (wanted.length >= DELEGATE_CANDIDATE_MIN) {
+    groupIndexNow().byDn.forEach(function (group) {
+      if (String(group.cn || '').toLowerCase().indexOf(wanted) >= 0 &&
+          keep(String(group.dn))) {
+        kept.push({ cn: String(group.cn), dn: String(group.dn) });
+      }
+    });
+  }
+  kept.sort(function (a, b) {
+    return a.cn < b.cn ? -1 : (a.cn > b.cn ? 1 : 0);
+  });
+  log.debug('Leaving groupCandidates(). ' + kept.length);
+  return { groups: kept.slice(0, DELEGATE_CANDIDATE_CAP),
+           more: kept.length > DELEGATE_CANDIDATE_CAP };
+}
+
+/**
  * A store question asked asynchronously for a windowed console page
  * (#359), with its failure CODED: a rejection that carries no code of its
  * own is the store's (the driver's read pool answers a database error as
@@ -37641,6 +37671,7 @@ module.exports = {
   residentsPageAsync: residentsPageAsync,
   delegateCandidates: delegateCandidates,
   delegateCandidatesOfPage: delegateCandidatesOfPage,
+  groupCandidates: groupCandidates,
   DELEGATE_CANDIDATE_OVERFETCH: DELEGATE_CANDIDATE_OVERFETCH,
   DELEGATE_CANDIDATE_CAP: DELEGATE_CANDIDATE_CAP,
   DELEGATE_CANDIDATE_MIN: DELEGATE_CANDIDATE_MIN,

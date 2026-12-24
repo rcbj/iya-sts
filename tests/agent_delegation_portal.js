@@ -279,6 +279,8 @@ function ending(t, ask, alice) {
   const said = ask(alice, 'GET', ONE, { id: top.body.id }).body.delegation;
   const table = pages.render({ kind: 'delegation', delegation: said },
     { t: { html: String }, query: {} }).split('<details')[0];
+  t.equal(ask(alice, 'GET', LIST, { agent: a }).body.offer.backupGroup, '',
+    '4. no group is chosen for somebody who never named one');
   t.check(said.delegateNames.length === 1 &&
     said.delegateNames[0].indexOf('urn:') < 0 &&
     table.indexOf(said.delegateNames[0]) > 0 && table.indexOf(b) < 0,
@@ -480,9 +482,10 @@ function offering(t, ask, alice, bob) {
       Object.values(values || {}).join(' ') }, query: {} });
     const form = html.slice(html.indexOf('id="agent-offer"'));
     t.check(form.indexOf('Read payroll entries') > 0 &&
-      !/type="text"/.test(form) &&
+      (form.match(/<input type="text"[^>]*>/g) || []).every((one) =>
+        !/ name=/.test(one)) &&
       form.replace(/<[^>]*>/g, ' ').indexOf('https://') < 0,
-    '7. the form has nothing to type and shows no address', form);
+    '7. nothing that is typed is sent, and the form shows no address', form);
     const made = ask(alice, 'POST', LIST, { agent: urn,
       scopes: [at('payroll') + 'read'], operations: ['read'],
       expiresInDays: 1 });

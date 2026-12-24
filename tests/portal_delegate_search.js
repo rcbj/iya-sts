@@ -592,6 +592,51 @@ function childMain() {
          'E8. typing lists people under the field, and the button puts one ' +
          'into it', JSON.stringify([paths, drawnList, input.value]));
 
+    // ===== F. A GROUP TO ASK IN ONE'S PLACE (#3322) =========================
+    const groupsNamed = function (q) {
+      return alice.api('GET', '/account-api/agent-delegations/groups?q=' +
+                       encodeURIComponent(q));
+    };
+    let some = await groupsNamed(group.toUpperCase());
+    note(some.status === HttpStatus.OK && some.json.groups.length === 1 &&
+         some.json.groups[0].cn === group && some.json.more === false &&
+         /^cn=/i.test(some.json.groups[0].dn),
+         'F1. a group is found by part of its name', brief(some));
+    note((await groupsNamed('ab')).status === HttpStatus.BAD_REQUEST,
+         'F2. three characters here too');
+    ldap.createGroup('admin-write', { members: [BOB] });
+    some = await groupsNamed('admin-w');
+    note(some.status === HttpStatus.OK && some.json.groups.length === 0,
+         'F2. the group of a console role is not offered', brief(some));
+    for (let i = 0; i < 11; i++) {
+      ldap.createGroup(TOKEN + '-many-' + i, { members: [ALICE] });
+    }
+    some = await groupsNamed(TOKEN + '-many');
+    note(some.json.groups.length === 10 && some.json.more === true,
+         'F3. ten at most, and that there are more', brief(some));
+    const GroupField = require(ROOT_DIR + '/portal/web_group_field');
+    const field = GroupField.field([{ cn: '<b>one', dn: 'cn=one,ou=g' }],
+      'cn=Two\\, and,ou=g', t);
+    note(/<option value="cn=Two[^>]* selected>Two, and</.test(field) &&
+         field.indexOf('<b>one') < 0 && !/portalAgents\./.test(field),
+         'F4. the list starts with the group named the last time, by its ' +
+         'name', field);
+    const sheet = GroupField.results('q', { status: HttpStatus.OK, json: {
+      groups: [{ cn: '<i>g', dn: '"><b>' }], more: true } }, t);
+    note(sheet.indexOf('<i>') < 0 && sheet.indexOf('<b>') < 0 &&
+         /type="button" data-group="&quot;/.test(sheet) &&
+         !/portalAgents\./.test(sheet),
+         'F5. the groups found are drawn escaped, each with a button', sheet);
+    const list = { options: [{ value: '' }], value: '',
+                   appendChild: function (one) { this.options.push(one); } };
+    const maker = { createElement: function () { return {}; } };
+    GroupField.choose(maker, list, 'cn=g', 'g');
+    GroupField.choose(maker, list, 'cn=g', 'g');
+    note(list.options.length === 2 && list.value === 'cn=g' &&
+         list.options[1].textContent === 'g',
+         'F6. one that is chosen is put into the list once',
+         JSON.stringify(list));
+
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);

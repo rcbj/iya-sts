@@ -83,6 +83,11 @@ and DN only, and says `more` instead of paging. It is audited
 `agent-people` answers only somebody the access-control policy lets name a
 person on a form about agents (`STS-AGENT-0874`), is not switched by
 `delegation.enabled`, and is audited as `agent.people.search`.
+`GET /account-api/agent-delegations/groups` is the same search for groups, as
+cn and DN, for whoever may delegate to an agent (`agent.groups.search`). It
+reads the group index and walks no directory. It leaves out the groups of the
+console's three roles, and a grant refuses one with the sentence for a group
+that does not exist (`AgentDelegations.mayBackUp()`).
 The other limits are per door: the reset, the TOTP code, an app password.
 
 **EVERY WRITE COUNTS AGAINST ITS PERSON'S BUDGET (#2167, ASVS 5.0.0

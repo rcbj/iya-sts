@@ -31,6 +31,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import GroupField = require('./web_group_field');
 import WebLocalized = require('../common/web_localized');
 
 type Json = any;
@@ -204,11 +205,7 @@ class AgentDelegationPages {
             : one.asks ? 'yes' : 'no' }),
         one.class === 'read' ? ' checked' : '');
     }).join('');
-    const more = (offer.groups.length
-      ? AgentDelegationPages.choice(say('backup'), 'backupApproverGroup', '',
-        [['', say('nobody')]].concat(offer.groups.map((one: string) =>
-          [one, kit.esc(one)]))) : '') +
-      (others.length && Number(view.depthLimit) > 1
+    const more = (others.length && Number(view.depthLimit) > 1
         ? '<h4>' + say('passOn') + '</h4>' + others.map(function (one: Json) {
           return AgentDelegationPages.box('delegates', one.id,
             kit.esc(one.name), kit.esc(one.purpose), '');
@@ -240,6 +237,7 @@ class AgentDelegationPages {
       AgentDelegationPages.choice('<strong>' + say('ask') + '</strong>',
         'approval', 'none', ['none', 'ciba', 'webauthn'].map((one) =>
           [one, say('askValue', { value: one })])) +
+      GroupField.field(offer.groups, offer.backupGroup, t) +
       (more ? '<details><summary>' + say('more') + '</summary>' + more +
         '</details>' : '') +
       '<p><button type="submit">' + say('allow', { agent: offer.name }) +
@@ -292,9 +290,7 @@ class AgentDelegationPages {
         return '<option value="' + one + '">' +
           AgentDelegationPages.approval(one, t) + '</option>';
       }).join('') + '</select></label></p>' +
-      AgentDelegationPages.field(
-        t.html('portalAgents.delegation.backupGroup'), 'backupApproverGroup',
-        t.html('portalAgents.delegation.backupGroupHint'), '') +
+      GroupField.field([], '', t) +
       '<p><label><input type="checkbox" name="unattended"> ' +
       t.html('portalAgents.delegation.unattended') + '</label><br>' +
       '<span class="sub">' +
@@ -482,6 +478,9 @@ class AgentDelegationPages {
       AgentDelegationPages.row(label('approval'),
         AgentDelegationPages.approval(row.approval, t) +
         AgentDelegationPages.alsoAsks(row, view, t)) +
+      (row.backupApproverGroup ?
+        AgentDelegationPages.row(label('backupGroup'),
+          kit.esc(GroupField.nameOf(row.backupApproverGroup))) : '') +
       AgentDelegationPages.row(label('expires'),
         AgentDelegationPages.day(row.expiresAt, t)) +
       // Said at once and not only in the details: it acts while nobody looks.

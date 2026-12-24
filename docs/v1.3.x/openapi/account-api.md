@@ -1911,8 +1911,10 @@ Scope: `account:manage`.
 | `offer.agents[].id` | string | yes |  |
 | `offer.agents[].name` | string | yes |  |
 | `offer.agents[].purpose` | string | yes |  |
+| `offer.backupGroup` | string | yes | The group your newest delegation that names one has asked in your place, by distinguished name, or empty. The form starts with it. |
 | `offer.groups` | list | yes | Groups you are in, which can be asked in your place. |
-| `offer.groups[]` | string |  |  |
+| `offer.groups[].cn` | string | yes |  |
+| `offer.groups[].dn` | string | yes |  |
 | `offer.name` | string | yes |  |
 | `offer.operations` | list | yes | The realm's operations. `asks` is whether its rules have you approve each use, or null when that could not be learned. |
 | `offer.operations[].asks` | boolean, or null | yes |  |
@@ -2114,8 +2116,10 @@ Scope: `account:manage`.
 | `view.offer.agents[].id` | string | yes |  |
 | `view.offer.agents[].name` | string | yes |  |
 | `view.offer.agents[].purpose` | string | yes |  |
+| `view.offer.backupGroup` | string | yes | The group your newest delegation that names one has asked in your place, by distinguished name, or empty. The form starts with it. |
 | `view.offer.groups` | list | yes | Groups you are in, which can be asked in your place. |
-| `view.offer.groups[]` | string |  |  |
+| `view.offer.groups[].cn` | string | yes |  |
+| `view.offer.groups[].dn` | string | yes |  |
 | `view.offer.name` | string | yes |  |
 | `view.offer.operations` | list | yes | The realm's operations. `asks` is whether its rules have you approve each use, or null when that could not be learned. |
 | `view.offer.operations[].asks` | boolean, or null | yes |  |
@@ -2643,6 +2647,124 @@ Scope: `account:manage`.
 | `ok` | boolean |  |  |
 
 **503**: The delegations could not be read or stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+## GET /account-api/agent-delegations/groups
+
+`findAgentApproverGroups`
+
+**Finds groups that can be asked in your place, by part of their name**
+
+The groups of this realm whose name contains `q`, at least three characters, for whoever may delegate to an agent. At most ten, by name; `more` says that more matched. The groups that hold the console's roles are left out, and cannot be named in a grant. `dn` is what `backupApproverGroup` of a grant takes.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `q` | query | string | yes | Part of a group's name (`cn`), at least three characters. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**200**: The answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `groups` | list |  | At most ten. |
+| `groups[].cn` | string | yes |  |
+| `groups[].dn` | string | yes |  |
+| `more` | boolean |  |  |
+| `query` | string |  |  |
+
+**400**: Fewer than three characters (STS-PORTAL-0620).
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**401**: No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token does not carry `account:manage`, or this realm's policy does not let you delegate to agents.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**429**: Too many searches in the window (STS-PORTAL-0621, or the rate limiter's own code).
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**503**: The directory could not answer (STS-PORTAL-0622).
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
