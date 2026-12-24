@@ -62,6 +62,7 @@ pub struct Withheld {
 pub struct DidClaim {
     /// Filled once, by the service, after the DIDs are there.
     pub facts: OnceLock<Arc<dyn DidFacts>>,
+    // realm: only which log lines were said.
     logged: Mutex<HashMap<String, i64>>,
 }
 
