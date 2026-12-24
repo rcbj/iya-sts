@@ -28,6 +28,8 @@ const BACK = 'https://wsl-back-' + STAMP + '.example';
 function ask(user, pass) {
   log.debug("Entering ask(). " + user);
   config.setOverride('global.mode', 'product');
+  // The suite's own layer raises this limit.
+  config.setOverride('security.rateLimitPerIdentity', '5');
   try {
     const r = wstrust.handleRst('<s:Envelope xmlns:s="http://www.w3.org/' +
       '2003/05/soap-envelope" xmlns:wsse="http://docs.oasis-open.org/wss/' +
@@ -45,6 +47,7 @@ function ask(user, pass) {
     log.debug("Leaving ask().");
     return { status: r.status, code: String(r.errorCode || '') };
   } finally {
+    config.clearOverride('security.rateLimitPerIdentity');
     config.clearOverride('global.mode');
   }
 }
