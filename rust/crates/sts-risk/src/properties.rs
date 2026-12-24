@@ -49,3 +49,6 @@ pub const OWED_FIRST_MS: i64 = MINUTE_MS;
 pub const OWED_SLOW_MS: i64 = 8 * MINUTE_MS;
 pub const OWED_REST_MS: i64 = 15 * MINUTE_MS;
 pub const OWED_PAGE: i64 = 200;
+
+/// How long a change is left to whoever made it, who answers it at once.
+pub const OWED_FIRST_ATTEMPT_MS: i64 = 10 * 1000;

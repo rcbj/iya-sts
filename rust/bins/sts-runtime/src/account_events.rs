@@ -29,7 +29,7 @@ pub(crate) enum Change {
     /// `credentialCompromised(notice)`.
     Compromised(Json),
     /// `credentialChangeRequired(notice)`.
-    ChangeRequired(Json),
+    Demanded(Json),
     /// `recoveryInformationChanged(notice)`.
     RecoveryInformation(Json),
     /// `recoveryActivated(notice)`.
@@ -360,7 +360,7 @@ impl WriteObserver for Signals {
 /// not go through a register.
 impl sts_credentials::ports::AccountSignals for Signals {
     fn credential_change_required(&self, facts: &Json) {
-        self.say(Change::ChangeRequired(facts.clone()));
+        self.say(Change::Demanded(facts.clone()));
     }
     fn recovery_information_changed(&self, facts: &Json) {
         self.say(Change::RecoveryInformation(facts.clone()));
@@ -391,7 +391,7 @@ impl rp::AccountSignals for Signals {
         self.say(Change::Credential(change.clone()));
     }
     fn credential_change_required(&self, notice: &Json) {
-        self.say(Change::ChangeRequired(notice.clone()));
+        self.say(Change::Demanded(notice.clone()));
     }
     fn recovery_information_changed(&self, notice: &Json) {
         self.say(Change::RecoveryInformation(notice.clone()));

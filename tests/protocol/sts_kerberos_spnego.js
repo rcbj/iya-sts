@@ -627,6 +627,26 @@ async function spnegoSignIn(tgt, ticket) {
                     K.realm);
         });
 
+  // THE RISK OF THIS SIGN-IN (#62) is assessed before the session starts, so
+  // it is written down with the session it was decided for.
+  const risk = await fetch(apiBase + "/risk?subject=" +
+                           encodeURIComponent(spnegoState(first.body).subject),
+                           { headers: { Accept: "application/json" } });
+  const assessed = await risk.json();
+  check("the sign-in was assessed at this door, and decided for this session",
+        function () {
+          assert.strictEqual(risk.status, HttpStatus.OK,
+                             JSON.stringify(assessed));
+          const rows = assessed.assessments.rows.filter(function (row) {
+            return row.sessionId === sessionId;
+          });
+          assert.strictEqual(rows.length, 1,
+                             JSON.stringify(assessed.assessments));
+          assert.ok(/SPNEGO/.test(String(rows[0].door)),
+                    "door " + rows[0].door);
+          assert.ok(rows[0].decision, "no decision is on the assessment");
+        });
+
   // THE SAME TOKEN AGAIN — byte for byte, so the same Authenticator. With
   // several nodes the load balancer may well deliver it to one that did not
   // see the first, which is exactly the case the cluster claim exists for.

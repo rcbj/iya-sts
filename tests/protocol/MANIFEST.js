@@ -2218,6 +2218,10 @@ const JOBS = [
   // up with no factor held, and HIGH.
   { file: 'sts_wallet_risk.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): the same of a sign-in with a client certificate, at the
+  // screen and at GET /tls/sign-in.
+  { file: 'sts_certificate_risk.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): a did:web an administrator enrols by value, its key pinned;
   // what sts_siop_did_web.js, whose is enrolled by proof, does not ask.
   { file: 'sts_did_web_by_value.js', browser: false, local: true,

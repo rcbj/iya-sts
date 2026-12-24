@@ -729,6 +729,9 @@ const fn bundle(
 /// The description pages' bundle, served under each family's own path.
 const DESCRIPTION: &str = "/description.js";
 
+/// The country outlines of the console's map: a file, and no script.
+const OUTLINES: &str = "/admin/geo-outlines.json";
+
 /// The families whose description page loads `<family>/description.js`.
 // `/xacml/description.js` is not here: everything under `/xacml` is behind
 // the XACML family's client-certificate gate, so that family serves it
@@ -811,6 +814,10 @@ impl SurfaceHost {
                     "document.body.textContent = \"This service has no front page script (home/home-spa.js): it was not built by build-typescript.sh.\";")),
                 bundle("/admin/console.js", "admin-ui", "console.js", placeholder(
                     "document.body.textContent = \"This build of the service has no console script (admin-ui/console.js).\";")),
+                // Natural Earth's outlines, which the console's map is drawn
+                // over: the same for everybody, and nothing about a request.
+                bundle(OUTLINES, "admin-ui/natural_earth", "countries.json",
+                    "{\"countries\":[]}"),
                 bundle("/portal/portal.js", "portal", "portal-spa.js", placeholder(
                     "document.body.textContent = \"This service has no portal script (portal/portal-spa.js): it was not built by build-typescript.sh.\";")),
                 bundle("/report/report.js", "report", "report-spa.js", placeholder(
@@ -841,7 +848,7 @@ impl SurfaceHost {
             .list
             .iter()
             .map(|b| (b.path, b.path))
-            .filter(|(path, _)| *path != DESCRIPTION)
+            .filter(|(path, _)| ![DESCRIPTION, OUTLINES].contains(path))
             .chain(described.iter().map(|p| (p.as_str(), DESCRIPTION)));
         for (path, bundle) in served {
             let from = bundles.clone();
@@ -1180,11 +1187,12 @@ impl Routes for SurfaceHost {
                             None,
                         ));
                     }
-                    return Some(files::send_file(
-                        ask.headers,
-                        &self.bundles.built(b.path)?,
-                        "application/javascript",
-                    ));
+                    let kind = match b.path {
+                        OUTLINES => "application/json",
+                        _ => "application/javascript",
+                    };
+                    let file = self.bundles.built(b.path)?;
+                    return Some(files::send_file(ask.headers, &file, kind));
                 }
             }
             for family in DESCRIBED {
