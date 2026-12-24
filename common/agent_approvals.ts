@@ -1240,14 +1240,14 @@ class AgentApprovals {
     const here = this.deps.here();
     const contents = claimStore.digestOf('agent-approval-contents', hash);
     const claimed = await this.claim(AgentApprovals.ASK_SCOPE, key,
-                                     here + ' ' + contents);
+                                     here + '|' + contents);
     if (claimed.ok === true) {
       log.debug("Leaving AgentApprovals.claimTransaction(). Claimed.");
       return claimed;
     }
     // A store in memory is one process's and names no holder.
     const held = String((claimed.existing && claimed.existing.origin) || '')
-      .split(' ');
+      .split('|');
     const known = held.length === 2;
     let refused: Json;
     if (claimed.reason !== 'used') {
