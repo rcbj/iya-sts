@@ -1967,6 +1967,11 @@ function create(deps) {
     return run(pool, 'geography', built).then(function (result) {
       const out = [];
       rows(result).forEach(function (row) {
+        if (!Number(row.assessments)) {
+          // MariaDB 11.8.10 answers a row of nothing for a window with
+          // nothing in it, where the grouping is by a constant.
+          return;
+        }
         let level;
         if (row.continent === null) {
           level = 'world';
