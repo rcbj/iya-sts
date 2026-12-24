@@ -239,6 +239,7 @@ async function setUp() {
       "INSERT INTO kinds VALUES ('" + ANN + "', 42, 9007199254740993, " +
         "12.500, true, '2026-03-04', '2026-03-04T05:06:07Z', " +
         "'{one,two}', NULL)",
+      "INSERT INTO kinds (login) VALUES ('twice'), ('twice')",
       "GRANT SELECT ON people, slow, kinds TO " + READER]);
   }
   if (MY_URL) {
@@ -247,6 +248,7 @@ async function setUp() {
         "a_num decimal(8,3), a_none varchar(9))",
       "INSERT INTO " + DB + ".kinds VALUES ('" + ANN + "', 42, 12.500, " +
         "NULL)",
+      "INSERT INTO " + DB + ".kinds (login) VALUES ('twice'), ('twice')",
       "CREATE USER '" + READER + "'@'%' IDENTIFIED VIA " +
         "mysql_native_password USING PASSWORD('" + DB_PASSWORD + "')",
       "GRANT SELECT ON " + DB + ".kinds TO '" + READER + "'@'%'"]);
@@ -343,6 +345,14 @@ async function kinds(label, more, expected) {
                                           key: "x' OR '1'='1" });
   check("T. " + label + ": a key is a value and never SQL", function () {
     assert.strictEqual(sly.found, false, JSON.stringify(sly));
+  });
+  const twice = await act("test-source", { id: "kinds", key: "twice" });
+  check("T. " + label + ": a key that two rows have names nobody",
+        function () {
+    assert.strictEqual(twice.status, HttpStatus.BAD_REQUEST,
+                       K.shown(twice));
+    assert.ok(/more than one row/.test((twice.json.errors || []).join(" ")),
+              K.shown(twice));
   });
   await done("remove-source", { id: "kinds" });
   log.debug("Leaving kinds().");

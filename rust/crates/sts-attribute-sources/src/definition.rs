@@ -790,6 +790,29 @@ mod tests {
         assert_eq!(coded("timeoutMs", json!("250")), None);
     }
 
+    /// A chain nothing could be verified against is refused where it is
+    /// given, on either side of its days.
+    #[test]
+    fn a_chain_out_of_its_days_is_refused() {
+        let (key, public) = sts_crypto::pkcs7::generate_rsa(2048).unwrap();
+        let pem = sts_pki::x509::issue::self_signed_cert_pem(&json!({
+            "publicPem": public, "privatePem": key, "subject": "CN=HR DB CA",
+        }))
+        .unwrap();
+        let one = Source::from_body(&with("caCertificates", json!(pem)), None);
+        // The first days of 2026, 2036 and 2019; it is good from 2020 to 2035.
+        let on = |ms: i64| one.problem(&[], "", ms).map(|p| (p.code, p.why));
+        assert_eq!(on(1_767_225_600_000), None);
+        for (at, said) in [
+            (2_082_758_400_000, "expired"),
+            (1_546_300_800_000, "not valid until"),
+        ] {
+            let (code, why) = on(at).unwrap();
+            assert_eq!(code, codes::STS_ATTR_0015);
+            assert!(why.contains(said), "{why}");
+        }
+    }
+
     #[test]
     fn an_attribute_has_one_source() {
         let one = Source::from_body(&body(), None);

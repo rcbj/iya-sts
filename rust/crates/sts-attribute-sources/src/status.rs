@@ -124,3 +124,42 @@ pub fn shown(status: Option<&Json>, run: Option<&Json>) -> Json {
     out.extend(members(run));
     Json::Object(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sts_core::errors::codes;
+
+    /// A page draws both rows, and a failure another node writes from an
+    /// older copy of the one leaves the run's place on the other (#1590).
+    #[test]
+    fn a_failure_told_elsewhere_leaves_the_runs_place() {
+        let was = run_of(None, None);
+        let own = after_page(&was, Some("uid=b,ou=users"), 1, 7, "t1");
+        let refused = Unread::new(codes::STS_ATTR_0002, "no route");
+        let row = failed(None, &refused, "t2");
+        let row = failed(Some(&row), &refused, "t3");
+        let drawn = shown(Some(&row), Some(&own));
+        assert_eq!(drawn["cursor"], "uid=b,ou=users");
+        assert_eq!(drawn["cursorOpen"], true);
+        assert_eq!(drawn["failures"], 2);
+        assert_eq!(drawn["lastErrorAt"], "t3");
+        assert!(has_failed(Some(&row)));
+        assert!(!has_failed(Some(&cleared(Some(&row), "t4"))));
+        let next = run_of(Some(&own), Some(&row));
+        assert_eq!((next.cursor.as_str(), next.open), ("uid=b,ou=users", true));
+        // The last page ends the cycle, and the next begins at the start.
+        let ended = after_page(&next, None, 1, 9, "t5");
+        let again = run_of(Some(&ended), None);
+        assert_eq!((again.cursor.as_str(), again.open), ("", false));
+        assert_eq!(again.cycle_ended_at, 9.0);
+    }
+
+    /// A place an older build kept, by a name, starts the cycle again.
+    #[test]
+    fn a_place_kept_by_name_is_not_one() {
+        let old = json!({ "cursor": "bob", "cursorOpen": true });
+        let run = run_of(None, Some(&old));
+        assert_eq!((run.cursor.as_str(), run.open), ("", true));
+    }
+}

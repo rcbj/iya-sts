@@ -24,7 +24,10 @@ use crate::applications::actions::{
 };
 use crate::js;
 use crate::outcome::Outcome;
-use crate::persona::{find_row, normal_value, withheld_why, EditableRow};
+use crate::persona::{
+    editor_view, find_row, normal_value, withheld_view, withheld_why,
+    EditableRow,
+};
 use crate::port::{Marked, PolicyRefusal};
 
 const SHOWN_NAME: usize = 64;
@@ -52,6 +55,9 @@ pub trait PersonEditing: Send + Sync {
     /// What may be edited here now: the realm's own attributes included, and
     /// a policy reference with the policies there are to name.
     fn rows(&self) -> Vec<EditableRow>;
+    /// What the realm's attribute policy requires of this person, whether it
+    /// is enforced here or not.
+    fn required(&self, person: &EditedPerson) -> Vec<String>;
     /// Why this person may not name a policy in this attribute.
     fn holder_refusal(
         &self,
@@ -217,6 +223,39 @@ fn named_by(person: &EditedPerson, row: &EditableRow) -> bool {
 }
 
 impl People {
+    /// `editorFor(key)`: each attribute that is edited here with what the
+    /// entry holds of it, and what is not edited and by which door it is;
+    /// `None` for nobody.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn editor_for(&self, key: &str) -> Option<Value> {
+        let editing = &self.deps.editing;
+        let person = editing.locate(key)?;
+        let first = |name: &str| {
+            person.values(name).into_iter().next().unwrap_or_default()
+        };
+        let named = |key: &str| {
+            person.naming.iter().any(|n| n == key).then(|| {
+                format!(
+                    "The entry is named by it ({}), so an edit would leave \
+                     the DN and the entry disagreeing.",
+                    person.dn
+                )
+            })
+        };
+        let attributes = editor_view(
+            &editing.rows(),
+            |key| person.values(key),
+            &editing.required(&person),
+            named,
+        );
+        Some(json!({
+            "dn": person.dn, "attributes": attributes,
+            "withheld": withheld_view(), "mail": first("mail"),
+            "pseudonyms": person.values("stsPseudonym"),
+            "pseudonymPending": first("stsPseudonymVerifyAddress"),
+        }))
+    }
+
     /// The act a word names, or None where it is not one of these.
     #[tracing::instrument(level = "debug", skip(self, body))]
     pub(super) fn attribute_act(

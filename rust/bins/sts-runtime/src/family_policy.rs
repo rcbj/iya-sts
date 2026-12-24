@@ -88,7 +88,7 @@ impl<'a> PolicyReads<'a> {
         }
     }
 
-    fn ports(&self) -> Ports<'_> {
+    pub(crate) fn ports(&self) -> Ports<'_> {
         Ports {
             directory: self,
             applications: self,
@@ -192,21 +192,24 @@ impl<'a> PolicyReads<'a> {
         rows
     }
 
-    /// `createRefusal()`: the sentence, where a new person is incomplete.
+    /// `createRefusal()`: the sentence and the attributes that are missing,
+    /// where a new person is incomplete.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn create_refusal(
         &self,
         realm: &str,
         uid: &str,
         given: &Object,
-    ) -> Option<String> {
+    ) -> Option<(String, Vec<String>)> {
         let kind = AttributePolicy::new(self.ports());
         let about = subject(uid, given);
-        said(&kind.create_refusal(realm, given, Some(&about)))
+        let refusal = kind.create_refusal(realm, given, Some(&about));
+        said(&refusal).map(|why| (why, named(&refusal["missing"])))
     }
 
-    /// `editRefusal()`: the sentence, where an edit takes away what a
-    /// person must have. `after` is the whole entry as it would stand.
+    /// `editRefusal()`: the sentence and the attributes, where an edit takes
+    /// away what a person must have. `after` is the whole entry as it would
+    /// stand.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn edit_refusal(
         &self,
@@ -214,10 +217,11 @@ impl<'a> PolicyReads<'a> {
         uid: &str,
         before: &Object,
         after: &Object,
-    ) -> Option<String> {
+    ) -> Option<(String, Vec<String>)> {
         let kind = AttributePolicy::new(self.ports());
         let about = subject(uid, after);
-        said(&kind.edit_refusal(realm, before, after, Some(&about)))
+        let refusal = kind.edit_refusal(realm, before, after, Some(&about));
+        said(&refusal).map(|why| (why, named(&refusal["removed"])))
     }
 
     fn references(
@@ -517,11 +521,23 @@ impl PersonAttributes {
         kind.enforced(&id).then(|| kind.required(&id, None))
     }
 
+    /// `required(subject)`: what the policy asks of the person whose entry
+    /// this is, whether the realm enforces it or not.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn required_of(&self, whole: &Object) -> Vec<String> {
+        let reads = self.reads();
+        let kind = AttributePolicy::new(reads.ports());
+        let uid = whole.get("uid").and_then(|v| v[0].as_str());
+        let about = subject(uid.unwrap_or_default(), whole);
+        kind.required(&realm::current_id(), Some(&about))
+    }
+
     /// `createRefusal()`: the sentence, where a new person is incomplete.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn create_refusal(&self, uid: &str, given: &Object) -> Option<String> {
         self.reads()
             .create_refusal(&realm::current_id(), uid, given)
+            .map(|(why, _)| why)
     }
 
     /// `editRefusal()`: the sentence, where an edit takes away what a
@@ -617,6 +633,11 @@ fn subject(uid: &str, attributes: &Object) -> Subject {
         attributes: Some(attributes.clone()),
         groups: Vec::new(),
     }
+}
+
+fn named(names: &Json) -> Vec<String> {
+    let names = names.as_array().into_iter().flatten();
+    names.filter_map(Json::as_str).map(str::to_string).collect()
 }
 
 fn said(refusal: &Json) -> Option<String> {

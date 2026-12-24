@@ -363,7 +363,11 @@ fn catalogue(ports: Ports, realm: &str, required: &[String]) -> Value {
         .collect()
 }
 
-fn attribute_extras(ports: Ports, realm: &str, count: bool) -> Value {
+fn attribute_extras(
+    ports: Ports,
+    realm: &str,
+    count: Option<Option<usize>>,
+) -> Value {
     let policy = AttributePolicy::new(ports);
     let required = policy.required(realm, None);
     let absent: String =
@@ -376,8 +380,9 @@ fn attribute_extras(ports: Ports, realm: &str, count: bool) -> Value {
         "catalogue": catalogue(ports, realm, &required),
         "required": required, "custom": custom,
         "maxCustom": MAX_DEFINITIONS, "syntaxes": PROSE["syntaxes"],
-        "missingFilter": format!("(|{absent})"), "missingAsked": count,
-        "missing": null,
+        "missingFilter": format!("(|{absent})"),
+        "missingAsked": count.is_some(),
+        "missing": count.flatten(),
         "actions": { "define": "define-person-attribute",
                      "update": "update-person-attribute",
                      "remove": "remove-person-attribute" } })
@@ -388,8 +393,9 @@ fn attribute_extras(ports: Ports, realm: &str, count: bool) -> Value {
 pub struct Asked {
     /// `mode.current()`.
     pub mode: String,
-    /// `missing=count`.
-    pub missing: bool,
+    /// `missing=count`: how many people lack an attribute their profile
+    /// requires, `Some(None)` where they could not be counted.
+    pub missing: Option<Option<usize>>,
     /// The learned clients' member (`passkey_clients.view()`).
     pub clients: Value,
 }

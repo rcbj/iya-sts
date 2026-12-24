@@ -797,6 +797,12 @@ impl sts_registers::people::editor::PersonEditing for NoEditing {
     fn rows(&self) -> Vec<sts_registers::persona::EditableRow> {
         Vec::new()
     }
+    fn required(
+        &self,
+        _: &sts_registers::people::editor::EditedPerson,
+    ) -> Vec<String> {
+        Vec::new()
+    }
     fn holder_refusal(
         &self,
         _: &str,

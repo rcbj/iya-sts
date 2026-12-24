@@ -247,6 +247,8 @@ pub struct Views {
     /// A person's GNAP grants, from that family.
     pub gnap: crate::family_gnap::Seam,
     pub uma: crate::family_uma::Seam,
+    /// The person's editor, as its acts read it.
+    pub people: Arc<sts_registers::people::People>,
 }
 
 /// What `auditView()` reads from outside the log, for one request: the
@@ -1817,6 +1819,7 @@ impl Views {
             out["gnapGrantsCells"] = gnap["cells"].clone();
         }
         out["uma"] = json!(self.uma.person_view(&key));
+        out["attributeEditor"] = json!(self.people.editor_for(&key));
         let sessions = self.session_rows_for(&key)?;
         let tokens = self.tokens_held_by(&key);
         person_sessions::put_activity(&mut out, asked.query, &sessions, tokens);

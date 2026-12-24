@@ -1427,7 +1427,8 @@ impl PersonWriter {
                 if let Some(refusal) = refusal {
                     return rp::Marked {
                         value: json!({ "ok": false,
-                                       "errors": [refusal.message] }),
+                                       "errors": [refusal.message],
+                                       "missing": refusal.names }),
                         code: Some(codes::STS_LDAP_0162),
                     };
                 }
@@ -3305,6 +3306,7 @@ impl AdminStack {
                 builder,
                 seeder: seeder.clone(),
                 views: Arc::new(views::Views {
+                    people: people.clone(),
                     mode: mode.clone(),
                     roster: roster.clone(),
                     role_actions: Arc::new(

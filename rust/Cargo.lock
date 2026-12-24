@@ -5158,6 +5158,7 @@ dependencies = [
  "sts-cache",
  "sts-core",
  "sts-credentials",
+ "sts-crypto",
  "sts-directory",
  "sts-federation",
  "sts-pki",
