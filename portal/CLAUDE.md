@@ -1170,12 +1170,14 @@ console's, `common/web_page_state.ts`; the portal adds no second one.
   drops it unless told `kept`, so a sign-in given up is not mentioned by the
   next one. Another person, realm or page is told nothing.
 * **The button is named only while the page shows those words.**
-* **No choices are put back after a `stepUp`.** `restoreForms()` matches a
-  form by its place and address, and the forms of requests that wait differ
-  in their hidden ids alone, so a tick could land on another request. The
-  sentence says to check the page.
+* **A choice is put back only on the request it was made on, on both ways
+  out** (a `stepUp`, and permission asked for with no window). The forms of
+  requests that wait differ in their hidden ids alone, so `WebPageState`
+  compares the form and not its place (`common/CLAUDE.md`); one that cannot be
+  told to be the same stays as drawn, and the sentence says to check the page.
 
-`tests/portal_not_sent.js`; in a browser, `sts_agent_e2e_approval.js`.
+`tests/portal_not_sent.js`; in a browser, `sts_agent_e2e_approval.js`, and
+`sts_agent_e2e_recurring.js` with `window.open` taken away.
 
 ## A Refresh button beside Sign out (2026-10-09, #538)
 

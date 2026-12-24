@@ -92,8 +92,8 @@ function nonceOf(verifier) {
 function control(name, type, value, checked) {
   log.debug("Entering control().");
   log.debug("Leaving control().");
-  return { name: name, type: type, value: value, checked: !!checked,
-           disabled: false,
+  return { name: name, type: type, value: value, defaultValue: '',
+           checked: !!checked, disabled: false,
            getAttribute: function () { return null; } };
 }
 
@@ -335,27 +335,27 @@ async function run(t) {
     control('password', 'password', 'hunter2'),
     control('field.oauthClientSecret', 'text', 's3cret')])];
   const c = onAPage('urn:uuid:alice', kept);
-  c.rt.submitting = kept[0];
+  c.rt.submitting = { label: 'Save', unsent: true };
   await c.rt.leaveToSignIn();
   const savedText = c.store['sts-console-restore'] || '';
   const signin = JSON.parse(c.store['sts-console-signin'] || '{}');
-  t.check(/"advanced"/.test(savedText) && !/hunter2|s3cret/.test(savedText) &&
-          !/"present"/.test(savedText) && /"pending":true/.test(savedText) &&
+  t.check(/"checked":true/.test(savedText) &&
+          !/hunter2|s3cret|rcbj0002|oauthClient|present/.test(savedText
+            .replace(/"path":"[^"]*"/, '')) &&
           signin.returnTo === '/admin/applications?application=rcbj0002' +
                               '#tab-config' &&
           /\/oauth2\/authorize\?/.test(c.env.location.assigned),
           '5. signing in on the page keeps the choices, never what was typed, ' +
           'a password, a hidden field or a secret, and comes back to the tab',
           savedText);
-  const fresh = [form('/admin/applications/edit#cfg-oauth', [
-    control('field.oauthClientId', 'text', ''),
-    control('view', 'radio', 'simple', true),
-    control('view', 'radio', 'advanced', false),
-    control('present', 'hidden', 'oauthClientId')])];
+  const fresh = [form('/admin/applications/edit#cfg-oauth',
+    kept[0].elements.map(function (el) {
+      return control(el.name, el.type, el.value);
+    }))];
   const d = onAPage('urn:uuid:alice', fresh);
   d.store['sts-console-restore'] = savedText;
   d.env.location.hash = '';
-  d.rt.restorePageState();
+  await d.rt.restorePageState();
   t.check(String(savedText).indexOf('oauthClientId') < 0 &&
           fresh[0].elements[2].checked === true &&
           !('sts-console-restore' in d.store),
@@ -366,7 +366,7 @@ async function run(t) {
   const e = onAPage('urn:uuid:alice', other);
   e.rt.subject = 'urn:uuid:mallory';
   e.store['sts-console-restore'] = savedText;
-  e.rt.restorePageState();
+  await e.rt.restorePageState();
   t.check(other[0].elements[0].value === '',
           '5. a different person\'s sign-in puts nothing back');
 

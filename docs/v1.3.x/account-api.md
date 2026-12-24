@@ -158,7 +158,8 @@ then says that nothing was sent and names the button that was pressed, for
 example: "You are signed in again, and nothing was sent. “Approve” still has
 to be done: check the page, then press the button again to send it." It is
 said once, to the same person on the same page, and the portal never sends
-the act by itself. The same is said when the session ended while an act was
+the act by itself. Where the person had ticked a box or chosen from a list,
+the choice is put back only on the same request, and the page says so. The same is said when the session ended while an act was
 sent. An application of your own that calls this API has to do the same:
 after `stepUp`, the person has approved nothing yet.
 

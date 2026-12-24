@@ -24,8 +24,9 @@
 //      a later one, a step-up a link asked for, a page read again after an
 //      act was done
 //   F  a session that ended under an act, on either API, is said too
-//   G  leaving for permission with no window to ask in: the choices put back
-//      where there are some, one sentence, and the act where there are none
+//   G  leaving with no window to ask in, and for a step-up: a tick is put
+//      back only on the request it was made on, wherever that now is, and
+//      otherwise the sentence says to check the page
 // ===========================================================================
 
 const fs = require('fs');
@@ -85,6 +86,16 @@ function form(action, box, admin) {
     return name === 'action' ? action : (name === 'data-admin' && admin) ||
       null;
   } };
+}
+
+// A request that waits: a hidden id, and one box.
+function request(id, ticked) {
+  log.debug('Entering request().');
+  const out = form(REQUESTS, { name: 'kind', type: 'checkbox', value: 'yes',
+                               checked: !!ticked });
+  out.elements.unshift({ name: 'id', type: 'hidden', value: id });
+  log.debug('Leaving request().');
+  return out;
 }
 
 // The portal on a page: `asked` is `{ page, query, subject, prefix, buttons,
@@ -159,9 +170,9 @@ function portal(store, asked) {
 }
 
 // The sentence on the page that came back, as a person reads it.
-function sentence(rt) {
+async function sentence(rt) {
   log.debug('Entering sentence().');
-  rt.restorePageState();
+  await rt.restorePageState();
   log.debug('Leaving sentence().');
   return rt.seen.said.join('|').replace(/<[^>]*>/g, '');
 }
@@ -219,13 +230,13 @@ async function checkActs(t) {
             JSON.stringify(left.rt.seen));
     const back = portal(left.store, { page: page, buttons: [button('Other'),
       button('\n  ' + label + ' ')] });
-    const said = sentence(back);
+    const said = await sentence(back);
     t.check(said === named(label) && back.seen.sent.length === 0 &&
             /class="err" role="status" id="not-sent"/
               .test(back.seen.said[0]),
             'A. ' + what + ': the page that comes back says it was not ' +
             'sent, and sends nothing', said);
-    t.equal(sentence(portal(left.store, { page: page,
+    t.equal(await sentence(portal(left.store, { page: page,
                                           buttons: [button(label)] })), '',
             'B. ' + what + ': once');
   }
@@ -236,19 +247,19 @@ async function checkNames(t) {
   log.debug('Entering checkNames().');
   const step = stepUp(HttpStatus.FORBIDDEN, { prompt: 'login' });
   let left = await press(APPROVALS, 'Approve', step);
-  t.equal(sentence(portal(left.store, { page: APPROVALS,
+  t.equal(await sentence(portal(left.store, { page: APPROVALS,
                                         buttons: [button('Refresh')] })),
           words.notSent, 'C. a button that is gone is not named');
   const long = 'x'.repeat(61);
   left = await press(APPROVALS, long, step);
   t.check(!JSON.stringify(left.store.held).includes(long) &&
-          sentence(portal(left.store, { page: APPROVALS,
+          await sentence(portal(left.store, { page: APPROVALS,
             buttons: [button(long)] })) === words.notSent,
           'C. a long label is neither kept nor named');
   left = await press(APPROVALS, '<img src=x>', step);
   const back = portal(left.store, { page: APPROVALS,
                                     buttons: [button('<img src=x>')] });
-  sentence(back);
+  await sentence(back);
   t.check(back.seen.said.length === 1 && !/<img/.test(back.seen.said[0]) &&
           /&lt;img/.test(back.seen.said[0]), 'C. a label is text',
           back.seen.said[0]);
@@ -265,7 +276,7 @@ async function checkOthers(t) {
     const left = await press(APPROVALS, 'Approve', step);
     const back = portal(left.store, Object.assign({ page: APPROVALS,
       buttons: [button('Approve')] }, change));
-    t.equal(sentence(back), '', 'D. ' + what + ' is told nothing');
+    t.equal(await sentence(back), '', 'D. ' + what + ' is told nothing');
   }
   log.debug('Leaving checkOthers().');
 }
@@ -277,7 +288,7 @@ async function checkReasons(t) {
   const left = await press(APPROVALS, 'Approve', step);
   // The person gave that sign-in up and opened the portal afresh.
   await portal(left.store, again).beginSignIn(APPROVALS);
-  t.equal(sentence(portal(left.store, again)), '',
+  t.equal(await sentence(portal(left.store, again)), '',
           'E. a sign-in given up says nothing at the next one');
 
   const link = portal(storage(), { page: REQUESTS, query: '?gnapstepup=one',
@@ -285,7 +296,7 @@ async function checkReasons(t) {
   link.formTable = {};
   await link.route();
   t.check(link.seen.left.length === 1 &&
-          sentence(portal(link.env.sessionStorage, { page: REQUESTS,
+          await sentence(portal(link.env.sessionStorage, { page: REQUESTS,
             buttons: [button('Approve')] })) === '',
           'E. a step-up a link asked for lost no act',
           JSON.stringify(link.seen));
@@ -295,7 +306,7 @@ async function checkReasons(t) {
       : { needsSignIn: true };
   });
   t.check(done.rt.seen.left.length === 1 &&
-          sentence(portal(done.store, again)) === '',
+          await sentence(portal(done.store, again)) === '',
           'E. an act that was done is not called unsent, where the page ' +
           'asked again met the end of the session',
           JSON.stringify(done.rt.seen));
@@ -308,7 +319,7 @@ async function checkEnded(t) {
   const ended = await press(APPROVALS, 'Approve', function () {
     return { needsSignIn: true };
   });
-  t.equal(sentence(portal(ended.store, again)), named('Approve'),
+  t.equal(await sentence(portal(ended.store, again)), named('Approve'),
           'F. a session that ended under an act is said');
   const store = storage();
   const rt = portal(store, again);
@@ -318,7 +329,7 @@ async function checkEnded(t) {
   await rt.submit(form('', null, '/admin-api/applications/update'),
                   button('Approve'));
   t.check(rt.seen.left.length === 1 &&
-          sentence(portal(store, again)) === named('Approve'),
+          await sentence(portal(store, again)) === named('Approve'),
           'F. and under an owner\'s act on the management API');
   log.debug('Leaving checkEnded().');
 }
@@ -329,34 +340,44 @@ async function checkPermission(t) {
     return { status: HttpStatus.FORBIDDEN, json: { ok: false },
       challenge: 'DPoP error="insufficient_scope", scope="account:manage"' };
   };
-  const box = function (checked) {
-    return { name: 'kind', type: 'checkbox', value: 'yes', checked: checked };
-  };
   const plain = await press(APPROVALS, 'Approve', refused, { stays: true });
   t.check(plain.rt.seen.left.length === 1 &&
-          sentence(portal(plain.store, { page: APPROVALS,
+          await sentence(portal(plain.store, { page: APPROVALS,
             buttons: [button('Approve')], forms: [form(APPROVALS)] })) ===
             named('Approve'),
           'G. with no choice on the page, the act is said',
           JSON.stringify(plain.rt.seen));
-  const ticked = await press('/portal/keys', 'Save', refused,
-    { stays: true, forms: [form('/portal/keys', box(true))] });
-  const drawn = box(false);
-  t.check(sentence(portal(ticked.store, { page: '/portal/keys',
-            buttons: [button('Save')],
-            forms: [form('/portal/keys', drawn)] })) ===
-            words.stateRestored && drawn.checked === true,
-          'G. with one, it is put back, and one sentence says both');
-  // The forms of requests that wait differ in their hidden fields alone.
-  const stepped = await press(REQUESTS, 'Approve',
-    stepUp(HttpStatus.FORBIDDEN, { prompt: 'login' }),
-    { forms: [form(REQUESTS, box(true))] });
-  const other = box(false);
-  t.check(sentence(portal(stepped.store, { page: REQUESTS,
-            buttons: [button('Approve')],
-            forms: [form(REQUESTS, other)] })) === named('Approve') &&
-          other.checked === false,
-          'G. a step-up puts no tick on a request that took its place');
+  const paths = [['no window', refused],
+    ['a step-up', stepUp(HttpStatus.FORBIDDEN, { prompt: 'login' })]];
+  for (const [what, answers] of paths) {
+    // Two requests wait, and the person ticked the second one's box.
+    const left = await press(REQUESTS, 'Approve', answers, { stays: true,
+      forms: [request('one', false), request('two', true)] });
+    t.check(!/"(one|two)"/.test(JSON.stringify(left.store.held)),
+            'G. ' + what + ': the ids of the requests are not stored');
+    const held = Object.assign({}, left.store.held);
+    const back = async function (forms) {
+      const store = storage();
+      Object.assign(store.held, held);
+      const said = await sentence(portal(store, { page: REQUESTS,
+        buttons: [button('Approve')], forms: forms }));
+      return { said: said, ticks: forms.map(function (one) {
+        return one.elements[1].checked;
+      }).join() };
+    };
+    const same = await back([request('one'), request('two')]);
+    t.check(same.said === words.stateRestored && same.ticks === 'false,true',
+            'G. ' + what + ': the tick is put back on its own request',
+            JSON.stringify(same));
+    const moved = await back([request('two'), request('three')]);
+    t.check(moved.said === words.stateRestored && moved.ticks === 'true,false',
+            'G. ' + what + ': also where the list has moved',
+            JSON.stringify(moved));
+    const gone = await back([request('one'), request('three')]);
+    t.check(gone.said === named('Approve') && gone.ticks === 'false,false',
+            'G. ' + what + ': it stays off a request that took its place, ' +
+            'and the sentence says to check the page', JSON.stringify(gone));
+  }
   log.debug('Leaving checkPermission().');
 }
 

@@ -1083,6 +1083,10 @@ class ReportRuntime extends SpaClient {
   private catalogSources: any[];
   // The group search's last query, for the pager (#989).
   private groupQuery: string;
+  // The words on the button pressed last, and whether the call under way is
+  // an act rather than a read (#3028).
+  private pressed: string;
+  private unsent: boolean;
   // The last Run's answer, paged in the browser (#1005): its fields and
   // every row that came back, and the rows-per-page choice, kept across
   // runs in this tab.
@@ -1119,6 +1123,8 @@ class ReportRuntime extends SpaClient {
     this.chrome = null;
     this.catalogSources = [];
     this.groupQuery = '';
+    this.pressed = '';
+    this.unsent = false;
     this.lastRun = null;
     this.resultPer = 50;
     this.loadedPrefix = ReportRuntime.prefixOf(env.location.pathname);
@@ -1443,13 +1449,18 @@ class ReportRuntime extends SpaClient {
    *
    * @param returnTo - where to land afterwards
    * @param extra - for a switch: `login_hint` ('' for none), `prompt`,
-   *   `expect` (the subject the answer must be for) and `another`
+   *   `expect` (the subject the answer must be for) and `another`; `kept`
+   *   where the page's state was kept for this sign-in
    * @returns nothing
    */
   async beginSignIn(returnTo: string, extra?: any): Promise<void> {
     const verifier = this.random(32);
     const state = this.random(16);
     const asked = extra || {};
+    if (!asked.kept) {
+      // What was kept belongs to the sign-in the page left for (#3028).
+      this.env.sessionStorage.removeItem(RESTORE_KEY);
+    }
     // A sign-in is always in the realm on screen, whatever issued the token
     // it replaces (#1038): this realm's client is registered here.
     this.issuerPrefix = this.prefix;
@@ -1539,7 +1550,7 @@ class ReportRuntime extends SpaClient {
       this.prefix + String(saved.returnTo || BASE));
     await this.route();
     // What the page held when a step had to leave it (#2220).
-    this.restorePageState();
+    await this.restorePageState();
     if (saved.another || (before && before.sub !== this.subject)) {
       this.announceAccounts('added');
     }
@@ -1552,14 +1563,26 @@ class ReportRuntime extends SpaClient {
    *
    * @returns nothing
    */
-  restorePageState(): void {
-    const done = WebPageState.take(this.env, RESTORE_KEY, {
+  async restorePageState(): Promise<void> {
+    const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
-    if (done.state === 'other') {
-      this.flash('err', this.t.text('browser.stateOtherPerson'));
-    } else if (done.state === 'restored') {
-      this.flash('ok', this.t.text('browser.stateRestored'));
+    const key = WebPageState.keyOf(done);
+    if (key) {
+      this.flash(done.state === 'restored' ? 'ok' : 'err',
+                 this.t.text(key, { act: done.act || '' }));
     }
+  }
+
+  /**
+   * Keeps the choices the page holds, and that an act was not sent, for
+   * after a sign-in that leaves the page.
+   *
+   * @returns whether anything was kept
+   */
+  savePageState(): Promise<boolean> {
+    return WebPageState.save(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject,
+      notSent: this.unsent, act: this.pressed });
   }
 
   /**
@@ -1922,10 +1945,10 @@ class ReportRuntime extends SpaClient {
    */
   async leaveForStepUp(scope: string, prompt: string): Promise<void> {
     // THE PAGE'S CHOICES GO FIRST (#2220), as the console's do (#508).
-    WebPageState.save(this.env, RESTORE_KEY, {
-      prefix: this.prefix, path: this.here(), subject: this.subject });
+    const kept = await this.savePageState();
     await this.beginSignIn(this.here(), prompt
-      ? { scope: scope, prompt: prompt, max_age: '0' } : { scope: scope });
+      ? { scope: scope, prompt: prompt, max_age: '0', kept: kept }
+      : { scope: scope, kept: kept });
   }
 
   /**
@@ -1977,6 +2000,8 @@ class ReportRuntime extends SpaClient {
   async call(method: string, path: string, body?: any,
              options?: any): Promise<any> {
     const identity = this.identity;
+    // A read after the act was done is not the act (#3028).
+    this.unsent = method !== 'GET';
     let res = await this.sendOnce(method, this.url(path), body);
     // A WRITE THE READ TOKEN CANNOT MAKE (#2168): the report API names
     // `report:use report:admin`, the second authorization gets what the
@@ -1995,7 +2020,8 @@ class ReportRuntime extends SpaClient {
       return null;
     }
     if (res === NEEDS_SIGN_IN) {
-      await this.beginSignIn(this.here());
+      await this.beginSignIn(this.here(),
+        { kept: method !== 'GET' && await this.savePageState() });
       return null;
     }
     const type = String((res.headers && res.headers.get &&
@@ -3366,6 +3392,7 @@ class ReportRuntime extends SpaClient {
       if (act === 'delete') {
         event.preventDefault();
         const id = String(el.getAttribute('data-id') || '');
+        this.pressed = WebPageState.labelOf(el);
         this.call('DELETE', API + '/definitions/' + encodeURIComponent(id))
           .then(function (answer: any): any {
             if (answer && answer.status === HttpStatus.OK) {
@@ -3427,6 +3454,7 @@ class ReportRuntime extends SpaClient {
         String((form.elements.to && form.elements.to.value) || ''));
       return;
     }
+    this.pressed = WebPageState.labelOf(event.submitter);
     if (kind === 'query') {
       const intent = event.submitter && event.submitter.value;
       const document = queryDocument(form, this.t && this.t.locale);
