@@ -57,6 +57,9 @@ use crate::store::{
 };
 use crate::threads::Threads;
 
+/// Said of [`Stack::hardware_tokens`] while it is empty.
+pub const NO_TOKEN_REGISTER: &str = "the register of attested tokens";
+
 /// The numbers of the audit log's rows.
 struct Numbers(Arc<SeqAllocator>);
 
@@ -75,6 +78,10 @@ pub struct Stack {
     /// What a sign-out tells the partner a session came from through,
     /// filled by its family.
     pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
+    /// What the Kerberos realm says of a person, filled by its family.
+    logout_kerberos: Arc<sts_logout::wiring::Krb5Slot>,
+    /// The register an attested token is recorded in.
+    pub hardware_tokens: Arc<crate::realm_piv::TokenSlot>,
     /// Who hears of a changed or compromised credential.
     pub signals: crate::account_events::Signals,
     /// The dormant and the disabled accounts.
@@ -141,7 +148,7 @@ pub struct Stack {
     pub crls: Arc<crate::crl_directory::CrlDirectory>,
     /// `tls.listenerKeys` (#162, #264): each node's own listener key, kept
     /// where minted state persists, keyed `<unit>@<node>`.
-    pub listener_keys: SharedMap<Json>,
+    pub listener_keys: Arc<SharedMap<Json>>,
     /// Who counts the policy decisions, and hears of a policy's change.
     pub(crate) watch: Arc<crate::policy_watch::PolicyWatch>,
     /// `cluster.nodeName`, else the host name.
@@ -470,10 +477,7 @@ impl Stack {
             // that profile's EST label (`STS-CORE-0107`).
             Arc::new(SettingsEnvironment::new(
                 settings.clone(),
-                sts_enroll::core::PROFILE_IDS
-                    .iter()
-                    .map(|id| id.to_string())
-                    .collect(),
+                sts_enroll::core::est_labels(),
             ));
         let registry = Arc::new(RealmRegistry::new(environment));
         let lifecycle = RealmLifecycle::new(
@@ -607,6 +611,7 @@ impl Stack {
         // Declared before the store opens, so its rows are restored.
         let listener_keys =
             SharedMap::new(&handles, StoreSpec::persisted("tls.listenerKeys"));
+        let listener_keys = Arc::new(listener_keys);
         let host = std::env::var("HOSTNAME")
             .unwrap_or_else(|_| "localhost".to_string());
         let node_name = {
@@ -930,6 +935,9 @@ impl Stack {
         settings.add_write_rule(sts_http::branding::ContrastRule::new(
             settings.clone(),
         ));
+        // What a listener may be asked to present, and which there may be.
+        settings.add_write_rule(Arc::new(crate::certificates::AlgorithmsRule));
+        sts_tls::definitions::judge_writes(&settings);
         let http = sts_http::HttpLayer::new(
             registry.clone(),
             settings.clone(),
@@ -1519,7 +1527,7 @@ impl Stack {
             logout_federation: logout_federation.clone(),
             artifacts: artifacts.clone(),
             logout_wallet,
-            logout_kerberos,
+            logout_kerberos: logout_kerberos.clone(),
             signin_gate,
             application_documents: documents,
             saml: saml.clone(),
@@ -1581,6 +1589,8 @@ impl Stack {
             conditional,
             forgetters,
             logout_federation,
+            logout_kerberos,
+            hardware_tokens: Arc::default(),
             signals,
             settings,
             mode,
@@ -1639,6 +1649,9 @@ impl Stack {
         if !self.signals.heard() {
             out.push("Shared Signals of a changed credential");
         }
+        if self.hardware_tokens.recorder().is_none() {
+            out.push(NO_TOKEN_REGISTER);
+        }
         if self.oauth.uma.family().is_none() {
             out.push("a person's claims tokens of User-Managed Access");
         }
@@ -1679,6 +1692,8 @@ impl Stack {
         // The application register's directory, from what the store gave
         // back (`oauth.rs`).
         self.oauth.reload_directory();
+        self.admin.dir.refresh();
+        self.admin.policies.say_unasked();
         // THE DEFAULT REALM'S KEY SET, before anything is served: read
         // from the store, or made on its first start and stored (a set
         // another process stored first is the one kept) — or, where keys do
@@ -1830,6 +1845,11 @@ impl Stack {
                     devices: Arc::new(crate::devices::Certifier(
                         self.admin.dir.devices.clone(),
                     )),
+                    piv: Arc::new(crate::realm_piv::RealmPiv {
+                        trust: self.trust.clone(),
+                        kerberos: self.logout_kerberos.clone(),
+                        tokens: self.hardware_tokens.clone(),
+                    }),
                 },
                 authority.clone(),
             );
@@ -1914,6 +1934,17 @@ impl Stack {
     pub async fn stop(&self) {
         self.families.stop();
         self.scheduler.stop();
+        // The runs it began: what one stores after the store has closed is
+        // lost, and over files it would stand over the next start's.
+        let left = self.scheduler.ended(crate::threads::DRAIN).await;
+        if left > 0 {
+            tracing::warn!(
+                "scheduler: {left} task(s) of the runs in flight had not \
+                 ended after {} s and are not waited for any longer. Nothing \
+                 they still write is stored.",
+                crate::threads::DRAIN.as_secs()
+            );
+        }
         // Before the last flush: a request in flight, and the work it has on
         // a crypto thread, may still write.
         self.threads.stop().await;

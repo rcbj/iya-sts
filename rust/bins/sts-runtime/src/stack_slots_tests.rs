@@ -12,11 +12,11 @@ use sts_directory::protected::ProtectedFields;
 use sts_directory::{Operation, Request};
 
 use crate::admin_api::first_start::tests::started;
-use crate::stack::Stack;
+use crate::stack::{Stack, NO_TOKEN_REGISTER};
 
 /// THE SLOTS THIS RUNTIME HAS NO FAMILY FOR YET. Take a line out with the
 /// change that fills it; a line is never added for a slot that was filled.
-const NOT_HERE_YET: [&str; 0] = [];
+const NOT_HERE_YET: [&str; 1] = [NO_TOKEN_REGISTER];
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_slot_is_filled_but_those_known_to_be_missing() {

@@ -47,6 +47,7 @@ futures-util.workspace = true
 # SPIFFE's gRPC APIs, and the process at the other end of a Unix socket.
 base64.workspace = true
 flate2.workspace = true
+regex.workspace = true
 tonic.workspace = true
 prost.workspace = true
 prost-types.workspace = true
@@ -82,7 +83,6 @@ tower = { version = "0.5", features = ["util"] }
 [dev-dependencies]
 # Where a test's database is (`sts_guards::databases`).
 sts-guards.workspace = true
-regex.workspace = true
 roxmltree.workspace = true
 mysql_async.workspace = true
 # A database of its own for each test that starts twice over one store.

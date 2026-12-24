@@ -1374,3 +1374,12 @@ On the cutover release's list (D21) as well.
   (STS-TLS-0052, #507), so neither answers on the resumed session. For TLS
   1.3, where RFC 8446 section 4.2.11 leaves the choice to the client, Node
   resumes. The same job takes either.
+
+### 11.8 A deliberate difference in a listener's certificate
+
+On the cutover release's list (D21) as well.
+
+* **A listener cannot have an Ed448 certificate.** The setting is refused, and
+  the refusal names the algorithms there are (`STS-TLS-0103`); a service set to
+  one does not start. Node issues it. TLS clients that take one are few, and
+  Ed25519 and the post-quantum algorithms stay.

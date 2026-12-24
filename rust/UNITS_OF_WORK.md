@@ -462,6 +462,23 @@ operation as it is and every store writes at once, as before.
   waits for whoever is fetching it: it is a wait outside too, or the fetcher
   could not have its turn back. `unit_rules.rs` holds the door to the rule
   (every way through it), and a family that talks over a connection of its own.
+* **A code redeemed while its session is signed out.** The redemption is let
+  in by the session (`act_while_live()`), so one that ends after the sign-out
+  keeps nothing. One that ended before it may not have been there when the
+  sign-out revoked the session's tokens. So the sign-out stores, in its own
+  commit, that the session was signed out with its access tokens
+  (`oauth2.signedOutSessions`), and every door that asks whether a token is
+  revoked is told so by that note (`TokenRegister::is_revoked()` in
+  `sts-oauth/src/minted.rs`). The tokens are also looked for again once the
+  sign-out is stored, which puts them on the list of the revoked. It is the
+  redemption that may lose, never the sign-out. The note is kept as long as
+  the longest access token issued in the realm can live. The one token that
+  could outlive it is the realm's first of a new, longer length, bought in
+  this race on another node while the process that signs out dies. **With
+  units off** nothing refuses the redemption, and the note alone ends what it
+  bought. A refresh it raced with is not covered: an access token refreshed
+  just after the sign-out lives until it expires, because the note cannot tell
+  it from one of a grant with `offline_access`.
 * **Who has no turn refills the copy as well**: a sweep, or a door that only
   reads. Such a refill (`LiveCopy::refresh()`) takes nothing away that is
   written in the copy and not yet taken back. Outside a unit nothing says whose

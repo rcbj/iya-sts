@@ -166,11 +166,17 @@ struct Heard {
     mail: OnceLock<Arc<dyn Hears>>,
     /// Those that keep rows of their own.
     follower: OnceLock<Arc<dyn Follower>>,
+    /// Who ends the tokens that carry a scope withdrawn.
+    withdrawn: OnceLock<Withdrawals>,
 }
 
 /// The one place every register and the directory say it.
 #[derive(Clone, Default)]
 pub struct Signals(Arc<Heard>);
+
+/// Who ends the tokens that carry a scope an application no longer has. It
+/// is told inside the writer's unit, as a [`Follower`] is.
+pub(crate) type Withdrawals = Box<dyn Fn(&Change) + Send + Sync>;
 
 impl Signals {
     /// Installs the listener, at start; the first one stays.
@@ -194,6 +200,14 @@ impl Signals {
     pub(crate) fn followed_by(&self, follower: Arc<dyn Follower>) {
         if self.0.follower.set(follower).is_err() {
             tracing::warn!("the entries have their follower already");
+        }
+    }
+
+    /// Installs who is told of a scope withdrawn, at start.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn withdrawn_by(&self, told: Withdrawals) {
+        if self.0.withdrawn.set(told).is_err() {
+            tracing::warn!("the withdrawn scopes have their listener already");
         }
     }
 
@@ -223,6 +237,11 @@ impl Signals {
 
     // A hot path (every write of the directory), so it carries no span.
     pub(crate) fn say(&self, change: Change) {
+        if let (Change::ScopeRemoved { .. }, Some(told)) =
+            (&change, self.0.withdrawn.get())
+        {
+            told(&change);
+        }
         if let Some(mail) = self.0.mail.get() {
             match &change {
                 Change::Entries {

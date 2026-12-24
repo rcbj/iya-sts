@@ -62,7 +62,6 @@ macro_rules! not_yet_ported {
         | Operation::SignApplicationDomainLinkage
         | Operation::RefreshApplicationMetadata
         | Operation::LoadProtectedResourceMetadata
-        | Operation::BuildPkiRoot
         | Operation::PinPkiKeyPair
         | Operation::UnpinPkiKeyPair
         | Operation::GetPolicyTransfer
@@ -157,13 +156,10 @@ macro_rules! not_yet_ported {
         | Operation::WithdrawOpenPgpKey
         | Operation::SetMailEncryption
         | Operation::SetSmimeCertificate
-        | Operation::EnrolPivCertificate
-        | Operation::RecoverEscrowedPivKey
         | Operation::RevokeUserSshCertificate
         | Operation::IssueUserSshCertificate
         | Operation::GetYubiOtpTokens
         | Operation::GetUserSshCertificates
-        | Operation::GetEscrowedPivKeys
         | Operation::GetCspReports
         | Operation::GetRegistrationPending
         | Operation::PostRegistrationApprove

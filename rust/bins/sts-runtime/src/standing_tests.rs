@@ -30,6 +30,7 @@ use sts_core::unit::Ended;
 use sts_crypto::jws::{sign_jws, SignOptions};
 use sts_directory::EntryExt;
 use sts_guards::databases::Database;
+use sts_store::persistence::LiveDirectory;
 use sts_store::shadow::EntryLookup;
 use sts_store::StoredEntry;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -44,6 +45,9 @@ const REALM: &str = "default";
 const HOST: &str = "sts.example";
 const DOORS: [&str; 4] = ["sign-in", "token", "act", "scim"];
 const LOCK: &str = "pwdaccountlockedtime";
+const AUTHORIZE: &str = "/oauth2/authorize?client_id=standing\
+    &response_type=code&scope=openid\
+    &redirect_uri=https%3A%2F%2Frp.example%2Fcb";
 
 struct World {
     stack: Arc<Stack>,
@@ -69,6 +73,7 @@ async fn started(store: Json) -> Arc<Stack> {
         "persistence": store,
         "spiffe": { "enabled": false },
         "admin": { "openWhenEmpty": false },
+        "oauth2": { "consentRequired": false },
         "global": { "publicBaseUrl": format!("http://{HOST}") } });
     if store["mode"] != "memory" {
         set["cluster"] = json!({
@@ -220,10 +225,8 @@ impl World {
     /// A sign-in at the screen: the screen's own record, then the password.
     /// An administrator is offered a second factor there, and declines it.
     async fn sign_in(&self, name: &str) -> Answer {
-        let path = "/oauth2/authorize?client_id=standing&response_type=code\
-                    &scope=openid&redirect_uri=https%3A%2F%2Frp.example%2Fcb";
         let mut jar = Vec::new();
-        let to = self.look(path, &mut jar).await;
+        let to = self.look(AUTHORIZE, &mut jar).await;
         let id = to.location.split("authn=").nth(1).unwrap();
         let id = id.split('&').next().unwrap();
         self.look(&format!("/authn/login?authn={id}"), &mut jar)
@@ -244,17 +247,127 @@ impl World {
             .await
     }
 
+    /// A session and a code issued on it.
+    async fn code(&self, name: &str) -> (String, String) {
+        let said = self.sign_in(name).await;
+        let named = |c: &String| c.starts_with("sts_session=");
+        let session = said.cookies.iter().find(|c| named(c)).unwrap();
+        let sid = session["sts_session=".len()..].split('.').next();
+        let sid = sid.unwrap().to_string();
+        let mut jar = vec![session.clone()];
+        let to = self.look(AUTHORIZE, &mut jar).await;
+        let code = to.location.split("code=").nth(1);
+        let code = code.unwrap_or_else(|| panic!("no code: {to:?}"));
+        (sid, code.split('&').next().unwrap().to_string())
+    }
+
+    async fn redeem(&self, code: &str) -> Answer {
+        self.ask_token(&format!(
+            "grant_type=authorization_code&client_id=standing&code={code}\
+             &redirect_uri=https%3A%2F%2Frp.example%2Fcb"
+        ))
+        .await
+    }
+
+    /// The end of a session, whatever door it came through, in the mode that
+    /// revokes what was issued on it.
+    async fn sign_out(&self, sid: &str) {
+        let (stack, sid) = (self.stack.clone(), sid.to_string());
+        let work = async move {
+            let one = stack.registry.default_realm();
+            realm::run_sync(one, || {
+                stack
+                    .signin
+                    .sessions
+                    .drop_session(&sid, "a test", false, None, "user")
+            })
+        };
+        self.stack
+            .settings
+            .restore_override("global.mode", json!("product"))
+            .unwrap();
+        work.await;
+        self.stack
+            .settings
+            .restore_override("global.mode", json!("development"))
+            .unwrap();
+    }
+
     async fn token(&self, name: &str) -> Answer {
         let form = format!(
             "grant_type=password&client_id=standing&scope=openid&username=\
              {name}&password=any"
         );
+        self.ask_token(&form).await
+    }
+
+    async fn ask_token(&self, form: &str) -> Answer {
         let kind = "application/x-www-form-urlencoded";
         let ask = Request::post("/oauth2/token")
             .header("host", HOST)
             .header("content-type", kind)
             .header("content-length", form.len());
-        self.send(ask.body(Body::from(form)).unwrap()).await
+        self.send(ask.body(Body::from(form.to_string())).unwrap())
+            .await
+    }
+
+    /// The role the tests of a changed authorization give and take.
+    fn give_role(&self, members: &[&str]) {
+        let mut held = vec![
+            ("objectclass", "top"),
+            ("cn", "standing-clerk"),
+            ("entryuuid", "of-the-role"),
+        ];
+        held.extend(members.iter().map(|one| ("rolememberuser", *one)));
+        self.put("cn=standing-clerk,ou=roles", &held);
+    }
+
+    /// Takes the role from ann, and waits for the token of this id to end.
+    async fn take_role(&self, jti: &str) {
+        let set = |to: &str| {
+            let key = "oauth2.revokeOnAuthorizationChange";
+            self.stack.settings.restore_override(key, json!(to))
+        };
+        let rdn = "cn=standing-clerk,ou=roles";
+        let base = self.stack.registry.default_realm();
+        let base = self.stack.registry.base_dn_of(&base);
+        let dn = format!("{rdn},{base}");
+        let key = dn.to_lowercase();
+        set("on").unwrap();
+        // As a request writes it: `put()` is for what is only taken in, and
+        // tells nobody.
+        self.stack.directory.update_entry(REALM, &key, &mut |held| {
+            let mut entry = held.unwrap().clone();
+            let bob = vec!["bob".into()];
+            entry.attributes.insert("rolememberuser".into(), bob);
+            Some(Some(entry))
+        });
+        self.stack.persistence.directory_changed(Some(&dn));
+        let told = async {
+            while !self.is_revoked(jti) {
+                tokio::task::yield_now().await;
+            }
+        };
+        let told = tokio::time::timeout(Duration::from_secs(10), told).await;
+        set("off").unwrap();
+        assert!(told.is_ok(), "the token outlives the role");
+    }
+
+    fn is_revoked(&self, jti: &str) -> bool {
+        let one = self.stack.registry.default_realm();
+        realm::run_sync(one, || {
+            self.stack.oauth.tokens.register.is_revoked(jti)
+        })
+    }
+
+    /// Whether the access token of an answer is there and not revoked.
+    fn token_lives(&self, said: &Answer) -> bool {
+        let jti = jti_of(said);
+        let one = self.stack.registry.default_realm();
+        self.has_token(said)
+            && !realm::run_sync(one, || {
+                self.stack.oauth.tokens.register.is_revoked(&jti)
+            })
     }
 
     /// An access token for the management API, as the realm signs one.
@@ -332,12 +445,8 @@ impl World {
 
     /// Whether the access token of an answer is on the register.
     fn has_token(&self, said: &Answer) -> bool {
-        let token = said.body["access_token"].as_str().unwrap();
-        let part = token.split('.').nth(1).unwrap();
-        let part = sts_crypto::b64::decode_as_node(part);
-        let claims: Json = serde_json::from_slice(&part).unwrap();
-        let jti = claims["jti"].as_str().unwrap();
-        self.stack.oauth.tokens.register.get(REALM, jti).is_some()
+        let jti = jti_of(said);
+        self.stack.oauth.tokens.register.get(REALM, &jti).is_some()
     }
 
     /// Whether the session a sign-in answered with is there.
@@ -387,6 +496,14 @@ impl World {
             }
         }
     }
+}
+
+fn jti_of(said: &Answer) -> String {
+    let token = said.body["access_token"].as_str().unwrap();
+    let part = token.split('.').nth(1).unwrap();
+    let part = sts_crypto::b64::decode_as_node(part);
+    let claims: Json = serde_json::from_slice(&part).unwrap();
+    claims["jti"].as_str().unwrap().to_string()
 }
 
 fn lock(entry: &mut StoredEntry) {
@@ -546,10 +663,29 @@ async fn the_other_node() {
             tell.send(line.unwrap()).unwrap();
         }
     });
-    while let Some(key) = told.recv().await {
+    while let Some(line) = told.recv().await {
         let there = &stack.persistence;
         there.pull_changes().await.unwrap();
-        let mut entry = stack.directory.entry_at(REALM, &key).unwrap();
+        let (what, key) = line.split_once(' ').unwrap();
+        if what != "lock" {
+            let w = World {
+                router: stack.router(),
+                stack: stack.clone(),
+                base: String::new(),
+            };
+            if what == "sign-out" {
+                w.sign_out(key).await;
+            } else if what == "take-role" {
+                w.take_role(key).await;
+            } else {
+                let said = w.redeem(key).await;
+                assert_eq!(said.status, 200, "{said:?}");
+            }
+            there.flush().await.unwrap();
+            println!("\nDONE");
+            continue;
+        }
+        let mut entry = stack.directory.entry_at(REALM, key).unwrap();
         lock(&mut entry);
         let dn = entry.dn.clone();
         stack.directory.put(REALM, entry);
@@ -590,8 +726,19 @@ impl Other {
 
     async fn locks(&mut self, key: &str) {
         let to = self.child.stdin.as_mut().unwrap();
-        to.write_all(format!("{key}\n").as_bytes()).await.unwrap();
+        to.write_all(format!("lock {key}\n").as_bytes())
+            .await
+            .unwrap();
         self.says("LOCKED").await;
+    }
+
+    /// `sign-out <session>`, `redeem <code>` or `take-role <jti>`.
+    async fn does(&mut self, what: &str, key: &str) {
+        let to = self.child.stdin.as_mut().unwrap();
+        to.write_all(format!("{what} {key}\n").as_bytes())
+            .await
+            .unwrap();
+        self.says("DONE").await;
     }
 }
 
@@ -662,6 +809,149 @@ async fn another_node_locks_the_caller_postgres() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn another_node_locks_the_caller_mariadb() {
     another_node_locks_the_caller(Database::ServicesMariadb).await;
+}
+
+// ---------------------------------------------------------------------------
+// A sign-out and the redemption of a code of the same session.
+// ---------------------------------------------------------------------------
+
+/// Signed out already: the code buys nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_code_ends_with_its_session() {
+    for atomic in [true, false] {
+        let w = world(atomic).await;
+        let (sid, code) = w.code("ann").await;
+        w.sign_out(&sid).await;
+        let said = w.redeem(&code).await;
+        assert_eq!(said.status, 400, "units {atomic}: {said:?}");
+        assert_eq!(said.body["error"], "invalid_grant");
+        // Of a session that stands, it buys a token that ends with it.
+        let (sid, code) = w.code("ann").await;
+        let said = w.redeem(&code).await;
+        assert_eq!(said.status, 200, "units {atomic}: {said:?}");
+        assert!(w.token_lives(&said));
+        w.sign_out(&sid).await;
+        assert!(!w.token_lives(&said), "units {atomic}");
+        w.stack.stop().await;
+    }
+}
+
+/// NO TOKEN OUTLIVES THE SIGN-OUT, whichever of two nodes is first: a
+/// redemption that began before the other node's sign-out keeps nothing, and
+/// a sign-out that began before the other node's redemption succeeds and
+/// revokes what that bought.
+async fn a_sign_out_and_a_redemption_on_two_nodes(database: Database) {
+    let kek =
+        std::env::temp_dir().join(format!("sts-sign-out-kek-{database:?}"));
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    let Some(store) = store(database, kek.to_str().unwrap()) else {
+        return;
+    };
+    let _alone = ADMINISTRATORS.lock().await;
+    let w = world_of(started(store.clone()).await);
+    let mut other = Other::start(&store).await;
+    let there = &w.stack.persistence;
+    there.pull_changes().await.unwrap();
+    w.everybody();
+    there.directory_changed(None);
+    there.flush().await.unwrap();
+
+    let (sid, code) = w.code("ann").await;
+    there.flush().await.unwrap();
+    let ends = other.does("sign-out", &sid);
+    let (kept, said, ()) = w.around(w.redeem(&code), ends, async {}).await;
+    assert_eq!(said.status, 200, "{database:?}: {said:?}");
+    assert!(!kept, "{database:?}: the session ended meanwhile");
+    assert!(!w.has_token(&said), "{database:?}");
+    let again = w.redeem(&code).await;
+    assert_eq!(again.status, 400, "{database:?}: {again:?}");
+
+    let (sid, code) = w.code("ann").await;
+    there.flush().await.unwrap();
+    let buys = other.does("redeem", &code);
+    let (kept, (), ()) = w.around(w.sign_out(&sid), buys, async {}).await;
+    assert!(kept, "{database:?}: a sign-out is not refused");
+    there.flush().await.unwrap();
+    there.pull_changes().await.unwrap();
+    let all = w.stack.oauth.tokens.register.records_in(REALM);
+    let bought: Vec<&Json> = all
+        .iter()
+        .filter(|r| r["sessionId"] == json!(sid) && r["typ"] == "Bearer")
+        .collect();
+    assert_eq!(bought.len(), 1, "{database:?}: the other node's is here");
+    let jti = bought[0]["jti"].as_str().unwrap();
+    let one = w.stack.registry.default_realm();
+    let revoked =
+        realm::run_sync(one, || w.stack.oauth.tokens.register.is_revoked(jti));
+    assert!(revoked, "{database:?}: and ended with the session");
+    let again = w.redeem(&code).await;
+    assert_eq!(again.status, 400, "{database:?}: {again:?}");
+    w.stack.stop().await;
+    std::fs::remove_file(kek).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sign_out_and_a_redemption_postgres() {
+    a_sign_out_and_a_redemption_on_two_nodes(Database::Services).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sign_out_and_a_redemption_mariadb() {
+    a_sign_out_and_a_redemption_on_two_nodes(Database::ServicesMariadb).await;
+}
+
+// ---------------------------------------------------------------------------
+// An authorization taken away at one node, and a token of the other.
+// ---------------------------------------------------------------------------
+
+/// A ROLE TAKEN FROM SOMEBODY ENDS THE TOKENS THAT CARRY IT, at the node that
+/// takes it and at the one that issued them, and leaves the tokens of whoever
+/// still holds it.
+async fn a_role_taken_at_another_node(database: Database) {
+    let kek =
+        std::env::temp_dir().join(format!("sts-take-role-kek-{database:?}"));
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    let Some(store) = store(database, kek.to_str().unwrap()) else {
+        return;
+    };
+    let _alone = ADMINISTRATORS.lock().await;
+    let w = world_of(started(store.clone()).await);
+    let mut other = Other::start(&store).await;
+    let there = &w.stack.persistence;
+    there.pull_changes().await.unwrap();
+    w.everybody();
+    w.give_role(&["ann", "bob"]);
+    there.directory_changed(None);
+    there.flush().await.unwrap();
+    let (anns, bobs) = (w.token("ann").await, w.token("bob").await);
+    assert!(w.token_lives(&anns) && w.token_lives(&bobs), "{anns:?}");
+    let record = w.stack.oauth.tokens.register.get(REALM, &jti_of(&anns));
+    let record = record.unwrap();
+    let roles = record["roles"].as_array().unwrap();
+    assert!(roles.contains(&json!("standing-clerk")), "{record}");
+    there.flush().await.unwrap();
+    other.does("take-role", &jti_of(&anns)).await;
+    there.pull_changes().await.unwrap();
+    assert!(
+        !w.token_lives(&anns),
+        "{database:?}: the other node ended it"
+    );
+    assert!(
+        w.token_lives(&bobs),
+        "{database:?}: bob still holds the role"
+    );
+    w.stack.stop().await;
+    std::fs::remove_file(kek).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_role_taken_at_another_node_postgres() {
+    a_role_taken_at_another_node(Database::Services).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_role_taken_at_another_node_mariadb() {
+    a_role_taken_at_another_node(Database::ServicesMariadb).await;
 }
 
 /// A value the store can never hold, in an answer whose write the scheduled

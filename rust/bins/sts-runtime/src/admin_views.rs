@@ -246,7 +246,7 @@ pub struct Views {
     /// An application's own fine-grained policy (`admin_fga.rs`).
     pub fga: super::fga::FgaSwitch,
     /// Directory > Policies (`admin_policies.rs`).
-    pub policies: super::policies::ConsolePolicies,
+    pub policies: Arc<super::policies::ConsolePolicies>,
     /// The service accounts (`admin_service_accounts.rs`).
     pub service_accounts: super::service_accounts_views::ConsoleServiceAccounts,
     /// Who holds which second factor (`admin_factors.rs`).

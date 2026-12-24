@@ -25,7 +25,8 @@ use sts_directory::{Directory, Entry, EntryExt};
 use sts_ldap::service_dn::{escape_dn_value, is_under, normalize_dn};
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::paging::{Options, Paging};
-use sts_policy::describe::{describe, fill};
+use sts_policy::describe::{describe, fill, is_unasked, NOT_ASKED};
+use sts_policy::kinds::post_login::PostLoginPolicy;
 use sts_policy::ports::{
     Container, GroupReference, OfferedRow, PeopleNaming, PolicyDirectory,
     PolicyEntry, PolicyEnvironment, Ports, RealmFacts, RegistrationRows,
@@ -326,13 +327,50 @@ impl ConsolePolicies {
         } else {
             "savedNotEnforced"
         };
+        let mut told = message(
+            said,
+            &[
+                ("noun", &noun),
+                ("name", &name),
+                ("dn", &dn),
+                ("appliesTo", kind.applies_to),
+            ],
+        );
+        if is_unasked(self.ports(), kind.id, profile) {
+            told = format!("{told} {NOT_ASKED}");
+            tracing::error!(
+                "{}post-login: the policy \"{name}\" was saved. {NOT_ASKED}",
+                tag(codes::STS_AUTHN_0581)
+            );
+        }
         Outcome::ok(json!({
             "ok": true, "kind": kind.id, "profile": profile,
             "rules": self.rules(kind, profile),
             "enforced": profile["enforced"],
-            "message": message(said, &[
-                ("noun", &noun), ("name", &name), ("dn", &dn),
-                ("appliesTo", kind.applies_to)]) }))
+            "message": told }))
+    }
+
+    /// Says at the start which realms' post-login policies ask for an
+    /// activity: nobody is asked for one here.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn say_unasked(&self) {
+        for realm in self.registry.list() {
+            let named: Vec<String> = PostLoginPolicy::new(self.ports())
+                .list(&realm.id)
+                .iter()
+                .filter(|one| is_unasked(self.ports(), "postLogin", one))
+                .map(|one| js::or_empty(one.get("name")))
+                .collect();
+            if !named.is_empty() {
+                tracing::error!(
+                    "{}post-login: the realm \"{}\" has policies that ask \
+                     for an activity ({}). {NOT_ASKED}",
+                    tag(codes::STS_AUTHN_0581),
+                    realm.id,
+                    named.join(", ")
+                );
+            }
+        }
     }
 
     fn put_back(
