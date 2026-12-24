@@ -48,10 +48,13 @@ const MARK = '__agentE2e';
 const PORTAL = '/portal/agent-delegations';
 const CONSOLE = '/admin/agents';
 
+// What a page draws anew each time, in any surface.
+const FRAME = '.shell, #report nav';
+
 // The frame of any surface, once it is drawn and is not the one marked
 // `arguments[1]`. Runs in the browser.
 const DRAWN = `
-  const frame = document.querySelector('.shell, #report');
+  const frame = document.querySelector('${FRAME}');
   if (document.readyState !== 'complete' || !frame) { return ''; }
   if (arguments[1] && frame[arguments[0]] === arguments[1]) { return ''; }
   const lede = document.querySelector('p.lede');
@@ -366,7 +369,7 @@ function person(who) {
         if (!button) { return 'the form has no button'; }
         if (button.disabled) { return 'the button is off'; }
         if (!form.checkValidity()) { return 'the form is not complete'; }
-        const frame = document.querySelector('.shell');
+        const frame = document.querySelector('${FRAME}');
         frame[arguments[1]] = arguments[2];
         button.click();
         return '';

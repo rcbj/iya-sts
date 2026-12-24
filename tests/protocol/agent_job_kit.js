@@ -103,18 +103,23 @@ async function auditRows(base, query, ready, read) {
   return { rows: rows, text: r.text };
 }
 
-// The DN of a person the directory holds.
+// The DN of a person the directory holds. Each entry that names the person
+// matches too, so theirs may be on a later page.
 async function personDn(base, username) {
   log.debug('Entering personDn(). ' + username);
-  const r = await call('GET', base + '/admin-api/ldap/directory?q=' +
-    encodeURIComponent(username) + '&per=50');
-  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   const want = username.toLowerCase();
-  const row = (r.json.entries || []).filter(function (one) {
-    const rdn = String(one.dn || '').toLowerCase();
-    return rdn.split(',')[0].split('=')[1] === want &&
-      rdn.indexOf(',ou=users,') > 0;
-  })[0];
+  let row = null;
+  let r = null;
+  for (let page = 1; !row && (!r || page <= r.json.pages); page += 1) {
+    r = await call('GET', base + '/admin-api/ldap/directory?q=' +
+      encodeURIComponent(username) + '&per=50&page=' + page);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    row = (r.json.entries || []).filter(function (one) {
+      const rdn = String(one.dn || '').toLowerCase();
+      return rdn.split(',')[0].split('=')[1] === want &&
+        rdn.indexOf(',ou=users,') > 0;
+    })[0];
+  }
   assert.ok(row, 'no directory entry for ' + username + ': ' +
     r.text.slice(0, 300));
   log.debug('Leaving personDn().');
