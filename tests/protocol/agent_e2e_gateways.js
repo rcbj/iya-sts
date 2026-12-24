@@ -1199,15 +1199,17 @@ const bifrost = {
       const row = held.filter(function (one) {
         return one.mcp_client && one.mcp_client.client_id === name;
       })[0];
+      // Either way it is a page of the gateway's own, which goes on to the
+      // realm from its `start`.
+      let flow = '';
       if (row) {
-        const again = await state.managed('POST', '/api/mcp/sessions/' +
-          row.id + '/reauth', {});
-        await w.people[who].visit(again.authorize_url, back);
-        continue;
+        flow = (await state.managed('POST', '/api/mcp/sessions/' + row.id +
+          '/reauth', {})).session_id;
+      } else {
+        const r = await mcp.call(name + '-connect');
+        flow = (/[?&]flow=([A-Za-z0-9_-]+)/.exec(r.text) || [])[1];
+        assert.ok(flow, 'no sign-in link: ' + r.text.slice(0, 600));
       }
-      const r = await mcp.call(name + '-connect');
-      const flow = (/[?&]flow=([A-Za-z0-9_-]+)/.exec(r.text) || [])[1];
-      assert.ok(flow, 'no sign-in link: ' + r.text.slice(0, 600));
       const begun = await state.managed('GET', '/api/oauth/per-user/flows/' +
         flow + '/start');
       await w.people[who].visit(begun.authorize_url, back);
