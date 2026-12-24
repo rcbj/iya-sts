@@ -1421,6 +1421,7 @@ impl Stack {
             Arc::new(crate::application_documents::DocumentSlot::default());
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                units: units.clone(),
                 risk: risk.clone(),
                 watch: watch.clone(),
                 devices: devices.clone(),

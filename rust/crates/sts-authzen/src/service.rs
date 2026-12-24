@@ -698,18 +698,32 @@ impl<'w> Evaluator<'w> {
         self.search_as(kind, given, id, None)
     }
 
-    /// The same, for the console, which names the application itself and is
-    /// no caller of the API.
+    /// The same for a person this service asks for, who is no caller of the
+    /// API: the application is named here, and no scope is asked. `at` is
+    /// where it was asked, as the audit row says it.
     #[tracing::instrument(level = "debug", skip(self, given))]
-    pub fn search_as(
+    pub fn search_for(
+        &self,
+        kind: Kind,
+        given: &Value,
+        application: &str,
+        at: &str,
+    ) -> Result<Value, Refusal> {
+        self.search_as(kind, given, "", Some((application, at)))
+    }
+
+    fn search_as(
         &self,
         kind: Kind,
         given: &Value,
         id: &str,
-        application: Option<&str>,
+        named: Option<(&str, &str)>,
     ) -> Result<Value, Refusal> {
         let path = format!("{SEARCH_PATH}{}", kind.name());
-        let at = format!("POST {path}");
+        let (application, at) = match named {
+            Some((application, at)) => (Some(application), at.to_string()),
+            None => (None, format!("POST {path}")),
+        };
         let asked = search::read(kind, given)?;
         let evaluation = map::read(&asked.body, &self.rows)?;
         let application = match application {

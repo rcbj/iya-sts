@@ -18,7 +18,7 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles};
 use sts_core::settings::Settings;
-use sts_core::unit::Around;
+use sts_core::unit::{Around, Ended, Refusal};
 use sts_directory::Directory;
 use sts_mgmt_api::families::{Asked, Receiving, Upload};
 use sts_mgmt_api::setup::{Answered, Retiring};
@@ -528,6 +528,38 @@ impl Shared {
         let _turn = self.door.turn();
         self.deps.register_dir.reload();
         act(&self.deps.register)
+    }
+
+    /// `work`, which writes under a claim: STORED BEFORE ANYBODY IS
+    /// ANSWERED, and where the store refuses it none of it is held here for
+    /// a later flush either ([`Units::run_stored_blocking`]). `keep` says of
+    /// a refusal of `work`'s own whether what it wrote is kept. For a thread
+    /// that may wait.
+    ///
+    /// [`Units::run_stored_blocking`]: sts_core::unit::Units::run_stored_blocking
+    #[tracing::instrument(
+        level = "debug",
+        skip(self, rt, work, keep, not_stored)
+    )]
+    pub(crate) fn stored<T, E>(
+        &self,
+        rt: &tokio::runtime::Handle,
+        what: &str,
+        work: impl FnOnce() -> Result<T, E>,
+        keep: impl FnOnce(&E) -> bool,
+        not_stored: impl FnOnce(Refusal) -> E,
+    ) -> Result<T, E> {
+        let kept = |done: &Result<T, E>| match done {
+            Ok(_) => true,
+            Err(why) => keep(why),
+        };
+        let units = &self.deps.units;
+        match units.run_stored_blocking(rt, what, work, kept) {
+            Ended::Committed(done) | Ended::RolledBack(done) => done,
+            // What the work refused stays its answer.
+            Ended::Refused(Err(why), _) => Err(why),
+            Ended::Refused(Ok(_), refusal) => Err(not_stored(refusal)),
+        }
     }
 
     /// The family that asks a federation partner about its signals.

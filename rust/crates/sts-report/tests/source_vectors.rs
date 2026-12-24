@@ -170,6 +170,21 @@ fn an_event_and_a_day_are_the_rows_node_makes_of_them() {
     same_rows(&made, &of["rows"], "authMechanisms");
 }
 
+#[test]
+fn an_attribute_source_is_the_row_node_makes_of_it() {
+    let Some(vectors) = vectors() else { return };
+    let of = &vectors["attributeSources"];
+    if of.is_null() {
+        eprintln!("report-node.json has no attribute sources: not checked");
+        return;
+    }
+    let made: Vec<Row> = list(&of["definitions"])
+        .iter()
+        .map(projections::attribute_source)
+        .collect();
+    same_rows(&made, &of["rows"], "attributeSources");
+}
+
 fn counts(value: &Value) -> Counts {
     let all = value.as_object().unwrap().iter();
     all.map(|(facet, n)| (facet.clone(), n.as_i64().unwrap()))
