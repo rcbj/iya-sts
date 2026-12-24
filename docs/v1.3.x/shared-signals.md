@@ -104,11 +104,13 @@ longer revoked by the keys derived from it.
 ([#237](https://github.com/rcbj/iya-sts/issues/237)). An add or modify of a
 security key, an authenticator app, recovery codes, an app password, a
 signing key pair, a HOBA key, a self-issued subject, the emailed factor,
-Kerberos keys, a CIBA user code, an enrollment credential or a device secret
-is refused with `unwillingToPerform` (53), for every bind in both modes, and
-the refusal names the page or endpoint to use instead. Those doors check
-what they store and send the events above. `userPassword` is still written
-over LDAP; deleting it sends `credential-change` `revoke`.
+Kerberos keys, a CIBA user code, an enrollment credential, a device secret or
+(from 1.3.0) an OpenPGP key is refused with `unwillingToPerform` (53), for
+every bind in both modes, and the refusal names the page or endpoint to use
+instead. Those doors check what they store, and send the events above for the
+credentials that have one.
+`userPassword` is still written over LDAP; deleting it sends
+`credential-change` `revoke`.
 
 **RISC opt-out (section 2.8) is the account holder's choice.** On
 `/portal/signals` a person can stop sharing security events about their

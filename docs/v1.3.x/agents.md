@@ -330,7 +330,9 @@ Where the tokens cannot be revoked, the client is not recorded. The audit log
 has the number of tokens, under `oauth2.authorization-change-revoked`. The same
 happens when SCIM, LDAP or an agent platform records the client. A resource
 server that checks a token's signature and never asks this service accepts such
-a token until it expires.
+a token until it expires. One that asks only the token status list accepts, for
+as long, a token that another node was issuing at that moment, because that
+token is not on the list. Introspection refuses both.
 
 The credential starts **active** only when a reader sees the agent as
 active or restricted. Otherwise it starts **inactive**. It stays inactive

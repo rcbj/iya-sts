@@ -63,6 +63,11 @@ The issued token holds the overlap of what was asked, what the delegation
 allows and what the delegator still holds. It is addressed to one audience. If
 nothing is left, the request is refused.
 
+The delegation is the one made by whoever the presented token is about: a
+person, or an application that presents its own client credentials token. A
+person and an application of the same name are two parties, and neither's
+delegation is used for the other's token.
+
 An agent needs its delegation whether or not it sends an `actor_token`. An
 `actor_token` that names anybody else is refused.
 
@@ -108,7 +113,10 @@ passed on. A delegation does not limit `type`, `identifier`, `datatypes` or
 `privileges`.
 
 A delegation that requires an approval cannot be used by WS-Trust, and nor can
-a token with `sts_origin`.
+a token with `sts_origin`. A SAML
+assertion names its subject and does not say whether that is a person or an
+application, so an agent that presents one for a name both have is refused.
+Use a JWT there.
 
 ## What the token says
 

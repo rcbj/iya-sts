@@ -189,7 +189,7 @@ const SESSION_ROWS = {
   indexBy: function (row: SessionRow): string[] {
     const keys = ['agent:' + row.agentId];
     if (row.endedAt) {
-      keys.push('ended');
+      keys.push('ended', AgentStore.hourOf(row.endedAt));
     } else {
       keys.push('open:' + row.delegationId,
         'open:' + row.agentId + '\n' + row.delegationId + '\n' +
@@ -670,33 +670,20 @@ class AgentSessions {
   }
 
   /**
-   * Deletes ended sessions past their retention, and the oldest of a
-   * realm that holds too many of them. A tenth is taken at once, so a
-   * full realm does not sort them at every ending.
+   * Makes room in a realm that holds too many ended sessions: a batch of
+   * the oldest goes. It runs at every opening and ending, so it reads a
+   * count and never the ended ones. What is past its retention is the
+   * job's (`sweep()`).
    *
    * @returns how many were deleted
    */
   private prune(): number {
     const { log, store } = this.deps;
     log.debug("Entering AgentSessions.prune().");
-    const before = this.deps.now() - RETAIN_MS;
-    const ended = store.keys('ended');
-    let drop: string[] = [];
-    if (ended.length > AgentSessions.ENDED_CAP) {
-      drop = ended.map(function (key: string): SessionRow {
-        return store.get(key) as SessionRow;
-      }).sort(function (a: SessionRow, b: SessionRow): number {
-        return a.endedAt - b.endedAt;
-      }).slice(0, ended.length -
-        Math.floor(AgentSessions.ENDED_CAP * 0.9)).map(
-        function (row: SessionRow): string {
-          return row.id;
-        });
-    } else {
-      drop = ended.filter(function (key: string): boolean {
-        return (store.get(key) as SessionRow).endedAt <= before;
-      });
-    }
+    const now = this.deps.now();
+    const drop = store.count('ended') > AgentSessions.ENDED_CAP
+      ? store.oldest(now - RETAIN_MS - DAY_MS, now,
+        AgentStore.batchOf(AgentSessions.ENDED_CAP)) : [];
     drop.forEach(function (key: string): void {
       store.remove(key);
     });
@@ -721,7 +708,14 @@ class AgentSessions {
         ended += 1;
       }
     });
-    const out = { ended: ended, removed: this.prune() };
+    const before = this.deps.now() - RETAIN_MS;
+    const old = store.keys('ended').filter(function (key: string): boolean {
+      return (store.get(key) as SessionRow).endedAt <= before;
+    });
+    old.forEach(function (key: string): void {
+      store.remove(key);
+    });
+    const out = { ended: ended, removed: old.length + this.prune() };
     log.debug("Leaving AgentSessions.sweep().");
     return out;
   }
@@ -930,6 +924,29 @@ class AgentSessions {
       });
     log.debug("Leaving AgentSessions.forAgent(). " + sessions.length);
     return { ok: true, authority: false, sessions: sessions };
+  }
+
+  /**
+   * The newest live session of one delegation. Ended ones are not read.
+   *
+   * @param agentId - the agent, in any of its spellings
+   * @param delegationId - the delegation
+   * @returns the session's id, or '' when it has none
+   */
+  newestOf(agentId: unknown, delegationId: string): string {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.newestOf().");
+    const agent = this.agentQuery(agentId) ? this.agentKey(agentId) : '';
+    const rows = agent ? this.ordered(store.keys('open:' + delegationId))
+      : [];
+    let id = '';
+    for (let i = rows.length - 1; i >= 0 && !id; i -= 1) {
+      if (rows[i].agentId === agent && this.view(rows[i]).live) {
+        id = rows[i].id;
+      }
+    }
+    log.debug("Leaving AgentSessions.newestOf(). " + !!id);
+    return id;
   }
 
   /**

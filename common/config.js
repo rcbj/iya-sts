@@ -26837,7 +26837,7 @@ const SETTINGS = [
     dflt: 10000, min: 1000, max: 200000, runtime: true,
     description: 'How many of those records the realm holds. Every process ' +
                  'holds them in memory, about one kilobyte each. Past it ' +
-                 'the oldest tenth is removed.' },
+                 'the oldest tenth is removed, at most 1,000 at once.' },
   { key: 'agents.approvalLifetimeS', group: 'Agents',
     label: 'Approval request lifetime (seconds)',
     env: 'STS_AGENTS_APPROVAL_LIFETIME_S', type: 'int',

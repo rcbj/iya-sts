@@ -139,7 +139,7 @@ function grantBody(extra) {
     kind: 'wag',
     clientId: CLIENT,
     parties: [AGENT, PERSON, CLIENT],
-    delegators: [PERSON, CLIENT],
+    person: 'oauth-host-ada',
     scope: 'read',
     audiences: [PAY],
     holderJkt: 'jkt-oauth-host-3028'
@@ -382,7 +382,7 @@ function noParty(t, server) {
       kind: 'wag',
       clientId: CLIENT,
       parties: [PERSON, 'ada', CLIENT],
-      delegators: [PERSON],
+      person: 'oauth-host-ada',
       scope: 'read',
       audiences: [PAY],
       hostId: EVIL

@@ -6,24 +6,19 @@
 // File: agent_gnap_relationship.js
 //
 // ===========================================================================
-// THE GNAP DERIVED-TOKEN RELATIONSHIP (#3028). relationshipFor asks
-// delegatorsOf for the agent text and does not list the store.
-// Reversing a control fails the check that names it. The call issues
-// nothing: it is the private read, not deriveToken.
+// THE GNAP DERIVED-TOKEN RELATIONSHIP (#3028). relationshipFor asks the
+// register for the one row from whom the original token is about to the
+// agent, and lists nothing. The call issues nothing: it is the private
+// read, not deriveToken.
 //
-// 1. Two active rows for the agent, one delegator the person's DN.
-//    That row is chosen. delegatorsOf is called once with the
-//    urn:uuid: agent id. list is not called. Stripping the urn, or
-//    listing, fails it.
-// 2. No person name and no person urn, exactly one active row. That
-//    row is chosen. A revoked row for the same agent is ignored.
-//    Choosing the revoked row, or none, fails it.
-// 3. Two active rows and a person urn that matches neither. The
-//    answer is null. list is not called. Guessing either row fails it.
-// 4. delegatorsOf throws. The answer is null and the throw does not
-//    escape. list is not called. An escaping throw fails it.
-// 5. delegatorsOf and list are the real functions again. A stub left
-//    in place fails it.
+// 1. Two people delegated to the agent. The row of the token's person is
+//    chosen, and a revoked one is none.
+// 2. A token with no person is the client's that asked for itself, and the
+//    agent's one row with somebody else is not chosen for it.
+// 3. A token whose person delegated nothing has none.
+// 4. The original token names another agent: the row is that agent's.
+// 5. A register that throws is no relationship, and the throw does not
+//    escape.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -74,179 +69,87 @@ function engine() {
   return grants;
 }
 
-function ask(grants, username, personUrn) {
+function ask(grants, delegating, existing) {
   log.debug('Entering ask().');
   let found = null;
   let failed = '';
   try {
-    found = grants.relationshipFor(AGENT, username, personUrn);
+    found = grants.relationshipFor(AGENT, delegating, existing);
   } catch (e) {
-    // relationshipFor has to catch this. A throw is not an answer,
-    // so the error is recorded and the check fails an escaping throw.
+    // A throw is not an answer: the check that reads `failed` fails.
     log.debug('Caught in ask(): ' + ((e && e.message) || e));
     failed = (e && e.message) || String(e);
-    found = null;
   }
   log.debug('Leaving ask().');
   return { found: found, failed: failed };
 }
 
-function matchesPerson(t, grants, state) {
-  log.debug('Entering matchesPerson().');
-  t.log.info('=== 1. the person DN picks one active row ===');
+function run(t) {
+  log.debug('Entering run().');
+  const saved = { live: delegations.live, list: delegations.list,
+    of: delegations.delegatorsOf };
+  const state = { rows: [], asked: [], lists: 0, down: false };
+  const grants = engine();
   const alice = personDn('alice');
   const bob = personDn('bob');
   const hers = row(alice, AGENT, 'active');
   const his = row(bob, AGENT, 'active');
-  state.calls.length = 0;
-  state.lists = 0;
-  state.rows = [his, hers];
-  state.throwOf = false;
-  const got = ask(grants, 'alice', '');
-  const picked = got.found;
-  t.check(!got.failed && alice.length > 0 && bob.length > 0 &&
-    alice !== bob && picked === hers && picked.delegator === alice &&
-    picked.delegate === AGENT && picked.status === 'active' &&
-    picked.authority === undefined && state.lists === 0 &&
-    state.calls.length === 1 && state.calls[0] === AGENT,
-    '1. the person\'s row is chosen, delegatorsOf is asked once ' +
-    'for the agent urn, and the store is not listed',
-    JSON.stringify(picked) + ' calls=' + state.calls.join(',') +
-    ' lists=' + state.lists + ' ' + got.failed);
-  log.debug('Leaving matchesPerson().');
-}
-
-function oneActive(t, grants, state) {
-  log.debug('Entering oneActive().');
-  t.log.info('=== 2. one active row and no person ===');
-  const live = row(OTHER, AGENT, 'active');
-  const dead = row(OTHER, AGENT, 'revoked');
-  state.calls.length = 0;
-  state.lists = 0;
-  state.rows = [dead, live];
-  state.throwOf = false;
-  const got = ask(grants, '', '');
-  t.check(!got.failed && got.found === live &&
-    got.found.status === 'active' && got.found !== dead &&
-    state.lists === 0 && state.calls.length === 1 &&
-    state.calls[0] === AGENT,
-    '2. the one active row is chosen and the revoked row is not',
-    JSON.stringify(got.found) + ' lists=' + state.lists + ' ' +
-    got.failed);
-  log.debug('Leaving oneActive().');
-}
-
-function neither(t, grants, state) {
-  log.debug('Entering neither().');
-  t.log.info('=== 3. a person urn matches neither row ===');
-  const alice = personDn('alice');
-  const bob = personDn('bob');
-  const left = row(alice, AGENT, 'active');
-  const right = row(bob, AGENT, 'active');
-  state.calls.length = 0;
-  state.lists = 0;
-  state.rows = [left, right];
-  state.throwOf = false;
-  const got = ask(grants, '', PERSON_URN);
-  t.check(!got.failed && got.found === null && state.lists === 0 &&
-    alice !== PERSON_URN && bob !== PERSON_URN &&
-    state.calls.length === 1 && state.calls[0] === AGENT,
-    '3. two active rows and a person urn that matches neither ' +
-    'is none, and the store is not listed',
-    JSON.stringify(got.found) + ' lists=' + state.lists + ' ' +
-    got.failed);
-  log.debug('Leaving neither().');
-}
-
-function threw(t, grants, state) {
-  log.debug('Entering threw().');
-  t.log.info('=== 4. delegatorsOf throws ===');
-  state.calls.length = 0;
-  state.lists = 0;
-  state.rows = [row(OTHER, AGENT, 'active')];
-  state.throwOf = true;
-  const got = ask(grants, '', '');
-  t.check(!got.failed && got.found === null && state.lists === 0 &&
-    state.calls.length === 1 && state.calls[0] === AGENT,
-    '4. a throw from delegatorsOf is no relationship and does ' +
-    'not escape, and the store is not listed',
-    JSON.stringify(got.found) + ' lists=' + state.lists +
-    ' calls=' + state.calls.length + ' ' + got.failed);
-  log.debug('Leaving threw().');
-}
-
-function run(t) {
-  log.debug('Entering run().');
-  const previousOf = delegations.delegatorsOf;
-  const previousList = delegations.list;
-  const previousById = delegations.liveById;
-  const previousLive = delegations.live;
-  const state = {
-    calls: [],
-    lists: 0,
-    rows: [],
-    throwOf: false
+  const other = row(OTHER, AGENT, 'active');
+  const is = function (got, wanted, what) {
+    t.check(!got.failed && got.found === wanted && state.lists === 0, what,
+      JSON.stringify([got, state.asked, state.lists]));
   };
-  const grants = engine();
   try {
-    delegations.list = function () {
+    delegations.list = delegations.delegatorsOf = function () {
       state.lists += 1;
-      return {
-        ok: true,
-        authority: false,
-        relationships: [row('uid=from-list,ou=users', AGENT, 'active')]
-      };
+      return { ok: true, authority: false, relationships: state.rows };
     };
     // Live is what is stored here: the instants and the chain above a row
     // are agent_delegations.js's.
     delegations.live = function (delegator, delegate) {
+      state.asked.push([delegator, delegate]);
+      if (state.down) {
+        throw new Error('down');
+      }
       const found = state.rows.filter(function (one) {
         return one.delegator === delegator && one.delegate === delegate &&
           one.status === 'active';
       })[0];
       return found ? { ok: true, relationship: found } : { ok: false };
     };
-    delegations.delegatorsOf = function (who) {
-      state.calls.push(who);
-      if (state.throwOf) {
-        throw new Error('down');
-      }
-      return {
-        ok: true,
-        authority: false,
-        relationships: state.rows
-      };
-    };
-    delegations.liveById = function (id) {
-      const kept = state.rows.filter(function (one) {
-        return one.id === id && one.status === 'active';
-      })[0];
-      return kept ? { ok: true, authority: false, relationship: kept }
-        : { ok: false, errors: ['none'] };
-    };
-    t.check(typeof grants.relationshipFor === 'function',
-      'fixture: relationshipFor is on the instance',
-      typeof grants.relationshipFor);
-    matchesPerson(t, grants, state);
-    oneActive(t, grants, state);
-    neither(t, grants, state);
-    threw(t, grants, state);
+    t.check(alice && bob && alice !== bob, 'fixture: two people');
+    state.rows = [his, hers, other];
+    is(ask(grants, '', { sub: PERSON_URN, username: 'alice' }), hers,
+      '1. the row of the token\'s person is chosen');
+    t.check(state.asked.length === 1 && state.asked[0][0] === alice &&
+      state.asked[0][1] === AGENT, '1. by one question to the register',
+    JSON.stringify(state.asked));
+    is(ask(grants, OTHER, { sub: PERSON_URN, username: 'alice' }), other,
+      '4. the agent the token names is the delegator');
+    state.rows = [row(alice, AGENT, 'revoked')];
+    is(ask(grants, '', { username: 'alice' }), null,
+      '1. a revoked row is none');
+    state.rows = [hers];
+    is(ask(grants, '', { sub: null, username: '',
+      instanceId: 'no-such-client' }), null,
+    '2. a client\'s own token does not take the agent\'s one row');
+    is(ask(grants, '', {}), null, '2. nor does a token about nobody');
+    is(ask(grants, '', { sub: PERSON_URN, username: 'bob' }), null,
+      '3. a person who delegated nothing has none');
+    state.down = true;
+    is(ask(grants, '', { username: 'alice' }), null,
+      '5. a register that throws is no relationship');
   } finally {
-    delegations.delegatorsOf = previousOf;
-    delegations.list = previousList;
-    delegations.liveById = previousById;
-    delegations.live = previousLive;
+    delegations.live = saved.live;
+    delegations.list = saved.list;
+    delegations.delegatorsOf = saved.of;
   }
-  t.check(delegations.delegatorsOf === previousOf &&
-    delegations.list === previousList,
-    '5. delegatorsOf and list are restored',
-    typeof delegations.delegatorsOf);
   log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'agent_gnap_relationship',
-  describe: 'GNAP derived-token relationship is one delegate\'s ' +
-    'index, not the delegation store (#3028)',
+  describe: 'a GNAP derivation is decided on the delegation of whom the ' +
+    'original token is about (#3028)',
   run: run
 };

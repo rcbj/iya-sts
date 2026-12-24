@@ -3740,7 +3740,7 @@
   "agents.decisionRetentionDays|label": "Keep decisions about agents (days)",
   "agents.decisionRetentionDays|description": "How long the record of why an agent was permitted or refused is kept. 184 covers any six months. A record keeps the period that was set when it was written. agents.decisionsKept bounds how many there are, and what that removes earlier is counted, audited and shown with the decisions.",
   "agents.decisionsKept|label": "Most decisions about agents kept",
-  "agents.decisionsKept|description": "How many of those records the realm holds. Every process holds them in memory, about one kilobyte each. Past it the oldest tenth is removed.",
+  "agents.decisionsKept|description": "How many of those records the realm holds. Every process holds them in memory, about one kilobyte each. Past it the oldest tenth is removed, at most 1,000 at once.",
   "agents.approvalLifetimeS|label": "Approval request lifetime (seconds)",
   "agents.approvalLifetimeS|description": "How long a transaction an agent asks a person to approve waits. After half of it, a request its first approver did not answer goes to the group behind them, when there is one.",
   "agents.approvalAuthenticationAgeS|label": "Oldest sign-in that may approve (seconds)",

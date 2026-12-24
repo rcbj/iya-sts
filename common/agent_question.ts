@@ -526,7 +526,8 @@ class AgentQuestion {
     facts.hostCount = from.length;
     facts.holds = 0;
     for (const id of facts.hostIds) {
-      const got = hosts.get(id);
+      // Without its counters, which are read from every session it has.
+      const got = hosts.get(id, false);
       if (!got || got.ok !== true) {
         throw this.refusedBy(got, 'unreadable');
       }

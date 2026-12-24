@@ -2650,6 +2650,22 @@ class Agents {
   }
 
   /**
+   * Whether this realm has an agent, readable or not, from the same index.
+   * A register that cannot be asked throws.
+   *
+   * @returns whether it has one
+   */
+  anyAgent(): boolean {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.anyAgent().");
+    const yes = credentials.agentStore('anyAgentEntry', [(row: Json): Json => {
+      return this.recordedSlots(row);
+    }]) === true;
+    log.debug("Leaving Agents.anyAgent(). " + yes);
+    return yes;
+  }
+
+  /**
    * The approval policy an agent names.
    *
    * @param id - the agent, by its id or as an approval names it,
@@ -2786,7 +2802,7 @@ class Agents {
     // Before the entry, so that no agent is ever there without the policy
     // its actions are decided by.
     require('../xacml/agent_tool_policy').seed();
-    const first = !this.deps.credentials.agentStore('hasAgentEntries', []);
+    const first = !this.anyAgent();
     if (!this.write(held)) {
       const refused = this.refuse('STS-AGENT-0006',
         'The agent could not be stored.');
@@ -6009,6 +6025,7 @@ export = {
   approvalPolicyOf: slot.forward('approvalPolicyOf'),
   anyClient: slot.forward('anyClient'),
   person: slot.forward('person'),
+  applicationDn: slot.forward('applicationDn'),
   actorIsAgent: slot.forward('actorIsAgent'),
   principal: slot.forward('principal'),
   evidenceSubject: slot.forward('evidenceSubject'),
@@ -6021,6 +6038,7 @@ export = {
   attestationRequired: slot.forward('attestationRequired'),
   ownership: slot.forward('ownership'),
   stewards: slot.forward('stewards'),
+  anyAgent: slot.forward('anyAgent'),
   ownsAny: slot.forward('ownsAny'),
   workload: slot.forward('workload'),
   workloadOf: slot.forward('workloadOf'),

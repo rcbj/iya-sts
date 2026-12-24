@@ -7112,6 +7112,15 @@ Only a token this realm signed is asked (`ownSubject`): development reads
 others unverified. The `act` chain is not read for it, because the chain is
 not authority.
 
+**The delegator is the party the token was issued about, of the kind it
+says** (`common/token_party.ts`, #3028, 2026-12-23). A person and an
+application may have one name, and until then each door looked the name up
+among people, so an application's own token was served on its namesake's
+delegation and never on its own. `TokenParty.of()` reads the kind off the
+claims, `dnOf()` looks the name up among that kind only, and `named()` is for
+a SAML assertion, which says no kind: a name two parties have is neither.
+**Never look a delegator up by a bare name.**
+
 **What the issued `act` says comes from that same row**
 (`AgentActChain.onRelationship()`): the presenter, then each row's delegate up
 through `parent`. The first live delegation that happens to name the presenter

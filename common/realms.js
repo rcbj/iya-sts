@@ -3852,6 +3852,26 @@ class IndexedMap extends Map {
     const held = this.byIndex.get(String(indexKey));
     return held ? Array.from(held) : [];
   }
+
+  // How many are filed there, and the first few, without copying the rest.
+  lookupCount(indexKey) {
+    const held = this.byIndex.get(String(indexKey));
+    return held ? held.size : 0;
+  }
+
+  lookupFirst(indexKey, limit) {
+    const out = [];
+    const held = this.byIndex.get(String(indexKey));
+    if (held && limit > 0) {
+      for (const key of held) {
+        out.push(key);
+        if (out.length >= limit) {
+          break;
+        }
+      }
+    }
+    return out;
+  }
 }
 
 // The JSDoc (#50) says what a caller holds: a Map, plus `realmMap()`. The
@@ -3864,6 +3884,8 @@ class IndexedMap extends Map {
  * @returns {Map<any, any> & { realmMap: (id?: any) => Map<any, any>,
  *   dropHeld: (realmId: string, key: string) => boolean,
  *   lookup: (indexKey: string) => any[], onDemandLive: () => boolean,
+ *   lookupCount: (indexKey: string) => number,
+ *   lookupFirst: (indexKey: string, limit: number) => any[],
  *   lookupEntries: (indexKey: string) =>
  *     { key: any, origin: string, own: boolean, value: any }[],
  *   scan: (fn: (value: any, key: any) => void) => void,
@@ -3872,7 +3894,7 @@ class IndexedMap extends Map {
  *   pageFrom: (after: string) =>
  *     { rows: { key: any, value: any }[], next: string },
  *   warm: (keys: any[]) => Promise<void>, peek: (k: any) => any,
- *   lookupEntriesAsync: (indexKey: string) =>
+ *   lookupEntriesAsync: (indexKey: string, limit?: number) =>
  *     Promise<{ key: any, origin?: string, own?: boolean, value: any }[]>,
  *   newestAsync: (limit: number) =>
  *     Promise<{ key: any, value: any }[] | null>,
@@ -4353,6 +4375,26 @@ function map(options) {
       log.debug("Leaving lookup(). " + out.size + " key(s).");
       return Array.from(out);
     },
+    // How many keys `lookup()` would answer, and the first few of them
+    // (#3028). A store held whole copies no more than it answers; one on
+    // demand asks as `lookup()` does.
+    lookupCount: function (indexKey) {
+      log.debug("Entering lookupCount().");
+      const target = /** @type {any} */ (per());
+      const count = target instanceof IndexedMap && !demandOn()
+        ? target.lookupCount(indexKey) : facade.lookup(indexKey).length;
+      log.debug("Leaving lookupCount(). " + count);
+      return count;
+    },
+    lookupFirst: function (indexKey, limit) {
+      log.debug("Entering lookupFirst().");
+      const target = /** @type {any} */ (per());
+      const out = target instanceof IndexedMap && !demandOn()
+        ? target.lookupFirst(indexKey, limit)
+        : facade.lookup(indexKey).slice(0, limit);
+      log.debug("Leaving lookupFirst(). " + out.length);
+      return out;
+    },
     // EVERY ROW FILED UNDER AN INDEX VALUE, WITH WHOSE IT IS (#1001,
     // 2026-10-27). `lookup()` answers KEYS, which is the whole answer for a
     // store with one row per key. A `merge: 'own'` store on demand
@@ -4641,10 +4683,12 @@ function map(options) {
     // whole, they answer from the Map: the store and the Map are one.
     // -----------------------------------------------------------------------
     // The ambient realm's records filed under one index key, as
-    // `[{ key, value }]`. A store that cannot be asked rejects.
-    lookupEntriesAsync: async function (indexKey) {
+    // `[{ key, value }]`, at most `limit` of them where one is given. A
+    // store that cannot be asked rejects.
+    lookupEntriesAsync: async function (indexKey, limit) {
       log.debug("Entering lookupEntriesAsync().");
       const target = per();
+      const most = limit > 0 ? limit : Infinity;
       const out = new Map();
       if (typeof target.lookup === 'function') {
         target.lookup(indexKey).forEach(function (key) {
@@ -4669,11 +4713,11 @@ function map(options) {
         log.debug("Leaving lookupEntriesAsync(). Held.");
         return Array.from(out, function (e) {
           return { key: e[0], value: e[1] };
-        });
+        }).slice(0, most);
       }
       const realmId = partitionId(currentId());
       const rows = await onDemandReader.byIndexAsync(handleName, realmId,
-                                                     indexKey);
+                                                     indexKey, limit);
       // ANOTHER PROCESS'S ROWS of a `merge: 'own'` store (#1001) are handed
       // over as they are, each with its origin, beside this process's; a
       // held row is the fresher only for THIS process's own row.
@@ -4694,7 +4738,7 @@ function map(options) {
                 foreign.length) + " row(s).");
       return Array.from(out, function (e) {
         return { key: e[0], origin: '', own: true, value: e[1] };
-      }).concat(foreign);
+      }).concat(foreign).slice(0, most);
     },
     // The newest rows of the ambient realm, highest `sortBy` first, as
     // `[{ key, value }]`: the store's newest `limit` and every held row

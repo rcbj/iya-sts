@@ -25,14 +25,16 @@
 // code never builds one: a register that is given no store uses the
 // shared one, so a forgotten argument cannot make a private copy.
 //
-// THREE RULES A ROW FOLLOWS.
+// FOUR RULES A ROW FOLLOWS.
 //   1. It is never edited in place. An edit nobody `set()` is not
 //      journalled, so no other process hears of it. `change()` copies
 //      the row, edits the copy and sets it.
 //   2. Two processes may write one key. `mergeRow` says what the two
 //      become. It is pure, gives the same row from either side, and
 //      gives it again when merged with either side again.
-//   3. A lookup on a request goes through `indexBy`, never `all()`.
+//   3. A lookup on a request goes through `indexBy`, never `all()`. A full
+//      store that makes room files its rows by the hour (`hourOf()`) and
+//      drops at most `BATCH` of the oldest (`oldest()`); the job walks.
 //   4. Requests that have nothing to do with each other write no row in
 //      common. A write on a row another open request wrote waits for it,
 //      and two that wait for each other cost one a 503. Something that
@@ -42,6 +44,7 @@
 
 import helpers = require('./helpers');
 import realms = require('./realms');
+import CommonProperties = require('./properties');
 import writeScope = require('../persistence/write_scope');
 
 /** What the three registers' rows are: JSON, and nothing else. */
@@ -67,12 +70,19 @@ interface Rows<T extends Row> {
   delete(key: string): boolean;
   values(): Iterable<T>;
   lookup(indexKey: string): string[];
+  lookupCount(indexKey: string): number;
+  lookupFirst(indexKey: string, limit: number): string[];
 }
+
+const HOUR_MS = 60 * 60 * 1000;
 
 /**
  * The rows of one agent register, per trust realm (#3028).
  */
 class AgentStore<T extends Row> {
+  /** The most rows a full store drops at one write. */
+  static readonly BATCH = CommonProperties.AGENT_STORE_BATCH;
+
   /**
    * Wraps one set of rows. Use `shared()` or `local()`.
    *
@@ -182,6 +192,19 @@ class AgentStore<T extends Row> {
       },
       lookup: function (indexKey: string): string[] {
         return Array.from(index.get(indexKey) || []);
+      },
+      lookupCount: function (indexKey: string): number {
+        return (index.get(indexKey) || new Set()).size;
+      },
+      lookupFirst: function (indexKey: string, limit: number): string[] {
+        const out: string[] = [];
+        for (const key of index.get(indexKey) || []) {
+          if (out.length >= limit) {
+            break;
+          }
+          out.push(key);
+        }
+        return out;
       }
     };
   }
@@ -271,6 +294,67 @@ class AgentStore<T extends Row> {
   }
 
   /**
+   * How many rows are filed under one index key. None is copied.
+   *
+   * @param indexKey - a key `indexBy` answers
+   * @returns the count
+   */
+  count(indexKey: string): number {
+    return this.rows().lookupCount(indexKey);
+  }
+
+  /**
+   * The first keys filed under one index key.
+   *
+   * @param indexKey - a key `indexBy` answers
+   * @param limit - the most to answer
+   * @returns the row keys
+   */
+  first(indexKey: string, limit: number): string[] {
+    return this.rows().lookupFirst(indexKey, limit);
+  }
+
+  /**
+   * The index key of the hour an instant is in, for `indexBy`.
+   *
+   * @param at - epoch milliseconds
+   * @returns the key
+   */
+  static hourOf(at: number): string {
+    return 'hour:' + Math.floor(at / HOUR_MS);
+  }
+
+  /**
+   * The keys of the oldest rows, for a store that files each under
+   * `hourOf()`. It reads one count an hour and the rows it answers, so a
+   * full store costs a write no more than a small one does.
+   *
+   * @param from - no row is older than this
+   * @param to - nor newer than this
+   * @param limit - the most to answer
+   * @returns the row keys, an older hour's before a newer one's
+   */
+  oldest(from: number, to: number, limit: number): string[] {
+    const out: string[] = [];
+    for (let at = from; at < to + HOUR_MS && out.length < limit;
+      at += HOUR_MS) {
+      out.push(...this.first(AgentStore.hourOf(at), limit - out.length));
+    }
+    return out;
+  }
+
+  /**
+   * How many rows a store that is full drops at once: a tenth of what it
+   * may hold, and never more than `BATCH`.
+   *
+   * @param cap - the most it holds
+   * @returns the number
+   */
+  static batchOf(cap: number): number {
+    return Math.min(AgentStore.BATCH, Math.max(1, Math.ceil(cap / 10)));
+  }
+
+  /**
    * How many rows the ambient realm holds.
    *
    * @returns the count
@@ -280,8 +364,8 @@ class AgentStore<T extends Row> {
   }
 
   /**
-   * Every row of the ambient realm, for a console list or a full
-   * store's clean-up. Never for a decision on a request.
+   * Every row of the ambient realm, for a console list or the scheduler's
+   * clean-up. Never on a token request.
    *
    * @returns the rows, as stored
    */

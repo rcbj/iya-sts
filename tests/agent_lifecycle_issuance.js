@@ -111,14 +111,14 @@ function grantBody(from, to, sponsor, extra) {
   return body;
 }
 
-function exchange(server, clientId, subject) {
+function exchange(server, clientId, subject, username) {
   log.debug('Entering exchange().');
   let out = null;
   try {
     out = server.projectTokenExchange({
       grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
       clientId: clientId, scope: SCOPE,
-      subject: { sub: subject, sid: 'sid-' + STAMP },
+      subject: { sub: subject, username: username, sid: 'sid-' + STAMP },
       audiences: [AUDIENCE] });
   } catch (e) {
     // A throw is neither a token nor the refusal asked for here.
@@ -162,11 +162,11 @@ function issuance(t, ctx) {
   const row = delegations.grant(grantBody(ctx.dn, agent.urn, ctx.dn));
   t.check(ready && row.ok === true, 'fixture: the agent, its client, its ' +
     'host and its relationship exist', JSON.stringify(row));
-  const first = exchange(ctx.server, client, ctx.dn);
+  const first = exchange(ctx.server, client, ctx.dn, ctx.name);
   t.check(issued(first), '1. an active agent is issued the overlap',
     JSON.stringify(first));
   const past = later(2 * HOUR, function () {
-    return { result: exchange(ctx.server, client, ctx.dn),
+    return { result: exchange(ctx.server, client, ctx.dn, ctx.name),
              hop: delegations.live(ctx.dn, agent.urn) };
   });
   t.check(past.hop.ok === true && past.result.refused === true &&
@@ -174,7 +174,7 @@ function issuance(t, ctx) {
     '2. past its expiry it is refused, though its relationship is live',
     JSON.stringify(past));
   t.check(act('restrict', agent), 'fixture: the agent is restricted');
-  const restricted = exchange(ctx.server, client, ctx.dn);
+  const restricted = exchange(ctx.server, client, ctx.dn, ctx.name);
   t.check(issued(restricted), '1. a restricted agent still acts',
     JSON.stringify(restricted));
   log.debug('Leaving issuance().');
@@ -258,7 +258,7 @@ function doorsOf(ctx, client, agent, relationshipId) {
   log.debug('Entering doorsOf().');
   const assertion = function (kind) {
     const out = ctx.server.applyAgentGrant({ kind: kind, clientId: client,
-      parties: [ctx.dn], delegators: [ctx.dn], scope: [SCOPE],
+      parties: [ctx.name], person: ctx.name, scope: [SCOPE],
       audiences: [AUDIENCE], holderJkt: 'jkt-' + STAMP });
     return { ok: out.applies === true && out.refused === false,
              code: out.code };
