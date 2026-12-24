@@ -45,14 +45,20 @@ An agent starts **pending**. Nothing moves it except an explicit act:
 
 | From | Acts |
 |---|---|
-| pending | activate, revoke |
-| active | suspend, restrict, expire, revoke, quarantine |
-| suspended | suspend, resume, expire, revoke, quarantine |
-| restricted | suspend, unrestrict, expire, revoke, quarantine |
-| quarantined | releaseQuarantine, revoke |
-| revoked | terminate |
-| terminated | none |
-| expired | none |
+| pending | activate, expire, revoke, terminate |
+| active | suspend, restrict, quarantine, expire, revoke, terminate |
+| suspended | suspend, resume, quarantine, expire, revoke, terminate |
+| restricted | suspend, unrestrict, quarantine, expire, revoke, terminate |
+| quarantined | quarantine, releaseQuarantine, expire, revoke, terminate |
+| expired | expire, revoke, terminate |
+| revoked | revoke, terminate |
+| terminated | terminate |
+
+**Expired, revoked and terminated are final.** None of them leads back to
+active. An ended agent can only go forward, from expired to revoked to
+terminated: an act that would record a weaker end is refused, so a terminated
+agent is never shown as merely expired. The act that ended an agent can be
+repeated, which finishes one that answered 503.
 
 Resume returns the agent to **active**, or to **restricted** when it was
 suspended or quarantined while restricted, whoever or whatever stopped it: a
@@ -1086,7 +1092,7 @@ delivery, retries and stream settings.
 | a delegation was granted, suspended, resumed or revoked | `agent-delegation-changed`, with `delegation_id` and `change` |
 | a hold was placed or lifted | `agent-hold-changed`, with `hold_id` and `change`, `placed` or `restored` |
 | an approval was withdrawn, or a standing approval revoked | `agent-approval-revoked`, with `approval_id` |
-| the agent's runtime was reported compromised | `agent-runtime-compromised` |
+| the agent's runtime was reported compromised, also when the agent was already stopped; a second report of the same is not sent | `agent-runtime-compromised` |
 
 The types that are not CAEP's are this service's own, and start with
 `urn:iya:sts:secevent:event-type:`. A receiver that does not know one ignores

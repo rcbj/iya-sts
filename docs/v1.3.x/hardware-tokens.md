@@ -105,13 +105,50 @@ exists, which keeps its key. So does one that names the same model (AAGUID),
 unless the two makers' names disagree. A `Manufacturer` that is an `oath.`
 prefix code is matched only with itself.
 
+**A serial number is compared without its upper and lower case.** `AB12` and
+`ab12` are one number. Leading zeros count: `0012` and `12` are two, because
+two devices can differ by those alone.
+
 **Give a seed file the maker's registered name.** A file that says "Example"
 for a device whose certificate says "Example Technologies Co., Ltd." makes a
 second record of the same device.
 
+**A seed file that names no maker is imported, with a warning.** Nothing in it
+says whether a token is a device already recorded here. The answer lists those
+tokens, and **Directory → Hardware tokens → OATH tokens** marks each one.
+Name the maker there, or give it with the import for every key that names none.
+Until then such a token is not given to anybody (`STS-HWTOKEN-0029`) while its
+serial number is on a device that was reported lost, or, in product mode, that
+somebody else holds. It works the other way round too: while such a token is
+held, or was reported lost, a device with its serial number is refused to other
+people. Name the maker of a token already assigned on the first tab. Naming a
+maker asks for a recent sign-in, because it can let a held token go.
+
+**Devices that may be recorded twice are listed for you to merge.** Choose
+**May be recorded twice** as the status in **Directory → Hardware tokens**. It
+lists a record when another has the same serial number and one of the two names
+no maker, or their makers' names are spellings of one. A new record appears
+there after a few minutes. **Merge** keeps the record that names the maker and
+moves every credential of the other to it.
+
+- **Merge only records of one device.** Two makers can use the same serial
+  number, and a merge cannot be undone. Records that name two different makers
+  are refused.
+- **If either record was reported lost, the device is lost:** the credentials
+  on the other record are retired first, as a report retires them.
+- A merge of two people's credentials gives a device that two people hold. It
+  keeps working for both, and takes no new holder.
+- Nothing is merged unless an administrator does it.
+
+After an upgrade to 1.3.0 the records already there are read once, by the job
+that blocks the devices reported lost before. Until it has finished, a serial
+number an earlier release recorded in mixed case is found only as it was
+written, or all in one case.
+
 **A loss report covers every record of the device** that names the same maker
 or model. A record an earlier release filed under a model alone, and one from
-a seed file, share neither: report each of them lost.
+a seed file, share neither: merge them where they are listed as recorded
+twice, or report each of them lost.
 So do records whose makers' names differ by more than a legal form, such as
 "Example" in a seed file and "Example Technologies Co., Ltd." in the device's
 certificate.

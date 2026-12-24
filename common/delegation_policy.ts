@@ -109,6 +109,9 @@ interface DecideQuestion {
   // Who the token will be about: a username, a `urn:uuid:` subject, or an
   // application's identifier or client_id.
   subject: string;
+  // The client the subject token says it was issued to, '' where it says
+  // none. An agent is known by it.
+  subjectClient?: string;
   // The application the subject token was issued for, as candidates in
   // order (its `aud` values, then its `client_id` / `azp`); the first that
   // resolves to an application is S.
@@ -543,10 +546,12 @@ class DelegationPolicy {
    *
    * @param name - an application identifier or client_id, or a person's
    *   name or `urn:uuid:` subject
+   * @param issuedTo - the client a token about this party was issued to,
+   *   which an agent is known by
    * @returns `{ id, kind, registered, roles, notDelegated, groups,
    *   semantics, defaultSemantics, delegatesTo, subjectGroups, mayAct }`
    */
-  partyFacts(name: string): Json {
+  partyFacts(name: string, issuedTo?: string): Json {
     const { log, credentials, roles } = this.deps;
     log.debug("Entering DelegationPolicy.partyFacts().");
     const wanted = String(name || '').trim();
@@ -608,6 +613,16 @@ class DelegationPolicy {
         mayAct: String(facts.mayAct || '')
       };
     }
+    // AN AGENT IN ITS OWN TOKEN (#3028): `sub` is the agent, and its client's
+    // entry says what it holds and whether it may be delegated. Read as
+    // nobody, it had not even EVERYBODY's role, and in product mode a gateway
+    // could do nothing for an agent that runs with nobody present.
+    const client = /^urn:uuid:/i.test(wanted)
+      ? this.clientOfAgent(wanted, String(issuedTo || '')) : '';
+    if (client && this.applicationFor(client)) {
+      log.debug("Leaving DelegationPolicy.partyFacts(). An agent.");
+      return Object.assign(this.partyFacts(client), { id: wanted });
+    }
     log.debug("Leaving DelegationPolicy.partyFacts(). Nobody known.");
     return { id: wanted, kind: /^urn:uuid:/i.test(wanted) ? 'user'
                                                          : 'application',
@@ -635,7 +650,8 @@ class DelegationPolicy {
     const self = this;
     log.debug("Entering DelegationPolicy.decide(). " + question.protocol +
               " by " + question.actor + " for " + question.subject);
-    const subject = this.partyFacts(question.subject);
+    const subject = this.partyFacts(question.subject,
+                                    question.subjectClient);
     const actor = this.partyFacts(question.actor);
     // S: the first candidate that resolves to an application — AND IS NOT AN
     // API RESOURCE OBJECT (#1139). A token's audience comes first among the
@@ -857,6 +873,38 @@ class DelegationPolicy {
     return registered;
   }
 
+  // The client an agent is known by, or '': its own one that the token was
+  // issued to, else the only one it has. A token that somebody exchanged
+  // names their client, which says nothing about the agent. It has to be one
+  // that the agent may authenticate with now, so an agent that was stopped,
+  // or whose client was, is nobody here and holds no role. So is one with two
+  // clients and nothing to say which, and one whose register cannot be read.
+  private clientOfAgent(name: string, issuedTo: string): string {
+    const { log } = this.deps;
+    log.debug("Entering DelegationPolicy.clientOfAgent().");
+    let out = '';
+    try {
+      const agents = require('./agents');
+      const id = name.replace(/^urn:uuid:/i, '').toLowerCase();
+      const own = function (one: string): boolean {
+        return !!one &&
+          String(agents.holderOfClient(one)).toLowerCase() === id;
+      };
+      const named = issuedTo.replace(/^urn:sts:client:/, '');
+      const usable = (own(named) ? [named]
+        : agents.clientsOf(id, Date.now())).filter(function (one: string):
+          boolean {
+        return own(one) && !agents.oauthClientBlock(one);
+      });
+      out = usable.length === 1 ? String(usable[0]) : '';
+    } catch (e) {
+      log.debug("Caught in DelegationPolicy.clientOfAgent(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving DelegationPolicy.clientOfAgent(). " + !!out);
+    return out;
+  }
+
   /**
    * Whether the register holds this agent id. No `agentStore` function,
    * or a throw, fails closed. A null entry is not an agent.
@@ -999,9 +1047,9 @@ class DelegationPolicy {
           : 'Nothing allows this delegation to ' + target + ': the actor ' +
             'must be the application ' + (question.protocol === 'WS-Trust'
               ? 'the token inside <wst14:ActAs> was issued for'
-              : 'the subject token was issued for') + ' or ' +
-            'the target, and that application must delegate to the ' +
-            'target (appAllowedToDelegateTo on it, or ' +
+              : 'the subject token was issued for') + ', the ' +
+            'target, or one the target accepts, and that application must ' +
+            'delegate to the target (appAllowedToDelegateTo on it, or ' +
             'appAllowedToActOnBehalfOf on the target).'),
       // #430: across a Kerberos trust.
       'trust-disabled': 'The trust with ' + String((facts.trust || {})

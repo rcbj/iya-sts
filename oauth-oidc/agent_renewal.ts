@@ -327,7 +327,7 @@ class AgentRenewal {
    * @param audiences - what the token is for
    * @returns each scope, or the identifier of the permission it is
    */
-  private static identifiers(scopes: string[], audiences: string[]):
+  static identifiers(scopes: string[], audiences: string[]):
       string[] {
     log.debug("Entering AgentRenewal.identifiers().");
     const applications = require('../common/applications');

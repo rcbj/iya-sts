@@ -157,7 +157,9 @@ async function registered(s) {
     hidden: { action: 'register' }, values: { name: name,
       profile: 'id-jag', issuer: s.issuers[LOGIN].issuer,
       jwks: JSON.stringify(s.issuers[LOGIN].jwks), federation: LOGIN,
-      scopes: 'orders.read orders.approve', audiences: s.audience } });
+      audiences: s.audience,
+      scopes: s.permissions(s.audience, ['orders.read', 'orders.approve'])
+        .join(' ') } });
   const problem = (await security.told()).error;
   assert.strictEqual(problem, '', 'the issuer was refused: ' + problem);
   await security.open(PLATFORMS);
@@ -208,7 +210,8 @@ async function scenario(s) {
   // Behind a gateway with a key of its own that grant is to the gateway, and
   // the agent needs one of its own to be issued anything.
   const own = !direct ? grant.id : await s.people.alice.grant({
-    agent: s.agents.procurement.urn, scopes: 'orders.read',
+    agent: s.agents.procurement.urn,
+    scopes: s.permissions(s.audience, ['orders.read']),
     audiences: s.audience, operations: 'read', expiresInDays: 1 });
   await s.step({ number: 'C', say: 'Alice let the supplier\'s agent read ' +
     'purchase orders for one day.',
@@ -329,7 +332,7 @@ async function notTheirs(s, who) {
     grant_type: EXCHANGE, requested_token_type: ID_JAG,
     subject_token: who.token, client_id: s.agents.procurement.client,
     audience: s.metadata.issuer, resource: s.audience,
-    scope: 'orders.read' });
+    scope: s.permissions(s.audience, ['orders.read'])[0] });
   assert.ok(got.json.access_token, got.text.slice(0, 300));
   const at = s.gateway.place(s, s.services.orders);
   const tokens = { 'her identity token there': who.token,

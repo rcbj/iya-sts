@@ -599,6 +599,14 @@
     "en": "21f9222f943ec85a",
     "text": "Ein verlorenes oder gestohlenes Hardware-Token wurde von einem Administrator entsperrt"
   },
+  "audit.actions.hardware-token.merge.label": {
+    "en": "1818ef5b269a52cd",
+    "text": "Zwei Einträge eines Hardware-Tokens für dasselbe Gerät wurden von einem Administrator zusammengeführt"
+  },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "Der Hersteller eines Hardware-Tokens wurde von einem Administrator angegeben"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Ein Hardware-Token wurde vom Eintrag einer Person entfernt, und ihre Anmeldedaten darauf verließen das Register"
@@ -614,6 +622,10 @@
   "audit.actions.oath-token.assign.label": {
     "en": "19b678e9bbc10747",
     "text": "Ein importiertes OATH-Token wurde einer Person zugewiesen oder von ihr beansprucht"
+  },
+  "audit.actions.oath-token.name-maker.label": {
+    "en": "53a1336931dff83c",
+    "text": "Der Hersteller eines importierten OATH-Tokens wurde von einem Administrator angegeben"
   },
   "audit.actions.oath-token.claim.label": {
     "en": "5c54ac8752e21682",
