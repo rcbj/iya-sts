@@ -137,7 +137,7 @@ const NOTICE_ROWS = {
   // The key is random, so a deleted row is never written again.
   tombstone: true,
   indexBy: function (row: NoticeRow): string[] {
-    return ['person:' + row.person];
+    return ['person:' + row.person, AgentStore.hourOf(row.at)];
   },
   // A notice is written once and never changed.
   mergeRow: function (mine: NoticeRow, _theirs: NoticeRow): NoticeRow {
@@ -318,24 +318,22 @@ class AgentNotices {
 
   /**
    * Room for one more notice: the person's oldest go at their cap, and the
-   * realm's oldest tenth at the realm's.
+   * realm's oldest at the realm's.
    *
    * @param person - the person's key
    */
   private makeRoom(person: string): void {
-    const { log, store } = this.deps;
+    const { log, store, now } = this.deps;
     log.debug("Entering AgentNotices.makeRoom().");
     this.newestFirst(person).slice(AgentNotices.PERSON_CAP - 1)
       .forEach(function (row) {
         store.remove(row.id);
       });
     if (store.size() >= AgentNotices.REALM_CAP) {
-      store.all().sort(function (a, b) {
-        return a.at - b.at;
-      }).slice(0, Math.ceil(AgentNotices.REALM_CAP / 10))
-        .forEach(function (row) {
-          store.remove(row.id);
-        });
+      store.oldest(now() - RETAIN_MS - DAY_MS, now(),
+        AgentStore.batchOf(AgentNotices.REALM_CAP)).forEach(function (key) {
+        store.remove(key);
+      });
     }
     log.debug("Leaving AgentNotices.makeRoom().");
   }

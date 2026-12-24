@@ -3501,10 +3501,8 @@ class GnapGrants {
     }
     let relationship: any = null;
     if (agentId) {
-      const personUrn = agentFromSub ? '' : String(sub || '');
-      relationship = delegatingAgent ?
-        this.relationshipFor(agentId, '', delegatingAgent) :
-        this.relationshipFor(agentId, username, personUrn);
+      relationship = this.relationshipFor(agentId, delegatingAgent,
+                                          existing);
       if (!relationship) {
         relationship = require('../oauth-oidc/agent_exchange').onward(
           existing || {}, agentId);
@@ -3912,52 +3910,30 @@ class GnapGrants {
   }
 
   /**
-   * The one live relationship this agent is the delegate of.
+   * The live relationship from whom the original token is about, to this
+   * agent.
    *
-   * The rows are this delegate's index, not the whole store.
-   * The person's name wins when several rows name the agent. A
-   * person who is not that row's delegator does not take it. One
-   * row and no person is that row. Several, or none that match, is
-   * none: guessing a relationship would issue its scopes.
-   * `authority` on the index answer grants nothing and is not
-   * copied onto the row.
+   * They are an agent, the person who owns the resource, or, on a grant no
+   * person was asked for, the client that asked for itself. A person and a
+   * client may have one name, so the token's record says which. None is
+   * none: the agent's one relationship with somebody else is not theirs.
    *
-   * @param agentId - the agent, asked of the index as this text
-   * @param username - the resource owner's name
-   * @param personUrn - a subject urn that is not the agent
+   * @param agentId - the agent
+   * @param delegatingAgent - the agent the original token names, or ''
+   * @param existing - the original token's record
    * @returns the relationship, or null
    */
-  private relationshipFor(agentId, username, personUrn) {
+  private relationshipFor(agentId, delegatingAgent, existing) {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.relationshipFor().");
     let row = null;
     try {
-      const agents = require('../common/agents');
-      const delegations = require('../common/agent_delegations');
-      const who = agents.person(String(username || ''));
-      const personDn = who && who.kind === 'person' ?
-        String(who.dn || '') : '';
-      // This delegate only. Listing the store reads every
-      // relationship. The text is not stripped to a uuid, and a
-      // failure does not fall back to the store.
-      const found = delegations.delegatorsOf(agentId);
-      const rows = found && Array.isArray(found.relationships) ?
-        found.relationships : [];
-      // Matched by its names. Which of them stands now is asked of the
-      // register, and one that does not is no relationship.
-      const own = rows.filter((one) => !!one &&
-        this.delegateMatches(one.delegate, agentId));
-      const wanted = own.filter(function (one) {
-        const delegator = String(one.delegator || '');
-        return (!!personDn && delegator === personDn) ||
-          (!!personUrn && delegator === personUrn);
-      });
-      const live = (wanted.length || personDn || personUrn ? wanted : own)
-        .map(function (one) {
-          const lived = delegations.liveById(one.id);
-          return lived && lived.ok === true ? lived.relationship : null;
-        }).filter(Boolean);
-      row = live.length === 1 ? live[0] : null;
+      const TokenParty = require('../common/token_party');
+      const from = delegatingAgent ||
+        TokenParty.dnOf(TokenParty.of(existing));
+      const hop = from ? require('../common/agent_delegations')
+        .live(from, agentId) : null;
+      row = hop && hop.ok === true ? hop.relationship : null;
     } catch (e) {
       // A failed read is no relationship. It is not a refusal, and
       // the throw must not escape onto the derivation.

@@ -1788,8 +1788,10 @@ function touchDirectory(dn, after, how) {
   // writers of one `stored` entry) pass `stored.dn`, so a burst of
   // sign-ins leaves every other container's clock alone — the policy
   // repository's revision cache (`xacml_store.ts`'s `policyGeneration()`)
-  // among them. What still says nothing — the seed, an LDAP modify, the
-  // deletes of an admin's acts — is rare and moves every clock: never stale.
+  // among them. So does every delete of one entry (#3028): the next token
+  // request would read both agent registers whole. What still says nothing —
+  // the seed, a rename, a realm restored or removed — is rare and moves every
+  // clock: never stale.
   if (dn === undefined || dn === null || dn === '') {
     noteWriteAnywhere();
     // A writer that does not say where may have moved a UUID (#351; see the
@@ -3318,7 +3320,8 @@ function noteUsernameIndexPut(stored, hadNames, wasCurrent) {
 //
 // So the clock is PER CONTAINER: a write records the version against every
 // ancestor of the DN it landed on, and a listing of `ou=policies` is current
-// until something is written under `ou=policies`. Creating five thousand people
+// until something is written under `ou=policies`, and is then brought up to
+// date by that entry alone (`currentListing()`, #3028). Creating five thousand people
 // bumps `ou=users` and the realm root five thousand times and does not touch
 // the policy container once.
 //
@@ -3346,17 +3349,19 @@ const subtreeClocks = realms.keyed(function () {
 // `dirty` holds the entries written since the last lookup, and only those
 // are read again. `bySlot` maps a reference to entry keys, `byKey` an entry
 // to its references, `unreadable` an entry to the text nothing could parse,
-// `kinds` how many references of each kind are recorded.
+// `kinds` how many references of each kind are recorded, and `present` every
+// entry there is.
 const agentIndexes = realms.keyed(function () {
   // `lasting` holds the agents that have not ended and never expire, and
   // `expiring` the others that have not ended, by the hour they expire in.
   return { container: '', all: true, dirty: new Set(), builds: 0,
            bySlot: new Map(), byKey: new Map(), unreadable: new Map(),
            kinds: new Map(), lasting: new Set(), expiring: new Map(),
-           hourOf: new Map() };
+           hourOf: new Map(), present: new Set() };
 });
 
 const agentIndexCount = cacheRegistry.counter('ldap.agent-index');
+const delegationIndexCount = cacheRegistry.counter('ldap.delegation-index');
 
 // An entry under `ou=agents` was written, replaced or removed, here or by
 // another process whose change this one applied.
@@ -3368,15 +3373,62 @@ function noteAgentIndexTouched(key) {
   log.debug("Leaving noteAgentIndexTouched().");
 }
 
+// One entry under a container that has a listing was written. The listing is
+// brought up to date by it at the next read (`currentListing()`), so a write
+// under `ou=applications` costs that entry and not a walk of the directory.
+function noteListingChange(listings, container, key) {
+  log.debug("Entering noteListingChange().");
+  const held = listings.get(container);
+  if (held) {
+    held.changed.add(key);
+    if (held.changed.size > LdapProperties.MAX_LISTING_CHANGES) {
+      listings.delete(container);
+    }
+  }
+  log.debug("Leaving noteListingChange().");
+}
+
+// The rows of a listing, with the entries written since it was read taken
+// from the store again. Null when a write since then did not say where, and
+// the container is walked. The array handed out is not changed afterwards.
+function currentListing(held, version, everywhere) {
+  log.debug("Entering currentListing().");
+  if (!held || everywhere > held.version) {
+    log.debug("Leaving currentListing(). To be walked.");
+    return null;
+  }
+  if (held.version !== version) {
+    let moved = false;
+    held.changed.forEach(function (key) {
+      const stored = entries.get(key);
+      if (stored !== held.byKey.get(key)) {
+        moved = true;
+        if (stored) {
+          held.byKey.set(key, stored);
+        } else {
+          held.byKey.delete(key);
+        }
+      }
+    });
+    held.changed.clear();
+    held.rows = moved ? Array.from(held.byKey.values()) : held.rows;
+    held.version = version;
+  }
+  log.debug("Leaving currentListing(). " + held.rows.length);
+  return held.rows;
+}
+
 function noteWriteUnder(dn) {
   log.debug("Entering noteWriteUnder().");
   const clock = subtreeClocks();
-  let key = normalizeDn(dn);
+  const written = normalizeDn(dn);
+  let key = written;
   noteAgentIndexTouched(key);
   let comma = key.indexOf(',');
   while (comma >= 0) {
     key = key.slice(comma + 1);
     clock.containers.set(key, directoryVersion);
+    noteListingChange(clock.listings, key, written);
     comma = key.indexOf(',');
   }
   log.debug("Leaving noteWriteUnder().");
@@ -3440,24 +3492,28 @@ function entriesUnder(containerDn) {
   }
   const clock = subtreeClocks();
   const version = subtreeVersion(containerDn);
-  const hit = clock.listings.get(key);
-  if (hit && hit.version === version) {
+  const kept = currentListing(clock.listings.get(key), version,
+                              clock.everywhere);
+  if (kept) {
     listingCount.hit();
-    log.debug('Leaving entriesUnder(). ' + hit.rows.length + ' cached row(s).');
-    return hit.rows;
+    log.debug('Leaving entriesUnder(). ' + kept.length + ' cached row(s).');
+    return kept;
   }
   listingCount.miss();
-  const rows = [];
+  const byKey = new Map();
   eachResidentEntry(function (stored) {
-    if (isUnder(stored.dn, containerDn) && normalizeDn(stored.dn) !== key) {
-      rows.push(stored);
+    const at = normalizeDn(stored.dn);
+    if (at !== key && isUnder(stored.dn, containerDn)) {
+      byKey.set(at, stored);
     }
   });
+  const rows = Array.from(byKey.values());
   if (!clock.listings.has(key)) {
     cacheRegistry.makeRoom(clock.listings, MAX_SUBTREE_LISTINGS,
                            { counter: listingCount });
   }
-  clock.listings.set(key, { version: version, rows: rows });
+  clock.listings.set(key, { version: version, rows: rows, byKey: byKey,
+                            changed: new Set() });
   log.debug('Leaving entriesUnder(). ' + rows.length + ' row(s), walked.');
   return rows;
 }
@@ -3517,11 +3573,12 @@ function countUnderContainer(containerDn) {
       return counted;
     }
   }
-  const held = subtreeClocks().listings.get(key);
-  if (held && held.version === subtreeVersion(containerDn)) {
-    log.debug('Leaving countUnderContainer(). ' + held.rows.length +
+  const held = currentListing(subtreeClocks().listings.get(key),
+    subtreeVersion(containerDn), subtreeClocks().everywhere);
+  if (held) {
+    log.debug('Leaving countUnderContainer(). ' + held.length +
               ', the cached listing.');
-    return held.rows.length;
+    return held.length;
   }
   const suffix = ',' + key;
   let n = 0;
@@ -3974,6 +4031,7 @@ function delegationIndex() {
     cache.index = index;
     cache.container = container;
     cache.marked.clear();
+    delegationIndexCount.miss();
     log.debug('Leaving delegationIndex(). Built.');
     return index;
   }
@@ -3981,6 +4039,7 @@ function delegationIndex() {
     fileDelegation(cache.index, key, entries.get(key) || null);
   });
   cache.marked.clear();
+  delegationIndexCount.hit();
   log.debug('Leaving delegationIndex().');
   return cache.index;
 }
@@ -14140,6 +14199,22 @@ const CREDENTIAL_ATTRIBUTE_DOORS = {
   // #1955 P5: a YubiKey OTP's public identity and sealed AES key.
   stsyubiotpcredential: '/portal/mfa, or /admin/hardware-tokens (assign)',
   stsbackupcodes: '/portal/mfa, or /admin/users (clear)',
+  // A person's OpenPGP key (#3189): stored only once the key has signed a
+  // challenge (#1955), with the record of which key proved it and what a
+  // YubiKey attested (#3148). Written by hand it would be published, and
+  // mail encrypted to it, for a key nobody proved. The classical key kept
+  // beside a post-quantum one (#2009) is published too, so it is here as
+  // well. `stsMailEncryption` is a choice and `userSMIMECertificate` has
+  // this socket for one of its doors: neither is.
+  stsopenpgpkey: 'the OpenPGP tab of /portal/tokens-and-keys, or ' +
+    '/admin/users (OpenPGP and S/MIME)',
+  stsopenpgpfingerprint: 'the doors of stsOpenPgpKey, with which it is ' +
+    'written',
+  stsopenpgpkeyinfo: 'the doors of stsOpenPgpKey, with which it is written',
+  stsopenpgpclassicalkey: 'the doors of stsOpenPgpKey; it is kept when a ' +
+    'post-quantum key replaces a classical one',
+  stsopenpgpclassicalkeyinfo: 'the doors of stsOpenPgpKey, with whose ' +
+    'classical key it is written',
   stsapppassword: '/portal/app-passwords, or /admin/users',
   hobapublickey: 'the SCIM HOBA registration (/scim/v2 with Hobareg)',
   stsselfissuedsubject: '/portal/self-issued, or /admin/users',
@@ -15568,7 +15643,7 @@ function deleteKerberosTrustEntry(cn) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving deleteKerberosTrustEntry().');
   return true;
 }
@@ -15625,7 +15700,7 @@ function deleteClaimProviderEntry(cn) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving deleteClaimProviderEntry().');
   return true;
 }
@@ -15685,7 +15760,7 @@ function deleteAttributeSourceEntry(cn) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving deleteAttributeSourceEntry().');
   return true;
 }
@@ -16265,7 +16340,7 @@ function deleteDeviceEntry(id) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   // Any entry may be a group's member, a device included, so its DN goes
   // too (#2767): left there, /admin/groups reports a member naming nothing.
   forgetGroupMemberships(stored.dn, 'a device delete');
@@ -16619,7 +16694,7 @@ function deleteOidfedEntry(cn) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving deleteOidfedEntry().');
   return true;
 }
@@ -16664,15 +16739,6 @@ function agentEntryIds() {
   return out;
 }
 
-// Whether the realm has an agent. The listing is kept until a write under
-// the container.
-function hasAgentEntries() {
-  log.debug('Entering hasAgentEntries().');
-  const any = entriesUnder(agentsDn()).length > 0;
-  log.debug('Leaving hasAgentEntries(). ' + any);
-  return any;
-}
-
 // One agent by the cn this service assigned, without copying the
 // register. The container is not an agent. Nothing at that DN is null.
 function readAgentEntry(cn) {
@@ -16707,6 +16773,7 @@ function agentIndexNow(describe) {
     });
     cache.dirty = new Set(keys.concat(Array.from(cache.byKey.keys()),
                                       Array.from(cache.unreadable.keys()),
+                                      Array.from(cache.present),
                                       Array.from(cache.lasting),
                                       Array.from(cache.hourOf.keys())));
     cache.all = false;
@@ -16730,6 +16797,16 @@ function anyAgentReference(kind, describe) {
   const cache = agentIndexNow(describe);
   const yes = cache.unreadable.size > 0 || (cache.kinds.get(kind) || 0) > 0;
   log.debug('Leaving anyAgentReference(). ' + yes);
+  return yes;
+}
+
+// Whether the realm has any entry under `ou=agents`, one nobody can read
+// included. From the same index: walking the container at every evaluation
+// after a write there would read the whole register (#3028).
+function anyAgentEntry(describe) {
+  log.debug('Entering anyAgentEntry().');
+  const yes = agentIndexNow(describe).present.size > 0;
+  log.debug('Leaving anyAgentEntry(). ' + yes);
   return yes;
 }
 
@@ -16843,6 +16920,11 @@ function refreshAgentIndexEntry(cache, container, key, describe) {
   const stored = key !== container && isUnder(key, container)
     ? entries.get(key) : null;
   const told = stored ? describe(copiedDeviceEntry(stored)) : { slots: [] };
+  if (stored) {
+    cache.present.add(key);
+  } else {
+    cache.present.delete(key);
+  }
   fileAgentPresence(cache, key, told.until || 0);
   if (!told.slots) {
     cache.unreadable.set(key, String(told.raw || ''));
@@ -17453,12 +17535,12 @@ if (typeof credentials.setDirectory === 'function') {
     // The agent register (#3028), checked where it is used. Resident,
     // like the OpenID Federation register: an identity of its own.
     listAgentEntries: listAgentEntries,
-    hasAgentEntries: hasAgentEntries,
     agentEntryIds: agentEntryIds,
     readAgentEntry: readAgentEntry,
     agentEntriesBySlot: agentEntriesBySlot,
     presentAgentCount: presentAgentCount,
     anyAgentReference: anyAgentReference,
+    anyAgentEntry: anyAgentEntry,
     writeAgentEntry: writeAgentEntry,
     isAgentDn: isAgentDn,
     resolveAgentPerson: resolveAgentPerson,
@@ -27637,7 +27719,7 @@ function deleteApplicationEntry(identifier, options) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   auditDirectory('entry.delete', stored.dn, stored.attributes, false);
   noteApplicationRemoved(stored, 'the application registry');
   log.debug('Leaving deleteApplicationEntry(). ' + entries.size + ' ' +
@@ -27844,7 +27926,7 @@ function deleteFederationEntry(id) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   auditFederationDirectory('entry.delete', stored.dn, stored.attributes, false);
   log.debug('Leaving deleteFederationEntry(). ' + entries.size + ' ' +
       'entry/entries left.');
@@ -28090,7 +28172,7 @@ function deletePolicy(name) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   auditPolicyDirectory('entry.delete', stored.dn, stored.attributes, false);
   // A policy deleted decides nothing any more (#2321).
   notePolicyWrite(stored.dn, stored.attributes, {});
@@ -28202,7 +28284,7 @@ function deleteRole(name) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   auditPolicyDirectory('entry.delete', stored.dn, stored.attributes, false);
   noteRoleChange(stored.dn, stored.attributes, {});
   log.debug('Leaving deleteRole(). ' + entries.size + ' entry/entries left.');
@@ -28284,7 +28366,7 @@ function deletePasswordPolicy(name) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   auditPolicyDirectory('entry.delete', stored.dn, stored.attributes, false);
   log.debug('Leaving deletePasswordPolicy(). ' + entries.size +
             ' entry/entries left.');
@@ -28356,7 +28438,7 @@ function deleteAuthnPolicy(name) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   auditPolicyDirectory('entry.delete', stored.dn, stored.attributes, false);
   log.debug('Leaving deleteAuthnPolicy(). ' + entries.size +
             ' entry/entries left.');
@@ -28429,7 +28511,7 @@ function deleteServiceAccountPolicy(name) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   auditPolicyDirectory('entry.delete', stored.dn, stored.attributes, false);
   log.debug('Leaving deleteServiceAccountPolicy(). ' + entries.size +
             ' entry/entries left.');
@@ -28500,7 +28582,7 @@ function deletePasskeyPolicy(name) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   auditPolicyDirectory('entry.delete', stored.dn, stored.attributes, false);
   log.debug('Leaving deletePasskeyPolicy(). ' + entries.size +
             ' entry/entries left.');
@@ -28571,7 +28653,7 @@ function deleteLocalePolicy(name) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   auditPolicyDirectory('entry.delete', stored.dn, stored.attributes, false);
   log.debug('Leaving deleteLocalePolicy(). ' + entries.size +
             ' entry/entries left.');
@@ -29744,7 +29826,7 @@ function deletePep(name) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   auditPolicyDirectory('entry.delete', stored.dn, stored.attributes, false);
   log.debug('Leaving deletePep(). ' + entries.size + ' entry/entries left.');
   return true;
@@ -30524,7 +30606,7 @@ function spiffeDelete(containerDn, attributeName, identifier) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   spiffeAuditDirectory('entry.delete', stored.dn, stored.attributes, false);
   // A REGISTRATION DELETED AND MADE AGAIN UNDER ITS ID INHERITS NO GROUP
   // (#2767, #1612's rule): its id is the last RDN of its DN, and a caller may
@@ -34548,7 +34630,7 @@ function deleteGroupEntry(dn) {
     return rosterRefusal;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   noteMembershipChange(stored.dn, stored.attributes, {});
   // OUT OF EVERY GROUP AND ROLE THAT NAMED IT (2026-11-10, #1612),
   // removePersonEntry()'s reason: a group may be another group's member, and a
@@ -36759,6 +36841,33 @@ function describeDirectoryCaches() {
     }
   });
   cacheRegistry.register({
+    name: 'ldap.delegation-index',
+    title: 'Directory delegation index',
+    description: 'The delegation relationships by whom each names, so a ' +
+      'token request finds one without reading every entry under ' +
+      'ou=delegations (#3028).',
+    owner: 'ldap/ldap_server.js',
+    scope: 'realm',
+    maxEntries: oneIndexPerRealm,
+    bound: indexBound,
+    settings: ['ldap.maxEntries'],
+    lifetime: function () {
+      return 'An entry is read again at the first lookup after it was ' +
+        'written, in every process. One index per realm.';
+    },
+    entries: function () {
+      const out = [];
+      delegationIndexes.existing().forEach(function (cache, id) {
+        if (cache.index) {
+          out.push({ realm: id, key: 'ou=delegations', validUntil: null,
+                     valid: !cache.marked.size,
+                     basis: 'ou=delegations writes' });
+        }
+      });
+      return out;
+    }
+  });
+  cacheRegistry.register({
     name: 'ldap.subtree-listings',
     title: 'Directory container listings',
     description: 'The entries under a container (applications, ' +
@@ -36772,8 +36881,8 @@ function describeDirectoryCaches() {
     bound: 'Enforced: ' + MAX_SUBTREE_LISTINGS + ' container listings per ' +
       'realm, the oldest dropped and walked again when next asked for.',
     lifetime: function () {
-      return 'Until an entry under the container is added, removed or ' +
-        'written without naming where; one entry per container listed.';
+      return 'Until something is written without naming where. An entry ' +
+        'written under the container is read again on its own.';
     },
     entries: function () {
       const out = [];
@@ -36784,7 +36893,7 @@ function describeDirectoryCaches() {
             key: container + ' (' + held.rows.length + ' entries)',
             validUntil: null,
             valid: inRealmById(id, function () {
-              return held.version === subtreeVersion(container);
+              return held.version >= clock.everywhere;
             }),
             basis: 'subtree version'
           });

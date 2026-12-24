@@ -351,6 +351,13 @@ const JOBS = [
   { file: 'sts_agent_token.js',          browser: false, local: true },
   { file: 'sts_agent_gnap.js',           browser: false, local: true },
   { file: 'sts_agent_wstrust.js',        browser: false, local: true },
+  // THE LONGEST CHAIN, AND A TOKEN AT ITS END (#3028, section 21): as many
+  // agents as a delegation may be deep, each exchanging the token of the one
+  // before it. The last token names them all, and one delegation revoked in
+  // the middle ends it. `local: true`: the relationships are ours. The realm
+  // is removed.
+  { file: 'sts_agent_longest_chain.js',  browser: false, local: true,
+    timeoutMs: 600000 },
   // THE SCIM AGENT RESOURCE (#3028, section 20). Off by default. On, it is
   // the register's own acts: scim:write alone changes nothing, the owner
   // changes the one agent, and an agent holding ADMIN_WRITE changes neither

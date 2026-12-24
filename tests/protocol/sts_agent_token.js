@@ -56,6 +56,9 @@
 // 20. A client that held tokens for a person and for itself is recorded on an
 //    agent. From then on none of them is active, refreshed, exchanged or
 //    answered by UserInfo, and a code from before is not redeemed.
+// 21. A person and an application of one name are two parties: the
+//    delegation of one is not used for a token about the other, and the
+//    application's own token is served on its own delegation.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -846,6 +849,44 @@ async function ownClient() {
   log.debug('Leaving ownClient().');
 }
 
+async function namesakes() {
+  log.debug('Entering namesakes().');
+  await application(ALICE, { oauthAudience: ['https://' + ALICE +
+    '.example.com'], oauthGrantType: ['client_credentials'] });
+  const dn = 'cn=' + ALICE + ',ou=applications,' +
+    world.alice.replace(/^[^,]+,[^,]+,/, '');
+  const terms = { scopes: [READ], heldScopes: [READ],
+    audiences: [AUDIENCE] };
+  const hers = await agentClient('hers');
+  const its = await agentClient('its');
+  await kit.host(BASE, world.alice, hers.client);
+  await kit.host(BASE, world.alice, its.client);
+  await kit.delegate(BASE, world.alice, hers.urn, world.alice, terms);
+  const own = await kit.delegate(BASE, dn, its.urn, world.alice, terms);
+  const about = async function () {
+    return issued(await token(ALICE, { grant_type: 'client_credentials',
+      scope: READ, resource: AUDIENCE }), 'the application\'s own token');
+  };
+  const refused = refusal(HttpStatus.BAD_REQUEST, 'invalid_request');
+  const person = await signIn();
+  const service = await about();
+  await kit.refusedAs(BASE, 'STS-AGENT-0105', function () {
+    return exchange(hers.client, service);
+  }, refused);
+  await kit.refusedAs(BASE, 'STS-AGENT-0105', function () {
+    return exchange(its.client, person);
+  }, refused);
+  job.check('21. a delegation is not used for its maker\'s namesake',
+    function () {});
+  issued(await exchange(hers.client, person), 'the person\'s own');
+  const seen = await introspect(issued(await exchange(its.client, service),
+    'the application\'s own'));
+  job.check('21. and each is served on its own', function () {
+    assert.strictEqual(seen.relationshipId, own.id);
+  });
+  log.debug('Leaving namesakes().');
+}
+
 async function many() {
   log.debug('Entering many().');
   let last = null;
@@ -1279,6 +1320,7 @@ async function main() {
   await whoIsAnAgent();
   await held();
   await ownClient();
+  await namesakes();
   await readAgain();
   await heldNow();
   await parentRevoked();
@@ -1287,7 +1329,7 @@ async function main() {
   await many();
   await formerly();
   await stopped();
-  assert.ok(job.checks >= 78, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 80, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

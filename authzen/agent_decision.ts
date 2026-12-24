@@ -155,8 +155,7 @@ class AgentDecision {
         return require('../common/agent_approvals');
       },
       hasAgents: function (): boolean {
-        return require('../common/credentials')
-          .agentStore('hasAgentEntries', []) === true;
+        return require('../common/agents').anyAgent();
       }
     };
   }
@@ -379,25 +378,6 @@ class AgentDecision {
   }
 
   /**
-   * The newest live session of one delegation.
-   *
-   * @param uuid - the agent
-   * @param relationshipId - the delegation
-   * @returns the session's id, or '' when it has none
-   */
-  private sessionOf(uuid: string, relationshipId: string): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentDecision.sessionOf().");
-    const listed = this.deps.sessions().forAgent(URN + uuid);
-    const live = ((listed && listed.sessions) || []).filter(
-      function (one: Json): boolean {
-        return one.live === true && one.delegationId === relationshipId;
-      });
-    log.debug("Leaving AgentDecision.sessionOf(). " + live.length);
-    return live.length ? String(live[live.length - 1].id) : '';
-  }
-
-  /**
    * What the delegation's approval says of this question. It looks and does
    * not spend: the token exchange that follows is what spends one.
    *
@@ -453,7 +433,8 @@ class AgentDecision {
       throw new Refusal('STS-AGENT-0439', 'the delegation named is not a ' +
         'live delegation to this agent');
     }
-    const sessionId = String(named.session || this.sessionOf(uuid, id));
+    const sessionId = String(named.session ||
+      this.deps.sessions().newestOf(URN + uuid, id));
     // The enforcement point's own host as well, where it is on one.
     const host = caller && caller.clientId ? String(
       this.deps.hosts().hostForClient(String(caller.clientId)) || '') : '';

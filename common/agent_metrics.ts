@@ -249,10 +249,12 @@ class AgentMetrics {
     const held = sessions.get(session);
     if (!held && sessions.size >= SESSION_CAP) {
       // The oldest session. What a host has dropped is not one (`dropped()`).
-      const oldest = Array.from(sessions.keys()).find(function (key) {
-        return key.indexOf(HOST) !== 0;
-      });
-      sessions.delete(String(oldest));
+      for (const key of sessions.keys()) {
+        if (key.indexOf(HOST) !== 0) {
+          sessions.delete(key);
+          break;
+        }
+      }
     }
     // A new object: an edit in place is never written down.
     const next = Object.assign({}, held || {});
@@ -403,7 +405,7 @@ class AgentMetrics {
     log.debug("Entering AgentMetrics.noteSeen().");
     const key = session + ' ' + agent;
     if (!seen.get(key)) {
-      if (seen.keys('session:' + session).length < SEEN_CAP &&
+      if (seen.count('session:' + session) < SEEN_CAP &&
           seen.size() < SEEN_REALM_CAP) {
         seen.put(key, { session: session, agent: agent, made: made });
       } else if (made) {
@@ -749,7 +751,7 @@ class AgentMetrics {
   seenIn(session: string): number {
     const { log, seen } = this.deps;
     log.debug("Entering AgentMetrics.seenIn().");
-    const n = seen.keys('session:' + session).length;
+    const n = seen.count('session:' + session);
     log.debug("Leaving AgentMetrics.seenIn(). " + n);
     return n;
   }

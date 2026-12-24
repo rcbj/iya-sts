@@ -271,30 +271,20 @@ class PortalAgentHosts {
     const { log } = this.deps;
     log.debug("Entering PortalAgentHosts.list().");
     const mine: Json[] = [];
-    let reported: Json = { hosts: [] };
+    let hosts: Json[] = [];
     try {
-      reported = this.deps.hosts().reports() || { hosts: [] };
+      hosts = this.deps.hosts().stewardedBy(person.keys || []);
     } catch (e) {
       log.debug("Caught in PortalAgentHosts.list(): " +
         ((e && e.message) || e));
     }
     const self = this;
-    (reported.hosts || []).forEach(function (one: Json): void {
-      let got: Json = { ok: false };
-      try {
-        got = self.deps.hosts().get(one.id);
-      } catch (e) {
-        log.debug("Caught in PortalAgentHosts.list(): " +
-          ((e && e.message) || e));
-      }
-      if (!got.ok) {
-        return;
-      }
-      const role = self.place(person, got.host);
+    hosts.forEach(function (host: Json): void {
+      const role = self.place(person, host);
       if (!role) {
         return;
       }
-      const row = self.shown(got.host);
+      const row = self.shown(host);
       row.role = role;
       mine.push(row);
     });

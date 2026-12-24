@@ -347,6 +347,11 @@ class CommonProperties {
   // common/hardware_tokens.ts: how long one run of the job that blocks the
   // devices reported lost before 1.3.0 reads on (#3147)
   static readonly OLD_LOSS_BUDGET_MS = 45000;
+  // common/hardware_tokens.ts: the records of one serial number read for the
+  // warning that another maker's is in use, since a maker may ship one
+  // number on every unit, and how many rows of a page ask at once (#3182)
+  static readonly SAME_SERIAL_READ = 20;
+  static readonly SAME_SERIAL_AT_ONCE = 4;
   // common/healthcheck_probe.js
   static readonly TIMEOUT_MS = 4000;
   // common/helpers.js
@@ -642,6 +647,9 @@ class CommonProperties {
   static readonly RETIRING_GRACE_MS = 30000;
   // common/realms.js
   static readonly PAGE_FROM_ROWS = 500;
+
+  /** The most rows a full agent register drops at one write (#3028). */
+  static readonly AGENT_STORE_BATCH = 100;
   // common/request_headers.ts and others
   static readonly MAX_NAME_SAID = 128;
   // common/request_phases.js and others

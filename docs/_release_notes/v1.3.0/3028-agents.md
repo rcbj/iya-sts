@@ -158,6 +158,10 @@ the service cannot answer. **A route of the reverse proxy that agents use now
 needs the PEP in `AUTHZEN_PEPS` with the application in its scope, and a
 delegation that lists the route's resource and action.**
 
+**An application can delegate to an agent as a person can.** The agent
+exchanges the application's own token, and the delegation used is always the
+one made by the party that token is about.
+
 A **Security Administrator** can register an outside agent platform: its
 issuer, its keys, who answers for it, and the most its agents may be given.
 A Workload Authorization Grant or an Identity Assertion Authorization Grant
@@ -231,3 +235,7 @@ configuration of each and what each one cannot do.
 Recording an OAuth client on an agent revokes the access and refresh tokens the
 client already holds, the ones people signed in to it for included, and is
 refused when they cannot be revoked. None of those tokens names the agent.
+
+**Upgrading.** `sts_origin`, `relationshipId` and `relationshipAncestors` are
+now names this service gives its own claims. A realm that configured a custom
+claim under one of them cannot save it again until it is renamed.

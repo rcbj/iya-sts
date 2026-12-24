@@ -311,10 +311,10 @@ class AgentRenewal {
       const owner = require('../common/agents').agentForOauthClient(clientId);
       allowed = !!owner && owner.ok === true && !owner.agentId;
       if (!allowed && owner && owner.agentId && username) {
-        const person = require('../common/delegation_policy')
-          .canonicalParty(username, false);
+        const person = require('../common/token_party').dnOf(
+          { kind: 'person', name: username });
         const hop = person ? require('../common/agent_delegations')
-          .live(String(person), String(owner.agentId)) : null;
+          .live(person, String(owner.agentId)) : null;
         allowed = !!hop && hop.ok === true;
       }
     } catch (e) {
