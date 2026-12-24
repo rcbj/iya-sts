@@ -106,9 +106,13 @@ pub enum Field {
     /// The lower-case name of an attribute an application has a value of,
     /// for the few that are asked for so ([`APPLICATION_HAS`]).
     ApplicationHas,
+    /// The web origin of a redirect URI ([`web_origin_of`]). Asked for as a
+    /// whole ([`Index::values`]) by the one page a client may frame, at
+    /// every load of it.
+    RedirectOrigin,
 }
 
-const FIELDS: usize = 24;
+const FIELDS: usize = 25;
 
 /// The attributes [`Field::ApplicationValue`] files. An application is
 /// looked for by each at a request, so none may cost the number of them.
@@ -142,6 +146,20 @@ pub fn permission_base_key(value: &str) -> String {
     } else {
         format!("{text}/")
     }
+}
+
+/// The attribute [`Field::RedirectOrigin`] files.
+const REDIRECT_URI: &str = "oauthredirecturi";
+
+/// `new URL(uri).origin` of an http(s) address; `''` for a private-use
+/// scheme and for what is no URL, neither of which has a web origin.
+// A HOT PATH: once per redirect URI of a restore, so no span.
+pub fn web_origin_of(uri: &str) -> String {
+    url::Url::parse(uri)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .map(|u| u.origin().ascii_serialization())
+        .unwrap_or_default()
 }
 
 /// The attribute [`Field::DecryptionKey`] files.
@@ -282,6 +300,18 @@ impl Index {
         self.beneath.get(key).copied().unwrap_or(0)
     }
 
+    /// Every value anything is filed under for a field, in no order, and the
+    /// keys of the entries under it.
+    // A HOT PATH, as `len()`.
+    pub fn values(
+        &self,
+        field: Field,
+    ) -> impl Iterator<Item = (&str, &[Arc<str>])> {
+        self.by[field as usize]
+            .iter()
+            .map(|(value, keys)| (&**value, keys.as_slice()))
+    }
+
     /// The keys of the entries filed under a value, already in the form its
     /// [`Field`] names.
     // A HOT PATH: every lookup of a person, so no span.
@@ -387,6 +417,9 @@ fn postings(entry: &Entry) -> Vec<Posting> {
             put(Field::DecryptionKey, handle);
         }
     }
+    for uri in entry.values(REDIRECT_URI) {
+        put(Field::RedirectOrigin, web_origin_of(uri));
+    }
     if Directory::is_service_account(&entry.attributes) {
         put(Field::ServiceAccount, "true".to_string());
     }
@@ -476,6 +509,14 @@ impl Entries {
     /// Whether anything is beneath a normalised DN. A hot path: no span.
     pub fn has_beneath(&self, key: &str) -> bool {
         self.index.beneath(key) > 0
+    }
+
+    /// [`Index::values`]. A hot path: no span.
+    pub(crate) fn filed(
+        &self,
+        field: Field,
+    ) -> impl Iterator<Item = (&str, &[Arc<str>])> {
+        self.index.values(field)
     }
 
     /// The entries filed under a value, in the store's order. A hot path:

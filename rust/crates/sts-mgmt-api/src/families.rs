@@ -57,7 +57,8 @@ impl FamilyPorts for NoFamilies {}
 /// Signals' do not: an act there signs on the crypto pool itself and waits
 /// for a push, and would hold the thread its own signature needs. Nor do
 /// SAML's, which wait for a service provider's metadata, and what writes as
-/// they do, or federation's, which dial a partner.
+/// they do, or federation's, which dial a partner; or a decision of an
+/// access request, which signs the approval on that pool.
 #[tracing::instrument(level = "debug")]
 pub fn acts_on_crypto(family: &str) -> bool {
     !matches!(
@@ -74,6 +75,7 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "devices"
             | "device-compliance"
             | "federation"
+            | "authzen-requests"
             | "uma"
     )
 }
@@ -132,6 +134,12 @@ pub fn family_of(path: &str) -> &'static str {
         "ldap/peps" => return "xacml",
         // The AuthZEN API's own tab, under the policies' path.
         "xacml/authzen" => return "authzen",
+        "xacml/authzen/approve-access-request"
+        | "xacml/authzen/deny-access-request"
+        | "xacml/authzen/revoke-access-request"
+        | "xacml/authzen/cancel-access-request" => {
+            return "authzen-requests";
+        }
         "applications/fga-enable"
         | "applications/fga-disable"
         | "applications/fga-create-policy"

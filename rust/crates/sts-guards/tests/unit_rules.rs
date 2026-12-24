@@ -162,6 +162,12 @@ const JOBS: &[(&str, &str)] = &[
         "a page of entries at a time, each a unit of its own",
     ),
     (
+        "bins/sts-runtime/src/family_authzen/requests/sweep.rs|job",
+        "each row by an update of its own; it stops when the run is no \
+         longer this node's, and a callback is sent on a background task, \
+         which is settled whatever becomes of the run",
+    ),
+    (
         "bins/sts-runtime/src/family_gnap.rs|expiry_job",
         "each row by a statement of its own: an ended grant is ended again \
          by the next run",

@@ -27,6 +27,7 @@ use sts_oauth::signin::{Begin, SignInHandOff as _};
 use super::people::Alone;
 use super::ports::{relationship, Persons, Rules};
 use super::start::served;
+use super::step_up::Wanted;
 use super::stores::NotTaken;
 use super::{answer, failed, Step, Turn};
 
@@ -46,6 +47,13 @@ pub(super) fn said(key: &'static str) -> Said {
 pub(super) fn told(key: &'static str, params: &[(&'static str, &str)]) -> Said {
     let params = params.iter().map(|(n, v)| (*n, json!(v))).collect();
     Said::Message(key, params)
+}
+
+/// What became of a sign-in that was let through.
+enum Begun {
+    Session(Json),
+    /// A second factor is to be proved here first.
+    StepUp(Wanted),
 }
 
 impl Turn<'_> {
@@ -122,10 +130,28 @@ impl Turn<'_> {
                 return self.begin_profile(record, result, &decision, asked);
             }
         }
-        let session = self.session(record, &result, &mapped, &decision)?;
+        let begun = self.session(record, &result, &mapped, &decision)?;
         drop(alone);
         drop(turn);
-        self.signed_in(record, &result, &mapped, &decision, &session)
+        self.began(record, result, &mapped, &decision, begun)
+    }
+
+    fn began(
+        &mut self,
+        record: &Record,
+        result: SignIn,
+        mapped: &Incoming,
+        decision: &Decision,
+        begun: Begun,
+    ) -> Step<Response> {
+        match begun {
+            Begun::Session(session) => {
+                self.signed_in(record, &result, mapped, decision, &session)
+            }
+            Begun::StepUp(wanted) => {
+                self.begin_step_up(record, result, decision, &wanted)
+            }
+        }
     }
 
     // Nobody else, at any node, is let in for the first time through this
@@ -381,10 +407,10 @@ impl Turn<'_> {
         if !held.link.is_empty() {
             decision.link = held.link.clone();
         }
-        let session = self.session(&record, &result, &mapped, &decision)?;
+        let begun = self.session(&record, &result, &mapped, &decision)?;
         drop(alone);
         drop(turn);
-        self.signed_in(&record, &result, &mapped, &decision, &session)
+        self.began(&record, result, &mapped, &decision, begun)
     }
 
     /// `heldSigner()`: what verified an answer that was held.
@@ -480,7 +506,7 @@ impl Turn<'_> {
         result: &SignIn,
         mapped: &Incoming,
         decision: &Decision,
-    ) -> Step<Json> {
+    ) -> Step<Begun> {
         let username = decision.username.as_str();
         let via = sign_in::via(record);
         let now = now_ms_f64() as i64;
@@ -491,6 +517,10 @@ impl Turn<'_> {
         let by = json!({ "kind": "federation", "id": record.id(),
                          "relationship": record.id() });
         detail.insert("credential".into(), by);
+        // A newcomer holds no factor here to step up with, and a step-up is
+        // asked for once.
+        let may_step_up = !decision.create && !result.stepped_up;
+        detail.insert("conditionalAccessCanStepUp".into(), json!(may_step_up));
         let no_session = |code| {
             Refused::new(
                 403,
@@ -558,7 +588,7 @@ impl Turn<'_> {
                 let held = Held::of(record, sid, one, now_ms_f64());
                 self.fed.stores.hold_refresh(&held);
             }
-            return Ok(session);
+            return Ok(Begun::Session(session));
         }
         let refused = detail
             .get("refusedWith")
@@ -580,6 +610,18 @@ impl Turn<'_> {
                 codes::STS_FED_0090,
                 told(why, &[("username", username)]),
             ));
+        }
+        let asked = |name: &str| detail.get(name).and_then(Json::as_str);
+        let on_risk = asked("riskStepUp")
+            .filter(|_| refused.starts_with("STS-RISK-"))
+            .unwrap_or("");
+        let on_access = refused == codes::STS_CA_0004.as_str()
+            && asked("conditionalAccessStepUp").is_some();
+        if may_step_up && (on_access || !on_risk.is_empty()) {
+            return Ok(Begun::StepUp(Wanted {
+                on_risk: on_risk.to_string(),
+                assessed: detail.get("risk").cloned().unwrap_or_default(),
+            }));
         }
         if refused.starts_with("STS-RISK-") || refused.starts_with("STS-CA-") {
             let code = errors::known(refused).unwrap_or(codes::STS_FED_0044);
