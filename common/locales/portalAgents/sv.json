@@ -92,7 +92,7 @@
   "delegation.agentId": "Agentens id",
   "delegation.agentHint": "Det id som agentens ägare gav dig.",
   "delegation.several": "Skilj flera åt med blanksteg.",
-  "delegation.scopes": "Omfång",
+  "delegation.scopes": "Omfattningar",
   "delegation.scopesHint": "Vad agenten får göra. För en behörighet till ett API anger du dess fullständiga identifierare, som API:ets ägare känner till. Skilj flera åt med blanksteg.",
   "delegation.audiences": "Målgrupper",
   "delegation.audiencesHint": "Var agenten får använda detta. Skilj flera åt med blanksteg. En tjänst som inte anges här avvisas.",
