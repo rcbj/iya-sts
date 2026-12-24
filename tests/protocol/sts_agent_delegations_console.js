@@ -219,7 +219,7 @@ async function one(who, w) {
   const leads = await count(who, 'a[href*="/admin/agents?agent=' +
     w.clerk.id + '"]');
   check('2. what was passed on from it', function () {
-    assert.deepStrictEqual(onward, [w.child]);
+    assert.deepStrictEqual(onward.slice().sort(), [w.child, w.held].sort());
   });
   check('2. its limits, and that nobody is asked', function () {
     assert.ok(limits.indexOf('ledger.read') >= 0 &&
