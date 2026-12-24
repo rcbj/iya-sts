@@ -34,6 +34,7 @@ mod people_tests;
 mod profile_tests;
 mod saml_tests;
 mod slo_tests;
+mod step_up_tests;
 mod told_tests;
 mod two_tests;
 

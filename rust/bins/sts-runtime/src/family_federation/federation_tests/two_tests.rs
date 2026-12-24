@@ -28,9 +28,10 @@ impl Run {
         two
     }
 
-    fn live(&self) -> usize {
+    /// How many sessions somebody is signed in to.
+    pub(super) fn live(&self) -> usize {
         let store = self.stack.signin.sessions.store().in_realm("default");
-        store.pick(|_, row| !row["user"].is_null()).len()
+        store.pick(|_, row| row["authenticated"] == true).len()
     }
 }
 
