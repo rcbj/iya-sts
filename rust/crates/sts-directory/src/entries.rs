@@ -115,7 +115,7 @@ pub enum Field {
     RedirectOrigin,
 }
 
-const FIELDS: usize = 25;
+const FIELDS: usize = Field::RedirectOrigin as usize + 1;
 
 /// The attributes [`Field::ApplicationValue`] files. An application is
 /// looked for by each at a request, so none may cost the number of them.
