@@ -3171,3 +3171,12 @@ with the accepted path beside each (10v–10ab), and (10am, 10an) a partner
 demanding nonces at the push, the token request, the refresh and UserInfo
 with no assertion or request object jti sent twice and the two servers'
 nonces kept apart. 1h and 1i hold `STS-FED-0253`.
+
+## A sign-out asks after its signer too (2026-12-23)
+
+`federation_slo.ts`'s `signerRefusal()` asks the revocation verdict of the key a
+LogoutRequest, a LogoutResponse or a Logout Token verified against, as
+`federation_sp.ts` asks it of a sign-in (`STS-PKI-0129`), and before the message
+is spent, so a refusal does not use it up. An absent issuer and an unreadable
+`NotOnOrAfter` are refused. `tests/federation_signout.js` 2i-ii, 5g-ii, 5g-iii
+and 5h-ii.

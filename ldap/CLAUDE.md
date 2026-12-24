@@ -4720,3 +4720,11 @@ only through `writeProfilePhoto()`, which sets `pictureUrl` in the same act so a
 claim never names a photo the record does not. `noteAccountChange()` removes the
 row when the entry is deleted. `common/CLAUDE.md` (3db) argues the rest.
 
+
+## Two things a write or a policy says in its own words (2026-12-23)
+
+`pastedKeyRefusal()` refuses an add or a modify that puts a private key into an
+application attribute others read (`STS-REG-0382`), as the console does; a value
+already there can be taken off. `policyNames()` asks which groups a policy names
+of the parsed document, so an escaped or CDATA name is the name the PDP
+compares.

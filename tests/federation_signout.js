@@ -560,6 +560,19 @@ function childMain() {
            r.status + ' ' + r.text.slice(0, 200) + ' ' +
            JSON.stringify(marks.slice(since)));
     }
+    const keyStatus = require(ROOT + '/common/revocation_status');
+    const keyVerdictFor = keyStatus.registeredKeyVerdictFor;
+    keyStatus.registeredKeyVerdictFor = function () {
+      return Promise.resolve({ refused: true, why: 'It was revoked.' });
+    };
+    since = marks.length;
+    const byWithdrawn = await request('POST', bcUri, { form: {
+      logout_token: await partnerSigned(claims()) } });
+    keyStatus.registeredKeyVerdictFor = keyVerdictFor;
+    note(byWithdrawn.status === 400 &&
+         marked(since, 'STS-PKI-0129'),
+         '2i-ii. a token signed by a key its authority withdrew',
+         byWithdrawn.status + ' ' + byWithdrawn.text);
     setRel(REL, 'fedAcceptSignout', 'FALSE');
     since = marks.length;
     const refusedOff = await request('POST', bcUri, { form: {
@@ -695,8 +708,10 @@ function childMain() {
         'SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:' +
         'assertion" ID="' + id + '" Version="2.0" IssueInstant="' +
         (o.issueInstant || new Date().toISOString()) + '" Destination="' +
-        (o.destination || samlSlo) + '"><saml:Issuer>' +
-        (o.issuer || PARTNER) + '</saml:Issuer><saml:NameID Format="urn:' +
+        (o.destination || samlSlo) + (o.notOnOrAfter ? '" NotOnOrAfter="' +
+        o.notOnOrAfter : '') + '"><saml:Issuer>' +
+        (o.issuer === undefined ? PARTNER : o.issuer) +
+        '</saml:Issuer><saml:NameID Format="urn:' +
         'oasis:names:tc:SAML:2.0:nameid-format:persistent">' + NAMEID +
         '</saml:NameID>' + (o.sessionIndex ? '<samlp:SessionIndex>' +
         o.sessionIndex + '</samlp:SessionIndex>' : '') +
@@ -760,7 +775,13 @@ function childMain() {
       ['5g. one issued an hour ago, 403 (0119)',
        logoutRequestUrl({ sessionIndex: 'idx-one-' + MODE, key: partnerKey,
                           issueInstant: new Date(Date.now() - 3600000)
-                            .toISOString() }), 403, 'STS-FED-0119']
+                            .toISOString() }), 403, 'STS-FED-0119'],
+      ['5g-ii. one whose NotOnOrAfter is no time, 403 (0119)',
+       logoutRequestUrl({ sessionIndex: 'idx-one-' + MODE, key: partnerKey,
+                          notOnOrAfter: 'whenever' }), 403, 'STS-FED-0119'],
+      ['5g-iii. one naming no issuer, 403 (0117)',
+       logoutRequestUrl({ sessionIndex: 'idx-one-' + MODE, key: partnerKey,
+                          issuer: '' }), 403, 'STS-FED-0117']
     ];
     for (const one of refusals) {
       since = marks.length;
@@ -807,6 +828,22 @@ function childMain() {
          JSON.stringify(unknownAnswer && unknownAnswer.codes));
     const valid = logoutRequestUrl({ sessionIndex: 'idx-one-' + MODE,
                                      key: partnerKey });
+    // THE SIGNER'S AUTHORITY WITHDREW ITS CERTIFICATE. The verdict is stood
+    // in for here (`revocation_status.js` asks it of real authorities); what
+    // is held is that a sign-out asks, and is not spent by the refusal.
+    const revocationStatus = require(ROOT + '/common/revocation_status');
+    const verdictFor = revocationStatus.registeredVerdictFor;
+    revocationStatus.registeredVerdictFor = function () {
+      return Promise.resolve({ refused: true, why: 'It was revoked.' });
+    };
+    since = marks.length;
+    const withdrawn = await request('GET', valid.url.replace(base, ''));
+    revocationStatus.registeredVerdictFor = verdictFor;
+    note(withdrawn.status === 403 &&
+         marked(since, 'STS-PKI-0129') && !!fedSession(SAML),
+         '5h-ii. a LogoutRequest whose signer\'s certificate was withdrawn ' +
+         'is refused 403 and ends nothing', withdrawn.status + ' ' +
+         JSON.stringify(marks.slice(since)));
     const heldBefore = held;
     const accepted = await request('GET', valid.url.replace(base, ''));
     const answer = accepted.headers.location
