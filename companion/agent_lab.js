@@ -29,6 +29,7 @@
 //
 //   POST agents/{name}/task             an agent with a model and tools
 //                                       (agent_assistant.js)
+//   POST agents/{name}/call             one request with a token of its own
 //   *    services/{name}/mcp            a service with records
 //                                       (agent_services.js)
 //   *    model/v1/...                   a model provider (agent_model.js)
@@ -518,7 +519,7 @@ class Lab {
   async answer(path, headers, body) {
     log.debug("Entering Lab.answer(). " + path);
     const b = body && typeof body === "object" ? body : {};
-    const agent = /^\/agents\/([^/]+)\/(run|task)$/.exec(path);
+    const agent = /^\/agents\/([^/]+)\/(run|task|call)$/.exec(path);
     const tool = /^\/tools\/([^/]+)$/.exec(path);
     let out = null;
     if (path === "/mcp") {
@@ -532,8 +533,10 @@ class Lab {
     } else if (path === "/llm/v1/chat/completions") {
       out = { status: HttpStatus.OK, body: completion(b) };
     } else if (agent) {
-      out = await (agent[2] === "run" ? this.runner : this.assistant)
-        .run(agent[1], b);
+      const who = agent[2] === "call" && this.agent(agent[1]);
+      out = who && b.access ? await this.assistant.call(who, b)
+        : await (agent[2] === "run" ? this.runner : this.assistant)
+          .run(agent[1], b);
     } else if (tool) {
       out = await this.tools.call(tool[1], headers, b);
     }
@@ -597,6 +600,7 @@ class AgentLab {
         "POST agents/{name}/run", "POST a2a/tasks", "POST mcp",
         "POST ext-authz", "POST tools/{name}",
         "POST llm/v1/chat/completions", "POST agents/{name}/task",
+        "POST agents/{name}/call",
         "services/{name}/mcp", "model/v1/chat/completions", "peers/{name}",
         "issuers/{name}/jwks", "ai/v1/chat/completions", "a2a/{peer}",
         "POST _peers", "POST _arrived", "POST _fault"].map(function (one) {

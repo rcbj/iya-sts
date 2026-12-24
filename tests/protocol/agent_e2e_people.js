@@ -1,0 +1,537 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_e2e_people.js
+//
+// ---------------------------------------------------------------------------
+// THE PEOPLE OF AN AGENT SCENARIO (#3028): each a headless browser of their
+// own on this service's own pages, signed in as themselves.
+//
+// `person()` answers one. What a person can do is what a page lets them:
+//
+//   anybody      `open(path)`, `fill(form, values)`, `press(...)`, `shows()`
+//   in the portal     `grant()`, `delegation(id, act)`, `approve()`,
+//                     `enrol()` for a passkey of a virtual authenticator
+//   in the console    `register()`, `credential()`, `lifecycle()`,
+//                     `audit(session)`
+//
+// NOTHING HERE CALLS AN API. A step the service asks for in between, a new
+// sign-in or a permission, is done as `console_steps.js` does it.
+//
+// A browser starts at the person's first act, so a scenario pays for the
+// people it uses.
+//
+// Not a job.
+// ---------------------------------------------------------------------------
+
+const assert = require('assert');
+const crypto = require('crypto');
+const { Builder, By } = require('selenium-webdriver');
+const chrome = require('selenium-webdriver/chrome');
+const { VirtualAuthenticatorOptions, Transport, Protocol } =
+  require('selenium-webdriver/lib/virtual_authenticator');
+const browserFlags = require('./browser_flags.js');
+const consoleSteps = require('./console_steps.js');
+
+const log = require('bunyan').createLogger({ name: 'agent_e2e_people',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const DRAWN_MS = 30000;
+const MARK = '__agentE2e';
+const PORTAL = '/portal/agent-delegations';
+const CONSOLE = '/admin/agents';
+
+// The frame of either surface, once it is drawn and is not the one marked
+// `arguments[1]`. Runs in the browser.
+const DRAWN = `
+  const frame = document.querySelector('.shell');
+  if (document.readyState !== 'complete' || !frame) { return ''; }
+  if (arguments[1] && frame[arguments[0]] === arguments[1]) { return ''; }
+  const lede = document.querySelector('p.lede');
+  if (lede && /^Signing in/.test(lede.textContent)) { return ''; }
+  return document.querySelector('.pagehead, .side nav') ? 'drawn' : '';
+`;
+
+const TEXT = `
+  const root = arguments[0] ? document.querySelector(arguments[0])
+    : (document.querySelector('.shell') || document.body);
+  if (!root) { return ''; }
+  const side = root.querySelector('.side');
+  const all = root.innerText;
+  return (side && !arguments[0] ? all.replace(side.innerText, '') : all)
+    .replace(/[ \\t]+/g, ' ');
+`;
+
+/**
+ * One person's browser.
+ *
+ * @param {object} who - `{ base, username, password, name }`; `base` is the
+ *   realm's
+ * @returns {object} the person
+ */
+function person(who) {
+  log.debug('Entering person(). ' + who.name);
+  let driver = null;
+  let steps = null;
+  let signedIn = false;
+
+  function script(text) {
+    log.debug('Entering script().');
+    const args = Array.prototype.slice.call(arguments, 1);
+    log.debug('Leaving script().');
+    return driver.executeScript.apply(driver, [text].concat(args));
+  }
+
+  async function evidence() {
+    log.debug('Entering evidence().');
+    const url = await driver.getCurrentUrl();
+    const text = await script(TEXT, '').catch(function (e) {
+      log.debug('Caught in evidence(): ' + ((e && e.message) || e));
+      return '(the page could not be read)';
+    });
+    log.debug('Leaving evidence().');
+    return ' ' + who.name + ' is at ' + url.split('?')[0] + ': ' +
+      String(text).replace(/\s+/g, ' ').slice(0, 900);
+  }
+
+  // Polls `probe` until it is true, or fails saying what the page shows.
+  async function until(what, probe, ms) {
+    log.debug('Entering until(). ' + what);
+    const end = Date.now() + (ms || DRAWN_MS);
+    let last = '';
+    while (Date.now() < end) {
+      try {
+        const got = await probe();
+        if (got) {
+          log.debug('Leaving until().');
+          return got;
+        }
+      } catch (e) {
+        // A document replaced under the probe. It is asked again.
+        log.debug('Caught in until(): ' + ((e && e.message) || e));
+        last = String((e && e.message) || e).slice(0, 200);
+      }
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 150);
+      });
+    }
+    log.debug('Leaving until(). Given up.');
+    throw new Error(what + '.' + (last ? ' (' + last + ')' : '') +
+      await evidence());
+  }
+
+  async function begin() {
+    log.debug('Entering begin().');
+    if (!driver) {
+      const options = new chrome.Options();
+      options.addArguments('--headless=new', '--no-sandbox',
+        '--disable-dev-shm-usage', '--window-size=1400,1300');
+      browserFlags.addBrowserAccessFlags(options, new URL(who.base).origin);
+      driver = await new Builder().forBrowser('chrome')
+        .setChromeOptions(options).build();
+      steps = consoleSteps.forDriver(driver, { log: log,
+        credentials: function () {
+          return { username: who.username, password: who.password };
+        } });
+    }
+    log.debug('Leaving begin().');
+  }
+
+  function present(css) {
+    log.debug('Entering present().');
+    log.debug('Leaving present().');
+    return script('return !!document.querySelector(arguments[0]);', css);
+  }
+
+  // The sign-in screen, wherever the browser met it. `seen` is what counts
+  // as having got through.
+  async function signInHere(seen) {
+    log.debug('Entering signInHere().');
+    await until('the sign-in screen is drawn', async function () {
+      return await present('#username') || await seen();
+    });
+    if (await present('#username')) {
+      await driver.findElement(By.css('#username')).sendKeys(who.username);
+      await driver.findElement(By.css('input[name=password]'))
+        .sendKeys(who.password);
+      await driver.findElement(By.id('kc-login')).click();
+    }
+    let pressed = 0;
+    await until('signing in as ' + who.name + ' gets through',
+      async function () {
+        if (Date.now() - pressed > 4000) {
+          for (const css of ['#mfa-setup-ignore', '#wa-go']) {
+            if (await present(css)) {
+              pressed = Date.now();
+              await driver.findElement(By.css(css)).click();
+            }
+          }
+        }
+        return seen();
+      }, 60000);
+    signedIn = true;
+    log.debug('Leaving signInHere().');
+  }
+
+  /**
+   * Opens a page of the realm, signing in where that is asked.
+   *
+   * @param {string} path - the path under the realm, as `/portal/...`
+   */
+  async function open(path) {
+    log.debug('Entering open(). ' + path);
+    await begin();
+    await driver.get(who.base + path);
+    const drawn = async function () {
+      return await script(DRAWN, MARK, '') === 'drawn' &&
+        (await driver.getCurrentUrl()).indexOf('/authn/') < 0;
+    };
+    await until('the page is drawn, or asks who this is', async function () {
+      return await present('#username') || await drawn();
+    });
+    if (await present('#username')) {
+      await signInHere(drawn);
+      // A sign-in lands where it was asked for, and a console page's query is
+      // kept; this holds it either way.
+      if ((await driver.getCurrentUrl()).indexOf(path) < 0) {
+        await driver.get(who.base + path);
+        await until('the page is drawn', drawn);
+      }
+    }
+    log.debug('Leaving open().');
+  }
+
+  /**
+   * An authorization address somebody sent this person to, as a gateway
+   * does: they sign in where asked, consent, and go where it ends.
+   *
+   * @param {string} address - the address
+   * @param {string} ends - what the last address has in it
+   * @returns {Promise<string>} that address
+   */
+  async function visit(address, ends) {
+    log.debug('Entering visit().');
+    await begin();
+    await driver.get(address);
+    const there = async function () {
+      const at = await driver.getCurrentUrl();
+      return at.indexOf(ends) >= 0 && at.indexOf(who.base) < 0;
+    };
+    await until('the visit gets somewhere', async function () {
+      return await present('#username') || await present('.consent, ' +
+        '#consent, form[action*=consent]') || await there();
+    });
+    if (await present('#username')) {
+      await signInHere(async function () {
+        return await there() || (await driver.getCurrentUrl())
+          .indexOf('/authn/') < 0;
+      });
+    }
+    let pressed = 0;
+    await until('the visit ends at ' + ends, async function () {
+      if (!await there() && Date.now() - pressed > 4000) {
+        const button = await script('const b = Array.from(' +
+          'document.querySelectorAll("button")).filter(function (one) {' +
+          ' return /^(allow|approve|accept|consent|yes)/i.test(' +
+          'one.textContent.trim()); })[0]; if (b) { b.click(); }' +
+          ' return !!b;');
+        pressed = button ? Date.now() : pressed;
+      }
+      return there();
+    }, 60000);
+    log.debug('Leaving visit().');
+    return driver.getCurrentUrl();
+  }
+
+  /**
+   * Fills a form and presses its button, and waits for the page that
+   * answers.
+   *
+   * @param {string} what - for the message where it goes wrong
+   * @param {object} asked - `form`, a selector; `hidden`, what its hidden
+   *   fields hold; `values`, what to write in it; `button`, a selector where
+   *   it has several
+   * @returns {Promise<string>} what the page then says
+   */
+  async function press(what, asked) {
+    log.debug('Entering press(). ' + what);
+    let mark = '';
+    const once = async function () {
+      mark = crypto.randomBytes(8).toString('hex');
+      const said = await script(`
+        const asked = arguments[0];
+        const form = Array.from(document.querySelectorAll(
+          asked.form || 'form')).filter(function (one) {
+          return Object.keys(asked.hidden || {}).every(function (name) {
+            const field = one.elements[name];
+            return field && field.value === asked.hidden[name];
+          });
+        })[0];
+        if (!form) { return 'there is no such form'; }
+        for (const name of Object.keys(asked.values || {})) {
+          const field = form.elements[name];
+          if (!field) { return 'the form has no ' + name; }
+          const value = asked.values[name];
+          if (field.type === 'checkbox') {
+            if (field.checked !== value) { field.click(); }
+          } else {
+            field.value = String(value);
+            if (field.value !== String(value)) {
+              return name + ' does not take ' + value;
+            }
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+            field.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
+        const button = form.querySelector(asked.button ||
+          'button[type=submit], button:not([type])');
+        if (!button) { return 'the form has no button'; }
+        if (button.disabled) { return 'the button is off'; }
+        if (!form.checkValidity()) { return 'the form is not complete'; }
+        const frame = document.querySelector('.shell');
+        frame[arguments[1]] = arguments[2];
+        button.click();
+        return '';
+      `, asked, MARK, mark);
+      assert.strictEqual(said, '', what + ': ' + said + '.' +
+        (said ? await evidence() : ''));
+    };
+    await steps.press(once, { settled: async function () {
+      return await script(DRAWN, MARK, mark) === 'drawn';
+    } });
+    await until(what + ' is answered', async function () {
+      return await script(DRAWN, MARK, mark) === 'drawn';
+    });
+    log.debug('Leaving press().');
+    return shows();
+  }
+
+  /** Opens an address outside the realm, as it is. */
+  async function at(address) {
+    log.debug('Entering at().');
+    await begin();
+    await driver.get(address);
+    log.debug('Leaving at().');
+  }
+
+  /** What the page, or one part of it, says. */
+  function shows(css) {
+    log.debug('Entering shows().');
+    log.debug('Leaving shows().');
+    return script(TEXT, css || '');
+  }
+
+  /** The page's own word on the last act: `{ ok, error }`. */
+  async function told() {
+    log.debug('Entering told().');
+    log.debug('Leaving told().');
+    return { ok: await shows('.shell .ok'), error: await shows('.shell .err') };
+  }
+
+  async function screenshot() {
+    log.debug('Entering screenshot().');
+    log.debug('Leaving screenshot().');
+    return Buffer.from(await driver.takeScreenshot(), 'base64');
+  }
+
+  // --- the portal -------------------------------------------------------
+
+  /**
+   * Delegates to an agent, on the portal's form.
+   *
+   * @param {object} terms - the form's fields: `agent`, `scopes`,
+   *   `audiences`, `resources`, `operations`, `delegates`, `expiresInDays`,
+   *   `approval`; a list is written with spaces
+   * @returns {Promise<string>} the delegation's id
+   */
+  async function grant(terms) {
+    log.debug('Entering grant().');
+    await open(PORTAL);
+    const ids = 'return Array.from(document.querySelectorAll(' +
+      '"tr.agent-row")).map(function (r) { return r.dataset.id; });';
+    const before = await script(ids);
+    const values = {};
+    Object.keys(terms).forEach(function (name) {
+      values[name] = [].concat(terms[name]).join(' ');
+    });
+    await press('the grant', { form: 'form[data-integer=expiresInDays]',
+                               values: values });
+    const problem = (await told()).error;
+    assert.strictEqual(problem, '', 'the grant was refused: ' + problem);
+    if ((await driver.getCurrentUrl()).indexOf(PORTAL + '?') >= 0 ||
+        !await present('tr.agent-row')) {
+      await open(PORTAL);
+    }
+    const made = (await script(ids)).filter(function (id) {
+      return before.indexOf(id) < 0;
+    });
+    assert.strictEqual(made.length, 1, 'the list has ' + made.length +
+      ' new rows.' + await evidence());
+    log.debug('Leaving grant(). ' + made[0]);
+    return made[0];
+  }
+
+  /**
+   * One delegation's own page, and an act on it.
+   *
+   * @param {string} id - the delegation
+   * @param {string} [act] - `suspend`, `resume` or `revoke`
+   * @returns {Promise<string>} what the page then says
+   */
+  async function delegation(id, act) {
+    log.debug('Entering delegation(). ' + act);
+    const at = PORTAL + '/delegation?id=' + encodeURIComponent(id);
+    await open(at);
+    if (act) {
+      await press(act + ' the delegation', { hidden: { action: act } });
+      const problem = (await told()).error;
+      assert.strictEqual(problem, '', act + ' was refused: ' + problem);
+      await open(at);
+    }
+    log.debug('Leaving delegation().');
+    return shows();
+  }
+
+  /**
+   * Answers what waits for this person.
+   *
+   * @param {string} id - the approval's id, or '' for the only one
+   * @param {string} act - `approve`, `deny` or `deny-end`
+   * @param {object} [values] - what else the form is given
+   * @returns {Promise<string>} what the page showed of it BEFORE the answer
+   */
+  async function answer(id, act, values) {
+    log.debug('Entering answer(). ' + act);
+    const css = '.agent-approval' + (id ? '[data-id="' + id + '"]' : '');
+    await open('/portal/agent-approvals');
+    await until('what waits is shown', function () {
+      return present(css);
+    });
+    const shown = await shows(css);
+    await press(act, { form: css + ' form', values: values || {},
+                       button: 'button[data-act="' + act + '"]' });
+    log.debug('Leaving answer().');
+    return shown;
+  }
+
+  /** Gives this person a passkey, held by a virtual authenticator. */
+  async function enrol() {
+    log.debug('Entering enrol().');
+    await begin();
+    const options = new VirtualAuthenticatorOptions();
+    options.setProtocol(Protocol.CTAP2);
+    options.setTransport(Transport.INTERNAL);
+    options.setHasResidentKey(true);
+    options.setHasUserVerification(true);
+    options.setIsUserVerified(true);
+    options.setIsUserConsenting(true);
+    await driver.addVirtualAuthenticator(options);
+    await open('/portal/keys');
+    const before = (await driver.getCredentials()).length;
+    await driver.findElement(By.css('button[name="kind"][value="passkey"]'))
+      .click();
+    await until('the passkey is made', async function () {
+      return (await driver.getCredentials()).length > before;
+    });
+    await until('the page has it', async function () {
+      return await script(DRAWN, MARK, '') === 'drawn';
+    });
+    log.debug('Leaving enrol().');
+  }
+
+  // --- the console ------------------------------------------------------
+
+  /**
+   * Registers an agent and makes it active.
+   *
+   * @param {object} fields - `displayName`, `purpose`, `owner`, `sponsor`,
+   *   `description`, `expiresAt`
+   * @returns {Promise<string>} the agent's id
+   */
+  async function register(fields) {
+    log.debug('Entering register(). ' + fields.displayName);
+    await open(CONSOLE);
+    await press('registering an agent', { hidden: { action: 'create' },
+                                          values: fields });
+    const problem = (await told()).error;
+    assert.strictEqual(problem, '', 'registering was refused: ' + problem);
+    await open(CONSOLE + '?q=' + encodeURIComponent(fields.displayName));
+    const id = await script('const a = document.querySelector(' +
+      '"main a[href*=\\"agent=\\"], .main a[href*=\\"agent=\\"], ' +
+      'td a[href*=\\"agent=\\"]"); return a ? new URL(a.href).searchParams' +
+      '.get("agent") : "";');
+    assert.ok(id, 'the agent is not listed.' + await evidence());
+    log.debug('Leaving register(). ' + id);
+    return id;
+  }
+
+  /**
+   * Presses one of an agent's forms.
+   *
+   * @param {string} id - the agent
+   * @param {string} action - the form's: `activate`, `suspend`, `revoke`,
+   *   `issueCredential`...
+   * @param {object} [values] - what to write in it
+   * @returns {Promise<string>} what the agent's page then says
+   */
+  async function agent(id, action, values) {
+    log.debug('Entering agent(). ' + action);
+    const at = CONSOLE + '?agent=' + encodeURIComponent(id);
+    await open(at);
+    if (action) {
+      await press(action, { hidden: { action: action, id: id },
+                            values: values || {} });
+      const problem = (await told()).error;
+      assert.strictEqual(problem, '', action + ' was refused: ' + problem);
+      await open(at);
+    }
+    log.debug('Leaving agent().');
+    return shows();
+  }
+
+  /**
+   * The audit log's rows, as the console's table draws them.
+   *
+   * @param {object} filter - the page's own: `session`, `q`, `action`,
+   *   `outcome`, `actor`, `code`
+   * @returns {Promise<string[]>} each row's text
+   */
+  async function audit(filter) {
+    log.debug('Entering audit().');
+    await open('/admin/audit?' + new URLSearchParams(Object.assign({
+      per: '200' }, filter)).toString() + '#audit-tab-events');
+    const rows = await script('return Array.from(document' +
+      '.querySelectorAll("#audit-tab-events tbody tr, table tbody tr"))' +
+      '.filter(function (r) { return r.querySelector("td.num") && ' +
+      'r.querySelector("td code"); }).map(function (r) { return ' +
+      'r.textContent.replace(/\\s+/g, " ").trim(); });');
+    log.debug('Leaving audit(). ' + rows.length);
+    return rows;
+  }
+
+  async function close() {
+    log.debug('Entering close().');
+    if (driver) {
+      await driver.quit();
+      driver = null;
+    }
+    log.debug('Leaving close().');
+  }
+
+  log.debug('Leaving person().');
+  return { name: who.name, username: who.username, password: who.password,
+    open: open, at: at, visit: visit, press: press, shows: shows, told: told,
+    screenshot: screenshot, until: until, script: script, grant: grant,
+    delegation: delegation, answer: answer, enrol: enrol,
+    register: register, agent: agent, audit: audit, close: close,
+    started: function () {
+      return !!driver;
+    },
+    signedIn: function () {
+      return signedIn;
+    } };
+}
+
+module.exports = { person: person };

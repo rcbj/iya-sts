@@ -63,6 +63,8 @@ class CompanionProperties {
   static LAB_ARRIVALS = 1000;
   // companion/agent_assistant.js: turns of the model in one task
   static LAB_TURNS = 8;
+  // companion/agent_assistant.js: what it answers of a call's body
+  static LAB_CALL_CHARACTERS = 4000;
   // companion/agent_assistant.js: a gateway in front of a gateway takes its
   // time over a first connection
   static AGENT_TIMEOUT_MS = 60 * 1000;

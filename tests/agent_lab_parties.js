@@ -187,6 +187,21 @@ async function refusals(t, w) {
   log.debug('Leaving refusals().');
 }
 
+// One request with a token of the agent's own.
+async function once(t, w) {
+  log.debug('Entering once().');
+  const lab = w.origin + '/agent-lab';
+  const r = await w.at('/agents/worker/call', { subjectToken: 'person',
+    url: lab + '/services/files/mcp', body: { jsonrpc: '2.0', id: 1,
+      method: 'tools/list' }, access: { audience: lab +
+      '/services/files/mcp', scope: 'lab.read' } });
+  t.check(r.json.ok && r.json.status === HttpStatus.OK &&
+    JSON.parse(r.json.text).result.tools.length === 3 &&
+    r.json.claims.act.sub, '1d. an agent makes one call with a token of ' +
+    'its own', r.text);
+  log.debug('Leaving once().');
+}
+
 // The lab's own gateway in front of a service.
 async function through(t, w) {
   log.debug('Entering through().');
@@ -381,7 +396,7 @@ async function run(t) {
   const w = await base.world();
   try {
     await setup(w);
-    for (const part of [aTask, refusals, records, through, model, protocol, peers,
+    for (const part of [aTask, once, refusals, records, through, model, protocol, peers,
       waiting, dialling, issuers]) {
       t.log.info('=== ' + part.name + ' ===');
       await part(t, w);

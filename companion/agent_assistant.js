@@ -319,6 +319,34 @@ class AgentAssistant {
   }
 
   /**
+   * One request the agent makes with a token of its own, and no model asked:
+   * what an operator has an agent do once, and what a test has it try.
+   *
+   * @param {object} agent - the agent
+   * @param {object} asked - `{ url, method, body, access }`, and who the
+   *   token is from, as a task's
+   * @returns {Promise<object>} `{ status, body }`
+   */
+  async call(agent, asked) {
+    log.debug("Entering AgentAssistant.call(). " + agent.name);
+    const run = { agent: agent, asked: asked, tokens: new Map(), steps: [] };
+    const entered = await this.enter(run, "call", asked.access);
+    let r = { status: 0, text: "" };
+    if (!entered.error) {
+      r = await this.dial(String(asked.url), { method: asked.method || "POST",
+        headers: Object.assign({ "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream" }, entered.headers),
+        body: asked.method === "GET" ? undefined
+          : JSON.stringify(asked.body || {}) });
+    }
+    log.debug("Leaving AgentAssistant.call(). " + r.status);
+    return { status: HttpStatus.OK, body: { ok: !entered.error,
+      error: entered.error || "", claims: (run.steps[0] || {}).claims || null,
+      status: r.status, text: r.text.slice(0, CompanionProperties
+        .LAB_CALL_CHARACTERS) } };
+  }
+
+  /**
    * Goes on until the model has no more to ask, or the task waits.
    *
    * @param {object} run - the run
