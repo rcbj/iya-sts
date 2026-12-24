@@ -3031,6 +3031,11 @@ const JOBS = [
   // federation.outboundAllowHttp and outboundSkipTlsVerification on.
   { file: 'sts_federation_oidc_rp.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): a conditional access policy asking a second factor of
+  // whoever that partner signed in, and the sign-in finished with one held
+  // here (conditional_access, federation's step-up).
+  { file: 'sts_federation_step_up.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): this service as a FAPI client of that stand-in — what each
   // profile forces, DPoP and private_key_jwt as the partner sees them,
   // JARM, nonces, registrations, refresh, 1-advanced over mutual TLS
@@ -3291,6 +3296,12 @@ const JOBS = [
   // reports or steps up ends no session, and a risk nobody assessed is not
   // "no risk".
   { file: 'sts_risk_conditional_access.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): what a document says — every condition type, missing facts,
+  // modes, windows and networks through simulate, the refusals the job above
+  // has not, and a group, a network and a client's own grant at the doors
+  // (conditional_access, conditional_access_doors).
+  { file: 'sts_conditional_access_rules.js', browser: false, local: true,
     optIn: '444' },
   // The uma.* settings (#444): twelve of the fifteen, each one acting on
   // what a client, a resource owner or an administrator is answered (the

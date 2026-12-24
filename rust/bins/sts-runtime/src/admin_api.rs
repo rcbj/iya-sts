@@ -2607,6 +2607,9 @@ impl SetupPorts for Setup {
     fn application_fga(&self, identifier: &str) -> Option<Json> {
         self.views.fga.state(identifier)
     }
+    fn application_passkey_policies(&self, row: &Json) -> Option<Json> {
+        Some(self.views.policies.passkeys_of_application(row))
+    }
     fn application_software_statements(&self, row: &Json) -> Option<Json> {
         self.families.application_software_statements(row)
     }
