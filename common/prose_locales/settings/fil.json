@@ -14495,6 +14495,14 @@
     "en": "807b209cdd2761ef",
     "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
   },
+  "portalPages.agents|label": {
+    "en": "cf11093d1e95df31",
+    "text": "Ipakita ang Mga ahente"
+  },
+  "portalPages.agents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
+  },
   "portalPages.agentApprovals|label": {
     "en": "d45918efcd78f76d",
     "text": "Ipakita ang Mga pag-apruba ng ahente"

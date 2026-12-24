@@ -139,6 +139,8 @@ model AgentPortalHost {
 model AgentPortalTaskList {
   `kind`?: "tasks";
   `rows`?: AgentPortalApprovalRow[];
+  @js(#{`description`:"How many requests wait for an answer. A request that was approved and is not used yet is listed and is not counted."})
+  `waiting`?: integer;
   `paging`?: AgentPortalPaging;
   @js(#{`description`:"The standing approvals that are still good, newest first, at most fifty."})
   `standing`?: AgentPortalStanding[];

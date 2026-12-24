@@ -61,7 +61,7 @@ endpoint that asks a client who it is.
 **A delegation can require a person to approve each transaction.** The agent
 names one action in its token exchange, such as deleting a record or paying
 an invoice, and waits. The person sees it on the
-portal's **Agent approvals** page, with a passkey where the delegation says
+portal's **Agents** page, with a passkey where the delegation says
 so, and the approval is good for one token for exactly that action.
 
 **The person sees which agent acts for them.** A request that came through a

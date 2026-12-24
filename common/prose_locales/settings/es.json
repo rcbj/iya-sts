@@ -14495,6 +14495,14 @@
     "en": "807b209cdd2761ef",
     "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
   },
+  "portalPages.agents|label": {
+    "en": "cf11093d1e95df31",
+    "text": "Mostrar Agentes"
+  },
+  "portalPages.agents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
   "portalPages.agentApprovals|label": {
     "en": "d45918efcd78f76d",
     "text": "Mostrar Aprobaciones de agentes"

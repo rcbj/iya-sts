@@ -71,6 +71,7 @@ async function run(t) {
   const Offers = require('../portal/portal_offers');
   const PortalKit = require('../portal/web_portal_kit');
   const PortalShell = require('../portal/web_portal_shell');
+const PortalAgentTabs = require('../portal/web_agent_tabs');
   const Overview = require('../portal/web_overview');
   const WalletPages = require('../portal/web_wallet');
   const DelegatePages = require('../portal/web_delegate');
@@ -328,6 +329,11 @@ async function run(t) {
           });
         });
       });
+      // The tabs of Agents have a switch each, as pages do (#3272).
+      const tabKeys = PortalAgentTabs.TABS.map(function (one) {
+        column.push({ key: one.key, path: one.path });
+        return one.key;
+      });
       const settingKeys = {};
       const missing = [];
       config.SETTINGS.forEach(function (row) {
@@ -388,7 +394,7 @@ async function run(t) {
           extra.push('pages.' + key);
         }
       });
-      t.check(column.length === 39 && missing.length === 0 &&
+      t.check(column.length === 40 && missing.length === 0 &&
         extra.length === 0,
         'D1. the column, the Portal pages settings and offers.pages ' +
         'name the same pages, and each is shown with no override (the ' +
@@ -403,6 +409,7 @@ async function run(t) {
           ownedKeys.push(PortalShell.offerKeyOf(item.path));
         });
       });
+      ownedKeys.push(...tabKeys);
       ownedKeys.forEach(function (key) {
         set('portalPages.' + key, true);
       });

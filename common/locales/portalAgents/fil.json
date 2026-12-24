@@ -191,5 +191,7 @@
   "evidence.submit": "Isumite ang ebidensya",
   "evidence.recorded": "Naitala na ang iyong ebidensya.",
   "evidence.done": "Naitala na ang iyong ebidensya, at nagamit na ang link.",
-  "evidence.again": "Humingi ng bago sa nagpadala ng link kung kailangan mo pa ito."
+  "evidence.again": "Humingi ng bago sa nagpadala ng link kung kailangan mo pa ito.",
+  "tabs": "{name, select, all {Mga ahente} agentApprovals {Mga pag-apruba} agentNotifications {Mga abiso} agentDelegations {Mga delegasyon} agentHosts {Mga host} agentSponsorships {Mga sponsorship} other {{name}}}",
+  "tabWaiting": "{tab}, {n} ang naghihintay"
 }

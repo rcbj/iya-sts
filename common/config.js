@@ -26286,6 +26286,14 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  { key: 'portalPages.agents', group: 'Portal pages',
+    label: 'Show Agents', env: 'STS_PORTAL_PAGES_AGENTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
   { key: 'portalPages.agentApprovals', group: 'Portal pages',
     label: 'Show Agent approvals', env: 'STS_PORTAL_PAGES_AGENT_APPROVALS',
     type: 'bool', dflt: true, runtime: true,

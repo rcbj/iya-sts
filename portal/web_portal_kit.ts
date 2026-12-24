@@ -393,6 +393,11 @@ const STYLE_AS_WRITTEN =
   '.ptabbar{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 12px}' +
   '.ptabbar a{padding:6px 12px;border:1px solid #c8c8d2;border-radius:4px;' +
   'text-decoration:none}' +
+  // Tabs that are pages of their own (`web_agent_tabs.ts`).
+  '.ptabbar a[aria-current]{background:#2c5cc5;border-color:#2c5cc5;' +
+  'color:#fff}.tabcount{display:inline-block;min-width:1.2em;' +
+  'padding:0 .35em;border-radius:1em;background:#b00020;color:#fff;' +
+  'font-size:.8em;font-weight:700;text-align:center}' +
   '.ptabs>.ptabpanel{display:none}' +
   '.ptabs>.ptabpanel:target,.ptabs>.ptabpanel:has(:target){display:block}' +
   '.ptabs:not(:has(>.ptabpanel:target,>.ptabpanel :target))>' +
@@ -548,7 +553,11 @@ const NAV = [
       { path: BASE + '/owned/service-accounts', label: 'Service accounts',
         heading: 'Service accounts you own' },
       { path: BASE + '/owned/applications', label: 'Applications',
-        heading: 'Applications you own' }
+        heading: 'Applications you own' },
+      // AGENTS (#3028): one page with a tab for each list
+      // (`web_agent_tabs.ts`, #3272). Five entries under How I sign in until
+      // then, where an agent is no credential.
+      { path: BASE + '/agents', label: 'Agents', heading: 'Agents' }
     ] },
   // SHARING (#1168, rcbj's decision 7): User-Managed Access 2.0 — what the
   // person shares, as a policy they write, and what others share with
@@ -667,30 +676,6 @@ const NAV = [
       // `portal_access_request.ts`.
       { path: BASE + '/access-request', label: 'Your access requests',
         heading: 'Your access requests' },
-      // AGENT APPROVALS AND NOTIFICATIONS (#3028), beside Access
-      // requests and for its reason: a list of work waiting for this
-      // person, and what they have been told, twenty rows each. Not
-      // CIBA and not AuthZEN. Drawn by `web_agent_approvals.ts`.
-      { path: BASE + '/agent-approvals', label: 'Agent approvals',
-        heading: 'Approval tasks waiting for you' },
-      { path: BASE + '/agent-notifications',
-        label: 'Agent notifications',
-        heading: 'Notifications for you' },
-      // AGENT HOSTS (#3028), beside those lists: a host this person
-      // owns or operates. The one-host page is not in the column.
-      // Drawn by `web_agent_hosts.ts`.
-      { path: BASE + '/agent-hosts', label: 'Agent hosts',
-        heading: 'Agent hosts you own or operate' },
-      // AGENT DELEGATIONS (#3028): what this person has let an agent do for
-      // them. Not Who may act for you, which names one party for every
-      // token. Drawn by `web_agent_delegations.ts`.
-      { path: BASE + '/agent-delegations', label: 'Agent delegations',
-        heading: 'What agents may do for you' },
-      // AGENT SPONSORSHIPS (#3028, section 23): the agents this person is
-      // asked to answer for, and those whose owner they stand in for.
-      // Drawn by `web_agent_sponsorships.ts`.
-      { path: BASE + '/agent-sponsorships', label: 'Agent sponsorships',
-        heading: 'Agents you are asked to sponsor' },
       // SIGN IN A DEVICE (#150, 2026-09-26), for CIBA's reason: the code a
       // television or a command line shows is typed here, and an approval
       // signs this person in on it (RFC 8628). Drawn by `portal_device.ts`.

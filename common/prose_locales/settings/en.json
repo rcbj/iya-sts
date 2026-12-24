@@ -3623,6 +3623,8 @@
   "portalPages.accessRequests|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
   "portalPages.accessRequest|label": "Show Your access requests",
   "portalPages.accessRequest|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
+  "portalPages.agents|label": "Show Agents",
+  "portalPages.agents|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
   "portalPages.agentApprovals|label": "Show Agent approvals",
   "portalPages.agentApprovals|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
   "portalPages.agentNotifications|label": "Show Agent notifications",

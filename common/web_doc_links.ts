@@ -454,6 +454,7 @@ const PORTAL: Record<string, string> = {
   '/portal/devices': 'devices.html',
   '/portal/tokens-and-keys': 'hardware-tokens.html#seeing-them',
   '/portal/ciba': 'configure-oidc-flows.html',
+  '/portal/agents': 'user-facing-pages.html#agents',
   '/portal/agent-approvals': 'user-facing-pages.html#agent-approvals',
   '/portal/agent-notifications':
     'user-facing-pages.html#agent-notifications',

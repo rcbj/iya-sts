@@ -191,5 +191,7 @@
   "evidence.submit": "साक्ष्य जमा करें",
   "evidence.recorded": "आपका साक्ष्य दर्ज हो गया है।",
   "evidence.done": "आपका साक्ष्य दर्ज हो गया है, और इस कड़ी का उपयोग हो चुका है।",
-  "evidence.again": "यदि आपको अब भी इसकी आवश्यकता है, तो जिसने कड़ी भेजी थी उससे नई कड़ी माँगें।"
+  "evidence.again": "यदि आपको अब भी इसकी आवश्यकता है, तो जिसने कड़ी भेजी थी उससे नई कड़ी माँगें।",
+  "tabs": "{name, select, all {एजेंट} agentApprovals {अनुमोदन} agentNotifications {सूचनाएँ} agentDelegations {प्रत्यायोजन} agentHosts {होस्ट} agentSponsorships {प्रायोजन} other {{name}}}",
+  "tabWaiting": "{tab}, {n} प्रतीक्षा में"
 }

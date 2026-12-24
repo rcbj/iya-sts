@@ -451,6 +451,12 @@ const JOBS = [
   // it off, and a person with no role sees nothing. `local: true`: the page
   // is ours. The realm is removed.
   { file: 'sts_agent_risk_console.js',   browser: true, local: true },
+  // THE AGENTS PAGE OF THE CONSOLE AND OF THE PORTAL, IN CHROME (#3272,
+  // #3256): the tabs and their old addresses, an agent registered with its
+  // people found by a search, one agent's tabs, the portal's tabs by what a
+  // person has, what was typed outliving a look at another tab, and a narrow
+  // window. `local: true`: the pages are ours. The realm is removed.
+  { file: 'sts_agent_pages.js',          browser: true, local: true },
   // WHAT TIME DOES TO AN AGENT (#3028): an emailed evidence link after its
   // fifteen minutes, and an agent in quarantine counted against its
   // platform's limit once its place is no longer held. In a service the job

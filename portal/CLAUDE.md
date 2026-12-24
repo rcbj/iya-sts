@@ -2878,6 +2878,26 @@ at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
 
+## `web_agent_tabs.ts` and `web_typed.ts`: Agents is one page (#3272, 2026-12-24)
+
+**Resources I own → Agents** has a tab for each agent list, in place of five
+entries under How I sign in (rcbj). A tab keeps its address and its operation;
+`web_portal_pages.ts` wraps the row of every page at or under a tab's address,
+so a new tab is a row of `TABS`, a name in `portalAgents.tabs`, its member in
+`PortalShell.offerKeyOf()` and `offers.pages`, and its own page row.
+`/portal/agents` has no row: the runtime replaces it with the first tab the
+person has.
+
+**`offers.tabs` hides a tab and never a page.** The server says it only where
+it read the register, and the address still draws: a link to a request answered
+since must not say that the page is off. `offers.pages` (an administrator's
+switch) is the one that does. **`offers.waiting` is read with `/me`, once a
+load**; a list that is drawn puts its own number in its place.
+
+`web_typed.ts` keeps what was typed while the reader is on another tab, in
+memory only. `common/web_page_state.ts` keeps choices alone because it uses the
+browser's storage. `tests/portal_agent_tabs.js` holds all of it.
+
 ## `portal_agent_sponsorships.ts` and `portal_agent_accountability.ts` (#3028, section 23, 2026-12-23)
 
 The first lists who asked the person to sponsor an agent, takes the answer,

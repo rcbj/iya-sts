@@ -74,7 +74,12 @@ class PortalOffers {
     log.debug("Entering PortalOffers.sectionOf(). " + key);
     const kit = require('./web_portal_kit');
     const shell = require('./web_portal_shell');
+    const tabs = require('./web_agent_tabs');
     let found = '';
+    // A tab of Agents is of the section that lists Agents.
+    if (tabs.TABS.some((one: Json): boolean => one.key === key)) {
+      key = shell.offerKeyOf(tabs.HOME);
+    }
     (kit.NAV || []).forEach(function (section: Json): void {
       (section.items || []).forEach(function (item: Json): void {
         if (shell.offerKeyOf(item.path) === key) {
@@ -357,11 +362,60 @@ class PortalOffers {
   }
 
   /**
+   * What the person has under Agents, and how much of it waits for them
+   * (#3272). A register that cannot be read says nothing, and its tab is
+   * drawn.
+   *
+   * @param username - the person
+   * @returns `{ agentHosts, agentSponsorships, waiting }`, a member absent
+   *   where it could not be read
+   */
+  static agentsOf(username: string): Json {
+    log.debug("Entering PortalOffers.agentsOf().");
+    const name = String(username || '');
+    const out: Json = { waiting: {} };
+    const read = function (what: string, one: () => void): void {
+      log.debug("Entering read(). " + what);
+      try {
+        one();
+      } catch (e) {
+        log.debug("Caught in PortalOffers.agentsOf(): " + what + ": " +
+                  ((e && e.message) || e));
+      }
+      log.debug("Leaving read().");
+    };
+    if (!name) {
+      log.debug("Leaving PortalOffers.agentsOf(). Nobody.");
+      return out;
+    }
+    read('approvals', function (): void {
+      out.waiting.agentApprovals = require('./portal_agent_approvals')
+        .PortalAgentApprovals.pending(require('../common/agent_approvals')
+          .waitingFor(name));
+    });
+    read('hosts', function (): void {
+      const keys = require('../common/agent_administration')
+        .fromPortal({ username: name }).keys || [];
+      out.agentHosts = require('../common/agent_hosts')
+        .stewardedBy(keys).length > 0;
+    });
+    read('sponsorships', function (): void {
+      const view = require('./portal_agent_sponsorships').view(name, {});
+      out.waiting.agentSponsorships = view.paging.total;
+      out.agentSponsorships = view.accountable || view.paging.total > 0 ||
+        view.deputyPaging.total > 0;
+    });
+    log.debug("Leaving PortalOffers.agentsOf().");
+    return out;
+  }
+
+  /**
    * The offer catalog for holdings already known. `forPerson()` reads
    * them; a test passes the ones a certificate or a DID would be.
    *
    * @param held - each credential the person holds, absent meaning none
-   * @returns `{ pages, tabs, cards }`, every member a boolean
+   * @returns `{ pages, tabs, cards, waiting }`: booleans, and `waiting` a
+   *   number for a tab of Agents
    */
   static decide(held?: Json): Json {
     log.debug("Entering PortalOffers.decide().");
@@ -383,7 +437,11 @@ class PortalOffers {
       yubiotp: yubi || !!h.yubiotp,
       piv: PortalOffers.pivEnrolOn() || !!h.piv,
       ssh: PortalOffers.sshIssueOn(),
-      openpgp: openpgp || mail || !!h.openpgp || !!h.smime
+      openpgp: openpgp || mail || !!h.openpgp || !!h.smime,
+      // Drawn unless the person is known to have nothing in it. The other
+      // tabs of Agents are for everybody.
+      agentHosts: h.agentHosts !== false,
+      agentSponsorships: h.agentSponsorships !== false
     };
     const anyTab = tabs.hardware || tabs.oath || tabs.yubiotp || tabs.piv ||
       tabs.ssh || tabs.openpgp;
@@ -438,6 +496,7 @@ class PortalOffers {
       agentHosts: PortalOffers.pageOn('agentHosts', true),
       agentDelegations: PortalOffers.pageOn('agentDelegations', true),
       agentSponsorships: PortalOffers.pageOn('agentSponsorships', true),
+      agents: false,
       device: PortalOffers.pageOn('device',
         PortalOffers.truthy('oauth2.deviceAuthorization')),
       claimSources: PortalOffers.pageOn('claimSources',
@@ -476,19 +535,23 @@ class PortalOffers {
       openpgpEnrol: openpgp,
       pivEnrol: PortalOffers.pivEnrolOn()
     };
+    pages.agents = PortalOffers.pageOn('agents',
+      !!require('./web_agent_tabs').first({ pages: pages, tabs: tabs }));
     log.debug("Leaving PortalOffers.decide().");
-    return { pages: pages, tabs: tabs, cards: cards };
+    return { pages: pages, tabs: tabs, cards: cards,
+             waiting: Object.assign({}, h.waiting) };
   }
 
   /**
    * The offer catalog for a person, read at the request.
    *
    * @param username - the person
-   * @returns `{ pages, tabs, cards }`
+   * @returns `{ pages, tabs, cards, waiting }`
    */
   static async forPerson(username: string): Promise<Json> {
     log.debug("Entering PortalOffers.forPerson().");
-    const held = await PortalOffers.holdings(username);
+    const held = Object.assign(await PortalOffers.holdings(username),
+      PortalOffers.agentsOf(username));
     const out = PortalOffers.decide(held);
     log.debug("Leaving PortalOffers.forPerson().");
     return out;

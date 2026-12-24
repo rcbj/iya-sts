@@ -266,10 +266,12 @@ not drawn.
 | Connected claim sources | `/portal/claim-sources` |
 | Sign-in requests (CIBA) | `/portal/ciba` |
 | Access requests waiting for you as an approver, and approvals you gave that you can revoke (AuthZEN, #1180, #1203) | `/portal/access-requests` |
+| Agents, a page of tabs: the five lists below (#3028) | `/portal/agents` |
 | Agent approvals: tasks waiting for you (#3028) | `/portal/agent-approvals` |
 | Agent notifications (#3028) | `/portal/agent-notifications` |
 | What agents may do for you: delegate to an agent, suspend, resume and revoke (#3028) | `/portal/agent-delegations`, `/portal/agent-delegations/delegation` |
 | Agent hosts you own or operate (#3028) | `/portal/agent-hosts`, `/portal/agent-hosts/host` |
+| Agents you are asked to sponsor, and those you are the deputy of (#3028) | `/portal/agent-sponsorships`, `/portal/agent-sponsorships/record` |
 | Workload evidence for an agent, from a mailed link (#3028) | `/portal/agent-evidence` |
 | Your devices | `/portal/devices` |
 | Your self-issued IDs | `/portal/self-issued` |
@@ -284,11 +286,23 @@ not drawn.
 | Resources I own: roles, groups, service accounts, applications | `/portal/owned/roles`, `/portal/owned/groups`, `/portal/owned/service-accounts`, `/portal/owned/applications` |
 | Sharing: what you share through User-Managed Access, and what others share with you ([User-Managed Access](uma.md#sharing-on-the-portal)) | `/portal/shared`, `/portal/shared-with-me` |
 
-### Agent approvals, notifications, delegations and hosts
+### Agents
 
-Five pages in **How I sign in**, beside sign-in requests and access
-requests. An approval here is not a CIBA sign-in request, and it is
-not an AuthZEN access request.
+**Agents** is one page in **Resources I own**, with a tab for each list below.
+Every tab has an address of its own, and the links in a mail open the right
+one. `/portal/agents` opens the first tab you have.
+
+- A tab with something waiting for you shows how many.
+- **Hosts** is there when you own or operate an agent host, and
+  **Sponsorships** when somebody asked you to sponsor an agent, when you are
+  the deputy of one, or when you sign the accountability record.
+- What you have typed on one tab is still there after a look at another. It is
+  kept in the open window only, and never a password.
+- An administrator can hide the page or one of its tabs, under **Portal pages**
+  ([Configuration](configuration.md#portal-pages)).
+
+An approval here is not a CIBA sign-in request, and it is not an AuthZEN access
+request. Those have pages of their own in **How I sign in**.
 
 #### Agent approvals
 

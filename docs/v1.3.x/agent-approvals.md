@@ -27,7 +27,7 @@ exchange, waits while a person decides, and then gets one token for it.
    sending a contract or paying an invoice. The members are in
    [Approving one transaction](agents.md#approving-one-transaction).
 2. The answer is `authorization_pending`, and a person is asked.
-3. The person signs in to the user portal and opens **Agent approvals**. The
+3. The person signs in to the user portal and opens **Agents**, tab **Approvals**. The
    page has two parts. *Checked by this service* is what the service knows
    itself: the agent that acts for the person, the agents the request came
    through, such as a gateway, the operation and the resource, the
@@ -102,7 +102,7 @@ It is **off by default**. A security administrator allows it with the policy
 [`agent-approval`](#the-policy).
 
 **Only a person's own approval starts one.** When the policy allows it, the
-request on **Agent approvals** has a second choice: *Let this repeat*. The
+request on the **Approvals** tab has a second choice: *Let this repeat*. The
 person fixes what may differ from one run to the next. No administrator, no
 API client and no agent can give one.
 
@@ -195,7 +195,7 @@ template does. A Permit that states none allows nothing.
 
 ### Ending one
 
-The person revokes it on **Agent approvals**, where everything that still
+The person revokes it on the **Approvals** tab, where everything that still
 repeats is listed. Withdrawing the approval that started it ends it too. The
 next run asks again.
 

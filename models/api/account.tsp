@@ -396,7 +396,7 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
       `description`:"Which directory values the portal draws masked in this realm (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value, and Show reveals it with no audit row, since it is the person's own."
     }) `masking`?: {`on`: boolean; `attributes`: (string)[]};
     @js(#{
-      `description`:"Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column."
+      `description`:"Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column. `waiting` is how many requests wait for the person on a tab of Agents, absent where it could not be read."
     }) `offers`?: {
       `pages`?: {
         `overview`?: boolean;
@@ -430,6 +430,7 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `ciba`?: boolean;
         `accessRequests`?: boolean;
         `accessRequest`?: boolean;
+        `agents`?: boolean;
         `agentApprovals`?: boolean;
         `agentNotifications`?: boolean;
         `agentHosts`?: boolean;
@@ -445,7 +446,9 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `yubiotp`?: boolean;
         `piv`?: boolean;
         `ssh`?: boolean;
-        `openpgp`?: boolean
+        `openpgp`?: boolean;
+        `agentHosts`?: boolean;
+        `agentSponsorships`?: boolean
       };
       `cards`?: {
         `deviceBound`?: boolean;
@@ -470,6 +473,10 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `smime`?: boolean;
         `openpgpEnrol`?: boolean;
         `pivEnrol`?: boolean
+      };
+      `waiting`?: {
+        `agentApprovals`?: integer;
+        `agentSponsorships`?: integer
       }
     }
   },

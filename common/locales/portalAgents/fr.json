@@ -191,5 +191,7 @@
   "evidence.submit": "Soumettre la preuve",
   "evidence.recorded": "Votre preuve est enregistrée.",
   "evidence.done": "Votre preuve est enregistrée, et le lien ne peut plus servir.",
-  "evidence.again": "Si vous en avez encore besoin, demandez un nouveau lien à la personne qui vous l’a envoyé."
+  "evidence.again": "Si vous en avez encore besoin, demandez un nouveau lien à la personne qui vous l’a envoyé.",
+  "tabs": "{name, select, all {Agents} agentApprovals {Approbations} agentNotifications {Notifications} agentDelegations {Délégations} agentHosts {Hôtes} agentSponsorships {Parrainages} other {{name}}}",
+  "tabWaiting": "{tab}, {n} en attente"
 }
