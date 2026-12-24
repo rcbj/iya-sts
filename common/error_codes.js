@@ -27151,9 +27151,22 @@ const CODES = [
     spec: 'OpenID4VP 1.0 section 8.6' },
   { code: 'STS-AGENT-0680',
     summary: 'An agent, by some party of its token, asked over SCIM or the ' +
-      'management API to create, change or delete a person or a group that ' +
-      'is its owner, its owner\'s deputy, its sponsor or its operator, or ' +
-      'is in a group that is one. Nothing was written (#3028).',
+      'management API to create, change or delete a person, a group or an ' +
+      'application that is its owner, its owner\'s deputy, its sponsor or ' +
+      'its operator, that may approve what it asks for on a delegation, or ' +
+      'that owns or operates the agent host it runs on, or is in a group ' +
+      'that is one. Nothing was written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0681',
+    summary: 'An agent asked to change or delete an OAuth client that is ' +
+      'its own, over the management API or, with the client\'s registration ' +
+      'access token, at the registration endpoint. Nothing was written ' +
+      '(#3028).',
+    spec: 'HTTP 403; RFC 7592 section 2' },
+  { code: 'STS-AGENT-0682',
+    summary: 'An agent asked over the management API to change or delete ' +
+      'an OAuth client of an agent above it in a delegation. Nothing was ' +
+      'written (#3028).',
     spec: 'HTTP 403' },
   // Section 23, the governance of agents: 0700 to 0739.
   { code: 'STS-AGENT-0700',

@@ -416,8 +416,8 @@ request through. While that policy is disabled, or `xacml.enforceAccess` is
 off, `/Agents` refuses everybody with `403`.
 
 An agent with `scim:write` does write `/Users` and `/Groups`, except the
-people and groups [that answer for it](agents.md). That holds with
-`scim.agents` off too.
+people and groups [that answer for it](agents.md) or may approve what it asks
+for. That holds with `scim.agents` off too.
 
 `agentUserName` is assigned and read-only. `externalId` is not kept, and is not
 in the published schema.
