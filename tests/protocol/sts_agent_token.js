@@ -668,8 +668,12 @@ async function asTicket() {
   assert.ok(id, 'the service\'s entry: ' + listed.text.slice(0, 400));
   await kit.admin(BASE, '/applications/add', { application: id,
     attribute: 'oauthAudience', value: service });
-  await kit.admin(BASE, '/applications/add', { application: agent.client,
-    attribute: 'appAllowedToDelegateTo', value: id });
+  for (const from of [agent.client, WEB]) {
+    await kit.admin(BASE, '/applications/add', { application: from,
+      attribute: 'appAllowedToDelegateTo', value: id });
+  }
+  await kit.admin(BASE, '/applications/add', { application: id,
+    attribute: 'appAllowedToActOnBehalfOf', value: agent.client });
   const held = await kit.delegate(BASE, world.alice, agent.urn, world.alice,
     { scopes: [READ], heldScopes: [READ], audiences: [service] });
   const session = await kit.openSession(BASE, agent.urn, held.id, service);
