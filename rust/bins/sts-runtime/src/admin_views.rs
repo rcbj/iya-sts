@@ -33,10 +33,7 @@
 //! as an operation not yet ported.
 //!
 //! NOT YET IN `getGroups`' drill-down, and absent rather than empty:
-//! `policyReferences` (the policy kinds' declared group references —
-//! `PolicySelection.referencesOn('group')` — are not declared in this
-//! runtime, whose policy registers are not wired yet) and `ownership`
-//! (`ownership.objectOf()`).
+//! `ownership` (`ownership.objectOf()`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -860,6 +857,10 @@ impl Views {
             }
         }
         out.insert("canWrite".into(), json!(true));
+        out.insert(
+            "policyReferences".into(),
+            super::groups::policy_references(&self.dir, &group["attributes"]),
+        );
         out.insert("group".into(), group);
         out.insert("membersPaging".into(), member_page.to_json());
         out.insert("known".into(), Json::Object(known));

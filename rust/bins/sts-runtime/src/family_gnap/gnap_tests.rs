@@ -29,6 +29,7 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::stack::Stack;
 
 mod own_grants_tests;
+mod owner_answers_tests;
 mod transaction_tests;
 
 /// The header the test's connection says its certificate in: what the TLS

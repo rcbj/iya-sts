@@ -236,6 +236,9 @@ impl Account {
         let deps = &self.shared.deps;
         let who = asked.who();
         let action = asked.said("action");
+        if matches!(action.as_str(), "gnap-approve" | "gnap-deny") {
+            return self.answer_gnap(asked);
+        }
         let Some(ciba) = deps.oauth.tokens.ciba.as_deref() else {
             return refuse(
                 400,
@@ -261,16 +264,6 @@ impl Account {
             };
             return Out::ok(json!({ "ok": true,
                                    "message": self.said(who, key) }));
-        }
-        if !matches!(action.as_str(), "approve" | "deny") {
-            // A GNAP grant's owner answers at its approval page: none is
-            // listed here, so none can be named.
-            return refuse(
-                400,
-                codes::STS_PORTAL_0243,
-                "No such request is waiting for you.".into(),
-                json!({}),
-            );
         }
         let approve = action == "approve";
         let id = asked.said("id");
@@ -369,6 +362,14 @@ impl Account {
             return Out::ok(json!({ "stepUp": {
                 "acrValues": levels.join(" "), "prompt": "login" } }));
         }
+        // The sign-in a waiting GNAP request needs, as `stepup` is.
+        let wanted = asked.asked("gnapstepup");
+        let ask = (!wanted.is_empty())
+            .then(|| self.gnap_step_up(who, &wanted))
+            .flatten();
+        if let Some(ask) = ask {
+            return Out::ok(json!({ "stepUp": ask }));
+        }
         let requests: Vec<Json> = pending
             .iter()
             .map(|one| {
@@ -395,8 +396,7 @@ impl Account {
         Out::ok(json!({
             "enabled": ciba.is_some_and(|ciba| ciba.enabled()),
             "requests": requests, "hasCode": !code.is_empty(),
-            // A GNAP grant waiting for approval is that family's.
-            "gnap": [],
+            "gnap": self.gnap_waiting(who),
         }))
     }
 }

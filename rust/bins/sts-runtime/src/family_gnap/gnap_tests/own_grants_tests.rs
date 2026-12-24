@@ -9,14 +9,19 @@ use sts_core::errors::codes;
 use super::*;
 
 /// The portal in one person's browser.
-struct Portal {
-    api: String,
+pub(super) struct Portal {
+    pub(super) api: String,
     key: Client,
     token: String,
 }
 
 impl Portal {
-    async fn signed_in(on: &Service, realm: &str, who: &str) -> Portal {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn signed_in(
+        on: &Service,
+        realm: &str,
+        who: &str,
+    ) -> Portal {
         let base = format!("{}{realm}", on.base);
         let browser = Browser::default();
         // The shell, and not the chooser of a realm: its address becomes the
@@ -81,7 +86,8 @@ impl Portal {
 
     /// Sends it with the token and a proof, and again where a nonce is
     /// asked for.
-    async fn sent(&self, on: &Service, mut ask: Ask) -> Answer {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn sent(&self, on: &Service, mut ask: Ask) -> Answer {
         if !self.token.is_empty() {
             ask.set("Authorization", &format!("DPoP {}", self.token));
         }
