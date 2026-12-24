@@ -1205,10 +1205,10 @@ impl TokenEndpoint {
                 self.client_credentials(&issuing, &scope, &resources).await
             }
             "authorization_code" => {
-                self.authorization_code(&issuing, spent).await
+                Box::pin(self.authorization_code(&issuing, spent)).await
             }
-            "refresh_token" => self.refresh_grant(&issuing).await,
-            exchange::GRANT => self.token_exchange(&issuing).await,
+            "refresh_token" => Box::pin(self.refresh_grant(&issuing)).await,
+            exchange::GRANT => Box::pin(self.token_exchange(&issuing)).await,
             crate::ciba::GRANT_TYPE => self.ciba_grant(&issuing).await,
             crate::device_authorization::GRANT_TYPE => {
                 self.device_grant(&issuing).await
@@ -1224,7 +1224,7 @@ impl TokenEndpoint {
             pre_authorized::GRANT => {
                 self.pre_authorized_grant(&issuing, &resources).await
             }
-            uma::GRANT => self.uma_grant(&issuing).await,
+            uma::GRANT => Box::pin(self.uma_grant(&issuing)).await,
             "password" if self.passwords.is_some() => {
                 self.password_grant(&issuing, &scope, &resources).await
             }
