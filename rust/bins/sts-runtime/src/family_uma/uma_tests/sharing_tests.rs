@@ -281,20 +281,20 @@ fn an_administrator_sees_it_all_and_ends_it() {
 /// The approval messages in the outbox, once `count` of them were handed to
 /// the transport.
 async fn told(at: &Service, count: usize) -> Vec<Json> {
-    for _ in 0..200 {
-        let all = at.get("/admin-api/mail/outbox?per=100").await.is(200);
-        let all = all["rows"].as_array().unwrap().iter();
-        let of_uma: Vec<Json> = all
-            .filter(|row| row["template"] == "uma-approval")
-            .cloned()
-            .collect();
-        let is_out = |row: &&Json| row["state"] == "captured";
-        if of_uma.iter().filter(is_out).count() >= count {
-            return of_uma;
+    let is_out = |row: &&Json| row["state"] == "captured";
+    let all = async {
+        // Each look is a request of its own.
+        loop {
+            let all = at.get("/admin-api/mail/outbox?per=100").await.is(200);
+            let mut of_uma = all["rows"].as_array().unwrap().clone();
+            of_uma.retain(|row| row["template"] == "uma-approval");
+            if of_uma.iter().filter(is_out).count() >= count {
+                return of_uma;
+            }
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    panic!("{count} message(s) were not sent");
+    };
+    let within = std::time::Duration::from_secs(20);
+    tokio::time::timeout(within, all).await.unwrap()
 }
 
 #[test]
