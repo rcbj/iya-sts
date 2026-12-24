@@ -27,6 +27,7 @@ is why it is shaped the way it is.
 | `pep_app.js` | The application the remote XACML PEP protects as a reverse proxy (#1760), at `/pep-app`: every page echoes what reached it as JSON |
 | `pep_app_identity.js` | What `/pep-app` reads of the identity the proxy forwards (#1760, D11): a Bearer JWT decoded and checked, and the application's SAML ACS |
 | `agent_lab.js` | The agent lab (#3028), at `/agent-lab`: its setup, its call log and its paths |
+| `agent_services.js`, `agent_model.js`, `agent_assistant.js`, `agent_a2a.js`, `agent_issuers.js`, `agent_arrivals.js`, `agent_mcp.js` | The parties of a whole agent scenario, and what reached each (#3028) |
 | `agent_runner.js`, `agent_gateway.js`, `agent_tool.js` | The lab's three parties: agents that play a script, the MCP gateway, and the tools |
 | `agent_lab_service.js` | What the lab asks of the realm: its JWKS, its token endpoint with `private_key_jwt`, its AuthZEN endpoint |
 | `agent_lab_txn.js` | A gateway and a tool for a Transaction Token (#3028, section 22): `forward()` is the gateway's two headers, `TransactionTool.decide()` is what a tool checks before it acts. It mounts nothing and binds nothing; `tests/protocol/sts_agent_txn_token.js` runs both on sockets. `toolCheck()` is the same for the lab's own tools, added with `AgentTool.check()`. |
@@ -334,6 +335,30 @@ What must stay true:
   verifies: `COMPANION_STS_TLS_INSECURE` does not reach it.
 * **No token is answered or logged.** The call log holds hashes.
 
+**The parties of a whole scenario are here too**, for the end-to-end jobs
+(`tests/protocol/sts_agent_e2e_*.js`), in front of any gateway and not only
+the lab's own. `agent_lab.js`'s header lists their paths:
+
+* `agent_services.js`: MCP services with records. A payroll, a ledger and a
+  store of per-person documents are three setups, never code.
+* `agent_model.js`: a model provider in the OpenAI shape. It is a table of
+  rules the setup gives, and takes its own key alone.
+* `agent_assistant.js`: an agent that asks that model what to do and does it.
+  `POST agents/{name}/call` has it make one request instead, with a token of
+  its own and no model. An `access` says how it is let in somewhere: headers,
+  or a token it asks for. `header` puts that token in another header, and
+  `gate` is a second token for a gateway in front of a peer that has its own.
+  `agent_a2a.js`: an agent that others ask, over A2A 1.0.
+* `agent_issuers.js`: another organization's issuer.
+* `agent_arrivals.js`: what reached each of them. **A job asserts on this,
+  never on what an agent said it sent.** A row has a token's claims and never
+  the token. A job names the secrets it knows, and each row answers which of
+  them were in it.
+
+An agent's own token requests go to the realm; everything else it dials is an
+origin in `COMPANION_AGENT_ORIGINS` or the companion itself. **People are not
+here**: they are browser windows a job drives on the service's own pages.
+
 `mode: "passthrough"` forwards the caller's own token to the tool. It is the
 mistake the lab exists to show: the tool refuses it.
 
@@ -421,7 +446,7 @@ payroll: the authorization request a bound Sign in sends, the code exchanged
 with its challenge's verifier, a state that exchanges once, and an ID Token
 that fails its signature or its nonce signing nobody in. Section 12 holds
 where `/agent-lab` is dispatched; `tests/agent_lab.js` holds the lab against a
-stand-in realm.
+stand-in realm, and `tests/agent_lab_parties.js` a scenario's parties.
 
 **THREE PROTOCOL JOBS NEED THE COMPANION**: `sts_agent_mcp.js` and
 `sts_agent_audit.js` drive `/agent-lab` at `STS_COMPANION_URL` and skip where

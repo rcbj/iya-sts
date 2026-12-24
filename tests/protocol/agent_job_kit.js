@@ -95,10 +95,11 @@ async function personDn(base, username) {
 }
 
 // An active agent whose OAuth client credential is `client`.
-async function agent(base, owner, client, purpose) {
+async function agent(base, owner, client, purpose, displayName) {
   log.debug('Entering agent(). ' + purpose);
-  const made = await admin(base, '/agents/create', { owner: owner,
-    sponsor: owner, purpose: purpose });
+  const made = await admin(base, '/agents/create', Object.assign({
+    owner: owner, sponsor: owner, purpose: purpose },
+  displayName ? { displayName: displayName } : {}));
   const id = made.agent.id;
   await admin(base, '/agents/activate', { id: id });
   const held = await admin(base, '/agents/issueCredential', { id: id,

@@ -2453,6 +2453,7 @@ on.**
 | `tests/protocol/sts_saml2_bearer_items.js` **(ours)** | **RFC 7522 SECTION 3, ITEM BY ITEM, OVER THE WIRE** (D12, #444): eighteen assertions signed by `saml_xmldsig.js`, each breaking one rule, refused `invalid_grant` with the rule's phrase in error_description (items 1, 2, 3, 4, 5, 6, 9, 11, Version, ID); item 4's expiry on either element alone and item 6's expired confirmation discarded beside a live one, both granted; a registered (not issued) certificate and its replay; a person's realm-issued certificate registered by value on an application, revoked through `pki/revoke`, refused STS-PKI-0129. |
 | `tests/protocol/sts_saml_family_rules.js` **(ours)** | **THE SAML FAMILY'S HARD-CODED-VALUES SWEEP, OVER THE WIRE** (D12, #444): a development and a product realm — an unregistered AssertionConsumerServiceURL taken in development and refused in product naming the attribute and the sent address but never the registered ones (#1331), exact comparison, the registered default, nothing registered; `wreply` and `wsfedReplyUrl`; the entityID the realm's issuer (#523); `saml.signatureAlgorithm` rsa-sha384 in both SAML versions, `saml.organizationName`; WS-Trust with no credential (`unspecified`), the STS's own assertion as the credential (PreviousSession), the anonymous OnBehalfOf, the lifetime cap, `wstrust.jwtAlgorithm` ES256 with kid and jti; the SAML 1.1 responder's AttributeQuery and AuthenticationQuery, product refusing the anonymous query; the WS-Federation claim descriptions per mode. |
 | `tests/protocol/sts_agent_gateway_{agentgateway,contextforge,bifrost,obot}.js` **(ours)** | **FOUR MCP GATEWAYS NOBODY HERE WROTE, IN FRONT OF TOOLS** (#3028 section 19; *THE MCP GATEWAYS* below): who gets in; seeing a tool and calling it are two answers of the realm's; the tool gets a token for itself alone, with the person, the agents, the delegation and the session in it; a denied tool does not run; a hold and a revocation stop the next call; nothing runs where the realm cannot be reached; no other token, key or secret reaches a tool. Run only in the modes `STS_TEST_AGENT_GATEWAYS_MODES` names |
+| `tests/protocol/sts_agent_e2e_read_only.js` **(ours)** | **USE CASE 14.1 OF THE AGENT WHITE PAPER, END TO END** (#3028; *THE AGENT USE CASES* below): an administrator registers an agent and a person delegates to it on the pages; it reads through an MCP gateway and asks a model through an AI gateway; then a tool, a scope and an audience outside the grant, a service and a realm that cannot be reached, a suspended grant, and one revoked while the agent works. Over the companion's gateway, and the four products where the run has them |
 | `tests/protocol/sts_saml_interop_rules.js` **(ours)** | **THE SAML INTEROPERABILITY FINDINGS AND SINGLE LOGOUT'S SIGNATURES, OVER THE WIRE** (D12, #444; #189–#192, #37): a LogoutRequest addressed elsewhere (STS-SAML-0085); the sign-out's LogoutRequest link signed on the query string (verified with the realm's metadata certificate), no enveloped signature, the NameID the Response gave; `/saml2/unsolicited`'s refusals (0092, 0093, product's 404 0082), the unsolicited Response with the X.500 names, an unregistered shire in each mode; product's attribute authority (0077); SAML 1.1 for Shibboleth (`target`, DoNotCache, the uid name) and product's responder (0039, the anonymous caller, 0096, the relying party by its TLS certificate answered); Single Logout signed, tampered (0061), unsigned in product (0063), the wrong key's LogoutResponse; `/admin-api/saml2`'s certificate actions (STS-REG-0160) and an unknown action. |
 | `tests/protocol/sts_saml_signature_families.js` **(ours)** | **EVERY XML SIGNATURE FAMILY, OVER THE WIRE** (D12, #444; #37): each family of `tools/saml_signing_kit.js` (RSA, PSS, ECDSA, EdDSA, DSA, ML-DSA, SLH-DSA; node 24's crypto, the tests image's) registered through `/admin-api/saml2`, a product realm's POST and Redirect AuthnRequests verified and tampered ones refused (STS-SAML-0061), signed metadata verified and its certificate consumed; SLH-DSA on the Redirect binding PINNED at 431 (the URL exceeds the listener's header limit); Single Logout for ECDSA P-384, Ed25519, ML-DSA-44; SHA-1 as a DigestMethod (0073), SHA-1 metadata (0065) and allowed in development, RSA-MD5 (0062). |
 | `tests/protocol/sts_saml_metadata_sources.js` **(ours)** | **WHERE A SERVICE PROVIDER'S METADATA COMES FROM, OVER THE WIRE** (D12, #444; #37, #112): this job's listener, dialled at `OUTBOUND_TEST_HOST` by a development realm with `federation.outboundAllowHttp` on — a stale document that works and dials nothing, `saml2.sp-metadata-refresh` run through `/admin-api/scheduler/run` refreshing it and, on a failed fetch, changing nothing; an uploaded stale document; `saml2.metadataTrustAnchors` (unsigned and foreign-signed refused, STS-SAML-0065; anchor-signed, a signed aggregate, a tampered one, an entity-signed one inside an unsigned aggregate); `mdq-import` creating an entry and a 404 creating none; product's operator import with no anchor (0084) and an unknown entityID's AuthnRequest asking nobody (0080), listed refused without its code. |
@@ -4098,6 +4099,58 @@ realm) and `agent_gateway_tools.js` (the tool servers, in the job's process).
 * **The images come from their own registries, not the mirror**: they are
   opt-in, and a digest is the pin. `tests/agent_gateways_compose.js` holds
   the pins, the profile, and that no file turns verification off.
+
+## THE AGENT USE CASES (#3028, 2026-12-23)
+
+`tests/protocol/sts_agent_e2e_<use case>.js`, one for each use case of chapter
+14 of the agent white paper: one headless run with the people on the real
+pages, the agents, gateways and services on the real protocols, over the
+companion's own gateway and each of the four above that the run has. **Without
+the gateway profile a job runs over the lab's alone, and says so for each
+other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
+
+* **The kit is five files.** `agent_e2e_kit.js` plays a scenario over the
+  gateways and checks its steps; `agent_e2e_gateways.js` has the capability
+  table, an adapter for each product and the proofs; `agent_e2e_world.js`
+  makes the realm with its people, agents and services; `agent_e2e_people.js`
+  is a person on the pages; `agent_e2e_report.js` writes the run down.
+* **ONE STEP, FOUR WITNESSES.** `s.step()` takes the facts once and holds the
+  page, the token, what arrived and the audit log to them. None can be left
+  out: a step where one has nothing to say writes `{ none: 'why' }`, and the
+  report shows why. The sentence in the report is an argument of the same
+  call, so the text cannot say what was not asserted.
+* **A CELL THAT SAYS NO OWES A PROOF**, or the module does not load. The proof
+  tries the thing on the running product, and its finding goes into the
+  report. `s.connect()` runs the proofs of what the scenario `needs`, while
+  the grant stands, so nothing else can be what stopped it.
+* **Assert on what arrived.** A row at a service, a peer or the model has the
+  token's claims and the NAMES of the run's secrets that were in it. The kit
+  checks at every step that no party was given one that is not its own.
+* **TWO SHAPES OF GRANT.** Where the gateway exchanges, the person delegates
+  to the agent and an operator puts the gateway below it. Where it has only a
+  key of its own, the person delegates to the gateway, and to the agent as
+  well when it asks another agent. `grant()` hides which; `s.acting()` answers
+  who a tool will see. **The portal grants two hops.** Agent, second agent and
+  exchanging gateway are three, so `depth: 3` is granted by an administrator.
+* **AN APPROVAL IS ASKED FOR BY THE EXCHANGE, NOT BY AUTHZEN**, which answers
+  `false` and no reason. `grant()`'s `gatewayApproval: 'ciba'` has every call
+  an exchanging gateway makes wait: the lab's gateway says so, the assistant's
+  task answers `waiting`, the person answers on the portal, and `s.goOn()`
+  makes the same call again. The transaction goes in `meta`, by tool, and has
+  to say everything the call's arguments do.
+* **PRODUCT SETTINGS THAT ARE NOT GUESSED.** ContextForge hands a peer its own
+  token only when `AUTH_HEADER_NAME` moves its caller's elsewhere, and still
+  takes what it exchanges from `Authorization`: a caller of a tool sends it in
+  both. Bifrost drops its own key from an A2A request and passes every other
+  header on. agentgateway answers a path named after the world, which is how
+  the kit knows that it read the new file.
+* **`wait.sh` STARTS A PRODUCT AGAIN** for each job that configures it, with
+  its state emptied, and when it ends by itself: Obot starts its own database
+  and does not always wait for it.
+* **The report** is `agent-e2e/<use case>/<gateway>/index.html` in the run's
+  report directory, in the paper's step numbers. It is written after every
+  step, so a failed run has the steps up to there, each person's page, and
+  what arrived last. It is refused if a token or a secret is in it.
 
 ## THE SAML PEERS (#189–#192, 2026-09-24)
 

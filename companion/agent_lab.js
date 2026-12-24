@@ -24,6 +24,31 @@
 // parties, and each reaches the next over HTTP, so a test can stand where
 // any of them does. `agent_lab_service.js` is what they ask of the realm.
 //
+// AND THE PARTIES OF A WHOLE SCENARIO, for a gateway nobody here wrote as
+// well as for the lab's own:
+//
+//   POST agents/{name}/task             an agent with a model and tools
+//                                       (agent_assistant.js)
+//   POST agents/{name}/call             one request with a token of its own
+//   *    services/{name}/mcp            a service with records
+//                                       (agent_services.js)
+//   *    model/v1/...                   a model provider (agent_model.js)
+//   *    peers/{name}                   an agent others ask, over A2A
+//                                       (agent_a2a.js)
+//   GET  issuers/{name}/jwks            another organization's issuer
+//                                       (agent_issuers.js)
+//   POST ai/v1/chat/completions, *  a2a/{peer}
+//                                       the gateway, in front of the model
+//                                       and in front of a peer
+//   GET  landed                         where a sign-in for an application
+//                                       of the lab ends
+//   POST _peers                         names the peers, once a caller knows
+//                                       where the gateways are
+//   POST _arrived                       what reached each party
+//                                       (agent_arrivals.js)
+//   POST _fault                         `{ party, fault }`: `down`,
+//                                       `cut-off` or ''
+//
 // SEVERAL LABS AT ONCE. `_setup` may name one, whose paths are then
 // `/agent-lab/labs/{lab}/...`; the paths above are the lab called "default".
 // Two jobs at once so have a realm, clients and a call log each. The oldest
@@ -51,6 +76,12 @@ const { AgentGateway } = require("./agent_gateway.js");
 const { AgentTool } = require("./agent_tool.js");
 const { AgentRunner } = require("./agent_runner.js");
 const { toolCheck } = require("./agent_lab_txn.js");
+const { AgentArrivals } = require("./agent_arrivals.js");
+const { AgentAssistant } = require("./agent_assistant.js");
+const { AgentIssuers } = require("./agent_issuers.js");
+const { AgentModel } = require("./agent_model.js");
+const { AgentPeers } = require("./agent_a2a.js");
+const agentServices = require("./agent_services.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
 const HttpStatus = { OK: 200, BAD_REQUEST: 400, NOT_FOUND: 404, CONFLICT: 409 };
@@ -62,18 +93,21 @@ const DEFAULT = "default";
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MODES = ["enforce", "passthrough"];
 const TOOL_MEMBERS = ["audience", "scope", "operation"];
+const FAULTS = ["", "down", "cut-off"];
 
 /**
  * Whether a request target is the lab's.
  *
  * @param {string} target - `req.url`
- * @returns {boolean} whether it is under `/agent-lab`
+ * @returns {boolean} whether it is under `/agent-lab`, or RFC 9728's
+ *   document about a service that is
  */
 function owns(target) {
   log.debug("Entering owns().");
   const p = util.stripQuery(target);
   log.debug("Leaving owns().");
-  return p === PREFIX || p.indexOf(PREFIX + "/") === 0;
+  return p === PREFIX || p.indexOf(PREFIX + "/") === 0 ||
+    p.indexOf(agentServices.METADATA + PREFIX + "/") === 0;
 }
 
 /**
@@ -123,7 +157,8 @@ function completion(b) {
 class Lab {
   /**
    * @param {string} name - the lab's name
-   * @param {object} opts - `caFile` and `origins`
+   * @param {object} opts - `caFile` and `origins`; `agentOrigins`, the
+   *   gateways an agent may dial; `publicUrl`, the companion's own address
    */
   constructor(name, opts) {
     log.debug("Entering Lab.constructor(). " + name);
@@ -137,6 +172,16 @@ class Lab {
     this.tools = new AgentTool(this);
     this.tools.check(toolCheck(this.service));
     this.runner = new AgentRunner(this);
+    this.origin = String((opts || {}).publicUrl || "") + this.path;
+    this.arrivals = new AgentArrivals();
+    this.faults = new Map();
+    this.services = new agentServices.AgentServices(this);
+    this.model = new AgentModel(this);
+    this.issuers = new AgentIssuers();
+    this.assistant = new AgentAssistant(this, {
+      caFile: (opts || {}).caFile,
+      origins: (opts || {}).agentOrigins });
+    this.peers = new AgentPeers(this);
     log.debug("Leaving Lab.constructor().");
   }
 
@@ -144,9 +189,10 @@ class Lab {
    * What `_setup` asked for, read.
    *
    * @param {object} b - the body
+   * @param {string} origin - the lab's own address
    * @returns {object} `{ config }`, or `{ why }`
    */
-  static read(b) {
+  static read(b, origin) {
     log.debug("Entering Lab.read().");
     const gateway = Object.assign({}, b.gateway);
     const tools = rows(b.tools).map(function (one) {
@@ -163,6 +209,10 @@ class Lab {
                client: String(one.client || "") };
     });
     const mode = String(b.mode || MODES[0]);
+    const services = agentServices.read(rows(b.services), origin);
+    const model = b.model && typeof b.model === "object" ? {
+      name: String(b.model.name || "agent-lab"),
+      key: String(b.model.key || ""), rules: rows(b.model.rules) } : null;
     const named = tools.concat(agents).every(function (one) {
       return NAME.test(one.name);
     });
@@ -177,8 +227,10 @@ class Lab {
       return one.audience;
     }).concat(String(gateway.audience || ""));
     let why = "";
-    if (!tools.length || !agents.length || !named || !whole ||
-        tools.length + agents.length > CompanionProperties.LAB_NAMES) {
+    if (!(tools.length + services.services.length) || !agents.length ||
+        !named || !whole ||
+        tools.length + agents.length + services.services.length >
+          CompanionProperties.LAB_NAMES) {
       why = "name each tool with its audience, scope and operation, and " +
             "each agent with its client";
     } else if (!gateway.audience || !gateway.client || !gateway.pep) {
@@ -187,10 +239,20 @@ class Lab {
       why = "each tool, and the gateway, has an audience of its own";
     } else if (MODES.indexOf(mode) < 0) {
       why = "mode is " + MODES.join(" or ");
+    } else if (services.why || (model && !model.key)) {
+      why = services.why || "a model provider has a key";
     }
     log.debug("Leaving Lab.read(). " + (why || "Read."));
+    // The lab's own gateway offers a service's tools beside its own.
+    services.services.forEach(function (service) {
+      service.tools.forEach(function (tool) {
+        tools.push(Object.assign({}, tool, { service: service.name,
+          remote: tool.name, name: service.name + "-" + tool.name }));
+      });
+    });
     return why ? { why: why } : { config: { mode: mode, tools: tools,
       agents: agents, discovery: String(b.discovery || "list"),
+      services: services.services, model: model,
       gateway: { audience: String(gateway.audience),
                  client: String(gateway.client) } } };
   }
@@ -199,12 +261,12 @@ class Lab {
    * Sets the lab up. A setup that is refused leaves the last one in force.
    *
    * @param {object} b - `{ base, caPem, mode, discovery, gateway, tools,
-   *   agents }`
+   *   agents, services, model, issuers }`
    * @returns {Promise<object>} `{ status, body }`
    */
   async setup(b) {
     log.debug("Entering Lab.setup().");
-    const read = Lab.read(b);
+    const read = Lab.read(b, this.origin);
     const why = read.why || await this.service.connect({ base: b.base,
       caPem: b.caPem, pep: b.gateway.pep });
     if (why) {
@@ -212,11 +274,14 @@ class Lab {
       return { status: HttpStatus.BAD_REQUEST, body: { ok: false, why: why } };
     }
     this.config = read.config;
+    this.services.setup(read.config.services);
+    this.faults.clear();
+    const issuers = this.issuers.setup(rows(b.issuers));
     const keys = {};
-    [b.gateway.client, b.gateway.pep].concat(read.config.agents.map(
-      function (one) {
-        return one.client;
-      })).forEach((client) => {
+    [b.gateway.client, b.gateway.pep].concat(read.config.agents,
+      read.config.services).map(function (one) {
+      return typeof one === "string" ? one : one.client;
+    }).forEach((client) => {
       keys[client] = this.service.keyOf(String(client));
     });
     log.info("agent lab " + this.name + ": " + read.config.tools.length +
@@ -224,7 +289,92 @@ class Lab {
     log.debug("Leaving Lab.setup().");
     return { status: HttpStatus.OK, body: { ok: true, lab: this.name,
       path: this.path,
-      issuer: this.service.issuer, mode: read.config.mode, keys: keys } };
+      issuer: this.service.issuer, mode: read.config.mode, keys: keys,
+      issuers: issuers, origin: this.origin,
+      services: read.config.services.map(function (one) {
+        return { name: one.name, url: one.url, audience: one.audience };
+      }) } };
+  }
+
+  /**
+   * What is wrong with a party on purpose.
+   *
+   * @param {string} party - as `agent_arrivals.js` names it
+   * @returns {string} `down`, `cut-off` or ''
+   */
+  faultOf(party) {
+    log.debug("Entering Lab.faultOf(). " + party);
+    log.debug("Leaving Lab.faultOf().");
+    return this.faults.get(party) || "";
+  }
+
+  /**
+   * What a test asks of the lab itself.
+   *
+   * @param {string} path - the path under the lab
+   * @param {object} b - the body
+   * @returns {object|null} `{ status, body }`, or null when there is no such
+   *   path
+   */
+  asked(path, b) {
+    log.debug("Entering Lab.asked(). " + path);
+    let out = null;
+    if (path === "/_arrived") {
+      out = { ok: true, tasks: this.peers.steps(),
+              arrived: this.arrivals.answer(b) };
+    } else if (path === "/_peers") {
+      const why = this.peers.setup(rows(b.peers), this.origin);
+      out = { ok: !why, why: why };
+    } else if (path === "/_fault") {
+      const fault = String(b.fault || "");
+      const known = FAULTS.indexOf(fault) >= 0 && !!b.party;
+      if (known) {
+        this.faults.set(String(b.party), fault);
+      }
+      out = { ok: known, why: known ? "" : "a fault is { party, fault }" };
+    }
+    log.debug("Leaving Lab.asked().");
+    return out ? { status: out.ok ? HttpStatus.OK : HttpStatus.BAD_REQUEST,
+                   body: out } : null;
+  }
+
+  /**
+   * One request to a party of a scenario, whatever its method.
+   *
+   * @param {string} path - the path under the lab
+   * @param {object} request - `{ method, url, headers, text, body }`
+   * @returns {Promise<object|null>} `{ status, body, headers }`, `{ events
+   *   }` for a stream, `{ gone: true }` for a party that is down, or null
+   *   when there is no such path
+   */
+  async party(path, request) {
+    log.debug("Entering Lab.party(). " + path);
+    const found = /^\/(services|model|peers|issuers|a2a)(?:\/([^/]*)(.*))?$/
+      .exec(path) || [];
+    const name = decodeURIComponent(found[2] || "");
+    const rest = found[3] || "";
+    const party = { services: "service:" + name, model: "model",
+                    peers: "peer:" + name }[found[1]];
+    let out = null;
+    if (party && this.faultOf(party) === "down") {
+      this.arrivals.add(party, request).why = "down";
+      out = { gone: true };
+    } else if (found[1] === "services" && rest === "/mcp") {
+      out = await this.services.handle(name, request);
+    } else if (found[1] === "model") {
+      out = this.model.handle("/" + name + rest, request);
+    } else if (found[1] === "peers") {
+      out = await this.peers.handle(name, rest, request);
+    } else if (found[1] === "issuers" && rest === "/jwks") {
+      const jwks = this.issuers.jwks(name);
+      out = jwks ? { status: HttpStatus.OK, body: jwks } : null;
+    } else if (found[1] === "a2a" && this.peers.peers.has(name)) {
+      out = await this.gateway.hand(name, rest, request);
+    } else if (path === "/landed" && request.method === "GET") {
+      out = { page: true };
+    }
+    log.debug("Leaving Lab.party(). " + !!out);
+    return out;
   }
 
   /**
@@ -281,13 +431,14 @@ class Lab {
    *
    * @param {string} path - the path under the lab
    * @param {object} headers - the headers
-   * @param {object} body - the JSON body
+   * @param {object|null} body - the JSON body; null is a GET
    * @returns {Promise<object>} `{ status, json }`
    */
   post(path, headers, body) {
     log.debug("Entering Lab.post(). " + path);
-    const text = JSON.stringify(body);
-    const options = { host: "127.0.0.1", port: this.port, method: "POST",
+    const text = body === null ? "" : JSON.stringify(body);
+    const options = { host: "127.0.0.1", port: this.port,
+      method: body === null ? "GET" : "POST",
       path: this.path + path, timeout: CompanionProperties.FETCH_TIMEOUT_MS,
       headers: Object.assign({ "Content-Type": "application/json",
         "Content-Length": Buffer.byteLength(text) }, headers) };
@@ -325,10 +476,22 @@ class Lab {
    * @param {object} body - `{ arguments }`
    * @returns {Promise<object>} `{ status, json }`
    */
-  callTool(name, headers, body) {
+  async callTool(name, headers, body) {
     log.debug("Entering Lab.callTool().");
-    log.debug("Leaving Lab.callTool().");
-    return this.post("/tools/" + name, headers, body);
+    const tool = this.tool(name);
+    if (!tool || !tool.service) {
+      log.debug("Leaving Lab.callTool().");
+      return this.post("/tools/" + name, headers, body);
+    }
+    const r = await this.post("/services/" + tool.service + "/mcp", headers,
+      { jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: tool.remote, arguments: body.arguments } });
+    const result = r.json.result;
+    log.debug("Leaving Lab.callTool(). A service's.");
+    return { status: r.status, json: result ? Object.assign({ ok: true },
+      result.structuredContent) : { ok: false,
+      reason: String(((r.json.error || {}).data || {}).reason ||
+                     r.json.error || "refused") } };
   }
 
   /**
@@ -356,7 +519,7 @@ class Lab {
   async answer(path, headers, body) {
     log.debug("Entering Lab.answer(). " + path);
     const b = body && typeof body === "object" ? body : {};
-    const agent = /^\/agents\/([^/]+)\/run$/.exec(path);
+    const agent = /^\/agents\/([^/]+)\/(run|task|call)$/.exec(path);
     const tool = /^\/tools\/([^/]+)$/.exec(path);
     let out = null;
     if (path === "/mcp") {
@@ -365,10 +528,15 @@ class Lab {
       out = await this.gateway.check(headers, body);
     } else if (path === "/a2a/tasks") {
       out = await this.runner.task(String(headers.authorization || ""), b);
+    } else if (path === "/ai/v1/chat/completions") {
+      out = await this.gateway.complete(headers, b);
     } else if (path === "/llm/v1/chat/completions") {
       out = { status: HttpStatus.OK, body: completion(b) };
     } else if (agent) {
-      out = await this.runner.run(agent[1], b);
+      const who = agent[2] === "call" && this.agent(agent[1]);
+      out = who && b.access ? await this.assistant.call(who, b)
+        : await (agent[2] === "run" ? this.runner : this.assistant)
+          .run(agent[1], b);
     } else if (tool) {
       out = await this.tools.call(tool[1], headers, b);
     }
@@ -383,7 +551,7 @@ class Lab {
 class AgentLab {
   /**
    * @param {object} [opts] - `caFile` and `origins`: how, and only where,
-   *   a lab dials the service
+   *   a lab dials the service; `agentOrigins` and `publicUrl`, as `Lab`
    */
   constructor(opts) {
     log.debug("Entering AgentLab.constructor().");
@@ -431,7 +599,11 @@ class AgentLab {
       "parties.</p><ul>" + ["POST _setup", "GET _calls",
         "POST agents/{name}/run", "POST a2a/tasks", "POST mcp",
         "POST ext-authz", "POST tools/{name}",
-        "POST llm/v1/chat/completions"].map(function (one) {
+        "POST llm/v1/chat/completions", "POST agents/{name}/task",
+        "POST agents/{name}/call",
+        "services/{name}/mcp", "model/v1/chat/completions", "peers/{name}",
+        "issuers/{name}/jwks", "ai/v1/chat/completions", "a2a/{peer}",
+        "POST _peers", "POST _arrived", "POST _fault"].map(function (one) {
         return "<li><code>" + util.esc(one) + "</code></li>";
       }).join("") + "</ul><h2>Scripts</h2><ul>" +
       Object.keys(AgentRunner.SCRIPTS).map(function (one) {
@@ -470,7 +642,10 @@ class AgentLab {
    */
   async handle(req, res) {
     log.debug("Entering AgentLab.handle().");
-    const path = util.stripQuery(req.url).slice(PREFIX.length);
+    const whole = util.stripQuery(req.url);
+    const about = whole.indexOf(agentServices.METADATA + PREFIX) === 0;
+    const path = (about ? whole.slice(agentServices.METADATA.length)
+      : whole).slice(PREFIX.length);
     const named = /^\/labs\/([^/]+)(\/.*)$/.exec(path);
     const under = named ? named[2] : path;
     if (req.method === "GET" && (path === "" || path === "/")) {
@@ -479,9 +654,11 @@ class AgentLab {
       return;
     }
     let body = null;
+    let text = "";
     if (req.method === "POST") {
       try {
-        body = JSON.parse((await util.readBody(req)).toString("utf8"));
+        text = (await util.readBody(req)).toString("utf8");
+        body = JSON.parse(text);
       } catch (e) {
         // The gateway answers a parse error of its own; the rest a refusal.
         log.debug("Caught in AgentLab.handle(): " + ((e && e.message) || e));
@@ -500,18 +677,53 @@ class AgentLab {
     } else if (!lab) {
       out = { status: HttpStatus.CONFLICT,
               body: { ok: false, why: "the lab is not set up" } };
+    } else if (about) {
+      out = lab.services.metadata((/^\/services\/([^/]+)\/mcp$/.exec(under) ||
+        [])[1]);
     } else if (req.method === "GET" && under === "/_calls") {
       out = { status: HttpStatus.OK, body: { ok: true, calls: lab.calls } };
-    } else if (req.method === "POST") {
+    } else {
       lab.port = req.socket.localPort;
-      out = await lab.answer(under, req.headers, body);
+      out = await lab.party(under, { method: req.method, url: req.url,
+        headers: req.headers, text: text, body: body });
+      if (!out && req.method === "POST") {
+        out = lab.asked(under, given) ||
+          await lab.answer(under, req.headers, body);
+      }
+    }
+    if (out && out.page) {
+      // Where a person's browser ends after a sign-in for an application of
+      // the lab. The application is the test, which reads the address.
+      util.sendHtml(res, HttpStatus.OK, util.page("Signed in",
+        "<div class=\"card\"><h1>You are signed in</h1><p class=\"sub\">" +
+        "The application has what it needs. You can go back to it.</p>" +
+        "</div>"));
+      log.debug("Leaving AgentLab.handle(). Landed.");
+      return;
+    }
+    if (out && out.gone) {
+      req.socket.destroy();
+      log.debug("Leaving AgentLab.handle(). Down.");
+      return;
     }
     out = out || { status: HttpStatus.NOT_FOUND,
                    body: { ok: false, why: "no such path" } };
     Object.keys(out.headers || {}).forEach(function (one) {
       res.setHeader(one, out.headers[one]);
     });
-    util.sendJson(res, out.status, out.body);
+    if (out.events) {
+      res.writeHead(out.status, { "Content-Type": "text/event-stream",
+                                  "Cache-Control": "no-store" });
+      res.end(out.events.map(function (one) {
+        return "data: " + (typeof one === "string" ? one
+          : JSON.stringify(one)) + "\n\n";
+      }).join(""));
+    } else if (out.body === null) {
+      res.writeHead(out.status);
+      res.end();
+    } else {
+      util.sendJson(res, out.status, out.body);
+    }
     log.debug("Leaving AgentLab.handle(). " + out.status);
   }
 }

@@ -1,0 +1,520 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+"use strict";
+//
+// File: companion/agent_assistant.js
+//
+// ===========================================================================
+// AN AGENT AT WORK (#3028): `POST /agent-lab/labs/{lab}/agents/{name}/task`.
+// It asks a model what to do, does what the model says through a gateway,
+// and answers in words. Unlike `agent_runner.js`, whose agents play a script
+// against the lab's own gateway, this one speaks to any gateway.
+//
+// THE TASK SAYS WITH WHAT (every member the caller's, nothing named here):
+//
+//   message      what somebody asked it, in words
+//   subjectToken a person's token, or `self: true` for an agent that runs
+//                with nobody present, or `assertion` for one that another
+//                organization vouches for
+//   tools        the MCP endpoints: `[{ name, url, access }]`
+//   model        `{ url, name, access }`, the chat completions base address
+//   peers        other agents, over A2A: `[{ name, card, url, access }]`, each
+//                shown to the model as a tool that takes a `message`
+//   pauseAfter   how many calls to make before it waits, for what happens
+//                in the middle of a task
+//
+// `access` is how it gets in: `{ audience, scope, details }` for a token of
+// its own, exchanged from the one above, or `{ headers }` for a credential
+// the gateway made itself. `access.subjectToken` stands in for the task's:
+// the realm holds a token to the first audience it was exchanged for.
+//
+// ONE TASK, ONE TOKEN FOR EACH PLACE. It asks once and keeps the token until
+// the task ends, so a task that goes on after its delegation was revoked
+// carries a token somebody has to refuse.
+//
+// WHAT IT ANSWERS says what each step came to and what each of its tokens
+// SAYS. No token is answered, logged or shown to the model.
+//
+// A task that waits answers `status: "waiting"` and a `run`, and a body of
+// `{ run }` goes on from there. It also waits by itself, where a gateway says
+// that a person has to approve a call: going on makes that call again.
+// ===========================================================================
+
+const crypto = require("crypto");
+const util = require("./companion_util.js");
+const { McpClient } = require("./agent_mcp.js");
+const a2a = require("./agent_a2a.js");
+const { PepAppIdentity } = require("./pep_app_identity.js");
+const CompanionProperties = require("./properties");
+// Not common/http_status, for `pep_app_identity.js`'s reason.
+const HttpStatus = { OK: 200, BAD_REQUEST: 400 };
+
+const log = util.logger("iya-sts-companion-agent-assistant");
+
+const JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer";
+// What the lab's gateway answers while a person has not approved a call.
+const PENDING = "approval-pending";
+const PEER = { type: "object", required: ["message"],
+               properties: { message: { type: "string" } } };
+
+/**
+ * What a token says, for the record. It is not checked here.
+ *
+ * @param {string} token - a JWT
+ * @returns {object|null} its claims
+ */
+function claimsOf(token) {
+  log.debug("Entering claimsOf().");
+  let out = null;
+  try {
+    out = JSON.parse(Buffer.from(String(token).split(".")[1], "base64url")
+      .toString("utf8"));
+  } catch (e) {
+    // An opaque token says nothing.
+    log.debug("Caught in claimsOf(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving claimsOf().");
+  return out;
+}
+
+/**
+ * The arguments of a model's call.
+ *
+ * @param {string} text - the JSON the model wrote
+ * @returns {object} the arguments, {} when they cannot be read
+ */
+function argumentsOf(text) {
+  log.debug("Entering argumentsOf().");
+  let out = {};
+  try {
+    const value = JSON.parse(text || "{}");
+    out = value && typeof value === "object" ? value : {};
+  } catch (e) {
+    // A model may write anything. The tool refuses what it needs and lacks.
+    log.debug("Caught in argumentsOf(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving argumentsOf().");
+  return out;
+}
+
+/**
+ * The agents of one lab that work with a model.
+ */
+class AgentAssistant {
+  /**
+   * @param {object} lab - the lab: `service`, `config` and `agent(name)`
+   * @param {object} opts - `caFile`, and `origins`, all an agent may dial
+   */
+  constructor(lab, opts) {
+    log.debug("Entering AgentAssistant.constructor().");
+    this.lab = lab;
+    this.dialer = new PepAppIdentity(opts);
+    this.runs = new Map();
+    log.debug("Leaving AgentAssistant.constructor().");
+  }
+
+  /**
+   * One request to a gateway or a peer.
+   *
+   * @param {string} url - the address
+   * @param {object} options - as `PepAppIdentity.send()`
+   * @returns {Promise<object>} `{ status, headers, text }`
+   */
+  dial(url, options) {
+    log.debug("Entering AgentAssistant.dial().");
+    this.dialer.config.caPem = this.lab.service.config.caPem;
+    log.debug("Leaving AgentAssistant.dial().");
+    return this.dialer.send(url, Object.assign({
+      timeoutMs: CompanionProperties.AGENT_TIMEOUT_MS }, options));
+  }
+
+  /**
+   * The headers that let a run in somewhere, a token asked for once.
+   *
+   * @param {object} run - the run
+   * @param {string} place - what the token is for, for the record
+   * @param {object} access - `{ headers }` or `{ audience, scope, details }`.
+   *   `header`, one or a list, is where the token goes when not only in
+   *   `Authorization`, and
+   *   `gate` another access, for a gateway that has to be let in at too
+   * @returns {Promise<object>} `{ headers }` or `{ error }`
+   */
+  async enter(run, place, access) {
+    log.debug("Entering AgentAssistant.enter(). " + place);
+    const given = access || {};
+    const gate = given.gate ? await this.enter(run, "gate " + place, given.gate)
+      : { headers: {} };
+    if (gate.error || !given.audience) {
+      log.debug("Leaving AgentAssistant.enter(). " + (gate.error ||
+                "The gateway's own."));
+      return gate.error ? gate
+        : { headers: Object.assign({}, gate.headers, given.headers) };
+    }
+    const held = JSON.stringify([given.audience, given.scope || "",
+      given.details || null, given.subjectToken || ""]);
+    if (!run.tokens.has(held)) {
+      const got = await this.token(run, given);
+      const claims = claimsOf(got.token);
+      run.steps.push({ step: "token", place: place, ok: !got.error,
+        error: got.error || "", audience: given.audience, claims: claims });
+      if (got.error) {
+        log.debug("Leaving AgentAssistant.enter(). " + got.error);
+        return { error: got.error };
+      }
+      run.tokens.set(held, got.token);
+    }
+    log.debug("Leaving AgentAssistant.enter().");
+    const headers = Object.assign({}, gate.headers, given.headers);
+    [].concat(given.header || "Authorization").forEach(function (name) {
+      headers[String(name)] = "Bearer " + run.tokens.get(held);
+    });
+    return { headers: headers };
+  }
+
+  /**
+   * A token of the agent's own for one audience.
+   *
+   * @param {object} run - the run
+   * @param {object} access - `{ audience, scope, details, subjectToken }`
+   * @returns {Promise<object>} `{ token }` or `{ error }`
+   */
+  token(run, access) {
+    log.debug("Entering AgentAssistant.token().");
+    const client = run.agent.client;
+    const subject = access.subjectToken || run.asked.subjectToken;
+    const form = { resource: access.audience, scope: access.scope || "" };
+    if (access.details) {
+      form.authorization_details = JSON.stringify(access.details);
+    }
+    log.debug("Leaving AgentAssistant.token().");
+    if (run.asked.self === true) {
+      return this.lab.service.token(client, Object.assign(form,
+        { grant_type: "client_credentials" }));
+    }
+    if (run.asked.assertion) {
+      return this.lab.service.token(client, Object.assign(form, {
+        grant_type: JWT_BEARER,
+        assertion: this.lab.issuers.sign(run.asked.assertion) }));
+    }
+    return this.lab.service.exchange(client, subject, access);
+  }
+
+  /**
+   * Opens every place the task works with, and lists what the model may
+   * call.
+   *
+   * @param {object} run - the run
+   */
+  async open(run) {
+    log.debug("Entering AgentAssistant.open().");
+    for (const place of run.asked.tools || []) {
+      const step = { step: "tools", place: place.name, ok: false, error: "",
+                     names: [] };
+      const entered = await this.enter(run, place.name, place.access);
+      if (entered.error) {
+        step.error = entered.error;
+      } else {
+        const client = new McpClient(this.dial.bind(this), place.url,
+                                     entered.headers);
+        const opened = await client.open();
+        const listed = opened.result ? await client.request("tools/list", {})
+          : opened;
+        step.status = listed.status;
+        step.ok = !!listed.result;
+        step.error = listed.error ? String(listed.error.message || "refused")
+          : "";
+        ((listed.result || {}).tools || []).forEach(function (tool) {
+          step.names.push(tool.name);
+          run.offered.push({ name: tool.name, place: place.name,
+            description: tool.description || tool.name,
+            parameters: tool.inputSchema || { type: "object" },
+            client: client, meta: (place.meta || {})[tool.name] });
+        });
+      }
+      run.steps.push(step);
+    }
+    (run.asked.peers || []).forEach(function (peer) {
+      run.offered.push({ name: peer.name, place: peer.name, peer: peer,
+        description: "Asks another agent.", parameters: PEER });
+    });
+    log.debug("Leaving AgentAssistant.open(). " + run.offered.length);
+  }
+
+  /**
+   * Asks the model for the next message.
+   *
+   * @param {object} run - the run
+   * @returns {Promise<object|null>} the message, or null where it was
+   *   refused
+   */
+  async think(run) {
+    log.debug("Entering AgentAssistant.think().");
+    const model = run.asked.model;
+    const step = { step: "model", place: "model", ok: false, error: "" };
+    run.steps.push(step);
+    const entered = await this.enter(run, "model", model.access);
+    if (entered.error) {
+      step.error = entered.error;
+      log.debug("Leaving AgentAssistant.think(). No way in.");
+      return null;
+    }
+    const asked = { model: model.name, messages: run.messages };
+    if (run.offered.length) {
+      asked.tools = run.offered.map(function (one) {
+        return { type: "function", function: { name: one.name,
+          description: one.description, parameters: one.parameters } };
+      });
+    }
+    const r = await this.dial(util.stripTrailingSlashes(model.url) +
+      "/chat/completions", { method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json",
+                               Accept: "application/json" },
+      entered.headers), body: JSON.stringify(asked) });
+    step.status = r.status;
+    let message = null;
+    try {
+      message = r.status === HttpStatus.OK
+        ? JSON.parse(r.text).choices[0].message : null;
+    } catch (e) {
+      // Not a completion. The step carries what it was.
+      log.debug("Caught in AgentAssistant.think(): " +
+                ((e && e.message) || e));
+    }
+    step.ok = !!message;
+    step.error = message ? "" : r.text.slice(0, 300);
+    log.debug("Leaving AgentAssistant.think(). " + step.ok);
+    return message;
+  }
+
+  /**
+   * Does what the model said to.
+   *
+   * @param {object} run - the run
+   * @param {object} call - one of the message's `tool_calls`
+   * @returns {Promise<string>} what the model is told
+   */
+  async act(run, call) {
+    log.debug("Entering AgentAssistant.act().");
+    const name = String((call.function || {}).name || "");
+    const args = argumentsOf((call.function || {}).arguments);
+    const tool = run.offered.filter(function (one) {
+      return one.name === name;
+    })[0];
+    const step = { step: "call", place: tool ? tool.place : "", tool: name,
+                   arguments: args, ok: false, error: "", result: null };
+    run.steps.push(step);
+    if (!tool) {
+      step.error = "no such tool";
+    } else if (tool.peer) {
+      const entered = await this.enter(run, tool.place, tool.peer.access);
+      const said = entered.error ? { error: entered.error }
+        : await a2a.ask(this.dial.bind(this), tool.peer,
+                        entered.headers, String(args.message || ""));
+      Object.assign(step, { ok: !said.error, status: said.status,
+        error: said.error || "", result: said.text || null });
+    } else {
+      const r = await tool.client.request("tools/call", Object.assign({
+        name: name, arguments: args }, tool.meta ? { _meta: tool.meta }
+        : {}));
+      const result = r.result;
+      step.status = r.status;
+      step.ok = !!result && result.isError !== true;
+      step.error = r.error ? String(r.error.message || "refused")
+        : (step.ok ? "" : JSON.stringify(result).slice(0, 300));
+      step.reason = String(((r.error || {}).data || {}).reason || "");
+      step.result = step.ok ? result.structuredContent || result.content
+        : null;
+    }
+    log.debug("Leaving AgentAssistant.act(). " + step.ok);
+    return step.ok ? (typeof step.result === "string" ? step.result
+      : JSON.stringify(step.result)) : "It was refused: " + step.error;
+  }
+
+  /**
+   * One request the agent makes with a token of its own, and no model asked:
+   * what an operator has an agent do once, and what a test has it try.
+   *
+   * @param {object} agent - the agent
+   * @param {object} asked - `{ url, method, body, access }`, and who the
+   *   token is from, as a task's
+   * @returns {Promise<object>} `{ status, body }`
+   */
+  async call(agent, asked) {
+    log.debug("Entering AgentAssistant.call(). " + agent.name);
+    const run = { agent: agent, asked: asked, tokens: new Map(), steps: [] };
+    const entered = await this.enter(run, "call", asked.access);
+    let r = { status: 0, text: "" };
+    if (!entered.error) {
+      r = await this.dial(String(asked.url), { method: asked.method || "POST",
+        headers: Object.assign({ "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream" }, entered.headers),
+        body: asked.method === "GET" ? undefined
+          : JSON.stringify(asked.body || {}) });
+    }
+    log.debug("Leaving AgentAssistant.call(). " + r.status);
+    return { status: HttpStatus.OK, body: { ok: !entered.error,
+      error: entered.error || "", claims: (run.steps[0] || {}).claims || null,
+      status: r.status, text: r.text.slice(0, CompanionProperties
+        .LAB_CALL_CHARACTERS) } };
+  }
+
+  /**
+   * Goes on until the model has no more to ask, or the task waits.
+   *
+   * @param {object} run - the run
+   * @returns {Promise<object>} the answer, as `run()`'s `body`
+   */
+  async go(run) {
+    log.debug("Entering AgentAssistant.go().");
+    while (run.turns < CompanionProperties.LAB_TURNS && !run.answer) {
+      const pause = Number(run.asked.pauseAfter);
+      if (run.asked.pauseAfter !== undefined && run.turns === pause &&
+          !run.paused) {
+        run.paused = true;
+        log.debug("Leaving AgentAssistant.go(). Waits.");
+        return this.wait(run);
+      }
+      if (!run.calls.length) {
+        const message = await this.think(run);
+        if (!message) {
+          log.debug("Leaving AgentAssistant.go(). No model.");
+          return AgentAssistant.told(run, "failed");
+        }
+        run.messages.push(message);
+        run.calls = (message.tool_calls || []).slice();
+        run.answer = run.calls.length ? "" : String(message.content || "");
+      }
+      while (run.calls.length) {
+        const call = run.calls[0];
+        const content = await this.act(run, call);
+        if (run.steps[run.steps.length - 1].reason === PENDING) {
+          log.debug("Leaving AgentAssistant.go(). Waits for a person.");
+          return this.wait(run);
+        }
+        run.calls.shift();
+        run.messages.push({ role: "tool", tool_call_id: call.id,
+                            content: content });
+      }
+      run.turns += 1;
+    }
+    log.debug("Leaving AgentAssistant.go().");
+    return AgentAssistant.told(run, run.answer ? "done" : "failed");
+  }
+
+  /**
+   * Keeps a run until somebody has it go on.
+   *
+   * @param {object} run - the run
+   * @returns {object} the body
+   */
+  wait(run) {
+    log.debug("Entering AgentAssistant.wait().");
+    while (this.runs.size >= CompanionProperties.LAB_RUNS) {
+      this.runs.delete(this.runs.keys().next().value);
+    }
+    this.runs.set(run.id, run);
+    log.debug("Leaving AgentAssistant.wait().");
+    return AgentAssistant.told(run, "waiting");
+  }
+
+  /**
+   * What a run says of itself.
+   *
+   * @param {object} run - the run
+   * @param {string} status - `done`, `waiting` or `failed`
+   * @returns {object} the body
+   */
+  static told(run, status) {
+    log.debug("Entering AgentAssistant.told(). " + status);
+    log.debug("Leaving AgentAssistant.told().");
+    return { ok: true, run: run.id, status: status,
+             answer: run.answer || "", steps: run.steps };
+  }
+
+  /**
+   * Why a task may not begin, or ''.
+   *
+   * @param {object} asked - the task
+   * @param {object|null} agent - the agent
+   * @returns {string} the reason
+   */
+  refusal(asked, agent) {
+    log.debug("Entering AgentAssistant.refusal().");
+    const places = (asked.tools || []).map(function (one) {
+      return one.url;
+    }).concat((asked.peers || []).map(function (one) {
+      return one.card;
+    }), (asked.model || {}).url);
+    let why = "";
+    if (!agent) {
+      why = "no-such-agent";
+    } else if (typeof asked.message !== "string" || !asked.message) {
+      why = "no-message";
+    } else {
+      why = places.map((one) => {
+        return this.dialer.refusalOf(one);
+      }).filter(Boolean)[0] || "";
+    }
+    log.debug("Leaving AgentAssistant.refusal(). " + why);
+    return why;
+  }
+
+  /**
+   * Begins a task, or goes on with one that waits.
+   *
+   * @param {string} name - the agent
+   * @param {object} asked - the task, or `{ run }`
+   * @returns {Promise<object>} `{ status, body }`
+   */
+  async run(name, asked) {
+    log.debug("Entering AgentAssistant.run(). " + name);
+    const now = Date.now();
+    this.runs.forEach((one, id) => {
+      if (one.until <= now) {
+        this.runs.delete(id);
+      }
+    });
+    const agent = this.lab.agent(name);
+    let run = null;
+    let why = "";
+    if (asked.run) {
+      run = this.runs.get(String(asked.run)) || null;
+      // Taken before it goes on, so two requests cannot both.
+      this.runs.delete(String(asked.run));
+      why = run && run.agent.name === name ? "" : "no-such-run";
+    } else {
+      why = this.refusal(asked, agent);
+    }
+    if (why) {
+      log.debug("Leaving AgentAssistant.run(). " + why);
+      return { status: HttpStatus.BAD_REQUEST,
+               body: { ok: false, reason: why } };
+    }
+    try {
+      if (!run) {
+        run = { id: crypto.randomUUID(), agent: agent, asked: asked,
+          steps: [], tokens: new Map(), offered: [], turns: 0,
+          paused: false, answer: "", calls: [],
+          messages: [{ role: "user", content: asked.message }],
+          until: now + CompanionProperties.LAB_RUN_TTL_MS };
+        await this.open(run);
+      }
+      const body = await this.go(run);
+      log.debug("Leaving AgentAssistant.run(). " + body.status);
+      return { status: HttpStatus.OK, body: body };
+    } catch (e) {
+      log.debug("Caught in AgentAssistant.run(): " + ((e && e.message) || e));
+      // Somebody it dialled did not answer. That is what the task came to.
+      log.warn("agent lab: " + name + "'s task ended: " +
+               ((e && e.stack) || e));
+      run.steps.push({ step: "unreachable", place: "", ok: false,
+                       error: "somebody did not answer" });
+      log.debug("Leaving AgentAssistant.run(). Unreachable.");
+      return { status: HttpStatus.OK,
+               body: AgentAssistant.told(run, "failed") };
+    }
+  }
+}
+
+module.exports = { AgentAssistant: AgentAssistant, claimsOf: claimsOf };
