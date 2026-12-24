@@ -682,6 +682,26 @@ function person(who) {
     return id;
   }
 
+  // What the page says on each of its tabs, as somebody reads who opens them
+  // one after the other. It ends on the first.
+  async function tabs() {
+    log.debug('Entering tabs().');
+    const said = [await shows()];
+    const ids = await script('return Array.from(document.querySelectorAll(' +
+      '".subtabs > .subbar a")).map(function (one) {' +
+      ' return new URL(one.href).hash.slice(1); });');
+    for (const id of ids.concat(ids.slice(0, 1))) {
+      await script('document.querySelector(\'.subtabs > .subbar a[href$="#' +
+                   id + '"]\').click();');
+      await until('the tab ' + id + ' is open', async function () {
+        return !!await shows('#' + id);
+      });
+      said.push(await shows('#' + id));
+    }
+    log.debug('Leaving tabs(). ' + ids.length);
+    return said.join('\n');
+  }
+
   /**
    * Presses one of an agent's forms.
    *
@@ -706,7 +726,7 @@ function person(who) {
       await open(at);
     }
     log.debug('Leaving agent().');
-    return shows();
+    return tabs();
   }
 
   /**
