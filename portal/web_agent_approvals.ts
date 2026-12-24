@@ -209,7 +209,8 @@ class AgentApprovalPages {
         { level: String(row.risk || '') })) +
       line('when', t.date(Date.parse(row.at))) +
       line('expires', t.date(Date.parse(row.expiresAt)))) +
-      group('claimed', line('transaction', row.transactionId) +
+      group('claimed', (row.message ? line('message', row.message) : '') +
+      line('transaction', row.transactionId) +
       (row.payee ? line('payee', row.payee) +
         line('amount', row.amount) + line('currency', row.currency) : '')) +
       AgentApprovalPages.details(row, t) +

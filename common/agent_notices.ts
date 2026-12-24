@@ -401,6 +401,8 @@ class AgentNotices {
       const kept = self.record(Object.assign({}, input, { person: name }));
       if (kept.ok) {
         out.told += 1;
+        require('./attention').ask([name], input.kind === 'sponsor-asked'
+          ? 'agent-sponsorship' : 'agent-notice');
       } else {
         failed.push(String(self.deps.errorCodes.codeOf(kept)));
       }
@@ -492,6 +494,8 @@ class AgentNotices {
       const sent = kind && username ? this.deps.mail().send({
         username: username, template: kind.template,
         values: Object.assign({}, input.values), via: 'an agent notice',
+        links: input.kind === 'sponsor-asked'
+          ? { link: '/portal/agent-sponsorships' } : {},
         actor: String((input.values || {}).actor || '')
       }) : null;
       queued = !!sent && sent.ok === true;

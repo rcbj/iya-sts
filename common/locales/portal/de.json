@@ -635,5 +635,8 @@
   "step.refused": "Die Berechtigung für diese Änderung wurde nicht erteilt: ",
   "step.other": "Diese Anmeldung gehörte zu einem anderen Konto, daher wurde nichts gesendet.",
   "step.failed": "Die Berechtigung für diese Änderung konnte nicht eingeholt werden.",
-  "page.turnedOff": "Diese Seite ist für diesen Bereich ausgeschaltet."
+  "page.turnedOff": "Diese Seite ist für diesen Bereich ausgeschaltet.",
+  "attention.heading": "Sie werden gebraucht",
+  "attention.message": "{value, select, agent-approval {Ein Agent möchte etwas tun und wartet auf Ihre Antwort.} agent-notice {Es gibt Neuigkeiten zu einem Ihrer Agenten.} agent-sponsorship {Sie werden gebeten, einen Agenten zu verantworten.} sign-in-request {Eine Anwendung wartet auf Ihre Antwort.} shared-access {Jemand bittet um Zugriff auf etwas, das Sie freigeben.} other {Etwas wartet auf Sie.}}",
+  "attention.open": "Öffnen"
 }

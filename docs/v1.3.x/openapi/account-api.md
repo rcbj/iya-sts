@@ -1672,6 +1672,7 @@ Scope: `account:manage`.
 | `rows[].details[].value` | string | yes |  |
 | `rows[].expiresAt` | string |  |  |
 | `rows[].id` | string |  |  |
+| `rows[].message` | string |  | The `binding_message` of an agent that asked over CIBA, in its own words. |
 | `rows[].operation` | string |  | What the agent wants to do. |
 | `rows[].payee` | string |  | Only a payment has a payee, an amount and a currency. |
 | `rows[].relationshipId` | string |  | The delegation the agent acts on. |
@@ -4006,7 +4007,7 @@ Scope: `account:manage`.
 
 **Announcements for everybody signed in to the portal**
 
-What an administrator broadcast to the user portal after `since` — the `now` this operation answered your tab's first ask with — within `ssf.announcementKeepS`, oldest first. With no `since` it answers only `now`, so a tab shows what arrived after it signed in. `everyMs` is how often to ask again.
+What an administrator broadcast to the user portal after `since` — the `now` this operation answered your tab's first ask with — within `ssf.announcementKeepS`, oldest first. With no `since` it answers only `now`, so a tab shows what arrived after it signed in. `everyMs` is how often to ask again. `attention` is what waits for you: a request to answer, or a notice to read, with the portal page it is on.
 
 Scope: `account:manage`.
 
@@ -4022,12 +4023,18 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `announcements` | list |  |  |
+| `announcements` | list | yes |  |
 | `announcements[].at` | string |  |  |
 | `announcements[].id` | string |  |  |
 | `announcements[].message` | string |  |  |
-| `everyMs` | number |  |  |
-| `now` | number |  |  |
+| `attention` | list | yes | What waits for you (`waiting`), and what was answered since your tab first asked (`settled`). `path` is the page, below the portal. |
+| `attention[].at` | string | yes |  |
+| `attention[].id` | string | yes |  |
+| `attention[].kind` | string | yes |  |
+| `attention[].path` | string | yes |  |
+| `attention[].state` | one of `waiting`, `settled` | yes |  |
+| `everyMs` | number | yes |  |
+| `now` | number | yes |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 

@@ -2090,9 +2090,42 @@ class PortalRuntime extends SpaClient {
           });
       },
       heading: this.t.text('portal.announcement.heading'),
-      closeLabel: this.t.text('portal.announcement.close')
+      closeLabel: this.t.text('portal.announcement.close'),
+      attention: function (one: Json): void {
+        self.attend(one);
+      }
     });
     this.announcements.start();
+  }
+
+  /**
+   * Something waits for the person, or was answered (#3322). The page it is
+   * on is drawn again if they are looking at it and have typed nothing;
+   * anywhere else a banner says so and links to it.
+   *
+   * @param one - `{ kind, state, path }`
+   */
+  attend(one: Json): void {
+    const banner = this.announcements;
+    const kind = String((one && one.kind) || '');
+    const path = kit.BASE + String((one && one.path) || '');
+    if (!banner) {
+      return;
+    }
+    banner.clear(kind);
+    const here = String(this.drawnAt || '').split('?')[0];
+    if (here === path && !this.dirty) {
+      this.route().catch(function (): null {
+        // The page stays as it was; its own Refresh still works.
+        return null;
+      });
+      return;
+    }
+    if (one.state === 'waiting') {
+      banner.show(this.t.text('portal.attention.message', { value: kind }), {
+        name: kind, heading: this.t.text('portal.attention.heading'),
+        href: path, label: this.t.text('portal.attention.open') });
+    }
   }
 
   signOut(): void {

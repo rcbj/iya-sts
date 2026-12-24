@@ -635,5 +635,8 @@
   "step.refused": "Hindi naibigay ang pahintulot na gawin ang pagbabagong ito: ",
   "step.other": "Ibang account ang nag-sign in na iyon, kaya walang ipinadala.",
   "step.failed": "Hindi nakuha ang pahintulot na gawin ang pagbabagong ito.",
-  "page.turnedOff": "Naka-off ang pahinang ito para sa realm na ito."
+  "page.turnedOff": "Naka-off ang pahinang ito para sa realm na ito.",
+  "attention.heading": "Kailangan ka",
+  "attention.message": "{value, select, agent-approval {May gustong gawin ang isang agent at naghihintay ng sagot mo.} agent-notice {May balita tungkol sa isa sa iyong mga agent.} agent-sponsorship {Hinihiling na managot ka para sa isang agent.} sign-in-request {May application na naghihintay ng sagot mo.} shared-access {May humihiling ng access sa ibinabahagi mo.} other {May naghihintay sa iyo.}}",
+  "attention.open": "Buksan"
 }

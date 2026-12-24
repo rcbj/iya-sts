@@ -112,6 +112,9 @@ interface TemplateSpec {
   values: string[];
   // Placeholders that are links: a PATH is supplied, the origin is added.
   links: string[];
+  // The message says enough without its link, and is sent where no address
+  // is configured to build one on.
+  linkOptional?: boolean;
   subject: string;
   text: string;
   html: string;
@@ -762,28 +765,30 @@ const BUILT_IN: TemplateSpec[] = [
           'kept. If you did not expect this, contact whoever manages ' +
           'your account.</p>' },
   // Something an agent wants to do waits for this person (#3028). It says
-  // only that: the operation, the resource and the details are shown to
-  // somebody who signed in, and there is no link, so a copy of this message
-  // leads nowhere.
+  // which agents ask and, as the agent's own words, for which operation on
+  // what. The details are shown to somebody who signed in. The link is the page and signs nobody in.
   { id: 'agent-approval-waiting', category: 'security',
     title: 'An agent\'s request waits for approval',
-    values: ['user', 'agents'],
-    links: [],
+    values: ['user', 'agents', 'asks'],
+    links: ['link'], linkOptional: true,
     subject: 'An agent\'s request waits for your approval on {{service}}',
     text: 'Hello {{user}},\n\nAn agent wants to do something that needs ' +
           'approval, and you are one of the people who can answer. Sign ' +
           'in to the user portal and open Agent approvals to see the ' +
           'operation, the resource and the details, and approve or deny ' +
-          'it.\n\nIt came through these agents, in this order: ' +
-          '{{agents}}\n\nNothing happens unless somebody approves it.\n',
+          'it.\n\nWhat it wants to do, in its own words: {{asks}}\n\nIt came through these agents, in this order: ' +
+          '{{agents}}\n\nNothing happens unless somebody approves it.\n\n{{link}}\n',
     html: '<p>Hello <strong>{{user}}</strong>,</p><p>An agent wants to do ' +
           'something that needs approval, and you are one of the people ' +
           'who can answer. Sign in to the user portal and open Agent ' +
           'approvals to see the operation, the resource and the details, ' +
-          'and approve or deny it.</p><p>It came through these agents, in ' +
+          'and approve or deny it.</p><p>What it wants to do, in its own ' +
+          'words: <strong>{{asks}}</strong></p>' +
+          '<p>It came through these agents, in ' +
           'this order: <strong>{{agents}}</strong></p>' +
           '<p>Nothing happens unless somebody ' +
-          'approves it.</p>' },
+          'approves it.</p>' +
+          '<p><a href="{{link}}">{{link}}</a></p>' },
   // #3028, section 23: what became of an agent, a request to sponsor one, an
   // agent nobody sponsors, and a review that is due. None carries a link.
   { id: 'agent-state', category: 'security',
@@ -797,16 +802,17 @@ const BUILT_IN: TemplateSpec[] = [
   { id: 'agent-sponsor-asked', category: 'security',
     title: 'A person is asked to sponsor an agent',
     values: ['agent'],
-    links: [],
+    links: ['link'], linkOptional: true,
     subject: 'You are asked to sponsor an agent on {{service}}',
     text: 'The sponsor of the agent {{agent}} has left, and you are asked ' +
           'to take over. Sign in to the user portal and open Agent ' +
           'sponsorships to accept or decline. Nothing changes unless you ' +
-          'accept.\n',
+          'accept.\n\n{{link}}\n',
     html: '<p>The sponsor of the agent <strong>{{agent}}</strong> has ' +
           'left, and you are asked to take over. Sign in to the user ' +
           'portal and open Agent sponsorships to accept or decline. ' +
-          'Nothing changes unless you accept.</p>' },
+          'Nothing changes unless you accept.</p>' +
+          '<p><a href="{{link}}">{{link}}</a></p>' },
   { id: 'agent-sponsor-missing', category: 'security',
     title: 'An agent has no sponsor',
     values: ['agent'],

@@ -635,5 +635,8 @@
   "step.refused": "未獲得進行此變更的權限：",
   "step.other": "該登入屬於另一個帳戶，因此未傳送任何內容。",
   "step.failed": "無法取得進行此變更的權限。",
-  "page.turnedOff": "此頁面已在此領域中關閉。"
+  "page.turnedOff": "此頁面已在此領域中關閉。",
+  "attention.heading": "需要您處理",
+  "attention.message": "{value, select, agent-approval {一個代理程式想要執行某項操作，正在等待您的答覆。} agent-notice {您的一個代理程式有新消息。} agent-sponsorship {請您為一個代理程式承擔責任。} sign-in-request {一個應用程式正在等待您的答覆。} shared-access {有人請求存取您分享的內容。} other {有事項正在等待您。}}",
+  "attention.open": "開啟"
 }

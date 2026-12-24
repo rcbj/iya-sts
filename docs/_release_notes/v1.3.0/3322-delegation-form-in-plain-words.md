@@ -1,7 +1,7 @@
 ---
 title: "Delegating to an agent takes no technical values"
 kind: changed
-issue: 3028
+issue: 3322
 ---
 
 In the user portal, a person picks an agent by its name, checks what it may

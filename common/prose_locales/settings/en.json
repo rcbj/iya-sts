@@ -1063,6 +1063,8 @@
   "oauth2.cibaIntervalS|description": "The interval a poll-mode or ping-mode client is told to wait between token requests. Polling sooner is answered slow_down, and the interval grows by five seconds.",
   "oauth2.cibaMaxPendingPerPerson|label": "CIBA requests waiting per person",
   "oauth2.cibaMaxPendingPerPerson|description": "How many backchannel authentication requests may wait for one person at once; more are refused access_denied, so no client can flood somebody's sign-in requests page.",
+  "oauth2.cibaMailPerson|label": "CIBA mails the person",
+  "oauth2.cibaMailPerson|description": "Whether a person is sent an email, with a link to their sign-in requests page, when a backchannel authentication request waits for them (#3322). It needs mail to be configured. Off by default. The user portal they have open says so either way, and an agent's request for an approval is mailed whatever this says.",
   "oauth2.cibaNotifyTimeoutMs|label": "CIBA notification timeout (ms)",
   "oauth2.cibaNotifyTimeoutMs|description": "How long one ping or push to a client's notification endpoint may take.",
   "oauth2.cibaNotifyAttempts|label": "CIBA notification attempts",

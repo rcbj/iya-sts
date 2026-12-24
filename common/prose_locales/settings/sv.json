@@ -4255,6 +4255,14 @@
     "en": "e0322c6bd77e8642",
     "text": "Hur många backchannel-autentiseringsbegäranden som samtidigt kan vänta på en person; fler avvisas med access_denied, så att ingen klient kan översvämma någons sida med inloggningsbegäranden."
   },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "CIBA skickar e-post till personen"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "Om en person får e-post, med en länk till sin sida för inloggningsbegäranden, när en autentiseringsbegäran via bakkanal väntar på dem (#3322). E-post måste vara konfigurerad. Av som standard. Användarportalen som personen har öppen säger det i vilket fall som helst, och en agents begäran om godkännande skickas med e-post oavsett den här inställningen."
+  },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
     "text": "Tidsgräns för CIBA-avisering (ms)"

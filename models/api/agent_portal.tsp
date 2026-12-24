@@ -98,6 +98,8 @@ model AgentPortalApprovalRow {
   `resource`?: string;
   @js(#{`description`:"What else the agent said about it, exactly as sent."})
   `details`?: AgentPortalApprovalDetail[];
+  @js(#{`description`:"The `binding_message` of an agent that asked over CIBA, in its own words."})
+  `message`?: string;
   @js(#{`description`:"Only a payment has a payee, an amount and a currency."})
   `payee`?: string;
   @js(#{`description`:"A decimal number as text, exactly as it is approved."})

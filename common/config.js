@@ -9560,6 +9560,17 @@ const SETTINGS = [
                  'one person at once; more are refused access_denied, so no ' +
                  'client can flood somebody\'s sign-in requests page.' },
 
+  { key: 'oauth2.cibaMailPerson', group: 'OAuth 2.0 / OIDC',
+    label: 'CIBA mails the person',
+    env: 'STS_OAUTH2_CIBA_MAIL_PERSON', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Whether a person is sent an email, with a link to their ' +
+                 'sign-in requests page, when a backchannel authentication ' +
+                 'request waits for them (#3322). It needs mail to be ' +
+                 'configured. Off by default. The user portal they have open ' +
+                 'says so either way, and an agent\'s request for an ' +
+                 'approval is mailed whatever this says.' },
+
   { key: 'oauth2.cibaNotifyTimeoutMs', group: 'OAuth 2.0 / OIDC',
     label: 'CIBA notification timeout (ms)',
     env: 'STS_OAUTH2_CIBA_NOTIFY_TIMEOUT_MS', type: 'int', dflt: 5000,

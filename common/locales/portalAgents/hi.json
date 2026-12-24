@@ -14,6 +14,7 @@
   "approvals.payee": "प्राप्तकर्ता",
   "approvals.amount": "राशि",
   "approvals.currency": "मुद्रा",
+  "approvals.message": "उसका संदेश",
   "approvals.transaction": "लेन-देन",
   "approvals.details": "एजेंट के भेजे विवरण",
   "approvals.agent": "एजेंट",

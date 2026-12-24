@@ -14,6 +14,7 @@
   "approvals.payee": "收款方",
   "approvals.amount": "金额",
   "approvals.currency": "货币",
+  "approvals.message": "其留言",
   "approvals.transaction": "交易",
   "approvals.details": "代理发送的详细信息",
   "approvals.agent": "代理",

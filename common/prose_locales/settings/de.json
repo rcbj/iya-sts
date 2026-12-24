@@ -4255,6 +4255,14 @@
     "en": "e0322c6bd77e8642",
     "text": "Wie viele Backchannel-Authentifizierungsanfragen gleichzeitig auf eine Person warten dürfen; weitere werden mit access_denied abgelehnt, damit kein Client die Seite der Anmeldeanfragen einer Person überfluten kann."
   },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "CIBA benachrichtigt die Person per E-Mail"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "Ob eine Person eine E-Mail mit einem Link zu ihrer Seite für Anmeldeanfragen erhält, wenn eine Backchannel-Authentifizierungsanfrage auf sie wartet (#3322). Dafür muss der E-Mail-Versand eingerichtet sein. Standardmäßig aus. Das geöffnete Benutzerportal sagt es in jedem Fall, und die Anfrage eines Agenten nach einer Genehmigung wird unabhängig von dieser Einstellung per E-Mail gemeldet."
+  },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
     "text": "Zeitüberschreitung der CIBA-Benachrichtigung (ms)"

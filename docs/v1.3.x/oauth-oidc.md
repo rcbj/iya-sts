@@ -1002,6 +1002,10 @@ back-off and given up after `oauth2.cibaNotifyAttempts` tries.
 person's **user code** is set on the same portal page; a client registered
 with `backchannel_user_code_parameter` must send it with every request.
 
+The person does not have to watch that page. If they have the user portal open,
+a banner says that a request waits. With `oauth2.cibaMailPerson` on, which it is
+not by default, they also get an email with a link to the page.
+
 ### Verified claims (OpenID Connect for Identity Assurance 1.0)
 
 A `claims` request may ask for **`verified_claims`** in its `id_token` or

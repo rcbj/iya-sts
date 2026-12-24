@@ -14,6 +14,7 @@
   "approvals.payee": "Zahlungsempfänger",
   "approvals.amount": "Betrag",
   "approvals.currency": "Währung",
+  "approvals.message": "Seine Nachricht",
   "approvals.transaction": "Transaktion",
   "approvals.details": "Vom Agenten gesendete Einzelheiten",
   "approvals.agent": "Agent",

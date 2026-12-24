@@ -635,5 +635,8 @@
 "step.refused": "Permission to make this change was not given: ",
 "step.other": "That sign-in was another account, so nothing was sent.",
 "step.failed": "Permission to make this change could not be had.",
-"page.turnedOff": "This page is turned off for this realm."
+"page.turnedOff": "This page is turned off for this realm.",
+  "attention.heading": "Something needs you",
+  "attention.message": "{value, select, agent-approval {An agent wants to do something, and waits for your answer.} agent-notice {There is news about one of your agents.} agent-sponsorship {You are asked to take responsibility for an agent.} sign-in-request {An application waits for your answer.} shared-access {Somebody asks for access to something you share.} other {Something waits for you.}}",
+  "attention.open": "Open it"
 }

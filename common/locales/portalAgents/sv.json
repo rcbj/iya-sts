@@ -14,6 +14,7 @@
   "approvals.payee": "Betalningsmottagare",
   "approvals.amount": "Belopp",
   "approvals.currency": "Valuta",
+  "approvals.message": "Dess meddelande",
   "approvals.transaction": "Transaktion",
   "approvals.details": "Uppgifter som agenten skickade",
   "approvals.agent": "Agent",

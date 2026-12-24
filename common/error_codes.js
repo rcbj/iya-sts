@@ -23093,6 +23093,12 @@ const CODES = [
       'service remembers the reactions it took, and was given up. Nothing ' +
       'more is done about it.',
     spec: 'none (logged)' },
+  { code: 'STS-SSF-0176',
+    summary: 'A person could not be told in the user portal they have open ' +
+      'that something waits for them, or was answered (#3322): building or ' +
+      'sending the attention event failed. What waits is stored and is on ' +
+      'its page.',
+    spec: 'none: logged' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -27741,6 +27747,12 @@ const CODES = [
       'directory does not hold. Nothing was stored. In a service of several ' +
       'cells, name a person in the cell they are homed in (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0873',
+    summary: 'A backchannel authentication request named an ' +
+      'agent_transaction and cannot be a request for an approval: the ' +
+      'client is no agent\'s own, or the detail did not come alone or is ' +
+      'malformed. Nobody was asked (#3322).',
+    spec: 'RFC 9396 invalid_authorization_details' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

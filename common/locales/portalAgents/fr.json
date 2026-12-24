@@ -14,6 +14,7 @@
   "approvals.payee": "Bénéficiaire",
   "approvals.amount": "Montant",
   "approvals.currency": "Devise",
+  "approvals.message": "Son message",
   "approvals.transaction": "Transaction",
   "approvals.details": "Détails envoyés par l’agent",
   "approvals.agent": "Agent",

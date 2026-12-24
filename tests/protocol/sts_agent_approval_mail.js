@@ -16,8 +16,9 @@
 // 1. Alice is mailed once, and nobody of the group is.
 // 2. When half the request's time has passed without an answer, Bob and Carl
 //    are mailed once each. Alice is not mailed again, and Dan never is.
-// 3. No message carries a link, a token, or anything that names the request
-//    or says what it is for. The request still waits after all of them.
+// 3. Every message links to the approvals page and to nothing else. None
+//    carries a token, the request's id or its details. The request still
+//    waits after all of them (#3322).
 // 4. Bob signs in and approves it, and the agent is issued its token.
 //
 // It waits half a minute, which is the shortest a request's half can be. It
@@ -146,8 +147,10 @@ async function cast() {
 function saysNothing(messages, secrets) {
   log.debug('Entering saysNothing(). ' + messages.length);
   messages.forEach(function (text) {
-    assert.ok(!/https?:|href|www\.|action=|<form/i.test(text),
-              'a link: ' + text.slice(0, 1500));
+    const links = text.match(/https?:[^\s"'<>)\]]+/gi) || [];
+    assert.ok(links.length > 0 && links.every(function (one) {
+      return one.replace(/=\r?\n/g, '') === BASE + '/portal/agent-approvals';
+    }) && !/action=|<form/i.test(text), 'its links: ' + links.join(' '));
     assert.ok(!/eyJ[A-Za-z0-9_-]{8,}/.test(text), text.slice(0, 1500));
     assert.ok(text.indexOf('STS-') < 0, text.slice(0, 1500));
     secrets.forEach(function (one) {
@@ -211,7 +214,7 @@ async function main() {
     assert.deepStrictEqual(last.map((one) => one.length), [1, 1, 1, 0]);
   });
   const after = await go();
-  job.check('3. no message has a link, a token or what the request is for',
+  job.check('3. a message links to the page, and has no token and no details',
     function () {
       saysNothing(hers.concat(theirs[0], theirs[1]), [TRANSACTION, PAYEE,
         '125.00', w.audience, row.id, encodeURIComponent(row.id), subject]);

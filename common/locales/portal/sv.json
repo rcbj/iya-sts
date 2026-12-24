@@ -635,5 +635,8 @@
   "step.refused": "Behörighet att göra den här ändringen gavs inte: ",
   "step.other": "Den inloggningen gällde ett annat konto, så inget skickades.",
   "step.failed": "Behörighet att göra den här ändringen kunde inte fås.",
-  "page.turnedOff": "Den här sidan är avstängd för den här domänen."
+  "page.turnedOff": "Den här sidan är avstängd för den här domänen.",
+  "attention.heading": "Du behövs",
+  "attention.message": "{value, select, agent-approval {En agent vill göra något och väntar på ditt svar.} agent-notice {Det finns nyheter om en av dina agenter.} agent-sponsorship {Du ombeds ta ansvar för en agent.} sign-in-request {Ett program väntar på ditt svar.} shared-access {Någon ber om åtkomst till något du delar.} other {Något väntar på dig.}}",
+  "attention.open": "Öppna"
 }

@@ -14,6 +14,7 @@
   "approvals.payee": "Payee",
   "approvals.amount": "Amount",
   "approvals.currency": "Currency",
+  "approvals.message": "Its message",
   "approvals.transaction": "Transaction",
   "approvals.details": "Details the agent sent",
   "approvals.agent": "Agent",
