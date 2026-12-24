@@ -3102,10 +3102,11 @@ const CODES = [
       'field.',
     spec: '' },
   { code: 'STS-KEYS-0049',
-    summary: 'The database password\'s location is shared with the ' +
-      'key-encryption key and holds something that is not a JSON ' +
-      'object, so it was refused rather than handing the key to a ' +
-      'database.',
+    summary: 'A password\'s location is shared with the key-encryption key ' +
+      '(or, for an attribute source, with any secret of this service\'s ' +
+      'own) and holds something that is not a JSON object, or the source ' +
+      'names no field of its own there, so it was refused rather than ' +
+      'handing that secret to a database.',
     spec: '' },
   { code: 'STS-KEYS-0050',
     summary: 'A secret\'s provider setting names a provider that does not ' +
