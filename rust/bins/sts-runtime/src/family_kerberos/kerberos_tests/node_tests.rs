@@ -344,8 +344,14 @@ async fn a_one_time_code_buys_one_ticket_at_two_nodes() {
     on_each(a_code_at_two_nodes).await;
 }
 
+/// One pair of nodes at a time. A pair in product mode makes a random krbtgt
+/// key for every realm of the database, which closes the tickets that a pair
+/// in development mode beside it had sealed under the password's.
+static PAIRS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Runs it over each database that is named, without units and with them.
 async fn on_each(test: impl AsyncFn((&str, &str), bool)) {
+    let _alone = PAIRS.lock().await;
     for (mode, database) in DATABASES {
         let Some(url) = database.address() else {
             continue;
