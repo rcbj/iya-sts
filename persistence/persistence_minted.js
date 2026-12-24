@@ -2083,6 +2083,21 @@ function endedHere(store, realmId, key) {
   return !!keys && keys.has(String(key));
 }
 
+/**
+ * Whether a key was deleted by this process, so that a row the store still
+ * has under it, or a read of it begun earlier, is not to be served. For a
+ * store that reads rows of its own (`authn/session_window.ts`). Hot path: no
+ * Entering/Leaving pair.
+ *
+ * @param handle - the store's handle
+ * @param realmId - the realm
+ * @param key - the row's name
+ * @returns true when this process ended it
+ */
+function endedByName(handle, realmId, key) {
+  return endedHere(realms.handleFor(handle), realmId, key);
+}
+
 // Hot path: note() runs inside every sessions.set. No Entering/Leaving
 // pair. active() is the gate, so auto is on only when the three
 // predicates hold. A literal "on" left auto keeping the full map.
@@ -4165,6 +4180,8 @@ function forgetUnheld(row, handle, realmId, key, image) {
     }
   }
   writers.delete(demandId(handle, realmId, key));
+  // What the store has under it was not ended after all.
+  endedKeys.delete(demandId(handle, realmId, key));
   if (typeof row.residentAdd === 'function') {
     residentIn(row, realmId, key, image.resident);
   }
@@ -6735,6 +6752,7 @@ module.exports = {
     log.debug("Leaving setDemandBridge().");
   },
   journalled: journalled,
+  endedHere: endedByName,
   // A batch of rows by key, and the newest window by sort value (#883):
   // the scheduler's tick and its page, which do not hold the run history.
   readMany: onDemandReadMany,

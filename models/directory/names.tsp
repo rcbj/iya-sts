@@ -675,6 +675,9 @@ namespace IyaSts.Directory;
   // userPassword during the rotation's overlap.
   "stspreviouspassword",
   "oauthclientsecret", "appregistrationaccesstoken", "fedclientsecret",
+  // The RFC 7591 registration as it was answered: one written before
+  // 2026-12-23 holds the two credentials above in the clear.
+  "appregistrationjson",
   "oauthassertionprivatekey", "oauthsamlassertionprivatekey",
   // An application DID's private keys (2026-10-01), sealed like the two
   // above and withheld from every directory read like them.

@@ -23,6 +23,20 @@ class CryptoImplProperties {
   static ECDH_CURVE_BITS = 256;
   // common/crypto_impl/jose_jwe.js
   static PBKDF2_EXPORT_ITERATIONS = 600000;
+  // common/crypto_impl/jsonld_bounds.js
+  static JSONLD_MAX_VALUES = 4096;
+  // common/crypto_impl/jsonld_bounds.js
+  static JSONLD_MAX_DEPTH = 64;
+  // common/crypto_impl/jsonld_bounds.js
+  static JSONLD_MAX_CHARACTERS = 1024 * 1024;
+  // oid4vc/vc_bbs.ts and oid4vc/vc_verifier.ts, through bbs2023.js: a BBS
+  // proof's bytes before its hidden messages, those of each one, and the
+  // messages one proof may be about.
+  static BBS_PROOF_FIXED_BYTES = 272;
+  // common/crypto_impl/bbs2023.js
+  static BBS_PROOF_MESSAGE_BYTES = 32;
+  // common/crypto_impl/bbs2023.js
+  static BBS_MAX_MESSAGES = 256;
   // common/crypto_impl/openpgp_engine.js
   static MIN_RSA_BITS = 3072;
   // common/crypto_impl/openpgp_pqc.js
@@ -36,11 +50,14 @@ class CryptoImplProperties {
   // common/crypto_impl/pkcs11.js
   static REINIT_SLOTS = 32;
   // common/crypto_impl/pkcs11.js
-  static REINIT_SLOT_INTS = 3;
+  static REINIT_SLOT_INTS = 4;
   // common/crypto_impl/pkcs11.js
   static REINIT_LOCK_WAIT_MS = 30000;
   // common/crypto_impl/pkcs11.js
   static REINIT_LOCK_WAIT_SYNC_MS = 2000;
+  // common/crypto_impl/pkcs11.js: below REINIT_LOCK_WAIT_MS, so that the
+  // thread waiting for quiet is not taken to be gone.
+  static REINIT_QUIET_WAIT_MS = 15000;
   // common/crypto_impl/pqc.js
   static XWING_CT_ML = 1088;
 }

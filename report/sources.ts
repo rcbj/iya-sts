@@ -315,6 +315,15 @@ function reportFenceGone(job: any): boolean {
     log.debug("Leaving reportFenceGone(). Previous holder.");
     return true;
   }
+  // A NODE THAT LEFT OR LAPSED finishes nothing, whoever holds
+  // `ops.reporting`: its job would keep its owner's and the realm's room for
+  // ever. A membership nobody has read yet is not a node gone.
+  if (!sameNode && require('../cluster/cluster').runnerAlive({
+    node: reportNodeOf(job.runner), start: String(job.runner)
+  }) === false) {
+    log.debug("Leaving reportFenceGone(). Its node is gone.");
+    return true;
+  }
   log.debug("Leaving reportFenceGone().");
   return false;
 }
@@ -3685,6 +3694,15 @@ async function reportRunOne(job: any, ctx: any): Promise<void> {
     log.debug("Leaving reportRunOne(). The owner is disabled.");
     return;
   }
+  // NOR AFTER ITS OWNER LOST THE RIGHT TO RUN IT: what a schedule asks of its
+  // owner is asked of every queued job.
+  const may = require('./rights').ownerMayRun(job);
+  if (!may || !may.ok) {
+    reportFailJob(job, 'forbidden', String((may && may.code) ||
+                                           'STS-REPORT-0028'));
+    log.debug("Leaving reportRunOne(). The owner may not run it.");
+    return;
+  }
   // THE OWNER'S QUOTA, BEFORE A ROW IS READ (ASVS 5.0.0 5.2.4, #2321): the
   // results they already hold leave room for one more.
   const full = Holdings.refusal(String(job.owner || ''), limits, 0, 0);
@@ -3843,6 +3861,13 @@ async function reportDrainWork(ctx: any): Promise<any> {
   let started = 0;
   for (let i = 0; i < queued.length && started < room; i++) {
     const job = queued[i];
+    // A run that is no longer this node's starts nothing more: what waits is
+    // the next run's, and is not failed for a run that went on too long.
+    if (ctx && typeof ctx.stillOwner === 'function' &&
+        ctx.stillOwner() === false) {
+      log.debug("Leaving reportDrainWork(). No longer the owner.");
+      return { started: started };
+    }
     const owner = String(job.owner || '');
     const have = runningByOwner[owner] || 0;
     if (have >= limits.maxConcurrentPerSubject()) {

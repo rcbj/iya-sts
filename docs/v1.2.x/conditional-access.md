@@ -132,8 +132,9 @@ policies together answer Indeterminate, the issuance is refused
 **Where step-up can be asked for.** A step-up is offered only at a door
 that can carry a person through another factor and back: the
 WS-Federation identity-provider-initiated link for an application whose
-risk step-up is on, and federation as a service provider, which asks the
-partner again. Everywhere else — the local sign-in screens, OAuth 2.0
+risk step-up is on, and federation as a service provider, which asks for
+an authenticator app or a security key the person already holds here. A
+password is no answer to it, and a person who holds neither is refused. Everywhere else — the local sign-in screens, OAuth 2.0
 authorize, SAML — a `step-up` action refuses with `STS-CA-0005` rather
 than leaving a person at a screen that cannot finish.
 

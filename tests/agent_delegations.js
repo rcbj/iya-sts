@@ -838,6 +838,8 @@ function policyHook(t) {
       }
     },
     roles: {
+      CONSOLE_GROUP_SETTINGS: require('../common/roles')
+        .CONSOLE_GROUP_SETTINGS,
       rolesOf: function () {
         return [];
       }

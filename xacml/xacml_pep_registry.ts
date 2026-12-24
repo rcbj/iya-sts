@@ -158,9 +158,17 @@ const PROTOCOL_VERSIONS: readonly number[] = Object.freeze([1]);
 // (`reportProblem()`, fuzz run #595).
 const REPORT_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
+// Who holds a certificate this service issued, as `identityOf()`
+// (`common/tls_client_certificates.js`) answers it: the entry's kind and its
+// name NOW.
+interface CertificateHolder {
+  kind: string;
+  username: string;
+}
+
 // The directory functions `ldap/ldap_server.js` installs.
 interface PepDirectory {
-  certificateIdentity?: (certificate: any) => {
+  certificateIdentity?: (certificate: any, holder?: CertificateHolder) => {
     dn?: string;
     commonName?: string;
     subject?: string;
@@ -699,10 +707,12 @@ class PepRegistry {
    * Resolves a client certificate to the identity this service names it
    * with, through the directory slot.
    * @param certificate - the peer certificate, as node returns it
+   * @param holder - who holds it, for a certificate this service issued: the
+   *   entry named is theirs, whatever the certificate's common name says
    * @returns `{ dn, commonName, subject }`, each '' when there is no
-   * directory
+   * directory, and no `dn` where the holder has no entry
    */
-  certificateIdentity(certificate: any):
+  certificateIdentity(certificate: any, holder?: CertificateHolder):
       { dn: string; commonName: string; subject: string } {
     const { log } = this.deps;
     log.debug('Entering PepRegistry.certificateIdentity().');
@@ -725,7 +735,7 @@ class PepRegistry {
     // arriving on the main port or 636 — which is two identities for one
     // certificate. The other side of the slot has that function; this module
     // does not and should not.
-    const named = directory.certificateIdentity(certificate);
+    const named = directory.certificateIdentity(certificate, holder);
     log.debug('Leaving PepRegistry.certificateIdentity(). dn=' + named.dn);
     return { dn: named.dn || '', commonName: named.commonName || '',
              subject: named.subject || '' };

@@ -271,9 +271,9 @@ carrying a one-time `response_code` (OpenID4VP section 8.2; its hash is kept)
 carrying one must carry the right one (`STS-VC-0065`). The `redirect_uri`
 names a second-factor step's `mfa` too since #574, which the wait page must
 name to be admitted. The
-transaction lives `oid4vp.signInTtlS` — enforced at the response endpoint too,
-for a sign-in only (`STS-VC-0056`; the bar door's late answers are still
-verified as before) — and is answered once and finished once (above).
+transaction lives `oid4vp.signInTtlS` — enforced at the response endpoint too
+(`STS-VC-0056`; every other transaction's expiry is as well since 2026-12-22,
+`STS-VC-0036`) — and is answered once and finished once (above).
 
 ~~**The cross-device relay is not prevented, and says so**~~ — **answered in
 the follow-ups**: the plain QR code is the one path it works on, it is OFF by
@@ -712,7 +712,12 @@ own entries; one a TRUSTED FOREIGN issuer signed has its list fetched through
 `federation/federation_http.ts`'s `fetchPublished()` — the fourth outbound
 exception, argued in the root `CLAUDE.md` — verified against the same
 certificate that verified the credential, and cached for its `ttl` (bounded by
-`oid4vp.statusListMaxCacheS`). A list that cannot be fetched or verified means
+`oid4vp.statusListMaxCacheS`). **What is cached is a VERDICT, so it is kept per
+realm, verifying key (or an mdoc's anchors) and status purpose as well as
+address** (2026-12-22, `fetchList()`): by address alone, one issuer's list
+answered for another's credential, and a failure under one issuer's key
+refused the owner's (`tests/vc_status_cache.js`). A list that cannot be
+fetched or verified means
 NO STATEMENT CAN BE MADE, and the credential is refused (`STS-VC-0072`) rather
 than let through.
 
@@ -1874,18 +1879,32 @@ redemption, the proof, or the wrong-code attempt uncounted.
 `tests/cluster_single_use_protocols.js` section 2 holds each against a node
 still holding the value, with the empty-store control.
 
-**The bar door's OpenID4VP transactions are not in this list, and not by
-omission.** Its `request_uri` is served as often as it is fetched and a second
-`direct_post` response overwrites the verdict — neither is single-use even in
-one process, so there is no "once" for a cluster to break.
+**The bar door's `request_uri` is not in this list, and not by omission**: it
+is served as often as it is fetched. Its VERDICT is since 2026-12-22, below.
 
 **A SIGN-IN'S TRANSACTION IS, since 2026-09-17 (#38)** — scope
 `oid4vp.sign-in`, the same capability. The response endpoint refuses a second
 `direct_post` for it (`STS-VC-0057`), because there the verdict decides whom a
 waiting browser is signed in as, and `/authn/wallet/wait` claims the state before it
 starts a session, so two polls on two nodes cannot both sign somebody in
-(`STS-VC-0062`; a store that cannot be asked, `STS-VC-0063`). The bar door's
-behaviour is unchanged.
+(`STS-VC-0062`; a store that cannot be asked, `STS-VC-0063`).
+
+**THE ANSWER ITSELF IS CLAIMED since 2026-12-22** (`takeAnswer()`, scope
+`oid4vp.answer`). "Already answered" was read off a verdict that is written
+only once an awaited verification has finished, so two answers arriving
+together both passed and the later was recorded. A sign-in's is claimed
+BEFORE it is verified, since its verdict has always been final, good or bad.
+Any other verification's is claimed when an answer has VERIFIED: a refusal
+may be tried again and what was accepted is not replaced. Both, and the
+Digital Credentials API door, refuse with `STS-VC-0057`; a store that cannot
+be asked, `STS-VC-0200`.
+
+**A DEFERRED CREDENTIAL IS CLAIMED TOO** (scope `oid4vci.deferred`,
+`STS-VC-0203` when the store cannot be asked), and is its holder's: the
+transaction keeps the access token's digest, subject and client, and another
+token collects it only for the same subject and client, because section 9.1
+lets a wallet return with a refreshed one. Anybody else is answered as for a
+transaction nobody issued (`STS-VC-0202`).
 
 ## WHAT THE STORES KEEP: DIGESTS, NOT CREDENTIALS (#614, 2026-10-13)
 
@@ -2166,6 +2185,31 @@ byte for byte its Appendix vector — `tests/vc_rdfc_suites.js`), not with
 the Digital Bazaar library the suite derives with, so the two check each
 other (`vendored/bbs2023.js`'s argument, made again).
 
+**A SIGNATURE COVERS THE WHOLE DOCUMENT, OR THERE IS NONE (2026-12-22).**
+Two ways it did not:
+
+* The selective-disclosure steps replaced blank node labels anywhere in an
+  N-Quad's LINE, literals included, as a plain `/_:\S+/` does. A claim of
+  `code _:alpha` was signed as `code _:undefined`, and a holder could disclose
+  `code _:beta` under the same proof, in `ecdsa-sd-2023` and `bbs-2023` alike.
+  `vc_ecdsa_sd.ts`'s `LABELS` and `SKOLEMS` match a literal and an IRI first
+  and hand them back, and a label the map does not name is an error.
+* A `@vocab` value that expands to nothing (`@something`, a term the context
+  sets to null) is dropped by the conversion to RDF and passes safe mode.
+  `VcJsonLd.expand()` refuses it (STS-VC-0205) and `canonize()` works from
+  that expansion, so signing and verifying agree. A JSON `null` is still
+  dropped, as JSON-LD defines it.
+
+**AND CHECKING ONE HAS A LIMIT**, because all of it runs on the thread that
+serves everybody, before the signature is known to be good:
+`common/crypto_impl/jsonld_bounds.js` bounds a document's values, depth and
+text (STS-VC-0204), `MAX_PROOFS` a set, and `bbs2023.js`'s `proofProblem()`
+the messages a BBS proof claims to be about (STS-VC-0206), at over 2 ms each.
+Issuing holds to the same bounds. The array of mandatory indexes is read into
+a `Set` for the same reason. `ecdsa-sd-2023` signs for itself, so it asks the
+realm's `vc.cryptosuites` and `vc.acceptedCryptosuites` itself too.
+`tests/vc_signed_whole.js`.
+
 **WHO SIGNED IT IS A WARNING, NOT A REFUSAL, AT THIS VERIFIER.**
 Verification is that every proof verifies against a key its method's
 controller authorizes (Data Integrity); whether that controller is the
@@ -2298,3 +2342,13 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## THREE THINGS READ TOO KINDLY (2026-12-22)
+
+* **A proof's `iat` must be a number.** Every comparison with NaN is false,
+  so one that was no number was always inside the window.
+* **A proof's `jwk` may carry no private member** (Appendix F.1,
+  `STS-VC-0201`; `PRIVATE_JWK_MEMBERS`): it is copied into the credential's
+  `cnf`, which everyone the credential is shown to reads.
+* **An encrypted answer belongs to the transaction whose key opened it**; an
+  inner `state` naming another is refused (`STS-VC-0096`).

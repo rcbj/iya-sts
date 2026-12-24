@@ -4884,15 +4884,24 @@ class AdminApi {
         mirrors: 'POST /admin/devices and POST /admin/devices/new',
         handler: function (req, res) {
           log.debug("Entering the management API devices action.");
-          const result = devicesAdmin.action(
+          devicesAdmin.actionAsync(
             self.withAction(req, parseBody(req)), '',
-            'the management API at /admin-api/devices');
-          if (!result.ok) {
-            errorCodes.mark(res, errorCodes.codeOf(result) ||
-                                 'STS-DEVICE-0013');
-          }
-          self.sendJson(res, result.ok ? 200 : 400, result);
-          log.debug("Leaving the management API devices action.");
+            'the management API at /admin-api/devices').then((result) => {
+            if (!result.ok) {
+              errorCodes.mark(res, errorCodes.codeOf(result) ||
+                                   'STS-DEVICE-0013');
+            }
+            self.sendJson(res, result.ok ? 200 : result.status || 400,
+              result.ok ? result : { ok: false, error: result.error,
+                                     errors: result.errors });
+            log.debug("Leaving the management API devices action.");
+          }).catch((e) => {
+            log.error(errorCodes.tag('STS-DEVICE-0009') + 'a device action ' +
+                      'failed: ' + ((e && e.stack) || e));
+            errorCodes.mark(res, 'STS-DEVICE-0009');
+            self.sendJson(res, HttpStatus.INTERNAL_SERVER_ERROR,
+              { ok: false, errors: ['The device action failed.'] });
+          });
         },
         actions: [
           { action: 'create', operationId: 'createDevice' },
@@ -14976,10 +14985,10 @@ class AdminApi {
   /**
    * The same for a GROUP the owner owns (rcbj, 2026-12-19): the write
    * changes only `member`, `uniqueMember` and `memberUid` of one entry in
-   * this realm's `ou=groups`; the group is not a console roster group (the
-   * Security Administrator's included, which `ownership.protectionOf()`
-   * does not name), the person owns it now and it is open to its owners
-   * now. A fact that cannot be read answers no.
+   * this realm's `ou=groups`; the group is not a console roster group
+   * (asked by DN, beside `ownership.protectionOf()`, which names the
+   * three of them too), the person owns it now and it is open to its
+   * owners now. A fact that cannot be read answers no.
    *
    * @param username - the token's subject
    * @param dn - the entry's DN

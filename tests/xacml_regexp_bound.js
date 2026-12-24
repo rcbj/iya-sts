@@ -198,12 +198,32 @@ function checkStore(t) {
   log.debug("Leaving checkStore().");
 }
 
+// E. A PATTERN COMPILES BY ITSELF, not only inside the anchors, where its
+// own brackets could close them and let it match part of a value.
+function checkAnchors(t) {
+  log.debug("Entering checkAnchors().");
+  const functions = require('../xacml/xacml_functions');
+  let answer = 'compiled';
+  try {
+    answer = String(functions.xmlSchemaRegExp('a)|(?:b').test('a anything'));
+  } catch (e) {
+    log.debug("Caught in checkAnchors(): " + ((e && e.message) || e));
+    answer = 'refused';
+  }
+  t.equal(answer, 'refused', 'E: a pattern whose brackets close the anchors ' +
+          'is refused');
+  t.check(functions.xmlSchemaRegExp('(a|b)+').test('ab'),
+          'E: a balanced one is not');
+  log.debug("Leaving checkAnchors().");
+}
+
 function run(t) {
   log.debug("Entering run().");
   checkPatternSafety(t);
   checkEvaluation(t);
   checkWalk(t);
   checkStore(t);
+  checkAnchors(t);
   log.debug("Leaving run().");
 }
 

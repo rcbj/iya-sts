@@ -3068,7 +3068,24 @@ of this directory needs:
   more score, which raises a level and never lowers one.
   *WHAT HAPPENS TO AN AI AGENT* has the sending half.
 
-`tests/ssf_transmitters.js` holds all of it in process;
+* **One SET, one act** (`receive()`'s header). A `jti` counts as seen once a
+  SET that VERIFIED was acted on, never because the inbox holds a row: a
+  forged or refused SET names whatever `jti` its sender wrote, and has a row
+  of its own (`<id>|unverified|<jti>`). The memory is two cluster claims, not
+  the inbox, which is a page's list with a cap: `ssf.partner-set-handling`
+  while a copy is acted on (a second copy is a 503 with Retry-After,
+  STS-SSF-0170, and in a poll neither acknowledged nor refused), and
+  `ssf.partner-set-done` afterwards. The second is written AFTER the act, so
+  a process that dies in the middle leaves the partner's next attempt to
+  act. A claim lives 30 days at most, so a SET issued more than 29 days ago
+  is recorded and not acted on (STS-SSF-0171), and `iat`, which RFC 8417
+  section 2.2 requires, is required.
+
+* **What could not be decided stays owed**: *A received signal is owed its
+  reactions until it is answered*, below.
+
+`tests/ssf_transmitters.js` holds all of it in process, with
+`tests/ssf_partner_set_once.js` for the last point;
 `tests/protocol/sts_ssf_foreign_receiver.js` (`local: true`) over HTTP, with
 one realm's transmitter as the partner.
 
@@ -3552,3 +3569,56 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## An event is withheld where its receiver cannot be worked out
+
+* **`subjectForReceiver()` answers null**, and the event is not sent
+  (STS-SSF-0172), where the owning client is told pairwise or ephemeral
+  subjects and this person's could not be derived. A pairwise client with no
+  redirect URI and no `sector_identifier_uri` is registered without
+  complaint and has no sector, which is what a receiver that only asks for
+  its own tokens looks like. It was sent the public `sub`.
+* **`application_sessions.ts`'s `applicationOf()` throws when the registry is
+  there and cannot be read**, and `scope()` withholds. Null is only for a
+  process with no registry and a stream no application owns.
+* **A table read by a name a caller wrote has no prototype**
+  (`FORMAT_BY_NAME`, `EVENT_BY_URI`; in GNAP `SUB_ID_FORMATS` and
+  `HASH_METHODS`; `joseTable()`): a plain object answers `constructor`.
+
+`tests/ssf_partner_set_once.js` holds these too.
+
+## A received signal is owed its reactions until it is answered
+
+`owed_signals.ts`, whose header argues the rules, is shared by both receivers
+(`ssf_receivers.ts`, `ssf_transmitters.ts`). What this directory's reader
+needs beyond it:
+
+* **"Could not be decided" is the PEP's word** (`xacml_signal_pep.ts`'s
+  `undecided`): the policy could not be read, does not load, or is
+  Indeterminate in a way that a Permit could have been. A DISABLED policy has
+  decided, and so has Indeterminate{D}. Each case is STS-SSF-0110 once, at
+  arrival. A partner's reaction is also undecided while the sessions it would
+  end cannot be read; a block stands at once and only the ending is owed.
+* **The event is accepted, and the row is committed before it is**:
+  `writeScope.outside('ssf.owed-signals', …)` before a poll acknowledges and
+  before `ssf.partner-set-done` is claimed. One that cannot be kept
+  (STS-SSF-0174, the bound) or written is a 503 by push, and in a poll neither
+  acknowledged nor refused. A surface whose register is full stops
+  collecting, so the rest stay on its stream.
+* **What the owed reaction reaches is fixed at arrival** (`row.at`): sessions
+  and grants begun since are not its to end (`heldIds(username, before)`,
+  `revokeGrantsOf()`'s `before`). A surface's tokens were already narrowed by
+  the event's own time.
+* **A partner's events about one person are answered in the order they
+  came**, so an `account-enabled` waits behind the `account-disabled` before
+  it. The surfaces' reactions only end things, so their rows name no subject
+  and wait for nobody.
+* **The page's row** says `not decided yet` until the answer replaces it.
+* **An AI agent's stop and its raised risk are owed too** (#3028,
+  `aboutAgent()`), also while the agent register cannot be read.
+* The job is `ssf.owed-signals`, every minute; STS-SSF-0173 says once per
+  receiver and reason that something is still owed, and STS-SSF-0175 that one
+  was given up after 29 days, one day less than a claim is kept.
+
+`tests/ssf_owed_signals.js` in process, and
+`tests/protocol/sts_ssf_owed_signals.js` over the wire.
