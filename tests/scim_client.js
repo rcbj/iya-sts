@@ -382,6 +382,9 @@ function handleScim(req, res, raw) {
     return scimError(res, 412, undefined, 'stale version');
   }
   if (req.method === 'GET') {
+    if (sp.blankReads) {
+      return send(res, 200);
+    }
     return send(res, 200, withMeta(r, type), { ETag: versionOf(r) });
   }
   if (req.method === 'PUT') {
@@ -793,7 +796,20 @@ async function scopeAndDeprovision(t) {
     scopeMode: 'groups', scopeGroups: 'staff' + RUN });
   t.check(changed.ok, 'F1. the scope is changed to a group',
           JSON.stringify(changed));
+  // A provider answering the read before the PUT with 200 and no User
+  // (2026-12-22): nothing was deactivated, and nothing may say so.
+  sp.blankReads = true;
   await act({ action: 'reconcile', id: 'basic-' + RUN });
+  await drain();
+  const unread = deadOf('basic-' + RUN);
+  t.check(userNamed('bob' + RUN).body.active !== false &&
+          unread.some(function (one) {
+            return one.errorCode === 'STS-SCIMC-0025';
+          }),
+          'F1b. a read that answers no User fails the deactivation rather ' +
+          'than recording one', JSON.stringify(unread));
+  sp.blankReads = false;
+  await act({ action: 'retry-dead', id: 'basic-' + RUN });
   await drain();
   const bob = userNamed('bob' + RUN);
   t.check(bob && bob.body.active === false &&
