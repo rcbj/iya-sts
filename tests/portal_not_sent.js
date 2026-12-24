@@ -85,11 +85,22 @@ function button(label) {
 
 function form(action, box, admin) {
   log.debug('Entering form().');
+  // What is put above it is kept in `said`, and can have the focus.
+  const out = { elements: box ? [box] : [], said: [], focused: 0,
+    getAttribute: function (name) {
+      return name === 'action' ? action : (name === 'data-admin' && admin) ||
+        null;
+    },
+    insertAdjacentHTML: function (where, html) {
+      out.said.push(where + ' ' + html);
+      out.previousElementSibling = { focus: function () {
+        out.focused += 1;
+      }, scrollIntoView: function () {
+        log.debug('Entering scrollIntoView(). Nothing scrolls here.');
+      } };
+    } };
   log.debug('Leaving form().');
-  return { elements: box ? [box] : [], getAttribute: function (name) {
-    return name === 'action' ? action : (name === 'data-admin' && admin) ||
-      null;
-  } };
+  return out;
 }
 
 // A request that waits: a hidden id, and one box.
@@ -169,6 +180,7 @@ function portal(store, asked) {
     } });
   };
   rt.seen = seen;
+  rt.forms = asked.forms || [];
   log.debug('Leaving portal().');
   return rt;
 }
@@ -178,7 +190,11 @@ async function sentence(rt) {
   log.debug('Entering sentence().');
   await rt.restorePageState();
   log.debug('Leaving sentence().');
-  return rt.seen.said.join('|').replace(/<[^>]*>/g, '');
+  return rt.seen.said.concat(...rt.forms.map(function (one) {
+    return one.said.map(function (words) {
+      return words.replace(/^beforebegin /, '');
+    });
+  })).join('|').replace(/<[^>]*>/g, '');
 }
 
 function named(label) {
@@ -385,23 +401,13 @@ async function checkPermission(t) {
   log.debug('Leaving checkPermission().');
 }
 
-// A request's form that may ask in a window, with somewhere to put words.
+// A request's form that may ask in a window.
 function windowed(id) {
   log.debug('Entering windowed().');
   const out = request(id, false);
-  out.said = [];
-  out.focused = 0;
   const plain = out.getAttribute;
   out.getAttribute = function (name) {
     return name === 'data-step' ? 'window' : plain(name);
-  };
-  out.insertAdjacentHTML = function (where, html) {
-    out.said.push(where + ' ' + html);
-    out.previousElementSibling = { focus: function () {
-      out.focused += 1;
-    }, scrollIntoView: function () {
-      log.debug('Entering scrollIntoView(). Nothing scrolls here.');
-    } };
   };
   log.debug('Leaving windowed().');
   return out;

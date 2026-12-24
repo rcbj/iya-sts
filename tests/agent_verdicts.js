@@ -435,15 +435,14 @@ function eachTime(t, k) {
   t.equal(said(), 'pay', '11. an operation the realm gave no class');
   t.check(/realmAsks pay</.test(drawn(view())),
     '11. and the page names it', drawn(view()));
-  const other = world.grant(k, w.owner.dn, w.agent.urn,
-                            { operations: ['read'] });
-  t.check(view(other.id).approvedEachTime.length === 0 &&
-          /mayAsk/.test(drawn(view(other.id))),
+  const other = world.ready(k, { operations: ['read'] }).relationship;
+  t.check(view(other).approvedEachTime.length === 0 &&
+          /mayAsk/.test(drawn(view(other))),
     '11. one with none of them says that something may ask',
-    drawn(view(other.id)));
-  const asks = world.grant(k, w.owner.dn, w.agent.urn,
-    { operations: ['pay'], approval: 'webauthn' });
-  t.equal(drawn(view(asks.id)), '',
+    drawn(view(other)));
+  const asks = world.ready(k, { operations: ['pay'],
+                                approval: 'webauthn' }).relationship;
+  t.equal(drawn(view(asks)), '',
     '11. one that asks itself says only that');
   world.editPolicy(k, { runsAlone: 'read, reversible, unclassified' });
   t.equal(said(), '', '11. a policy that lets it run alone is believed');
