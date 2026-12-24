@@ -225,9 +225,6 @@ oidcRp.backChannelTimeoutS
 oidcRp.maxFlows
 oidcRp.renewBeforeExpiryS
 
-[feature] directory agent | the portal's list of recent sign-ins
-audit.authenticationHistoryDays
-
 [feature] directory agent | mail: notices, resets and a second DKIM key
 mail.expiryReminderDays
 mail.expiryReminderKinds

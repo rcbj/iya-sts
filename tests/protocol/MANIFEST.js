@@ -2210,6 +2210,10 @@ const JOBS = [
   // claim's setting; what sts_did_claim.js does not ask.
   { file: 'sts_did_holder_binding.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): a person's recent sign-ins at /account-api, and what their
+  // word on one does.
+  { file: 'sts_own_sign_ins.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the risk of a sign-in with a wallet: only observed, stepped
   // up with no factor held, and HIGH.
   { file: 'sts_wallet_risk.js', browser: false, local: true,

@@ -31,6 +31,7 @@ mod resources;
 mod secrets;
 mod self_issued;
 mod sharing;
+mod sign_ins;
 mod signals;
 mod signing_keys;
 mod ssh_certificates;
@@ -700,6 +701,8 @@ impl AccountPorts for Account {
             "getSecurityActivity" => self.security_activity(asked),
             "moveRiscParticipation" => self.move_participation(asked),
             "listSshCertificates" => self.ssh_certificates(asked),
+            "getSignIns" => self.sign_ins(asked),
+            "answerSignIn" => self.answer_about_sign_in(asked),
             "getSignInRequests" => self.sign_in_requests(asked),
             "answerSignInRequest" => self.answer_sign_in(asked),
             "getCertificates" => return self.certificates(asked),
