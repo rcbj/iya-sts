@@ -18238,9 +18238,9 @@ class OAuth2Server {
       const homeSays = await cellSessions.confirmSubject(
         realms.currentId(), String(claims.username || ''), true);
       if (!homeSays.ok) {
-        errorCodes.mark(res, 'STS-CELL-0056');
         log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
         // No answer is not a refusal: the token is good for another try.
+        errorCodes.mark(res, 'STS-CELL-0056');
         return homeSays.unanswered
           ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                             'temporarily_unavailable', homeSays.why)
@@ -19811,9 +19811,9 @@ class OAuth2Server {
         const homeSays = await cellSessions.confirmSubject(
           realms.currentId(), String(subject.username), true);
         if (!homeSays.ok) {
-          errorCodes.mark(res, 'STS-CELL-0056');
           log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
           // No answer is not a refusal: the token is good for another try.
+          errorCodes.mark(res, 'STS-CELL-0056');
           return homeSays.unanswered
             ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                               'temporarily_unavailable', homeSays.why)
