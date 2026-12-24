@@ -897,21 +897,23 @@ async fn a_budget_is_spent_whole_and_never_past_its_limit() {
             spent.push(first.unwrap());
             spent.push(second.unwrap());
         }
-        let had = spent.iter().filter(|s| **s == Spent::All).count();
+        let had = spent.iter().filter(|s| matches!(s, Spent::All(_))).count();
         assert_eq!(had, 3, "{spent:?}");
         // The realm's limit, which is the second row, refused the rest.
         assert!(spent
             .iter()
-            .all(|s| matches!(s, Spent::All | Spent::Over(1))));
+            .all(|s| matches!(s, Spent::All(_) | Spent::Over(1))));
 
         // A refusal left nothing in the person's row: a period on, x may
         // have two places by their own limit, and not a third.
         let next = place(&realm, "x", 8, 25);
-        assert_eq!(b.tables().spend(&next).await.unwrap(), Spent::All);
-        assert_eq!(a.tables().spend(&next).await.unwrap(), Spent::All);
+        // Each is told what the rows came to with it: x's and the realm's.
+        let all = |n: i64| Spent::All(vec![(n * 10, n), (n * 10, n)]);
+        assert_eq!(b.tables().spend(&next).await.unwrap(), all(1));
+        assert_eq!(a.tables().spend(&next).await.unwrap(), all(2));
         assert_eq!(b.tables().spend(&next).await.unwrap(), Spent::Over(0));
         assert_eq!(a.tables().refund(&next).await.unwrap(), 2);
-        assert_eq!(b.tables().spend(&next).await.unwrap(), Spent::All);
+        assert_eq!(b.tables().spend(&next).await.unwrap(), all(2));
 
         // The period before is over: nothing is spent or given back in it.
         assert_eq!(a.tables().spend(&one).await.unwrap(), Spent::Over(0));
