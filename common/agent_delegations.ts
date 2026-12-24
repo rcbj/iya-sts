@@ -2480,8 +2480,11 @@ class AgentDelegations {
     }
     // An administrator who suspends what the person had suspended takes it
     // over: the portal resumes only a suspension the portal made.
-    const takesOver = !!by && by.through === 'management' &&
-      this.suspendedThrough(row) !== 'management';
+    // So does an Agent Supervisor (#3271), and not from an administrator.
+    const already = this.suspendedThrough(row);
+    const takesOver = !!by && ((by.through === 'management' &&
+      already !== 'management') || (by.through === 'supervision' &&
+      already === 'portal'));
     if (row.status === 'suspended' && !takesOver) {
       const same = {
         ok: true,

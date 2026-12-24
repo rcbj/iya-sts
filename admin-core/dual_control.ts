@@ -217,6 +217,8 @@ interface RowContext {
   holders(rosterRole: string): string[];
   // Whether a group, by its cn or its DN, is a console role's group.
   isConsoleGroup(group: string): boolean;
+  // Whether a group is the realm's group of Agent Supervisors.
+  isSupervisorGroup(group: string): boolean;
   // Whether revoking this certificate takes a signing key of the realm out of
   // use: one that signs now or next (a credential signer included), or a
   // retired one revoked as compromised.
@@ -325,10 +327,12 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
       return CONSOLE_ROLE_NAMES.indexOf(
         String((body || {}).role || '').trim().toUpperCase()) >= 0;
     } },
+  // The group of Agent Supervisors too (#3271): they release from quarantine.
   { operationId: 'addGroupMember',
     what: 'Add a member to an administrator role\'s group',
     when: function (body: Json, ctx: RowContext): boolean {
-      return ctx.isConsoleGroup(String((body || {}).group || '').trim());
+      const group = String((body || {}).group || '').trim();
+      return ctx.isConsoleGroup(group) || ctx.isSupervisorGroup(group);
     } },
   // TAKING THE CONTROL OUT OF FORCE: a revoke that would leave fewer than
   // two people holding Admin Write or Security Administrator (see the
@@ -952,6 +956,14 @@ class DualControl {
         }) || self.deps.loadRbac().rolesOfGroupNamed(
           group, self.deps.realms.currentId()).length > 0;
         log.debug("Leaving isConsoleGroup(). " + answer);
+        return answer;
+      },
+      isSupervisorGroup: function (group: string): boolean {
+        log.debug("Entering isSupervisorGroup().");
+        const named = String(config.value('roles.agentSupervisorGroup') ||
+          '').trim();
+        const answer = !!named && SecurityOperations.sameName(group, named);
+        log.debug("Leaving isSupervisorGroup(). " + answer);
         return answer;
       },
       // The realm is read as `PkiAdmin.scopeFrom()` reads it.

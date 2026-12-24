@@ -1223,6 +1223,10 @@
     "en": "da16afa846a0e7c2",
     "text": "Ein Agent und seine Delegierungen wurden überprüft"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "Eine Agentenaufsicht hat gehandelt"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "Die Überprüfung eines Agenten ist fällig"

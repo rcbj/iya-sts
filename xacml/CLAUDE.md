@@ -4650,6 +4650,11 @@ written was read. **Never route it through `access_gate.ts`**: `xacml.enabled`,
   `access-control`** (`agent_admin_rules.ts`). A deputy counts as the owner
   only where the state says the owner cannot act: the code gathers both and
   the policy joins them.
+* **The Agent Supervisor is a standing** (`supervisor`, #3271), sent only for a
+  person at the portal who is in the group `roles.agentSupervisorGroup` names
+  (`common/agent_supervisors.ts`). `SUPERVISED` caps what its three parameters
+  can give, so no answer to the template makes it an administrator, and
+  `LIFTS` are the acts refused on what is their own (`own-supervision`).
 
 ### The realm's policy
 

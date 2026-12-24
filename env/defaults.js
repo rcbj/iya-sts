@@ -1674,6 +1674,7 @@ var config = {
     remotePepGroup: "remote-peps",           // Group granting the REMOTE_PEPS role
     xacmlUserGroup: "xacml-users",           // Group granting the XACML_USER role
     pivKeyRecoveryGroup: "piv-key-recovery", // Group granting the PIV_KEY_RECOVERY role
+    agentSupervisorGroup: "",                // Group of Agent Supervisors
     authzenPepGroup: "authzen-peps"          // Group granting the AUTHZEN_PEPS role
   },
 
@@ -2035,6 +2036,7 @@ var config = {
     agentHosts: true,                 // Show Agent hosts
     agentDelegations: true,           // Show Agent delegations
     agentSponsorships: true,          // Show Agent sponsorships
+    agentSupervision: true,           // Show Agent supervision
     device: true,                     // Show Sign in a device
     claimSources: true,               // Show Claim sources
     connectedAccounts: true           // Show Connected accounts

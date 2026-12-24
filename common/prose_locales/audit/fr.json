@@ -1223,6 +1223,10 @@
     "en": "da16afa846a0e7c2",
     "text": "Un agent et ses délégations ont été révisés"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "Un superviseur d’agents a agi"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "La révision d’un agent est à faire"

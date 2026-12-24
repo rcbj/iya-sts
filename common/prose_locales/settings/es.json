@@ -9284,8 +9284,8 @@
     "text": "Rechazar escrituras SCIM de administradores"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "ACTIVADO de forma predeterminada: /scim/v2 rechaza, de cualquier llamante — incluido un Security Administrator — cualquier escritura de un grupo que confiera uno de los roles propios de este servicio en este dominio (los grupos de la consola admin.readGroup, admin.writeGroup y admin.securityGroup, los grupos nombrados por roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup y roles.pivKeyRecoveryGroup, y los grupos que enumeran los roles de SSF y de informes: una creación, una creación o un cambio de nombre que nombre uno de ellos, un PUT, un PATCH, una eliminación, también dentro de un Bulk) y cualquier cambio o eliminación del User de una persona que tenga aquí un rol de consola o sea el administrador de arranque del dominio, con 403 y un Error de SCIM. Las lecturas no cambian. Así, un cliente SCIM, sea cual sea su alcance, no puede convertir a nadie en administrador de este dominio ni cambiar a uno. DESACTIVADO, esas escrituras se permiten como antes de 1.2.0, y el grupo del Security Administrator y sus titulares siguen necesitando un llamante que tenga SECURITY_ADMIN."
+    "en": "a5b8e9c648475116",
+    "text": "ACTIVADO de forma predeterminada: /scim/v2 rechaza, de cualquier llamante — incluido un Security Administrator — cualquier escritura de un grupo que confiera uno de los roles propios de este servicio en este dominio (los grupos de la consola admin.readGroup, admin.writeGroup y admin.securityGroup, los grupos nombrados por roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup, roles.pivKeyRecoveryGroup y roles.agentSupervisorGroup, y los grupos que enumeran los roles de SSF y de informes: una creación, una creación o un cambio de nombre que nombre uno de ellos, un PUT, un PATCH, una eliminación, también dentro de un Bulk) y cualquier cambio o eliminación del User de una persona que tenga aquí un rol de consola o sea el administrador de arranque del dominio, con 403 y un Error de SCIM. Las lecturas no cambian. Así, un cliente SCIM, sea cual sea su alcance, no puede convertir a nadie en administrador de este dominio ni cambiar a uno. DESACTIVADO, esas escrituras se permiten como antes de 1.2.0, y el grupo del Security Administrator y sus titulares siguen necesitando un llamante que tenga SECURITY_ADMIN."
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -11418,6 +11418,14 @@
   "roles.pivKeyRecoveryGroup|description": {
     "en": "801616eea12559a5",
     "text": "El grupo del directorio cuyos miembros tienen el rol integrado PIV_KEY_RECOVERY (#1955), que la política de control de acceso exige, junto con Admin Write, para recuperar la clave piv-key-management en custodia de otra persona (piv.keyEscrow). Esa clave descifra el correo de la persona, por lo que nadie tiene el rol hasta que un administrador lo añade al grupo. Vacío no permite a nadie recuperar la clave de otra persona; el titular recupera la suya en el portal."
+  },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "Grupo de supervisores de agentes"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "El grupo del directorio cuyos miembros son los supervisores de agentes de este realm (#3271), por ejemplo agent-supervisors. En el portal de usuario ponen y levantan retenciones, suspenden y reanudan un agente o una delegación, ponen un agente en cuarentena y lo liberan, y hacen la revisión periódica, según permita la política de control de acceso. No tienen acceso a la consola de administración. Se les avisa de las retenciones, de la cuarentena y de las revisiones pendientes en lugar de a los administradores. Vacío, el valor predeterminado, es nadie: los administradores hacen esto y reciben los avisos."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -14532,6 +14540,14 @@
     "text": "Mostrar Patrocinio de agentes"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "Mostrar Supervisión de agentes"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
   },

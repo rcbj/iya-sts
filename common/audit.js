@@ -1274,6 +1274,8 @@ const ACTIONS = [
     label: 'Decisions about agents were removed before their time' },
   { action: 'agent.review', category: 'admin',
     label: 'An agent and its delegations were reviewed' },
+  { action: 'agent.supervision', category: 'admin',
+    label: 'An Agent Supervisor acted' },
   { action: 'agent.review.due', category: 'admin',
     label: 'The review of an agent is due' },
   { action: 'agent.accountability.signed', category: 'admin',

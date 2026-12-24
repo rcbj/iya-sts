@@ -9284,8 +9284,8 @@
     "text": "Tanggihan ang mga pagsulat ng SCIM sa mga administrator"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "NAKABUKAS bilang default: tinatanggihan ng /scim/v2, mula sa bawat tumatawag — kasama ang isang Security Administrator — ang anumang pagsulat ng isang grupong nagbibigay ng isa sa sariling mga tungkulin ng serbisyong ito sa realm na ito (ang mga grupo ng console na admin.readGroup, admin.writeGroup at admin.securityGroup, ang mga grupong pinangalanan ng roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup at roles.pivKeyRecoveryGroup, at ang mga grupong nakalista sa mga tungkulin ng SSF at ng ulat: isang paglikha, isang paglikha o pagpapalit ng pangalan na tumutukoy sa isa sa mga ito, isang PUT, isang PATCH, isang pagbura, pati sa loob ng isang Bulk) at anumang pagbabago o pagbura ng User ng isang taong may hawak na tungkulin sa console dito o siyang bootstrap administrator ng realm, na may 403 at isang SCIM Error. Hindi nagbabago ang mga pagbasa. Kaya ang isang SCIM client, paano man ito saklawin, ay hindi makagagawa ng sinuman na administrator ng realm na ito o makapagbabago ng isa. NAKASARA, pinapayagan ang mga pagsulat na iyon gaya ng bago ang 1.2.0, at ang grupo ng Security Administrator at ang mga may hawak nito ay nangangailangan pa rin ng tumatawag na may SECURITY_ADMIN."
+    "en": "a5b8e9c648475116",
+    "text": "NAKABUKAS bilang default: tinatanggihan ng /scim/v2, mula sa bawat tumatawag — kasama ang isang Security Administrator — ang anumang pagsulat ng isang grupong nagbibigay ng isa sa sariling mga tungkulin ng serbisyong ito sa realm na ito (ang mga grupo ng console na admin.readGroup, admin.writeGroup at admin.securityGroup, ang mga grupong pinangalanan ng roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup, roles.pivKeyRecoveryGroup at roles.agentSupervisorGroup, at ang mga grupong nakalista sa mga tungkulin ng SSF at ng ulat: isang paglikha, isang paglikha o pagpapalit ng pangalan na tumutukoy sa isa sa mga ito, isang PUT, isang PATCH, isang pagbura, pati sa loob ng isang Bulk) at anumang pagbabago o pagbura ng User ng isang taong may hawak na tungkulin sa console dito o siyang bootstrap administrator ng realm, na may 403 at isang SCIM Error. Hindi nagbabago ang mga pagbasa. Kaya ang isang SCIM client, paano man ito saklawin, ay hindi makagagawa ng sinuman na administrator ng realm na ito o makapagbabago ng isa. NAKASARA, pinapayagan ang mga pagsulat na iyon gaya ng bago ang 1.2.0, at ang grupo ng Security Administrator at ang mga may hawak nito ay nangangailangan pa rin ng tumatawag na may SECURITY_ADMIN."
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -11418,6 +11418,14 @@
   "roles.pivKeyRecoveryGroup|description": {
     "en": "801616eea12559a5",
     "text": "Ang directory group na ang mga miyembro ay may hawak ng built-in na role na PIV_KEY_RECOVERY (#1955), na hinihingi ng access-control policy, bukod sa Admin Write, para mabawi ang naka-escrow na piv-key-management key ng ibang tao (piv.keyEscrow). Dine-decrypt ng key na iyon ang mail ng tao, kaya walang may hawak ng role hanggang idagdag sila ng administrator sa grupo. Kapag walang laman, walang makakabawi ng key ng ibang tao; binabawi ng may hawak ang sarili niya sa portal."
+  },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "Grupo ng mga superbisor ng ahente"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "Ang grupo sa directory na ang mga miyembro ay ang mga superbisor ng ahente ng realm na ito (#3271), halimbawa agent-supervisors. Sa user portal, naglalagay at nag-aalis sila ng pagpigil, sinususpinde at ipinagpapatuloy ang isang ahente o delegasyon, inilalagay sa quarantine at pinalalaya ang isang ahente, at ginagawa ang regular na pagsusuri, ayon sa pinahihintulutan ng access-control policy. Wala silang access sa admin console. Sila ang sinasabihan tungkol sa mga pagpigil, quarantine at mga pagsusuring dapat gawin, sa halip na ang mga administrator. Kapag walang laman, ang default, walang superbisor: ang mga administrator ang gumagawa nito at sinasabihan."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -14532,6 +14540,14 @@
     "text": "Ipakita ang Mga sponsorship ng ahente"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "Ipakita ang Pangangasiwa ng ahente"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
   },

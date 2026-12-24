@@ -160,13 +160,14 @@ interface OwnershipDeps {
 class Ownership {
   /**
    * The settings that name a group which grants something by being held:
-   * the console rosters and the three group-derived roles. One list, read here
+   * the console rosters and the group-derived roles. One list, read here
    * and by `ldap/ldap_server.js`'s federated-group guard (#358), so the two
    * cannot disagree about which groups are authority.
    */
   static readonly GRANTING_GROUP_SETTINGS: readonly string[] = [
     'admin.readGroup', 'admin.writeGroup', 'roles.remotePepGroup',
-    'roles.xacmlUserGroup', 'roles.authzenPepGroup'];
+    'roles.xacmlUserGroup', 'roles.authzenPepGroup',
+    'roles.agentSupervisorGroup'];
 
   /**
    * Builds the module over its dependencies.

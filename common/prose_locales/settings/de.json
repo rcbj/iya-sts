@@ -9284,8 +9284,8 @@
     "text": "SCIM-Schreibvorgänge an Administratoren ablehnen"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "Standardmäßig AN: /scim/v2 lehnt von jedem Aufrufer — auch von einem Security Administrator — jeden Schreibvorgang an einer Gruppe ab, die in diesem Realm eine der eigenen Rollen dieses Dienstes verleiht (die Konsolengruppen admin.readGroup, admin.writeGroup und admin.securityGroup, die von roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup und roles.pivKeyRecoveryGroup benannten Gruppen sowie die Gruppen, die die SSF- und Berichtsrollen auflisten: ein Anlegen, ein Anlegen oder Umbenennen, das eine von ihnen benennt, ein PUT, ein PATCH, ein Löschen, auch innerhalb eines Bulk), und jede Änderung oder Löschung des Users einer Person, die hier eine Konsolenrolle innehat oder der Bootstrap-Administrator des Realms ist, mit 403 und einem SCIM-Error. Lesezugriffe bleiben unverändert. So kann ein SCIM-Client, wie auch immer er eingegrenzt ist, niemanden zum Administrator dieses Realms machen oder einen ändern. AUS sind diese Schreibvorgänge wie vor 1.2.0 erlaubt, und die Gruppe des Security Administrators und ihre Inhaber erfordern weiterhin einen Aufrufer mit SECURITY_ADMIN."
+    "en": "a5b8e9c648475116",
+    "text": "Standardmäßig AN: /scim/v2 lehnt von jedem Aufrufer — auch von einem Security Administrator — jeden Schreibvorgang an einer Gruppe ab, die in diesem Realm eine der eigenen Rollen dieses Dienstes verleiht (die Konsolengruppen admin.readGroup, admin.writeGroup und admin.securityGroup, die von roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup, roles.pivKeyRecoveryGroup und roles.agentSupervisorGroup benannten Gruppen sowie die Gruppen, die die SSF- und Berichtsrollen auflisten: ein Anlegen, ein Anlegen oder Umbenennen, das eine von ihnen benennt, ein PUT, ein PATCH, ein Löschen, auch innerhalb eines Bulk), und jede Änderung oder Löschung des Users einer Person, die hier eine Konsolenrolle innehat oder der Bootstrap-Administrator des Realms ist, mit 403 und einem SCIM-Error. Lesezugriffe bleiben unverändert. So kann ein SCIM-Client, wie auch immer er eingegrenzt ist, niemanden zum Administrator dieses Realms machen oder einen ändern. AUS sind diese Schreibvorgänge wie vor 1.2.0 erlaubt, und die Gruppe des Security Administrators und ihre Inhaber erfordern weiterhin einen Aufrufer mit SECURITY_ADMIN."
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -11418,6 +11418,14 @@
   "roles.pivKeyRecoveryGroup|description": {
     "en": "801616eea12559a5",
     "text": "Die Verzeichnisgruppe, deren Mitglieder die eingebaute Rolle PIV_KEY_RECOVERY (#1955) innehaben, die die Zugriffskontrollrichtlinie neben Admin-Schreiben verlangt, um den hinterlegten piv-key-management-Schlüssel einer anderen Person wiederherzustellen (piv.keyEscrow). Dieser Schlüssel entschlüsselt die E-Mails der Person, daher hat niemand die Rolle, bis ein Administrator ihn der Gruppe hinzufügt. Leer erlaubt niemandem, den Schlüssel einer anderen Person wiederherzustellen; der Inhaber stellt seinen eigenen im Portal wieder her."
+  },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "Gruppe der Agentenaufsicht"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "Die Verzeichnisgruppe, deren Mitglieder in diesem Realm die Agentenaufsicht führen (#3271), zum Beispiel agent-supervisors. Im Benutzerportal setzen sie Sperren und heben sie auf, setzen einen Agenten oder eine Delegation aus und fort, setzen einen Agenten in Quarantäne und geben ihn frei und führen die regelmäßige Überprüfung durch, soweit die Zugriffsrichtlinie es erlaubt. Sie haben keinen Zugang zur Administrationskonsole. Sie werden anstelle der Administratoren über Sperren, Quarantäne und fällige Überprüfungen benachrichtigt. Leer, die Vorgabe, ist niemand: die Administratoren tun dies und werden benachrichtigt."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -14532,6 +14540,14 @@
     "text": "Agenten-Sponsoring anzeigen"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "Agentenaufsicht anzeigen"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
   },

@@ -18480,8 +18480,8 @@ const SETTINGS = [
                  'realm (the console\'s admin.readGroup, admin.writeGroup ' +
                  'and admin.securityGroup, the groups named by ' +
                  'roles.remotePepGroup, roles.xacmlUserGroup, ' +
-                 'roles.authzenPepGroup and roles.pivKeyRecoveryGroup, and ' +
-                 'the groups the SSF and report roles list: a create, a ' +
+                 'roles.authzenPepGroup, roles.pivKeyRecoveryGroup and ' +
+                 'roles.agentSupervisorGroup, and the groups the SSF and report roles list: a create, a ' +
                  'create or rename naming one of them, a PUT, a PATCH, a ' +
                  'delete, inside a Bulk too) and any change or delete of ' +
                  'the User of a person who holds a console role here or is ' +
@@ -22018,6 +22018,20 @@ const SETTINGS = [
                  'role until an administrator adds them to the group. Empty ' +
                  'lets nobody recover another person\'s key; the holder ' +
                  'recovers their own on the portal.' },
+  { key: 'roles.agentSupervisorGroup', group: 'Roles',
+    label: 'Group of Agent Supervisors',
+    env: 'STS_ROLES_AGENT_SUPERVISOR_GROUP', type: 'string',
+    dflt: '', runtime: true,
+    description: 'The directory group whose members are this realm\'s Agent ' +
+                 'Supervisors (#3271), for example agent-supervisors. In ' +
+                 'the user portal they place and lift holds, suspend and ' +
+                 'resume an agent or a delegation, quarantine and release ' +
+                 'an agent, and do the periodic review, as the ' +
+                 'access-control policy allows. They have no access to the ' +
+                 'admin console. They are told of holds, of quarantine and ' +
+                 'of reviews that are due, in place of the administrators. ' +
+                 'Empty, the default, is nobody: the administrators do ' +
+                 'this and are told.' },
   { key: 'roles.authzenPepGroup', group: 'Roles',
     label: 'Group granting the AUTHZEN_PEPS role',
     env: 'STS_ROLES_AUTHZEN_PEP_GROUP', type: 'string',
@@ -26323,6 +26337,15 @@ const SETTINGS = [
   { key: 'portalPages.agentSponsorships', group: 'Portal pages',
     label: 'Show Agent sponsorships',
     env: 'STS_PORTAL_PAGES_AGENT_SPONSORSHIPS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.agentSupervision', group: 'Portal pages',
+    label: 'Show Agent supervision',
+    env: 'STS_PORTAL_PAGES_AGENT_SUPERVISION',
     type: 'bool', dflt: true, runtime: true,
     description: 'On, the default, the user portal may show this page. ' +
                  'Off, the page is left out of the column and a direct ' +

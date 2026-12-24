@@ -9284,8 +9284,8 @@
     "text": "拒绝针对管理员的 SCIM 写入"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "默认开启：/scim/v2 拒绝任何调用方——包括 Security Administrator——对在本领域中授予本服务自有角色之一的组的任何写入（控制台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup、roles.authzenPepGroup 和 roles.pivKeyRecoveryGroup 指定的组，以及 SSF 和报表角色所列的组：创建、指向其中之一的创建或重命名、PUT、PATCH、删除，Bulk 中亦然），以及对在此持有控制台角色或身为该领域引导管理员之人的 User 的任何更改或删除，返回 403 和 SCIM Error。读取不变。因此，无论 SCIM 客户端的范围如何，都无法让任何人成为本领域的管理员或更改管理员。关闭时，这些写入按 1.2.0 之前的方式允许，而 Security Administrator 的组及其持有者仍需要持有 SECURITY_ADMIN 的调用方。"
+    "en": "a5b8e9c648475116",
+    "text": "默认开启：/scim/v2 拒绝任何调用方——包括 Security Administrator——对在本领域中授予本服务自有角色之一的组的任何写入（控制台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup、roles.authzenPepGroup、roles.pivKeyRecoveryGroup 和 roles.agentSupervisorGroup 指定的组，以及 SSF 和报表角色所列的组：创建、指向其中之一的创建或重命名、PUT、PATCH、删除，Bulk 中亦然），以及对在此持有控制台角色或身为该领域引导管理员之人的 User 的任何更改或删除，返回 403 和 SCIM Error。读取不变。因此，无论 SCIM 客户端的范围如何，都无法让任何人成为本领域的管理员或更改管理员。关闭时，这些写入按 1.2.0 之前的方式允许，而 Security Administrator 的组及其持有者仍需要持有 SECURITY_ADMIN 的调用方。"
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -11418,6 +11418,14 @@
   "roles.pivKeyRecoveryGroup|description": {
     "en": "801616eea12559a5",
     "text": "其成员持有内置 PIV_KEY_RECOVERY 角色（#1955）的目录组；访问控制策略要求在 Admin Write 之外还具备该角色，才能恢复他人的托管 piv-key-management 密钥（piv.keyEscrow）。该密钥可以解密此人的邮件，因此在管理员将人员加入该组之前，没有人持有该角色。为空时，任何人都不能恢复他人的密钥；持有人可在门户上恢复自己的密钥。"
+  },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "代理监督员组"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "其成员为此 realm 代理监督员的目录组（#3271），例如 agent-supervisors。在用户门户中，他们在访问控制策略允许的范围内设置和解除扣留、暂停和恢复代理或委托、将代理隔离和解除隔离，并进行定期审查。他们无权访问管理控制台。有关扣留、隔离和到期审查的通知会发给他们，而不是管理员。留空（默认值）表示没有人：由管理员执行这些操作并接收通知。"
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -14532,6 +14540,14 @@
     "text": "显示代理发起人"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "显示代理监督"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
   },

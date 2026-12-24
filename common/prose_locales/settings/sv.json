@@ -9284,8 +9284,8 @@
     "text": "Neka SCIM-skrivningar av administratörer"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "PÅ som standard: /scim/v2 nekar, från varje anropare — även en Security Administrator — varje skrivning av en grupp som ger en av den här tjänstens egna roller i den här sfären (konsolens admin.readGroup, admin.writeGroup och admin.securityGroup, grupperna som namnges av roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup och roles.pivKeyRecoveryGroup, och grupperna som SSF- och rapportrollerna listar: ett skapande, ett skapande eller namnbyte som namnger en av dem, en PUT, en PATCH, en borttagning, även inuti en Bulk) och varje ändring eller borttagning av User för en person som har en konsolroll här eller är sfärens bootstrap-administratör, med 403 och ett SCIM-Error. Läsningar är oförändrade. Så kan en SCIM-klient, hur den än är avgränsad, inte göra någon till administratör för den här sfären eller ändra en. AV tillåts de skrivningarna som före 1.2.0, och Security Administrator-gruppen och dess innehavare kräver fortfarande en anropare som har SECURITY_ADMIN."
+    "en": "a5b8e9c648475116",
+    "text": "PÅ som standard: /scim/v2 nekar, från varje anropare — även en Security Administrator — varje skrivning av en grupp som ger en av den här tjänstens egna roller i den här sfären (konsolens admin.readGroup, admin.writeGroup och admin.securityGroup, grupperna som namnges av roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup, roles.pivKeyRecoveryGroup och roles.agentSupervisorGroup, och grupperna som SSF- och rapportrollerna listar: ett skapande, ett skapande eller namnbyte som namnger en av dem, en PUT, en PATCH, en borttagning, även inuti en Bulk) och varje ändring eller borttagning av User för en person som har en konsolroll här eller är sfärens bootstrap-administratör, med 403 och ett SCIM-Error. Läsningar är oförändrade. Så kan en SCIM-klient, hur den än är avgränsad, inte göra någon till administratör för den här sfären eller ändra en. AV tillåts de skrivningarna som före 1.2.0, och Security Administrator-gruppen och dess innehavare kräver fortfarande en anropare som har SECURITY_ADMIN."
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -11418,6 +11418,14 @@
   "roles.pivKeyRecoveryGroup|description": {
     "en": "801616eea12559a5",
     "text": "Katalogruppen vars medlemmar innehar den inbyggda rollen PIV_KEY_RECOVERY (#1955), som åtkomstkontrollpolicyn kräver, utöver Admin Write, för att återställa en annan persons deponerade piv-key-management-nyckel (piv.keyEscrow). Den nyckeln dekrypterar personens e-post, så ingen innehar rollen förrän en administratör lägger till dem i gruppen. Tomt låter ingen återställa en annan persons nyckel; innehavaren återställer sin egen på portalen."
+  },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "Grupp för agenttillsyn"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "Kataloggruppen vars medlemmar har tillsyn över agenterna i denna realm (#3271), till exempel agent-supervisors. I användarportalen sätter och häver de spärrar, pausar och återupptar en agent eller en delegering, sätter en agent i karantän och släpper den, och gör den regelbundna granskningen, så långt åtkomstpolicyn tillåter. De har ingen åtkomst till administrationskonsolen. De meddelas om spärrar, karantän och granskningar som ska göras i administratörernas ställe. Tomt, standardvärdet, är ingen: administratörerna gör detta och meddelas."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -14532,6 +14540,14 @@
     "text": "Visa Agentsponsring"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "Visa Agenttillsyn"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
   },

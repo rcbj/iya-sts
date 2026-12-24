@@ -1223,6 +1223,10 @@
     "en": "da16afa846a0e7c2",
     "text": "एक एजेंट और उसके प्रत्यायोजनों की समीक्षा हुई"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "एजेंट पर्यवेक्षक ने कार्रवाई की"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "एक एजेंट की समीक्षा का समय आ गया है"

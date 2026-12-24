@@ -355,7 +355,8 @@ const NOT_OWNER = 'The agent\'s owner is not an active person.';
 const NOT_SPONSORED = 'The sponsor is not an enabled person in this realm.';
 
 const QUARANTINED = 'The agent is in quarantine. Only an administrator can ' +
-  'change it or lift the quarantine.';
+  'change it, and only an administrator or an Agent Supervisor can lift the ' +
+  'quarantine.';
 
 const USABLE = 'The credential is usable as evidence. It confers no ' +
   'authority.';
@@ -1741,7 +1742,7 @@ class Agents {
    *   is no such agent
    */
   stewards(id: string): { id: string, owner: string[], operator: string[],
-      deputy: string[], state: string[] } | null {
+      deputy: string[], sponsor: string[], state: string[] } | null {
     const { log } = this.deps;
     log.debug("Entering Agents.stewards().");
     const held = this.one(String(id || ''));
@@ -1749,6 +1750,7 @@ class Agents {
     return held ? { id: held.identifier, owner: [held.owner].filter(Boolean),
       operator: held.operators.slice(),
       deputy: [held.governance.deputy].filter(Boolean),
+      sponsor: [held.sponsor].filter(Boolean),
       state: [held.lifecycle] } : null;
   }
 
@@ -1919,6 +1921,34 @@ class Agents {
     });
     log.debug("Leaving Agents.filed(). " + out.length);
     return out;
+  }
+
+  /**
+   * A page of the agents that wait for somebody (#3271), from the
+   * directory's index: only the page's entries are read.
+   *
+   * @param word - a word of `AgentGovernance.WAITING`
+   * @param offset - the first one
+   * @param limit - the most to read, at least 1
+   * @returns the agents, and how many there are
+   */
+  waiting(word: string, offset: number, limit: number):
+      { rows: Held[], total: number } {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.waiting(). " + word);
+    const answer = credentials.agentStore('agentEntriesBySlot', [
+      Agents.slotOf('waiting', word), '\u0000',
+      (row: Json): Json => this.recordedSlots(row), limit, offset]);
+    if (!answer) {
+      const problem = new Error(REGISTER_UNREADABLE);
+      this.deps.errorCodes.mark(problem, UNREADABLE_CODE);
+      log.debug("Leaving Agents.waiting(). Not known.");
+      throw problem;
+    }
+    const rows = answer.rows.map((row: Json) => this.heldOf(row))
+      .filter((held: Held | null) => !!held) as Held[];
+    log.debug("Leaving Agents.waiting(). " + answer.total);
+    return { rows: rows, total: Number(answer.total) || 0 };
   }
 
   /**
