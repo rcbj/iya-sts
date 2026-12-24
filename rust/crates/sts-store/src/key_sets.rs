@@ -25,7 +25,7 @@
 //! authorities) are passed over.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
@@ -399,7 +399,15 @@ pub struct KeySets {
     /// What [`KeySets::holds_signing_key`] read out of each sealed row, by
     /// realm, with the row it read: a replaced row is read again.
     signing_spkis: Mutex<SigningSpkis>,
+    /// `oid4vci.requestEncryptionKeyBits` of a realm.
+    sizes: OnceLock<KeyBits>,
 }
+
+/// The modulus a realm asks for, by the realm's id.
+pub type KeyBits = Arc<dyn Fn(&str) -> u32 + Send + Sync>;
+
+/// The modulus where nobody says another.
+const RSA_BITS: u32 = 2048;
 
 type SigningSpkis = BTreeMap<String, (String, Vec<Vec<u8>>)>;
 
@@ -423,6 +431,7 @@ impl KeySets {
             plain: Mutex::new(BTreeMap::new()),
             making: tokio::sync::Mutex::new(()),
             signing_spkis: Mutex::new(BTreeMap::new()),
+            sizes: OnceLock::new(),
         })
     }
 
@@ -438,7 +447,18 @@ impl KeySets {
             plain: Mutex::new(BTreeMap::new()),
             making: tokio::sync::Mutex::new(()),
             signing_spkis: Mutex::new(BTreeMap::new()),
+            sizes: OnceLock::new(),
         })
+    }
+
+    /// Says how large the key is that a wallet encrypts its credential
+    /// request to. It is asked when a realm's set is made, and a set that
+    /// exists keeps its key.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sized_by(&self, bits: KeyBits) {
+        if self.sizes.set(bits).is_err() {
+            tracing::debug!("the key sets are told their sizes already");
+        }
     }
 
     /// Whether the sets are written to the store.
@@ -462,7 +482,9 @@ impl KeySets {
             return Ok(set);
         }
         let now = sts_core::time::now_ms_f64() as i64;
-        let made = tokio::task::spawn_blocking(move || generate_key_set(now))
+        let bits = self.sizes.get().map_or(RSA_BITS, |bits| bits(realm));
+        let make = move || generate_key_set_of(now, bits);
+        let made = tokio::task::spawn_blocking(make)
             .await
             .map_err(|e| e.to_string())??;
         match self.save(realm, &made).await? {
@@ -1446,12 +1468,22 @@ fn vc_api_keys() -> Made<Json> {
 /// A new key set's blob (`makeStsKeys()` then `serialise()`), made at
 /// `now_ms`.
 pub fn generate_key_set(now_ms: i64) -> Result<Json, String> {
+    generate_key_set_of(now_ms, RSA_BITS)
+}
+
+/// [`generate_key_set`], the key of encrypted credential requests of
+/// `request_bits`.
+#[tracing::instrument(level = "debug")]
+pub fn generate_key_set_of(
+    now_ms: i64,
+    request_bits: u32,
+) -> Result<Json, String> {
     let (private_key_pem, cert_pem, cert_b64) =
         self_signed_rsa("ws-trust-sts", 0x02, now_ms)?;
     let (xml_pem, xml_cert_pem, xml_cert_b64) =
         self_signed_rsa("ws-trust-sts-xml", 0x04, now_ms)?;
 
-    let vci = rsa_key(2048)?;
+    let vci = rsa_key(request_bits)?;
     let vci_kid = format!("sts-req-enc-{}", thumb_of(&vci)?);
     let vci = enc_pair(
         vci,

@@ -24,6 +24,7 @@ mod sign_out;
 mod status_admin;
 mod stores;
 mod token_lists;
+mod trusted_list;
 mod vc_api;
 mod verifier;
 mod verifier_config;
@@ -177,6 +178,8 @@ pub struct Vc {
     pub(crate) algorithms: Algorithms,
     pub(crate) people: ports::Directory,
     lists: publish::ServedLists,
+    /// The trusted list is signed by one request at a time.
+    listing: tokio::sync::Mutex<()>,
     /// The credentials the VC API gave a status.
     api_issued: vc_api::Issued,
     fetched: fetched::Fetched,
@@ -236,6 +239,7 @@ impl Vc {
             algorithms,
             people: ports::Directory::new(d),
             lists: publish::ServedLists::default(),
+            listing: tokio::sync::Mutex::default(),
             api_issued,
             fetched,
             rules: Arc::new(Rules::new(
@@ -420,6 +424,7 @@ impl Family for Vc {
         route!(get, JWT_ISSUER, Vc::jwt_issuer);
         route!(get, &format!("{JWT_ISSUER}/{{*path}}"), Vc::jwt_issuer_at);
         route!(get, "/oid4vci/mdoc-iaca", Vc::mdoc_iaca);
+        route!(get, "/oid4vci/trusted-list", Vc::trusted_list);
         route!(get, "/oid4vci/credential-offer/{id}", Vc::offer);
         route!(post, "/oid4vci/nonce", Vc::nonce);
         route!(post, "/oid4vci/credential", Vc::credential);

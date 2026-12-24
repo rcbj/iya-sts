@@ -177,7 +177,6 @@ oauth2.idTokenCertificateHeader
 oauth2.introspectionCertificateHeader
 oauth2.refreshTokenCertificateHeader
 oauth2.userinfoCertificateHeader
-oid4vci.trustedListCertificateHeader
 
 [fixed] OAuth agent | the keys and algorithms are those built in
 keys.signerModel
@@ -188,7 +187,6 @@ oauth2.requestObjectEncryptionCurve
 oauth2.requestObjectEncryptionKeyBits
 oauth2.signedMetadataCacheS
 oid4vci.offerUsername
-oid4vci.requestEncryptionKeyBits
 
 [fixed] units agent | what the pull and the units wait and keep is built in
 persistence.changeLogRetentionS
@@ -290,7 +288,6 @@ profilePhoto.cacheFederated
 [feature] directory agent | risk scoring and its datasets
 risk.geoMinimumCount
 
-
 [feature] directory agent | the forwarded copy of CSP reports
 cspReports.forwardUrl
 
@@ -313,7 +310,6 @@ scimClient.sweepS
 scimClient.timeoutMs
 
 [feature] Villanelle | OpenID Federation
-
 
 [feature] Villanelle | announcements
 ssf.announcementMaxChars
@@ -404,10 +400,6 @@ oauth2.claimsAggregation
 
 [feature] OAuth agent | Enterprise Extensions, their claims for everybody
 oauth2.enterpriseClaimsAlways
-
-[feature] OAuth agent | the VC API, the trusted list and the wallet of another device
-oid4vci.trustedListLifetimeH
-oid4vci.trustedListTerritory
 
 [feature] trust agent | keys kept in an HSM
 keys.pkcs11CompositeKeys
