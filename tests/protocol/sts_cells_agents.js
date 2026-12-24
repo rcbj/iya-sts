@@ -18,7 +18,9 @@
 // 2. The realm permits the transfer. The agent, its host and a delegation
 //    are made at cell A and name the owner.
 // 3. The agent works at cell A: a token of its own, and one for the owner
-//    after they approved the payment at home.
+//    after they approved the payment. They signed in with their home's
+//    password, and the transfer lets cell A hold that session; so cell A
+//    decides the exchange, and the approval waits on the portal there.
 // 4. A hold on the owner's agents at that host stops both, and lifted, both
 //    work.
 // 5. Somebody else who is homed at cell B is disabled there: at the next
@@ -78,7 +80,8 @@ function payment(audience, id) {
            amount: '125.00', currency: 'EUR' };
 }
 
-// The owner's own token, from a sign-in at home.
+// The owner's own token, from a sign-in that is redirected to the public
+// name, which is cell A's, and the browser that has the session.
 async function ownersToken(realm, w) {
   log.debug('Entering ownersToken().');
   const site = 'https://' + w.web + '.example.com/';
@@ -100,7 +103,7 @@ async function ownersToken(realm, w) {
   assert.ok(r.status === HttpStatus.OK && r.body.access_token,
             r.raw.slice(0, 300));
   log.debug('Leaving ownersToken().');
-  return r.body.access_token;
+  return { token: r.body.access_token, cookie: jar.header() };
 }
 
 async function refusedByRule(realm, w, client) {
@@ -158,37 +161,41 @@ async function itself(w, agent) {
   return r;
 }
 
-async function uses(realm, w, agent, portal) {
+async function uses(realm, w, agent) {
   log.debug('Entering uses().');
   const own = await itself(w, agent);
   job.check('3. cell A issues the agent a token of its own', function () {
     assert.ok(worlds.issued(own), own.text.slice(0, 400));
   });
   let made = 0;
-  // One payment, approved at home, and what the exchange at cell A answers.
+  let portal = null;
+  // One payment, approved in the browser the owner signed in with, and
+  // what the exchange at cell A answers.
   const pay = async function () {
     made += 1;
     const id = 'cells-' + made;
-    const subject = await ownersToken(realm, w);
+    const signed = await ownersToken(realm, w);
     const go = function () {
-      return w.exchange(agent.client, subject, { authorization_details:
+      return w.exchange(agent.client, signed.token, { authorization_details:
         JSON.stringify([payment(w.audience, id)]) });
     };
     const first = await go();
     if (first.json.error !== 'authorization_pending') {
       return first;
     }
+    portal = portal || await portalSignin.signInToThePortal(realm.a, OWNER,
+      null, { cookie: signed.cookie });
     const page = await portal.page('/portal/agent-approvals');
     const row = ((page.json && page.json.rows) || []).filter((one) =>
       one.transactionId === id)[0];
-    assert.ok(row, 'nothing waits at home: ' + page.text.slice(0, 300));
+    assert.ok(row, 'nothing waits: ' + page.text.slice(0, 300));
     const said = await portal.api('POST', '/account-api/agent-approvals',
                                   { action: 'approve', id: row.id });
     assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
     return go();
   };
   const paid = await pay();
-  job.check('3. and one for the owner, who approved the payment at home',
+  job.check('3. and one for the owner, who approved the payment there',
     function () {
       assert.ok(worlds.issued(paid), paid.text.slice(0, 400));
     });
@@ -318,15 +325,15 @@ async function test() {
 
   log.info('=== 2. registered and delegated at cell A ===');
   const agent = await registered(realm, w, client, row.dn);
-  log.info('=== 3. used, with an approval at home ===');
-  const portal = await portalSignin.signInToThePortal(realm.b, OWNER, null,
-    { password: w.password, publicBase: realm.a });
-  const pay = await uses(realm, w, agent, portal);
+  log.info('=== 3. used, with an approval ===');
+  const pay = await uses(realm, w, agent);
   log.info('=== 4. held ===');
   await held(realm, w, agent, row.dn);
   log.info('=== 5. disabled at home ===');
   await disabled(realm, client);
   log.info('=== 6. withdrawn at home, and ended ===');
+  const portal = await portalSignin.signInToThePortal(realm.b, OWNER, null,
+    { password: w.password, publicBase: realm.a });
   await withdrawn(realm, w, agent, pay, portal);
 
   assert.strictEqual(job.checks, 11, 'only ' + job.checks + ' checks ran');

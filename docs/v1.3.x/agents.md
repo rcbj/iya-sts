@@ -1176,10 +1176,11 @@ no more rights in the other cells from their next request on.
   transfer that is not permitted. An agent can still be stopped by an
   administrator who is homed in the cell that is asked.
 
-An approval that is waiting is kept in the cell that asked for it. The person
-sees it on their portal where that is their home cell. This is the case when
-they signed in at home, because a token exchange goes to the cell that issued
-the person's token.
+An approval that is waiting is kept in the cell that asked for it. A token
+exchange goes to the cell that issued the person's token, which is the cell that
+holds the session they signed in with: their home cell, or another one where the
+realm permits the transfer. They see the approval on the portal in the same
+browser. The portal of a session that another cell holds does not list it.
 
 When two people act on one agent at the same moment in different processes,
 the more severe act stands: a revocation or a suspension is never undone by

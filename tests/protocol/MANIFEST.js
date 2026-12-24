@@ -3630,7 +3630,7 @@ const JOBS = [
   //                           sts_cells_unreachable.js)
   //   sts_cells_agents.js     an agent whose owner is homed at B, asked for
   //                           at A: refused by the transfer rule, then
-  //                           registered, approved at home, used, held and
+  //                           registered, approved, used, held and
   //                           withdrawn (#3259)
   //   sts_cells_unreachable.js  cell B cut off from A (tests/tools/
   //                           cell_link.js): fail-closed refuses a refresh,
