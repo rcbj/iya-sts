@@ -731,7 +731,11 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetPasskeyReport
         | Operation::ExportPasskeyReport
         | Operation::ExportPasskeyAttestationEvidence
-        | Operation::RecountPasskeyReport => Some(Handler::Family),
+        | Operation::RecountPasskeyReport
+        | Operation::ApproveAuthzenAccessRequest
+        | Operation::DenyAuthzenAccessRequest
+        | Operation::RevokeAuthzenAccessRequest
+        | Operation::CancelAuthzenAccessRequest => Some(Handler::Family),
         Operation::PostAdminTransactions
         | Operation::PostAdminTransactionsStatus
         | Operation::PostAdminTransactionsRevoke

@@ -405,6 +405,45 @@ pub fn item(id: &str, path: &str, value: &Json) -> Result<(), Refusal> {
     Err(Refusal::bad(coded(code), said))
 }
 
+/// `field(id, path, value)`: what is wrong with one field [`read`] leaves
+/// to its reader, `None` being a member not sent.
+#[tracing::instrument(level = "debug", skip(value))]
+pub fn field(id: &str, path: &str, value: Option<&Json>) -> Option<Refusal> {
+    let unread = || {
+        Refusal::bad(codes::STS_AUTHZEN_0001, "This request cannot be read.")
+    };
+    let (Some(request), Some(field)) = (Request::named(id), field_of(id, path))
+    else {
+        return Some(unread());
+    };
+    let parent = path.rsplit_once('.').and_then(|(up, _)| field_of(id, up));
+    let inherited = Inherited {
+        code: parent.and_then(|one| one["code"].as_str()),
+        ..Inherited::default()
+    };
+    request.check(field, value, path, &inherited).err()
+}
+
+/// `problemType(type)`: the URI and the title of one of the profile's
+/// problem types.
+#[tracing::instrument(level = "debug")]
+pub fn problem_type(named: &str) -> Option<(String, &'static str)> {
+    let problems = &MODEL["problems"];
+    let found = by(list(&problems["types"]), "type", named)?;
+    let uri = format!("{}{named}", text(&problems["prefix"]));
+    Some((uri, text(&found["title"])))
+}
+
+/// `valuesOf(set, member)`: the values a member of an answer may have.
+#[tracing::instrument(level = "debug")]
+pub fn values_of(set: &str, member: &str) -> Vec<&'static str> {
+    let set = by(list(&MODEL["members"]), "id", set);
+    let member = set.and_then(|set| by(list(&set["list"]), "name", member));
+    member.map_or_else(Vec::new, |one| {
+        list(&one["values"]).iter().map(text).collect()
+    })
+}
+
 /// The names of the fields under a path of a request, in the model's order.
 /// An empty path is the request itself.
 #[tracing::instrument(level = "debug")]

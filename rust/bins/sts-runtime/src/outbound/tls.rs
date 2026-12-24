@@ -483,6 +483,7 @@ impl OutboundDoor {
             how: How::Peer,
             code: verdict.code().or(Some(codes::STS_PKI_0242)),
             why: verdict.why().to_string(),
+            unresolved: false,
         })
     }
 }
