@@ -191,6 +191,9 @@ const RULES = Object.freeze({
   'lifecycle': [A.ISSUE, (f) => {
     f.lifecycles = ['active', 'suspended'];
   }, '0302'],
+  'unassessed': [A.USE, (f) => {
+    f.risk = 'REFUSE';
+  }, '0537'],
   'attestation': [A.ISSUE, (f) => {
     f.attestation = 'none';
   }, '0372'],

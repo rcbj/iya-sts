@@ -4712,8 +4712,6 @@ class OAuth2Server {
     const sessionClaim = this.agentClaimText(opts.sessionId);
     if (sessionClaim) {
       payload.sessionId = sessionClaim;
-      require('../common/agent_correlation').append(sessionClaim, 'issuance',
-                                                    accessJti);
     }
     // Section 2.2.2's `preferred_username` is NOT added here any more (#395).
     // It is a `profile` claim, and it went into every person's access token
@@ -17310,6 +17308,9 @@ class OAuth2Server {
     log.debug("Entering OAuth2Server.tokenEndpoint().");
     const answered = await this.tokenAnswer(req, res);
     require('../common/agent_metrics').tokenAnswered(req, res.statusCode);
+    require('../risk/agent_events').answered(
+      req.stsAgentAsked && req.stsAgentAsked.holder, res.statusCode,
+      this.deps.errorCodes.codeOf(res));
     log.debug("Leaving OAuth2Server.tokenEndpoint().");
     return answered;
   }

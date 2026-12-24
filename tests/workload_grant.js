@@ -411,6 +411,12 @@ function childMain() {
         }, function () {
           config.clearOverride('agents.requireAttestation');
         });
+      await before('where the realm refuses an agent nobody assessed',
+        'STS-AGENT-0537', function () {
+          config.setOverride('agents.unassessedRisk', 'refuse');
+        }, function () {
+          config.clearOverride('agents.unassessedRisk');
+        });
       await w.accepted('7. and it is made when nothing refuses it',
         wag({ sub: 'last' }, {}, early));
       note(w.agents.madeBy(gate.id) === 1, '7. as one agent');

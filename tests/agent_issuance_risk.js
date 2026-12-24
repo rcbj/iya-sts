@@ -32,19 +32,19 @@ async function cases(t, k, asked, state) {
   log.debug('Entering cases().');
   const w = world.ready(k);
   const doors = world.doorsOf(w);
-  const realm = k.realms.currentId();
   for (const name of Object.keys(doors)) {
     asked.length = 0;
     state.answer = function () {
-      return { ok: true, level: 'LOW', sequence: null, now: 1 };
+      return { ok: true, level: 'LOW', sequence: null, assessmentId: '',
+               compromised: false, now: 1 };
     };
     t.equal(await doors[name](), '', '1. ' + name + ' with a LOW risk');
     t.check(asked.length > 0 && asked.every(function (one) {
       return one.length === 1 && one[0].subject === w.agent.urn &&
-        one[0].realm === realm &&
+        one[0].own === '' && one[0].noted === false &&
         one[0].relationshipId === w.relationship &&
         Object.keys(one[0]).sort().join() ===
-          'realm,relationshipId,sessionId,subject';
+          'noted,own,relationshipId,sessionId,subject';
     }), '1. ' + name + ' asks about the agent, and says nothing of its risk',
     JSON.stringify(asked));
     state.answer = function () {

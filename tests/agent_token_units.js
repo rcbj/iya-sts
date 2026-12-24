@@ -22,6 +22,7 @@
 //      others were issued in stays live, and only its own issuance is gone
 //   D  runs of one standing approval at once are committed too, each with a
 //      number of its own, and a rolled-back one leaves its transaction free
+//   E  a request that is rolled back over an error has still ended it
 //
 // `tests/protocol/sts_agent_token.js` sends them over HTTP.
 // ===========================================================================
@@ -226,6 +227,20 @@ async function runs(t) {
   t.check(row.used.length === MANY - 1 && row.taken === MANY,
     'D. a failed one has taken its run and left its transaction free',
     JSON.stringify([row.used.length, row.taken]));
+  // Two requests that fail end it, and the first of them is rolled back.
+  const failing = open(2, 'an error');
+  await Promise.all(failing.map(function (unit) {
+    return writeScope.run(unit, function () {
+      return engine.noteError('rel-' + STAMP, 'STS-AGENT-0106');
+    });
+  }));
+  const met = shared(failing);
+  finish(failing);
+  const over = standing.deps.store.get(id);
+  t.check(!met.length && over.state === 'ended' &&
+    over.reason === 'error' && over.knownErrors.length === 1,
+  'E. an error ends it, whatever becomes of the request that met it',
+  JSON.stringify([met, over]));
   log.debug('Leaving runs().');
 }
 

@@ -27,6 +27,12 @@ the service is another's.
   password, disable or delete them, clear a second factor, or issue a
   certificate in their name. Without this, somebody with Admin Write could
   reset a Security Administrator's password and sign in as them.
+* **Say what an [AI agent](agents.md#agent-risk) nobody has scored counts as**:
+  `agents.unassessedRisk`, and one agent's own with `setUnassessedRisk`. Over
+  LDAP, `stsAgentUnassessedRisk`, `stsAgentApprovalPolicy` and
+  `stsAgentCompromised` need the role in every mode.
+* **Take the mark off a [compromised agent](agents.md#a-compromised-agent)**.
+  Admin Write puts one on.
 
 * **Create, change, enable, disable, rename or delete an XACML policy that
   decides [standing approvals](agent-approvals.md#the-policy)**: the entry

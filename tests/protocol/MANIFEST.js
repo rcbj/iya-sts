@@ -404,6 +404,13 @@ const JOBS = [
   // only the realm's policy, is changed and each door must answer alike. In a
   // realm of its own. `local: true`: the policies are ours.
   { file: 'sts_agent_policy.js',         browser: false, local: true },
+  // THE RISK OF AN AGENT (#3028, section 15): a score decides the next
+  // request and may end a session, as the realm's policy says, and a low one
+  // permits nothing. What an agent nobody assessed counts as, the compromise
+  // mark, this service's own scoring of refused credentials, and more
+  // assessments than are kept. In a realm of its own. `local: true`: the
+  // operations are ours.
+  { file: 'sts_agent_risk.js',           browser: false, local: true },
   // WHO ADMINISTERS AN AGENT, BY THE REALM'S ACCESS-CONTROL POLICY (#3028):
   // an owner, an operator, a stranger and an administrator ask the same
   // thing before and after the policy is edited, and with none deciding.

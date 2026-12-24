@@ -192,6 +192,9 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'own-hold': ['STS-AGENT-0471',
       'Somebody else has to restore a hold on you.']
   },
+  'agent-risk': {
+    'agent': ['STS-AGENT-0540', 'An agent does not assess an agent.']
+  },
   'agent-delegation': {
     'not-theirs': ['STS-AGENT-0411', 'No such delegation.'],
     'resume': ['STS-AGENT-0413', 'You did not suspend this delegation, so ' +
@@ -244,6 +247,7 @@ const RECOVERY: Record<string, string[]> = {
   'agent': ['suspend', 'revoke', 'suspendCredential', 'revokeCredential'],
   'agent-delegation': ['suspend', 'revoke'],
   'agent-hold': ['place'],
+  'agent-risk': ['compromise'],
   'agent-standing': ['revoke']
 };
 

@@ -73,12 +73,13 @@ async function receiver(realm, identifier, token) {
   const made = await K.send(base + "/ssf/stream", { headers: auth,
     json: { delivery: { method: POLL }, events_requested: [
       CAEP + "credential-change", CAEP + "session-revoked",
+      CAEP + "risk-level-change",
       OWN + "agent-status-changed", OWN + "agent-ownership-changed",
       OWN + "agent-delegation-changed", OWN + "agent-hold-changed",
       OWN + "agent-approval-revoked",
       OWN + "agent-runtime-compromised"] } });
   assert.strictEqual(made.status, HttpStatus.CREATED, K.shown(made));
-  assert.strictEqual(made.json.events_delivered.length, 8, K.shown(made));
+  assert.strictEqual(made.json.events_delivered.length, 9, K.shown(made));
   const jwks = await K.send(base + "/oauth2/jwks");
   log.debug("Leaving receiver().");
   return { base: base, auth: auth, id: made.json.stream_id, aud: made.json.aud,
@@ -409,7 +410,8 @@ function partnerAt(tx) {
         { format: "jwk" }), { kid: "tx-1", alg: "ES256", use: "sig" })] },
       "/token": { access_token: "tx-token", token_type: "Bearer",
                   expires_in: 300 },
-      "/stream": { stream_id: "s-1", aud: "realm-receiver", delivery: {
+      "/stream": { stream_id: "s-1", iss: tx.iss, aud: "realm-receiver",
+        delivery: {
         method: POLL, endpoint_url: tx.root + "/poll" } }
     };
     const body = path.indexOf("/.well-known/ssf-configuration") === 0
@@ -428,6 +430,45 @@ function partnerAt(tx) {
       res.end(JSON.stringify(body));
     });
   });
+}
+
+// A partner's level of risk: one more assessment, which never lowers.
+async function partnerRisk(world, tx, concerned) {
+  log.debug("Entering partnerRisk().");
+  const agent = await world.agent("risky");
+  await quiet(concerned);
+  const says = async function (level, key) {
+    log.debug("Entering says(). " + level);
+    await partnerSays(world, tx, agent, { events: {
+      "https://schemas.openid.net/secevent/caep/event-type/risk-level-change":
+        { principal: "AGENT", current_level: level, previous_level: "LOW" }
+    } }, key);
+    const shown = await kit.call("GET", world.base +
+      "/admin-api/agent-risk?agent=" + agent.id);
+    log.debug("Leaving says().");
+    return shown.json.risk.level;
+  };
+  const rogue = await says("HIGH", ROGUE);
+  const high = await says("HIGH");
+  const refused = await world.exchange(agent.client, await world.signIn());
+  const low = await says("LOW");
+  const of = (events) => events.filter((one) =>
+    one.type === "risk-level-change" &&
+    one.subject.agent.uri === agent.urn);
+  const told = of(await until(concerned, (all) => of(all).length > 0))
+    .concat(of(await until(concerned, (all) => of(all).length > 0)));
+  K.check("4. a partner's risk-level-change raises an agent's level, a " +
+          "forged one does not, and its LOW does not lower it", function () {
+    assert.deepStrictEqual([rogue, high, low], ["LOW", "HIGH", "HIGH"]);
+  });
+  K.check("4. the change of the level is sent, once", function () {
+    assert.deepStrictEqual(told.map((one) => one.body.current_level),
+                           ["HIGH"], JSON.stringify(told).slice(0, 600));
+  });
+  K.check("4. and the agent it says is HIGH is refused", function () {
+    assert.ok(!exchange.issued(refused), refused.text.slice(0, 300));
+  });
+  log.debug("Leaving partnerRisk().");
 }
 
 async function partnerSays(world, tx, agent, over, key) {
@@ -517,6 +558,7 @@ async function compromise(world, concerned) {
       }).sort(), ["agent-delegation-changed", "agent-runtime-compromised",
                   "agent-status-changed", "session-revoked"]);
     });
+    await partnerRisk(world, tx, concerned);
   } finally {
     server.close();
   }

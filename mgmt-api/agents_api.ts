@@ -103,7 +103,8 @@ const OPERATION: Record<string, string> = {
   revokeCredential: 'revokeAgentCredential',
   attestWorkload: 'attestWorkload',
   resolveCredential: 'resolveCredential',
-  setApprovalPolicy: 'setAgentApprovalPolicy'
+  setApprovalPolicy: 'setAgentApprovalPolicy',
+  setUnassessedRisk: 'setAgentUnassessedRisk'
 };
 
 /**

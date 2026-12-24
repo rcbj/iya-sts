@@ -337,6 +337,7 @@ function childMain() {
       }
     };
     const stoppedAgents = [];
+    const scoredAgents = [];
     const deps = Object.assign(module_.SsfTransmitters.defaultDeps(), {
       agents: function () {
         return { compromised: function (id, by) {
@@ -345,6 +346,15 @@ function childMain() {
           }
           stoppedAgents.push(by.actor + ' ' + id);
           return { ok: true, suspended: true };
+        }, one: function (id) {
+          return id === 'unknown' ? null : { identifier: id };
+        } };
+      },
+      agentFacts: function () {
+        return { reported: function (said) {
+          scoredAgents.push(said.source + ' ' + said.subject + ' ' +
+                            said.level);
+          return { ok: true, changed: said.level !== 'LOW' };
         } };
       },
       fedHttp: function () {
@@ -686,6 +696,32 @@ function childMain() {
          'unknown agent is said, and development only observes',
          JSON.stringify([stoppedAgents, fromPartner, fromMdm, forged, nobody,
                          seenOnly]));
+
+    const riskSet = function (level, uri) {
+      return Object.assign(agentSet(ISS, uri || AGENT), { events: {
+        [CAEP + 'risk-level-change']: { principal: 'AGENT',
+          current_level: level, previous_level: 'LOW' } } });
+    };
+    const raised = await reported('partner', riskSet('HIGH'));
+    const lowered = await reported('partner', riskSet('LOW'));
+    const forgedRisk = await reported('partner', riskSet('HIGH'), true);
+    const noAgent = await reported('partner',
+                                   riskSet('HIGH', 'urn:uuid:unknown'));
+    config.setOverride('ssf.actOnSignalsInDevelopment', false);
+    const seenRisk = await reported('partner', riskSet('HIGH'));
+    config.setOverride('ssf.actOnSignalsInDevelopment', true);
+    note(scoredAgents.join() === ['HIGH', 'LOW'].map(function (level) {
+      return 'federation:partner ' + AGENT.slice('urn:uuid:'.length) + ' ' +
+             level;
+    }).join() && raised.done === true && raised.reaction === R.SCORE_AGENT &&
+         lowered.done === false && !forgedRisk.reaction &&
+         noAgent.done === false && /No such agent/.test(noAgent.why || '') &&
+         seenRisk.observed === true,
+         'Q2. a partner\'s verified risk-level-change about an agent is one ' +
+         'more assessment of it; an unverified one is none, an unknown ' +
+         'agent is said, and development only observes',
+         JSON.stringify([scoredAgents, raised, lowered, forgedRisk, noAgent,
+                         seenRisk]));
 
     // --- L. what the conformance suite's receiver plans ask (#932) --------
     const cfMade = federation.create({ fedId: 'conf',

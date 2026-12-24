@@ -3887,7 +3887,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0200` | A pseudonym is already another person's uid, RDN or live pseudonym in this realm, or another cell already holds the name (#644). The other cell is not named in the answer. | HTTP 400 JSON (the sentence; the code is recorded) |
 | `STS-LDAP-0201` | A pseudonym is this person's own uid or RDN (#644). | HTTP 400 JSON (the sentence; the code is recorded) |
 | `STS-LDAP-0202` | An email-shaped pseudonym is already some other person's mail address, or a mail address is already some other person's uid or live pseudonym (#644). Two people may still share a mail attribute with each other. | HTTP 400 JSON (the sentence; the code is recorded) |
-| `STS-LDAP-0203` | An LDAP add, modify, delete or rename that only a Security Administrator may make was asked by a bound DN that does not hold the role: in product mode an entry under a Directory → Policies container, the Security Administrator's group, a policy reference attribute, a memberOf naming that group, or the entry of a person who holds the role; in every mode an entry under ou=policies that decides standing approvals. Admin Write does not reach these. | LDAP insufficientAccessRights (50) |
+| `STS-LDAP-0203` | An LDAP add, modify, delete or rename that only a Security Administrator may make was asked by a bound DN that does not hold the role: in product mode an entry under a Directory → Policies container, the Security Administrator's group, a policy reference attribute, a memberOf naming that group, or the entry of a person who holds the role; in every mode an entry under ou=policies that decides standing approvals, or an AI agent's stsAgentApprovalPolicy, stsAgentUnassessedRisk or stsAgentCompromised. Admin Write does not reach these. | LDAP insufficientAccessRights (50) |
 | `STS-LDAP-0204` | An entry was refused before it was created or renamed: its DN is longer than the store can hold as a key (MariaDB, 352 characters of normalised DN), and the flush would refuse it after it was in memory. | — |
 | `STS-LDAP-0205` | In a windowed directory, the store could not answer whether a group name from a federation partner's assertion is named by a granting attribute (a role's member group, an owner, a delegation or subject group). The name is treated as granting and not applied (audited STS-FED-0164); the sign-in stands. Logged once when the store stops answering, and again when it answers. | none (the audit row of the ignored group carries STS-FED-0164) |
 | `STS-LDAP-0206` | update-person-attribute named a custom attribute this realm does not define, so there was nothing to change (#700). | HTTP 400 JSON (the sentence; the code is recorded) |
@@ -5599,7 +5599,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0511` *(retired)* | An agent approval policy was not saved: this process has no embedded directory (#3028). | — |
 | `STS-AGENT-0512` *(retired)* | An agent approval policy was not saved: the directory is full (#3028). | — |
 | `STS-AGENT-0513` | An agent names an approval policy its realm does not hold, or was asked to. It may have no standing approval (#3028). | — |
-| `STS-AGENT-0514` | A caller who is not a security administrator asked to name an agent's approval policy (#3028). | — |
+| `STS-AGENT-0514` | A caller who is not a security administrator asked to name an agent's approval policy, to say what an agent nobody assessed counts as, or to take a compromise mark off one (#3028). | — |
 | `STS-AGENT-0515` | A person denied an agent's transaction and asked to end its execution session, which they may not end. The denial stands (#3028). | — |
 | `STS-AGENT-0516` | A person denied an agent's transaction and asked to end its execution session, which could not be found or ended. The denial stands (#3028). | — |
 | `STS-AGENT-0517` | An answer to an agent's transaction was refused because it asked to end the execution session without denying (#3028). | — |
@@ -5611,6 +5611,15 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0530` | A workload-evidence offer carried the evidence, which only the person it is sent to can say (#3028). | — |
 | `STS-AGENT-0531` | A workload-evidence link named an agent with no SPIFFE credential that is not revoked (#3028). | — |
 | `STS-AGENT-0532` | The person a workload-evidence link was sent to is no longer the agent's owner, an operator of it or an administrator of the realm (#3028). | — |
+| `STS-AGENT-0533` | The risk assessment of an agent could not be stored (#3028). | — |
+| `STS-AGENT-0534` | A federation partner's verified event about the risk of an agent could not be taken: it names no known level or no agent of this realm, or it could not be stored (#3028). | none (recorded with the received event) |
+| `STS-AGENT-0535` | A compromise mark was to be taken off an agent that has none (#3028). | — |
+| `STS-AGENT-0536` | Something that follows from the risk assessment of an agent failed: its sessions, the audit row or the Shared Signals event. The assessment stands (#3028). | — |
+| `STS-AGENT-0537` | An agent nobody assessed was refused, because the realm or the agent says that one is (agents.unassessedRisk) (#3028). | — |
+| `STS-AGENT-0538` | The level given for an agent nobody assessed is not LOW, MEDIUM, HIGH or refuse (#3028). | — |
+| `STS-AGENT-0539` | The risk of an agent was asked for or assessed, and there is no such agent (#3028). | — |
+| `STS-AGENT-0540` | An agent tried to assess the risk of an agent, or to change its compromise mark (#3028). | — |
+| `STS-AGENT-0541` | What a door saw of an agent could not be scored (#3028). | — |
 | `STS-AGENT-0560` | An event about an AI agent could not be built or handed to the Shared Signals transmitter (#3028). What it was about is stored, and the agent's next use is decided from that. | none (a log line) |
 | `STS-AGENT-0561` | A runtime compromise was reported for an agent that is not in this realm's register, so nothing was suspended (#3028). | none (recorded with the received event) |
 | `STS-AGENT-0562` | One of this service's own event types about an AI agent was not a valid event, or could not be sent to the realm's streams (#3028). | none (a log line) |

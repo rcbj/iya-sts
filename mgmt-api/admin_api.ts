@@ -648,6 +648,7 @@ interface AdminApiDeps {
     typeof import('./agent_accountability_api');
   // Directory → standing approval (#3028).
   loadAgentStandingApi(): typeof import('./agent_standing_api');
+  loadAgentRiskApi(): typeof import('./agent_risk_api');
   // Directory → agent hosts, their holds, and the workload-evidence
   // link (#3028).
   loadAgentHostsApi(): typeof import('./agent_hosts_api');
@@ -1005,6 +1006,9 @@ class AdminApi {
       },
       loadAgentStandingApi: function () {
         return require('./agent_standing_api');
+      },
+      loadAgentRiskApi: function () {
+        return require('./agent_risk_api');
       },
       loadAgentHostsApi: function () {
         return require('./agent_hosts_api');
@@ -3421,8 +3425,8 @@ class AdminApi {
             loadAgentsApi,
             loadAgentDelegationsApi, loadAgentPlatformsApi,
             loadAgentSessionsApi, loadAgentDecisionsApi,
-            loadAgentAccountabilityApi,
-            loadAgentStandingApi, loadAgentHostsApi,
+            loadAgentAccountabilityApi, loadAgentStandingApi,
+            loadAgentRiskApi, loadAgentHostsApi,
             loadAgentHoldsApi, loadAgentEvidenceApi,
             loadAuditExportApi, loadBrandingApi,
             loadConditionalAccessApi,
@@ -11957,6 +11961,9 @@ class AdminApi {
       // DIRECTORY → STANDING APPROVALS (#3028): the list, revoking,
       // restoring and shortening one (`mgmt-api/agent_standing_api.ts`).
       ...(loadAgentStandingApi().ROUTES || []),
+      // DIRECTORY → AGENT RISK (#3028): how an agent stands, a person's own
+      // assessment, and the compromise mark (`mgmt-api/agent_risk_api.ts`).
+      ...loadAgentRiskApi().ROUTES,
       // DIRECTORY → AGENT HOSTS (#3028): the hosts agents run on, the
       // holds on them, and the workload-evidence link
       // (`mgmt-api/agent_hosts_api.ts`, `agent_holds_api.ts`,

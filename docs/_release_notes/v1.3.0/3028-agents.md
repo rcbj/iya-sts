@@ -185,6 +185,12 @@ operations is issued no token.** A resource in a delegation covers the
 addresses beneath it, and an empty list covers nothing. An approval counts for
 the one operation and resource that was approved.
 
+**An agent has a risk level**, from scores this service and an administrator
+give it. The policy refuses an agent at HIGH, and can end its sessions. A
+Security Administrator says what an agent nobody has scored counts as, in
+`agents.unassessedRisk` or on one agent. `/admin-api/agent-risk` shows and sets
+the scores, and marks an agent as compromised.
+
 A restriction hold covers every agent of one person on one host. An owner or
 an operator of the host may place and restore it without being an
 administrator, and an agent may not. A hold already restored is refused. The

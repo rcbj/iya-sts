@@ -109,6 +109,11 @@ interface Held {
   capabilities: string[];
   operators: string[];
   approvalPolicy: string;
+  // What this agent counts as while nobody has assessed its risk, in place
+  // of the realm's `agents.unassessedRisk`, or ''.
+  unassessedRisk: string;
+  // 'TRUE' while it is marked as compromised, or ''.
+  compromised: string;
   // `agent_governance.ts`'s members, kept together.
   governance: ReturnType<typeof governance.none>;
 }
@@ -234,6 +239,8 @@ interface CascadeNo {
   result: Json;
 }
 
+// What an agent nobody assessed may count as (`agents.unassessedRisk`).
+const UNASSESSED = Object.freeze(['LOW', 'MEDIUM', 'HIGH', 'refuse']);
 const NOT_STOPPED = 'The agent is restricted, not suspended, so there is ' +
   'nothing to resume. To lift the restriction, use unrestrict.';
 
@@ -244,7 +251,7 @@ const CREDENTIAL_ACTS = ['issueCredential', 'rotateCredential',
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
   'restrict', 'unrestrict', 'expire', 'revoke', 'terminate', 'quarantine',
   'releaseQuarantine', 'askSponsor', 'review', 'runDrill',
-  'setApprovalPolicy']
+  'setApprovalPolicy', 'setUnassessedRisk']
   .concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
@@ -734,6 +741,12 @@ class Agents {
     }
     if (held.approvalPolicy) {
       attributes.stsAgentApprovalPolicy = [held.approvalPolicy];
+    }
+    if (held.unassessedRisk) {
+      attributes.stsAgentUnassessedRisk = [held.unassessedRisk];
+    }
+    if (held.compromised) {
+      attributes.stsAgentCompromised = [held.compromised];
     }
     Object.assign(attributes, governance.attributesOf(held.governance));
     helpers.log.debug("Leaving Agents.attributesOf().");
@@ -1985,6 +1998,8 @@ class Agents {
       operators: Array.isArray(concept.operators) ?
         concept.operators.slice() : [],
       approvalPolicy: String(concept.approvalPolicy || ''),
+      unassessedRisk: String(concept.unassessedRisk || ''),
+      compromised: String(concept.compromised || ''),
       governance: governance.fromConcept(concept)
     };
     log.debug("Leaving Agents.heldOf(). " + held.identifier);
@@ -2020,7 +2035,8 @@ class Agents {
       attestations: this.attestationViews(held),
       capabilities: held.capabilities.slice(),
       operators: held.operators.slice(),
-      approvalPolicy: held.approvalPolicy || null
+      approvalPolicy: held.approvalPolicy || null,
+      unassessedRisk: held.unassessedRisk || null
     }, governance.viewOf(held.governance));
     log.debug("Leaving Agents.viewOf().");
     return out;
@@ -2501,6 +2517,11 @@ class Agents {
       log.debug("Leaving Agents.perform(). Approval policy.");
       return named;
     }
+    if (asked === 'setUnassessedRisk') {
+      const said = this.sayUnassessedRisk(held, form, actor);
+      log.debug("Leaving Agents.perform(). Risk of one nobody assessed.");
+      return said;
+    }
     const moved = this.move(held, asked, form, actor);
     log.debug("Leaving Agents.perform().");
     return moved;
@@ -2557,6 +2578,51 @@ class Agents {
         (name || 'default') + '.',
       agent: this.viewOf(this.one(held.identifier) || held)
     };
+  }
+
+  /**
+   * Says what this agent counts as while nobody has assessed its risk. The
+   * policy has admitted a security administrator and nobody else, as for
+   * `namePolicy()`.
+   *
+   * @param held - the agent
+   * @param form - the body: `risk`, empty or `default` for the realm's
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  private sayUnassessedRisk(held: Held, form: Json, actor: Caller): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.sayUnassessedRisk().");
+    const asked = String(form.risk == null ? '' : form.risk).trim();
+    const risk = asked === 'default' ? '' : asked;
+    let refused: Json = null;
+    if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+      refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+    } else if (risk && UNASSESSED.indexOf(risk) < 0) {
+      refused = this.refuse('STS-AGENT-0538',
+        'That is not LOW, MEDIUM, HIGH, refuse or default.');
+    } else if (!this.write(Object.assign({}, held,
+      { unassessedRisk: risk }))) {
+      refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+    }
+    if (refused) {
+      log.debug("Leaving Agents.sayUnassessedRisk(). Refused.");
+      return refused;
+    }
+    if (risk !== held.unassessedRisk) {
+      this.recorded('agent.update', held.identifier, actor.name,
+        'changed unassessedRisk', { changed: ['unassessedRisk'],
+          previous: held.unassessedRisk || 'default',
+          next: risk || 'default' });
+    }
+    log.debug("Leaving Agents.sayUnassessedRisk().");
+    return { ok: true,
+      message: 'The agent ' + held.identifier + ' counts as ' +
+        (risk || 'the realm says') + ' while nobody has assessed it.',
+      agent: this.viewOf(this.one(held.identifier) || held) };
   }
 
   /**
@@ -2722,9 +2788,12 @@ class Agents {
       capabilities: caps.value.slice(),
       operators: operators.value.slice(),
       approvalPolicy: '',
+      unassessedRisk: '',
+      compromised: '',
       governance: governed.value
     };
-    if (Agents.present(form, 'approvalPolicy')) {
+    if (Agents.present(form, 'approvalPolicy') ||
+        Agents.present(form, 'unassessedRisk')) {
       const refused = this.refuse('STS-AGENT-0007',
         'That policy name was rejected.');
       log.debug("Leaving Agents.create(). Policy.");
@@ -2892,7 +2961,8 @@ class Agents {
       log.debug("Leaving Agents.update(). Owner inactive.");
       return refused;
     }
-    if (Agents.present(form, 'approvalPolicy')) {
+    if (Agents.present(form, 'approvalPolicy') ||
+        Agents.present(form, 'unassessedRisk')) {
       const refused = this.refuse('STS-AGENT-0007',
         'That policy name was rejected.');
       log.debug("Leaving Agents.update(). Policy.");
@@ -2915,6 +2985,8 @@ class Agents {
       capabilities: caps.value.slice(),
       operators: operators.value.slice(),
       approvalPolicy: held.approvalPolicy,
+      unassessedRisk: held.unassessedRisk,
+      compromised: held.compromised,
       governance: governed.value
     };
     const changed = CHANGEABLE.filter(function (field): boolean {
@@ -3094,6 +3166,8 @@ class Agents {
       capabilities: held.capabilities.slice(),
       operators: held.operators.slice(),
       approvalPolicy: held.approvalPolicy,
+      unassessedRisk: held.unassessedRisk,
+      compromised: held.compromised,
       governance: held.governance
     };
     if (!this.write(next)) {
@@ -5738,11 +5812,13 @@ class Agents {
    * each other do not go on doing so.
    *
    * @param subject - the agent, as its id, its `urn:uuid:` or its DN
-   * @param by - `actor`, the name the audit row gives
+   * @param by - `actor`, the name the audit row gives; `source` and
+   *   `reason` of the mark, where they are not that name and the usual one
    * @returns `{ ok: true, suspended }`, or a refusal when there is no such
    *   agent or the mark or the suspension could not be stored
    */
-  compromised(subject: string, by: { actor: string }): Json {
+  compromised(subject: string, by: { actor: string; source?: string;
+    reason?: string }): Json {
     const { log } = this.deps;
     log.debug("Entering Agents.compromised().");
     const text = String(subject || '').trim();
@@ -5755,16 +5831,17 @@ class Agents {
       log.debug("Leaving Agents.compromised(). No agent.");
       return refused;
     }
-    const marked = this.markCompromised(held.identifier,
-      String(by.actor || ''));
-    const seen = this.effective(held, Date.now());
+    const marked = this.markCompromised(held.identifier, by);
+    // Read again: the mark is on the entry the suspension rewrites.
+    const noted = this.one(held.identifier) || held;
+    const seen = this.effective(noted, Date.now());
     if (['suspended', 'quarantined', 'revoked', 'terminated', 'expired']
       .indexOf(seen) >= 0) {
       log.debug("Leaving Agents.compromised(). Stopped already.");
       return marked ? { ok: true, suspended: false } : this.refuse(
         'STS-AGENT-0565', 'The compromise could not be recorded.');
     }
-    const moved = this.move(held, 'suspend', { reason: 'runtime-compromise' },
+    const moved = this.move(noted, 'suspend', { reason: 'runtime-compromise' },
       // This service's own act, on a report it accepted. Nobody asked.
       { name: String(by.actor || ''), standing: ['internal'] });
     // `move()` also refuses when the agent IS stored suspended and a
@@ -5782,17 +5859,39 @@ class Agents {
     return suspended ? { ok: true, suspended: true } : moved;
   }
 
+  /**
+   * Writes the compromise mark on an agent's entry, for a start that finds no
+   * mark in the shared records (`risk/agent_facts.ts` keeps those, and is the
+   * caller). It is no act of its own: the caller audits.
+   *
+   * @param identifier - the agent
+   * @param marked - whether it is marked
+   * @returns false when the entry could not be stored; an agent that is not
+   *   in the register has none to store
+   */
+  noteCompromised(identifier: string, marked: boolean): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.noteCompromised(). " + marked);
+    const held = this.one(identifier);
+    const value = marked ? 'TRUE' : '';
+    const ok = !held || held.compromised === value ||
+      this.write(Object.assign({}, held, { compromised: value }));
+    log.debug("Leaving Agents.noteCompromised(). " + ok);
+    return ok;
+  }
+
   // The compromise mark of an agent, in this realm. Resuming the agent does
   // not clear it.
-  private markCompromised(identifier: string, source: string): boolean {
+  private markCompromised(identifier: string, by: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.markCompromised().");
     let answer: Json = null;
     try {
       answer = require('../risk/agent_facts').compromise({
         subject: identifier,
-        source: source,
-        reason: 'runtime-compromise',
+        source: String(by.source || by.actor || ''),
+        by: String(by.actor || ''),
+        reason: String(by.reason || 'runtime-compromise'),
         realm: String(require('./realms').currentId() || '') });
     } catch (e) {
       log.debug("Caught in Agents.markCompromised(): " +
@@ -5969,6 +6068,7 @@ export = {
       to: string): string => Agents.appendHistory(raw, { kind: kind,
     at: new Date().toISOString(), actor: actor, from: from, to: to }),
   compromised: slot.forward('compromised'),
+  noteCompromised: slot.forward('noteCompromised'),
   clientsOf: slot.forward('clientsOf'),
   SCHEMA: Agents.SCHEMA
 };

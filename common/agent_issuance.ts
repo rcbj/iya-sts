@@ -317,8 +317,9 @@ class AgentIssuance {
    *
    * @param wanted - the agent, the delegation and what is asked for
    * @returns `{ ok: true }` with the lists of what is kept, `sessionId`,
-   *   `risk`, `approvalKind` and `asks`, whether a person is asked before
-   *   the token is issued; or a refusal marked with its code
+   *   `risk`, `riskAssessment` (the id, or ''), `approvalKind` and `asks`,
+   *   whether a person is asked before the token is issued; or a refusal
+   *   marked with its code
    */
   issue(wanted: Wanted): Json {
     const { log } = this.deps;
@@ -350,8 +351,10 @@ class AgentIssuance {
     }
     const sessionId = String(session.session.id);
     this.record(about, verdict, action, sessionId);
-    this.deps.correlation().append(sessionId, 'risk', facts.risk);
+    this.deps.correlation().append(sessionId, 'risk',
+      [facts.risk, facts.assessmentId].filter(Boolean).join(' '));
     const out: Json = { ok: true, sessionId: sessionId, risk: facts.risk,
+                        riskAssessment: facts.assessmentId,
                         approvalKind: facts.approvalKind, asks: asks };
     LISTS.forEach(function (one) {
       out[one[1]] = AgentIssuance.values(verdict.kept, one[0]);

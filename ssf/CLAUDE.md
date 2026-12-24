@@ -3063,6 +3063,9 @@ of this directory needs:
   `signal-suspend-agent`, from either kind of relationship, then
   `agents.compromised()`, the one door for a compromise from anywhere: it
   makes the mark (`risk/agent_facts.ts`), suspends, and tells the streams.
+  **CAEP `risk-level-change` whose subject has an `agent` goes the same way**
+  (`aboutAgent()`), by `signal-score-agent`, to `agent_facts.reported()`: one
+  more score, which raises a level and never lowers one.
   *WHAT HAPPENS TO AN AI AGENT* has the sending half.
 
 `tests/ssf_transmitters.js` holds all of it in process;

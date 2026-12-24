@@ -254,6 +254,13 @@ class AgentsPage {
       AgentsPage.row(t.html('consoleAgents.approvalPolicy'),
         '<code>' + esc(agent.approvalPolicy || 'agent-approval') +
         '</code>') +
+      AgentsPage.row(t.html('consoleAgents.unassessedRisk'),
+        agent.unassessedRisk ? '<code>' + esc(agent.unassessedRisk) +
+          '</code>' : t.html('consoleAgents.unassessedDefault')) +
+      AgentsPage.row(t.html('consoleAgents.risk'),
+        '<a href="/admin/agent-risk?agent=' +
+        esc(encodeURIComponent(String(agent.id || ''))) + '">' +
+        t.html('consoleAgents.showRisk') + '</a>') +
       AgentsPage.row(t.html('consoleAgents.createdBy'),
         esc(agent.createdBy || '—') +
         (agent.createdAt ? ' <code>' + esc(agent.createdAt) + '</code>' :
@@ -271,7 +278,8 @@ class AgentsPage {
         AgentsPage.acts(t, agent) +
         GovernancePage.forms(t, agent, live) +
         AgentsPage.credentialForms(t, agent) : '') +
-      (c.security ? AgentsPage.policyForm(t, agent) : '');
+      (c.security ? AgentsPage.policyForm(t, agent) +
+        AgentsPage.riskForm(t, agent) : '');
   }
 
   /**
@@ -290,6 +298,30 @@ class AgentsPage {
         agent.approvalPolicy || '', 64) + '<p>' +
         t.html('consoleAgents.approvalPolicyHelp') + '</p>',
       t.html('consoleAgents.setApprovalPolicy')));
+  }
+
+  /**
+   * What the agent counts as while nobody has assessed its risk: a Security
+   * Administrator's to say.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @returns the HTML
+   */
+  static riskForm(t: Json, agent: Json): string {
+    const now = String(agent.unassessedRisk || '');
+    const options = ['', 'LOW', 'MEDIUM', 'HIGH', 'refuse'].map(
+      function (one: string): string {
+        return '<option value="' + one + '"' + (one === now ? ' selected'
+          : '') + '>' + (one || t.html('consoleAgents.unassessedDefault')) +
+          '</option>';
+      }).join('');
+    return WebKit.frame(AgentsPage.form(String(agent.id || ''),
+      'setUnassessedRisk', '<div class="formrow"><label ' +
+        'for="agents-unassessed-risk">' +
+        t.html('consoleAgents.unassessedRisk') + '</label><select ' +
+        'id="agents-unassessed-risk" name="risk">' + options +
+        '</select></div>', t.html('consoleAgents.setUnassessedRisk')));
   }
 
   /**

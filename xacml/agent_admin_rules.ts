@@ -7,8 +7,8 @@
 //
 // ---------------------------------------------------------------------------
 // THE ACCESS-CONTROL RULES ABOUT AI AGENTS (#3028): who may administer an
-// agent, a host, a hold, a delegation, a session, a workload-evidence link
-// and a standing approval, and who may answer an approval.
+// agent, its risk, a host, a hold, a delegation, a session, a
+// workload-evidence link and a standing approval, and who may answer an approval.
 //
 // `xacml_templates.ts` puts them in the `access-control` template.
 // `common/agent_administration.ts` gathers the facts and asks. Every fact is
@@ -48,6 +48,11 @@ const RESOURCE = 'agent-administration';
 const RULE = ':rule:agent-administration';
 
 const ADVICE = NS + 'refusal';
+
+// The acts on an agent that are a Security Administrator's: the name of its
+// approval policy, and what it counts as while nobody has assessed its risk.
+const SECURITY_ACTS = ['setApprovalPolicy', 'setUnassessedRisk',
+  'clearCompromise'];
 
 /** The attributes of a question about agent administration. */
 const ATTRIBUTE = {
@@ -255,9 +260,9 @@ class AgentAdminRules {
     const personal = kind('agent-accountability', 'agent-sponsorship',
       'agent-approval');
 
-    // WHAT A SECURITY ADMINISTRATOR DECIDES: a delegation's approval policy,
-    // and whose assertions about agents this realm believes.
-    const secured = or(act('setApprovalPolicy'), kind('agent-platform'));
+    // WHAT A SECURITY ADMINISTRATOR DECIDES: `SECURITY_ACTS`, and
+    // whose assertions about agents this realm believes.
+    const secured = or(act(...SECURITY_ACTS), kind('agent-platform'));
 
     // WHO MAY ASK FOR WHAT. Each arm is one kind of caller.
     const admitted = or(
@@ -290,7 +295,7 @@ class AgentAdminRules {
       and(or(owners('owner'), standing('person')), steward, or(
         and(kind('agent'),
           act(...listed('ownerAgentActions', DEFAULTS.agent)),
-          not(act('create', 'setApprovalPolicy', 'releaseQuarantine'))),
+          not(act('create', 'releaseQuarantine', ...SECURITY_ACTS))),
         and(kind('agent-evidence'), act('offer')),
         and(kind('agent-hold'),
           act(...listed('ownerAgentHostActions', DEFAULTS.host))),
@@ -374,7 +379,9 @@ class AgentAdminRules {
               'addressee'),
             and(kind('agent-standing'), relation('held-person')))))],
       ['security', 'Only a Security Administrator names an approval ' +
-        'policy, or changes which platforms are believed about agents.',
+        'policy, says what an agent nobody assessed counts as, takes a ' +
+        'compromise mark off, or changes which platforms are believed about ' +
+        'agents.',
         and(secured, not(admitted))],
       ['administrator-only', 'Only an administrator creates or deletes an ' +
         'agent host.',

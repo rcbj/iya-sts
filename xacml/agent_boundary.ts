@@ -147,7 +147,9 @@ const ACTION = Object.freeze({
   RENEW: 'renew',
   USE: 'use',
   ACT: 'act',
-  // The scheduler's: may a running agent go on (`common/agent_watch.ts`).
+  // May a running agent go on. The scheduler asks it for the agent's pause
+  // rules (`common/agent_watch.ts`). It is asked of the realm's policy alone
+  // when the agent's risk was assessed, and a Deny then ends the session.
   CONTINUE: 'continue',
   // A standing approval's: may a person let this agent repeat an action, on
   // this schedule, and may it repeat it now.
@@ -433,6 +435,10 @@ class AgentBoundary {
       ['compromised', 'The agent is not marked as compromised.', when(
         HOSTED.concat([ACTION.USE]),
         A.one(FACT.COMPROMISED, TYPE.BOOLEAN, 'boolean'))],
+      ['unassessed', 'Somebody assessed the risk of the agent, where one ' +
+        'nobody assessed is refused.', when(HOSTED.concat([ACTION.USE]),
+        same(A.one(AGENT.RISK, TYPE.STRING, 'string'),
+             B.value(TYPE.STRING, 'REFUSE')))],
       // Neither is ever empty: an absent one is what refuses.
       ['answerable', 'An agent that acts has an owner and a sponsor.', when(
         [ACTION.ACT], A.any([AGENT.OWNER, AGENT.SPONSOR].map((one) => same(

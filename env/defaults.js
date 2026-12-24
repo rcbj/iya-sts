@@ -2092,6 +2092,7 @@ var config = {
   // --- Agents ----------------------------------------------------------
   agents: {
     requireAttestation: false,       // Require a current attestWorkload digest
+    unassessedRisk: "LOW",           // Risk of an agent nobody assessed
     operationClasses: "",            // Classes of operations
     neverOperations: "",             // Operations no agent may do
     neverResources: "",              // Resources no agent may use

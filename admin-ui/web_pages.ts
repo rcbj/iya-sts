@@ -88,6 +88,7 @@ import AgentsPage = require('./web_agents');
 import AgentGovernancePage = require('./web_agent_governance');
 import AgentPlatformsPage = require('./web_agent_platforms');
 import AgentStandingPage = require('./web_agent_standing');
+import AgentRiskPage = require('./web_agent_risk');
 import PkiPage = require('./web_pki');
 import ProtocolSettingsPage = require('./web_protocol_settings');
 import PoliciesPage = require('./web_policies');
@@ -756,6 +757,8 @@ const PAGES: WebPage[] = [
   { path: '/admin/agent-standing', title: 'Standing approvals',
     operation: '/admin-api/agent-standing',
     render: AgentStandingPage.render },
+  { path: '/admin/agent-risk', title: 'Agent risk',
+    operation: '/admin-api/agent-risk', render: AgentRiskPage.render },
   // DIRECTORY → DEVICES → REGISTER A DEVICE (#1132), reached from the
   // list's Register tab.
   { path: '/admin/devices/new', title: 'Register a device',

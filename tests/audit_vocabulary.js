@@ -129,6 +129,7 @@ const BUILT = {
   'mgmt-api/agent_door.ts|asked.refusedAs': {
     values: ['agent.administration.refused',
              'agent.hold.administration.refused',
+             'agent.risk.administration.refused',
              'agent.host.administration.refused',
              'agent.session.administration.refused',
              'delegation.administration.refused'] },
