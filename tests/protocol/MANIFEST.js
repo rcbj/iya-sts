@@ -2924,6 +2924,9 @@ const JOBS = [
     optIn: '444' },
   // D12 (#444): UMA's PAT refusals and the claims interaction endpoint by
   // code (uma_protection 0103, 0105-0107; uma_claims 0400, 0407).
+  // The mail to an owner whose approval a request waits for, from the
+  // `capture` transport's outbox. Its own realm.
+  { file: 'sts_uma_owner_mail.js', browser: false, local: true },
   { file: 'sts_uma_pat_codes.js', browser: false, local: true,
     optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through
