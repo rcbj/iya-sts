@@ -4051,6 +4051,17 @@ Scope: `account:manage`.
 | `rows[].seen` | string |  | The state this answer shows. An act sends it back, and is refused where the state is another by then. |
 | `rows[].sponsor` | string |  |  |
 | `rows[].state` | string | yes |  |
+| `rows[].stillSuspended` | object |  | What of an agent is still suspended although the agent itself is not. Resuming the agent brings back neither. Empty for an agent that is itself stopped. |
+| `rows[].stillSuspended.credentials` | list | yes |  |
+| `rows[].stillSuspended.credentials[]` | object |  | A suspended credential. An administrator, or the owner or an operator of the agent, activates it. |
+| `rows[].stillSuspended.credentials[].at` | string | yes |  |
+| `rows[].stillSuspended.credentials[].by` | string | yes | Who suspended it. Empty for this service. |
+| `rows[].stillSuspended.credentials[].id` | string | yes |  |
+| `rows[].stillSuspended.credentials[].ref` | string | yes |  |
+| `rows[].stillSuspended.delegations` | integer | yes | How many of the live delegations to it are suspended. |
+| `rows[].stillSuspended.passedOn` | list | yes | The agents it passed a delegation on to that is still suspended. Each is resumed on that agent's page. |
+| `rows[].stillSuspended.passedOn[].id` | string | yes |  |
+| `rows[].stillSuspended.passedOn[].name` | string | yes |  |
 | `show` | string | yes | Which rows these are: a kind that waits, or `found`. |
 | `waiting` | list | yes |  |
 | `waiting[]` | object |  | What waits for a supervisor, by kind. |
@@ -4281,7 +4292,7 @@ Scope: `account:manage`.
 
 **One agent, for an Agent Supervisor**
 
-The agent, its live delegations, the agent hosts it runs on, and what the person may do to each now.
+The agent, its live delegations, the agent hosts it runs on or would run on again once a suspended credential is activated, and what the person may do to each now.
 
 The door of the portal's `GET /portal/agent-supervision/agent`.
 
@@ -4315,6 +4326,17 @@ Scope: `account:manage`.
 | `agent.seen` | string |  | The state this answer shows. An act sends it back, and is refused where the state is another by then. |
 | `agent.sponsor` | string |  |  |
 | `agent.state` | string | yes |  |
+| `agent.stillSuspended` | object |  | What of an agent is still suspended although the agent itself is not. Resuming the agent brings back neither. Empty for an agent that is itself stopped. |
+| `agent.stillSuspended.credentials` | list | yes |  |
+| `agent.stillSuspended.credentials[]` | object |  | A suspended credential. An administrator, or the owner or an operator of the agent, activates it. |
+| `agent.stillSuspended.credentials[].at` | string | yes |  |
+| `agent.stillSuspended.credentials[].by` | string | yes | Who suspended it. Empty for this service. |
+| `agent.stillSuspended.credentials[].id` | string | yes |  |
+| `agent.stillSuspended.credentials[].ref` | string | yes |  |
+| `agent.stillSuspended.delegations` | integer | yes | How many of the live delegations to it are suspended. |
+| `agent.stillSuspended.passedOn` | list | yes | The agents it passed a delegation on to that is still suspended. Each is resumed on that agent's page. |
+| `agent.stillSuspended.passedOn[].id` | string | yes |  |
+| `agent.stillSuspended.passedOn[].name` | string | yes |  |
 | `delegations` | list | yes |  |
 | `delegations[].audiences` | list | yes |  |
 | `delegations[].audiences[]` | string |  |  |
@@ -4324,6 +4346,7 @@ Scope: `account:manage`.
 | `delegations[].maySuspend` | boolean | yes |  |
 | `delegations[].operations` | list | yes |  |
 | `delegations[].operations[]` | string |  |  |
+| `delegations[].resumedBy` | string | yes | Who can resume a suspended delegation now: `you`; `delegator`, who suspended it; `sponsor`, when it first needs a sponsor who can still sign in; `another`, another supervisor or an administrator. Empty where it is not suspended. |
 | `delegations[].seen` | string | yes |  |
 | `delegations[].status` | string | yes |  |
 | `delegationsTotal` | integer | yes | How many live delegations the agent has. `delegations` holds the first 200, and an agent with more is not reviewed here. |
