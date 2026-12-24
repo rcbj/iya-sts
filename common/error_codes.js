@@ -25843,6 +25843,21 @@ const CODES = [
       'uncompromised device (#2179).',
     spec: 'the token endpoint\'s access_denied, whose description says ' +
       'the admin console requires a compliant registered device' },
+  { code: 'STS-DEVICE-0055',
+    summary: 'A device or a device key was not registered because another ' +
+      'registration of the same key, on the same device or for the same ' +
+      'owner was still being made, on this node or another, for longer than ' +
+      'this one waited. Nothing was written.',
+    spec: 'action result with the reason (HTTP 409)' },
+  { code: 'STS-DEVICE-0056',
+    summary: 'A device or a device key was not registered because the lock ' +
+      'that keeps two registrations of one key apart could not be taken in ' +
+      'the shared store. Nothing was written. The reason is on the log line.',
+    spec: 'action result with the reason (HTTP 503)' },
+  { code: 'STS-DEVICE-0057',
+    summary: 'The writes of a device registration did not commit. Its lock ' +
+      'was given back, and the next registration reads what the store holds.',
+    spec: 'none — a log line; the request is answered by the write barrier' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -28401,6 +28416,22 @@ const CODES = [
     summary: 'A remote PEP reverse-proxy configuration was refused because ' +
       'its JSON text is longer than 1 MiB, before it was parsed (#2403).',
     spec: 'action result with the reason (HTTP 400)' },
+  { code: 'STS-XACML-0356',
+    summary: 'A change to a realm\'s XACML policies was refused because ' +
+      'another change to them was still being made, on this node or ' +
+      'another, for longer than the change waited. Nothing was written; ' +
+      'send it again.',
+    spec: 'action result with the reason (HTTP 409)' },
+  { code: 'STS-XACML-0357',
+    summary: 'A change to a realm\'s XACML policies was refused because the ' +
+      'lock that keeps two changes apart could not be taken in the shared ' +
+      'store. Nothing was written. The reason is on the log line.',
+    spec: 'action result with the reason (HTTP 503)' },
+  { code: 'STS-XACML-0358',
+    summary: 'The writes of a change to a realm\'s XACML policies did not ' +
+      'commit. The lock was given back, and the next change reads what the ' +
+      'store holds.',
+    spec: 'none — a log line; the request is answered by the write barrier' },
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +
@@ -34767,6 +34798,12 @@ const CODES = [
       'certificate. Nothing was written. Replace the key if it was ever ' +
       'stored that way.',
     spec: 'HTTP 400' },
+  { code: 'STS-REG-0383',
+    summary: 'More than one application declares a WS-Federation wtrealm in ' +
+      'wsfedRealm, so none of them is taken for it: its certificate, ' +
+      'addresses and settings are not used. Remove the realm from all but ' +
+      'one.',
+    spec: 'none — a log line' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',
