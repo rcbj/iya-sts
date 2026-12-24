@@ -892,8 +892,8 @@
     "text": "Cada política HABILITADA y cuál es la raíz, más un token de sincronización sobre exactamente esos bytes; ?since=<token> responde 304. LA OBTENCIÓN ES EL CONTRATO: un PEP remoto consulta esto en su propio intervalo y evalúa localmente con su propia copia del motor, porque un PEP que preguntara en cada solicitud sería /xacml/pdp con un salto de red delante de cada decisión de acceso. Requiere REMOTE_PEPS, un rol DISTINTO del XACML_USER que piden los cuatro endpoints anteriores, y un grupo distinto, porque este es el endpoint que publica los documentos con los que este servicio aplica su propio control de acceso. Una política DESHABILITADA se omite en lugar de enviarse con un indicador, porque un PEP que la cargara aplicaría una política que este servicio no aplica."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "El catálogo de atributos AuthZEN del dominio — las filas de authzenAttribute en sts-authzen-api, leídas como las lee POST /access/v1/evaluation — y los ajustes de AuthZEN que cambian la correspondencia o la respuesta, más un token de sincronización propio; ?since=<token> responde 304. Lo descarga junto a las políticas el contenedor xacml-pep, cuyo PDP perimetral responde a AuthZEN exactamente con estas filas, de modo que una solicitud se traduce de una sola manera en ambos lugares. Requiere REMOTE_PEPS, como la descarga de políticas. Aditivo: /xacml/pep/policies no cambia. fgaApplications nombra las aplicaciones que aplican la autorización de grano fino, y forma parte del token de sincronización: el PDP de borde reenvía una evaluación sobre una de ellas al POST /access/v1/evaluation de este dominio en lugar de decidirla (#564)."
+    "en": "549c79d777d3ed5f",
+    "text": "El catálogo de atributos AuthZEN del dominio — las filas de authzenAttribute en sts-authzen-api, leídas como las lee POST /access/v1/evaluation — y los ajustes de AuthZEN que cambian la correspondencia o la respuesta, más un token de sincronización propio; ?since=<token> responde 304. Lo descarga junto a las políticas el contenedor xacml-pep, cuyo PDP perimetral responde a AuthZEN exactamente con estas filas, de modo que una solicitud se traduce de una sola manera en ambos lugares. Requiere REMOTE_PEPS, como la descarga de políticas. Aditivo: /xacml/pep/policies no cambia. fgaApplications nombra las aplicaciones que aplican la autorización de grano fino, y forma parte del token de sincronización: el PDP de borde reenvía una evaluación sobre una de ellas al POST /access/v1/evaluation de este dominio en lugar de decidirla (#564). agentSubjects hace lo mismo para un sujeto que pueda ser un agente de IA (#3028)."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -1292,8 +1292,8 @@
     "text": "Sección 5 de RFC 7643. Se admiten el filtrado, la ordenación, PATCH y bulk; ETag y changePassword NO, y se anuncian como no admitidos en lugar de implementarse a medias: una versión construida sobre una marca de tiempo de un segundo sería un control de concurrencia en el que un cliente confía y que es incorrecto, y aquí no se comprueba ninguna contraseña, así que no hay ninguna que cambiar. EL DOCUMENTO ES EL SERVIDOR: el mismo objeto del que los endpoints leen sus límites lo construye, así que no puede anunciar un tamaño de página ni un límite de bulk que no sea el que se aplica; y la misma tabla que construye cada desafío WWW-Authenticate construye authenticationSchemes, así que un esquema desactivado desaparece de ambos a la vez. TRES de los siete esquemas publicados no tienen un `type` canónico en la sección 5 de RFC 7643 (un certificado de cliente, una cookie y HOBA, los tres nombrados por la sección 2 de RFC 7644) y llevan un tipo honesto propio en lugar de omitirse. LEGIBLE SIN CREDENCIAL, a menos que scim.authDiscovery diga otra cosa: es donde un cliente aprende qué esquemas existen."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User y Group, con el esquema y el endpoint de cada uno (sección 6 de RFC 7643) y, en User, la extensión empresarial como schemaExtension, porque la extensión se DECLARA aquí en lugar de solo mapearse."
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User y Group, con el esquema y el endpoint de cada uno (sección 6 de RFC 7643) y, en User, la extensión empresarial como schemaExtension, porque la extensión se DECLARA aquí en lugar de solo mapearse. También Agent, donde scim.agents está activado."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -2474,30 +2474,6 @@
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "registra un agente, mueve su ciclo de vida o anota una credencial"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
-    "en": "3b64aaf4c98c2ee4",
-    "text": "NON-SPEC (#3028). Solo un administrador de seguridad puede activarla. Un administrador del dominio, o un token cuya única autoridad sea admin:write, no puede hacerlo. Refleja POST /admin/agent-standing/enable."
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
-    "en": "b6aa169b5b756c10",
-    "text": "activa o desactiva la aprobación permanente para el dominio"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
-    "en": "018906079dbd4334",
-    "text": "NON-SPEC (#3028). chosenBy es quien llama. Refleja POST /admin/agent-standing/grant."
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
-    "en": "c9a6d279bda11888",
-    "text": "registra una aprobación permanente de una actividad recurrente"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
-    "en": "a41d4240fd69cc1a",
-    "text": "NON-SPEC (#3028). Se rechaza una ejecución fuera de los límites guardados. Refleja POST /admin/agent-standing/run."
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
-    "en": "dbb86195ef985df1",
-    "text": "cuenta una ejecución coincidente de una aprobación permanente"
   },
   "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
     "en": "f97a0f5287db317a",

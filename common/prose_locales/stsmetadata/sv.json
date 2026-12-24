@@ -892,8 +892,8 @@
     "text": "Varje AKTIVERAD policy och vilken som är roten, plus en synktoken över exakt de byten; ?since=<token> svarar 304. HÄMTNINGEN ÄR KONTRAKTET — en fjärr-PEP pollar detta med sitt eget intervall och utvärderar lokalt med sin egen kopia av motorn, eftersom en PEP som frågade per begäran vore /xacml/pdp med ett nätverkshopp framför varje åtkomstbeslut. Kräver REMOTE_PEPS — en ANNAN roll än den XACML_USER som de fyra slutpunkterna ovan vill ha, och en annan grupp, eftersom detta är slutpunkten som publicerar de dokument som den här tjänsten upprätthåller sin egen åtkomst med. En INAKTIVERAD policy utelämnas snarare än skickas med en flagga, eftersom en PEP som laddade den skulle upprätthålla en policy som den här tjänsten inte gör."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "Sfärens AuthZEN-attributkatalog — raderna i authzenAttribute på sts-authzen-api, lästa så som POST /access/v1/evaluation läser dem — och de AuthZEN-inställningar som ändrar mappningen eller svaret, plus en egen synkroniseringstoken; ?since=<token> svarar 304. Hämtas bredvid policyerna av containern xacml-pep, vars kant-PDP besvarar AuthZEN med exakt dessa rader, så att en begäran mappas på ett och samma sätt på båda ställena. Kräver REMOTE_PEPS, liksom policyhämtningen. Ett tillägg: /xacml/pep/policies är oförändrad. fgaApplications namnger de applikationer som tillämpar finkornig auktorisering och ingår i synkroniseringstoken: edge-PDP:n vidarebefordrar en utvärdering som gäller en av dem till denna sfärs POST /access/v1/evaluation i stället för att avgöra den själv (#564)."
+    "en": "549c79d777d3ed5f",
+    "text": "Sfärens AuthZEN-attributkatalog — raderna i authzenAttribute på sts-authzen-api, lästa så som POST /access/v1/evaluation läser dem — och de AuthZEN-inställningar som ändrar mappningen eller svaret, plus en egen synkroniseringstoken; ?since=<token> svarar 304. Hämtas bredvid policyerna av containern xacml-pep, vars kant-PDP besvarar AuthZEN med exakt dessa rader, så att en begäran mappas på ett och samma sätt på båda ställena. Kräver REMOTE_PEPS, liksom policyhämtningen. Ett tillägg: /xacml/pep/policies är oförändrad. fgaApplications namnger de applikationer som tillämpar finkornig auktorisering och ingår i synkroniseringstoken: edge-PDP:n vidarebefordrar en utvärdering som gäller en av dem till denna sfärs POST /access/v1/evaluation i stället för att avgöra den själv (#564). agentSubjects gör detsamma för ett subjekt som kan vara en AI-agent (#3028)."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -1292,8 +1292,8 @@
     "text": "RFC 7643 avsnitt 5. Filtrering, sortering, PATCH och bulk stöds; ETag och changePassword gör det INTE, och annonseras som ej stödda snarare än halvt implementerade — en version byggd över en tidsstämpel med en sekunds upplösning vore en samtidighetskontroll som en klient litar på och som är fel, och inget lösenord kontrolleras här så det finns inget att byta. DOKUMENTET ÄR SERVERN: samma objekt som slutpunkterna läser sina gränser från bygger det, så det kan inte annonsera en sidstorlek eller en bulkgräns som inte är den som upprätthålls — och samma tabell som bygger varje WWW-Authenticate-utmaning bygger authenticationSchemes, så ett schema som stängs av försvinner från båda samtidigt. TRE av de sju publicerade schemana har ingen kanonisk `type` i RFC 7643 avsnitt 5 (ett klientcertifikat, en cookie och HOBA, alla tre namngivna av RFC 7644 avsnitt 2) och bär en ärlig egen typ snarare än att utelämnas. LÄSBAR UTAN INLOGGNINGSUPPGIFT, om inte scim.authDiscovery säger något annat: det är där en klient lär sig vilka scheman som finns."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User och Group, med schemat och slutpunkten för var och en (RFC 7643 avsnitt 6) — och, på User, enterprise-tillägget som en schemaExtension, eftersom tillägget DEKLARERAS här snarare än bara mappas."
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User och Group, med schemat och slutpunkten för var och en (RFC 7643 avsnitt 6) — och, på User, enterprise-tillägget som en schemaExtension, eftersom tillägget DEKLARERAS här snarare än bara mappas. Även Agent, där scim.agents är på."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -2474,30 +2474,6 @@
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "registrerar en agent, flyttar dess livscykel eller registrerar en autentiseringsuppgift"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
-    "en": "3b64aaf4c98c2ee4",
-    "text": "NON-SPEC (#3028). Bara en säkerhetsadministratör får slå på det. En sfäradministratör, eller en token vars enda behörighet är admin:write, kan inte göra det. Speglar POST /admin/agent-standing/enable."
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
-    "en": "b6aa169b5b756c10",
-    "text": "slår på eller av stående godkännande för sfären"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
-    "en": "018906079dbd4334",
-    "text": "NON-SPEC (#3028). chosenBy är anroparen. Speglar POST /admin/agent-standing/grant."
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
-    "en": "c9a6d279bda11888",
-    "text": "registrerar ett stående godkännande av en återkommande aktivitet"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
-    "en": "a41d4240fd69cc1a",
-    "text": "NON-SPEC (#3028). En körning utanför de lagrade gränserna vägras. Speglar POST /admin/agent-standing/run."
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
-    "en": "dbb86195ef985df1",
-    "text": "räknar en matchande körning av ett stående godkännande"
   },
   "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
     "en": "f97a0f5287db317a",

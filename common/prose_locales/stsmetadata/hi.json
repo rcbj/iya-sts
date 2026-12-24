@@ -892,8 +892,8 @@
     "text": "प्रत्येक ENABLED नीति और कौन सी मूल है, तथा ठीक उन्हीं बाइट्स पर एक सिंक टोकन; ?since=<token> 304 का उत्तर देता है। pull ही अनुबंध है — दूरस्थ PEP अपने अंतराल पर इसे पोल करता है और इंजन की अपनी प्रति से स्थानीय मूल्यांकन करता है, क्योंकि प्रति अनुरोध पूछने वाला PEP प्रत्येक पहुँच निर्णय के आगे नेटवर्क हॉप वाला /xacml/pdp होता। REMOTE_PEPS आवश्यक है — ऊपर के चार अंत्यबिंदु जिन XACML_USER को चाहते हैं उससे भिन्न भूमिका, और भिन्न समूह, क्योंकि यही अंत्यबिंदु वे दस्तावेज़ प्रकाशित करता है जिनसे यह सेवा अपनी पहुँच लागू करती है। DISABLED नीति झंडे के साथ भेजने के बजाय छोड़ दी जाती है, क्योंकि उसे लोड करने वाला PEP ऐसी नीति लागू करता जिसे यह सेवा लागू नहीं करती।"
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "विश्वास क्षेत्र का AuthZEN विशेषता कैटलॉग — sts-authzen-api पर authzenAttribute की पंक्तियाँ, जैसे POST /access/v1/evaluation उन्हें पढ़ता है — तथा वे AuthZEN सेटिंग जो मैपिंग या उत्तर बदलती हैं, और अपना सिंक टोकन; ?since=<token> 304 का उत्तर देता है। नीतियों के साथ xacml-pep कंटेनर द्वारा खींचा जाता है, जिसका edge PDP AuthZEN का उत्तर ठीक इन्हीं पंक्तियों से देता है, ताकि एक अनुरोध दोनों जगह एक ही तरह मैप हो। REMOTE_PEPS आवश्यक है, जैसा नीति pull में होता है। योगात्मक: /xacml/pep/policies अपरिवर्तित है। fgaApplications सिंक टोकन के भीतर उन अनुप्रयोगों के नाम बताता है जो सूक्ष्म-स्तरीय प्राधिकरण लागू करते हैं: edge PDP उनमें से किसी के मूल्यांकन को स्वयं तय करने के बजाय इस विश्वास क्षेत्र के POST /access/v1/evaluation पर आगे भेजता है (#564)।"
+    "en": "549c79d777d3ed5f",
+    "text": "विश्वास क्षेत्र का AuthZEN विशेषता कैटलॉग — sts-authzen-api पर authzenAttribute की पंक्तियाँ, जैसे POST /access/v1/evaluation उन्हें पढ़ता है — तथा वे AuthZEN सेटिंग जो मैपिंग या उत्तर बदलती हैं, और अपना सिंक टोकन; ?since=<token> 304 का उत्तर देता है। नीतियों के साथ xacml-pep कंटेनर द्वारा खींचा जाता है, जिसका edge PDP AuthZEN का उत्तर ठीक इन्हीं पंक्तियों से देता है, ताकि एक अनुरोध दोनों जगह एक ही तरह मैप हो। REMOTE_PEPS आवश्यक है, जैसा नीति pull में होता है। योगात्मक: /xacml/pep/policies अपरिवर्तित है। fgaApplications सिंक टोकन के भीतर उन अनुप्रयोगों के नाम बताता है जो सूक्ष्म-स्तरीय प्राधिकरण लागू करते हैं: edge PDP उनमें से किसी के मूल्यांकन को स्वयं तय करने के बजाय इस विश्वास क्षेत्र के POST /access/v1/evaluation पर आगे भेजता है (#564)। agentSubjects यही काम ऐसे विषय के लिए करता है जो AI एजेंट हो सकता है (#3028)।"
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -1292,8 +1292,8 @@
     "text": "RFC 7643 अनुभाग 5. फ़िल्टरिंग, सॉर्टिंग, PATCH और बल्क समर्थित हैं; ETag और changePassword नहीं हैं, और आधे-अधूरे कार्यान्वयन के बजाय असमर्थित के रूप में विज्ञापित हैं — एक-सेकंड टाइमस्टैम्प पर बना संस्करण ऐसा समवर्ती नियंत्रण होता जिस पर क्लाइंट भरोसा करे और जो ग़लत हो, और यहाँ कोई पासवर्ड जाँचा नहीं जाता इसलिए बदलने के लिए कोई है ही नहीं। दस्तावेज़ ही सर्वर है: वही ऑब्जेक्ट जिससे एंडपॉइंट अपनी सीमाएँ पढ़ते हैं उसे बनाता है, इसलिए वह ऐसे पृष्ठ आकार या बल्क सीमा का विज्ञापन नहीं कर सकता जो लागू की गई सीमा न हो — और वही तालिका जो प्रत्येक WWW-Authenticate चुनौती बनाती है authenticationSchemes बनाती है, इसलिए जो स्कीम बंद हो वह दोनों से एक साथ गायब हो जाती है। RFC 7643 अनुभाग 5 में प्रकाशित सात स्कीमों में से तीन का कोई विहित `type` नहीं है (एक क्लाइंट प्रमाणपत्र, एक कुकी और HOBA, तीनों RFC 7644 अनुभाग 2 द्वारा नामित) और वे छोड़ दिए जाने के बजाय अपना ईमानदार type रखती हैं। क्रेडेंशियल के बिना पठनीय, जब तक scim.authDiscovery अन्यथा न कहे: यहीं क्लाइंट सीखता है कि कौन सी स्कीमें मौजूद हैं।"
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User और Group, प्रत्येक की स्कीमा और एंडपॉइंट के साथ (RFC 7643 अनुभाग 6) — और User पर एंटरप्राइज़ एक्सटेंशन एक schemaExtension के रूप में, क्योंकि एक्सटेंशन यहाँ घोषित है, केवल मैप नहीं किया गया।"
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User और Group, प्रत्येक की स्कीमा और एंडपॉइंट के साथ (RFC 7643 अनुभाग 6) — और User पर एंटरप्राइज़ एक्सटेंशन एक schemaExtension के रूप में, क्योंकि एक्सटेंशन यहाँ घोषित है, केवल मैप नहीं किया गया। जहाँ scim.agents चालू है, वहाँ Agent भी।"
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -2474,30 +2474,6 @@
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "एक एजेंट पंजीकृत करता है, उसका जीवन-चक्र बदलता है, या एक क्रेडेंशियल दर्ज करता है"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
-    "en": "3b64aaf4c98c2ee4",
-    "text": "NON-SPEC (#3028). इसे केवल सुरक्षा व्यवस्थापक चालू कर सकता है। रीयल्म व्यवस्थापक, या वह टोकन जिसका एकमात्र अधिकार admin:write है, इसे चालू नहीं कर सकता। POST /admin/agent-standing/enable को दर्शाता है।"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
-    "en": "b6aa169b5b756c10",
-    "text": "रीयल्म के लिए स्थायी अनुमोदन चालू या बंद करता है"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
-    "en": "018906079dbd4334",
-    "text": "NON-SPEC (#3028). chosenBy कॉल करने वाला है। POST /admin/agent-standing/grant को दर्शाता है।"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
-    "en": "c9a6d279bda11888",
-    "text": "एक आवर्ती गतिविधि का एक स्थायी अनुमोदन दर्ज करता है"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
-    "en": "a41d4240fd69cc1a",
-    "text": "NON-SPEC (#3028). संग्रहीत सीमाओं के बाहर का संचालन अस्वीकार किया जाता है। POST /admin/agent-standing/run को दर्शाता है।"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
-    "en": "dbb86195ef985df1",
-    "text": "एक स्थायी अनुमोदन का एक मेल खाता संचालन गिनता है"
   },
   "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
     "en": "f97a0f5287db317a",

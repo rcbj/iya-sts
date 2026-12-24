@@ -892,8 +892,8 @@
     "text": "每一項「已啟用」的原則以及哪一項是根原則，外加一個正好涵蓋這些位元組的同步權杖；?since=<token> 會回應 304。拉取就是契約——遠端 PEP 依自己的間隔輪詢此端點，並以自己的引擎複本在本機評估，因為每個請求都詢問的 PEP 就等於在每個存取決策前多一道網路跳轉的 /xacml/pdp。需要 REMOTE_PEPS——這是與上方四個端點所需的 XACML_USER「不同」的角色，也是不同的群組，因為這個端點發布的是本服務用來強制執行自身存取的文件。「已停用」的原則會被略去，而不是附帶旗標傳送，因為載入它的 PEP 會強制執行一項本服務並未執行的原則。"
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "該領域的 AuthZEN 屬性目錄——sts-authzen-api 上 authzenAttribute 的各列，依 POST /access/v1/evaluation 的讀取方式讀取——以及會改變對應或答覆的 AuthZEN 設定，外加其自己的同步權杖；?since=<token> 回覆 304。由 xacml-pep 容器與政策一同拉取，其邊緣 PDP 正是以這些列答覆 AuthZEN，因此同一請求在兩處以同一種方式對應。與政策拉取一樣需要 REMOTE_PEPS。這是新增的：/xacml/pep/policies 維持不變。fgaApplications 列出實施細粒度授權的應用程式，並計入同步權杖：邊緣 PDP 不自行判定關於其中某個應用程式的評估，而是將其轉送到此領域的 POST /access/v1/evaluation（#564）。"
+    "en": "549c79d777d3ed5f",
+    "text": "該領域的 AuthZEN 屬性目錄——sts-authzen-api 上 authzenAttribute 的各列，依 POST /access/v1/evaluation 的讀取方式讀取——以及會改變對應或答覆的 AuthZEN 設定，外加其自己的同步權杖；?since=<token> 回覆 304。由 xacml-pep 容器與政策一同拉取，其邊緣 PDP 正是以這些列答覆 AuthZEN，因此同一請求在兩處以同一種方式對應。與政策拉取一樣需要 REMOTE_PEPS。這是新增的：/xacml/pep/policies 維持不變。fgaApplications 列出實施細粒度授權的應用程式，並計入同步權杖：邊緣 PDP 不自行判定關於其中某個應用程式的評估，而是將其轉送到此領域的 POST /access/v1/evaluation（#564）。agentSubjects 對可能是 AI 代理程式的主體有同樣的作用（#3028）。"
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -1292,8 +1292,8 @@
     "text": "RFC 7643 第 5 節。支援篩選、排序、PATCH 與 bulk；ETag 與 changePassword「不」支援，並明確公告為不支援，而非半套實作——建立在一秒精度時間戳記上的版本會是用戶端信任卻錯誤的並行控制，而且此處不檢查任何密碼，因此也沒有密碼可以變更。文件「就是」伺服器：端點讀取限制的同一個物件建立了它，因此它不可能公告與實際強制執行不同的頁面大小或 bulk 限制——而建立每個 WWW-Authenticate 挑戰的同一張表也建立了 authenticationSchemes，因此關閉的機制會同時從兩處消失。所發布的七種機制中有「三種」在 RFC 7643 第 5 節中沒有標準的 `type`（用戶端憑證、cookie 與 HOBA，三者皆由 RFC 7644 第 2 節指名），它們攜帶自己誠實的類型，而不是被略去。除非 scim.authDiscovery 另有設定，否則「無需認證資訊即可讀取」：這是用戶端得知有哪些機制的地方。"
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User 與 Group，以及各自的結構描述與端點（RFC 7643 第 6 節）——在 User 上還有以 schemaExtension 表示的企業擴充，因為該擴充在此是「宣告」的，而不只是對應而已。"
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User 與 Group，以及各自的結構描述與端點（RFC 7643 第 6 節）——在 User 上還有以 schemaExtension 表示的企業擴充，因為該擴充在此是「宣告」的，而不只是對應而已。在 scim.agents 開啟時，還包括 Agent。"
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -2474,30 +2474,6 @@
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "登記一個代理程式、推進其生命週期，或記錄一項憑證"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
-    "en": "3b64aaf4c98c2ee4",
-    "text": "NON-SPEC (#3028)。只有安全管理員可以啟用。領域管理員以及唯一權限是 admin:write 的權杖都不能將其開啟。對應 POST /admin/agent-standing/enable。"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
-    "en": "b6aa169b5b756c10",
-    "text": "為該領域開啟或關閉長期核准"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
-    "en": "018906079dbd4334",
-    "text": "NON-SPEC (#3028)。chosenBy 就是呼叫者。對應 POST /admin/agent-standing/grant。"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
-    "en": "c9a6d279bda11888",
-    "text": "記錄一項針對重複性活動的長期核准"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
-    "en": "a41d4240fd69cc1a",
-    "text": "NON-SPEC (#3028)。超出所存限制的執行會被拒絕。對應 POST /admin/agent-standing/run。"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
-    "en": "dbb86195ef985df1",
-    "text": "計入一次與長期核准相符的執行"
   },
   "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
     "en": "f97a0f5287db317a",

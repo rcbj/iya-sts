@@ -892,8 +892,8 @@
     "text": "每条已启用的策略以及哪一条是根策略，外加一个基于这些字节的同步令牌；?since=<token> 返回 304。拉取就是契约——远程 PEP 按自己的间隔轮询此端点，并使用自己的引擎副本在本地求值，因为每次请求都询问的 PEP 就相当于在每个访问决策前多了一跳网络的 /xacml/pdp。需要 REMOTE_PEPS——这是与上面四个端点所要求的 XACML_USER 不同的角色，也是不同的组，因为此端点发布的是本服务用来执行自身访问控制的文档。已禁用的策略会被排除，而不是带着标记发送，因为加载了它的 PEP 会执行一条本服务并不执行的策略。"
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "该领域的 AuthZEN 属性目录——sts-authzen-api 上 authzenAttribute 的各行，按 POST /access/v1/evaluation 的读取方式读取——以及会改变映射或答复的 AuthZEN 设置，外加其自己的同步令牌；?since=<token> 返回 304。由 xacml-pep 容器与策略一同拉取，其边缘 PDP 正是用这些行答复 AuthZEN，因此同一请求在两处以同一种方式映射。与策略拉取一样需要 REMOTE_PEPS。这是新增的：/xacml/pep/policies 保持不变。fgaApplications 列出实施细粒度授权的应用，并计入同步令牌：边缘 PDP 不自行判定关于其中某个应用的评估，而是将其转发到此领域的 POST /access/v1/evaluation（#564）。"
+    "en": "549c79d777d3ed5f",
+    "text": "该领域的 AuthZEN 属性目录——sts-authzen-api 上 authzenAttribute 的各行，按 POST /access/v1/evaluation 的读取方式读取——以及会改变映射或答复的 AuthZEN 设置，外加其自己的同步令牌；?since=<token> 返回 304。由 xacml-pep 容器与策略一同拉取，其边缘 PDP 正是用这些行答复 AuthZEN，因此同一请求在两处以同一种方式映射。与策略拉取一样需要 REMOTE_PEPS。这是新增的：/xacml/pep/policies 保持不变。fgaApplications 列出实施细粒度授权的应用，并计入同步令牌：边缘 PDP 不自行判定关于其中某个应用的评估，而是将其转发到此领域的 POST /access/v1/evaluation（#564）。agentSubjects 对可能是 AI 代理的主体起同样的作用（#3028）。"
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -1292,8 +1292,8 @@
     "text": "RFC 7643 第 5 节。支持过滤、排序、PATCH 和批量操作；不支持 ETag 和 changePassword，并且将其公布为不支持，而不是半实现——基于一秒精度时间戳构建的版本将是一种客户端信任却错误的并发控制，而且这里不检查任何密码，因此也没有可修改的密码。文档就是服务器：构建它的对象与各端点读取其限制的对象相同，因此它不可能公布与实际执行不同的页面大小或批量限制——并且构建每个 WWW-Authenticate 质询的同一张表也构建 authenticationSchemes，因此被关闭的方案会同时从二者中消失。所公布的七种方案中有三种在 RFC 7643 第 5 节中没有规范的 `type`（客户端证书、cookie 和 HOBA，三者均由 RFC 7644 第 2 节指明），它们带有各自如实的类型，而不是被省略。无需凭据即可读取，除非 scim.authDiscovery 另有规定：客户端正是在这里了解存在哪些方案。"
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User 和 Group，以及各自的模式和端点（RFC 7643 第 6 节）——在 User 上还有作为 schemaExtension 的企业扩展，因为该扩展在这里是被声明的，而不仅仅是被映射。"
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User 和 Group，以及各自的模式和端点（RFC 7643 第 6 节）——在 User 上还有作为 schemaExtension 的企业扩展，因为该扩展在这里是被声明的，而不仅仅是被映射。在 scim.agents 开启时，还包括 Agent。"
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -2474,30 +2474,6 @@
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "登记一个代理、推进其生命周期，或记录一项凭证"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
-    "en": "3b64aaf4c98c2ee4",
-    "text": "NON-SPEC (#3028)。只有安全管理员可以启用。领域管理员以及唯一权限是 admin:write 的令牌都不能将其开启。对应 POST /admin/agent-standing/enable。"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
-    "en": "b6aa169b5b756c10",
-    "text": "为该领域开启或关闭长期批准"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
-    "en": "018906079dbd4334",
-    "text": "NON-SPEC (#3028)。chosenBy 就是调用者。对应 POST /admin/agent-standing/grant。"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
-    "en": "c9a6d279bda11888",
-    "text": "记录一项针对重复性活动的长期批准"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
-    "en": "a41d4240fd69cc1a",
-    "text": "NON-SPEC (#3028)。超出所存限制的运行会被拒绝。对应 POST /admin/agent-standing/run。"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
-    "en": "dbb86195ef985df1",
-    "text": "计入一次与长期批准相符的运行"
   },
   "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
     "en": "f97a0f5287db317a",

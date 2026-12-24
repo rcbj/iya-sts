@@ -892,8 +892,8 @@
     "text": "Bawat NAKA-ENABLE na policy at kung alin ang root, kasama ang isang sync token sa eksaktong mga byte na iyon; ang ?since=<token> ay sumasagot ng 304. ANG PULL ANG KONTRATA — pina-poll ito ng remote PEP sa sarili nitong interval at nag-e-evaluate nang lokal gamit ang sarili nitong kopya ng engine, dahil ang PEP na nagtatanong bawat request ay magiging /xacml/pdp na may network hop sa harap ng bawat access decision. Nangangailangan ng REMOTE_PEPS — IBANG role mula sa XACML_USER na hinihingi ng apat na endpoint sa itaas, at ibang group, dahil ito ang endpoint na naglalathala ng mga dokumentong ginagamit ng serbisyong ito sa pagpapatupad ng sarili nitong access. Hindi isinasama ang NAKA-DISABLE na policy sa halip na ipadala nang may flag, dahil ang PEP na nag-load nito ay magpapatupad ng policy na hindi ipinapatupad ng serbisyong ito."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "Ang katalogo ng mga attribute ng AuthZEN ng realm — ang mga row ng authzenAttribute sa sts-authzen-api, binasa gaya ng pagbasa ng POST /access/v1/evaluation — at ang mga setting ng AuthZEN na nagbabago sa pagmamapa o sa sagot, kasama ang sarili nitong sync token; sumasagot ng 304 ang ?since=<token>. Kinukuha ito katabi ng mga patakaran ng container na xacml-pep, na ang edge PDP ay sumasagot sa AuthZEN gamit ang eksaktong mga row na ito, kaya iisa ang pagmamapa ng isang kahilingan sa dalawang lugar. Nangangailangan ng REMOTE_PEPS, gaya ng pagkuha ng mga patakaran. Karagdagan lamang: hindi nagbabago ang /xacml/pep/policies. Pinangangalanan ng fgaApplications ang mga application na nagpapatupad ng fine-grained na awtorisasyon, at kasama ito sa sync token: ipinapasa ng edge PDP ang isang ebalwasyon tungkol sa isa sa mga ito sa POST /access/v1/evaluation ng realm na ito sa halip na ito mismo ang magpasya (#564)."
+    "en": "549c79d777d3ed5f",
+    "text": "Ang katalogo ng mga attribute ng AuthZEN ng realm — ang mga row ng authzenAttribute sa sts-authzen-api, binasa gaya ng pagbasa ng POST /access/v1/evaluation — at ang mga setting ng AuthZEN na nagbabago sa pagmamapa o sa sagot, kasama ang sarili nitong sync token; sumasagot ng 304 ang ?since=<token>. Kinukuha ito katabi ng mga patakaran ng container na xacml-pep, na ang edge PDP ay sumasagot sa AuthZEN gamit ang eksaktong mga row na ito, kaya iisa ang pagmamapa ng isang kahilingan sa dalawang lugar. Nangangailangan ng REMOTE_PEPS, gaya ng pagkuha ng mga patakaran. Karagdagan lamang: hindi nagbabago ang /xacml/pep/policies. Pinangangalanan ng fgaApplications ang mga application na nagpapatupad ng fine-grained na awtorisasyon, at kasama ito sa sync token: ipinapasa ng edge PDP ang isang ebalwasyon tungkol sa isa sa mga ito sa POST /access/v1/evaluation ng realm na ito sa halip na ito mismo ang magpasya (#564). Ganoon din ang ginagawa ng agentSubjects para sa isang subject na maaaring AI na ahente (#3028)."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -1292,8 +1292,8 @@
     "text": "RFC 7643 section 5. Sinusuportahan ang filtering, sorting, PATCH at bulk; HINDI ang ETag at changePassword, at ina-advertise ang mga ito bilang hindi suportado sa halip na kalahating naka-implement — ang version na binuo sa isang segundong timestamp ay magiging concurrency control na pinagkakatiwalaan ng client at mali, at walang password dito na sinusuri kaya walang mapapalitan. ANG DOKUMENTO ANG SERVER: ang parehong object na pinagbabasahan ng mga endpoint ng kanilang mga limit ang bumubuo rito, kaya hindi ito makakapag-advertise ng page size o bulk limit na hindi siyang ipinapatupad — at ang parehong table na bumubuo sa bawat WWW-Authenticate challenge ang bumubuo sa authenticationSchemes, kaya ang scheme na pinatay ay sabay na nawawala sa dalawa. TATLO sa pitong inilathalang scheme ang walang canonical na `type` sa RFC 7643 section 5 (client certificate, cookie at HOBA, na tatlong pinangalanan ng RFC 7644 section 2) at may dalang tapat na sariling type sa halip na hindi isama. NABABASA NANG WALANG CREDENTIAL, maliban kung iba ang sinasabi ng scim.authDiscovery: dito nalalaman ng client kung aling mga scheme ang umiiral."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User at Group, kasama ang schema at endpoint ng bawat isa (RFC 7643 section 6) — at, sa User, ang enterprise extension bilang schemaExtension, dahil IDINIDEKLARA rito ang extension at hindi lang mina-map."
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User at Group, kasama ang schema at endpoint ng bawat isa (RFC 7643 section 6) — at, sa User, ang enterprise extension bilang schemaExtension, dahil IDINIDEKLARA rito ang extension at hindi lang mina-map. Pati Agent, kung saan naka-on ang scim.agents."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -2474,30 +2474,6 @@
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "nagrerehistro ng ahente, naglilipat ng lifecycle nito, o nagtatala ng kredensyal"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
-    "en": "3b64aaf4c98c2ee4",
-    "text": "NON-SPEC (#3028). Isang Security Administrator lamang ang makakapag-enable nito. Hindi ito mabubuksan ng administrator ng realm, o ng token na admin:write lamang ang awtoridad. Sinasalamin ang POST /admin/agent-standing/enable."
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
-    "en": "b6aa169b5b756c10",
-    "text": "binubuksan o isinasara ang nakatayong pag-apruba para sa realm"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
-    "en": "018906079dbd4334",
-    "text": "NON-SPEC (#3028). Ang chosenBy ay ang tumatawag. Sinasalamin ang POST /admin/agent-standing/grant."
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
-    "en": "c9a6d279bda11888",
-    "text": "nagtatala ng isang nakatayong pag-apruba ng paulit-ulit na aktibidad"
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
-    "en": "a41d4240fd69cc1a",
-    "text": "NON-SPEC (#3028). Tinatanggihan ang pagpapatakbong lampas sa mga nakaimbak na limitasyon. Sinasalamin ang POST /admin/agent-standing/run."
-  },
-  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
-    "en": "dbb86195ef985df1",
-    "text": "binibilang ang isang tumutugmang pagpapatakbo ng nakatayong pag-apruba"
   },
   "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
     "en": "f97a0f5287db317a",
