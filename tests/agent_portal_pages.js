@@ -275,8 +275,11 @@ function freshStore() {
 }
 
 // One transaction as `waitingFor()` answers it. The payee is hostile text.
+// One request, asked a second after the one numbered before it: the page is
+// oldest first.
 function waiting(id) {
   log.debug('Entering waiting().');
+  const second = String(Number(id.split('-')[1]) || 0).padStart(2, '0');
   log.debug('Leaving waiting().');
   return { id: id, state: id === 'task-1' ? 'approved' : 'pending',
     agentId: 'urn:uuid:44444444-4444-4444-8444-444444444444',
@@ -288,7 +291,7 @@ function waiting(id) {
     details: [{ name: 'note', value: '<i>' + id + '</i>' }],
     payee: '<b>Acme</b>', amount: '12.50', currency: 'EUR',
     scopes: ['pay'], audiences: ['https://bank.example'], risk: 'LOW',
-    answeredBy: '', at: '2026-12-23T10:00:00Z',
+    answeredBy: '', at: '2026-12-23T10:00:' + second + 'Z',
     expiresAt: '2026-12-23T11:00:00Z' };
 }
 
