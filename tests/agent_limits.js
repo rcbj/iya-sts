@@ -153,6 +153,7 @@ function childMain() {
         ['/conditional-access/import', {}, POLICY],
         ['/attribute-sources/update-source', {}, POLICY],
         ['/risk/activate', {}, POLICY],
+        ['/agent-risk/clearCompromise', {}, POLICY],
         ['/policies/transfer/import', {}, POLICY],
         ['/applications/fga-disable', { application: 'al-free' }, POLICY],
         ['/roles/set-eligibility-policy', { role: 'AL_FREE' }, POLICY],
@@ -213,8 +214,11 @@ function childMain() {
         domain: 'al.example.net', overrides: { [KEY]: '40' } });
       config.setOverride(KEY, '30');
       store.write('agent-authorization', document, {});
-      note(realmMade.ok && config.value(KEY) === 30, '0. precondition: a ' +
-        'realm, a setting and a policy', JSON.stringify(realmMade));
+      const access = { id: 'al-access', name: 'al-access', conditions: [],
+        actions: [{ type: 'deny' }], enabled: false };
+      const held0 = caService.save(access, 'x');
+      note(held0.ok && realmMade.ok && config.value(KEY) === 30,
+        '0. precondition: a realm, a setting and a policy', JSON.stringify(realmMade));
       const writes = [
         ['a setting', () => config.setOverride(KEY, '31'), SETTING],
         ['its reset', () => config.clearOverride(KEY), SETTING],
@@ -231,9 +235,9 @@ function childMain() {
           { enabled: false }), POLICY],
         ['its removal', () => ({ ok: store.remove('agent-authorization') }),
           POLICY],
-        ['a conditional access policy', () => caService.save({}, 'x'),
-          POLICY],
-        ['its removal', () => caService.remove('none', 'x'), POLICY],
+        ['a conditional access policy', () => caService.save(
+          Object.assign({}, access, { name: 'Changed' }), 'x'), POLICY],
+        ['its removal', () => caService.remove('al-access', 'x'), POLICY],
         ['an import of them', () => caService.importSet({ policies: [],
           replace: true }, 'x'), POLICY]];
       writes.forEach(function (row) {
@@ -317,6 +321,27 @@ function childMain() {
       note(overAccount.join() === [RIGHTS, RIGHTS, 'STS-AGENT-0681', 'true',
         'true', 'true'].join(), 'C6. the same over the account API',
       overAccount.join());
+      const { Scim } = require(ROOT + '/scim/scim');
+      const scim = new Scim(Scim.defaultDeps());
+      const byScim = (clientId, claims) => {
+        const refused = scim.writePrincipal({ scimAuth: { isClient: true,
+          principal: clientId, clientId: clientId, claims: claims || null }
+        }).limits({ write: 'entry', role: { name: 'AL_HELD',
+          after: roles.read('AL_HELD') } });
+        return said(refused);
+      };
+      note(byScim('al-mine-id') === RIGHTS &&
+        byScim('al-free-id', { sts_agent: id }) === RIGHTS &&
+        byScim('al-free-id') === 'Permit', 'C8. and under SCIM\'s principal',
+      [byScim('al-mine-id'), byScim('al-free-id', { sts_agent: id }),
+        byScim('al-free-id')].join());
+      const steward = require(ROOT + '/common/agent_stewards');
+      const asEntry = (name) => said(steward.refusal({ actor: AGENT,
+        act: 'update', kind: 'directory-person', dn: dn[name],
+        door: 'scim' }));
+      note(asEntry('boss') === ADMINS && asEntry('guest') === 'Permit',
+        'C9. a door that names an entry asks both rules',
+        [asEntry('boss'), asEntry('guest')].join());
       client('gone');
       const given = role('AL_GIVEN', { applications: ['al-mine'],
         conferredBy: ['al-gone'], owners: [ldap.groupDnFor('al-plain')] });
@@ -534,7 +559,8 @@ function childMain() {
         redirect_uris: ['https://al.example.com/cb'],
         token_endpoint_auth_method: 'none' }, {});
       note(secrets.ok && added.ok && registered && saml.ok,
-        '0. precondition: an application to refuse', JSON.stringify([secrets, added]));
+        '0. precondition: an application to refuse',
+        JSON.stringify([secrets, added]));
       const secretId = added.secretId || (added.secret || {}).id ||
         added.id;
       const coded = [
@@ -628,6 +654,7 @@ function childMain() {
           !got.rows.length && got.same, 'G6. nor ' + row2[0],
         JSON.stringify([first.errors, got]));
       });
+      const http = require(ROOT + '/common/http_status');
       const app = require(ROOT + '/common/app');
       const server = require('http').createServer(app);
       await new Promise((done) => server.listen(0, '127.0.0.1', done));
@@ -658,9 +685,11 @@ function childMain() {
         client2.registration_access_token);
       const good = await send('DELETE', own2, null,
         client2.registration_access_token);
-      note(made2.status === 201 && answers.every((r) => r.status >= 400 &&
-        r.text.indexOf('client_secret') < 0) && left.status === 200 &&
-        left.text.indexOf('al changed') < 0 && good.status === 204,
+      note(made2.status === http.CREATED && answers.every((r) =>
+        r.status >= http.BAD_REQUEST &&
+        r.text.indexOf('client_secret') < 0) &&
+        left.status === http.OK &&
+        left.text.indexOf('al changed') < 0 && good.status === http.NO_CONTENT,
       'G7. the registration endpoint answers no change the directory did ' +
         'not store', JSON.stringify([made2.status, answers, left.status,
         good.status]));

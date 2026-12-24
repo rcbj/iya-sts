@@ -87,8 +87,8 @@ const SETTINGS: ReadonlyArray<string> = Object.freeze([
 /** The operations that write a policy or what one reads. */
 const POLICY_OPERATIONS: ReadonlyArray<string> = Object.freeze([
   '/xacml/', '/conditional-access/', '/attribute-sources/', '/risk/',
-  '/signals/', '/policies/transfer/import', '/applications/fga-',
-  '/roles/set-eligibility-policy']);
+  '/agent-risk/', '/signals/', '/policies/transfer/import',
+  '/applications/fga-', '/roles/set-eligibility-policy']);
 
 /** And those among them that write nothing. */
 const HARMLESS: ReadonlyArray<string> = Object.freeze([
@@ -109,8 +109,9 @@ const RESTORE_OPERATIONS: ReadonlyArray<string> = Object.freeze([
  */
 const AREAS: ReadonlyArray<string> = Object.freeze([
   'acme', 'agent-delegations', 'agent-evidence', 'agent-holds',
-  'agent-hosts', 'agent-platforms', 'agent-sessions', 'agent-standing',
-  'agents', 'applications', 'approvals', 'attribute-sources', 'audit-export',
+  'agent-hosts', 'agent-platforms', 'agent-risk', 'agent-sessions',
+  'agent-standing', 'agents', 'applications', 'approvals',
+  'attribute-sources', 'audit-export',
   'authorization-servers', 'branding', 'broadcast', 'caep', 'cells',
   'claim-providers', 'claims', 'commands', 'conditional-access', 'config',
   'consent', 'console', 'credential-claims', 'deliveries',

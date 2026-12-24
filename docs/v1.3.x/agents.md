@@ -310,7 +310,7 @@ and, for an agent of the default realm, in every realm:
 - policies, and what they read: everything under `/admin-api/xacml` (including
   approving an access request), conditional access policies, an application's
   fine-grained policy, a role's eligibility policy, an import of policies,
-  attribute sources, risk datasets, and stored signals
+  attribute sources, risk datasets, an agent's risk, and stored signals
 - a role or a group that gives it what it may do, and adding itself to a role
 - who administers this service: the console's roster, a role or group that
   gives one of this service's permissions, a person or application that holds
