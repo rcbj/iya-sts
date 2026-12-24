@@ -1355,6 +1355,22 @@
     "en": "a019830625c566dd",
     "text": "رُفع حجز وكيل"
   },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "خُزّنت إصدارات من مخططات وكيل"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "لم تُخزَّن إصدارات من مخططات وكيل"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "فُحصت معاملة وكيل وفق مخططاته"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "لم تذكر معاملة وكيل السبب، وسُجّل ذلك"
+  },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",
     "text": "طلب وكيل من شخص الموافقة على معاملة"

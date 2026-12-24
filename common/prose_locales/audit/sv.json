@@ -1355,6 +1355,22 @@
     "en": "a019830625c566dd",
     "text": "En agentspärr hävdes"
   },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "Versioner av en agents scheman lagrades"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "Versioner av en agents scheman lagrades inte"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "En agents transaktion kontrollerades mot dess scheman"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "En agents transaktion angav inget skäl, vilket antecknades"
+  },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",
     "text": "En agent bad en person godkänna en transaktion"

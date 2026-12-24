@@ -1355,6 +1355,22 @@
     "en": "a019830625c566dd",
     "text": "代理程式限制保留已解除"
   },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "已儲存代理程式結構描述的版本"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "未能儲存代理程式結構描述的版本"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "已依代理程式的結構描述檢查其交易"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "代理程式的交易未說明理由，此情況已記錄"
+  },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",
     "text": "代理程式請求某人核准一筆交易"

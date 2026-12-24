@@ -16,6 +16,7 @@
   "approvals.currency": "Pera",
   "approvals.transaction": "Transaksyon",
   "approvals.details": "Mga detalyeng ipinadala ng ahente",
+  "approvals.detailsUnchecked": "Mga detalyeng ipinadala ng ahente na walang naglarawan sa serbisyong ito, kaya hindi nasuri",
   "approvals.agent": "Ahente",
   "approvals.through": "Sa pamamagitan ng",
   "approvals.for": "Para kay",
