@@ -193,7 +193,8 @@ async function throughGateway(s, grant) {
   const decided = Object.assign({ action: 'authzen.decision' },
     s.decided(AGENT, said, arrived));
   const carried = { subject: AGENT, agents: ['gateway'],
-    audience: 'ledger', scopes: ['ledger.read'], delegation: grant.onward,
+    audience: 'ledger', scopes: s.carries(AGENT, 'ledger-read'),
+    delegation: grant.onward,
     tool: 'ledger-read', outcome: 'done' };
   await s.step({ number: 3, say: 'The agent called the ledger through the ' +
     'gateway with that token. No person is behind it.',

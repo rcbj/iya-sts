@@ -71,8 +71,12 @@ const WORLD = {
       scope: 'releases.read', operation: 'read', collection: 'releases' },
     { name: 'releases-deploy', description: 'Deploys a release.',
       scope: 'releases.deploy', operation: 'deploy', effect: 'append',
-      collection: 'deployed' }],
-  records: { releases: [{ id: 'r-41', text: RUNNING }], deployed: [] } }],
+      collection: 'deployed' },
+    { name: 'releases-remove', description: 'Removes a release.',
+      scope: 'releases.remove', operation: 'remove', effect: 'append',
+      collection: 'removed' }],
+  records: { releases: [{ id: 'r-41', text: RUNNING }], deployed: [],
+             removed: [] } }],
   rules: [{ when: READ, calls: [{ tool: 'releases-read', arguments: {} }],
             say: '{results}' },
   { when: DEPLOY, calls: [{ tool: 'releases-deploy',
@@ -253,7 +257,7 @@ async function throughGateway(s, grant, own, brief, shown) {
   const acting = s.acting(AGENT);
   const carried = Object.assign({}, facts10, { agents: acting,
     audience: 'releases', delegation: grant.onward, tool: 'releases-deploy',
-    scopes: ['releases.deploy'] });
+    scopes: s.carries(AGENT, 'releases-deploy') });
   await s.step({ number: 3, say: 'The gateway exchanged that token for one ' +
     'for the release service. It showed no credential of the agent\'s: its ' +
     'session goes on from the agent\'s, which has it.',
