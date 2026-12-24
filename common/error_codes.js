@@ -26442,7 +26442,9 @@ const CODES = [
   { code: 'STS-AGENT-0395',
     summary: 'A token issued to an agent was answered as inactive, because ' +
       'its delegation, its agent or its execution session has ended, or ' +
-      'the delegator has lost every scope or API it is for (#3028).',
+      'the delegator has lost every scope or API it is for; or a token that ' +
+      'names no agent was presented, and its client has become an agent\'s ' +
+      'since it was issued (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0396',
     summary: 'A request named an execution session that is not a string, or ' +
@@ -27155,6 +27157,11 @@ const CODES = [
       'is its owner, its owner\'s deputy, its sponsor or its operator, or ' +
       'is in a group that is one. Nothing was written (#3028).',
     spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0694',
+    summary: 'An OAuth client was not recorded on an agent, because the ' +
+      'tokens it already held could not be revoked. Nothing was changed ' +
+      '(#3028).',
+    spec: '' },
   // Section 23, the governance of agents: 0700 to 0739.
   { code: 'STS-AGENT-0700',
     summary: 'An agent in quarantine was to be changed or taken out of it ' +
