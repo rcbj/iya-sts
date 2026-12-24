@@ -1654,6 +1654,11 @@ impl Stack {
             tracing::warn!("nothing in this runtime answers for: {}", slot);
         }
         self.persistence.start().await?;
+        // Once the store is read back: the migrations and the restore take
+        // as long as they take.
+        let key = "persistence.statementTimeoutMs";
+        let ms = self.settings.value_of(key).as_int().max(0);
+        self.persistence.bound_statements(ms.unsigned_abs())?;
         // A VALUE BOUND TO ITS RECORD waits for every node of a cluster to
         // read one (`clusterReadsBoundEnvelopes()`). This runtime does not
         // read the members' versions yet, which Node answers with no: such

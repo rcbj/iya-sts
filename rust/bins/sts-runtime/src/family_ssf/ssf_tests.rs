@@ -64,6 +64,7 @@ pub(crate) struct Service {
     pub(crate) stack: Stack,
     port: u16,
     serving: tokio::task::JoinHandle<()>,
+    refusals: refusals::Answered5xx,
 }
 
 impl Service {
@@ -99,6 +100,8 @@ impl Service {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let router = stack.router().layer(axum::Extension(facts));
+        let refusals = refusals::Answered5xx::default();
+        let router = refusals.heard_from(router);
         let serving = tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
@@ -106,6 +109,7 @@ impl Service {
             stack,
             port,
             serving,
+            refusals,
         }
     }
 
@@ -140,8 +144,12 @@ impl Service {
         tcp.read_to_end(&mut out).await.unwrap();
         let out = String::from_utf8(out).unwrap();
         let (head, text) = out.split_once("\r\n\r\n").unwrap();
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        if status >= 500 {
+            self.refusals.tell();
+        }
         Answer {
-            status: head.split(' ').nth(1).unwrap().parse().unwrap(),
+            status,
             text: if head.to_lowercase().contains("chunked") {
                 unchunked(text)
             } else {
@@ -706,4 +714,5 @@ pub(crate) mod claim_tests;
 mod device_tests;
 mod door_tests;
 mod partner_act_tests;
+mod refusals;
 mod role_tests;

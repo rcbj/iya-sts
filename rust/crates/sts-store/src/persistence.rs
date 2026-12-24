@@ -1575,6 +1575,25 @@ impl Persistence {
         self.driver.clone()
     }
 
+    /// What the database ends an ordinary statement after, from now on
+    /// (`boundStatements()`); `0` for nothing.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn bound_statements(&self, ms: u64) -> Result<(), String> {
+        let Some(login) = self.driver.as_ref().and_then(|d| d.login()) else {
+            return Ok(());
+        };
+        login.bound_statements(ms).map_err(|e| e.to_string())?;
+        tracing::info!(
+            "persistence: ordinary statements run under {} statement timeout \
+             (persistence.statementTimeoutMs).",
+            match ms {
+                0 => "no".to_string(),
+                ms => format!("a {ms} ms"),
+            }
+        );
+        Ok(())
+    }
+
     /// What the store holds under each data key (`sealed_rows.rs`), with
     /// this process's own copy of an entry read again once its values are
     /// sealed anew; `None` where the store is no database.

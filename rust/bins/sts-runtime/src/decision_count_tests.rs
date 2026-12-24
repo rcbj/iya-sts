@@ -107,6 +107,7 @@ async fn a_refusal_that_never_committed_is_counted_at_both_nodes() {
     {
         if let Some(own) = Database::new(engine).await {
             counted_at_both(mode, &own.url).await;
+            own.gone().await;
         }
     }
 }

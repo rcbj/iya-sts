@@ -244,7 +244,7 @@ async fn all_of(
         let done = sealed.reseal_sealed(ids, reseal.clone(), 2).await.unwrap();
         let wrote = done.minted + done.entries + done.secrets + done.other;
         assert!(wrote <= 2, "over its limit: {done:?}");
-        assert_eq!(done.changed.len() as u64, done.entries + done.lost);
+        assert_eq!(done.changed.len() as u64, done.entries + done.entries_lost);
         entries += done.entries;
         if !done.more {
             return entries;
@@ -515,4 +515,57 @@ fn every_column_node_knows_is_known() {
         .map(|c| (c.table.to_string(), c.column.to_string()))
         .collect();
     assert_eq!(ours, node);
+}
+
+/// What somebody else wrote in between is counted for what it is: a row
+/// outside the directory is no entry.
+async fn an_overtaken_row_is_no_entry(engine: Engine) {
+    let Some(url) = engine.url() else {
+        return;
+    };
+    let _turn = TURN.lock().await;
+    let owner = Arc::new(Owner::new(engine, &url).await);
+    owner.clean().await;
+    let driver = engine.driver(&url);
+    let p = process_with(engine.mode(), Some(driver), false);
+    p.persistence.start().await.unwrap();
+    put(&p, "still", "value");
+    p.minted.set("raced", json!("first"));
+    p.persistence.flush().await.unwrap();
+    let old = keys_of(&owner).await;
+    let ids: Vec<String> = old.keys().cloned().collect();
+    rotate(&owner).await;
+    let keys = p.persistence.data_keys();
+    keys.load(false).await.unwrap();
+    let sealed = p.persistence.sealed_rows().unwrap();
+    let inner = anew(keys, old);
+    // A value is sealed anew after its page was read and before it is put
+    // back, which is where the other one writes.
+    let at = tokio::runtime::Handle::current();
+    let other = owner.clone();
+    let reseal: Reseal = Arc::new(move |value| {
+        tokio::task::block_in_place(|| {
+            at.block_on(other.run(
+                "UPDATE sts_minted SET body = CONCAT(body, ' ') \
+                 WHERE handle = 'test.flush'",
+            ))
+        });
+        inner(value)
+    });
+    let done = sealed.reseal_sealed(&ids, reseal, 100).await.unwrap();
+    assert!(done.lost >= 1 && done.entries >= 1, "{engine:?}: {done:?}");
+    assert_eq!(done.entries_lost, 0, "{engine:?}: {done:?}");
+    assert_eq!(done.changed.len() as u64, done.entries, "{engine:?}");
+    p.persistence.stop().await.unwrap();
+    owner.clean().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_an_overtaken_row_is_no_entry() {
+    an_overtaken_row_is_no_entry(Engine::Postgres).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mariadb_an_overtaken_row_is_no_entry() {
+    an_overtaken_row_is_no_entry(Engine::Mariadb).await;
 }

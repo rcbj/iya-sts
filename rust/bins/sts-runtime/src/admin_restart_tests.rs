@@ -86,6 +86,83 @@ async fn connect(url: &str) -> Client {
     client
 }
 
+/// How old a database is that no test uses any more, in hours: longer than
+/// any run is.
+const LEFT_BEHIND: u32 = 6;
+
+/// Whether the databases earlier runs left were looked for in this process.
+static SWEPT: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+static SWEPT_MARIADB: tokio::sync::OnceCell<()> =
+    tokio::sync::OnceCell::const_new();
+
+/// Whether a name is one [`Database::new`] gives, and nothing else.
+fn is_a_tests(name: &str) -> bool {
+    name.strip_prefix("seed_").is_some_and(|id| {
+        id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
+/// Drops what a test that was killed or hung left behind. Another process
+/// may be doing the same, so one that is gone already is no failure; and a
+/// server that refuses one is told of and stops no test.
+async fn sweep(owner: &Client) {
+    // PostgreSQL keeps no date of a database: the file its creation wrote
+    // has one. It refuses to drop one somebody is connected to.
+    let sql = format!(
+        "SELECT datname FROM pg_database WHERE datname LIKE 'seed\\_%' \
+         AND (pg_stat_file('base/' || oid || '/PG_VERSION', true)) \
+             .modification < now() - interval '{LEFT_BEHIND} hours' \
+         AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a \
+                         WHERE a.datname = pg_database.datname)"
+    );
+    let rows = match owner.query(&sql, &[]).await {
+        Ok(rows) => rows,
+        Err(e) => return eprintln!("old databases are not looked for: {e}"),
+    };
+    for name in rows.iter().map(|r| r.get::<_, String>(0)) {
+        if !is_a_tests(&name) {
+            continue;
+        }
+        let drop = format!("DROP DATABASE IF EXISTS {name}");
+        if let Err(e) = owner.batch_execute(&drop).await {
+            eprintln!("{name} is left: {e}");
+        }
+    }
+}
+
+/// As [`sweep`]. MariaDB drops a database under whoever is connected to it,
+/// so it is asked again before each.
+async fn sweep_mariadb(owner: &mut mysql_async::Conn) {
+    let old = format!(
+        "SELECT CONVERT(table_schema USING utf8mb4) \
+         FROM information_schema.tables \
+         WHERE table_schema LIKE 'seed\\_%' GROUP BY table_schema \
+         HAVING MIN(create_time) < NOW() - INTERVAL {LEFT_BEHIND} HOUR"
+    );
+    let names: Vec<String> = match owner.query(old).await {
+        Ok(names) => names,
+        Err(e) => return eprintln!("old databases are not looked for: {e}"),
+    };
+    for name in names.iter().filter(|n| is_a_tests(n)) {
+        let used = format!(
+            "SELECT COUNT(*) FROM information_schema.processlist \
+             WHERE db = '{name}'"
+        );
+        match owner.query_first::<u64, _>(used).await {
+            Ok(Some(0)) => {}
+            Ok(_) => continue,
+            Err(e) => {
+                eprintln!("{name} is left: {e}");
+                continue;
+            }
+        }
+        let drop = format!("DROP DATABASE IF EXISTS {name}");
+        if let Err(e) = owner.query_drop(drop).await {
+            eprintln!("{name} is left: {e}");
+        }
+    }
+}
+
 /// One database of a test's own.
 pub(crate) struct Database {
     engine: Engine,
@@ -105,6 +182,7 @@ impl Database {
             return Some(Database { engine, url });
         }
         let owner = connect(&format!("{server}/postgres")).await;
+        SWEPT.get_or_init(|| sweep(&owner)).await;
         // One copy of a template at a time.
         owner
             .batch_execute("SELECT pg_advisory_lock(444)")
@@ -126,10 +204,35 @@ impl Database {
         Some(Database { engine, url })
     }
 
+    /// Dropped, by a test that passed. One that failed leaves it to be
+    /// looked at, for as long as [`LEFT_BEHIND`].
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn gone(self) {
+        let (server, name) = self.url.rsplit_once('/').unwrap();
+        assert!(is_a_tests(name), "{name}");
+        let drop = format!("DROP DATABASE {name}");
+        match self.engine {
+            // A connection the service closed may be there a moment longer.
+            Engine::Postgres => connect(&format!("{server}/postgres"))
+                .await
+                .batch_execute(&format!("{drop} WITH (FORCE)"))
+                .await
+                .unwrap(),
+            Engine::Mariadb => connect_mariadb(&self.url)
+                .await
+                .query_drop(drop)
+                .await
+                .unwrap(),
+        }
+    }
+
     /// Its tables, and one of this test's that is told of every write of an
     /// entry, whatever the write changed.
     async fn fill_mariadb(from: &str, name: &str, url: &str) {
         let mut owner = connect_mariadb(from).await;
+        SWEPT_MARIADB
+            .get_or_init(|| sweep_mariadb(&mut owner))
+            .await;
         let made = format!("CREATE DATABASE {name}");
         owner.query_drop(made).await.unwrap();
         let mut own = connect_mariadb(url).await;
@@ -177,6 +280,12 @@ enum Kept {
 }
 
 impl Kept {
+    async fn gone(self) {
+        if let Kept::Database(database) = self {
+            database.gone().await;
+        }
+    }
+
     /// What is stored of the directory.
     async fn rows(&self, scratch: &Scratch) -> Vec<String> {
         match self {
@@ -324,14 +433,14 @@ async fn keyed(stack: &Stack) {
     stack.persistence.flush().await.unwrap();
 }
 
-async fn starts_again(kept: Kept, kind: (&str, bool)) {
-    let on = match &kept {
+async fn starts_again(kept: &Kept, kind: (&str, bool)) {
+    let on = match kept {
         Kept::Files => "files",
         Kept::Database(d) => d.engine.name(),
     };
     let what = format!("restart-{on}-{}-{}", kind.0, kind.1);
     let scratch = Scratch::new(&what);
-    let mut with = operator(&kept, &scratch, kind);
+    let mut with = operator(kept, &scratch, kind);
     with["adminApi"] = json!({ "clientSecret": "the first secret" });
 
     let first = started(with.clone()).await;
@@ -472,14 +581,16 @@ async fn starts_again_over(engine: Engine) {
         let Some(database) = Database::new(engine).await else {
             return;
         };
-        starts_again(Kept::Database(database), kind).await;
+        let kept = Kept::Database(database);
+        starts_again(&kept, kind).await;
+        kept.gone().await;
     }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_second_start_over_files() {
     for kind in KINDS {
-        starts_again(Kept::Files, kind).await;
+        starts_again(&Kept::Files, kind).await;
     }
 }
 
@@ -565,6 +676,7 @@ async fn two_processes(engine: Engine, test: &str) {
             let held = &who["userpassword"][0];
             assert!(sts_crypto::secrets::verify_secret(password, held));
         }
+        kept.gone().await;
     }
 }
 

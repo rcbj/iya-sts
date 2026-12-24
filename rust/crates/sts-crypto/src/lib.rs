@@ -41,6 +41,7 @@ pub mod signature_policy;
 pub mod signer;
 pub mod sigstore;
 pub mod structured_fields;
+pub mod tls_client;
 pub mod webauthn;
 pub mod wss_keys;
 pub mod xml_composites;

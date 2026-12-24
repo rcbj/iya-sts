@@ -281,6 +281,7 @@ async fn two_nodes_never_hold_more_documents_than_the_realm_may() {
     {
         if let Some(own) = Database::new(engine).await {
             most_at_two_nodes(mode, &own.url).await;
+            own.gone().await;
         }
     }
 }
