@@ -38,6 +38,7 @@ const nodeCrypto = require('crypto');
 const zlib = require('zlib');
 const screen = require('./authn_screen.js');
 const gnap = require('../protocol/gnap_client.js');
+const HttpStatus = require('../../common/http_status');
 const log = require('bunyan').createLogger({ name: 'capture-token-samples',
   level: process.env.LOG_LEVEL || 'info' });
 
@@ -128,7 +129,7 @@ async function form(path, fields, headers) {
   const r = await send('POST', path, Object.assign(
     { 'content-type': 'application/x-www-form-urlencoded' }, headers || {}),
     new URLSearchParams(fields).toString());
-  if (r.status >= 300) {
+  if (r.status >= HttpStatus.MULTIPLE_CHOICES) {
     log.debug("Leaving form(). Refused.");
     throw new Error(path + ' answered ' + r.status + ': ' +
                     r.text.slice(0, 400));
@@ -150,7 +151,7 @@ async function admin(path, body) {
     { authorization: 'Bearer ' + state.admin, accept: 'application/json',
       'content-type': 'application/json' },
     body ? JSON.stringify(body) : undefined);
-  if (r.status >= 300) {
+  if (r.status >= HttpStatus.MULTIPLE_CHOICES) {
     log.debug("Leaving admin(). Refused.");
     throw new Error('/admin-api' + path + ' answered ' + r.status + ': ' +
                     r.text.slice(0, 400));
@@ -282,7 +283,7 @@ async function register(alg, more) {
       id_token_signed_response_alg: alg, userinfo_signed_response_alg: alg,
       introspection_signed_response_alg: alg,
       authorization_signed_response_alg: alg }, more || {})));
-  if (r.status >= 300) {
+  if (r.status >= HttpStatus.MULTIPLE_CHOICES) {
     log.debug("Leaving register(). Refused.");
     throw new Error('registration answered ' + r.status + ': ' +
                     r.text.slice(0, 400));
@@ -352,7 +353,7 @@ async function signals(family, alg) {
                     'content-type': 'application/json' };
   const made = await send('POST', '/ssf/stream', headers, JSON.stringify(
     { delivery: { method: 'urn:ietf:rfc:8936' } }));
-  if (made.status >= 300) {
+  if (made.status >= HttpStatus.MULTIPLE_CHOICES) {
     throw new Error('the stream answered ' + made.status + ' ' + made.text);
   }
   const id = made.json.stream_id;
@@ -366,7 +367,7 @@ async function signals(family, alg) {
   await codeFlow(jar, receiver);
   const added = await send('POST', '/ssf/subjects/add', headers,
     JSON.stringify({ stream_id: id, subject: subject, verified: true }));
-  if (added.status >= 300) {
+  if (added.status >= HttpStatus.MULTIPLE_CHOICES) {
     throw new Error('the subject was not added: ' + added.status + ' ' +
                     added.text);
   }
@@ -457,7 +458,7 @@ async function credentials(family, alg) {
         'content-type': 'application/json' },
       JSON.stringify({ credential_configuration_id: id,
                        proofs: { jwt: [proof] } }));
-    if (r.status >= 300) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES) {
       throw new Error(id + ' answered ' + r.status + ' ' + r.text);
     }
     const credential = r.json.credentials[0].credential;
