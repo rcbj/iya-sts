@@ -621,8 +621,9 @@ token endpoint names clients that way (RFC 9700 mode, which product mode
 implies), and the bare client_id otherwise.
 
 In product mode a token presented as the credential must be addressed to
-its holder — an audience the holder's application registers, which is what
-a token a tier asked for itself carries — or to this identity provider: the
+its holder — a `wstrustAppliesTo` value, the `samlEntityId` or the identifier
+of the holder's application, which is what a token a tier asked for itself
+carries, and not an `oauthAudience` — or to this identity provider: the
 WS-Trust issuer name `GET /sts` reports, the realm's SAML entityID, the
 realm's OAuth issuer, or the `/sts` address. A person who wants a token to
 present as their own credential asks for one with one of those names as the

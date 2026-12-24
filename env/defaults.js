@@ -2101,6 +2101,7 @@ var config = {
     auditTrailExport: false,         // Export an agent's audit trail (draft-sharif-agent-audit-trail-12)
     decisionRetentionDays: 30,       // Keep decisions about agents (days)
     decisionsKept: 10000,            // Most decisions about agents kept
+    personDelegationDepth: 2,        // Most agents in a row a person may allow
     approvalLifetimeS: 3600,         // Approval request lifetime (seconds)
     approvalAuthenticationAgeS: 300, // Oldest sign-in that may approve (seconds)
     approvedTokenLifetimeS: 300,     // Approved transaction token lifetime (seconds)

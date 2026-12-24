@@ -59,10 +59,43 @@ covers `https://api.example.com/v1/reports` and not
 delegation, of one above it or of the agent is disabled or gone, nothing is
 issued on it, and the tokens it gave are not active.
 
-`suspend`, `resume` and `revoke` take the delegation's `id`, and
-`GET /admin-api/agent-delegations?relationship=<id>` reads one with its
-history. The full list of members is in the
+`suspend`, `resume` and `revoke` take the delegation's `id` and, if you like, a
+`reason`: one line of at most 1024 characters. The reason is kept in the
+delegation's history and in the audit log, and decides nothing.
+The full list of members is in the
 [management API reference](openapi/).
+
+### Finding one
+
+`GET /admin-api/agent-delegations` answers a page of delegations, newest first.
+
+| Parameter | Lists the delegations |
+|---|---|
+| `agent` | that this agent received or passed on. Its id |
+| `person` | that this person delegated or sponsors. A username or a distinguished name |
+| `state` | that are `active`, `suspended`, `expired` or `revoked` now |
+| `page`, `per` | of one page |
+
+**With no `agent` and no `person`, only the newest 200 of the realm are
+listed.** For one agent or one person the newest 10,000 are searched. `more`
+is `true` when there are older ones.
+
+`?relationship=<id>` reads one delegation: its limits and what it passes on
+now, its history, the chain above it, what was passed on from it, its open
+sessions, the requests that wait for approval and its standing approvals.
+
+### In the console
+
+**Directory → Agent delegations** draws the same list, with the filter above
+it, and the page of one delegation. The page of an agent links to its
+delegations and lists the agent's newest sessions, the ended ones included.
+
+An administrator who may write can suspend, resume or revoke a delegation on
+its page, with a reason. The history shows the reason in quotation marks beside
+who gave it. A reader who may not write sees the same and no form. The
+administrators of a trust realm see the delegations of that realm.
+
+Revoking is final, and revokes what was passed on.
 
 ### In the user portal
 
@@ -70,6 +103,14 @@ A person makes, reads, suspends, resumes and revokes their own delegations at
 [Agent delegations](user-facing-pages.md#agent-delegations). The person who is
 signed in is always the delegator and the sponsor. No form or request names
 somebody else. A person has at most 100 delegations active or suspended at once.
+
+**Agents in a row** on the form is the `depth`. Left empty, it is 1, or 2 when
+the person names agents the delegation may be passed on to.
+`agents.personDelegationDepth` is the most a realm lets a person allow, 2 unless
+it is changed. An agent that asks another agent, which then calls a tool through a
+gateway that exchanges tokens, is three in a row: the first agent, the second and
+the gateway. The access-control policy refuses a deeper grant in the portal, and
+an administrator can still make one.
 
 ## A delegator passes on what they hold
 

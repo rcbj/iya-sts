@@ -75,6 +75,7 @@ interface Question {
   addressee?: string[];
   approval?: string;
   signIn?: { age: number | null; limit: number; classes: string[] };
+  depth?: { asked: number; limit: number };
   // The code and the sentence of a refusal, by its reason, where this act
   // has its own.
   codes?: Record<string, [string, string]>;
@@ -198,7 +199,9 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
   'agent-delegation': {
     'not-theirs': ['STS-AGENT-0411', 'No such delegation.'],
     'resume': ['STS-AGENT-0413', 'You did not suspend this delegation, so ' +
-      'an administrator resumes it.']
+      'an administrator resumes it.'],
+    'depth': ['STS-AGENT-0770', 'This realm does not let a person allow ' +
+      'that many agents in a row. An administrator can.']
   },
   'agent-platform': {
     'security': ['STS-AGENT-0611', 'Only a Security Administrator may ' +
@@ -696,7 +699,7 @@ class AgentAdministration {
           door: question.door || caller.door,
           ownersAfter: question.ownersAfter && question.ownersAfter.map(key),
           addressee: question.addressee, approval: question.approval,
-          signIn: question.signIn
+          signIn: question.signIn, depth: question.depth
         }
       });
     } catch (e) {

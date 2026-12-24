@@ -37,7 +37,7 @@ Alice's assistant may read payroll. Paying somebody needs her approval.
 | 2 | The agent's OAuth client is recorded as its credential, and its gateway as its host | An unknown host is refused |
 | 3 | Alice [delegates](agent-delegation.md) `payroll.read` and `payroll.pay` for the payroll audience, with an end date and `approval` set to `ciba` | A scope she does not hold is refused |
 | 4 | The gateway opens an [execution session](agent-tokens.md#execution-sessions) | A session is not a permission |
-| 5 | The agent asks to pay. Alice [approves](agent-approvals.md) that payment on her phone | Without her answer, no token |
+| 5 | The agent asks to pay. The gateway is told that [a person has to approve it](agents.md#why-it-was-decided), and asks for that. Alice [approves](agent-approvals.md) that payment on her phone | Without her answer, no token |
 | 6 | The gateway [exchanges](agent-tokens.md#token-exchange) her token for one the payroll tool accepts | Another tool refuses it |
 | 7 | The payroll tool asks for a [decision](agent-authorization.md) and pays | A Deny stops it |
 | 8 | Alice revokes the delegation | The next request is refused |
@@ -76,6 +76,12 @@ With all four:
   person's token, the gateway's, or a key;
 - a hold on the gateway's host, or a revoked delegation, stops the next call;
 - when the realm cannot be reached, nothing runs.
+
+**None of the four can have a call wait for a person's approval.** The
+gateway would have to put the transaction in its token exchange and make the
+call again once it is approved, and none does. A call that needs an approval is
+refused, and nobody is asked. An operation that needs an
+[approval](agent-approvals.md) needs a gateway that does both.
 
 Three of them also stand in front of other agents, and all four in front of a
 model provider. What each does there, as tested:
@@ -129,6 +135,38 @@ end must take nothing else**: no shared account for the bridge.
 Product mode also asks whether the applications may delegate, for these as for
 a token: name the bridge's client in `appAllowedToActOnBehalfOf` of the back
 end. [Agent tokens](agent-tokens.md) has the whole table.
+
+### An agent that hands on part of its task
+
+An agent can [pass part of its delegation](agent-delegation.md) to another
+agent: fewer scopes, fewer operations, a shorter time. What holds the second
+agent to that part depends on the gateway in front of the tools:
+
+- **With agentgateway and ContextForge** the tool's token names the person and
+  every agent of the chain. The second agent is refused what it was not
+  handed, and revoking the person's delegation ends the hand-off with it.
+- **With Bifrost and Obot** every agent behind the gateway is the gateway. The
+  realm cannot tell the two agents apart at a tool, so the second one can do
+  all that the gateway's own delegation allows, and goes on until that one is
+  revoked. Give such a gateway a delegation no wider than the least trusted
+  agent behind it needs. This was tested with Bifrost. Obot stands in front of
+  no agent, and knows its callers by a key of its own in the same way.
+
+With an exchanging gateway the chain is one agent longer than it looks,
+because the gateway is an agent too. A person who lets an assistant ask one
+other agent needs a delegation of three agents in a row, and
+[`agents.personDelegationDepth`](configuration.md) allows two until you raise
+it.
+
+### An agent of another organization
+
+An outside agent [redeems an assertion](agent-tokens.md#a-person-from-an-outside-identity-provider) of its own issuer for
+a token of the realm's, bound to a key the agent holds. It needs a gateway that
+takes a token of the realm's, so agentgateway or ContextForge.
+
+**Neither of the two checks the key.** A token bound to a key is let in without
+a proof of that key, so there a copied token works for whoever has it until it
+expires or the realm refuses it. Keep the lifetime of these tokens short.
 
 ### What every gateway needs in the realm
 

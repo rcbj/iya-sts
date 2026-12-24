@@ -26,7 +26,11 @@
 // 7. A task that waits goes on once, with the token it already had.
 // 8. An agent dials nobody it was not told it may.
 // 9. An issuer signs as itself, and its private key is never answered.
-// 10. What the realm tells the gateway stops a token issued before, at each of
+// 10. A person signs in there, for one client, once; what the agent then
+//     redeems names both; and a request leaves by the outbound gateway.
+// 11. A token bound to a key goes in with a fresh proof of that key for that
+//     request, and in no other way.
+// 12. What the realm tells the gateway stops a token issued before, at each of
 //    its doors and without a question; what is not the realm's stops nobody.
 // 11. A tool with a back end is done there, through the bus, with a ticket the
 //    realm gave for the token the call came with, and with nothing else.
@@ -39,6 +43,8 @@ const fs = require('fs');
 const HttpStatus = require('../common/http_status');
 const base = require('./agent_lab');
 const { AgentAssistant } = require('../companion/agent_assistant.js');
+const { AgentKey, ProofCheck, thumbprint } =
+  require('../companion/agent_key.js');
 
 const log = require('bunyan').createLogger({ name: 'agent_lab_parties',
   level: process.env.LOG_LEVEL || 'info' });
@@ -457,6 +463,184 @@ async function issuers(t, w) {
   log.debug('Leaving issuers().');
 }
 
+// A sign-in at the outside issuer, as its page and its token endpoint do it.
+async function signedIn(w, more) {
+  log.debug('Entering signedIn().');
+  const at = w.origin + '/agent-lab/issuers/other';
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const asked = Object.assign({ response_type: 'code', client_id: 'worker',
+    redirect_uri: w.origin + '/agent-lab/landed', state: 'st',
+    code_challenge: crypto.createHash('sha256').update(verifier)
+      .digest('base64url'), code_challenge_method: 'S256' }, more);
+  const get = function (extra) {
+    log.debug('Entering get().');
+    log.debug('Leaving get().');
+    return fetch(at + '/authorize?' + new URLSearchParams(Object.assign({},
+      asked, extra)), { redirect: 'manual' });
+  };
+  const page = await get({});
+  const text = await page.text();
+  const went = await get({ person: 'alice-there' });
+  const code = went.status === HttpStatus.FOUND ? new URL(
+    went.headers.get('location')).searchParams.get('code') : '';
+  const redeem = async function (extra) {
+    log.debug('Entering redeem().');
+    const r = await fetch(at + '/token', { method: 'POST',
+      body: new URLSearchParams(Object.assign({ client_id: 'worker',
+        grant_type: 'authorization_code', code: code,
+        code_verifier: verifier }, extra)) });
+    log.debug('Leaving redeem(). ' + r.status);
+    return { status: r.status, json: await r.json() };
+  };
+  log.debug('Leaving signedIn().');
+  return { page: page.status, text: text, went: went.status, redeem: redeem };
+}
+
+async function outside(t, w) {
+  log.debug('Entering outside().');
+  await setup(w, { issuers: [{ name: 'other',
+    issuer: 'https://other.example', people: ['alice-there'] }] });
+  const one = await signedIn(w);
+  const got = await one.redeem();
+  t.check(one.page === HttpStatus.OK && /Allow, as alice-there/.test(
+    one.text) && got.json.id_token, '10a. a person signs in at the issuer',
+  one.text);
+  const wrong = [await one.redeem(),
+    await (await signedIn(w)).redeem({ client_id: 'helper' }),
+    await (await signedIn(w)).redeem({ code_verifier: 'x' })];
+  const elsewhere = await signedIn(w, {
+    redirect_uri: 'https://elsewhere.example/' });
+  t.check(wrong.every(function (r) {
+    return r.status === HttpStatus.BAD_REQUEST && !r.json.id_token;
+  }) && elsewhere.page === HttpStatus.BAD_REQUEST &&
+    elsewhere.went === HttpStatus.BAD_REQUEST,
+  '10b. a code is good once, for its client and its verifier, and nobody ' +
+    'is sent elsewhere', JSON.stringify([wrong, elsewhere]));
+  const lab = w.origin + '/agent-lab';
+  const routes = await w.at('/_outbound', { routes: [{ name: 'files',
+    url: lab + '/services/files/mcp' }] });
+  const refused = await w.at('/_outbound', { routes: [{ name: 'files',
+    url: 'http://127.0.0.1:9/' }] });
+  t.check(routes.json.ok && refused.status === HttpStatus.BAD_REQUEST,
+    '10c. an outbound route goes only where an agent may dial',
+    refused.text);
+  w.realm.forms.length = 0;
+  const asked = function (identity) {
+    log.debug('Entering asked().');
+    log.debug('Leaving asked().');
+    return task(w, { subjectToken: undefined, identity: Object.assign({
+      issuer: 'other', token: got.json.id_token }, identity),
+    tools: [{ name: 'files', url: lab + '/outbound/files',
+      access: { audience: lab + '/services/files/mcp',
+                scope: 'lab.read' } }] });
+  };
+  const said = await w.at('/agents/worker/task', asked());
+  const form = w.realm.forms[0];
+  const claims = said.json.steps[0].claims;
+  t.check(said.json.status === 'done' && form.get('grant_type') ===
+      'urn:ietf:params:oauth:grant-type:jwt-bearer' &&
+    claims.sub === 'alice-there' && claims.client_id === 'worker' &&
+    claims.aud === w.realm.base && claims.iss === 'https://other.example',
+  '10d. the agent redeems an assertion about that person, for itself',
+  said.text);
+  const rows = (await arrived(w)).rows.filter(function (row) {
+    return row.party === 'outbound:files';
+  });
+  t.check(rows.length === 4 && rows.every(function (row) {
+    return row.ok;
+  }), '10e. and its requests leave by the outbound gateway',
+  JSON.stringify(rows));
+  for (const identity of [{ token: 'x' }, { client: 'helper' },
+    { issuer: 'nobody' }]) {
+    w.realm.forms.length = 0;
+    const no = await w.at('/agents/worker/task', asked(identity));
+    t.check(no.json.status !== 'done' && !w.realm.forms.length,
+      '10f. with ' + JSON.stringify(identity) + ' there is no assertion',
+      no.text);
+  }
+  log.debug('Leaving outside().');
+}
+
+async function bound(t, w) {
+  log.debug('Entering bound().');
+  await setup(w);
+  const lab = w.origin + '/agent-lab';
+  // As a realm binds a token to the key that was proven to it.
+  w.realm.issue = function (form, proof) {
+    const claims = { aud: form.get('resource'), scope: form.get('scope'),
+      act: { sub: 'urn:uuid:w' }, relationshipId: 'd-1', sessionId: 's-1' };
+    if (proof) {
+      claims.cnf = { jkt: thumbprint(JSON.parse(Buffer.from(
+        proof.split('.')[0], 'base64url')).jwk) };
+    }
+    return { claims: claims };
+  };
+  const asked = function (more) {
+    log.debug('Entering asked().');
+    log.debug('Leaving asked().');
+    return Object.assign(task(w, { holds: true, subjectToken: undefined,
+      assertion: { issuer: 'other', claims: {} },
+      model: { url: lab + '/model/v1', name: 'small',
+               access: { headers: { Authorization: 'Bearer ' + KEY } } },
+      tools: [{ name: 'files', url: lab + '/mcp',
+        access: { audience: GATEWAY, scope: 'lab.read' } }] }), more);
+  };
+  const good = await w.at('/agents/worker/task', asked());
+  t.check(good.json.answer && good.json.answer.indexOf('a red one') > 0,
+    '11a. a token bound to a key goes in with its proof', good.text);
+  for (const proof of ['none', 'other', 'same']) {
+    const no = await w.at('/agents/worker/task', asked({ proof: proof }));
+    t.check(!/a red one/.test(no.text), '11b. and not with the proof ' +
+      proof, no.text);
+  }
+  const plain = asked();
+  plain.tools[0].access.scheme = 'Bearer';
+  const bearer = await w.at('/agents/worker/task', plain);
+  t.check(!/a red one/.test(bearer.text),
+    '11c. nor as a plain bearer, proof or no proof', bearer.text);
+  const direct = asked();
+  direct.tools[0] = { name: 'files', url: lab + '/services/files/mcp',
+    access: { audience: lab + '/services/files/mcp', scope: 'lab.read' } };
+  const service = await w.at('/agents/worker/task', direct);
+  t.check(!/a red one/.test(service.text),
+    '11d. nor where nobody can check the proof', service.text);
+  w.realm.reset();
+
+  const key = new AgentKey();
+  const jkt = thumbprint(key.jwk);
+  const url = 'https://gateway.example/mcp';
+  const check = new ProofCheck();
+  const shown = function (proof) {
+    log.debug('Entering shown().');
+    log.debug('Leaving shown().');
+    return { proof: proof, method: 'POST', url: url };
+  };
+  const once = key.proof('POST', url, 'tok');
+  t.equal(check.refusal('tok', jkt, shown(once)), '', '11e. a good proof');
+  t.equal([once, key.proof('GET', url, 'tok'), key.proof('POST', url + '/x',
+    'tok'), key.proof('POST', url, 'another'), key.proof('POST', url),
+  new AgentKey().proof('POST', url, 'tok'), once.slice(0, -4) + 'AAAA', '',
+  'a.b.c'].map(function (proof) {
+    return check.refusal('tok', jkt, shown(proof));
+  }).join(' '), 'proof-used proof-of-another-request ' +
+    'proof-of-another-request proof-of-another-request ' +
+    'proof-of-another-request another-key bad-proof no-proof bad-proof',
+  '11f. and each that is not');
+  const real = Date.now;
+  Date.now = function () {
+    return real() + 61 * 1000 * 2;
+  };
+  let late = '';
+  try {
+    late = check.refusal('tok', jkt, shown(once));
+  } finally {
+    Date.now = real;
+  }
+  t.equal(late, 'bad-proof', '11g. an old one is not good again when its id ' +
+    'is forgotten');
+  log.debug('Leaving bound().');
+}
+
 // A Security Event Token of the realm's, posted as a transmitter posts it.
 const EVENTS = 'urn:iya:sts:secevent:event-type:';
 const STREAM = 'https://gateway.example/stream';
@@ -524,7 +708,7 @@ async function signals(t, w) {
                                authorization: 'Bearer stream' });
   };
   t.check(bad.status === HttpStatus.BAD_REQUEST &&
-    (await listen()).json.ok === true, '10a. a stream has an audience and ' +
+    (await listen()).json.ok === true, '12a. a stream has an audience and ' +
     'a word', bad.text);
   const status = { type: EVENTS + 'agent-status-changed',
                    said: { current_status: 'suspended' } };
@@ -541,9 +725,9 @@ async function signals(t, w) {
   }
   t.equal(refused.join(), ['401 authentication_failed',
     '400 invalid_request', '400 invalid_key', '400 invalid_issuer',
-    '400 invalid_audience'].join(), '10b. what is not the realm\'s word on ' +
+    '400 invalid_audience'].join(), '12b. what is not the realm\'s word on ' +
     'this stream is refused');
-  t.equal(await doors(w, tokens), '200,200,200', '10c. and stops nobody');
+  t.equal(await doors(w, tokens), '200,200,200', '12c. and stops nobody');
   const each = {};
   const cases = {
     suspended: status,
@@ -576,7 +760,7 @@ async function signals(t, w) {
     'let go on': goes, compromised: stops, 'its delegation': stops,
     'another delegation': goes, 'its session': stops,
     'another session': goes, 'a hold': stops }),
-  '10d. each event stops whom it is about at the three doors, and nobody is ' +
+  '12d. each event stops whom it is about at the three doors, and nobody is ' +
     'asked');
   const order = [];
   await listen();
@@ -587,14 +771,14 @@ async function signals(t, w) {
         Math.floor(Date.now() / 1000) - age } });
     order.push((await w.mcp(token, 'tools/list')).status);
   }
-  t.equal(order.join(), '401,200,200,401,401', '10e. one let go on is taken ' +
+  t.equal(order.join(), '401,200,200,401,401', '12e. one let go on is taken ' +
     'again, and an event that comes late does not undo a newer one');
   await listen();
   await push(w, status);
   const later = w.realm.agent(GATEWAY, { iat: Math.floor(Date.now() / 1000) +
     2 });
   const again = await w.mcp(later, 'tools/list');
-  t.equal(again.status, HttpStatus.OK, '10e. and so is a token issued since');
+  t.equal(again.status, HttpStatus.OK, '12e. a token issued since is taken');
   await listen();
   w.realm.live = false;
   const shut = (await doors(w, tokens)).split(',').slice(1).join();
@@ -607,10 +791,10 @@ async function signals(t, w) {
   await w.at('/_fault', { party: 'gateway', fault: '' });
   open.push(await doors(w, tokens));
   w.realm.live = true;
-  t.equal(shut, '401,401', '10f. told nothing, the model and the agent ' +
+  t.equal(shut, '401,401', '12f. told nothing, the model and the agent ' +
     'behind the gateway are shut by asking');
   t.equal(open.join(' '), '200,200,200 200,200,200 401,401,401 401,401,401',
-          '10g. a gateway that checks a signature alone lets the agent on, ' +
+          '12g. a gateway that checks a signature alone lets the agent on, ' +
           'told or not, until its token expires');
   const own = w.realm.agent(w.origin + '/agent-lab/services/files/mcp');
   const called = [];
@@ -620,7 +804,7 @@ async function signals(t, w) {
     called.push(!!(await call(w, own, 'find')).json.result);
   }
   w.realm.live = true;
-  t.equal(called.join(), 'false,true,false', '10h. and so does a service ' +
+  t.equal(called.join(), 'false,true,false', '12h. and so does a service ' +
     'that never asks');
   log.debug('Leaving signals().');
 }
@@ -652,7 +836,7 @@ async function legacy(t, w) {
   const bad = await setup(w, { services: services });
   const half = await setup(w, { services: services,
     backends: [Object.assign({}, backend, { keytab: '' })] });
-  t.equal([bad.status, half.status].join(), '400,400', '11a. a back end ' +
+  t.equal([bad.status, half.status].join(), '400,400', '13a. a back end ' +
     'there is not, and one of Kerberos with no key');
   await setup(w, { services: services, backends: [backend] });
   w.gss.files.length = 0;
@@ -679,7 +863,7 @@ async function legacy(t, w) {
     w.realm.asked.get('subject_token') === good &&
     w.realm.asked.get('resource') === 'https://old.example' &&
     /GSS_Kerberosv5_AP_REQ$/.test(w.realm.asked.get('requested_token_type')),
-  '11b. the bridge asks for a ticket, and the back end sees who it is of',
+  '13b. the bridge asks for a ticket, and the back end sees who it is of',
   done.text + JSON.stringify(rows));
   const said = {};
   const why = async function (name) {
@@ -710,12 +894,12 @@ async function legacy(t, w) {
     'for another': 'back-end-refused another-principal',
     refused: 'back-end-refused ticket-refused', bus: 'back-end-gone ',
     'backend:old': 'back-end-gone down', 'not issued': 'no-credential ' }),
-  '11c. and what goes wrong is no answer');
+  '13c. and what goes wrong is no answer');
   w.realm.reset();
   const straight = await w.at('/backends/old', '<x/>',
                               { authorization: 'Bearer ' + good });
   t.equal(straight.status + straight.headers.get('www-authenticate'),
-          '401Negotiate', '11d. it takes no token');
+          '401Negotiate', '13d. it takes no token');
   log.debug('Leaving legacy().');
 }
 
@@ -725,7 +909,7 @@ async function run(t) {
   try {
     await setup(w);
     for (const part of [aTask, once, refusals, records, through, model,
-      protocol, peers, waiting, approving, dialling, issuers,
+      protocol, peers, waiting, approving, dialling, issuers, outside, bound,
       signals, legacy]) {
       t.log.info('=== ' + part.name + ' ===');
       await part(t, w);

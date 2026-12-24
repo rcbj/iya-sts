@@ -184,13 +184,12 @@ function person(who) {
   async function open(path) {
     log.debug('Entering open(). ' + path);
     await begin();
-    if (await driver.getCurrentUrl() === who.base + path) {
-      // To the browser the same address with a fragment is a jump within the
-      // page it has, which would show what was true before.
-      await driver.navigate().refresh();
-    } else {
-      await driver.get(who.base + path);
+    if (path.indexOf('#') >= 0) {
+      // An address with a fragment that the browser is at already is not
+      // loaded again, and the page would be the old one.
+      await driver.get('about:blank');
     }
+    await driver.get(who.base + path);
     const drawn = async function () {
       return await script(DRAWN, MARK, '') === 'drawn' &&
         (await driver.getCurrentUrl()).indexOf('/authn/') < 0;
@@ -324,7 +323,13 @@ function person(who) {
       assert.strictEqual(said, '', what + ': ' + said + '.' +
         (said ? await evidence() : ''));
     };
+    let proved = 0;
     await steps.press(once, { settled: async function () {
+      // The screen that asks for the passkey has a button of its own.
+      if (Date.now() - proved > 4000 && await present('#wa-go')) {
+        proved = Date.now();
+        await driver.findElement(By.css('#wa-go')).click();
+      }
       return await script(DRAWN, MARK, mark) === 'drawn';
     } });
     await until(what + ' is answered', async function () {
@@ -369,7 +374,8 @@ function person(who) {
    *
    * @param {object} terms - the form's fields: `agent`, `scopes`,
    *   `audiences`, `resources`, `operations`, `delegates`, `expiresInDays`,
-   *   `approval`; a list is written with spaces
+   *   `depth`, `approval`, `unattended`, a yes or no; a list is written with
+   *   spaces
    * @returns {Promise<string>} the delegation's id
    */
   async function grant(terms) {
@@ -380,9 +386,10 @@ function person(who) {
     const before = await script(ids);
     const values = {};
     Object.keys(terms).forEach(function (name) {
-      values[name] = [].concat(terms[name]).join(' ');
+      values[name] = typeof terms[name] === 'boolean' ? terms[name]
+        : [].concat(terms[name]).join(' ');
     });
-    await press('the grant', { form: 'form[data-integer=expiresInDays]',
+    await press('the grant', { form: 'form[data-integer~=expiresInDays]',
                                values: values });
     const problem = (await told()).error;
     assert.strictEqual(problem, '', 'the grant was refused: ' + problem);
@@ -436,8 +443,21 @@ function person(who) {
       return present(css);
     });
     const shown = await shows(css);
-    await press(act, { form: css + ' form', values: values || {},
-                       button: 'button[data-act="' + act + '"]' });
+    // Each answer is a form of its own.
+    const button = 'button[data-act="' + act + '"]';
+    const once = function () {
+      return press(act, { form: css + ' form:has(' + button + ')',
+                          values: values || {}, button: button });
+    };
+    await once();
+    if (await present(css + ' ' + button)) {
+      // It asked for the passkey first. The page is back, and what waits
+      // still waits: the person answers it now.
+      await once();
+    }
+    await until('it was answered', async function () {
+      return !await present(css + ' ' + button);
+    });
     log.debug('Leaving answer().');
     return shown;
   }
@@ -455,14 +475,16 @@ function person(who) {
     options.setIsUserConsenting(true);
     await driver.addVirtualAuthenticator(options);
     await open('/portal/keys');
-    const before = (await driver.getCredentials()).length;
+    const listed = function () {
+      return script('return document.querySelectorAll("li > .ico").length;');
+    };
+    const before = await listed();
     await driver.findElement(By.css('button[name="kind"][value="passkey"]'))
       .click();
-    await until('the passkey is made', async function () {
-      return (await driver.getCredentials()).length > before;
-    });
-    await until('the page has it', async function () {
-      return await script(DRAWN, MARK, '') === 'drawn';
+    // The realm has it when the page lists it. The authenticator has it before
+    // that, and a page left in between never sends it.
+    await until('the page lists the passkey', async function () {
+      return await listed() > before;
     });
     log.debug('Leaving enrol().');
   }
@@ -500,17 +522,17 @@ function person(who) {
    * @param {string} action - the form's: `activate`, `suspend`, `revoke`,
    *   `issueCredential`...
    * @param {object} [values] - what to write in it
-   * @param {object} [hidden] - what else tells the form from others of the
-   *   act: `{ credential }`
+   * @param {object} [which] - hidden fields that tell it from the others of
+   *   that action, as `credential`
    * @returns {Promise<string>} what the agent's page then says
    */
-  async function agent(id, action, values, hidden) {
+  async function agent(id, action, values, which) {
     log.debug('Entering agent(). ' + action);
     const at = CONSOLE + '?agent=' + encodeURIComponent(id);
     await open(at);
     if (action) {
-      await press(action, { hidden: Object.assign({ action: action, id: id },
-                                                  hidden),
+      await press(action, { hidden: Object.assign({ action: action,
+                                                    id: id }, which || {}),
                             values: values || {} });
       const problem = (await told()).error;
       assert.strictEqual(problem, '', action + ' was refused: ' + problem);

@@ -33,6 +33,12 @@ let payment = 0;
 
 const LIVE = {
   approvers: {
+    agents: function () {
+      return ['urn:uuid:one'];
+    },
+    nameOf: function () {
+      return '';
+    },
     of: function () {
       return { person: 'alice', group: '' };
     },

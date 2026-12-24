@@ -145,6 +145,14 @@ function childMain() {
         more.platform.name === 'Night' && more.platform.agentLimit === 3 &&
         more.platform.jwks === good.jwks, '5. an update changes what it ' +
         'names and leaves the rest', JSON.stringify(more));
+      // As the console sends one field with several values typed in it.
+      const typed = act('update', { id: p.id,
+        scopes: [w.READ + ' ' + w.WRITE], audiences: w.AUDIENCE + '\n' });
+      note(typed.ok === true && typed.platform.scopes.length === 2 &&
+        typed.platform.audiences.join() === w.AUDIENCE, '5. several scopes ' +
+        'typed in one field are several', JSON.stringify(typed));
+      refused('5. a scope that is no text is refused', 'STS-AGENT-0605',
+              act('update', { id: p.id, scopes: [7] }));
       const url = act('update', { id: p.id,
         jwksUri: 'https://platform.agk.test/keys' });
       note(url.ok === true && url.platform.jwks === '', '5. a key URL ' +

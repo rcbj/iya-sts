@@ -26838,6 +26838,18 @@ const SETTINGS = [
     description: 'How many of those records the realm holds. Every process ' +
                  'holds them in memory, about one kilobyte each. Past it ' +
                  'the oldest tenth is removed, at most 1,000 at once.' },
+  { key: 'agents.personDelegationDepth', group: 'Agents',
+    label: 'Most agents in a row a person may allow',
+    env: 'STS_AGENTS_PERSON_DELEGATION_DEPTH', type: 'int',
+    dflt: 2, min: 1, max: 64, runtime: true,
+    description: 'How deep a delegation a person may grant in the user ' +
+                 'portal: how many agents may act one after another on ' +
+                 'it, the first one and a gateway that exchanges tokens ' +
+                 'included. An agent that asks another agent through such ' +
+                 'a gateway needs 3. The access-control policy refuses a ' +
+                 'deeper one, which an administrator can still grant. A ' +
+                 'change does not alter a delegation that was granted ' +
+                 'before it.' },
   { key: 'agents.approvalLifetimeS', group: 'Agents',
     label: 'Approval request lifetime (seconds)',
     env: 'STS_AGENTS_APPROVAL_LIFETIME_S', type: 'int',

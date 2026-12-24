@@ -61,7 +61,10 @@ const SAME = {
 // kinds the management API takes, and the name of the policy entry that
 // decides an agent's standing approvals when it names none.
 const IDENTIFIERS = ['oauth-client', 'certificate', 'spiffe',
-  'workload', 'agent-approval', 'LOW', 'MEDIUM', 'HIGH', 'refuse'];
+  'workload', 'agent-approval', 'LOW', 'MEDIUM', 'HIGH', 'refuse',
+  // Every tabbed page's own: `WebKit.tabbedPanels()` names its bar, and the
+  // documentation link falls back to this when the catalog has no word.
+  'Sections of this page', 'Documentation'];
 
 // A view for each agent page, its data digits only.
 const PAGING = { page: 1, pages: 3, per: 1, perPage: 1, total: 3,
@@ -104,6 +107,7 @@ const PLATFORM = { id: '1', name: '2', profile: 'wag', issuer: '3',
 const LISTED = { kind: 'tasks', rows: [{ id: '1', at: '2', summary: '3' }],
                  paging: PAGING };
 const TASK = { id: '1', state: 'pending', agentId: '2', relationshipId: '3',
+  agents: ['2'],
   sessionId: '4', subject: '5', approval: 'webauthn', transactionId: '6',
   operation: '6', resource: '6', details: [{ name: '6', value: '6' }],
   payee: '7', amount: '8', currency: '13', scopes: ['9'],
@@ -117,6 +121,20 @@ const RISK = { agentId: '1', level: '2', unassessed: false, compromised: true,
   assessmentId: '3', assessments: [{ id: '3', at: '4', score: 5, level: '2',
     source: '6', signals: ['7'], reason: '8', by: '9', sessionId: '',
     counts: true }] };
+const ROW = { id: '1', delegator: 'urn:uuid:2', delegatorName: '3',
+  delegate: 'urn:uuid:4', delegateName: '5', sponsor: '6',
+  state: 'active', operations: ['7'], expiresAt: '8' };
+const GRANTED = { id: '1', delegator: '2', delegate: 'urn:uuid:3',
+  sponsor: '4', scopes: ['5'], audiences: ['6'], resources: ['7'],
+  operations: ['8'], depth: 2, expiresAt: '9', notBefore: '10',
+  delegates: ['urn:uuid:11'], approval: 'ciba', backupApproverGroup: '12',
+  operationClasses: ['13'], status: 'suspended',
+  history: ['grant', 'suspend', 'resume', 'revoke', 'complete', 'narrow',
+    'sponsor'].map(function (act, i) {
+    return { at: '1', act: act, from: '', to: '', actor: '2',
+             through: ['portal', 'management', 'lifecycle'][i % 3],
+             reason: i % 2 ? '3' : '' };
+  }) };
 const VIEWS = {
   '/portal/agent-approvals': [{ kind: 'tasks', paging: PAGING,
     rows: [TASK, Object.assign({}, TASK, { state: 'approved' }),
@@ -134,8 +152,9 @@ const VIEWS = {
     { kind: 'host', host: HOST, role: 'operator' },
     { kind: 'host', host: { id: '1' }, role: 'both' }],
   '/portal/agent-delegations': [
-    { kind: 'delegations', rows: [DELEGATION], paging: PAGING },
-    { kind: 'delegations', rows: [] }],
+    { kind: 'delegations', rows: [DELEGATION], depthLimit: 2,
+      paging: PAGING },
+    { kind: 'delegations', rows: [], depthLimit: 2 }],
   '/portal/agent-delegations/delegation': [
     { kind: 'delegation', delegation: DELEGATION, onward: [DELEGATION],
       onwardMore: true },
@@ -179,7 +198,9 @@ const VIEWS = {
   '/admin/agents': [
     { found: true, agent: AGENT, liveDelegations: [{ id: '1',
       delegator: '2', status: 'active', operations: ['3'],
-      audiences: ['4'] }] },
+      audiences: ['4'] }], sessions: [{ id: '1', delegationId: '2',
+      audience: '3', openedAt: '4', expiresAt: '5', endedAt: '6',
+      live: false }] },
     { found: true, agent: Object.assign({}, AGENT,
       { credentials: [], attestations: [], sponsorOffer: null,
         lifecycle: 'quarantined', lastDrill: null, autonomyLevel: null,
@@ -210,6 +231,31 @@ const VIEWS = {
       jwks: '', jwksUri: '6', status: 'suspended' })],
       query: { platform: '1' } },
     { platforms: [], query: { platform: '1' } }],
+  '/admin/agent-delegations': [
+    { relationships: ['active', 'suspended', 'expired', 'revoked'].map(
+      function (state) {
+        return Object.assign({}, ROW, { state: state });
+      }), filter: { agent: '1', person: '2', state: '' }, more: true,
+      paging: PAGING },
+    { relationships: [], filter: {}, more: true },
+    { relationship: Object.assign({}, GRANTED, { status: 'active' }),
+      state: 'active', passesOn: { scopes: ['1'], operations: ['2'],
+                                   audiences: ['3'], resources: ['4'] },
+      chain: [Object.assign({}, ROW, { state: 'superseded' })],
+      onward: [ROW], onwardTotal: 2,
+      sessions: [true, false].map(function (live) {
+        return { id: '1', audience: '2', openedAt: '3', expiresAt: '4',
+                 live: live };
+      }),
+      waiting: [{ id: '1', operation: '2', resource: '3', at: '4',
+                  expiresAt: '5' }],
+      standing: ['active', 'ended', 'revoked'].map(function (state) {
+        return { id: '1', state: state, operation: '2', resource: '3',
+                 chosenBy: '4', runs: 1, maxRuns: 2, endsAt: '5' };
+      }) },
+    { relationship: GRANTED, state: 'suspended', passesOn: null,
+      chain: null, onward: [], onwardTotal: 0, sessions: [], waiting: [],
+      standing: [] }],
   '/admin/agent-standing': [
     { standing: ['active', 'revoked', 'ended'].map(function (state) {
       return Object.assign({}, STANDING, { state: state });

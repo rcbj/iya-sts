@@ -323,9 +323,9 @@ administrators see there what they were told too.
 twenty at a time, and has the form that lets another one. You name the agent
 by its id, the scopes, the audiences and the operations it may use, and for how
 many days, up to 365. A delegation that lists no operations is refused. You can
-also name resources, the agents it may pass the delegation on to, and whether
-each use needs your approval. You can delegate
-only what you may do yourself, and what you lose the agent loses
+also name resources, the agents it may pass the delegation on to, how many
+agents may act one after another, and whether each use needs your approval.
+You can delegate only what you may do yourself, and what you lose the agent loses
 ([Agents](agents.md)). A person has at most 100 delegations active or
 suspended at once.
 

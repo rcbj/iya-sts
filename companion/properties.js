@@ -59,6 +59,12 @@ class CompanionProperties {
   static LAB_SPENT = 2000;
   // companion/agent_lab_service.js
   static ASSERTION_LIFE_S = 60;
+  // companion/agent_key.js: how long a proof is good, either way
+  static PROOF_LIFE_S = 60;
+  // companion/agent_issuers.js: how long a person's sign-in is good
+  static SIGN_IN_LIFE_S = 60 * 60;
+  // companion/agent_issuers.js: codes and tokens of a sign-in
+  static LAB_CODES = 100;
   // companion/agent_arrivals.js
   static LAB_ARRIVALS = 1000;
   // companion/agent_assistant.js: turns of the model in one task

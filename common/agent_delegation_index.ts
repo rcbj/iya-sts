@@ -23,6 +23,12 @@
 // It holds keys, not rows: the holder reads the row again for each key, so
 // a stale key costs a lookup and never answers with an old status.
 //
+// `page()` IS THE CONSOLE'S LIST. Beside a key it keeps the status, the
+// expiry and when the row was made, so that a filter reads only the rows of
+// the page it answers. One party's rows are looked through up to `PARTY_MAX`,
+// and with no party named the list is the `RECENT_MAX` newest, which are kept
+// in order as rows are filed. Neither goes through the register.
+//
 // A LEAF: it requires only the logger, so the directory can require it.
 // ---------------------------------------------------------------------------
 
@@ -59,9 +65,44 @@ interface Named {
   delegate?: unknown;
   sponsor?: unknown;
   parent?: unknown;
+  status?: unknown;
+  expiresAt?: unknown;
+  /** When the row was made. Any text that sorts by time. */
+  created?: unknown;
 }
 
 type Filed = Record<By, string>;
+
+/** What a row is filtered and put in order by. */
+interface Kept {
+  status: string;
+  expiresAt: string;
+  /** When it was made, then its key, so that no two are equal. */
+  order: string;
+}
+
+/** Which rows a page is of. Each is '' where it is not asked. */
+interface Asked {
+  /** The identity of a party on any side. */
+  party: string;
+  /** Another one, which the same row also names. */
+  other: string;
+  parent: string;
+  /** `active`, `suspended`, `expired` or `revoked`, as it is now. */
+  state: string;
+}
+
+/** One page of keys, newest first. */
+interface Page {
+  keys: string[];
+  total: number;
+  /** Whether older rows were left out of `total`. */
+  more: boolean;
+}
+
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+
+const SIDES: By[] = ['delegator', 'delegate', 'sponsor'];
 
 /**
  * Relationship keys by the parties and the parent they name (#3028).
@@ -72,7 +113,22 @@ class AgentDelegationIndex {
    */
   static readonly BY = BY;
 
+  /**
+   * The most rows of one side of one party that a page looks through.
+   */
+  static readonly PARTY_MAX = 10000;
+
+  /**
+   * How many of the newest rows are kept in order.
+   */
+  static readonly RECENT_MAX = 200;
+
   private readonly filed = new Map<string, Filed>();
+  private readonly kept = new Map<string, Kept>();
+  // The newest keys, newest first, and the order of the newest row that is
+  // not among them: an older one is never put back in its place.
+  private readonly recent: string[] = [];
+  private floor = '';
   private readonly lists: Record<By, Map<string, Set<string>>> = {
     delegator: new Map(),
     delegate: new Map(),
@@ -249,7 +305,42 @@ class AgentDelegationIndex {
       }
     });
     this.filed.set(key, now);
+    const held = this.kept.get(key);
+    const order = held ? held.order : String(row.created || '') + '\n' + key;
+    this.kept.set(key, { status: String(row.status || ''),
+      expiresAt: String(row.expiresAt || ''), order: order });
+    if (!held) {
+      this.newest(key, order);
+    }
     log.debug("Leaving AgentDelegationIndex.put().");
+  }
+
+  // Puts a new key in its place among the newest, or leaves it out.
+  private newest(key: string, order: string): void {
+    log.debug("Entering AgentDelegationIndex.newest().");
+    if (order > this.floor) {
+      let low = 0;
+      let high = this.recent.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (this.orderOf(this.recent[mid]) > order) {
+          low = mid + 1;
+        } else {
+          high = mid;
+        }
+      }
+      this.recent.splice(low, 0, key);
+      if (this.recent.length > AgentDelegationIndex.RECENT_MAX) {
+        this.floor = this.orderOf(this.recent.pop() as string);
+      }
+    }
+    log.debug("Leaving AgentDelegationIndex.newest().");
+  }
+
+  // No Entering/Leaving pair: a sort asks it for every comparison.
+  private orderOf(key: string): string {
+    const held = this.kept.get(key);
+    return held ? held.order : '';
   }
 
   // One key off one list, and the list with it when that was the last.
@@ -279,6 +370,11 @@ class AgentDelegationIndex {
         self.take(by, was[by], key);
       });
       this.filed.delete(key);
+      this.kept.delete(key);
+      const at = this.recent.indexOf(key);
+      if (at >= 0) {
+        this.recent.splice(at, 1);
+      }
     }
     log.debug("Leaving AgentDelegationIndex.drop().");
   }
@@ -296,6 +392,91 @@ class AgentDelegationIndex {
     const list = lists ? lists.get(value) : null;
     log.debug("Leaving AgentDelegationIndex.find().");
     return list ? Array.from(list) : [];
+  }
+
+  /**
+   * What a relationship is now: `expired` for one whose time is over and
+   * that nobody revoked, and otherwise its status.
+   *
+   * @param row - its status and its expiry
+   * @param now - epoch milliseconds
+   * @returns the state
+   */
+  static stateOf(row: { status: string, expiresAt: string },
+                 now: number): string {
+    // No Entering/Leaving pair: a page asks it of every row it filters.
+    const over = row.status !== 'revoked' && ISO.test(row.expiresAt) &&
+      Date.parse(row.expiresAt) <= now;
+    return over ? 'expired' : row.status;
+  }
+
+  // The newest `PARTY_MAX` keys that name a party on any side, and whether
+  // there were more.
+  private naming(party: string): { keys: string[], more: boolean } {
+    log.debug("Entering AgentDelegationIndex.naming().");
+    const keys = new Set<string>();
+    let more = false;
+    SIDES.forEach((by) => {
+      const list = this.lists[by].get(party) || new Set<string>();
+      let skip = list.size - AgentDelegationIndex.PARTY_MAX;
+      more = more || skip > 0;
+      list.forEach(function (key) {
+        skip -= 1;
+        if (skip < 0) {
+          keys.add(key);
+        }
+      });
+    });
+    log.debug("Leaving AgentDelegationIndex.naming(). " + keys.size);
+    return { keys: Array.from(keys), more: more };
+  }
+
+  // How many keys name a party, one on two sides counted twice.
+  private countOf(party: string): number {
+    log.debug("Entering AgentDelegationIndex.countOf().");
+    let count = 0;
+    SIDES.forEach((by) => {
+      count += (this.lists[by].get(party) || new Set()).size;
+    });
+    log.debug("Leaving AgentDelegationIndex.countOf(). " + count);
+    return count;
+  }
+
+  /**
+   * One page of the relationships that name a party or a parent, or of the
+   * newest ones where neither is asked, newest first.
+   *
+   * @param asked - which relationships
+   * @param offset - how many to leave out first
+   * @param limit - the most keys to answer
+   * @param now - epoch milliseconds
+   * @returns the keys, and how many there are in all
+   */
+  page(asked: Asked, offset: number, limit: number, now: number): Page {
+    log.debug("Entering AgentDelegationIndex.page().");
+    let from = { keys: this.recent.slice(), more: this.floor !== '' };
+    let also = '';
+    if (asked.party) {
+      const swap = !!asked.other &&
+        this.countOf(asked.other) < this.countOf(asked.party);
+      from = this.naming(swap ? asked.other : asked.party);
+      also = swap ? asked.party : asked.other;
+    } else if (asked.parent) {
+      from = { keys: this.find('parent', asked.parent), more: false };
+    }
+    const match = from.keys.filter((key) => {
+      const row = this.kept.get(key) as Kept;
+      const names = this.filed.get(key) as Filed;
+      return (!asked.parent || names.parent === asked.parent) &&
+        (!also || SIDES.some((by) => names[by] === also)) &&
+        (!asked.state ||
+          AgentDelegationIndex.stateOf(row, now) === asked.state);
+    }).sort((a, b) => (this.orderOf(a) > this.orderOf(b) ? -1 : 1));
+    const start = offset < match.length ? offset
+      : Math.max(0, Math.ceil(match.length / limit) - 1) * limit;
+    log.debug("Leaving AgentDelegationIndex.page(). " + match.length);
+    return { keys: match.slice(start, start + limit), total: match.length,
+             more: from.more };
   }
 }
 

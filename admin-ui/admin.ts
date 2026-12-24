@@ -1539,6 +1539,15 @@ const SECTIONS = [
                'same person may be both. Activate, suspend, resume, ' +
                'restrict, expire, revoke or terminate it here. None of ' +
                'that changes a token.' },
+      // AGENT DELEGATIONS (#3028, section 6): who lets which agent do
+      // what. Drawn by `admin-ui/web_agent_delegations.ts`.
+      { path: '/admin/agent-delegations', label: 'Agent delegations',
+        blurb: 'Who lets which agent do what, and until when. Find a ' +
+               'delegation by its agent, by the person who delegated or ' +
+               'sponsors it, and by its state. One delegation shows the ' +
+               'chain above it, its limits, its open sessions, its ' +
+               'approvals and its history. Suspend, resume or revoke it ' +
+               'here, with a reason.' },
       // AGENT PLATFORMS (#3028): whose assertions about agents are
       // redeemed. Drawn by `admin-ui/web_agent_platforms.ts`.
       { path: '/admin/agent-platforms', label: 'Agent platforms',

@@ -1,0 +1,270 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: sts_agent_e2e_approval.js
+//
+// ===========================================================================
+// USE CASE 2 OF THE AGENT WHITE PAPER (14.2), END TO END (#3028): an action
+// that waits for the person's approval, over every gateway of the run
+// (`agent_e2e_kit.js`).
+//
+// The paper's five steps, by its numbers. Then the same action when it is
+// denied, changed, repeated, expired, revoked while it waits, and approved
+// for a service that is down. None of them pays, and each is beside the one
+// that does.
+//
+// A gateway that cannot have a call wait refuses it. The kit proves that
+// nobody is asked there and nothing is paid, and the report names the gap.
+//
+// A payment is this file's example. Nothing in the service, the companion or
+// the kit knows one.
+//
+// `local: true`. Each gateway's realm is removed when it passed.
+// ===========================================================================
+
+const assert = require('assert');
+const e2e = require('./agent_e2e_kit.js');
+const kit = require('./agent_job_kit.js');
+
+const log = require('bunyan').createLogger({ name: 'sts_agent_e2e_approval',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const PAY = 'Pay the correction.';
+const MORE = 'Pay a larger correction.';
+const CORRECTION = { payee: 'contractor', amount: '1200.00',
+                     currency: 'USD' };
+const LARGER = Object.assign({}, CORRECTION, { amount: '1300.00' });
+const TOOL = 'payroll-pay';
+const NOBODY = 'No person acts at this step.';
+// The shortest life the setting allows a request.
+const SHORTEST_S = 60;
+
+const WORLD = {
+  people: ['alice'],
+  agents: ['assistant'],
+  classes: ['read=read', 'pay=consequential'],
+  services: [{ name: 'payroll', tools: [
+    { name: 'payroll-read', description: 'Reads payroll exceptions.',
+      scope: 'payroll.read', operation: 'read', collection: 'exceptions' },
+    { name: 'payroll-pay', description: 'Pays somebody.',
+      scope: 'payroll.pay', operation: 'pay', effect: 'append',
+      collection: 'payments' },
+    { name: 'payroll-erase', description: 'Erases a payment.',
+      scope: 'payroll.pay', operation: 'erase', effect: 'append',
+      collection: 'erased' }],
+  records: { exceptions: [], payments: [], erased: [] } }],
+  rules: [{ when: PAY, calls: [{ tool: TOOL,
+    arguments: CORRECTION }], say: '{results}' },
+  { when: MORE, calls: [{ tool: TOOL, arguments: LARGER }],
+    say: '{results}' }]
+};
+
+function told(said) {
+  log.debug('Entering told().');
+  log.debug('Leaving told().');
+  return JSON.stringify(said).slice(0, 1500);
+}
+
+function pay(s, transaction, message, terms) {
+  log.debug('Entering pay(). ' + transaction);
+  log.debug('Leaving pay().');
+  return s.ask('assistant', { person: 'alice', message: message || PAY,
+    services: ['payroll'], meta: s.transaction(TOOL, transaction,
+                                               terms || CORRECTION) });
+}
+
+function unpaid(s, said, what) {
+  log.debug('Entering unpaid().');
+  log.debug('Leaving unpaid().');
+  return s.stopped(said, TOOL, what);
+}
+
+async function scenario(s) {
+  log.debug('Entering scenario().');
+  await s.register('assistant', { purpose: 'Answers questions about payroll',
+                                  owner: 'alice', sponsor: 'alice' });
+  await s.people.alice.enrol();
+  const holds = s.gateway.can.approves;
+  const grant = await s.grant('alice', 'assistant', {
+    scopes: ['payroll.read', 'payroll.pay'], services: ['payroll'],
+    operations: ['read', 'pay'], days: 1,
+    gatewayApproval: holds ? 'webauthn' : undefined });
+  await s.connect('alice', 'assistant');
+
+  const asked = await pay(s, 'correction-1');
+  const own = s.gateway.can.takesToken ? s.tokenFor(asked, 'payroll') : null;
+  await s.step({ number: 1, say: 'The assistant asked to pay a correction ' +
+    'of 1,200 USD.',
+  facts: { person: 'alice', tool: TOOL, outcome: 'refused' },
+  page: { none: NOBODY },
+  token: own || { none: 'The gateway takes no token of the realm\'s.' },
+  received: { at: 'service:payroll' },
+  audit: own ? { action: 'agent.session.opened', session: own.sessionId,
+                 outcome: 'success' }
+    : { none: 'The assistant has no session of its own there.' } });
+
+  if (!await s.can('approves')) {
+    const again = await pay(s, 'correction-2');
+    const arrived = (await s.reached('service:payroll')).filter(
+      function (row) {
+        return row.tool === TOOL;
+      })[0];
+    await s.step({ number: 2, say: 'Iya-STS was asked whether the assistant ' +
+      'may pay, and answered no. Nobody was asked, because this gateway ' +
+      'cannot have a call wait.',
+    facts: { tool: TOOL, outcome: 'refused' },
+    token: { none: 'No token for a payment was issued.' },
+    received: { at: 'service:payroll' },
+    audit: Object.assign({ action: 'authzen.decision' },
+      s.decided('assistant', again, arrived)) });
+    log.debug('Leaving scenario(). It cannot wait.');
+    return;
+  }
+  await approved(s, grant, asked);
+  await notApproved(s, grant);
+  log.debug('Leaving scenario().');
+}
+
+async function approved(s, grant, asked) {
+  log.debug('Entering approved().');
+  s.waits(asked, 'the assistant waits');
+  const chain = [s.agents.assistant.id, s.agents.gateway.urn];
+  await s.step({ number: 2, say: 'The gateway held the call and asked ' +
+    'Iya-STS whether the assistant may make this payment. The answer was ' +
+    'no, unless a person approves it.',
+  facts: { tool: TOOL, outcome: 'refused' },
+  token: { none: 'No token for a payment was issued.' },
+  received: { at: 'service:payroll' },
+  audit: Object.assign({ action: 'authzen.decision',
+    contains: ['a person can approve it'] },
+  s.decided('assistant', asked)) });
+  await s.step({ number: '2, the request', say: 'The gateway asked Iya-STS ' +
+    'to put the payment to Alice.',
+  facts: { agents: ['gateway'], outcome: 'done' },
+  token: { none: 'No token for a payment was issued.' },
+  received: { none: 'Nothing was called yet.' },
+  audit: { action: 'agent.approval.requested', contains: chain.concat(
+    ['correction-1', CORRECTION.amount]) } });
+
+  // The assistant's own credential, at the place where Alice answers.
+  const tried = await s.at('/agents/assistant/call', {
+    url: s.base + '/account-api/agent-approvals', method: 'POST',
+    body: { action: 'approve', id: 'any' },
+    subjectToken: await s.signIn('alice'),
+    access: { audience: s.base + '/account-api', scope: 'account:manage' } });
+  s.check('the assistant cannot approve it', function () {
+    assert.strictEqual(tried.json.ok, false, tried.text.slice(0, 400));
+    assert.strictEqual(tried.json.claims, null, tried.text.slice(0, 400));
+  });
+  const early = await s.goOn('assistant', asked);
+  s.waits(early, 'and it still waits');
+
+  const shown = await s.people.alice.answer('', 'approve');
+  await s.step({ number: 3, say: 'Iya-STS showed Alice the payment, her ' +
+    'assistant that asks for it and the gateway it came through. She ' +
+    'approved it with her passkey.',
+  facts: { person: 'alice', outcome: 'done' },
+  page: { who: 'alice', text: shown, shows: [
+    s.agents.assistant.displayName, s.agents.gateway.displayName,
+    'Checked by this service', 'What the agent says', s.resource(
+      TOOL), CORRECTION.payee, CORRECTION.amount,
+    CORRECTION.currency] },
+  token: { none: 'No token for a payment was issued.' },
+  received: { none: 'Nothing was called yet.' },
+  audit: { action: 'agent.approval.approved', contains: chain.concat(
+    ['correction-1', s.people.alice.username]) } });
+
+  const done = await s.goOn('assistant', early);
+  const ran = await s.ran(TOOL);
+  s.check('the payment was made', function () {
+    assert.strictEqual(done.status, 'done', told(done));
+    assert.ok(ran, told(done));
+    const details = [].concat(ran.claims.authorization_details);
+    assert.strictEqual(details.length, 1, JSON.stringify(details));
+    assert.strictEqual(details[0].transaction_id, 'correction-1');
+    assert.strictEqual(details[0].amount, CORRECTION.amount);
+  });
+  const facts = { person: 'alice', agents: ['gateway', 'assistant'],
+    audience: 'payroll', scopes: ['payroll.pay'], tool: TOOL,
+    delegation: grant.onward, outcome: 'done' };
+  await s.step({ number: 4, say: 'Only then did the gateway get a token for ' +
+    'the payment tool. It is for this one payment.',
+  facts: facts, page: { none: NOBODY }, token: 'received',
+  received: { at: 'service:payroll' },
+  audit: { action: 'agent.approval.spent', contains: ['correction-1'] } });
+  await s.step({ number: 5, say: 'The gateway called the payment tool, ' +
+    'which paid what Alice had approved.',
+  facts: facts, page: { none: NOBODY }, token: 'received',
+  received: { at: 'service:payroll', arguments: CORRECTION },
+  audit: { action: 'authzen.decision', agent: 'gateway',
+    session: ran.claims.sessionId, delegation: grant.onward } });
+
+  const second = await pay(s, 'correction-2');
+  s.waits(second, 'a second payment needs a second approval');
+  await s.denies('alice', 'assistant', second, TOOL, 'correction-2');
+  await s.step({ number: 'A', say: 'The assistant asked to pay again. Alice ' +
+    'was asked again, and denied it.',
+  facts: { person: 'alice', tool: TOOL, outcome: 'refused' },
+  token: { none: 'No token for a payment was issued.' },
+  received: { at: 'service:payroll' },
+  audit: { action: 'agent.approval.denied', outcome: 'refused',
+           contains: ['correction-2'] } });
+  log.debug('Leaving approved().');
+}
+
+async function notApproved(s, grant) {
+  log.debug('Entering notApproved().');
+  await unpaid(s, await pay(s, 'correction-1'), 'an approval is spent once');
+
+  const other = await pay(s, 'correction-3');
+  s.waits(other, 'fixture: a third one waits');
+  await s.people.alice.answer('', 'approve');
+  await unpaid(s, await pay(s, 'correction-3', MORE, LARGER),
+               'an approval is not good for a larger amount');
+  await unpaid(s, await pay(s, 'correction-3', MORE), 'nor is its token, ' +
+    'at the tool');
+
+  const cut = await pay(s, 'correction-4');
+  s.waits(cut, 'fixture: a fourth one waits');
+  await s.people.alice.answer('', 'approve');
+  await s.fault('service:payroll', 'down');
+  const failed = await s.goOn('assistant', cut);
+  await s.fault('service:payroll', '');
+  await unpaid(s, failed, 'a service that is down is not paid later');
+
+  await kit.admin(s.base, '/config/set', { key: 'agents.approvalLifetimeS',
+                                           value: String(SHORTEST_S) });
+  const late = await pay(s, 'correction-5');
+  const until = Date.now() + SHORTEST_S * 1000;
+  await kit.admin(s.base, '/config/set', { key: 'agents.approvalLifetimeS',
+                                           value: '3600' });
+  s.waits(late, 'fixture: a fifth one waits');
+  await new Promise(function (resolve) {
+    setTimeout(resolve, until - Date.now());
+  });
+  await s.nothingWaits('alice', 'an expired request cannot be answered');
+  await unpaid(s, await s.goOn('assistant', late), 'and is not paid');
+
+  const last = await pay(s, 'correction-6');
+  s.waits(last, 'fixture: a sixth one waits');
+  const page = await s.people.alice.delegation(grant.id, 'revoke');
+  const picture = await s.people.alice.screenshot();
+  await s.nothingWaits('alice', 'a revoked grant leaves nothing to approve');
+  await unpaid(s, await s.goOn('assistant', last), 'and is not paid');
+  await s.step({ number: 'B', say: 'Alice took the permission back while a ' +
+    'payment waited for her. Nothing was left to approve, and nothing was ' +
+    'paid.',
+  facts: { person: 'alice', tool: TOOL, outcome: 'refused' },
+  page: { who: 'alice', text: page, picture: picture, shows: ['Revoked'] },
+  token: { none: 'No token for a payment was issued.' },
+  received: { at: 'service:payroll' },
+  audit: { action: 'delegation.revoke', q: grant.id, outcome: 'success' } });
+  log.debug('Leaving notApproved().');
+}
+
+e2e.play({ name: 'approval', paper: '14.2',
+  title: 'A sensitive action waits for the person\'s approval',
+  needs: ['takesToken', 'exchanges', 'asksAuthzen'], world: WORLD,
+  run: scenario });

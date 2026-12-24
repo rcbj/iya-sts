@@ -64,8 +64,12 @@ function anchors() {
   return file ? fs.readFileSync(file, 'utf8') : '';
 }
 
-// The most hops a person can grant on the portal.
+// How many agents in a row a person can grant on the portal, unless the
+// scenario's `overrides` say otherwise.
 const PORTAL_HOPS = 2;
+const HOPS = 'agents.personDelegationDepth';
+// What a person's token from another organization's issuer is called.
+const IDENTITY = 'identity token';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The words that have the model call one tool with nothing in it.
@@ -86,7 +90,8 @@ function s256(value) {
  *
  * @param {string} root - the service's base URL
  * @param {object} spec - the scenario's: `people`, `agents`, `services`,
- *   `peers`, `issuers`, `rules` (the model's), `classes`, `overrides`,
+ *   `peers`, `issuers` (a name, or `{ name, people }` where some of the
+ *   people have an account), `rules` (the model's), `classes`, `overrides`,
  *   `backends`: `{ name, kind, records, over }`, kind `saml` or `kerberos`,
  *   which take no token of this service's (`over: 'ws-trust'` for a ticket
  *   asked for at that endpoint). A service whose tools name one as their
@@ -106,6 +111,7 @@ async function make(root, spec, gateway, state) {
   const host = '-' + stamp + '.example.com';
   const lab = COMPANION + '/agent-lab/labs/' + id;
   const can = gateway.can;
+  const hops = Number((spec.overrides || {})[HOPS] || PORTAL_HOPS);
   const w = { id: id, root: root, base: base, lab: lab, stamp: stamp,
     gateway: gateway, spec: spec, people: {}, agents: {}, services: {},
     peers: {}, issuers: {}, backends: {}, anchors: [], secrets: {}, grants: {},
@@ -144,6 +150,17 @@ async function make(root, spec, gateway, state) {
       return one.scope;
     })).filter(Boolean)));
   w.scopes = scopes;
+  // `retrieval` is the tool a gateway in front of the model reads for whoever
+  // asks, where it does that (CAPABILITIES, `retrieves`).
+  if (spec.retrieval && can.retrieves) {
+    const at = (spec.services || []).filter(function (one) {
+      return one.tools.some(function (tool) {
+        return tool.name === spec.retrieval;
+      });
+    })[0];
+    assert.ok(at, 'no service has the tool ' + spec.retrieval);
+    w.model.retrieval = at.name + '-' + spec.retrieval;
+  }
   const web = clientOf('web');
   const pep = clientOf('pep');
   const own = w.gatewayClient = clientOf('gateway');
@@ -224,6 +241,29 @@ async function make(root, spec, gateway, state) {
     }
   }
 
+  // A record is somebody's by the subject the realm's tokens name them by. A
+  // scenario writes one of its people.
+  const subjects = {};
+  for (const one of spec.people || []) {
+    const r = await kit.call('GET', base + '/admin-api/users?user=' +
+      encodeURIComponent(w.people[one].username));
+    subjects[one] = String((r.json || {}).subject || '');
+    assert.ok(/^urn:uuid:/.test(subjects[one]), r.text.slice(0, 400));
+  }
+  function recordsOf(service) {
+    log.debug('Entering recordsOf().');
+    const out = {};
+    Object.keys(service.records || {}).forEach(function (name) {
+      out[name] = service.records[name].map(function (record) {
+        return subjects[record.owner]
+          ? Object.assign({}, record, { owner: subjects[record.owner] })
+          : record;
+      });
+    });
+    log.debug('Leaving recordsOf().');
+    return out;
+  }
+
   // The parties. A client whose key the companion holds registers the public
   // half of it.
   const metadata = await kit.call('GET', base +
@@ -244,7 +284,7 @@ async function make(root, spec, gateway, state) {
           const service = w.services[one.name];
           return { name: one.name, client: service.client,
             audience: service.audience, asks: !can.asksAuthzen,
-            application: own, records: one.records,
+            application: own, records: recordsOf(one),
             secret: isAgent(one.name) ? secrets[service.client] : undefined,
             tools: one.tools.map(function (tool) {
               return Object.assign({ resource: w.resource(tool.name) }, tool);
@@ -261,7 +301,11 @@ async function make(root, spec, gateway, state) {
             say: '{results}' };
           })) }, w.model),
         issuers: (spec.issuers || []).map(function (one) {
-          return { name: one, issuer: 'https://' + one + host };
+          const name = one.name || one;
+          return { name: name, issuer: 'https://' + name + host,
+            people: (one.people || []).map(function (who) {
+              return who + '-at-' + name + '-' + stamp;
+            }) };
         }),
         backends: (spec.backends || []).map(function (one) {
           return Object.assign({ records: one.records, over: one.over },
@@ -497,12 +541,13 @@ async function make(root, spec, gateway, state) {
       encodeURIComponent(parent.id));
     const above = (listed.json || {}).relationship;
     assert.ok(above, listed.text.slice(0, 300));
+    const terms = Object.assign({}, narrower, {
+      expiresAt: narrower.expiresAt || above.expiresAt });
     const made = await kit.delegate(base, from, w.agents[to].urn,
       w.people[parent.person].dn, Object.assign({ scopes: parent.scopes,
         heldScopes: parent.scopes, audiences: parent.audiences,
         resources: parent.audiences, operations: parent.operations,
-        depth: 1, approval: parent.approval, parent: parent.id,
-        expiresAt: above.expiresAt }, narrower));
+        depth: 1, approval: parent.approval, parent: parent.id }, terms));
     log.debug('Leaving below(). ' + made.id);
     return made.id;
   }
@@ -516,6 +561,7 @@ async function make(root, spec, gateway, state) {
    *   `approval`, `delegates` (agents), `peers`, `depth` (2 unless said),
    *   `backends`, and `bridges`, the agents behind the gateway that reach
    *   them, each with a delegation below the gateway's,
+   *   `unattended`, for an agent that also runs with nobody present,
    *   and `gatewayApproval`: `ciba` has each call an exchanging gateway makes
    *   for the agent wait for the person, and nothing else
    * @returns {Promise<object>} `{ id, onward, own }`: the delegation, the
@@ -524,6 +570,9 @@ async function make(root, spec, gateway, state) {
    */
   w.grant = async function (who, agent, terms) {
     log.debug('Entering grant(). ' + who + ' ' + agent);
+    // A person may also let the gateway itself, where it acts for whoever
+    // asks and no agent of theirs is behind it.
+    const alone = agent === 'gateway';
     const to = can.exchanges ? agent : 'gateway';
     const reached = (terms.services || []).map(function (name) {
       return w.services[name].audience;
@@ -535,7 +584,7 @@ async function make(root, spec, gateway, state) {
     const bridges = terms.bridges || [];
     const audiences = (can.exchanges ? [w.audience] : []).concat(reached);
     const operations = [SEEING].concat(terms.operations);
-    const delegates = (can.exchanges ? ['gateway'] : []).concat(
+    const delegates = (can.exchanges && !alone ? ['gateway'] : []).concat(
       bridges, terms.delegates || []).map(function (name) {
       return w.agents[name].urn;
     });
@@ -543,18 +592,22 @@ async function make(root, spec, gateway, state) {
     const asked = Object.assign({ scopes: terms.scopes,
       audiences: audiences, resources: audiences, operations: operations,
       approval: approval }, delegates.length ? { delegates: delegates } : {},
-    terms.backupGroup ? { backupApproverGroup: terms.backupGroup } : {});
-    // The portal grants two hops at most. More is an administrator's act.
-    const id = terms.depth > PORTAL_HOPS ? (await kit.delegate(base,
+    terms.backupGroup ? { backupApproverGroup: terms.backupGroup } : {},
+    // The gateway is never the one that runs by itself.
+    terms.unattended && can.exchanges ? { unattended: true } : {});
+    // More agents in a row than the realm lets a person allow is an
+    // administrator's act.
+    const id = terms.depth > hops ? (await kit.delegate(base,
       w.people[who].dn, w.agents[to].urn, w.people[who].dn,
       Object.assign(asked, { depth: terms.depth, expiresAt: new Date(
         Date.now() + (terms.days || 1) * DAY_MS).toISOString() }))).id
       : await w.people[who].grant(Object.assign({ agent: w.agents[to].urn,
-        expiresInDays: terms.days || 1 }, asked));
+        expiresInDays: terms.days || 1 }, asked,
+      terms.depth ? { depth: terms.depth } : {}));
     const made = { id: id, onward: id, person: who, agent: to,
       depth: terms.depth || PORTAL_HOPS, scopes: terms.scopes,
       operations: operations, approval: approval, audiences: audiences };
-    if (can.exchanges) {
+    if (can.exchanges && !alone) {
       // What the agent lets the gateway do for it, below what it was given.
       // No person's act: an operator puts a gateway in front of an agent.
       made.onward = await below(made, w.agents[agent].urn, 'gateway',
@@ -594,8 +647,8 @@ async function make(root, spec, gateway, state) {
    *
    * @param {string} from - the agent with a grant
    * @param {string} to - the other
-   * @param {object} [terms] - `scopes`, `operations`, both the same as above
-   *   when left out
+   * @param {object} [terms] - `scopes`, `operations` and `expiresAt`, each
+   *   the same as above when left out
    * @returns {Promise<object>} `{ id, onward }`, as `grant()` answers
    */
   w.handOff = async function (from, to, terms) {
@@ -609,7 +662,8 @@ async function make(root, spec, gateway, state) {
     made.id = await below(parent, w.agents[from].urn, to, {
       scopes: made.scopes, heldScopes: made.scopes,
       operations: made.operations, depth: made.depth,
-      delegates: can.exchanges ? [w.agents.gateway.urn] : [] });
+      delegates: can.exchanges ? [w.agents.gateway.urn] : [],
+      expiresAt: asked.expiresAt });
     made.onward = can.exchanges ? await below(made, w.agents[to].urn,
                                               'gateway', {}) : made.id;
     w.grants[to] = made;
@@ -653,6 +707,56 @@ async function make(root, spec, gateway, state) {
     return token;
   };
 
+  /**
+   * A person signs in at another organization's issuer, in their own
+   * browser, for one of its agents.
+   *
+   * @param {string} who - the person, one of the issuer's `people`
+   * @param {string} issuer - the issuer
+   * @param {string} agent - the agent
+   * @returns {Promise<object>} `{ token, subject, shown }`: the identity
+   *   token, who they are there, and a picture of the page they saw
+   */
+  w.signInAt = async function (who, issuer, agent) {
+    log.debug('Entering signInAt(). ' + who + ' ' + issuer);
+    const at = lab + '/issuers/' + issuer;
+    const verifier = crypto.randomBytes(32).toString('base64url');
+    const state = crypto.randomBytes(12).toString('hex');
+    const address = at + '/authorize?' + new URLSearchParams({
+      response_type: 'code', client_id: w.agents[agent].client,
+      redirect_uri: landing, state: state, code_challenge: s256(verifier),
+      code_challenge_method: 'S256' });
+    await w.people[who].at(address);
+    const shown = { text: await w.people[who].shows(),
+                    picture: await w.people[who].screenshot() };
+    const landed = new URL(await w.people[who].visit(address, landing));
+    assert.strictEqual(landed.searchParams.get('state'), state);
+    const got = await kit.call('POST', at + '/token', new URLSearchParams({
+      grant_type: 'authorization_code', client_id: w.agents[agent].client,
+      code: landed.searchParams.get('code'), code_verifier: verifier }));
+    assert.ok(got.json.id_token, who + ' at ' + issuer + ': ' + got.status +
+      ' ' + got.text.slice(0, 300));
+    w.secrets[who + '\'s ' + IDENTITY + ' ' + Object.keys(w.secrets).length] =
+      got.json.id_token;
+    log.debug('Leaving signInAt().');
+    return { token: got.json.id_token, shown: shown,
+      subject: JSON.parse(Buffer.from(got.json.id_token.split('.')[1],
+                                      'base64url').toString('utf8')).sub };
+  };
+
+  // `meta` by the name the gateway lists each tool under.
+  function metaOf(name, meta) {
+    log.debug('Entering metaOf(). ' + name);
+    const out = {};
+    w.services[name].tools.forEach(function (one) {
+      if ((meta || {})[one.name]) {
+        out[gateway.toolName(w.services[name], one.name)] = meta[one.name];
+      }
+    });
+    log.debug('Leaving metaOf().');
+    return out;
+  }
+
   // Where an agent works, and what lets it in: at each service and at the
   // model through the gateway, and at each peer. `subject()` is a token to
   // exchange, a new one each time.
@@ -660,26 +764,38 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering taskOf(). ' + agent);
     const wanted = asked.scopes || (w.grants[agent] || {}).scopes || scopes;
     const body = { message: asked.message, pauseAfter: asked.pauseAfter,
-      pauseAt: asked.pauseAt,
-      self: asked.self, assertion: asked.assertion, tools: [], peers: [] };
+      pauseAt: asked.pauseAt, self: asked.self, assertion: asked.assertion,
+      workload: asked.workload, identity: asked.identity, holds: asked.holds,
+      proof: asked.proof, tools: [], peers: [] };
+    const routes = [];
     // The realm holds a token to the first audience it was exchanged for, so
     // each place has one of its own, and the model shares a service's.
     let forGateway;
     for (const name of asked.services || []) {
       const at = gateway.place(w, w.services[name]);
-      const token = can.takesToken ? await subject() : undefined;
+      const route = asked.outbound ? asked.outbound + '-' + name : '';
+      if (route) {
+        routes.push({ name: route, url: at.url });
+      }
+      // An outside agent has a token of the realm's and no key of a
+      // gateway's, whatever the gateway takes.
+      const byToken = can.takesToken || !!asked.identity;
+      const token = byToken ? await subject() : undefined;
       forGateway = forGateway || token;
-      body.tools.push({ name: name, url: at.url,
-        access: can.takesToken ? { audience: w.audience,
+      body.tools.push({ name: name, url: route ? lab + '/outbound/' + route
+        : at.url, access: byToken ? { audience: w.audience,
           scope: wanted.join(' '), subjectToken: token,
-          details: (asked.details || {})[name], headers: at.headers,
-          header: gateway.header }
-          : { headers: at.headers }, meta: asked.meta,
+          details: (asked.details || {})[name],
+          headers: can.takesToken ? at.headers : undefined,
+          header: gateway.header, target: at.url,
+          scheme: can.checksKey ? 'DPoP' : 'Bearer' }
+          : { headers: at.headers }, meta: metaOf(name, asked.meta),
         known: ((asked.known || {})[name] || []).map(function (tool) {
           return gateway.toolName(w.services[name], tool);
         }) });
     }
-    for (const name of asked.peers || []) {
+    // A gateway that stands in front of no agent has no address for one.
+    for (const name of can.a2a ? asked.peers || [] : []) {
       // `at.gate` is a gateway that is let in at with a token of its own,
       // beside the one for the peer.
       const peer = w.peers[name];
@@ -691,12 +807,17 @@ async function make(root, spec, gateway, state) {
             subjectToken: await subject(), header: gateway.gateHeader }
             : undefined } });
     }
+    if (routes.length) {
+      const set = await w.at('/_outbound', { routes: routes });
+      assert.ok(set.json.ok, set.text.slice(0, 300));
+    }
     // An agent whose gateway has no place for a model holds the provider's key
-    // itself.
-    const model = can.model ? gateway.modelPlace(w) : { url: w.lab +
+    // itself, and so does one that has a model of its own.
+    const through = can.model && !asked.ownModel;
+    const model = through ? gateway.modelPlace(w) : { url: w.lab +
       '/model/v1', headers: { Authorization: 'Bearer ' + w.model.key } };
     body.model = { url: model.url, name: model.name || w.model.name,
-      access: can.modelTakesToken ? { audience: w.audience,
+      access: through && can.modelTakesToken ? { audience: w.audience,
         scope: wanted.join(' '), header: gateway.header,
         subjectToken: forGateway || await subject() }
         : { headers: model.headers } };
@@ -712,11 +833,17 @@ async function make(root, spec, gateway, state) {
    *
    * @param {string} agent - the agent
    * @param {object} asked - `person`, or `self` for an agent nobody asked,
-   *   or `assertion` for another organization's; `message`; `services`;
-   *   `peers`; `scopes`; `details` by service; `meta` by tool; `pauseAfter`;
+   *   or `assertion` for another organization's; `workload`, the JWT-SVID it
+   *   shows as the actor token; `message`; `services`; `peers`; `scopes`;
+   *   `details` by service; `meta` by tool; `pauseAfter`;
    *   `pauseAt: 'call'`, which waits with the model's first call to make;
    *   `known`, by service, the tools somebody told the agent of, which it
-   *   tries though the gateway did not list them
+   *   tries though the gateway did not list them. For an agent of another
+   *   organization: `identity`, `{ issuer, token }` from `signInAt()`;
+   *   `holds`, that its token is bound to a key of its own, and `proof`, what
+   *   is wrong with the proof of it; `outbound`, the gateway its requests
+   *   leave by, whose routes are then `outbound:<its name>-<service>`;
+   *   `ownModel`, that it asks a model without this organization's gateway
    * @returns {Promise<object>} `{ status, answer, steps, run }`
    */
   w.ask = async function (agent, asked) {
@@ -748,6 +875,33 @@ async function make(root, spec, gateway, state) {
     await gateway.connect(w, who, agent, names || Object.keys(w.services));
     await w.peerUp();
     log.debug('Leaving connect().');
+  };
+
+  /**
+   * A person asks the model themselves, from their own application, at the
+   * gateway in front of it.
+   *
+   * @param {string} who - the person
+   * @param {string} message - what they ask
+   * @returns {Promise<object>} `{ status, text, answer }`
+   */
+  w.askModel = async function (who, message) {
+    log.debug('Entering askModel(). ' + who);
+    const at = gateway.modelPlace(w);
+    const headers = Object.assign({}, at.headers);
+    if (can.modelTakesToken) {
+      const token = await w.signIn(who);
+      [].concat(gateway.header || 'Authorization').forEach(function (name) {
+        headers[name] = 'Bearer ' + token;
+      });
+    }
+    const r = await kit.call('POST', at.url + '/chat/completions', {
+      model: at.name || w.model.name,
+      messages: [{ role: 'user', content: message }] }, headers);
+    const choice = ((r.json || {}).choices || [])[0] || {};
+    log.debug('Leaving askModel(). ' + r.status);
+    return { status: r.status, text: r.text,
+             answer: String((choice.message || {}).content || '') };
   };
 
   /** Lets a task that waits go on, once. */
@@ -787,7 +941,8 @@ async function make(root, spec, gateway, state) {
 
   /**
    * Sets the peers up. Each does what it is asked as its own agent, with the
-   * services its row names and the token it was handed, so it is set up again
+   * services and the `peers` its row names and the token it was handed, so
+   * it is set up again
    * once the gateway has an address for each service.
    */
   w.peerUp = async function () {
@@ -798,7 +953,7 @@ async function make(root, spec, gateway, state) {
         audience: w.peers[one.name].audience, skills: one.skills || [],
         description: one.description || one.name,
         task: await taskOf(one.agent, { services: one.services,
-                                        scopes: one.scopes },
+          peers: one.peers, scopes: one.scopes },
         async function () {
           log.debug('Entering subject(). What it is handed.');
           log.debug('Leaving subject().');
@@ -835,4 +990,4 @@ async function make(root, spec, gateway, state) {
 }
 
 module.exports = { make: make, trying: trying, COMPANION: COMPANION,
-  SEEING: SEEING };
+  SEEING: SEEING, IDENTITY: IDENTITY };

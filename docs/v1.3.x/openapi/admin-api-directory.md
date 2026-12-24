@@ -449,9 +449,9 @@ Scope: `admin:read`.
 
 `getAgentDelegation`
 
-**One delegation relationship (#3028)**
+**Delegation relationships, or one (#3028)**
 
-The relationship named by `relationship`, whatever its status, as it was granted, and what it passes on now. Empty is refused. There is no list of every relationship. `authority` is false: the row is a constraint, not a grant of authority.
+One page of the relationships of the `agent` and the `person` named, newest first. With neither, the newest of the realm. With `relationship`, that one, whatever its status, as it was granted, what it passes on now, the chain above it, what was passed on from it, its open sessions and its approvals. `authority` is false: the row is a constraint, not a grant of authority.
 
 **Mirrors** `GET /admin/agent-delegations` on the admin console.
 
@@ -461,17 +461,59 @@ Scope: `admin:read`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `relationship` | query | string | yes | The relationship id this service assigned. Empty is refused. There is no list of every relationship. |
+| `relationship` | query | string |  | One relationship, by the id this service assigned. Empty is the list. |
+| `agent` | query | string |  | Only relationships that this agent delegates or receives: its id, its urn or its distinguished name. |
+| `person` | query | string |  | Only relationships that this person delegated or sponsors, by username or distinguished name. The distinguished name of a group or an application does too. |
+| `state` | query | string |  | What a relationship is now: active, suspended, expired or revoked. expired is one whose time is over and that nobody revoked. An unknown value matches nothing. |
+| `page` | query | integer |  | Which page of the match to return. A page past the end returns the last one. |
+| `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
-**200**: The relationship.
+**200**: One page of the relationships, or the one named.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `authority` | boolean | yes |  |
+| `chain` | list, or null |  |  |
+| `chain[].delegate` | string | yes |  |
+| `chain[].delegateName` | string | yes | The display name of the agent. |
+| `chain[].delegator` | string | yes |  |
+| `chain[].delegatorName` | string | yes | The display name of a delegator that is an agent. Empty otherwise. |
+| `chain[].expiresAt` | string | yes |  |
+| `chain[].id` | string | yes |  |
+| `chain[].operations` | list | yes |  |
+| `chain[].operations[]` | string |  |  |
+| `chain[].sponsor` | string | yes |  |
+| `chain[].state` | string | yes | What it is now: active, suspended, expired or revoked. In a chain also superseded, for one that another relationship between the same two parties replaced. |
+| `filter` | object |  | The list: what it was filtered by. |
+| `filter.agent` | string | yes |  |
+| `filter.person` | string | yes |  |
+| `filter.state` | string | yes |  |
+| `more` | boolean |  | The list: older ones were not looked at. Without an agent or a person the newest 200 of the realm are, and with one its newest 10,000. |
 | `ok` | boolean | yes |  |
-| `passesOn` | object, or null | yes |  |
+| `onward` | list |  | One relationship: the newest 50 its delegate passed on from it. |
+| `onward[].delegate` | string | yes |  |
+| `onward[].delegateName` | string | yes | The display name of the agent. |
+| `onward[].delegator` | string | yes |  |
+| `onward[].delegatorName` | string | yes | The display name of a delegator that is an agent. Empty otherwise. |
+| `onward[].expiresAt` | string | yes |  |
+| `onward[].id` | string | yes |  |
+| `onward[].operations` | list | yes |  |
+| `onward[].operations[]` | string |  |  |
+| `onward[].sponsor` | string | yes |  |
+| `onward[].state` | string | yes | What it is now: active, suspended, expired or revoked. In a chain also superseded, for one that another relationship between the same two parties replaced. |
+| `onwardTotal` | integer |  | One relationship: how many were passed on from it. |
+| `paging` | object |  |  |
+| `paging.firstRow` | integer | yes |  |
+| `paging.lastRow` | integer | yes |  |
+| `paging.noun` | string | yes |  |
+| `paging.page` | integer | yes |  |
+| `paging.pages` | integer | yes |  |
+| `paging.param` | string | yes |  |
+| `paging.perPage` | integer | yes |  |
+| `paging.total` | integer | yes |  |
+| `passesOn` | object, or null |  |  |
 | `passesOn.audiences` | list | yes |  |
 | `passesOn.audiences[]` | string |  |  |
 | `passesOn.operations` | list | yes |  |
@@ -480,7 +522,7 @@ Scope: `admin:read`.
 | `passesOn.resources[]` | string |  |  |
 | `passesOn.scopes` | list | yes |  |
 | `passesOn.scopes[]` | string |  |  |
-| `relationship` | object | yes |  |
+| `relationship` | object |  |  |
 | `relationship.approval` | string | yes |  |
 | `relationship.audiences` | list | yes |  |
 | `relationship.audiences[]` | string |  |  |
@@ -497,6 +539,7 @@ Scope: `admin:read`.
 | `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
 | `relationship.history[].at` | string | yes |  |
 | `relationship.history[].from` | string | yes |  |
+| `relationship.history[].reason` | string | yes | Why, in the words of whoever did it. Empty where they gave none. |
 | `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
@@ -512,8 +555,47 @@ Scope: `admin:read`.
 | `relationship.scopes[]` | string |  |  |
 | `relationship.sponsor` | string | yes |  |
 | `relationship.status` | string | yes |  |
+| `relationships` | list |  | The list: one page, newest first. |
+| `relationships[].delegate` | string | yes |  |
+| `relationships[].delegateName` | string | yes | The display name of the agent. |
+| `relationships[].delegator` | string | yes |  |
+| `relationships[].delegatorName` | string | yes | The display name of a delegator that is an agent. Empty otherwise. |
+| `relationships[].expiresAt` | string | yes |  |
+| `relationships[].id` | string | yes |  |
+| `relationships[].operations` | list | yes |  |
+| `relationships[].operations[]` | string |  |  |
+| `relationships[].sponsor` | string | yes |  |
+| `relationships[].state` | string | yes | What it is now: active, suspended, expired or revoked. In a chain also superseded, for one that another relationship between the same two parties replaced. |
+| `sessions` | list |  | One relationship: its execution sessions that have not ended, newest first. |
+| `sessions[].agentId` | string | yes |  |
+| `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `sessions[].agents[]` | string |  |  |
+| `sessions[].audience` | string | yes |  |
+| `sessions[].delegationId` | string | yes |  |
+| `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
+| `sessions[].endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
+| `sessions[].expiresAt` | string | yes | When it ends on its own, ISO 8601. |
+| `sessions[].id` | string | yes |  |
+| `sessions[].live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
+| `sessions[].openedAt` | string | yes | When it opened, ISO 8601. |
+| `standing` | list |  | One relationship: its newest 50 standing approvals. |
+| `standing[].chosenBy` | string | yes | The person whose approval it came from. |
+| `standing[].endsAt` | string | yes |  |
+| `standing[].id` | string | yes |  |
+| `standing[].maxRuns` | integer | yes |  |
+| `standing[].operation` | string | yes |  |
+| `standing[].resource` | string | yes |  |
+| `standing[].runs` | integer | yes |  |
+| `standing[].state` | string | yes |  |
+| `state` | string |  | One relationship: active, suspended, expired or revoked, as it is now. |
+| `waiting` | list |  | One relationship: the transactions a person has not answered yet, oldest first. |
+| `waiting[].at` | string | yes |  |
+| `waiting[].expiresAt` | string | yes |  |
+| `waiting[].id` | string | yes |  |
+| `waiting[].operation` | string | yes |  |
+| `waiting[].resource` | string | yes |  |
 
-**400**: No relationship id, or the read was refused.
+**400**: The read was refused.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -588,6 +670,7 @@ Scope: `admin:write`.
 | `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
 | `relationship.history[].at` | string | yes |  |
 | `relationship.history[].from` | string | yes |  |
+| `relationship.history[].reason` | string | yes | Why, in the words of whoever did it. Empty where they gave none. |
 | `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
@@ -703,6 +786,7 @@ Scope: `admin:write`.
 | `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
 | `relationship.history[].at` | string | yes |  |
 | `relationship.history[].from` | string | yes |  |
+| `relationship.history[].reason` | string | yes | Why, in the words of whoever did it. Empty where they gave none. |
 | `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
@@ -772,6 +856,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `id` | string |  | The relationship id. `relationship` is read when this is empty. An agent id is not this id. |
+| `reason` | string |  | Why, in your own words: one line. It is kept in the relationship's history and on the audit row, and decides nothing. |
 | `relationship` | string |  | The relationship id, when `id` is empty. |
 
 **200**: The relationship is active.
@@ -797,6 +882,7 @@ Scope: `admin:write`.
 | `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
 | `relationship.history[].at` | string | yes |  |
 | `relationship.history[].from` | string | yes |  |
+| `relationship.history[].reason` | string | yes | Why, in the words of whoever did it. Empty where they gave none. |
 | `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
@@ -866,6 +952,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `id` | string |  | The relationship id. `relationship` is read when this is empty. An agent id is not this id. |
+| `reason` | string |  | Why, in your own words: one line. It is kept in the relationship's history and on the audit row, and decides nothing. |
 | `relationship` | string |  | The relationship id, when `id` is empty. |
 
 **200**: The relationship is revoked.
@@ -891,6 +978,7 @@ Scope: `admin:write`.
 | `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
 | `relationship.history[].at` | string | yes |  |
 | `relationship.history[].from` | string | yes |  |
+| `relationship.history[].reason` | string | yes | Why, in the words of whoever did it. Empty where they gave none. |
 | `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
@@ -960,6 +1048,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `id` | string |  | The relationship id. `relationship` is read when this is empty. An agent id is not this id. |
+| `reason` | string |  | Why, in your own words: one line. It is kept in the relationship's history and on the audit row, and decides nothing. |
 | `relationship` | string |  | The relationship id, when `id` is empty. |
 
 **200**: The relationship is suspended.
@@ -985,6 +1074,7 @@ Scope: `admin:write`.
 | `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
 | `relationship.history[].at` | string | yes |  |
 | `relationship.history[].from` | string | yes |  |
+| `relationship.history[].reason` | string | yes | Why, in the words of whoever did it. Empty where they gave none. |
 | `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
@@ -2634,6 +2724,8 @@ Scope: `admin:read`.
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
+| `session.agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `session.agents[]` | string |  |  |
 | `session.audience` | string | yes |  |
 | `session.delegationId` | string | yes |  |
 | `session.endReason` | string | yes | Why it is not live. Empty while it is. |
@@ -2644,6 +2736,8 @@ Scope: `admin:read`.
 | `session.openedAt` | string | yes | When it opened, ISO 8601. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
+| `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `sessions[].agents[]` | string |  |  |
 | `sessions[].audience` | string | yes |  |
 | `sessions[].delegationId` | string | yes |  |
 | `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
@@ -2750,6 +2844,8 @@ Scope: `admin:write`.
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
+| `session.agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `session.agents[]` | string |  |  |
 | `session.audience` | string | yes |  |
 | `session.delegationId` | string | yes |  |
 | `session.endReason` | string | yes | Why it is not live. Empty while it is. |
@@ -2760,6 +2856,8 @@ Scope: `admin:write`.
 | `session.openedAt` | string | yes | When it opened, ISO 8601. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
+| `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `sessions[].agents[]` | string |  |  |
 | `sessions[].audience` | string | yes |  |
 | `sessions[].delegationId` | string | yes |  |
 | `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
@@ -2869,6 +2967,8 @@ Scope: `admin:write`.
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
+| `session.agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `session.agents[]` | string |  |  |
 | `session.audience` | string | yes |  |
 | `session.delegationId` | string | yes |  |
 | `session.endReason` | string | yes | Why it is not live. Empty while it is. |
@@ -2879,6 +2979,8 @@ Scope: `admin:write`.
 | `session.openedAt` | string | yes | When it opened, ISO 8601. |
 | `sessions` | list |  |  |
 | `sessions[].agentId` | string | yes |  |
+| `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `sessions[].agents[]` | string |  |  |
 | `sessions[].audience` | string | yes |  |
 | `sessions[].delegationId` | string | yes |  |
 | `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
@@ -3418,6 +3520,18 @@ Scope: `admin:read`.
 | `page` | integer |  |  |
 | `pages` | integer |  |  |
 | `perPage` | integer |  |  |
+| `sessions` | list |  | With `agent`: its newest 50 execution sessions, ended ones included. |
+| `sessions[].agentId` | string | yes |  |
+| `sessions[].agents` | list | yes | The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last. |
+| `sessions[].agents[]` | string |  |  |
+| `sessions[].audience` | string | yes |  |
+| `sessions[].delegationId` | string | yes |  |
+| `sessions[].endReason` | string | yes | Why it is not live. Empty while it is. |
+| `sessions[].endedAt` | string | yes | When it ended, ISO 8601. Empty until then. |
+| `sessions[].expiresAt` | string | yes | When it ends on its own, ISO 8601. |
+| `sessions[].id` | string | yes |  |
+| `sessions[].live` | boolean | yes | Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent. |
+| `sessions[].openedAt` | string | yes | When it opened, ISO 8601. |
 | `total` | integer |  |  |
 
 **404**: No agent has that id.

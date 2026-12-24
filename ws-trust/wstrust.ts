@@ -3072,9 +3072,10 @@ class WsTrust {
   //
   // A token is about its subject and FOR its audience. Presented as a
   // credential it says "I am the subject", and it may say so only to a party
-  // it was addressed to: the subject's own application (an audience that
-  // application registers — the token a tier was issued for itself), or this
-  // IdP. Anything else is a token issued to somebody else: a tier holding a
+  // it was addressed to: the subject's own application — a
+  // `wstrustAppliesTo` value, the `samlEntityId` or the identifier of that
+  // application, and no other audience registered on it: the token a tier
+  // was issued for itself — or this IdP. Anything else is a token issued to somebody else: a tier holding a
   // token about a person, addressed to the tier, would otherwise be
   // authenticated AS that person by presenting it in wsse:Security. Product
   // mode, where a credential token is verified at all; '' when it may be
@@ -3104,7 +3105,8 @@ class WsTrust {
       String(subject) + '" and addressed to ' +
       (list.length ? JSON.stringify(list) : 'nobody') + '. In product mode a ' +
       'token is accepted as a credential only when it is addressed to its ' +
-      'holder — an audience the holder\'s application registers — or to ' +
+      'holder — a wstrustAppliesTo value, the samlEntityId or the ' +
+      'identifier of the holder\'s application — or to ' +
       'this identity provider (' + JSON.stringify(this.idpAudiences(base)) +
       ').';
   }
