@@ -351,6 +351,7 @@ pub fn service(
             session_management: None,
             risk: None,
             claims: None,
+            shared_claims: None,
             clock: p,
         },
         &lifecycle,

@@ -614,7 +614,7 @@ impl Sessions {
     /// carry, chooses NOBODY (#731, batch 10); anything else is ignored
     /// (`STS-AUTHN-0346`).
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn spend_account_ticket(&self, request: &mut Request) {
+    pub async fn spend_account_ticket(&self, request: &mut Request) {
         if !self.accounts.enabled() {
             return;
         }
@@ -623,7 +623,7 @@ impl Sessions {
             return;
         }
         request.url = url;
-        let row = self.accounts.spend_ticket(&ticket);
+        let row = self.accounts.spend_ticket(&ticket).await;
         let set = self.account_set_of(Some(request));
         let path = request.url.split('?').next().unwrap_or("").to_string();
         let unread = request.accounts.lock().set_unread;

@@ -13,11 +13,13 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
+use sts_core::realm;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{
     expiry_field, RealmMap, Reason, Retain, StoreHandles, StoreSpec,
 };
 
+use super::account::merge_accounts;
 use super::jws::b64u;
 use crate::core::{iso, ms_of, normal_serial, now_ms, str_of};
 
@@ -56,6 +58,10 @@ impl AcmeStore {
         handles: &Arc<StoreHandles>,
     ) -> AcmeStore {
         let map = |spec: StoreSpec| RealmMap::new(lifecycle, handles, spec);
+        // Several nodes change one account: its orders, its key, its
+        // contacts and its status.
+        let mut accounts = StoreSpec::persisted("acme.accounts");
+        accounts.merge_row = Some(Arc::new(merge_accounts));
         let mut orders = StoreSpec::persisted("acme.orders");
         orders.expires_at = Some(unless_valid());
         let mut authorizations = StoreSpec::persisted("acme.authorizations");
@@ -68,7 +74,19 @@ impl AcmeStore {
         ));
         nonces.expires_at = Some(expiry_field(None, 1000.0));
         AcmeStore {
-            accounts: map(StoreSpec::persisted("acme.accounts")),
+            // Found by the External Account Binding key that opened it, too.
+            accounts: RealmMap::filed(
+                lifecycle,
+                handles,
+                accounts,
+                Arc::new(|account: &Json| {
+                    let kid = str_of(account, "eabKid");
+                    (!kid.is_empty())
+                        .then(|| kid.to_string())
+                        .into_iter()
+                        .collect()
+                }),
+            ),
             account_keys: map(StoreSpec::persisted("acme.accountKeys")),
             orders: map(orders),
             authorizations: map(authorizations),
@@ -87,11 +105,38 @@ impl AcmeStore {
         ))
     }
 
+    /// ONE ACCOUNT KEY OPENS ONE ACCOUNT, so the account it opens has one
+    /// identifier, the same at every node: a retry of newAccount that
+    /// reaches a node before the account does is the same row, merged.
+    fn account_id(thumbprint: &str) -> String {
+        let of = format!("acme-account|{thumbprint}");
+        let mut id = sts_crypto::random::or_stop(
+            sts_crypto::secrets::credential_digest(&of),
+        );
+        id.truncate(16);
+        id
+    }
+
+    /// `accountOpenedBy(thumbprint)`: the account a key opened, whatever key
+    /// that account has now and whether or not it is deactivated.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn account_opened_by(&self, thumbprint: &str) -> Option<Json> {
+        self.get_account(&AcmeStore::account_id(thumbprint))
+    }
+
+    /// `accountOfEab(kid)`: the account an External Account Binding key
+    /// opened.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn account_of_eab(&self, kid: &str) -> Option<Json> {
+        let mut opened = self.accounts.under(kid).into_iter();
+        opened.next().map(|(_, account)| account)
+    }
+
     /// `createAccount(fields)`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn create_account(&self, fields: Json) -> Json {
         let mut account = json!({
-            "id": AcmeStore::new_id(12),
+            "id": AcmeStore::account_id(str_of(&fields, "thumbprint")),
             "status": "valid",
             "contact": [],
             "termsOfServiceAgreed": false,
@@ -123,38 +168,74 @@ impl AcmeStore {
             return None;
         }
         let id = self.account_keys.get(thumbprint)?;
+        // THE ACCOUNT SAYS WHICH KEY IS ITS OWN, never the index: they are
+        // two rows, and the index can name a key the account has left.
         self.get_account(id.as_str()?)
+            .filter(|account| str_of(account, "thumbprint") == thumbprint)
     }
 
-    /// `saveAccount(account)`.
-    #[tracing::instrument(level = "trace", skip_all)]
-    pub fn save_account(&self, account: &Json) {
-        self.accounts.set(str_of(account, "id"), account.clone());
+    /// `changeAccount(account, changes)`: made to the row as this process
+    /// holds it NOW, never to the copy a request read before it waited.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn change_account(
+        &self,
+        account: &Json,
+        change: impl Fn(&mut Json),
+    ) -> Json {
+        let id = str_of(account, "id");
+        let changed = self.accounts.update(id, |held| {
+            change(held);
+            held.clone()
+        });
+        changed.unwrap_or_else(|| {
+            let mut next = account.clone();
+            change(&mut next);
+            self.accounts.set(id, next.clone());
+            next
+        })
     }
 
-    /// `rekeyAccount(account, jwk, thumbprint)`.
+    /// `deactivateAccount(account)` (RFC 8555 section 7.3.6). Nothing here
+    /// undoes it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn deactivate_account(&self, account: &Json) -> Json {
+        let now = iso(now_ms());
+        self.change_account(account, |held| {
+            held["status"] = Json::from("deactivated");
+            held["deactivatedAt"] = Json::from(now.as_str());
+        })
+    }
+
+    /// `setContact(account, contact)` (RFC 8555 section 7.3.2).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_contact(&self, account: &Json, contact: &[String]) -> Json {
+        self.change_account(account, |held| {
+            held["contact"] = json!(contact);
+            held["contactGen"] = next_gen(held, "contactGen");
+        })
+    }
+
+    /// `rekeyAccount(account, jwk, thumbprint)`: the account as it is now.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn rekey_account(
         &self,
-        account: &mut Json,
-        jwk: Json,
+        account: &Json,
+        jwk: &Json,
         thumbprint: &str,
-    ) {
-        let old = str_of(account, "thumbprint").to_string();
-        let id = str_of(account, "id").to_string();
-        if self
-            .account_keys
-            .get(&old)
-            .and_then(|v| v.as_str().map(str::to_string))
-            == Some(id.clone())
-        {
-            self.account_keys.delete(&old);
-        }
-        account["jwk"] = jwk;
-        account["thumbprint"] = Json::from(thumbprint);
-        account["rekeyedAt"] = Json::from(iso(now_ms()));
-        self.accounts.set(&id, account.clone());
+    ) -> Json {
+        let (id, old) = (str_of(account, "id"), str_of(account, "thumbprint"));
+        self.account_keys
+            .in_realm(&realm::current_id())
+            .delete_where(old, |held| held.as_str() == Some(id));
+        let now = iso(now_ms());
+        let next = self.change_account(account, |held| {
+            held["jwk"] = jwk.clone();
+            held["thumbprint"] = Json::from(thumbprint);
+            held["keyGen"] = next_gen(held, "keyGen");
+            held["rekeyedAt"] = Json::from(now.as_str());
+        });
         self.account_keys.set(thumbprint, Json::from(id));
+        next
     }
 
     /// `createAuthorization(fields)`.
@@ -181,7 +262,7 @@ impl AcmeStore {
 
     /// `createOrder(account, fields)`: dead orders pruned first.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn create_order(&self, account: &mut Json, fields: Json) -> Json {
+    pub fn create_order(&self, account: &Json, fields: Json) -> Json {
         self.prune_orders();
         let mut order = json!({
             "id": AcmeStore::new_id(15),
@@ -191,15 +272,14 @@ impl AcmeStore {
         });
         merge(&mut order, fields);
         self.orders.set(str_of(&order, "id"), order.clone());
-        let mut ids: Vec<Json> = account
-            .get("orderIds")
-            .and_then(Json::as_array)
-            .cloned()
-            .unwrap_or_default();
-        ids.push(order["id"].clone());
-        let skip = ids.len().saturating_sub(MAX_ORDERS_PER_ACCOUNT);
-        account["orderIds"] = Json::Array(ids.into_iter().skip(skip).collect());
-        self.save_account(account);
+        self.change_account(account, |held| {
+            let ids = held.get("orderIds").and_then(Json::as_array);
+            let mut ids = ids.cloned().unwrap_or_default();
+            ids.push(order["id"].clone());
+            let skip = ids.len().saturating_sub(MAX_ORDERS_PER_ACCOUNT);
+            held["orderIds"] =
+                Json::Array(ids.into_iter().skip(skip).collect());
+        });
         order
     }
 
@@ -324,6 +404,12 @@ impl AcmeStore {
         self.used_nonces.set(&key, Json::from(expires_s));
         true
     }
+}
+
+/// One more than the count of such changes the row holds now.
+fn next_gen(held: &Json, member: &str) -> Json {
+    let count = held.get(member).and_then(Json::as_u64);
+    Json::from(count.unwrap_or(0) + 1)
 }
 
 fn merge(target: &mut Json, fields: Json) {

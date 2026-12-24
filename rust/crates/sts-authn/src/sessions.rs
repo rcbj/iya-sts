@@ -92,6 +92,9 @@ pub struct SessionsDeps {
     pub session_management: Option<Arc<dyn SessionManagement>>,
     pub risk: Option<Arc<dyn RiskAssessment>>,
     pub claims: Option<Arc<dyn EndClaims>>,
+    /// The claims every node shares, for what is spent once; `None` for one
+    /// process that shares its stores with nobody.
+    pub shared_claims: Option<Arc<dyn sts_cluster::scheduler::Claims>>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -189,6 +192,7 @@ impl Sessions {
         let accounts = AccountSets::new(
             deps.settings.clone(),
             deps.clock.clone(),
+            deps.shared_claims.clone(),
             lifecycle,
             handles,
         );
