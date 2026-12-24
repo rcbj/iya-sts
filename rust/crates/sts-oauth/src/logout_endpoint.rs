@@ -154,6 +154,8 @@ struct Refusal<'a> {
     background: &'a str,
     after: &'a str,
     client_id: String,
+    /// `unverifiedHintClient`: the client a refused hint names.
+    unverified: String,
     q: Map<String, Json>,
     detail: String,
 }
@@ -238,6 +240,7 @@ impl LogoutEndpoint {
                             background: "",
                             after: "",
                             client_id: String::new(),
+                            unverified: String::new(),
                             q: Map::new(),
                             detail: String::new(),
                         },
@@ -265,6 +268,7 @@ impl LogoutEndpoint {
                         background: "",
                         after: "",
                         client_id: String::new(),
+                        unverified: String::new(),
                         q: Map::new(),
                         detail: r.detail,
                     },
@@ -331,6 +335,10 @@ impl LogoutEndpoint {
                 DiagnosticRow {
                     label: label("errorPages.application"),
                     value: info.client_id.clone(),
+                },
+                DiagnosticRow {
+                    label: label("errorPages.unverifiedHintClient"),
+                    value: info.unverified.clone(),
                 },
                 DiagnosticRow {
                     label: label("errorPages.postLogoutRedirectUri"),
@@ -551,6 +559,58 @@ impl LogoutEndpoint {
         names.contains(&asked)
     }
 
+    /// A hint that is refused. The application is the client the REQUEST
+    /// named; one that only the refused hint names is a caller's word, so it
+    /// stands on a row that says so (#1330).
+    fn hint_refused(
+        &self,
+        ask: &LogoutAsk,
+        q: &Map<String, Json>,
+        verdict: Json,
+        client_id: String,
+        hinted: String,
+    ) -> Answer {
+        let mut reason = s(verdict.get("reason"));
+        let mut detail = s(verdict.get("why"));
+        let mut params: Vec<(String, String)> = verdict
+            .get("params")
+            .and_then(Json::as_object)
+            .map(|o| o.iter().map(|(k, v)| (k.clone(), s(Some(v)))).collect())
+            .unwrap_or_default();
+        let named = !client_id.is_empty();
+        // `noSecret` calls that client the application.
+        if reason == "noSecret" && !named {
+            reason = "noSecretUnverified".into();
+            params.retain(|(name, _)| name == "alg");
+            detail = format!(
+                "the id_token_hint is signed with {}, and the client_id it \
+                 names was not verified, so this service did not treat it as \
+                 an application.",
+                params.first().map(|(_, alg)| alg.as_str()).unwrap_or("")
+            );
+        }
+        let vouched = verdict.get("signatureVerified") == Some(&json!(true));
+        self.refusal(
+            ask,
+            Refusal {
+                status: 400,
+                title: "refusedTitle",
+                message: format!("hint.{reason}"),
+                params,
+                background: "hintBackground",
+                after: "",
+                client_id,
+                unverified: if named || vouched {
+                    String::new()
+                } else {
+                    hinted
+                },
+                q: q.clone(),
+                detail,
+            },
+        )
+    }
+
     /// `logoutRequest(req, res, q)`.
     fn request(
         &self,
@@ -572,31 +632,8 @@ impl LogoutEndpoint {
             let verdict =
                 self.hints.verify_hint(&ask.base, &hint, &hint_client);
             if verdict.get("ok") != Some(&Json::Bool(true)) {
-                let params: Vec<(String, String)> = verdict
-                    .get("params")
-                    .and_then(Json::as_object)
-                    .map(|o| {
-                        o.iter().map(|(k, v)| (k.clone(), s(Some(v)))).collect()
-                    })
-                    .unwrap_or_default();
                 return self
-                    .refusal(
-                        ask,
-                        Refusal {
-                            status: 400,
-                            title: "refusedTitle",
-                            message: format!(
-                                "hint.{}",
-                                s(verdict.get("reason"))
-                            ),
-                            params,
-                            background: "hintBackground",
-                            after: "",
-                            client_id: hint_client,
-                            q: q.clone(),
-                            detail: s(verdict.get("why")),
-                        },
-                    )
+                    .hint_refused(ask, q, verdict, client_id, hint_client)
                     .marked(codes::STS_OAUTH_0602);
             }
             hinted = verdict.get("claims").cloned();

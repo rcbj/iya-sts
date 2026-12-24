@@ -224,6 +224,60 @@ impl ApplicationRegistry {
         out.into_iter().collect()
     }
 
+    /// The entries filed under any of these values, each once, in the
+    /// store's order: what a walk of the container would find, without it.
+    /// The caller still asks each whether it is one.
+    // A hot path (every client a request names), so it carries no span.
+    pub(super) fn applications_holding(
+        &self,
+        asked: &[(Field, String)],
+    ) -> Vec<StoredApplication> {
+        let Some(dir) = self.directory.as_ref().and_then(|d| d.lock().ok())
+        else {
+            return Vec::new();
+        };
+        let Some(r) = Self::realm_index(&dir) else {
+            return Vec::new();
+        };
+        if let [(field, value)] = asked {
+            let found = dir.applications_holding(r, *field, value);
+            return found.into_iter().map(StoredApplication::of).collect();
+        }
+        let mut all: Vec<&Entry> = Vec::new();
+        for (field, value) in asked {
+            for one in dir.applications_holding(r, *field, value) {
+                if !all.iter().any(|e| std::ptr::eq(*e, one)) {
+                    all.push(one);
+                }
+            }
+        }
+        if all.len() > 1 {
+            let at = |e: &Entry| {
+                let key = normalize_dn(Some(&e.dn));
+                dir.realms()[r].entries.get_full(&key).map(|f| f.0)
+            };
+            all.sort_by_key(|e| at(e));
+        }
+        all.into_iter().map(StoredApplication::of).collect()
+    }
+
+    /// The application at a DN.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn at_dn(&self, dn: &str) -> Option<Value> {
+        let entry = {
+            let dir = self.directory.as_ref()?.lock().ok()?;
+            let r = Self::realm_index(&dir)?;
+            let within = normalize_dn(Some(&Self::applications_dn(&dir, r)));
+            let key = normalize_dn(Some(dn));
+            if !key.ends_with(&format!(",{within}")) {
+                return None;
+            }
+            StoredApplication::of(dir.get(r, &key)?)
+        };
+        let item = self.item_of(entry);
+        Some(self.view(&item.record, Some(&item.entry)))
+    }
+
     /// `applicationCount()`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn count(&self) -> usize {

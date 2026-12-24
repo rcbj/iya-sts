@@ -124,6 +124,10 @@ const JOBS: &[(&str, &str)] = &[
         "one unit for each realm's signals, caps and decision rows",
     ),
     (
+        "bins/sts-runtime/src/account_review.rs|job",
+        "a slice of people and where it stopped, in one unit",
+    ),
+    (
         "bins/sts-runtime/src/family_federation/jobs.rs|job",
         "one relationship's row at a time, read again as it is written",
     ),

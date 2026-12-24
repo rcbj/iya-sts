@@ -156,7 +156,9 @@ pub struct Revisions {
     store: Arc<PolicyStore>,
     stamps: Arc<dyn Stamps>,
     numbers: Arc<dyn Numbers>,
+    // realm: forgotten with it.
     memory: Mutex<HashMap<String, Memory>>,
+    // realm: only while one request runs.
     flights: Mutex<HashMap<String, Flight>>,
 }
 

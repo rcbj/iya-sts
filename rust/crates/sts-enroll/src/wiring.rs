@@ -4,10 +4,10 @@
 //! WHAT THE RUNTIME ANSWERS EACH PORT WITH, and the routes.
 //!
 //! * [`DirectoryEntries`] is `ldap/ldap_server.js`'s slot for the core —
-//!   a person at `uid=<name>,ou=users,<base>`, an application the entry
-//!   under `ou=applications` whose `appIdentifier` is its id — over the
-//!   runtime's directory, every write told to persistence so it reaches
-//!   the store and the change log as Node's do.
+//!   a person by any name they answer to (`existingUserEntry()`), whatever
+//!   attribute names their entry, an application by its `appIdentifier` —
+//!   over the runtime's directory and its index, every write told to
+//!   persistence so it reaches the store and the change log as Node's do.
 //! * [`DirectoryApplications`] reads an application's fields off its
 //!   entry, and its client secret as `applications.js`'s
 //!   `primaryClientSecretOf()` picks it (the newest unexpired record).
@@ -40,10 +40,12 @@ use sts_core::settings::{SettingValue, Settings};
 use sts_credentials::credentials::{Credentials, VerifyOptions};
 use sts_credentials::limits::{MemoryBuckets, RateLimiter};
 use sts_credentials::ports as cred_ports;
+use sts_directory::entries::Field;
+use sts_directory::{Directory, LiveIndex};
+use sts_ldap::service_dn::{is_under, normalize_dn, parent_dn};
 use sts_pki::authority::Authority;
 use sts_store::model::StoredEntry;
 use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
-use sts_store::shadow::EntryLookup;
 use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::acme::store::AcmeStore;
@@ -98,7 +100,7 @@ impl cred_ports::Environment for EnrollEnv {
     fn hash_secret(&self, plaintext: &str) -> String {
         sts_crypto::secrets::hash_secret(
             plaintext,
-            sts_crypto::secrets::ScryptCost::default(),
+            sts_crypto::secrets::ScryptCost::of(&self.settings),
         )
         .unwrap_or_default()
     }
@@ -107,6 +109,7 @@ impl cred_ports::Environment for EnrollEnv {
 /// The directory slot over the runtime's directory.
 pub struct DirectoryEntries {
     pub directory: Arc<MemoryDirectory>,
+    pub index: Arc<LiveIndex>,
     pub persistence: Arc<Persistence>,
     pub registry: Arc<RealmRegistry>,
 }
@@ -131,38 +134,83 @@ fn first(entry: &StoredEntry, name: &str) -> String {
         .unwrap_or_default()
 }
 
+/// An entry, and where the directory holds it.
+struct Located {
+    realm: String,
+    key: String,
+    entry: StoredEntry,
+}
+
 impl DirectoryEntries {
     fn realm(&self) -> (String, String) {
         let here = realm::current();
         (here.id.clone(), self.registry.base_dn_of(&here))
     }
 
-    fn located(&self, kind: &str, id: &str) -> Option<(String, StoredEntry)> {
+    // The entry, with its realm and the key the directory holds it by.
+    fn located(&self, kind: &str, id: &str) -> Option<Located> {
         let (realm, base) = self.realm();
-        match kind {
+        let (key, entry) = match kind {
             "person" => {
-                let key = format!("uid={},ou=users,{}", id.trim(), base)
-                    .to_lowercase();
-                self.directory.entry_at(&realm, &key).map(|e| (realm, e))
+                let subject = id.trim().to_lowercase();
+                let users = format!("ou=users,{base}");
+                match subject.strip_prefix("urn:uuid:") {
+                    Some(uuid) => {
+                        let held = &[Field::Uuid, Field::UuidAlias];
+                        self.under(&realm, held, uuid, &users)
+                    }
+                    None => self.person_named(&realm, id, &users),
+                }
             }
             "application" => {
-                let under = format!(",ou=applications,{}", base).to_lowercase();
-                self.directory
-                    .realm_entries(&realm)
-                    .into_iter()
-                    .find(|(k, e)| {
-                        k.ends_with(&under) && first(e, "appIdentifier") == id
-                    })
-                    .map(|(_, e)| (realm, e))
+                let container = format!("ou=applications,{base}");
+                self.under(&realm, &[Field::Application], id, &container)
             }
             _ => None,
+        }?;
+        Some(Located { realm, key, entry })
+    }
+
+    // The first entry beneath a container that a value is filed under.
+    fn under(
+        &self,
+        realm: &str,
+        fields: &[Field],
+        value: &str,
+        container: &str,
+    ) -> Option<(String, StoredEntry)> {
+        fields.iter().find_map(|field| {
+            let held = self.index.holding(realm, *field, value);
+            held.into_iter()
+                .find(|(_, e)| is_under(Some(&e.dn), Some(container)))
+        })
+    }
+
+    // `existingUserEntry()`: the `uid` DN first, then whoever answers to the
+    // name directly under `ou=users`.
+    fn person_named(
+        &self,
+        realm: &str,
+        name: &str,
+        users: &str,
+    ) -> Option<(String, StoredEntry)> {
+        let wanted = name.trim().to_lowercase();
+        if wanted.is_empty() {
+            return None;
         }
+        let key = |dn: &str| normalize_dn(Some(dn));
+        let first = key(&format!("uid={wanted},{users}"));
+        let container = key(users);
+        let mut held = self.index.holding(realm, Field::Name, &wanted);
+        held.retain(|(_, e)| key(&parent_dn(Some(&e.dn))) == container);
+        let at = held.iter().position(|(_, e)| key(&e.dn) == first);
+        (!held.is_empty()).then(|| held.swap_remove(at.unwrap_or(0)))
     }
 }
 
 impl Entries for DirectoryEntries {
     fn read(&self, kind: &str, id: &str) -> Option<EntryRead> {
-        self.located(kind, id).map(|(_, e)| read_of(&e))
+        self.located(kind, id).map(|found| read_of(&found.entry))
     }
 
     fn write(
@@ -172,7 +220,7 @@ impl Entries for DirectoryEntries {
         name: &str,
         values: &[String],
     ) -> bool {
-        let Some((realm, found)) = self.located(kind, id) else {
+        let Some(Located { realm, key, .. }) = self.located(kind, id) else {
             tracing::warn!(
                 "{}ldap: the {} \"{}\" has no entry in this realm, so no enrollment attribute was written.",
                 sts_core::log::tag(sts_core::errors::codes::STS_LDAP_0040.as_str()),
@@ -183,7 +231,6 @@ impl Entries for DirectoryEntries {
         };
         let attribute = name.to_ascii_lowercase();
         let stamp = chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string();
-        let key = found.dn.to_lowercase();
         // Into the entry as it is held now, not as it was found: another
         // attribute written in between is kept.
         let mut written = false;
@@ -226,7 +273,7 @@ impl Entries for DirectoryEntries {
                 }
                 match kind {
                     "person" if k.ends_with(&users) => {
-                        Some((first(&e, "uid"), values))
+                        Some((Directory::username_of_dn(&e.dn), values))
                     }
                     "application" if k.ends_with(&apps) => {
                         Some((first(&e, "appIdentifier"), values))
@@ -249,14 +296,14 @@ impl Entries for DirectoryEntries {
                 key.ends_with(&users)
                     && names.iter().any(|name| !first(e, name).is_empty())
             })
-            .map(|(_, e)| (first(&e, "uid"), read_of(&e)))
+            .map(|(_, e)| (Directory::username_of_dn(&e.dn), read_of(&e)))
             .filter(|(id, _)| !id.is_empty())
             .collect()
     }
 
     fn subject_for_name(&self, name: &str) -> String {
         self.located("person", name)
-            .map(|(_, e)| first(&e, "entryUUID"))
+            .map(|found| first(&found.entry, "entryUUID"))
             .filter(|u| !u.is_empty())
             .map(|u| format!("urn:uuid:{}", u.to_lowercase()))
             .unwrap_or_default()
@@ -264,43 +311,29 @@ impl Entries for DirectoryEntries {
 
     fn name_for_subject(&self, subject: &str) -> String {
         let wanted = subject.trim().to_lowercase();
-        let wanted = wanted
-            .strip_prefix("urn:uuid:")
-            .unwrap_or(&wanted)
-            .to_string();
-        let (realm, base) = self.realm();
-        let users = format!(",ou=users,{}", base).to_lowercase();
-        self.directory
-            .realm_entries(&realm)
-            .into_iter()
-            .find(|(k, e)| {
-                k.ends_with(&users)
-                    && first(e, "entryUUID").to_lowercase() == wanted
-            })
-            .map(|(_, e)| first(&e, "uid"))
+        let uuid = wanted.strip_prefix("urn:uuid:").unwrap_or(&wanted);
+        self.located("person", &format!("urn:uuid:{uuid}"))
+            .map(|found| Directory::person_name_of(&found.entry))
             .unwrap_or_default()
     }
 }
 
 /// `common/applications.js`, as the core reads it, off the entries.
 pub struct DirectoryApplications {
-    pub directory: Arc<MemoryDirectory>,
+    pub index: Arc<LiveIndex>,
     pub registry: Arc<RealmRegistry>,
     pub keystore: Arc<dyn cred_ports::Keystore>,
 }
 
 impl DirectoryApplications {
-    fn all(&self) -> Vec<StoredEntry> {
+    fn holding(&self, field: Field, value: &str) -> Option<Application> {
         let here = realm::current();
-        let under =
-            format!(",ou=applications,{}", self.registry.base_dn_of(&here))
-                .to_lowercase();
-        self.directory
-            .realm_entries(&here.id)
-            .into_iter()
-            .filter(|(k, _)| k.ends_with(&under))
-            .map(|(_, e)| e)
-            .collect()
+        let base = self.registry.base_dn_of(&here);
+        let container = format!("ou=applications,{base}");
+        let held = self.index.holding(&here.id, field, value);
+        held.iter()
+            .find(|(_, e)| is_under(Some(&e.dn), Some(&container)))
+            .map(|(_, e)| DirectoryApplications::view(e))
     }
 
     fn view(entry: &StoredEntry) -> Application {
@@ -317,18 +350,12 @@ impl DirectoryApplications {
 
 impl Applications for DirectoryApplications {
     fn find(&self, id: &str) -> Option<Application> {
-        let all = self.all();
-        all.iter()
-            .find(|e| first(e, "oauthClientId") == id)
-            .or_else(|| all.iter().find(|e| first(e, "appIdentifier") == id))
-            .map(DirectoryApplications::view)
+        self.holding(Field::ClientId, id)
+            .or_else(|| self.holding(Field::Application, id))
     }
 
     fn get(&self, identifier: &str) -> Option<Application> {
-        self.all()
-            .iter()
-            .find(|e| first(e, "appIdentifier") == identifier)
-            .map(DirectoryApplications::view)
+        self.holding(Field::Application, identifier)
     }
 
     fn client_secret(&self, identifier: &str) -> String {
@@ -646,6 +673,7 @@ impl EnrollStack {
                 .clone()
                 .with_remote(Arc::new(StoreFanIn(parts.persistence.clone()))),
         );
+        let index = LiveIndex::new(parts.directory.clone());
         let core = Core::new(CoreDeps {
             settings: parts.settings.clone(),
             mode: parts.mode.clone(),
@@ -654,11 +682,12 @@ impl EnrollStack {
             authority,
             entries: Arc::new(DirectoryEntries {
                 directory: parts.directory.clone(),
+                index: index.clone(),
                 persistence: parts.persistence.clone(),
                 registry: parts.registry.clone(),
             }),
             applications: Arc::new(DirectoryApplications {
-                directory: parts.directory.clone(),
+                index,
                 registry: parts.registry.clone(),
                 keystore: keystore.clone(),
             }),

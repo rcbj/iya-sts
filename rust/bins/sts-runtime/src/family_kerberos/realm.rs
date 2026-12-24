@@ -91,7 +91,9 @@ pub struct Contexts {
     mode: Arc<Mode>,
     registry: Arc<RealmRegistry>,
     lifecycle: Arc<RealmLifecycle>,
+    // realm: forgotten with it.
     held: Mutex<HashMap<String, Arc<Context>>>,
+    // realm: only which log lines were said.
     collisions: Mutex<HashSet<String>>,
 }
 

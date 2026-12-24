@@ -427,6 +427,7 @@ struct Kept {
     /// Its turns ([`hold_turn`]), by what each is at.
     turns: Mutex<IndexMap<usize, Arc<dyn Turn>>>,
     /// The scopes it won a claim of ([`won`]).
+    // realm: only while one request runs.
     won: Mutex<IndexSet<String>>,
     /// How long it, or its step, may still wait ([`time`]).
     time: Mutex<Time>,

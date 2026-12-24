@@ -40,10 +40,12 @@ use crate::crl_directory::{CrlNumbers, Saved};
 /// The rows held here, written to the keystore behind.
 pub struct StoreRows {
     sets: Arc<KeySets>,
+    // realm: forgotten with it.
     held: Mutex<BTreeMap<String, Json>>,
     /// Attachments in order, one writer: a later attach of a scope never
     /// lands before an earlier one.
     queue: tokio::sync::mpsc::UnboundedSender<(String, Option<Json>, u64)>,
+    // realm: moved on, so a write under way answers to nobody.
     generation: Mutex<BTreeMap<String, u64>>,
 }
 
@@ -154,6 +156,21 @@ impl RowStore for StoreRows {
             .cloned()
     }
 
+    fn forget(&self, scope: &str) {
+        // Moved on rather than dropped: a write of the old row that is
+        // still under way answers to nobody.
+        *self
+            .generation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(scope.to_string())
+            .or_default() += 1;
+        self.held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(scope);
+    }
+
     fn attach(&self, scope: &str, row: Option<&Json>) {
         {
             let mut held =
@@ -219,6 +236,12 @@ struct Followed {
 impl RowStore for Followed {
     fn get(&self, scope: &str) -> Option<Json> {
         self.rows.get(scope)
+    }
+
+    fn forget(&self, scope: &str) {
+        self.rows.forget(scope);
+        self.branches.fetch_add(1, Ordering::AcqRel);
+        self.changed.notify_one();
     }
 
     fn attach(&self, scope: &str, row: Option<&Json>) {

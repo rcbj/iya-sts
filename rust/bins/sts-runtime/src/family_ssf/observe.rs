@@ -27,7 +27,7 @@ use sts_registers::applications::record::values_of;
 use sts_ssf::application_sessions;
 use sts_ssf::caep::{self, Principal, SessionDue, SessionNotice};
 use sts_ssf::events::{
-    self, validate_event, CAEP_PREFIX, RISC_PREFIX, STS_PREFIX,
+    self, generate, validate_event, CAEP_PREFIX, RISC_PREFIX, STS_PREFIX,
 };
 use sts_ssf::ports::{Clock, People as _, Random as _};
 use sts_ssf::register::{self, Payload, Reasons, StoreError};

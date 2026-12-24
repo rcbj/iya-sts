@@ -24,8 +24,7 @@
 //! object (five parts) is refused `invalid_request_object`
 //! (`STS-OAUTH-0355`'s code, with a sentence saying this runtime opens none
 //! yet), as is a client whose keys are only at a `jwks_uri`; the
-//! certificate chain and revocation of a key carrying `x5c`
-//! and FAPI's lifetime rules are not asked. The
+//! certificate chain and revocation of a key carrying `x5c` are not asked. The
 //! `jti` history is this process's (Node's is the used-assertion store).
 
 use std::collections::HashMap;
@@ -113,6 +112,7 @@ pub struct RequestObjects {
     pub pushed: Arc<PushedRequests>,
     pub now_s: Arc<dyn Fn() -> i64 + Send + Sync>,
     /// The `jti`s accepted, `client jti` → expiry (s).
+    // realm: every row runs out by itself.
     pub seen: Mutex<HashMap<String, i64>>,
 }
 

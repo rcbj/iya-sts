@@ -11,6 +11,7 @@
 use serde_json::json;
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_crypto::secrets::ScryptCost;
 
 use super::{errors, trimmed, Credentials};
 use crate::js;
@@ -152,7 +153,9 @@ impl Credentials {
         let lives = minutes.max(LEAST_MINUTES) * MINUTE_MS;
         let expires = (self.now() + lives) as i64;
         let made = sts_crypto::random::random_token(None).and_then(|token| {
-            sts_crypto::secrets::hash_secret(&token, Default::default())
+            let cost =
+                ScryptCost::asked(|key| self.d.env.setting(key).as_i64());
+            sts_crypto::secrets::hash_secret(&token, cost)
                 .map(|hash| (token, hash))
         });
         let written = made.map_err(|e| e.to_string()).and_then(|(token, h)| {

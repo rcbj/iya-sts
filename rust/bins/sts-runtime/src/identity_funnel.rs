@@ -35,6 +35,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::{Records, Request};
+use sts_authn_api::passkey_wiring::PasskeyProfiles;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::mode::Mode;
@@ -59,6 +60,8 @@ pub struct IdentityFunnel {
     pub mode: Arc<Mode>,
     /// What the realm's credentials assert, which an entry is given.
     pub selected: crate::family_oid4vc::SelectedClaims,
+    /// When each person was last active.
+    pub review: Arc<crate::account_review::AccountReview>,
     /// The identity register's recording, handed every record after.
     pub inner: Option<Arc<dyn Records>>,
 }
@@ -169,6 +172,33 @@ impl IdentityFunnel {
             self.persistence.directory_changed(Some(&key));
         }
         over.held.map(Arc::unwrap_or_clone)
+    }
+
+    /// `fillPreferredLanguage()`: the language of the locale policy of the
+    /// application signed in to, or of a group already listing the person.
+    /// The tree the entry was made in holds no policy of the realm.
+    fn give_language(
+        &self,
+        realm_id: &str,
+        entry: &mut StoredEntry,
+        application: &str,
+    ) {
+        let profiles = PasskeyProfiles {
+            directory: self.live.clone(),
+            index: self.index.clone(),
+            registry: self.registry.clone(),
+            settings: self.settings.clone(),
+            mode: self.mode.clone(),
+        };
+        let person = Directory::username_of_dn(&entry.dn);
+        let tag = profiles.population_language(realm_id, application, &person);
+        for name in ["preferredlanguage", "stspreferredlanguagepopulated"] {
+            if tag.is_empty() {
+                entry.attributes.shift_remove(name);
+            } else {
+                entry.attributes.insert(name.into(), vec![tag.clone()]);
+            }
+        }
     }
 
     fn total_entries(&self) -> usize {
@@ -392,6 +422,17 @@ impl IdentityFunnel {
             }
         };
         let mut created = tree.get(r, &key).cloned()?;
+        if !plan
+            .attributes
+            .iter()
+            .any(|(n, _)| n.eq_ignore_ascii_case("preferredlanguage"))
+        {
+            self.give_language(
+                realm_id,
+                &mut created,
+                &text(record, "application"),
+            );
+        }
         if invents {
             give_claim_values(&mut created, name, &self.selected.names());
         }
@@ -435,7 +476,13 @@ fn name_of_the_names(entry: &mut StoredEntry) {
 
 impl Records for IdentityFunnel {
     fn record_authentication(&self, record: &Json, request: Option<&Request>) {
-        self.observe(record);
+        let who = self.observe(record);
+        if let Some(who) = who.filter(|_| {
+            ["", "authentication"].contains(&text(record, "event").as_str())
+        }) {
+            let name = Directory::person_name_of(&who);
+            self.review.note_activity(&name, "");
+        }
         if let Some(inner) = &self.inner {
             inner.record_authentication(record, request);
         }
@@ -459,6 +506,10 @@ impl Records for IdentityFunnel {
             ),
             None => 0,
         }
+    }
+
+    fn note_activity(&self, username: &str, subject: &str) {
+        self.review.note_activity(username, subject);
     }
 
     fn record_account_choice(&self, kind: &str, n: Option<u64>) {

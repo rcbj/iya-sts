@@ -28,6 +28,9 @@
 //      its retirement report — the bound, and the SETs that went undelivered
 //      — the realm is gone, its paths answer nothing, and no realm is
 //      retiring any more;
+//   5. a realm made again under the same id is a new one: its signing key
+//      is another, and neither the receiver registered in the old one nor
+//      the person made there is in it;
 //   and, beside it, a realm may not remove ITSELF (STS-ADMIN-0563).
 //
 // NOT carried: the issuance gate's other kinds (OpenID4VCI's credential
@@ -78,6 +81,7 @@ const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "")
   .slice(-10);
 const GOING = "rtg-" + STAMP;
 const CONTROL = "rtc-" + STAMP;
+const PERSON = "rtp" + STAMP;
 const PUSH = "urn:ietf:rfc:8935";
 const REVOKED =
   "https://schemas.openid.net/secevent/caep/event-type/session-revoked";
@@ -194,6 +198,47 @@ async function receiver(realm) {
       member: "rcv" }, "mapped the receiver onto " + role);
   }
   log.debug("Leaving receiver().");
+}
+
+// The realm's signing keys, whether it holds the person, and whether it
+// knows the receiver.
+async function heldBy(realm) {
+  log.debug("Entering heldBy(). " + realm);
+  const at = base + "/realm/" + realm;
+  const jwks = await send(at + "/oauth2/jwks");
+  assert.strictEqual(jwks.status, HttpStatus.OK, jwks.raw.slice(0, 300));
+  const users = await send(at + "/admin-api/users?q=" + PERSON);
+  assert.strictEqual(users.status, HttpStatus.OK, users.raw.slice(0, 300));
+  const apps = await send(at + "/admin-api/applications?per=500");
+  assert.strictEqual(apps.status, HttpStatus.OK, apps.raw.slice(0, 300));
+  log.debug("Leaving heldBy().");
+  return { kids: jwks.body.keys.map(function (one) {
+    return one.kid;
+  }), person: users.body.users.some(function (one) {
+    return one.username === PERSON;
+  }), receiver: apps.body.applications.some(function (one) {
+    return one.identifier === "rcv";
+  }) };
+}
+
+async function madeAgain(before) {
+  log.debug("Entering madeAgain().");
+  await ok(base + "/admin-api/realms/create", { id: GOING,
+    domain: GOING + ".example.net", name: "Made again " + STAMP },
+    "created the realm " + GOING + " again");
+  const now = await heldBy(GOING);
+  check("5. a realm made again under the id has signing keys of its own",
+        function () {
+    assert.ok(before.kids.length > 0 && now.kids.length > 0);
+    assert.deepStrictEqual(now.kids.filter(function (kid) {
+      return before.kids.indexOf(kid) >= 0;
+    }), []);
+  });
+  check("5. and nobody and nothing registered in the old one", function () {
+    assert.deepStrictEqual([before.person, before.receiver], [true, true]);
+    assert.deepStrictEqual([now.person, now.receiver], [false, false]);
+  });
+  log.debug("Leaving madeAgain().");
 }
 
 async function theWindow(stall) {
@@ -326,6 +371,11 @@ async function test() {
       (self.body.errors || []).join(" ")), self.raw.slice(0, 300));
     assert.ok(self0563 >= 1, String(self0563));
   });
+  await ok(base + "/realm/" + GOING + "/admin-api/users/create", {
+    username: PERSON, credential: "none",
+    attributes: { cn: PERSON, sn: PERSON, givenName: PERSON } },
+    "created a person in " + GOING);
+  const before = await heldBy(GOING);
   const stall = await stallingListener();
   log.info("the stalling receiver is " + stall.url);
   await ok(base + "/admin-api/config/set", {
@@ -333,6 +383,7 @@ async function test() {
     "bounded a removal's wait");
   try {
     await theWindow(stall);
+    await madeAgain(before);
   } finally {
     const reset = await postJson(base + "/admin-api/config/reset",
                                  { key: "realms.removalDeliveryTimeoutS" });

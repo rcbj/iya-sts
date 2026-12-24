@@ -12,13 +12,17 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::settings::Settings;
-use sts_credentials::app_passwords::AppPasswords;
+use sts_credentials::app_passwords::{AppPasswords, DOORS};
 use sts_credentials::credentials::{without_username, Credentials};
 use sts_credentials::evidence::key_lane;
 use sts_credentials::webauthn::enrolment::{key_group, key_name, key_provider};
 use sts_credentials::webauthn::policy::{clear_selection, WebauthnPolicy};
 use sts_credentials::webauthn::trust::recorded_algorithms;
+use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::paging::{Options, Paging};
 use sts_registers::js;
+
+use super::views::text_of;
 
 /// What decides whether one person matches `?factor=`, and what the tiles
 /// count.
@@ -159,6 +163,47 @@ fn or_null(value: &Json) -> Json {
 }
 
 impl ConsoleFactors {
+    /// `appPasswordsJson(query)`: one person's app passwords, never a hash.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn app_passwords_json(&self, asked: &Asked<'_>) -> Json {
+        let who = match text_of(asked.query, "user") {
+            none if none.is_empty() => text_of(asked.query, "username"),
+            named => named,
+        };
+        let who = who.trim();
+        let live = self.credentials.app_passwords().settings();
+        let held = if who.is_empty() {
+            json!({ "unreadable": false, "passwords": [] })
+        } else {
+            self.credentials.app_passwords_of(who)
+        };
+        let all = held["passwords"].as_array().cloned().unwrap_or_default();
+        let paging = Paging::of(
+            asked.query,
+            all.len(),
+            Options {
+                noun: "app passwords",
+                ..Options::default()
+            },
+        );
+        let doors: Vec<Json> = DOORS
+            .iter()
+            .map(|(id, label, what)| {
+                json!({ "id": id, "label": label, "what": what })
+            })
+            .collect();
+        json!({
+            "user": who, "enabled": live["enabled"],
+            "maxPerPerson": live["maxPerPerson"],
+            "unreadable": held["unreadable"] == true, "doors": doors,
+            "passwordOnlyDoors": self.doors_json(who),
+            "passwords": paging.slice(&all),
+            "page": paging.page, "pages": paging.pages,
+            "perPage": paging.per_page, "total": paging.total,
+            "paging": paging.to_json(),
+        })
+    }
+
     /// One key as the person's page draws it.
     fn key_json(&self, key: &Json) -> Json {
         let algorithm = Credentials::key_algorithm(key);

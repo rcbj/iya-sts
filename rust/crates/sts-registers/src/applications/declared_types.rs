@@ -82,12 +82,8 @@ impl ApplicationRegistry {
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn access_types(&self) -> Map<String, Json> {
         let mut rows: Vec<Json> = self
-            .listing()
+            .having("oauthAuthorizationDetailsType")
             .iter()
-            .filter(|i| {
-                !values_of(i.record.fields.get("oauthAuthorizationDetailsType"))
-                    .is_empty()
-            })
             .map(|i| self.view(&i.record, Some(&i.entry)))
             .collect();
         rows.sort_by_key(|row| {

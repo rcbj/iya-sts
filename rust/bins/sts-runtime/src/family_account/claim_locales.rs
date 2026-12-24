@@ -17,7 +17,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_http::i18n;
-use sts_mgmt_api::account::{refuse, Asked, Out};
+use sts_mgmt_api::account::{refuse, Asked as Request, Out};
 
 use super::Account;
 
@@ -43,7 +43,7 @@ const ADDRESS_MEMBERS: [&str; 6] = [
     "country",
 ];
 
-const ATTRIBUTE: &str = "stsLocalizedClaims";
+pub(crate) const ATTRIBUTE: &str = "stsLocalizedClaims";
 /// `MAX_VALUE`, `MAX_LOCALES` and `MAX_DOCUMENT`.
 const MOST_VALUE: usize = 4000;
 const MOST_LOCALES: usize = 32;
@@ -51,7 +51,7 @@ const MOST_DOCUMENT: usize = 64 * 1024;
 
 const TOO_LONG: &str = "A value may be at most 4000 characters.";
 const TOO_MANY: &str = "A claim may hold at most 32 languages.";
-const NOBODY: &str = "That person is not in this realm.";
+pub(crate) const NOBODY: &str = "That person is not in this realm.";
 
 type Doc = Map<String, Json>;
 
@@ -225,53 +225,95 @@ fn apply_cell(doc: &mut Doc, cell: &Cell<'_>) -> Result<(), &'static str> {
     Ok(())
 }
 
-impl Account {
-    /// `offered()`: `oauth2.claimsLocales`, `en-US` where it names none.
-    fn claim_languages(&self) -> Vec<String> {
-        let settings = &self.shared.deps.settings;
-        let mut out: Vec<String> = Vec::new();
-        for part in settings.value_of("oauth2.claimsLocales").as_list() {
-            let tag = i18n::canonical(part);
-            if !tag.is_empty() && !out.contains(&tag) {
-                out.push(tag);
-            }
+/// A cell as a form or a request names it.
+pub(crate) struct Asked {
+    claim: String,
+    locale: String,
+    value: String,
+    remove: bool,
+    address: Vec<(&'static str, String)>,
+}
+
+impl Asked {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn of(said: impl Fn(&str) -> String) -> Asked {
+        let removing = said("remove").to_lowercase();
+        Asked {
+            claim: said("claim"),
+            locale: said("locale"),
+            value: said("value"),
+            remove: matches!(removing.as_str(), "true" | "on" | "1"),
+            address: ADDRESS_MEMBERS
+                .map(|member| (member, said(member)))
+                .to_vec(),
         }
-        if out.is_empty() {
-            out.push("en-US".into());
-        }
-        out
     }
 
+    fn cell(&self) -> Cell<'_> {
+        Cell {
+            claim: &self.claim,
+            locale: &self.locale,
+            value: &self.value,
+            remove: self.remove,
+            address: self.address.clone(),
+        }
+    }
+}
+
+/// The stored document with the cell changed, or the sentence that says why
+/// it is not: each door has a code of its own for it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn changed(
+    stored: &str,
+    asked: &Asked,
+) -> Result<Map<String, Json>, &'static str> {
+    let mut doc = parse_stored(stored);
+    apply_cell(&mut doc, &asked.cell())?;
+    if length(&Json::Object(doc.clone()).to_string()) > MOST_DOCUMENT {
+        let why = "The language document may be at most 64 KB.";
+        return Err(why);
+    }
+    Ok(doc)
+}
+
+/// `offered()`: `oauth2.claimsLocales`, `en-US` where it names none.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn offered(settings: &sts_core::settings::Settings) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for part in settings.value_of("oauth2.claimsLocales").as_list() {
+        let tag = i18n::canonical(part);
+        if !tag.is_empty() && !out.contains(&tag) {
+            out.push(tag);
+        }
+    }
+    if out.is_empty() {
+        out.push("en-US".into());
+    }
+    out
+}
+
+impl Account {
     /// `GET /account-api/localized-claims`.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn localized_claims(&self, asked: &Asked<'_>) -> Out {
+    pub(super) fn localized_claims(&self, asked: &Request<'_>) -> Out {
         let who = asked.who();
         if self.person_dn(who).is_none() {
             let code = codes::STS_ACCOUNT_0101;
             return refuse(400, code, NOBODY.into(), json!({}));
         }
         let doc = parse_stored(&self.first(who, "stslocalizedclaims"));
-        Out::ok(json!({ "claims": doc, "offered": self.claim_languages() }))
+        Out::ok(
+            json!({ "claims": doc, "offered": offered(&self.shared.deps.settings) }),
+        )
     }
 
     /// `POST /account-api/localized-claims`: one claim in one language kept
     /// or taken away. Read and written in one turn, since what is written is
     /// the whole document.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn change_localized_claims(&self, asked: &Asked<'_>) -> Out {
+    pub(super) fn change_localized_claims(&self, asked: &Request<'_>) -> Out {
         let who = asked.who();
-        let said = |key: &str| asked.said(key);
-        let (claim, locale, value) =
-            (said("claim"), said("locale"), said("value"));
-        let removing = said("remove").to_lowercase();
-        let address = ADDRESS_MEMBERS.map(|member| (member, said(member)));
-        let cell = Cell {
-            claim: &claim,
-            locale: &locale,
-            value: &value,
-            remove: matches!(removing.as_str(), "true" | "on" | "1"),
-            address: address.to_vec(),
-        };
+        let cell = Asked::of(|key| asked.said(key));
         let no = |code, why: String| refuse(400, code, why, json!({}));
         let door = &self.shared.door;
         let _turn = door.turn();
@@ -284,15 +326,14 @@ impl Account {
             );
             return no(codes::STS_ACCOUNT_0101, NOBODY.into());
         }
-        let mut doc = parse_stored(&self.first(who, "stslocalizedclaims"));
-        if let Err(why) = apply_cell(&mut doc, &cell) {
-            return no(codes::STS_ACCOUNT_0100, why.into());
-        }
+        let stored = self.first(who, "stslocalizedclaims");
+        let doc = match changed(&stored, &cell) {
+            Ok(doc) => doc,
+            Err(why) => {
+                return no(codes::STS_ACCOUNT_0100, why.into());
+            }
+        };
         let text = Json::Object(doc.clone()).to_string();
-        if length(&text) > MOST_DOCUMENT {
-            let why = "The language document may be at most 64 KB.";
-            return no(codes::STS_ACCOUNT_0100, why.into());
-        }
         let values = (!doc.is_empty()).then(|| vec![text]);
         let people = &self.shared.deps.people;
         match people.write_attribute(who, ATTRIBUTE, values) {
@@ -309,7 +350,7 @@ impl Account {
             }
         }
         door.refresh();
-        let message = if cell.blank() {
+        let message = if cell.cell().blank() {
             "That language was removed."
         } else {
             "That language was saved."

@@ -745,6 +745,8 @@ impl Driver for Down {
     fn name(&self) -> &'static str {
         "postgres"
     }
+
+    fn follow_realms(&self, _: sts_store::realm_rows::RealmsOf) {}
     fn open(&self) -> StoreFuture<'_, ()> {
         down()
     }

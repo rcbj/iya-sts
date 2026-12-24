@@ -108,7 +108,7 @@ struct Namespace {
 pub struct Prose {
     namespaces: Vec<Namespace>,
     never: HashSet<String>,
-    i18n: sts_http::i18n::Catalogs,
+    i18n: std::sync::Arc<sts_http::i18n::Catalogs>,
 }
 
 /// `ServerProse.fill(template, params)`: each `{{name}}` replaced by its
@@ -296,7 +296,7 @@ impl Prose {
         let table: Option<Table> = serde_json::from_str(TABLE)
             .map_err(|e| tracing::error!("tables/server_prose.json: {}", e))
             .ok();
-        let i18n = sts_http::i18n::Catalogs::load(
+        let i18n = sts_http::i18n::Catalogs::shared(
             &sts_http::i18n::Catalogs::dir_in(root),
         );
         let Some(table) = table else {

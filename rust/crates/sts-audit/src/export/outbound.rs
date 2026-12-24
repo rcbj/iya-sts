@@ -69,6 +69,7 @@ pub struct Outbound {
     settings: Arc<Settings>,
     mode: Arc<Mode>,
     ca_files: Arc<dyn CaFiles>,
+    // realm: only which log lines were said.
     announced: Mutex<HashSet<String>>,
 }
 

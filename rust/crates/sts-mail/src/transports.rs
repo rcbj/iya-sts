@@ -13,7 +13,7 @@
 //! STARTTLS-required or implicit TLS with the relay's certificate verified
 //! (TLS 1.2 at the least), and each provider's authenticated HTTPS call — is
 //! a trait ([`SmtpRelay`], [`CloudMail`]) the runtime implements, with
-//! `lettre` and `reqwest` (DESIGN.md section 7). Node's nodemailer and SDK
+//! its outbound door (DESIGN.md section 7). Node's nodemailer and SDK
 //! calls are what those traits stand for, one for one.
 
 use std::sync::Arc;
@@ -151,8 +151,7 @@ pub struct SmtpAccepted {
 /// STARTTLS required (`requireTLS`) or implicit TLS, the relay's
 /// certificate verified against the host name (or `mail.smtpServerName`)
 /// and the system store plus `mail.smtpCaFile`, TLS 1.2 at the least, the
-/// envelope as given and the raw bytes as they are. The runtime's
-/// implementation is `lettre`'s.
+/// envelope as given and the raw bytes as they are.
 pub trait SmtpRelay: Send + Sync {
     fn send<'a>(
         &'a self,
@@ -494,14 +493,17 @@ pub enum Secret {
     GmailKey,
 }
 
-/// `readSecret(spec)`: the secret's text, or `None` where its provider is
-/// `none`.
+/// `readSecret(spec)`: the secret's text, `None` where its provider is
+/// `none`, or why it could not be read.
 pub trait MailSecrets: Send + Sync {
-    fn read(&self, which: Secret) -> BoxFuture<'_, Option<String>>;
+    fn read(
+        &self,
+        which: Secret,
+    ) -> BoxFuture<'_, Result<Option<String>, SendError>>;
 }
 
 /// Opens the SMTP session `build()` describes (nodemailer's
-/// `createTransport()`); the runtime's is `lettre`'s.
+/// `createTransport()`).
 pub trait RelayFactory: Send + Sync {
     fn open(&self, options: &SmtpOptions) -> Arc<dyn SmtpRelay>;
 }
@@ -573,7 +575,7 @@ impl Builder {
                     let Some(c) = self
                         .secrets
                         .read(Secret::AcsConnectionString)
-                        .await
+                        .await?
                         .filter(|c| !c.is_empty())
                     else {
                         return Err(SendError::new(
@@ -611,7 +613,7 @@ impl Builder {
                 let Some(key) = self
                     .secrets
                     .read(Secret::GmailKey)
-                    .await
+                    .await?
                     .filter(|k| !k.is_empty())
                 else {
                     return Err(SendError::new(
@@ -725,7 +727,7 @@ impl Builder {
             let Some(secret) = self
                 .secrets
                 .read(Secret::SmtpPassword)
-                .await
+                .await?
                 .filter(|s| !s.is_empty())
             else {
                 return Err(SendError::new(
@@ -768,8 +770,11 @@ impl Builder {
         let mut dkim = None;
         let domain = text(cfg, "dkimDomain");
         if !domain.is_empty() {
-            let key =
-                self.secrets.read(Secret::DkimKey).await.unwrap_or_default();
+            let key = self
+                .secrets
+                .read(Secret::DkimKey)
+                .await?
+                .unwrap_or_default();
             let selector = text(cfg, "dkimSelector");
             if key.is_empty() || selector.is_empty() {
                 return Err(SendError::new(

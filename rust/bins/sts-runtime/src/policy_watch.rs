@@ -24,7 +24,7 @@ use async_trait::async_trait;
 use serde_json::Value as Json;
 use sts_cluster::scheduler::{ClaimRefused, Claims};
 use sts_core::counters::{Advance, Counters};
-use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::realm_lifecycle::{ForgetsRealm, RealmLifecycle};
 use sts_core::realm_store::StoreHandles;
 use sts_core::unit;
 use sts_directory::EntryExt;
@@ -109,13 +109,15 @@ impl PolicyWatch {
                 minted.fan_in().remote_rows(COUNTS, Some(realm), id)
             })
         };
-        Arc::new(PolicyWatch {
+        let watch = Arc::new(PolicyWatch {
             monitor: Monitor::declare(lifecycle, handles, Arc::new(others)),
             runtime: Handle::current(),
             revisions: OnceLock::new(),
             points: OnceLock::new(),
             embedded: OnceLock::new(),
-        })
+        });
+        lifecycle.forgotten_by(&watch);
+        watch
     }
 
     /// Changes are numbered from here on, through the families' copy.
@@ -214,6 +216,14 @@ impl PolicyWatch {
             };
             drop(unit::background("a policy change's number", task));
         });
+    }
+}
+
+impl ForgetsRealm for PolicyWatch {
+    fn forget_realm(&self, realm: &str) {
+        if let Some((revisions, _)) = self.revisions.get() {
+            revisions.forget(realm);
+        }
     }
 }
 

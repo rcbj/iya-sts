@@ -36,6 +36,7 @@ hyper.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

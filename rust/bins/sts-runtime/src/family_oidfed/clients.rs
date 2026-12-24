@@ -16,13 +16,13 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::realm;
 use sts_oauth::federated_registration::{
-    client_record, keys_wanted, sector_problem, sector_uri, Declined,
-    FederatedRegistration, Proof as Presented, Registering, RegistrationRules,
+    Declined, FederatedRegistration, Proof as Presented, Registering,
 };
-use sts_oidfed::entity::{Bounds, Entity};
+use sts_oidfed::entity::Entity;
 use sts_oidfed::refused::Denied;
 use sts_oidfed::registration::{Proof, Registration, Unregistered};
 use sts_registers::applications::federated::Federation;
+use sts_registers::applications::registration::By;
 use sts_registers::applications::MetadataRefusal;
 
 use super::host::Here;
@@ -30,7 +30,6 @@ use super::{dialling, failed, signed, Arrived, Oidfed, Outcome};
 
 /// How often a registration is written again.
 const TRIES: usize = 3;
-const KEYS: &str = "application/jwk-set+json, application/json";
 
 /// The federation, as the OAuth endpoints register a client through it.
 pub(crate) struct FederatedClients(pub Weak<Oidfed>);
@@ -89,14 +88,14 @@ impl Oidfed {
         proof: Option<Presented<'_>>,
     ) -> Result<(), Denied> {
         let here = Here::new(self.clone(), root.to_string());
-        let entity = Entity::of(here.clone(), &realm::current_id());
+        let entity = Entity::of(here, &realm::current_id());
         let proof = proof.map(|proof| match proof {
             Presented::Request(jwt) => (Proof::Request, jwt),
             Presented::Assertion(jwt) => (Proof::Assertion, jwt),
         });
         let made = dialling(entity.automatic(client_id, proof)).await;
         let made = made.map_err(|e| self.unregistered(e))?;
-        self.stored(&here, &made, address).await?;
+        self.stored(&made, address).await?;
         self.said_of(client_id, &made.summary(), None);
         Ok(())
     }
@@ -109,7 +108,7 @@ impl Oidfed {
         let asked = entity.explicit(&of.content_type, &of.body);
         let made = dialling(asked).await.map_err(|e| self.unregistered(e))?;
         let registration = &made.registration;
-        let record = self.stored(&of.here, registration, &of.address).await?;
+        let record = self.stored(registration, &of.address).await?;
         let answer = entity.explicit_response(&made, record).await?;
         let summary = registration.summary();
         self.said_of(&registration.client_id, &summary, None);
@@ -138,27 +137,10 @@ impl Oidfed {
         }));
     }
 
-    /// What a client's metadata names, fetched as a client's own address is.
-    async fn published(
-        &self,
-        here: &Here,
-        url: &str,
-        accept: &'static str,
-    ) -> Result<String, String> {
-        let bounds = Bounds {
-            timeout_ms: here.number("federation.outboundTimeoutMs") as u64,
-            max_bytes: here.number("federation.maxResponseBytes") as usize,
-        };
-        let id = realm::current_id();
-        let got = here.fetched(&id, url, accept, bounds).await;
-        got.ok.then_some(got.body).ok_or(got.why)
-    }
-
     /// `registerFederatedClient()`: held to every check a registration is
     /// held to, written, and as the client is told it.
     async fn stored(
         self: &Arc<Self>,
-        here: &Here,
         made: &Registration,
         address: &str,
     ) -> Result<sts_credentials::js::Object, Denied> {
@@ -168,55 +150,16 @@ impl Oidfed {
             self.said_of(&made.client_id, &denied.why, Some(&denied));
             denied
         };
-        let deps = &self.shared.deps;
-        let meta = &made.document;
-        let uris = (keys_wanted(meta), sector_uri(meta));
-        let keys = match uris.0 {
-            None => None,
-            Some(uri) => {
-                let got = self.published(here, uri, KEYS);
-                let got = dialling(async { Ok::<_, Denied>(got.await) });
-                let got = got.await?.map_err(|why| {
-                    tracing::warn!(
-                        "{}oauth2: a client's jwks_uri {uri} could not be \
-                         read: {why}",
-                        sts_core::log::tag(codes::STS_OAUTH_0599)
-                    );
-                });
-                got.ok().and_then(|body| serde_json::from_str(&body).ok())
-            }
-        };
-        let rules = RegistrationRules {
-            registry: &self.shared.registers.apps,
-            settings: &deps.settings,
-            mode: &deps.mode,
-        };
-        if let Some(no) = rules.problem(meta, keys.as_ref()) {
-            return Err(refused(no));
-        }
-        if let Some(uri) = uris.1 {
-            let got = self.published(here, uri, "application/json");
-            let got = dialling(async { Ok::<_, Denied>(got.await) }).await?;
-            let got = got.as_deref().map_err(String::as_str);
-            if let Some(no) = sector_problem(meta, uri, got) {
-                return Err(refused(no));
-            }
-        }
-        if let Some(no) = rules.security_problem(meta) {
-            return Err(refused(no));
-        }
         let ends = made.expires_s as i64;
-        let secret = if made.secret {
-            let bits = here.number("oauth2.registeredSecretBytes") * 8.0;
-            let drawn = sts_crypto::random::random_token(Some(bits as u32));
-            let drawn =
-                drawn.map_err(|e| failed("registration", &e.to_string()))?;
-            Some((drawn, ends))
-        } else {
-            None
-        };
-        let now_s = (sts_core::time::now_ms_f64() / 1000.0) as i64;
-        let record = client_record(meta, &client_id, now_s, secret);
+        let registration = &self.shared.deps.oauth.registration;
+        let held = registration.federated(
+            &client_id,
+            &made.document,
+            ends,
+            made.secret,
+        );
+        let held = dialling(async { Ok::<_, Denied>(held.await) }).await?;
+        let record = held.map_err(refused)?;
         let federation = Federation {
             manner: made.manner.name().to_string(),
             expires_s: ends,
@@ -255,21 +198,19 @@ impl Oidfed {
                 let apps = &shared.registers.apps;
                 let written = shared.door.act(
                     |_| {
-                        apps.register_federated(
+                        // Why not is in the register's own log line.
+                        Ok(apps.register(
                             &client_id,
                             &record,
-                            &federation,
-                        )
-                        .map_err(|e| (Some(e.code), e.message))
+                            By::Federation(&federation),
+                        ))
                     },
-                    || (None, "the registers never held still".to_string()),
+                    || "the registers never held still",
                 );
-                if let Err((code, why)) = &written {
-                    let code = code.map(sts_core::log::tag);
-                    let code = code.unwrap_or_default();
-                    tracing::warn!("{code}oidfed: {why}");
-                }
-                written.is_ok()
+                written.unwrap_or_else(|why: &str| {
+                    tracing::warn!("oidfed: a registration: {why}");
+                    false
+                })
             };
             let done = self.shared.waiting(address.to_string(), work).await;
             if !done.map_err(|why| failed("registration", &why))? {

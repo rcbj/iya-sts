@@ -74,7 +74,7 @@ impl Partner {
         let own = std::slice::from_ref(&certificate);
         let applied =
             build_context("t", &policy, own, &[], Some(true)).unwrap();
-        let listener = TlsListener::new("t", "t", 0, applied, true);
+        let listener = TlsListener::new("t", "t", 0, applied);
         let tcp = listener.bind("127.0.0.1:0").await.unwrap();
         let root = format!("https://{}", tcp.local_addr().unwrap());
         let mut serving = tokio::task::JoinSet::new();

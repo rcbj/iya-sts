@@ -59,9 +59,11 @@ pub mod express;
 pub mod fault;
 pub mod files;
 pub mod footer;
+pub mod formats;
 pub mod guard;
 pub mod http2_host;
 pub mod i18n;
+pub mod image_metadata;
 pub mod method_refusal;
 pub mod qr;
 pub mod repeats;
@@ -1459,6 +1461,13 @@ pub fn layered(
     registry: Arc<RealmRegistry>,
 ) -> axum::Router {
     HttpLayer::minimal(registry).wrap(router)
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for HttpLayer {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.csp_reports.forget_realm(id);
+    }
 }
 
 #[cfg(test)]

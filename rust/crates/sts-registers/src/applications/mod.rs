@@ -50,6 +50,7 @@ mod declared_types;
 pub mod env;
 pub mod federated;
 mod launch;
+pub mod ldif;
 mod own_claims;
 pub mod read;
 pub mod record;
