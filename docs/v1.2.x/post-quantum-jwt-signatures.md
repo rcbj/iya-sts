@@ -61,7 +61,7 @@ The access token's header, from the video:
 }
 ```
 
-* **The signature is 3,309 bytes**, FIPS 204's size for ML-DSA-65, against 256 for RS256 with a 2048-bit key. A token is correspondingly larger; a deployment that carries tokens in headers or cookies should allow for it.
+* **The signature is 3,309 bytes**, FIPS 204's size for ML-DSA-65, against 256 for RS256 with a 2048-bit key. A token is correspondingly larger; a deployment that carries tokens in headers or cookies should allow for it ([what to check](post-quantum.md#token-size-and-what-carries-the-token)).
 * **The public key in the key set is 1,952 bytes**, as an `AKP` JSON Web Key with `"alg": "ML-DSA-65"`.
 * **`x5u` names the key's certificate chain**: each published signing key is certified by the realm's JOSE signing Issuing CA.
 
@@ -80,9 +80,10 @@ A relying party checking `at_hash` on an ML-DSA ID token has to make the same ch
 
 ## The video
 
-* **Video:** [jwt-ml-dsa-code-flow.mp4](videos/jwt-ml-dsa-code-flow.mp4) (5 min 55 s)
+* **Video:** [Post-quantum JWT signatures: ML-DSA, verified on idptools.com](https://www.youtube.com/watch?v=iVkTCRbM_98) (5 min 55 s)
 
-  <video controls preload="metadata" width="100%" src="videos/jwt-ml-dsa-code-flow.mp4"></video>
+  {% include video.html file="jwt-ml-dsa-code-flow.mp4" length="5 min 55 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=iVkTCRbM_98)
 
 * **What you see:**
   * The administrator puts `ML-DSA-65` first in the realm's signing algorithms, on the Configuration page's Key material section, where post-quantum signing is already on.

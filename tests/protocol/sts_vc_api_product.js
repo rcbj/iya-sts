@@ -289,6 +289,34 @@ async function test() {
     });
   });
 
+  // A presentation in an envelope answers its challenge and its domain there.
+  const shown = await postJson(realmBase + "/vc-api/holders/jose-p256/" +
+    "presentations/prove", { presentation: { "@context": [V2],
+      type: ["VerifiablePresentation"], holder: jose.id,
+      verifiableCredential: [enveloped.body.verifiableCredential] },
+      options: { challenge: "c-1", domain: "rp.example" } }, token);
+  assert.strictEqual(shown.status, HttpStatus.CREATED, shown.raw
+    .slice(0, 400));
+  const answers = {};
+  for (const [what, asked] of [["both", { challenge: "c-1",
+    domain: "rp.example" }], ["another challenge", { challenge: "c-2",
+    domain: "rp.example" }], ["another domain", { challenge: "c-1",
+    domain: "other.example" }]]) {
+    answers[what] = await postJson(realmBase + "/vc-api/presentations/verify",
+      { verifiablePresentation: shown.body.verifiablePresentation,
+        options: asked }, token);
+  }
+  check("a presentation in an envelope verifies for the challenge and the " +
+        "domain it answers, and for no others", function () {
+    assert.strictEqual(answers.both.status, HttpStatus.OK, answers.both.raw
+      .slice(0, 400));
+    assert.strictEqual(answers.both.body.verified, true);
+    assert.notStrictEqual((answers["another challenge"].body || {}).verified,
+                          true);
+    assert.notStrictEqual((answers["another domain"].body || {}).verified,
+                          true);
+  });
+
   log.info("=== 4. status, and the publish on /admin-api ===");
   const revoked = await postJson(realmBase + "/vc-api/credentials/status",
     { credentialId: vc.id, credentialStatus: {

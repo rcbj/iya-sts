@@ -383,8 +383,15 @@ class SpiffeRegistry {
       const text = self.selectorText(s);
       if (text) have[text] = true;
     });
-    const wanted = (entrySelectors || []).map(this.selectorText.bind(this))
-      .filter(Boolean);
+    const wanted = (entrySelectors || []).map(this.selectorText.bind(this));
+    // A stored selector nobody can read is a condition nobody meets
+    // (2026-12-22). Left out, it made its entry match MORE workloads.
+    if (wanted.some(function (one) {
+      return !one;
+    })) {
+      log.debug('Leaving SpiffeRegistry.selectorsMatch(). Unreadable.');
+      return false;
+    }
     // An entry with NO selectors matches everything, which is SPIRE's behaviour
     // and is worth stating: it is how a catch-all entry is written, and it is
     // also the shape of an entry somebody created and forgot to finish.
@@ -438,9 +445,12 @@ class SpiffeRegistry {
       dn: entry.dn,
       spiffeId: held.id || '',
       parentId: held.parentId || '',
+      // One that does not parse is KEPT, with no type: `selectorsMatch()`
+      // matches it to nobody, and `checkRecord()` refuses an update that
+      // still carries it.
       selectors: (held.selector || []).map(function (s) {
-        return self.parseSelector(s);
-      }).filter(Boolean),
+        return self.parseSelector(s) || { type: '', value: String(s) };
+      }),
       x509SvidTtl: this.intOf(held.x509SvidTtl),
       jwtSvidTtl: this.intOf(held.jwtSvidTtl),
       dnsNames: held.dnsName || [],
@@ -494,8 +504,12 @@ class SpiffeRegistry {
                     (previous.description || [])[0] ||
                     'A SPIFFE registration entry.']
     };
-    const selectors = (record.selectors || []).map(this.selectorText.bind(this))
-      .filter(Boolean);
+    const self = this;
+    // An unreadable one is written back as it was read: dropping it here
+    // would widen the entry for good.
+    const selectors = (record.selectors || []).map(function (s) {
+      return self.selectorText(s) || String((s && s.value) || '').trim();
+    }).filter(Boolean);
     if (selectors.length) attributes.spiffeselector = selectors;
     const dnsNames = (record.dnsNames || []).map(function (n) {
       return String(n || '').trim();
@@ -1315,7 +1329,7 @@ class SpiffeRegistry {
   // sighting records.
   /**
    * Records an attestation, creating the agent on first sight and updating it
-   * afterwards; at the cap the oldest agent is dropped.
+   * afterwards; at the cap the oldest agent that is not banned is dropped.
    *
    * @param id - the agent's SPIFFE ID
    * @param detail - what was attested: the attestation type, selectors and the
@@ -1344,7 +1358,13 @@ class SpiffeRegistry {
       // cannot attest cannot do anything at all, and the id comes off whatever
       // the caller sent — so a load generator inventing agent names must not be
       // able to lock out the one that matters.
-      const oldest = this.allAgents().sort(function (a, b) {
+      //
+      // A BANNED ONE IS NEVER DROPPED (2026-12-22): the ban is on the entry,
+      // so dropping it let the agent attest again. With nothing but banned
+      // agents there the register goes one over its maximum instead.
+      const oldest = this.allAgents().filter(function (agent) {
+        return !agent.banned;
+      }).sort(function (a, b) {
         return String(a.lastSeen).localeCompare(String(b.lastSeen));
       })[0];
       if (oldest) {

@@ -1,8 +1,4 @@
 {
-  "endpoints.route./authn/leaving.name": {
-    "en": "44faafaf4d24471c",
-    "text": "离开提示的继续"
-  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "XACML 接口是什么"
@@ -962,6 +958,10 @@
   "endpoints.route./admin-api/truststores/:action.name": {
     "en": "22e0c653af6cd6b9",
     "text": "更改命名信任库或用例所信任的内容"
+  },
+  "endpoints.route./admin-api/pki/run.name": {
+    "en": "2e2676fa28075766",
+    "text": "在应答之后运行的层次结构操作"
   },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
@@ -2098,6 +2098,10 @@
   "endpoints.route./authn/language.name": {
     "en": "33466e5d338f55b0",
     "text": "语言选择器"
+  },
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "离开提示的继续"
   },
   "endpoints.route./authn/password-change.name": {
     "en": "7e99dc1a87faaf46",

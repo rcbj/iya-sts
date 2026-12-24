@@ -386,6 +386,7 @@ const REFUSED_USERNAME = 'invalid';
 // service's own bound. A real filter over a dozen attributes is a few hundred
 // characters; 4096 leaves room for one nobody would write by hand.
 import ScimProperties = require('./properties');
+import ScimFilter = require('./scim_filter');
 const SCIM_QUERY_MAX = ScimProperties.SCIM_QUERY_MAX;
 
 // THE MOST ESCAPE CHARACTERS ONE TEXT scimmy TOKENISES MAY HOLD (#2916;
@@ -1597,6 +1598,22 @@ class Scim {
   // 3.4.2.4 permits exactly this and requires the response to say what actually
   // happened, which the ListResponse's `itemsPerPage` does.
   // ---------------------------------------------------------------------------
+  // A filter as scimmy evaluates it correctly (scim_filter.ts), or a throw.
+  private filterText(text: string): string {
+    const { log, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.filterText().");
+    const read = ScimFilter.forScimmy(text);
+    if (read.problem) {
+      log.debug("Leaving Scim.filterText(). Refused.");
+      throw coded('STS-SCIM-0094', new SCIMMY.Types.Error(400,
+        'invalidFilter', 'This filter cannot be evaluated: ' + read.problem +
+        '.'));
+    }
+    log.debug("Leaving Scim.filterText().");
+    return read.text;
+  }
+
   private queryParams(req: ScimRequest): Record<string, any> {
     const { log, SCIMMY } = this.deps;
     const { coded } = this;
@@ -1630,7 +1647,7 @@ class Scim {
             'this service parses rather than a value it compares, so its ' +
             'cost is a property of its length.'));
         }
-        params[name] = text;
+        params[name] = name === 'filter' ? this.filterText(text) : text;
       }
     });
     ['startIndex', 'count'].forEach((name) => {
@@ -1746,6 +1763,7 @@ class Scim {
         body = null;
       }
     }
+    let misread = '';
     // A request body, and the `data` of each Bulk operation one level down
     // (a Bulk operation carries no Bulk of its own).
     const document = function (where: string, doc: any,
@@ -1763,6 +1781,14 @@ class Scim {
         }
         const at = where + 'Operations[' + i + '].';
         add(at + 'path', op.path);
+        // A PATCH path is applied inside scimmy from the body itself, so
+        // one it would read wrongly is refused rather than rewritten.
+        if (typeof op.path === 'string' && !misread &&
+            op.path.length <= SCIM_QUERY_MAX &&
+            op.path.indexOf('[') >= 0 &&
+            ScimFilter.parenthesised(op.path)) {
+          misread = at + 'path';
+        }
         if (String(op.op || '').toLowerCase() === 'remove' &&
             op.value !== undefined) {
           removeValues(at + 'value', op.value);
@@ -1773,6 +1799,14 @@ class Scim {
       });
     };
     document('the body\'s ', body, 0);
+    if (misread) {
+      log.debug("Leaving Scim.scimmyTextRefusal(). A grouped value filter.");
+      return coded('STS-SCIM-0094', new SCIMMY.Types.Error(400,
+        'invalidFilter', 'The value filter of ' +
+        misread.replace(/^the /, '') + ' groups its conditions with ' +
+        'parentheses, which this service does not evaluate in a path. ' +
+        'Write it without them.'));
+    }
     for (const one of texts) {
       if (!one.long && one.text.length > SCIM_QUERY_MAX) {
         log.debug("Leaving Scim.scimmyTextRefusal(). Too long.");
@@ -1825,7 +1859,8 @@ class Scim {
     ['filter', 'attributes', 'excludedAttributes', 'sortBy',
      'sortOrder'].forEach((name) => {
       if (source[name] !== undefined && String(source[name]) !== '') {
-        params[name] = String(source[name]);
+        params[name] = name === 'filter'
+          ? this.filterText(String(source[name])) : String(source[name]);
       }
     });
     ['startIndex', 'count'].forEach((name) => {
@@ -4266,6 +4301,22 @@ class Scim {
                                         'published as ' +
             'bulk.maxPayloadSize in the ServiceProviderConfig).'));
         }
+        // AN OPERATION THAT WAITS FOR ITSELF (2026-12-22). scimmy resolves a
+        // `bulkId:` reference by awaiting the POST that carries that id, and
+        // awaits itself for ever when the two are one: the request never
+        // answered, and its unit of work never ended. A resource cannot
+        // refer to an id it does not have yet, so it is refused.
+        (Array.isArray(body && body.Operations) ? body.Operations : [])
+          .forEach((op: any, index: number) => {
+            if (op && typeof op.bulkId === 'string' && op.bulkId &&
+                JSON.stringify(op.data === undefined ? null : op.data)
+                  .indexOf(JSON.stringify('bulkId:' + op.bulkId)) >= 0) {
+              throw coded('STS-SCIM-0095', new SCIMMY.Types.Error(400,
+                'invalidValue', 'Operation ' + (index + 1) + ' of this ' +
+                'BulkRequest refers to its own bulkId, "' + op.bulkId +
+                '", which has no id until the operation is done.'));
+            }
+          });
         // ONE BATCH OF PERSON DELETES (#351): each operation is still applied
         // in order and answered with its own status, as section 3.7 requires,
         // and a delete's entry goes at once; what each deleted person held is

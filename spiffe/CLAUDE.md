@@ -1679,6 +1679,35 @@ up for a day would issue SVIDs under an expired authority. The rotation is
 `spiffe.retainedAuthorities` published — or, under the hierarchy, re-issues
 the SPIFFE Issuing CA under the Root, which leaves the bundle unchanged.
 
+**THE LISTENERS' OWN CERTIFICATE IS A SECOND JOB, `spiffe.listener-certificate`
+(2026-12-22)**, per process because a socket is: the certificate the SPIRE
+Server API and the Broker API present is minted at `listen()` for
+`spiffe.caTtl` and was renewed on a new Root alone, so a service up for a day
+presented an expired one until a restart. Past half its life it is replaced on
+the socket already bound (`refreshServerApiCredentials()`), signed by whichever
+authority is active. `tests/spiffe_renewal_and_listeners.js`.
+
+## What a page shows of other realms, and what a renewal reads again (2026-12-22)
+
+* **`GET /spiffe` and a realm's console show that realm's sockets and
+  connections** (`bindingsHere()`). Both drew every realm's, `/spiffe` to
+  anybody and the console to administrators confined to their realm. The
+  default realm's console keeps every realm's: its administrators are the
+  service's, and its table has a Realm column for it. `bindingsNow()` stays
+  whole for the pool and for `admin-core/protocol_endpoints.ts`, which filters.
+* **`RenewAgent` reads the agent again once the SVID is signed.** Signing
+  waits, and a ban or a delete landing in that wait was lost: the SVID was
+  handed out, and recording the renewal made the deleted agent again.
+  `AttestAgent` always read `recordAttestation()`'s answer; this now does.
+* **An assigned truststore that cannot be used refuses the kubelet and the
+  API server** (`OutboundTls.assignedCa()`, `STS-PKI-0336` where it holds
+  nothing). Both attestors went back to the CA file, or to the federation
+  family's anchors, with the bearer token on the request. **With nothing
+  assigned the CA file is held to the same rule** (`requiredCa()`):
+  `spiffe.k8sKubeletCaFile`, or the service account's `ca.crt` where it is
+  empty, refuses when it is missing or holds no certificate.
+  `tests/outbound_assigned_trust.js`.
+
 ## The description page is a static surface's shell (#584, 2026-10-12)
 
 `GET /spiffe` is this service's own documentation, at a path no specification defines, so #584 made it the description pages' shell (`common/description_pages.ts`, `common/CLAUDE.md` 3cl): the view in `data-sts-state`, drawn in the browser by `spiffe/web_spiffe_description.ts` from the `describeSpiffe` catalogs, with `/spiffe/description.js` — the one bundle the six description pages share — served on this family's own path. `?format=json`, or an `Accept` preferring JSON where the query names no format, answers the JSON form. The JSON form is the description document, to the byte as before; the shell's view adds the issuing authority's readiness and whether the main port is HTTPS, which `page()` read beside it (`page()`, `listenerRows()`, `methodRows()` and `esc()` went with #584). What is attested is still READ from the view, never asserted. The protocol endpoints beneath are not converted (#569's rule). `tests/description_pages.js` holds it.
@@ -1774,3 +1803,19 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## WHAT AN ATTESTOR PINNED IS WHAT IT CHECKS (2026-12-22)
+
+* **aws_iid**: the signer of the PKCS#7 must BE the pinned AWS certificate,
+  not merely carry a name that matches it, and an attach time that does not
+  parse is refused where a limit on it is set. The client cache's key names
+  the partition and the endpoint as well as the region.
+* **gcp_iit, azure_imds**: the keys and tenant ids are cached by the URL
+  they came from, so a change of setting, or another realm's, never reads
+  the last one's.
+* **A stored selector that cannot be read matches nobody.** It was dropped,
+  which left an entry asking for LESS than was written. It is kept with an
+  empty type and written back unchanged.
+* **A banned agent is never evicted** to make room: eviction forgot the ban.
+* **`validateJwtSvid()` needs a numeric `exp`**, and a `typ` that is JWT or
+  JOSE where there is one (`STS-SPIFFE-0037`; JWT-SVID sections 2 and 3).

@@ -2374,7 +2374,11 @@ class PepProxy {
           user: user, client_id: clientId, grant: 'xacml-pep',
           audience: audiences.length === 1 ? audiences[0] : audiences,
           auth_time: subject.authTime || undefined,
-          amr: subject.amr && subject.amr.length ? subject.amr : undefined
+          amr: subject.amr && subject.amr.length ? subject.amr : undefined,
+          // Conditional access's lifetime and scopes (#1396), as at every
+          // other door that issues one.
+          caRestrictions: (answer.conditionalAccess &&
+                           answer.conditionalAccess.restrictions) || null
         }) || '');
     } catch (e) {
       log.debug("Caught in PepProxy.issueToken(): " +

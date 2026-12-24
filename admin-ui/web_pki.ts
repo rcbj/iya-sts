@@ -822,7 +822,7 @@ class PkiPage {
                       t.text('consolePki.nsCommentTip')),
       self.textField(draft, 'pki_ns_comment', t.text('consolePki.comment'),
                      t.text('consolePki.freeText'),
-                     ' size="40" placeholder="Issued by IYA STS"')));
+                     ' size="40" placeholder="Issued by Iya-STS"')));
 
     cards.push(self.extCard(
       '<strong' + kit.tip(t.text('consolePki.anyOtherTip')) +
@@ -1509,6 +1509,7 @@ class PkiPage {
     html +=
       '<form method="post" action="/admin/pki">' +
       '<input type="hidden" name="action" value="build-scope">' +
+      '<input type="hidden" name="async" value="true">' +
       '<input type="hidden" name="scope" value="' + esc(scope.scope) + '">' +
       '<label' + kit.tip(t.text('consolePki.branchKeyAlgTip')) + '>' +
       t.html('consolePki.keyAlgorithm') + ' <select name="keyAlg">' +
@@ -1553,6 +1554,7 @@ class PkiPage {
           (one.certified.length
             ? '<form method="post" action="/admin/pki">' +
               '<input type="hidden" name="action" value="recertify">' +
+              '<input type="hidden" name="async" value="true">' +
               '<input type="hidden" name="scope" value="' + esc(scope.scope) +
               '"><input ' +
               'type="hidden" name="useCase" value="' + esc(one.id) + '">' +
@@ -2016,7 +2018,10 @@ class PkiPage {
       kit.frame((chain ? kit.warn(t.html('consolePki.replacesWarn'),
                         t.html('consolePki.replacesWarnTitle')) : '') +
       '<form method="post" action="/admin/pki">' +
+      // THE THREE ACTS THAT RUN AFTER THEIR ANSWER (#1651) say so: the
+      // console follows the run (`ConsoleRuntime.followRun()`).
       '<input type="hidden" name="action" value="build">' +
+      '<input type="hidden" name="async" value="true">' +
       '<label>' + t.html('consolePki.keyAlgorithm') +
       ' <select name="keyAlg">' +
         self.algorithmOptions(json, keyAlg, t, true) +

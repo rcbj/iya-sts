@@ -70,6 +70,7 @@
   "rowRequestsPer": "每個連線的請求數",
   "noLimit": "無限制",
   "rowMaxConnections": "最多開啟的連線數",
+  "rowMaxHeaders": "請求標頭上限（位元組）",
   "rowHttp2": "提供 HTTP/2",
   "rowHttp2Streams": "每個連線同時開啟的 HTTP/2 串流上限",
   "headInForce": "在此接聽程式上生效的設定",

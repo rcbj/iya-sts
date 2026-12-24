@@ -868,7 +868,7 @@ class AuthnApi {
                mirrors: op.mirrors, action: op.action || null,
                summary: op.summary, transaction: transaction };
     };
-    authn.answerJson(res, 200, { api: 'IYA STS sign-in',
+    authn.answerJson(res, 200, { api: 'Iya-STS sign-in',
       openapi: API + '/openapi.json',
       operations: OPERATIONS.map(listed).concat(registered.map(listed)) });
     log.debug("Leaving AuthnApi.index().");

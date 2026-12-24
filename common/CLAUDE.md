@@ -10,6 +10,7 @@ more than one family needs it, not because it felt general.
 | `xml_model.ts` | **AN XML FAMILY'S MODEL, AS THE CODE READS IT (#1579).** The one reader of the facts `models/lib/saml_lib.mjs` writes — a vocabulary's terms, a message's attributes and children in their order, a parameter set — over one or more generated files merged (`saml.json`; `ws.json` with `saml.json`, so an RSTR's assertion is held to SAML's own model). `term()`, `terms()`, `read()`, the writers' order (`attributes()`, `children()`, which throw on a part the model does not name) and `hold()`, which logs a gap under the family's code and answers the document unchanged; a fragment whose prefixes its document declares is held with them (`declarations`). `saml/saml_model.ts` and `ws-trust/ws_model.ts` are its instances. A leaf. |
 | `xml_format.ts` | **A DOCUMENT THIS SERVICE BUILT, INDENTED FOR A PERSON (rcbj, 2026-11-13).** `XmlFormat.indent(xml, log)`: one element a line, two spaces deeper than its parent, an element holding only text kept on its line and the text untouched. For documents this service writes with `Html.esc()`'d values and no comments, CDATA or mixed content (the WSDL); a caller's XML is parsed with xmldom instead. A static utility class. |
 | `subject_urn.ts` | **THE NAMES A LEAF GIVES ITS HOLDER, DEFINED ONCE (#1827, 2026-11-16).** `SubjectUrn`: the one table of `urn:sts:<form>:` prefixes (person, sa, application, federation, cell, device), `forPerson()`, `forHolder()`, `parse()` (bare or `URI:`), `namesIn()`, `namesPerson()`, `isServiceAccountForm()`, `sameHolder()`. A static utility class and a leaf (`bunyan`, `config`). See *3df*. |
+| `calendar_date.ts` | **`CalendarDate.exists()`: whether the day a written date names exists (2026-12-23).** `Date.parse('2027-02-31')` answers 3 March, so a date a caller or a person writes that decides something is asked about here before it is parsed: a UMA share's expiry, an access limit's window and interval, a verification's times and its document's dates. A static utility class. |
 | `csv_cell.ts` | **`CsvCell.of()`, EVERY CSV CELL THIS SERVICE WRITES (#2138).** A string whose first character is `=`, `+`, `-`, `@`, tab, CR or NUL gets a single quote in front (OWASP's CSV injection guidance, ASVS 5.0.0 1.2.10), then RFC 4180 quoting. A JavaScript number or bigint is never prefixed, so a negative count stays a number; the string `-5` is prefixed. Used by `report/formats.ts` and `passkey_report.ts`'s export; a new CSV writer uses it too. A static utility class. |
 | `pattern_safety.js` | **`PatternSafety.problem()`, THE BOUND ON A REGULAR EXPRESSION SOMEBODY ELSE WROTE (#2220, ASVS 5.0.0 1.3.12).** Too long (the caller's number), a backreference, or a quantifier on a group that is itself quantified or an alternation (`nestedQuantifier()`, the exponential shape on a backtracking engine) — read on the source text, erring towards refusing; compiling is the caller's question, in its dialect. Federation's `fedSubjectPattern`, XACML's regexp-match (save and evaluation), the two SPIFFE pattern settings (`config.js`'s `csvPatterns` rows) and an RFC 9396 type's schema patterns (`applications.js`'s `accessTypeWriteProblem()`). JavaScript, not TypeScript, because `config.js` reads it on the host. A static utility class with no logger. |
 | `image_metadata.ts` | **`ImageMetadata.stripped()`, A PUBLISHED IMAGE WITHOUT ITS METADATA (#2140).** The JPEG and PNG writers `profile_photo.ts` had (#719), moved here so the sign-in logo (`branding.ts`) uses them too, and a WebP writer for the logo. Each walks the container and keeps the listed segments or chunks; one it cannot walk answers null and the caller refuses. A JPEG ends at its FIRST end marker since #2140 (the last kept an appended MPF image and its EXIF), and an APP2 is kept only as an ICC profile. A library with no route, requiring only `helpers`, so 6a-brand and 6a-photo each require it without moving anything. A static utility class. |
@@ -59,6 +60,7 @@ more than one family needs it, not because it felt general.
 | `account_state.ts` | **A DISABLED ACCOUNT — THE ONE PLACE ONE IS DISABLED, ENABLED AND ASKED ABOUT (2026-09-17).** `pwdAccountLockedTime` on the person's entry, written by the console's Disable button, `POST /admin-api/users/disable` and SCIM's `active: false` alike; a disable ENDS everything the person holds through the same global logout. A LIBRARY (rule 3at) that finds `logout/logout.ts` in `require.cache` and never requires it. |
 | `registration_policy.ts` | **WHAT A REALM'S SELF-SERVICE SWITCHES ALLOW (#1395).** `decide()` and `admit()` are pure. The load-time `config.addWriteRule` refuses an administrative default. It does not require the directory. `creatableNames()` is `SELF_ASSERTED` (what a person asserts about themselves) within the catalogue, never the whole catalogue: a claim source (`title`, `employeeType`, ...) is an administrator's. `usernameProblem()` holds a username to ASCII and refuses reserved names folded by `usernameSkeleton()`. |
 | `registration_gate.ts` | **WHETHER `stsRegistrationStatus` BLOCKS AUTHENTICATION (#1395).** `blocks()` beside `accountDisabled` and `isDisabled`. It finds `ldap/ldap_server.js` in `require.cache` and never requires it. Absent status is not a block; **a lookup that throws IS** (fails closed). `clearDeletionRequest()` is what `account_state.ts`'s enable calls. |
+| `token_standing.ts` | **WHAT A VERIFIED ACCESS TOKEN STANDS ON NOW**: whether it is revoked, its account's state, its registration status and its sign-on session, each asked in the realm that ISSUED it, whichever realm the request is about. The one place a door that takes another realm's token asks them (`/admin-api`, `/report-api`). A token register that cannot be read, or a realm that is gone, is `unreadable`: 503. An account that cannot be read is refused as disabled and a session as ended (401); whether a token is revoked is asked of keys held in memory. |
 | `registration_lock.ts` | **ONE REGISTRATION ACT ON ONE PERSON AT A TIME, ON EVERY NODE (#1395's review).** A `registration.person` claim, `syncNow()` once held, given back after `commitThrough()`. The expiry and retention jobs and `/admin-api/registration` approve and reject take it and read the person again under it. |
 | `registration_jobs.ts` | **INCOMPLETE REGISTRATIONS EXPIRE, AND A REQUESTED DELETION WAITS (#1395).** Watcher `registration` on `stsMailVerified` advances `pending` and `pending-verification` when the address is newly verified, and does not start a session. Jobs `registration.expire` and `registration.deletion` delete through `usersAction` with `via: 'job'`, never `ldap.deletePerson`. A service account is skipped. `registrationExpiration` of 0 deletes nobody. The expiry job's interval is FIXED (five minutes) and each realm's setting is read inside the run; each candidate is deleted only under `registration_lock.ts` after `stillDue()` reads it again, and a deletion request on an account enabled again is cleared, not acted on. |
 | `outbound_tls.ts` | **WHETHER AN OUTBOUND REQUEST MAY BE PLAIN HTTP, AND WHETHER THE CERTIFICATE OF WHOEVER ANSWERS IS VERIFIED (#171, 2026-09-23)** — one policy for GNAP's push finish, SSF push, federation's back channels (and every requester that borrows them) and the XACML nudge, each handing in its three settings and two codes. A static utility class. See *`outbound_tls.ts`* below. |
@@ -67,6 +69,7 @@ more than one family needs it, not because it felt general.
 | `redirect_notice.ts` | **A PROTOCOL REDIRECT THAT LEAVES THIS SERVICE ASKS FIRST (ASVS 5.0.0 3.7.3, #2518).** `security.protocolLeavingNotice` (on in product, off in development) stops a browser document navigation to a registered relying party or a federation partner on a page that shows the address, with Continue and Cancel; the artifact is not delivered until Continue. Same-origin hops, and a client that sends no browser navigation headers, leave at once. **A Continue can be remembered (#2982)** while `security.leavingNoticeRemember` is on (default on in both modes): a box beside Continue, or a second button on a partner's form page, posts a ticket MACed under the CSRF key over the realm, the session and the address to `POST /authn/leaving` (registered by `authn.ts`, answered by `answerContinue()`), which keeps the ORIGIN on the sign-on session (`leavingRemembered`, at most 32, a union in `mergeSessionRows()`) and answers 303, or 307 so a partner's form reaches it unchanged; `holds()` then skips that origin for the session. Only a signed-in session is offered it; Cancel is never kept. The argument is the module's header. `tests/redirect_notice.js`. |
 | `web_leaving.ts`, `leaving_notice.ts` | **A LINK THAT LEAVES THIS SERVICE ASKS FIRST (ASVS 5.0.0 3.7.3, 2026-11-30).** `web_leaving.ts` puts one capture-phase click and auxclick listener on the document of the portal, the console, the reports application and the front page (`WebSurface`'s `leavingNotice` option; never wholly on the sign-in surfaces, whose wallet and partner links are a protocol's hand-off — there `WebSurface.start()` installs `installMarked()`, which holds only a link carrying `data-sts-leaving="ask"`: a client's `policy_uri` and `tos_uri` on the sign-in, step and consent screens (`authn/web_client_display.ts`) and the realm logo's `branding.logoLinkUrl` (`brandHeader()`), and asks for every outside site, the trusted hosts never read, so nothing is published there): a press on an http(s) link whose origin is not the page's, not in `data-sts-own-origins` and whose host is not in `data-sts-trusted-hosts` is held and a `<dialog>` shows the whole address as text, Cancel focused, Continue going where the link would (a new tab without an opener for `_blank`, a modified or middle click; a named target's window; an SVG link's `xlink:href` too). An Alt-click (save the link) and another scheme are left to the browser. No server route, so nothing on this origin redirects to a destination a request names. `leaving_notice.ts` draws the two attributes onto a shell whose spec says `leavingNotice: true` (the four surfaces above; never a sign-in screen, which would publish the trusted hosts to anonymous visitors for nothing), each only where it has a value: this service's other origins (`listener_map`, `global.publicBaseUrl`, `debugger.publicBaseUrl`), and THE OUTBOUND GATE'S LIST, `security.outboundAllowedHosts` (the one `federation_http.ts`'s `vetHost()` and `revocation_status.js`'s `hostAllowed()` hold), only while the realm's `security.leavingNoticeTrustsOutboundHosts` is on (off by default, so every outside site asks). **A Continue can be remembered (#2982)**: with `data-sts-leaving-remember="on"` (`security.leavingNoticeRemember`) the dialog has an unticked box that keeps the destination's ORIGIN in the tab's `sessionStorage`, one entry per realm, under the subject the runtime hands `install()` (anonymous where it knows nobody), at most 32, forgotten by the sign-out surface; a kept origin's link is left to the browser. Cancel is never kept, and only origins are stored. `tests/leaving_notice.js`. |
 | `sensitive_values.ts`, `web_mask.ts` | **SENSITIVE VALUES MASKED IN A USER INTERFACE UNTIL SOMEBODY ASKS (ASVS 5.0.0 14.2.6, 2026-11-30).** One mark, one carrier, one renderer, so no page masks by hand. **The mark** is on the data: `models/directory/names.tsp`'s `masked` list (beside `secret`; telephone numbers, `homePostalAddress`, the date and place of birth, `stsIdaVerification`), read through `ModelTables.names().masked`, plus a realm's custom attribute whose definition says `masked` (`attribute_policy.ts`, `stsAttributeMasked`). Names, usernames and addresses never. **The carrier** is `SensitiveValues.policy()`, answered as `masking` by `GET /admin-api/me` and `GET /account-api/me`; no page's answer changed and every API still carries the whole value. **The renderer** is `web_mask.ts`: `setPolicy()` once from `/me`, then `cell(name, values, drawn, { entry, t })` hides what the renderer drew behind a fixed-length mask (`•••• ••21`; a date or a short value wholly) and a Show button, and `install()` answers the button. The console's Show is asked first (`POST /admin-api/console/directory/reveal-value`, a form helper declared `writesNothing` and `readsOnly`, so reached with Admin Read and counted by the write budget in a bucket of its own, `SensitiveValues.reveal()`), which writes `directory.value-revealed` (who, entry, attribute, never the value) unless the entry is the caller's own; a refusal keeps it off the screen. **Masking keeps a value off the screen and does not withhold it from the browser**: the page, the APIs, the exports and the reports carry it, so the row records a Show pressed, not access to the data. The portal shows at once. `security.maskSensitiveValues` (per realm, on) turns it off. Exports are never masked. **A new renderer that draws a directory value by attribute name goes through `WebMask.cell()`** (or `WebKit.maskedValues()`, `fieldGridCell()`, `GroupsPage.attributeTable()`, which already do). `tests/sensitive_values.js`. |
+| `log_interval.ts` | **A FAULT THAT REPEATS WITH EVERY REQUEST IS LOGGED ONCE A MINUTE (#3301)**, with the count of the others, per error code: `LogInterval.due(code)` is null when this one is only counted. The refusal is still marked with its code, so every audit row names it. A leaf, no timer; `issuance_gate.js` (`STS-XACML-0363`) and the policy point ask it. |
 | `lingering_close.js` | **AN ANSWER SENT BEFORE AN UPLOAD HAS ALL ARRIVED, CLOSED WITHOUT A RESET (2026-09-26).** `arm(req, res)` in place of `res.set('Connection', 'close')`: after the answer is flushed the socket half-closes and discards what the client is still sending (until it closes, 5 s idle or 30 s), instead of node's immediate destroy — which, with unread data in the buffer, sends a TCP RESET that throws away the answer the peer had not read. The risk upload routes and `request_pool.js`'s early-answer path use it, and **since 2026-09-27 `request_worker.ts` arms it for every dispatched request**: the front asks each for `Connection: close` (#77), so any early answer — a refusal, a 404, a sign-out with no session — closed a socket the front was still writing, and the answer was lost to `write EPIPE` and a 502 (`STS-WORKER-0030`; 17 in 2000 races measured, none armed). A LEAF over `config`. |
 | `http2_express.ts` | **EXPRESS 4 ON AN HTTP/2 REQUEST, FOR THE TWO APPS THIS SERVICE BUILDS AND NO OTHER (#407, 2026-10-19).** `adapt(app)` gives one app an own `lazyrouter` — express 4's: the router, the query parser, then an `init` that is express's six lines with the request's and response's prototypes chosen by protocol (express's methods over `Http2ServerRequest`/`Http2ServerResponse` for HTTP/2; express's own for HTTP/1.1). `common/app.js` adapts the shared app and `debugger/debugger_server.ts` its own; **nothing on the express module changes**, which is why it replaced the `http2-express` package #703 first used: that replaced `express.application.lazyrouter` for every app in the process. The same `init` writes `host` from `:authority` and refuses 400, `STS-HTTP-0024`, a request whose two name different hosts (RFC 9113 section 8.3.1; default port and case are not a difference); `hostProblem()` is asked again by `request_pool.proxy()` and the debugger's API proxy. **And an HTTP/2 response's `write()` and `end()` hand a chunk over 64 KiB to the stream a slice at a time, each after `drain` (#1725)**: `res.send()` gave node's stream a 6.5 MB `/admin-api/openapi.json` whole, two of them passed the session's `maxSessionMemory` (10 MB), node refused every new stream on the connection ENHANCE_YOUR_CALM and then tore the session down, and a body whose headers had arrived never ended. `writableEnded` and `finished` read true from the `end()` call; a small body and HTTP/1.1 are node's and express's own. `tests/http2_large_body.js`. A static utility class over node, express and the error-code table, so the pool may require it. |
 | `http2_framing.ts` | **AN HTTP/2 BODY WITH NO `content-length` IS STILL A BODY (#407).** `markFramedBody()`, on each TLS HTTP listener's `request` event ahead of the app, adds `transfer-encoding: chunked` to an HTTP/2 request whose HEADERS did not end the stream and that sent no length, so body-parser's `hasBody()` reads it. **The header is SYNTHETIC and exists only on this service's side**: HTTP/2 forbids `transfer-encoding` (RFC 9113 section 8.2.2) and no client sent it — it is what the request pool forwards to a worker as the chunked body node's client sends there anyway, so it is real on that HTTP/1.1 hop and nowhere else. **It also appears in anything that captures `req.headers`** (the call log, the debugger's capture, a test echo) as though the client had sent it; read it there as "framed by HTTP/2", never as a client's request header. |
@@ -7844,8 +7847,10 @@ is duplicated.
   service principal that is not the identifier names the same choice.
 * **`roles.dynamicSelection`**, with `appDynamicRoleSelection` overriding it,
   turns the box, the offer, the requirement and the carrying off together
-  (`role_eligibility.ts`'s `selectionOn()`; `selectedFor()` asks it per
-  application).
+  (`role_eligibility.ts`'s `selectionOn()`; `selectedFor()` asks
+  `carriesFor()` per application). **A switch that cannot be read is answered
+  by who asks (#3301)**: in product a required role is still asked for, and in
+  neither mode is a stored choice carried.
 
 ## `setId` IS THE THIRD THING THE TOKEN REGISTRY IS TOLD OUT OF BAND (2026-09-05)
 
@@ -8895,6 +8900,13 @@ argument; what a maintainer needs:
 
 `tests/data_key_usage.js` holds it.
 
+**A caller that can wait asks first (#3293).** `holdsEncryptions()` says whether
+this process may seal so many values now, and `reserveEncryptions()` waits for
+the store. `used_assertions.js` does both before it seals a claim: a process
+that did not make the realm's key has only its advance at first, and a burst of
+claims passed it and was refused. **Nothing may be awaited between the question
+and the seal**, or everybody who asked counts the same encryptions as theirs.
+
 ### WHAT THE CONSOLE AND THE API SHOW AND DO (#391 P5)
 
 rcbj's P5 list: the KEK provider (never the key), every DEK's id, scope,
@@ -9889,6 +9901,24 @@ Retry-After (`isBusyRefusal()`). And `buildScope()` asks `scopeBuildChecks()` �
 the listener-loadable key, the algorithms, the process chain, the lifetimes —
 BEFORE the queue, so a body refused for what it asks for is answered at once.
 `tests/pki_build_wait.js` holds all three.
+
+**THE ROOT'S LIST IS ON THE SERVICE ROW, WHATEVER SCOPE A CALLER NAMES
+(#3228)**: every function of `pki_revocation.js` that takes a scope and an
+authority goes through `owningScope()`, or a realm named with `root` reads and
+writes a row the Root's CRL never does. `admin_scope.ts` keeps both acts on
+that list a service administrator's. **What earlier releases left on another
+row is looked at by the front process's start (`adoptRootRevocations()`; rcbj,
+2026-12-24)**, after the listener is bound and whatever `pki.autoBuild` says.
+The default realm's row and the process branch's could only be written by a
+service administrator, so those entries go on the Root's list with their own
+date and reason, an `admin.change` audit row each, `STS-PKI-0339`. Any other
+realm's are only named (`STS-PKI-0338`): its own administrator could have
+written them. One node at a time, by a claim of the global tier
+(`tiers.ROOT_REVOCATIONS_SCOPE`), caught up first; the audit rows go with the
+change and not with its commit. A hold leaves its old row once the Root's list
+has committed, and `release()` takes it off that row too, or a released hold
+would come back at the next start. A failure is `STS-PKI-0340` and never stops
+one.
 
 **CRL NUMBERS ACROSS NODES** — `pki_revocation.js`'s `agreedCrlNumber()` advances
 the clock-based candidate in `cluster/cluster_counters.js` wherever a shared
@@ -13680,7 +13710,7 @@ project's own `--sync-manifests` carries `sts` in its manifest list and rewrites
 `sts/package.json` to the PARENT's version. That checkout is this repository, so
 after a parent sync the two say different things — which is correct: they answer
 *which release of the debugger is this submodule pinned into* and *which release
-of IYA STS is this*, and those are different questions. `--check-manifests`
+of Iya-STS is this*, and those are different questions. `--check-manifests`
 here checks this tree only, and `../id-proto-debugger/sts` is read-only forever.
 
 ### The rest of the root file's *Versioning*
@@ -18352,7 +18382,7 @@ specification's endpoint is never converted**.
 | `web_webauthn.ts` (`WebWebAuthn`) | Base64url and a WebAuthn credential's JSON form (#571), shared by the portal's ceremonies (`portal/web_portal_webauthn.ts`) and the sign-in surface's — the screen's passkey and, since #572, the passkey step (`authn/web_authn.ts`). Since #2220 `missing(navigator, window, call?)` and `missingText(t)` (`browser.noPasskeys`), asked before the portal's ceremonies and the console's passkey upgrade. |
 | `web_browser_check.ts` (`BrowserCheck`) | **The first script every shell runs (#2220), and the one `web_` module in ECMAScript 5**: `var` and functions, no class (ES5 has no class syntax and esbuild lowers none to it), bundled by `build-typescript.sh` with `--target=es5` into `common/browser-check.js` and served by `public_assets.ts` at `/web/browser-check.js`. `missing(w)` names `fetch`, `Promise`, `TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams`, `history.pushState` and ECMAScript 2022 (`Object.hasOwn`, `Array.prototype.at` stand in, since `eval` is refused); `run()` shows the shell's notice, names what is missing, and marks `<html data-sts-unsupported="1">`, which every entry asks through `WebPage.browserFellShort(document)` before it starts — and listens until `DOMContentLoaded` for a `SyntaxError`, a bundle this browser cannot parse. It draws no words: the server drew them. `tests/browser_support.js` A, B. |
 | `web_clipboard.ts` (`WebClipboard`) | A Copy button's one copy (#2220): `copy()` through `navigator.clipboard`, falling back to a selected hidden text area and `execCommand('copy')` (the console's since its start), and `copyFrom()`, which says on the button in the page's language whether it copied (`browser.copied`, `browser.copyFailed`, and `copyFailed.hint` as the title). The console's and the portal's buttons. |
-| `web_page_state.ts` (`WebPageState`) | A page's forms' CHOICES across a sign-in that leaves it (#508's three functions, moved from the console by #2220): `keepsField()` (checkboxes, radios and selects only — never typed text, a password, a file, a hidden field or anything named for a secret), `formSnapshot()`, `restoreForms()`, and `save(env, key, facts)` / `take(env, key, facts)` around them, `take()` answering `none`, `other` (another person) or `restored`. The console keeps its own statics as delegates; the portal and the reports application save in `leaveForStepUp()` and put back after their callback. |
+| `web_page_state.ts` (`WebPageState`) | A page's forms' CHOICES across a sign-in that leaves it (#508, shared with the portal and the reports application since #2220): `save(env, key, facts)` before the page leaves and `take(env, key, facts)` after the callback, both asynchronous. `keepsField()` decides what may be kept (checkboxes, radios and selects only — never typed text, a password, a file, a hidden field or anything named for a secret), and only what the person CHANGED is. **A choice goes back only into the form it was made in**: until 2026-12-24 a form was found by its place and address, and a choice could appear in another form. `identityOf()` is a salted SHA-256 of the address, the marks and every field as drawn, hidden ids among them and `csrf_token` left out; the values are not stored, a form drawn with a secret has none, and one of two forms that are the same is not guessed at, also where only one of them is left. `take()` answers `none`, `other` (another person), `restored` or `unplaced` (some choice was not put back, which the page says with the count). `tests/form_choices.js`. |
 | `web_limits_form.ts` (`WebLimitsForm`) | A right's limits as controls a person may lower (#576): the markup `limits_form.ts`'s `controls()` drew for GNAP's approval page, the portal's absent-owner approvals and the consent screen, moved here so the consent screen's renderer draws it in the browser from the rows its view carries. `LimitsForm.controls()` hands its work to it with `AccessLimits.rows()`; `lowered()`, which reads the controls back, stays on the server. English, as it always was. |
 | `web_outcome.ts` (`WebOutcome`) | The one renderer of an error or outcome page (#580): a heading, what was refused (`.bad`), why (a paragraph, or the steps' `.err` box), notes (`.meta`, markup the caller built) and the ways on, the ids the caller's. Words are the caller's — a refusal's English (#539's decision 6), escaped here. The federation pages' refusals and 404s draw through it, and the emailed factor's `end` page (#573) does to the bytes it drew before. |
 | `web_description.ts` (`WebDescription`), `web_description_pages.ts`, `web_description_surface.ts`, `description_pages.ts` (server) | The protocol families' description pages (#584): `/saml2`, `/saml11`, `/xacml`, `/ssf`, `/scim`, `/spiffe`, each a path no specification defines. The kit draws what the six share — a table, a list, a note, a link, and `rich()`/`linked()`, a catalog message whose sentence holds a link or a run of `<code>` (a raw slot between `\uE010`/`\uE011`, which no catalog may carry) — and each family's renderer is beside its server module (`saml/web_saml_description.ts`, `xacml/`, `ssf/`, `scim/`, `spiffe/`), words from a namespace of its own (`describeSaml2` … `describeSpiffe`), the description document's values English. `DescriptionPages` answers the JSON form (`asksForJson()`: the family's `?format=` where the query names one, else an `Accept` preferring JSON — the four documents to the byte as before, SAML's view new), the shell carrying the view, and the script. **ONE bundle, SIX paths**: the renderers are the small part of a runtime the six share, so one surface and one bundle (#570's decision 2), served at `<family>/description.js` because each family is a hosted application a realm may put on its own listener (#472); `/xacml`'s copy is behind the XACML gate, as the page is. |
@@ -20057,8 +20087,16 @@ The table is `sts_transactions`, one writer for the service
 (`persistence/CLAUDE.md`, the GLOBAL tier). The four sweeps are cluster
 jobs — `transactions.expire`, `transactions.purge-body`,
 `transactions.retire-pending` and `transactions.purge-tombstone` — and
-they are in `tiers.js`'s `GLOBAL_JOBS`. Off a database they no-op; a read
-still treats an expired row as expired.
+they are in `tiers.js`'s `GLOBAL_JOBS`. Without a database they sweep the
+in-process map, which nothing else empties; a read still treats an expired
+row as expired.
+
+**The realm an identifier acts in is part of its `operation`**
+(`operationHere()`, 2026-12-23): `<operation>@<realm>` where that is not the
+realm of the caller's token, because a service administrator's one token acts
+in every realm. `realm` stays the token's, which the live cap, the status and
+the revoke are counted by. **A cookie caller's status and revoke are its
+session's**: before sign-in every browser has the one arrival subject.
 
 **What #2482 changed, and why.** A 1.1.x store gets the table from the
 1.1.0 upgrade scripts (they used to leave it out, and the MariaDB one
@@ -20143,3 +20181,47 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## NOTHING INSIDE A ds:Signature IS READ AS ANYTHING ELSE (2026-12-22)
+
+**An enveloped signature does not cover itself**, so whatever a document
+puts inside its `ds:Signature` is unsigned while the document still
+verifies. A reader that then looks an element up by name can find that one
+first. `crypto.js`'s `verifyXmlSignature()` refuses a signature carrying any
+element that is not a signature's own (`strangerInSignature()`,
+`STS-KEYS-0267`): the names listed in `SIGNATURE_PART_NAMES`. A new KeyInfo
+form owes a name there.
+
+**The other half is the reader's**: take what is acted on from the element
+the verifier returned, never from the document again.
+`tests/xml_signed_element_reads.js` holds both.
+`verifyWsSecuritySignature()` and `verifyWsSecurityHmac()` need no such
+refusal: they check each part by its POSITION in the envelope, and what sits
+in the signature is at none of them.
+
+## A PRIVATE KEY PASTED WITH ITS CERTIFICATE GOES NOWHERE (2026-12-22)
+
+`encryptElement()` named the recipient by its certificate's PEM with the
+armour taken off, so a private key pasted beside the certificate went out in
+`ds:X509Certificate` of every encrypted SAML, WS-Trust and WS-Federation
+token. It writes the certificate it READ, re-encoded. **A certificate that
+leaves this service is re-encoded from the parsed one, never cut out of the
+text somebody gave.** `applications.js` refuses a private key on any attribute
+that is not sealed or withheld (`privateKeyPasteProblem()`, `STS-REG-0382`),
+at a create and an edit. A write over the LDAP socket is not checked there,
+and a value stored earlier stays on its entry until somebody replaces it: the
+key in it was exposed and needs replacing. `tests/recipient_private_key.js`.
+
+## One device per key, on every node (2026-12-23)
+
+`devices.create()` and `addKey()` look for a key and then write the entry, and
+another node may do the same in between. A door calls `createAsync()` or
+`addKeyAsync()`, which take a lock of the owner, the device and each key, in one
+order (`underLock()`, `STS-DEVICE-0055` to `0057`). The lock is
+`holder_lock.js`'s, whose `create()` takes the scope, times, codes and sentences
+of another kind of lock. `tests/shared_register_locks.js`.
+
+The `device-vendors` truststore holds only the roots of the platform whose
+statement is checked (`context.variant`). `registrationText()` in
+`applications.js` leaves a registered client's secret and registration access
+token out of the stored document, which is withheld as well.
