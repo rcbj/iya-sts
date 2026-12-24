@@ -14985,10 +14985,10 @@ class AdminApi {
   /**
    * The same for a GROUP the owner owns (rcbj, 2026-12-19): the write
    * changes only `member`, `uniqueMember` and `memberUid` of one entry in
-   * this realm's `ou=groups`; the group is not a console roster group (the
-   * Security Administrator's included, which `ownership.protectionOf()`
-   * does not name), the person owns it now and it is open to its owners
-   * now. A fact that cannot be read answers no.
+   * this realm's `ou=groups`; the group is not a console roster group
+   * (asked by DN, beside `ownership.protectionOf()`, which names the
+   * three of them too), the person owns it now and it is open to its
+   * owners now. A fact that cannot be read answers no.
    *
    * @param username - the token's subject
    * @param dn - the entry's DN

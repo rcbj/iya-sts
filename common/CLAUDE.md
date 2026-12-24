@@ -18641,8 +18641,8 @@ owning to holding this service's permissions are closed as a FACT:
 * a role that is built in or native, or that authorizes a permission no owner
   may come to hold — this service's protected scopes, the native roles' and
   the owner roles' — since its owner could otherwise add themselves;
-* a group this service grants through by its NAME (the console rosters,
-  `roles.remotePepGroup`, `roles.xacmlUserGroup`), or a member of such a role;
+* a group this service grants through by its NAME (`roles.js`'s
+  `GROUP_SETTINGS`), or a member of such a role;
 * one of this service's own applications (`applications.isInternalIdentifier()`
   — the console's, the portal's, the management API's, the debugger's), one
   that is a member of such a role, or one DECLARING a protected scope — its
