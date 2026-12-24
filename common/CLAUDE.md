@@ -8886,6 +8886,12 @@ argument; what a maintainer needs:
   `unionDekRows()` only ever raise `reserved`. **A `cluster_counters` advance
   was the obvious primitive and is not one**: it is a raise-to, not an add,
   so two processes reserving from one reading would overlap and undercount.
+* **A SEAL THAT ANSWERED NULL HAS THREE CAUSES, AND `sealProblem()` NAMES THE
+  ONE** (#3028), as a clause for the refusal an administrator reads.
+  `persists()` is asked of the ambient realm's mode and the key-encryption key
+  is the process's, so a product realm in a service started in development
+  must seal and has nothing to seal with. Ask it straight after the `seal()`,
+  with no await between. `krb5_person_keys.ts` and `krb5_trusts.ts` do.
 * **A SEAL TAKES ONE ENCRYPTION FROM WHAT THIS PROCESS HOLDS**
   (`sealingDek()`, in `seal()`, `sealRow()` and `reseal()`): a block (the
   creator of a key holds its first), else an advance of at most 64 (or a

@@ -7301,6 +7301,36 @@ function sealWasRefused() {
   return lastSealRefused;
 }
 
+// `persists()` is asked of the AMBIENT REALM and the key-encryption key is the
+// PROCESS's, read once at start. So a realm in product mode inside a service
+// started in development mode must seal what it stores and has nothing to seal
+// it with (#3028): "could not be encrypted" alone sent an operator to look for
+// a broken key where there is none.
+/**
+ * Why the last `seal()` answered null, as a clause for an administrator.
+ *
+ * Asked straight after the `seal()` that failed, with no await between them.
+ *
+ * @returns the cause, with no full stop
+ */
+function sealProblem() {
+  log.debug("Entering sealProblem().");
+  let why = 'the key-encryption key did not encrypt it, and the service log ' +
+            'says why';
+  if (!kek) {
+    why = 'this service was started without persisted keys and so holds no ' +
+          'key-encryption key, while this trust realm stores a key only ' +
+          'encrypted. Start the service itself with persisted keys ' +
+          '(global.mode=product, or keys.source=persisted) and a ' +
+          'key-encryption key';
+  } else if (lastSealRefused) {
+    why = 'no encryptions are left under the data key until more are ' +
+          'reserved. Try again in a moment';
+  }
+  log.debug("Leaving sealProblem().");
+  return why;
+}
+
 // ---------------------------------------------------------------------------
 // WHAT A SEALED VALUE IS OPENED AS (2026-12-02).
 //
@@ -10751,6 +10781,7 @@ module.exports = {
   reserveEncryptions: reserveEncryptions,
   holdsEncryptions: holdsEncryptions,
   sealWasRefused: sealWasRefused,
+  sealProblem: sealProblem,
   reservationOutage: reservationOutageOf,
   encryptionsArriving: encryptionsArriving,
   reserveForSlots: reserveForSlots,

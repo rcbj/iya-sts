@@ -524,6 +524,12 @@ refused.
   key in both modes, and the acceptor prefers a stored key for its own SPN over
   `krb5.servicePassword` — which is how the acceptor in product mode gets a key
   without a password printed anywhere.
+* **A realm in product mode needs a service that keeps its keys.** The
+  key-encryption key belongs to the whole service and is read when it starts. A
+  service started in development mode holds none, so a product realm inside it
+  refuses to store a Kerberos key or a trust, and the refusal says so. Start
+  the service itself with persisted keys: `global.mode=product`, or
+  `keys.source=persisted`, with a persistence store and a key-encryption key.
 * **The acceptor's own SPN is keyed this way by itself in product mode**
   (2026-10-12). Where `krb5.servicePassword` is empty or the published
   default, the service makes a random key for `krb5.servicePrincipal` at the

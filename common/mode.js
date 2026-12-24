@@ -4228,6 +4228,34 @@ const REQUIREMENTS = [
              'ignored. The prefix is applied once, by the process holding ' +
              'the socket.',
     where: 'common/cookie_wire.ts' },
+  // #2491. A default and not a predicate: a realm may store another value.
+  { id: 'transaction-identifiers',
+    what: 'A marked operation needs a transaction identifier of its own',
+    development: 'transactions.enforce is warn by default: a marked ' +
+                 'operation sent without an Iya-Transaction-ID runs, and ' +
+                 'the audit log records transaction.missing. An identifier ' +
+                 'that is sent is redeemed once, and a second use is ' +
+                 'refused.',
+    product: 'transactions.enforce is on by default: a marked operation ' +
+             'sent without an Iya-Transaction-ID is refused with 400 and ' +
+             'nothing is done. An administrator may set warn or off in a ' +
+             'realm, and a store upgraded from 1.1.x keeps warn until ' +
+             'somebody changes it.',
+    where: 'common/transactions.ts, common/config.js' },
+  // #2518 (ASVS 5.0.0 3.7.3). A default too.
+  { id: 'protocol-leaving-notice',
+    what: 'A protocol redirect that leaves this service asks the person ' +
+          'first',
+    development: 'security.protocolLeavingNotice is off by default: the ' +
+                 'browser goes to the relying party or the federation ' +
+                 'partner at once.',
+    product: 'security.protocolLeavingNotice is on by default: a browser ' +
+             'that would leave stops on a page that shows the address, ' +
+             'with Continue and Cancel, and nothing is delivered until ' +
+             'Continue. A program that sends no browser navigation headers ' +
+             'is sent on, and so is an address of this service. An ' +
+             'administrator may turn it off in a realm.',
+    where: 'common/redirect_notice.ts, common/config.js' },
   // #1450 (ASVS 5.0.0 8.2.1).
   { id: 'access-decisions-fail-closed',
     what: 'An access decision that cannot be made is a refusal',
@@ -4368,20 +4396,26 @@ const REQUIREMENTS = [
              'it MUST NOT be used). A confidential client is unaffected.',
     where: 'oauth-oidc/oauth2.ts' },
   { id: 'introspection',
-    what: 'A caller of /oauth2/introspect authenticates',
+    what: 'A caller of /oauth2/introspect authenticates, and hears only ' +
+          'of tokens meant for it',
     development: 'An RFC 7662 JSON introspection answers anybody who holds ' +
                  'the token string, with no client credential. An RFC 9701 ' +
                  'JWT response (Accept: application/token-introspection+jwt) ' +
                  'is the exception in both modes: its aud names the resource ' +
                  'server that asked, so that caller must authenticate as a ' +
                  'client with a credential on file, and is refused 400 ' +
-                 'invalid_client otherwise.',
+                 'invalid_client otherwise. Such a caller is held to what ' +
+                 'product holds it to: a token that is not meant for it is ' +
+                 'answered active: false.',
     product: 'Every introspection request must authenticate as a client ' +
              'with a credential that verifies — client_secret_basic or post, ' +
              'a client assertion, or an RFC 8705 certificate — and is ' +
              'refused ' +
              '401 invalid_client otherwise (400 for a JWT request, RFC 9701 ' +
-             'section 5).',
+             'section 5). It is told of a token issued to itself, one whose ' +
+             'aud names it, and an access token for this service\'s own ' +
+             'resources. Any other token, and a refresh token of another ' +
+             'client, is answered active: false, as an invalid one is.',
     where: 'oauth-oidc/oauth2.ts, oauth-oidc/introspection_jwt.ts' },
   { id: 'revocation',
     what: 'A caller of /oauth2/revoke authenticates, and revokes only its ' +

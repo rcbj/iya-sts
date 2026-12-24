@@ -1257,8 +1257,8 @@ class Krb5Trusts {
     if (!attributes) {
       log.debug("Leaving Krb5Trusts.store(). Could not seal.");
       return { ok: false, errors: [{ code: 'STS-KRB-0223', message: 'the ' +
-        'trust keys could not be sealed (no key-encryption key), so the ' +
-        'record was not written' }] };
+        'trust keys could not be encrypted, so the record was not ' +
+        'written: ' + this.deps.keystore().sealProblem() }] };
     }
     if (!this.writeEntry(checked.record.partnerRealm, attributes)) {
       log.debug("Leaving Krb5Trusts.store(). The directory refused.");
