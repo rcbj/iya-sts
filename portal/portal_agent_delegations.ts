@@ -28,6 +28,11 @@
 // so in its history (`suspendedThrough()`), and an administrator resumes it.
 // One suspended before the history said which door is not the person's either.
 //
+// WHAT IS ASKED EACH TIME is the policy's answer and no rule of this page's.
+// A delegation that asks for no approval does not end the asking: the realm's
+// policy may want one for an operation, and so may another link of a chain.
+// The page of one delegation names the operations that policy asks about.
+//
 // The history a person reads says whether each change was theirs. It does not
 // name the administrator who made one that was not.
 // ---------------------------------------------------------------------------
@@ -71,6 +76,8 @@ interface DelegationDeps {
   authority: () => Json;
   directory: () => Json;
   setting: (key: string) => Json;
+  question: () => Json;
+  verdicts: () => Json;
   errorCodes: { codeOf(target: object): string; tag(code: string): string };
 }
 
@@ -110,6 +117,8 @@ class PortalAgentDelegations {
       authority: (): Json => require('../common/delegator_authority'),
       directory: (): Json => require('../ldap/ldap_server'),
       setting: (key: string): Json => require('../common/config').value(key),
+      question: (): Json => require('../common/agent_question'),
+      verdicts: (): Json => require('../xacml/agent_verdicts'),
       errorCodes: require('../common/error_codes')
     };
   }
@@ -337,6 +346,40 @@ class PortalAgentDelegations {
   }
 
   /**
+   * The operations of a live delegation the realm's policy has a person
+   * approve each time, whatever the delegation says. Empty is no promise: a
+   * delegation may list no operations, and what the policy says may not be
+   * known now.
+   *
+   * @param row - the person's relationship
+   * @returns the operations, of the first page of them
+   */
+  private approvedEachTime(row: Json): string[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.approvedEachTime().");
+    const resource = String([].concat(row.resources || [],
+                                      row.audiences || [])[0] || '');
+    const operations: string[] = (row.operations || []).slice(0, PER_PAGE);
+    let out: string[] = [];
+    if (this.statusOf(row) === 'active' && resource && operations.length) {
+      try {
+        out = this.deps.verdicts().approvedEachTime(
+          this.deps.question().gather({ agentId: row.delegate,
+            relationshipId: row.id, door: 'portal' }),
+          operations.map((one) => ({ operation: one, resource: resource })))
+          .map((one: Json) => String(one.operation));
+      } catch (e) {
+        // The page then says only what may ask.
+        log.debug("Caught in PortalAgentDelegations.approvedEachTime(): " +
+          ((e && (e as Error).message) || e));
+      }
+    }
+    log.debug("Leaving PortalAgentDelegations.approvedEachTime(). " +
+      out.length);
+    return out;
+  }
+
+  /**
    * One delegation and what its agent passed on, at most a page of it.
    *
    * @param row - the person's relationship
@@ -362,6 +405,7 @@ class PortalAgentDelegations {
     const view = {
       kind: 'delegation',
       delegation: this.shown(row),
+      approvedEachTime: this.approvedEachTime(row),
       onward: onward.slice(0, PER_PAGE).map((one) =>
         Object.assign(this.shown(one), {
           by: one.delegator, byName: this.nameOf(one.delegator),
@@ -639,7 +683,8 @@ class PortalAgentDelegations {
             return self.asPerson(ctx, res, caller, 'list', '',
               function (): unknown {
               return ctx.json(res, HttpStatus.OK, { kind: 'delegation',
-                delegation: null, onward: [], onwardMore: false });
+                delegation: null, approvedEachTime: [], onward: [],
+                onwardMore: false });
             });
           }
           return self.asPerson(ctx, res, caller, 'read', id,

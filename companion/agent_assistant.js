@@ -73,6 +73,7 @@ const ID_TOKEN = "urn:ietf:params:oauth:token-type:id_token";
 const ID_JAG = "urn:ietf:params:oauth:token-type:id-jag";
 // What the lab's gateway answers while a person has not approved a call.
 const PENDING = "approval-pending";
+const NOT_ASKED = "not-asked";
 const PEER = { type: "object", required: ["message"],
                properties: { message: { type: "string" } } };
 
@@ -309,6 +310,7 @@ class AgentAssistant {
         step.ok = !!listed.result;
         step.error = listed.error ? String(listed.error.message || "refused")
           : "";
+        step.reason = String(((listed.error || {}).data || {}).reason || "");
         ((listed.result || {}).tools || []).forEach(function (tool) {
           step.names.push(tool.name);
           run.offered.push({ name: tool.name, place: place.name,
@@ -623,6 +625,16 @@ class AgentAssistant {
           messages: [{ role: "user", content: asked.message }],
           until: now + CompanionProperties.LAB_RUN_TTL_MS };
         await this.open(run);
+        const unasked = run.steps.filter(function (one) {
+          return one.reason === NOT_ASKED;
+        })[0];
+        if (unasked) {
+          // The model would say that there is no such tool.
+          run.answer = unasked.error;
+          log.debug("Leaving AgentAssistant.run(). Not asked.");
+          return { status: HttpStatus.OK,
+                   body: AgentAssistant.told(run, "failed") };
+        }
       }
       const body = await this.go(run);
       log.debug("Leaving AgentAssistant.run(). " + body.status);

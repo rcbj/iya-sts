@@ -39,6 +39,9 @@ class OauthOidcProperties {
   static readonly SLICE = 100;
   // oauth-oidc/authorization_revocation.ts
   static readonly SLICE_CLAIM_MS = 2 * 60 * 1000;
+  // oauth-oidc/authorization_revocation.ts: the most rows of one client name
+  // read to say how many tokens it holds.
+  static readonly HELD_ROWS_MAX = 1000;
   // oauth-oidc/authorization_revocation.ts
   static readonly DRAIN_EVERY_MS = 5000;
   // oauth-oidc/authorization_revocation.ts

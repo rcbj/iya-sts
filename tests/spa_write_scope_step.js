@@ -306,6 +306,27 @@ async function run(t) {
             'read scopes only', asked.join(' '));
   }
 
+  // 1b. A step that has to meet an `acr` asks for it, fresh, and only when
+  // the person has pressed the bar's button; the bar says why (#3028).
+  const strong = browser('/portal/agent-approvals', apiNaming(''),
+    { sub: 'urn:uuid:alice', scope: 'openid account:read account:manage' });
+  const asks = new PortalRuntime(strong.env);
+  signedIn(asks);
+  const stepped = asks.stepUp(ORIGIN + '/account-api', ['account:manage'],
+    true, { acrValues: 'phr', message: 'Use your passkey.' });
+  await until(function () { return !!asks.stepActions; });
+  const bar = asks.stepActions;
+  t.check(strong.opened.length === 0 && bar && !!bar.open,
+          '1b. no window opens before the person has read why');
+  bar.open();
+  const wants = new URL(strong.opened[0]).searchParams;
+  t.check(wants.get('acr_values') === 'phr' &&
+          wants.get('prompt') === 'login' && wants.get('max_age') === '0',
+          '1b. the window asks for a fresh sign-in of that strength',
+          strong.opened[0]);
+  answerStep(strong, strong.opened[0], { code: 'c', iss: ORIGIN });
+  t.check(await stepped === true, '1b. and the write token is held');
+
   // 2-4. The console's write, refused for admin:write, stepped silently.
   const a = browser('/admin/users', apiNaming('admin:write'),
     { sub: 'urn:uuid:alice',

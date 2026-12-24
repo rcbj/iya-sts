@@ -355,6 +355,7 @@
   "endpoints.route./admin-api/registration/:action.name": "Approve or reject a self-registration",
   "endpoints.route./admin-api/registration/links.name": "Linked provider subjects",
   "endpoints.route./admin-api/registration/links/:action.name": "Revoke a linked provider subject",
+  "endpoints.route./admin-api/agents/clientTokens.name": "Tokens a client would lose",
   "endpoints.route./admin-api/agents/:action.name": "Agent acts",
   "endpoints.route./admin-api/agent-delegations.name": "Agent delegations",
   "endpoints.route./admin-api/agent-delegations/:action.name": "Agent delegation acts",

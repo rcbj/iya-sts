@@ -627,6 +627,7 @@
 "step.blocked": "This change needs your permission. Open the window to give it.",
 "step.signIn": "Sign in to make this change.",
 "step.fresh": "This change needs you to sign in again.",
+"step.passkey": "This needs your passkey or security key. Press Continue to use it. Nothing is sent if you cancel.",
 "step.open": "Continue",
 "step.cancel": "Cancel",
 "step.refused": "Permission to make this change was not given: ",

@@ -24,6 +24,12 @@
 // A TOOL THERE IS NOT IS REFUSED AS ONE THE REALM DOES NOT PERMIT, in the
 // same words, so that a guess at a name tells the caller nothing.
 //
+// NO ANSWER IS NOT A YES, AND NOT A NO EITHER. Where the realm did not answer
+// the question, nothing is listed and nothing is called, and the caller is
+// told that it could not be asked. A list with the tool left out would say
+// that there is none. The realm is asked about a name there is no tool of as
+// well, so that this answer does not tell the two apart.
+//
 // NO CALLER IS LET IN ON ITS TOKEN ALONE. A tool call waits for the realm's
 // decision; a model and another agent have none, so the realm is asked whether
 // the token is still good. What the realm said by itself (`agent_signals.js`)
@@ -72,6 +78,7 @@ const SAID = {
   "approval-needed": "A person has to approve the call. Send what it does " +
     "in _meta.authorization_details.",
   "not-permitted": "The realm did not permit the call.",
+  "not-asked": "The realm could not be asked just now. Try again.",
   "approval-pending": "The call waits for a person to approve it.",
   "not-exchanged": "The realm issued no token for the tool.",
   "tool-refused": "The tool refused the call."
@@ -167,14 +174,15 @@ class AgentGateway {
       approval: asks ? String(asks.approval) : "",
       decision: String(got.context.decision_id || "") }, caller));
     log.debug("Leaving AgentGateway.decide(). " + got.permit);
-    return { permit: got.permit, requestId: requestId, approval: asks };
+    return { permit: got.permit, answered: got.answered,
+             requestId: requestId, approval: asks };
   }
 
   /**
    * The tools the caller may see.
    *
    * @param {object} read - the caller's token
-   * @returns {Promise<object>} the MCP result
+   * @returns {Promise<object>} the JSON-RPC `result` or `error` member
    */
   async list(read) {
     log.debug("Entering AgentGateway.list().");
@@ -182,13 +190,20 @@ class AgentGateway {
     const seen = await Promise.all(tools.map((tool) => {
       return this.decide(read, tool, this.lab.config.discovery);
     }));
+    if (seen.some(function (one) {
+      return !one.answered;
+    })) {
+      log.debug("Leaving AgentGateway.list(). Not asked.");
+      return { error: { code: RPC.REFUSED, message: SAID["not-asked"],
+                        data: { reason: "not-asked" } } };
+    }
     log.debug("Leaving AgentGateway.list().");
-    return { tools: tools.filter(function (tool, i) {
+    return { result: { tools: tools.filter(function (tool, i) {
       return seen[i].permit;
     }).map(function (tool) {
       return { name: tool.name, description: tool.description,
                inputSchema: { type: "object" } };
-    }) };
+    }) } };
   }
 
   /**
@@ -208,7 +223,7 @@ class AgentGateway {
       log.debug("Leaving AgentGateway.invoke(). Not permitted.");
       return decided.approval
         ? { reason: "approval-needed", approval: decided.approval }
-        : { reason: "not-permitted" };
+        : { reason: decided.answered ? "not-permitted" : "not-asked" };
     }
     const got = await this.lab.service.exchange(this.lab.config.gateway.client,
       read.token, { audience: tool.audience, scope: tool.scope,
@@ -229,7 +244,7 @@ class AgentGateway {
         : await this.decide(own, tool, tool.operation);
       if (!decided.permit) {
         log.debug("Leaving AgentGateway.invoke(). Still not permitted.");
-        return { reason: "not-permitted" };
+        return { reason: decided.answered ? "not-permitted" : "not-asked" };
       }
     }
     const out = await this.forward(tool.name, "Bearer " + got.token, params,
@@ -275,6 +290,11 @@ class AgentGateway {
     const tool = this.lab.tool(params.name);
     let out = { reason: "not-permitted" };
     if (!tool) {
+      const name = String(params.name);
+      if (read && !(await this.decide(read, { name: name, resource: name },
+                                      this.lab.config.discovery)).answered) {
+        out = { reason: "not-asked" };
+      }
       log.debug("AgentGateway.call(): no such tool.");
     } else {
       out = read ? await this.invoke(read, tool, params, headers)
@@ -350,7 +370,7 @@ class AgentGateway {
     } else if (m.method === "ping") {
       out = { result: {} };
     } else if (m.method === "tools/list" && read) {
-      out = { result: await this.list(read) };
+      out = await this.list(read);
     } else if (m.method === "tools/call") {
       out = await this.call(read, params, headers);
     } else if (m.id === undefined) {
@@ -430,7 +450,7 @@ class AgentGateway {
     const decided = await this.decide(own, tool, tool.operation);
     const out = decided.permit ? await this.forward(name,
       "Bearer " + own.token, {}, {}, decided.requestId)
-      : { reason: "not-permitted" };
+      : { reason: decided.answered ? "not-permitted" : "not-asked" };
     log.debug("Leaving AgentGateway.retrieve(). " + (out.reason || "Read."));
     return out.reason ? { reason: out.reason }
       : { messages: [{ role: "system",

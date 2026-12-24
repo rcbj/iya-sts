@@ -8941,6 +8941,27 @@ function revokeHeldBy(name, kinds, via, how, predicate) {
   return count;
 }
 
+/**
+ * Whether a token record is one a revocation by predicate would revoke: not
+ * revoked, revocable, picked, and still one a verifier would accept.
+ *
+ * @param record - the record, or nothing
+ * @param predicate - chooses the token records
+ * @param nowMs - the instant it is judged at
+ * @returns true when it is
+ */
+function outstanding(record, predicate, nowMs) {
+  log.debug("Entering outstanding().");
+  if (!record || !record.revocable || record.revoked || !predicate(record)) {
+    log.debug("Leaving outstanding(). No.");
+    return false;
+  }
+  const state = tokenStateOf(record, nowMs);
+  log.debug("Leaving outstanding(). " + state);
+  return state === 'valid' || state === 'no expiry stated' ||
+    state === 'not yet valid';
+}
+
 // The same for the records filed under index keys a caller names — the
 // `cr:` and `cs:` rows of the authorization a client's tokens carry, for a
 // permission or a role taken from a client — asked
@@ -8970,21 +8991,57 @@ function revokeFiledUnder(indexKeys, predicate, via, how) {
   let count = 0;
   keys.forEach(function (key) {
     const record = tokens.get(key);
-    if (!record || !record.revocable || record.revoked ||
-        !predicate(record)) {
-      return;
-    }
-    const state = tokenStateOf(record, nowMs);
-    if (state !== 'valid' && state !== 'no expiry stated' &&
-        state !== 'not yet valid') {
-      return;
-    }
-    if (revoke(record.jti, via, how, record.exp)) {
+    if (outstanding(record, predicate, nowMs) &&
+        revoke(record.jti, via, how, record.exp)) {
       count++;
     }
   });
   log.debug("Leaving revokeFiledUnder(). Revoked " + count + " token(s).");
   return count;
+}
+
+// WHAT `revokeFiledUnder()` WOULD REVOKE, COUNTED AND NOT REVOKED (#3028):
+// the same index keys, the same predicate and the same `outstanding()`, for a
+// console that says so before the act. It is asked off the event loop, and
+// at most `limit` rows of each key are read, so `more` says the numbers are
+// what was found and not all there is. A store that cannot be asked REJECTS:
+// `lookup()` reads as no rows then, which here would say "no tokens".
+/**
+ * Counts the outstanding tokens filed under index keys that a predicate
+ * picks, and the people they are for.
+ *
+ * @param indexKeys - the register's index keys
+ * @param predicate - chooses the token records
+ * @param limit - the most rows read for one key
+ * @returns a promise of `{ tokens, people, more }`
+ */
+async function countFiledUnder(indexKeys, predicate, limit) {
+  log.debug("Entering countFiledUnder().");
+  const nowMs = Date.now();
+  const rows = new Map();
+  let more = false;
+  for (const indexKey of new Set(indexKeys)) {
+    const found = await tokens.lookupEntriesAsync(String(indexKey),
+                                                  limit + 1);
+    more = more || found.length > limit;
+    found.slice(0, limit).forEach(function (row) {
+      rows.set(row.key, row.value);
+    });
+  }
+  let count = 0;
+  const people = new Set();
+  rows.forEach(function (record) {
+    if (!outstanding(record, predicate, nowMs)) {
+      return;
+    }
+    count++;
+    const who = String(record.username || record.sub || '');
+    if (who && !applicationOfToken(record)) {
+      people.add(who);
+    }
+  });
+  log.debug("Leaving countFiledUnder(). " + count + " token(s).");
+  return { tokens: count, people: people.size, more: more };
 }
 
 // ---------------------------------------------------------------------------
@@ -9562,6 +9619,7 @@ module.exports = {
   revokeSignedBy: revokeSignedBy,
   revokeHeldBy: revokeHeldBy,
   revokeFiledUnder: revokeFiledUnder,
+  countFiledUnder: countFiledUnder,
   carriedKey: carriedKey,
   governedKey: governedKey,
   tokenRecordOf: tokenRecordOf,

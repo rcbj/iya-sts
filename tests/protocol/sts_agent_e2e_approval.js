@@ -161,15 +161,29 @@ async function approved(s, grant, asked) {
   const early = await s.goOn('assistant', asked);
   s.waits(early, 'and it still waits');
 
-  const shown = await s.people.alice.answer('', 'approve');
-  const unsent = s.people.alice.unsent();
-  const left = await s.people.alice.shows('#not-sent');
-  s.check('back from her passkey, Alice was told once that her approval had ' +
-    'not been sent, and it was hers to press again', function () {
-    assert.strictEqual(unsent.length, 1, JSON.stringify(unsent));
-    assert.ok(unsent[0].indexOf('nothing was sent. “Approve” still has to ' +
-      'be done') >= 0, unsent[0]);
-    assert.strictEqual(left, '');
+  const alice = s.people.alice;
+  await alice.open('/portal/agent-delegations/delegation?id=' +
+    encodeURIComponent(grant.id));
+  const terms = await alice.shows('#also-asks');
+  s.check('the page of her delegation, which asks for no approval itself, ' +
+    'says that a payment still does', function () {
+    assert.ok(terms.indexOf('approve each use of: pay.') >= 0, terms);
+  });
+  const before = alice.presses().length;
+  alice.declineOnce();
+  const shown = await alice.answer('', 'approve');
+  const presses = alice.presses().length - before;
+  s.check('Alice was told before that her passkey is needed, used it in a ' +
+    'window of its own, and pressed Approve once', function () {
+    assert.ok(shown.indexOf('a window opens for it after you press ' +
+      'Approve') >= 0, shown);
+    assert.strictEqual(presses, 1);
+    assert.deepStrictEqual(alice.unsent(), []);
+  });
+  s.check('the first use of the passkey failed, the window said so, and its ' +
+    'button worked the second time', function () {
+    assert.ok(alice.declined().indexOf('NotAllowedError') >= 0,
+      alice.declined());
   });
   await s.step({ number: 3, say: 'Iya-STS showed Alice the payment, her ' +
     'assistant that asks for it and the gateway it came through. She ' +

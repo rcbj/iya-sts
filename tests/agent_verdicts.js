@@ -28,6 +28,9 @@
 //   9  a stored list that is too long gets no token
 //  10  an address that climbs, or hides a slash, is not beneath the one the
 //      delegation names, at the doors that read an address
+//  11  the person's page of a delegation names the operations the realm's
+//      policy has them approve each time, as that policy answers, and none
+//      it would refuse for another reason
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -401,6 +404,69 @@ async function onlyPolicy(t, k) {
   log.debug('Leaving onlyPolicy().');
 }
 
+function eachTime(t, k) {
+  log.debug('Entering eachTime().');
+  t.log.info('=== 11. what is approved each time ===');
+  const config = require('../common/config');
+  const { PortalAgentDelegations } =
+    require('../portal/portal_agent_delegations');
+  const pages = require('../portal/web_agent_delegations');
+  const book = new PortalAgentDelegations(
+    PortalAgentDelegations.defaultDeps());
+  const w = world.ready(k, { operations: ['read', 'pay', 'list'] });
+  const view = function (id) {
+    log.debug('Entering view().');
+    log.debug('Leaving view().');
+    return book.oneFor(k.delegations.read(id || w.relationship)
+      .relationship);
+  };
+  const said = function () {
+    log.debug('Entering said().');
+    log.debug('Leaving said().');
+    return view().approvedEachTime.join();
+  };
+  const drawn = function (one) {
+    log.debug('Entering drawn().');
+    const html = pages.alsoAsks(one.delegation, one, {
+      html: (key, values) => key + ' ' + ((values || {}).operations || '') });
+    log.debug('Leaving drawn().');
+    return html;
+  };
+  t.equal(said(), 'pay', '11. an operation the realm gave no class');
+  t.check(/realmAsks pay</.test(drawn(view())),
+    '11. and the page names it', drawn(view()));
+  const other = world.ready(k, { operations: ['read'] }).relationship;
+  t.check(view(other).approvedEachTime.length === 0 &&
+          /mayAsk/.test(drawn(view(other))),
+    '11. one with none of them says that something may ask',
+    drawn(view(other)));
+  const asks = world.ready(k, { operations: ['pay'],
+                                approval: 'webauthn' }).relationship;
+  t.equal(drawn(view(asks)), '',
+    '11. one that asks itself says only that');
+  world.editPolicy(k, { runsAlone: 'read, reversible, unclassified' });
+  t.equal(said(), '', '11. a policy that lets it run alone is believed');
+  world.editPolicy(k, { runsAlone: 'none' });
+  t.equal(said(), 'read,pay,list',
+    '11. and one that lets nothing run alone');
+  world.editPolicy(k);
+  const classes = config.value('agents.operationClasses').join(',');
+  world.must(config.setOverride('agents.operationClasses',
+    classes + ',pay=reversible'), 'classes');
+  t.equal(said(), '', '11. so is the class the realm gives it');
+  world.must(config.setOverride('agents.operationClasses', classes),
+             'classes');
+  world.must(k.delegations.suspend(w.relationship,
+    { actor: w.owner.name, through: 'portal' }), 'suspend');
+  t.equal(said(), '', '11. one that is not live says nothing of a use');
+  const risky = world.ready(k, { operations: ['pay'] });
+  world.must(k.facts.record({ subject: risky.agent.urn, score: 1000,
+    source: 'service' }), 'risk');
+  t.equal(view(risky.relationship).approvedEachTime.join(), '',
+    '11. nor does one an approval would not help');
+  log.debug('Leaving eachTime().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -415,6 +481,7 @@ async function run(t) {
     await itself(t, k);
     await tooLong(t, k);
     beneath(t, k);
+    eachTime(t, k);
   });
   log.debug('Leaving run().');
 }

@@ -222,6 +222,8 @@ class AuthnSurface extends WebSurface {
   // ignored rather than refused.
   private lastCall: Promise<void>;
   private pressed: boolean;
+  // Whether an act is on its way or its answer is being drawn.
+  private acting = false;
   // The RP ID of the last ceremony, for a signal.
   private rpId: string;
   // Whether the fingerprint's script is on the page.
@@ -1334,6 +1336,31 @@ class AuthnSurface extends WebSurface {
                                'webauthn-classical');
       return;
     }
+    // ONE ACT AT A TIME (#3028). The next step is drawn in place, and until
+    // it is the form of the last one is still on the page. Pressed again
+    // there, it was sent for a sign-in already spent, and the refusal was
+    // drawn over the step that had begun. A passkey asked for by its button
+    // has a guard of its own, and leaves the password open.
+    if (this.acting) {
+      return;
+    }
+    this.acting = String(fields.action || '') !== 'passkey';
+    try {
+      await this.act(path, fields);
+    } finally {
+      this.acting = false;
+    }
+  }
+
+  /**
+   * Sends what a form of this surface asks, and follows the answer.
+   *
+   * @param path - the page the form is on
+   * @param fields - the form's fields, the pressed button's `action` among
+   *   them
+   * @returns nothing, once the answer is drawn
+   */
+  private async act(path: string, fields: Json): Promise<void> {
     if (path === CONSENT_PATH) {
       await this.consentAct(fields);
       return;
@@ -1439,11 +1466,11 @@ class AuthnSurface extends WebSurface {
    *
    * @param why - the sentence, in the page's language where its answer
    *   named a catalog message (#2006)
-   * @returns nothing
+   * @returns nothing, once the screen is drawn
    */
-  refused(why: string): void {
+  async refused(why: string): Promise<void> {
     this.actError = why;
-    this.route();
+    await this.route();
   }
 
   // ---------------------------------------------------------------------------
@@ -1458,7 +1485,7 @@ class AuthnSurface extends WebSurface {
   async next(answer: Json): Promise<void> {
     const json = answer.json;
     if (!json) {
-      this.refused(this.answeredStatus(answer.status));
+      await this.refused(this.answeredStatus(answer.status));
       return;
     }
     if (json.ok && json.next === 'stay') {
@@ -1496,7 +1523,7 @@ class AuthnSurface extends WebSurface {
       this.autofill = !!json.passkey.autofill;
       this.signalUnknown(String(json.passkey.unknownCredential || ''));
     }
-    this.refused(this.said(json) || this.answeredStatus(answer.status));
+    await this.refused(this.said(json) || this.answeredStatus(answer.status));
   }
 
   /**
