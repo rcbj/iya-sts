@@ -33,8 +33,8 @@ struct Proc {
     counts: RealmMap<Json>,
 }
 
-/// The same key the data-key test in `postgres.rs` uses: the two share the
-/// `sts_keys` rows, and a different key would refuse the other's.
+/// The same key every test that shares the
+/// `sts_keys` rows uses: a different key would refuse the others'.
 const KEK: &str =
     "abababababababababababababababababababababababababababababababab";
 
