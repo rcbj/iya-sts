@@ -181,10 +181,60 @@ async function operations(t) {
   log.debug('Leaving operations().');
 }
 
+// --- 4.
+async function theAskingCell(t) {
+  log.debug('Entering theAskingCell().');
+  const cells = require('../common/cells');
+  const { CellSessions } = require('../common/cell_sessions');
+  const kept = { isMulti: cells.isMulti, isProjected:
+    CellSessions.prototype.isProjected };
+  const ops = {};
+  let reply = async () => ({ state: 'active' });
+  const visiting = new CellSessions({ directory: () => ({}),
+    channel: () => ({ registerOp: (name, fn) => {
+      ops[name] = fn;
+    }, call: () => reply() }) });
+  visiting.install();
+  const materialize = CellSessions.materialize;
+  const dematerialize = CellSessions.dematerialize;
+  const authn = require('../authn/authn');
+  const setSession = authn.sessions.set;
+  try {
+    cells.isMulti = () => true;
+    CellSessions.prototype.isProjected = () => true;
+    CellSessions.materialize = () => {};
+    CellSessions.dematerialize = () => {};
+    authn.sessions.set = () => {};
+    ops['adopt-session']({ realm: '', session: { id: 'reads-first' },
+      projection: { uuid: UUID, dn: 'uid=reads-first', name: 'reads-first',
+                    home: 'b', attributes: {} } }, { peer: 'b' });
+    t.equal((await visiting.confirmSubject('', 'reads-first', true)).ok, true,
+      '4. home says active');
+    reply = () => Promise.reject(new Error('answered 503'));
+    let said = await visiting.confirmSubject('', 'reads-first', true);
+    t.check(said.ok === false && said.unanswered === true,
+      '4. home did not say: refused, and marked as unanswered',
+      JSON.stringify(said));
+    reply = async () => ({ state: 'disabled' });
+    said = await visiting.confirmSubject('', 'reads-first', true);
+    t.check(said.ok === false && !said.unanswered,
+      '4. home says disabled: refused, and that is an answer',
+      JSON.stringify(said));
+  } finally {
+    cells.isMulti = kept.isMulti;
+    CellSessions.prototype.isProjected = kept.isProjected;
+    CellSessions.materialize = materialize;
+    CellSessions.dematerialize = dematerialize;
+    authn.sessions.set = setSession;
+  }
+  log.debug('Leaving theAskingCell().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   await theRead(t);
   await operations(t);
+  await theAskingCell(t);
   log.debug('Leaving run().');
 }
 

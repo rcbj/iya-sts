@@ -18240,7 +18240,11 @@ class OAuth2Server {
       if (!homeSays.ok) {
         errorCodes.mark(res, 'STS-CELL-0056');
         log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
-        return self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+        // No answer is not a refusal: the token is good for another try.
+        return homeSays.unanswered
+          ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                            'temporarily_unavailable', homeSays.why)
+          : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
       }
       // RFC 9700 section 2.2.2, ABOVE the revocation check and deliberately so.
       // Rotation revokes the token it retires, so a replayed one is also a
@@ -19809,7 +19813,11 @@ class OAuth2Server {
         if (!homeSays.ok) {
           errorCodes.mark(res, 'STS-CELL-0056');
           log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
-          return self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+          // No answer is not a refusal: the token is good for another try.
+          return homeSays.unanswered
+            ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                              'temporarily_unavailable', homeSays.why)
+            : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
         }
       }
       // Key Binding section 7 (#150), whether or not it verified: a token

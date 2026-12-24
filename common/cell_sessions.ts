@@ -1112,10 +1112,12 @@ class CellSessions {
    * @param realmId - the realm
    * @param username - the person
    * @param force - ask even inside `cells.subjectCheckS`
-   * @returns a promise of `{ ok, why }`
+   * @returns a promise of `{ ok, why }`, with `unanswered` where home did
+   *   not say
    */
   async confirmSubject(realmId: string, username: string,
-                       force?: boolean): Promise<{ ok: boolean; why: string }> {
+                       force?: boolean): Promise<{ ok: boolean; why: string;
+                                                   unanswered?: boolean }> {
     log.debug("Entering CellSessions.confirmSubject().");
     if (!cells.isMulti() || !this.isProjected(realmId, 'name', username)) {
       log.debug("Leaving CellSessions.confirmSubject(). Not projected.");
@@ -1181,8 +1183,9 @@ class CellSessions {
                'projected person could not be reached (' +
                ((err && err.message) || err) + '); refused, fail-closed.');
       log.debug("Leaving CellSessions.confirmSubject(). Fail-closed.");
-      return { ok: false, why: 'the person\'s home region cannot be reached ' +
-                               'to confirm the account' };
+      return { ok: false, unanswered: true,
+               why: 'the person\'s home region cannot be reached ' +
+                    'to confirm the account' };
     }
   }
 

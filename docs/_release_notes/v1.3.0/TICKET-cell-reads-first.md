@@ -13,3 +13,7 @@ If it cannot, it gives no answer (`STS-CELL-0229`). This covers whether a
 person may still be issued tokens, where a GNAP grant or token is held and its
 hand-over, which cell holds a SAML session, and the removal of a pushed
 authorization request.
+
+Where a person's home cell does not answer, a refresh or a token exchange is now
+refused with 503 `temporarily_unavailable`, not `invalid_grant`, so a client
+keeps its refresh token and tries again.
