@@ -129,6 +129,7 @@ const VAULT = 'agx-vault-' + STAMP;
 const VAULT_API = 'https://' + VAULT + '.example.com';
 const PAYER = 'agx-payer-' + STAMP;
 const KEEPER = 'agx-keeper-' + STAMP;
+const READER = 'agx-reader-' + STAMP;
 const AT_ONCE = 12;
 const EXPIRES_MS = 4000;
 
@@ -918,6 +919,13 @@ async function namesakes() {
     world.alice.replace(/^[^,]+,[^,]+,/, '');
   const terms = { scopes: [READ], heldScopes: [READ],
     audiences: [AUDIENCE] };
+  // An application holds an API's permission through a role. A person holds
+  // this one without.
+  await kit.admin(BASE, '/roles/create-role', { role: READER });
+  await kit.admin(BASE, '/roles/add-permission', { role: READER,
+    permission: READ });
+  await kit.admin(BASE, '/roles/add-member', { role: READER,
+    kind: 'application', member: ALICE });
   const hers = await agentClient('hers');
   const its = await agentClient('its');
   await kit.host(BASE, world.alice, hers.client);
