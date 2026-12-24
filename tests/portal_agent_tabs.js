@@ -25,7 +25,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const HttpStatus = require('../common/http_status');
 const PortalPages = require('../portal/web_portal_pages');
 const PortalRuntime = require('../portal/web_portal_runtime');
 const PortalShell = require('../portal/web_portal_shell');
