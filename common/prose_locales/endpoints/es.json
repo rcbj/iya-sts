@@ -463,6 +463,18 @@
     "en": "31e2cc7e078de787",
     "text": "Un grupo: leer, reemplazar, modificar, eliminar"
   },
+  "endpoints.route./scim/v2/Agents.name": {
+    "en": "af9f23d022ffa2e0",
+    "text": "Agentes: enumerar y crear"
+  },
+  "endpoints.route./scim/v2/Agents/.search.name": {
+    "en": "8a39fd19c4c56a4c",
+    "text": "Agentes: buscar mediante POST"
+  },
+  "endpoints.route./scim/v2/Agents/:id.name": {
+    "en": "437a3ad48a172284",
+    "text": "Un agente: leer, reemplazar, modificar, eliminar"
+  },
   "endpoints.route./scim/v2/.search.name": {
     "en": "ad4bb06fc5614a1c",
     "text": "Buscar en ambos tipos de recurso"
@@ -1411,25 +1423,117 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agents/clientTokens.name": {
+    "en": "3949787431e823e4",
+    "text": "Tokens que perdería un cliente"
+  },
   "endpoints.route./admin-api/agents/:action.name": {
     "en": "4428fe2e3dc992ed",
     "text": "Actos sobre un agente"
   },
-  "endpoints.route./admin-api/agent-standing/enable.name": {
-    "en": "2ba6e88d90f7871f",
-    "text": "Activar la aprobación permanente"
+  "endpoints.route./admin-api/agent-delegations.name": {
+    "en": "b1522cb8f4096811",
+    "text": "Delegaciones de agentes"
   },
-  "endpoints.route./admin-api/agent-standing/grant.name": {
-    "en": "2f2423b11f3f4c1f",
-    "text": "Conceder una aprobación permanente"
+  "endpoints.route./admin-api/agent-delegations/:action.name": {
+    "en": "81602e71e8cc8d76",
+    "text": "Actos sobre una delegación de agente"
   },
-  "endpoints.route./admin-api/agent-standing/run.name": {
-    "en": "5a5b46f327a276ba",
-    "text": "Ejecutar una aprobación permanente"
+  "endpoints.route./admin-api/agent-platforms.name": {
+    "en": "1dd516651d749372",
+    "text": "Plataformas de agentes"
+  },
+  "endpoints.route./admin-api/agent-platforms/:action.name": {
+    "en": "d4937ff584d6c080",
+    "text": "Actos sobre una plataforma de agentes"
+  },
+  "endpoints.route./admin-api/agent-sessions.name": {
+    "en": "1cd9b23c49955617",
+    "text": "Sesiones de agente"
+  },
+  "endpoints.route./admin-api/agent-sessions/open.name": {
+    "en": "ecdb32e6b3f2564c",
+    "text": "Abrir una sesión de agente"
+  },
+  "endpoints.route./admin-api/agent-sessions/terminate.name": {
+    "en": "a7fecdb60f431ce2",
+    "text": "Terminar una sesión de agente"
+  },
+  "endpoints.route./admin-api/agent-decisions.name": {
+    "en": "1f2bd48d796c98e2",
+    "text": "Decisiones sobre agentes"
+  },
+  "endpoints.route./admin-api/agent-accountability.name": {
+    "en": "ee44c1b732c7b649",
+    "text": "Registro de responsabilidad de los agentes"
+  },
+  "endpoints.route./admin-api/agent-audit-trail.name": {
+    "en": "a6c2bcac772bc297",
+    "text": "Registro de auditoría de un agente"
+  },
+  "endpoints.route./admin-api/agent-standing.name": {
+    "en": "2de7b3d3e6800f9f",
+    "text": "Aprobaciones permanentes"
   },
   "endpoints.route./admin-api/agent-standing/revoke.name": {
-    "en": "ce62f117047fc8a1",
+    "en": "811321ba360fe3f6",
     "text": "Revocar una aprobación permanente"
+  },
+  "endpoints.route./admin-api/agent-standing/restore.name": {
+    "en": "9903bb74c05fad31",
+    "text": "Restablecer una aprobación permanente"
+  },
+  "endpoints.route./admin-api/agent-standing/schedule.name": {
+    "en": "b9cc708596940756",
+    "text": "Acortar una aprobación permanente"
+  },
+  "endpoints.route./admin-api/agent-risk.name": {
+    "en": "971ebfc75e43baf6",
+    "text": "Riesgo de los agentes"
+  },
+  "endpoints.route./admin-api/agent-risk/:action.name": {
+    "en": "47b6e44e59fe81f1",
+    "text": "Actos sobre el riesgo de un agente"
+  },
+  "endpoints.route./admin-api/agent-hosts.name": {
+    "en": "cee7dfa862b82044",
+    "text": "Anfitriones de agente"
+  },
+  "endpoints.route./admin-api/agent-hosts/create.name": {
+    "en": "46b2a532d9f7965b",
+    "text": "Crear un anfitrión de agente"
+  },
+  "endpoints.route./admin-api/agent-hosts/update.name": {
+    "en": "b547b6fcb889a5f8",
+    "text": "Cambiar un anfitrión de agente"
+  },
+  "endpoints.route./admin-api/agent-hosts/delete.name": {
+    "en": "f76040a1eed9e72d",
+    "text": "Eliminar un anfitrión de agente"
+  },
+  "endpoints.route./admin-api/agent-hosts/end-session.name": {
+    "en": "1350a70ed4b10638",
+    "text": "Finalizar una sesión de anfitrión de agente"
+  },
+  "endpoints.route./admin-api/agent-holds.name": {
+    "en": "1fbdefcf318de2c8",
+    "text": "Retenciones de agentes"
+  },
+  "endpoints.route./admin-api/agent-holds/place.name": {
+    "en": "6937d1164d06deb9",
+    "text": "Retener agentes en un anfitrión"
+  },
+  "endpoints.route./admin-api/agent-holds/restore.name": {
+    "en": "67ecf99b9ccad8a3",
+    "text": "Restablecer agentes retenidos"
+  },
+  "endpoints.route./admin-api/agent-holds/check.name": {
+    "en": "53a7eaa03f36d5b3",
+    "text": "Comprobar una retención"
+  },
+  "endpoints.route./admin-api/agent-evidence/offer.name": {
+    "en": "e35a99238ecb8de2",
+    "text": "Ofrecer un enlace de evidencia de carga de trabajo"
   },
   "endpoints.route./admin-api/hardware-tokens.name": {
     "en": "386404ef0cf5e649",
