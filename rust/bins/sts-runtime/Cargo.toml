@@ -81,6 +81,7 @@ tower = { version = "0.5", features = ["util"] }
 [dev-dependencies]
 # Where a test's database is (`sts_guards::databases`).
 sts-guards.workspace = true
+regex.workspace = true
 roxmltree.workspace = true
 mysql_async.workspace = true
 # A database of its own for each test that starts twice over one store.
