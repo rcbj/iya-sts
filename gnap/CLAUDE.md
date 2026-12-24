@@ -1808,9 +1808,9 @@ refusals.
 * **A JWS key proof is remembered by its signature, not by its text**
   (`common/crypto.js`'s `jwsSignatureName()`). The base64url can be respelled
   and an ECDSA `s` replaced by `n - s` by anybody who saw the request, and
-  each was a new proof to a memory keyed by `parts[2]`. A composite with an
-  ECDSA half is named by what was signed, so two proofs of the same octets by
-  such a key are one.
+  each was a new proof to a memory keyed by `parts[2]`. An ECDSA signature is
+  named by its `r`, and a composite one by the octets its ML-DSA half opens
+  with.
 * **A location is under a resource server's URI at a path segment, a query or
   a fragment** (`GnapGrants.locationUnder()`), as text and as a URL parser
   reads it. A bare prefix put `https://rs.example.evil.test/` under

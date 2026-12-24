@@ -550,11 +550,12 @@ class GnapProof {
                 "the request.");
       return payloads;
     }
-    const middle = payloads.candidates.find((one) => {
-      return this.verifyJwsBytes(header.alg, descriptor,
-                                 parts[0] + '.' + one, signature);
+    const verified = payloads.candidates.some((middle) => {
+      return this.verifyJwsBytes(header.alg, descriptor, parts[0] + '.' +
+                                 middle,
+                                 signature);
     });
-    if (middle === undefined) {
+    if (!verified) {
       log.debug("Leaving GnapProof.checkJwsLayer(). Signature does not " +
                 "verify.");
       return this.refusal('STS-GNAP-0270',
@@ -565,7 +566,7 @@ class GnapProof {
     // `parts[2]` respelled, or an ECDSA s negated, is the same proof
     // (`common/crypto.js`'s `jwsSignatureName()`).
     const replayKey = 'jws|' + this.deps.stsCrypto.jwsSignatureName(
-      header.alg, parts[0] + '.' + middle, signature);
+      header.alg, signature);
     const once = store.rememberOutcome(replayKey, this.maxAgeS() * 2);
     if (once === 'full') {
       log.debug("Leaving GnapProof.checkJwsLayer(). The history is full.");

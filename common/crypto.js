@@ -5893,53 +5893,35 @@ function jwsSignatureValid(alg, key, signingInput, signature) {
 //   * an ECDSA signature (r, s) verifies as (r, n - s) too, and anybody can
 //     compute the one from the other without the key.
 //
-// So a signature is named by its octets, and an ECDSA one with the smaller of
-// its two s values. A composite whose traditional half is ECDSA carries that
-// half inside, so it is named by what was signed instead: a second signature
-// over the very same octets by such a key counts as the first. The others
-// (RSA, EdDSA, HMAC, ML-DSA, SLH-DSA) have one form per signature that
-// verifies. Called only for a signature that DID verify.
+// So a signature is named by its octets, an ECDSA one by its r alone, and a
+// composite, whose traditional half may be ECDSA, by the 32 octets its ML-DSA
+// half opens with (the commitment). Each of those is one signing's and no
+// other's, and none can be changed without the signature failing. The rest
+// (RSA, EdDSA, HMAC, ML-DSA, SLH-DSA) have one form that verifies. Called only
+// for a signature that DID verify.
 // ---------------------------------------------------------------------------
-const EC_GROUP_ORDER = {
-  ES256: BigInt('0xffffffff00000000ffffffffffffffff' +
-                'bce6faada7179e84f3b9cac2fc632551'),
-  ES384: BigInt('0xffffffffffffffffffffffffffffffffffffffffffffffff' +
-                'c7634d81f4372ddf581a0db248b0a77aecec196accc52973'),
-  ES512: BigInt('0x01ff' + 'f'.repeat(62) +
-                'fa51868783bf2f966b7fcc0148f709a5' +
-                'd03bb5c9b8899c47aebb6fb71e91386409'),
-  ES256K: BigInt('0xfffffffffffffffffffffffffffffffe' +
-                 'baaedce6af48a03bbfd25e8cd0364141')
-};
+const COMPOSITE_NAME_OCTETS = 32;
 
 /**
  * Names a verified JWS signature for a memory of used ones: the same string
  * for every way the one signature can be written.
  *
  * @param alg - the JWS algorithm
- * @param signingInput - what was signed
  * @param signature - the signature's octets
  * @returns the name
  */
-function jwsSignatureName(alg, signingInput, signature) {
+function jwsSignatureName(alg, signature) {
   log.debug('Entering jwsSignatureName(). alg=' + alg);
   const spec = jwsSpec(alg);
   const octets = Buffer.from(signature);
-  if (spec.family === 'pq' && /-ES\d+$/.test(alg)) {
-    log.debug('Leaving jwsSignatureName(). By what was signed.');
-    return 'input:' + Buffer.from(signingInput).toString('base64url');
+  let kept = octets.length;
+  if (spec.family === 'ec') {
+    kept = octets.length / 2;
+  } else if (spec.family === 'pq' && /-(?:ES|Ed)\d+$/.test(alg)) {
+    kept = COMPOSITE_NAME_OCTETS;
   }
-  if (spec.family !== 'ec') {
-    log.debug('Leaving jwsSignatureName(). By its octets.');
-    return octets.toString('base64url');
-  }
-  const half = octets.length / 2;
-  const s = BigInt('0x' + octets.subarray(half).toString('hex'));
-  const other = EC_GROUP_ORDER[alg] - s;
-  const low = (s < other ? s : other).toString(16).padStart(half * 2, '0');
-  log.debug('Leaving jwsSignatureName(). ECDSA.');
-  return Buffer.concat([octets.subarray(0, half), Buffer.from(low, 'hex')])
-    .toString('base64url');
+  log.debug('Leaving jwsSignatureName().');
+  return octets.subarray(0, kept).toString('base64url');
 }
 
 // ---------------------------------------------------------------------------
