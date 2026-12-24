@@ -295,6 +295,12 @@ impl AssertionKeys {
         (state, Json::Null, reason)
     }
 
+    /// Whether a stored pair may still sign: neither revoked nor expired.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn stands(&self, one: &Json) -> bool {
+        self.state_of(one).0 == "valid"
+    }
+
     /// `keysOf()`: a profile's records with their state, newest first. No
     /// private half is opened.
     fn keys_of(

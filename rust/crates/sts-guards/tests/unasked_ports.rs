@@ -40,6 +40,11 @@ const UNASKED: &[(&str, &str, &str)] = &[
          converts it or refuses. It says nothing about what is allowed.",
     ),
     (
+        "bins/sts-runtime/src/family_report/ports.rs|ApiPorts for Here",
+        "photo",
+        "No photos are kept in this runtime yet: no picture is named.",
+    ),
+    (
         "bins/sts-runtime/src/admin_person_mail.rs|MailFactorPorts for Factor",
         "allows active",
         "UNTIL FILLED: no sign-in offers a code or a link by mail, so none \
@@ -844,16 +849,8 @@ const UNFILLED: &[(&str, &str)] = &[
         "its answer is whether anybody hears, and nobody does",
     ),
     (
-        "bins/sts-runtime/src/account_events.rs|followed",
-        "whether the entries have their follower, asked by Stack::unfilled at the start",
-    ),
-    (
         "bins/sts-runtime/src/account_events.rs|heard",
         "whether anybody hears, asked before a signal is made",
-    ),
-    (
-        "bins/sts-runtime/src/account_events.rs|wrote",
-        "Stack::unfilled names it at the start; without it the retention of identity evidence is not indexed, so evidence would be kept too long, and nobody is let in",
     ),
     (
         "bins/sts-runtime/src/account_events.rs|say",

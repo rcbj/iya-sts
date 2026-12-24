@@ -22,8 +22,6 @@ use tokio::runtime::Handle;
 use super::here::Here;
 use super::Ssf;
 
-const PORTAL: &str = "user-portal";
-
 impl Ssf {
     // One operation of the account API's, on a thread that may wait.
     fn at_the_portal(&self) -> Here {
@@ -31,11 +29,16 @@ impl Ssf {
         self.here("http")
     }
 
-    /// `signals.view(signals.PORTAL, { person })`: the events about the
-    /// person, the newest first, and why nothing more may arrive.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn inbox_about(&self, person: &About) -> Json {
-        let Some(surface) = receivers::surface_of(PORTAL) else {
+    /// `signals.view(surface, { person })`: the events of a surface, or
+    /// those about the person, the newest first, and why nothing more may
+    /// arrive.
+    #[tracing::instrument(level = "debug", skip(self, person))]
+    pub(super) fn inbox_of(
+        &self,
+        surface: &str,
+        person: Option<&About>,
+    ) -> Json {
+        let Some(surface) = receivers::surface_of(surface) else {
             return json!({ "why": [], "received": [] });
         };
         let here = self.at_the_portal();
@@ -46,7 +49,7 @@ impl Ssf {
             .rev()
             .filter(|(_, entry)| {
                 let claims = entry.get("claims").unwrap_or(&Json::Null);
-                is_about(world, claims, person)
+                person.is_none_or(|one| is_about(world, claims, one))
             })
             .map(|(_, entry)| console::describe_entry(entry))
             .collect();

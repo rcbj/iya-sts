@@ -2591,6 +2591,10 @@ const JOBS = [
   // characters in a saved bag, a run and a filter (0004, 0030).
   { file: 'sts_report_parameter_names.js', browser: false, local: true,
     optIn: '444' },
+  // Who is written to when a report is ready (#989, #444): the owner, the
+  // groups it is shared with, and nobody where nothing is set up.
+  { file: 'sts_report_notice.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): report_passkey_ceremonies.js and report_post_login.js — the
   // passkeyCeremonies and postLoginProgress sources over real rows.
   { file: 'sts_report_sources.js', browser: false, local: true,

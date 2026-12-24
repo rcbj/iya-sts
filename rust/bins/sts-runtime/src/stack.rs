@@ -442,7 +442,8 @@ async fn guarded(
 pub(crate) fn not_followed(
     signals: &crate::account_events::Signals,
 ) -> Option<&'static str> {
-    (!signals.followed()).then_some("the retention of identity evidence")
+    let keeps = crate::account_events::Keeps::EvidenceRetention;
+    (!signals.followed(keeps)).then_some("the retention of identity evidence")
 }
 
 impl Stack {
@@ -699,7 +700,7 @@ impl Stack {
             Schedules::new(settings.clone())
                 .with_request_workers(Arc::new(move || request_threads)),
             Deps {
-                cluster,
+                cluster: cluster.clone(),
                 claims,
                 rows: run_store.clone(),
                 realms: registry.clone(),
@@ -1038,6 +1039,7 @@ impl Stack {
                     settings: settings.clone(),
                     mode: mode.clone(),
                 }),
+                audit.clone(),
             ));
         let identity_rows = identities.users();
         // The register of applications, which is made further down.
@@ -1529,7 +1531,9 @@ impl Stack {
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
             clustered,
+            cluster: cluster.clone(),
             points: admin_stack.points.clone(),
+            mail: admin_stack.mail.mail.clone(),
             selected,
             forgetters: forgetters.clone(),
             devices: devices.clone(),
@@ -1727,6 +1731,7 @@ impl Stack {
             gate: self.gate.clone(),
             units: self.units.clone(),
             load: self.load.clone(),
+            scheduler: Arc::downgrade(&self.scheduler),
             challenges: self.enroll.est.challenges(),
         });
         if self.pki.set(authority).is_err() {
