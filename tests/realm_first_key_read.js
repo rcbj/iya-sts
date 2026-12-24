@@ -132,6 +132,10 @@ function childMain() {
       };
     });
     realms.create({ id: 'rfk-c', name: 'rfk-c' });
+    // Its branch first, and the realm's own watcher finding no keys to
+    // certify: that one asks for certificates past the two held here.
+    await pki.ensureScope('rfk-c');
+    await sleep(100);
     await helpers.prepareKeySet('rfk-c', { awaitCertificate: false });
     const read = realms.run(realms.get('rfk-c'), function () {
       return helpers.allSigningKeysAsync();

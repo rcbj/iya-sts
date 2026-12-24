@@ -11490,6 +11490,7 @@ function signJwtAsync(payload, context, opts) {
   if (making) {
     log.debug("Leaving signJwtAsync(). The realm's keys come first.");
     return making.then(function () {
+      // certificate-header: none — `opts` is the caller's, use case and all.
       return signJwtAsync(payload, context, opts);
     });
   }
