@@ -344,7 +344,7 @@ function person(who) {
    *
    * @param {object} terms - the form's fields: `agent`, `scopes`,
    *   `audiences`, `resources`, `operations`, `delegates`, `expiresInDays`,
-   *   `approval`; a list is written with spaces
+   *   `approval`, `unattended`, a yes or no; a list is written with spaces
    * @returns {Promise<string>} the delegation's id
    */
   async function grant(terms) {
@@ -355,7 +355,8 @@ function person(who) {
     const before = await script(ids);
     const values = {};
     Object.keys(terms).forEach(function (name) {
-      values[name] = [].concat(terms[name]).join(' ');
+      values[name] = typeof terms[name] === 'boolean' ? terms[name]
+        : [].concat(terms[name]).join(' ');
     });
     await press('the grant', { form: 'form[data-integer=expiresInDays]',
                                values: values });
@@ -411,8 +412,10 @@ function person(who) {
       return present(css);
     });
     const shown = await shows(css);
-    await press(act, { form: css + ' form', values: values || {},
-                       button: 'button[data-act="' + act + '"]' });
+    // Each answer is a form of its own.
+    const button = 'button[data-act="' + act + '"]';
+    await press(act, { form: css + ' form:has(' + button + ')',
+                       values: values || {}, button: button });
     log.debug('Leaving answer().');
     return shown;
   }
@@ -475,14 +478,17 @@ function person(who) {
    * @param {string} action - the form's: `activate`, `suspend`, `revoke`,
    *   `issueCredential`...
    * @param {object} [values] - what to write in it
+   * @param {object} [which] - hidden fields that tell it from the others of
+   *   that action, as `credential`
    * @returns {Promise<string>} what the agent's page then says
    */
-  async function agent(id, action, values) {
+  async function agent(id, action, values, which) {
     log.debug('Entering agent(). ' + action);
     const at = CONSOLE + '?agent=' + encodeURIComponent(id);
     await open(at);
     if (action) {
-      await press(action, { hidden: { action: action, id: id },
+      await press(action, { hidden: Object.assign({ action: action,
+                                                    id: id }, which || {}),
                             values: values || {} });
       const problem = (await told()).error;
       assert.strictEqual(problem, '', action + ' was refused: ' + problem);

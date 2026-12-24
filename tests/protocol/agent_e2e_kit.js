@@ -182,6 +182,13 @@ function stage(scenario, w, report) {
     log.debug('Leaving ask().');
     return said;
   };
+  s.askModel = async function (who, message) {
+    log.debug('Entering askModel().');
+    await collect();
+    mark = rows.length;
+    log.debug('Leaving askModel().');
+    return w.askModel(who, message);
+  };
   s.goOn = async function (agent, waiting) {
     log.debug('Entering goOn().');
     await collect();
@@ -531,7 +538,10 @@ async function once(scenario, gateway) {
     limits: gateway.limits }, function () {
     return secrets;
   });
-  const spec = Object.assign({ title: scenario.title }, scenario.world);
+  // A world that is not the same behind every gateway is a function of it.
+  const spec = Object.assign({ title: scenario.title },
+    typeof scenario.world === 'function' ? scenario.world(gateway)
+      : scenario.world);
   const state = {};
   let failed = null;
   let s = null;

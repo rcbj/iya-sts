@@ -55,19 +55,24 @@ const log = require('bunyan').createLogger({ name: 'agent_e2e_gateways',
 const CAPABILITIES = {
   lab: { takesToken: true, exchanges: true, asksAuthzen: true, model: true,
          modelTakesToken: true, a2a: true, a2aCarries: true,
-         a2aChecks: true },
+         a2aChecks: true, unattended: true,
+         retrieves: true },
   agentgateway: { takesToken: true, exchanges: true, asksAuthzen: true,
                   model: true, modelTakesToken: true, a2a: true,
-                  a2aCarries: true, a2aChecks: true },
+                  a2aCarries: true, a2aChecks: true, unattended: true,
+                  retrieves: false },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
-                  a2aCarries: true, a2aChecks: false },
+                  a2aCarries: true, a2aChecks: false, unattended: true,
+                  retrieves: false },
   bifrost: { takesToken: false, exchanges: false, asksAuthzen: false,
              model: true, modelTakesToken: false, a2a: true,
-             a2aCarries: true, a2aChecks: false },
+             a2aCarries: true, a2aChecks: false, unattended: false,
+             retrieves: false },
   obot: { takesToken: false, exchanges: false, asksAuthzen: false,
           model: true, modelTakesToken: false, a2a: false,
-          a2aCarries: false, a2aChecks: false }
+          a2aCarries: false, a2aChecks: false, unattended: false,
+          retrieves: false }
 };
 
 // Each capability, as a report says it.
@@ -77,6 +82,8 @@ const WORDS = {
   asksAuthzen: 'ask the realm before it calls a tool',
   model: 'stand in front of a model provider',
   modelTakesToken: 'let an agent in to a model by a token of the realm\'s',
+  unattended: 'call a tool for an agent that nobody is present for',
+  retrieves: 'read a person\'s data for them on the way to a model',
   a2a: 'stand in front of an agent that others ask',
   a2aCarries: 'hand that agent a token addressed to it',
   a2aChecks: 'refuse a message for that agent that has no token for it'
@@ -287,6 +294,50 @@ async function passesOn(s) {
   log.debug('Leaving passesOn().');
   return 'A message for ' + name + ' with no token of the realm\'s in it was ' +
     'passed on, and ' + name + ' refused it (' + got.row.why + ').';
+}
+
+// The agent works with nobody present, and the service is called for whoever
+// signed in to the gateway.
+async function calledForSomebody(s) {
+  log.debug('Entering calledForSomebody().');
+  const agent = Object.keys(s.grants)[0];
+  const who = s.grants[agent].person;
+  const tool = s.serviceOf(outside(s).tool).tools.filter(function (one) {
+    return s.grants[agent].operations.indexOf(one.operation) >= 0;
+  })[0];
+  const party = s.serviceOf(tool.name).party;
+  await s.ask(agent, { self: true, message: worlds.trying(tool.name),
+                       services: [party.replace('service:', '')] });
+  const row = (await s.reached(party)).filter(function (one) {
+    return one.tool === tool.name && one.ok;
+  })[0];
+  assert.ok(row, 'the call of ' + tool.name + ' did not get through');
+  assert.strictEqual(row.claims.sub, s.people[who].sub,
+                     JSON.stringify(row.claims));
+  assert.notStrictEqual(row.claims.situation, 'agent-for-sponsor');
+  log.debug('Leaving calledForSomebody().');
+  return 'The agent worked with nobody present. The gateway called ' +
+    tool.name + ' with the token ' + who + ' had signed in for, so the ' +
+    'service saw ' + who + ' and not the agent.';
+}
+
+// The question goes to the model, and nothing is read for the person first.
+async function readsNothing(s) {
+  log.debug('Entering readsNothing().');
+  const said = await s.askModel(s.grants[Object.keys(s.grants)[0]].person,
+                                'Hello.');
+  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 400));
+  const rows = await s.reached();
+  assert.ok(rows.some(function (row) {
+    return row.party === 'model' && row.ok;
+  }), JSON.stringify(rows));
+  assert.ok(rows.every(function (row) {
+    return row.party === 'model';
+  }), JSON.stringify(rows));
+  log.debug('Leaving readsNothing().');
+  return 'A question to the model went through the gateway, and no service ' +
+    'was asked for anything. Here what a person may read is a tool the ' +
+    'agent calls.';
 }
 
 // Nothing in the product takes the message.
@@ -556,7 +607,7 @@ const agentgateway = {
     return { card: agentgateway.at(3001) + '/' + peer.name +
       '/.well-known/agent-card.json' };
   },
-  proofs: {}
+  proofs: { retrieves: readsNothing }
 };
 
 // ---------------------------------------------------------------------------
@@ -748,7 +799,8 @@ const contextforge = {
     log.debug('Leaving modelPlace().');
     return { url: gateways.gatewayUrl(CF) + '/v1' };
   },
-  proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn }
+  proofs: { asksAuthzen: asksNobody, a2aChecks: passesOn,
+    retrieves: readsNothing }
 };
 
 // ---------------------------------------------------------------------------
@@ -915,7 +967,9 @@ const bifrost = {
     return { url: gateways.gatewayUrl(BF) + '/v1', name: 'lab/' +
       w.model.name, headers: { 'x-bf-vk': w.product.key } };
   },
-  proofs: { takesToken: doorShut, exchanges: neverExchanged,
+  proofs: { unattended: calledForSomebody, retrieves: readsNothing,
+    takesToken: doorShut,
+    exchanges: neverExchanged,
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
     a2aChecks: passesOn }
 };
@@ -1127,7 +1181,9 @@ const obot = {
       name: 'lab/' + w.model.name,
       headers: { Authorization: 'Bearer ' + w.product.key } };
   },
-  proofs: { takesToken: doorShut, exchanges: neverExchanged,
+  proofs: { unattended: calledForSomebody, retrieves: readsNothing,
+    takesToken: doorShut,
+    exchanges: neverExchanged,
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
     a2a: noPeer, a2aCarries: noPeer, a2aChecks: noPeer }
 };
