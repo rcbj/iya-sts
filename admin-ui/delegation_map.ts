@@ -238,6 +238,22 @@ class DelegationMap {
   }
 
   /**
+   * Draws a robot's head, the mark of an AI agent, at its own top left.
+   *
+   * @param x - the left edge
+   * @param y - the top edge
+   * @param colour - the stroke colour
+   * @param dashed - whether the strokes are dashed
+   * @returns the SVG group
+   */
+  agentGlyph(x, y, colour, dashed) {
+    const { log, drawing } = this.deps;
+    log.debug("Entering DelegationMap.agentGlyph().");
+    log.debug("Leaving DelegationMap.agentGlyph().");
+    return drawing.agentGlyph(x, y, colour, dashed);
+  }
+
+  /**
    * Answers the path of a flat-topped hexagon, the shape of this service.
    *
    * @param x - the left edge
@@ -329,6 +345,7 @@ export = {
   // the colours a second time.
   COLOURS: DelegationMap.COLOURS,
   personGlyph: slot.forward('personGlyph'),
+  agentGlyph: slot.forward('agentGlyph'),
   hexPath: slot.forward('hexPath'),
   // ---------------------------------------------------------------------
   // THE TEXT METRIC AND THE IDENTIFIER WRAP, exported for the SECOND picture

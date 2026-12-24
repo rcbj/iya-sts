@@ -136,8 +136,8 @@
     "text": "被访问的对象——后端服务、AppliesTo、受众或资源。它是应用而不是人，也是决定这一切是否重要的那一层。"
   },
   "delegation.mapKey.table": {
-    "en": "4db151f5c8c7b7ac",
-    "text": "<table class=\"key\"><tr><th>形状</th><th>含义</th></tr><tr><td class=\"art\">{{art0}}</td><td>{{what0}}</td></tr><tr><td class=\"art\">{{art1}}</td><td>{{what1}}</td></tr><tr><td class=\"art\">{{art2}}</td><td>{{what2}}</td></tr><tr><td class=\"art\">{{art3}}</td><td>{{what3}}</td></tr><tr><td class=\"art\">{{art4}}</td><td>{{what4}}</td></tr><tr><td class=\"art\">{{art5}}</td><td>{{what5}}</td></tr><tr><td class=\"art\">{{art6}}</td><td>{{what6}}</td></tr><tr><td class=\"art\">{{art7}}</td><td>{{what7}}</td></tr><tr><td class=\"art\">{{art8}}</td><td>{{what8}}</td></tr><tr><td class=\"art\">{{art9}}</td><td>{{what9}}</td></tr><tr><td class=\"art\">{{art10}}</td><td>{{what10}}</td></tr><tr><td class=\"art\">{{art11}}</td><td>{{what11}}</td></tr><tr><td class=\"art\">{{art12}}</td><td>{{what12}}</td></tr><tr><td class=\"art\">{{art13}}</td><td>{{what13}}</td></tr></table>"
+    "en": "bec559d29d7ec041",
+    "text": "<table class=\"key\"><tr><th>形状</th><th>含义</th></tr><tr><td class=\"art\">{{art0}}</td><td>{{what0}}</td></tr><tr><td class=\"art\">{{art1}}</td><td>{{what1}}</td></tr><tr><td class=\"art\">{{art2}}</td><td>{{what2}}</td></tr><tr><td class=\"art\">{{art3}}</td><td>{{what3}}</td></tr><tr><td class=\"art\">{{art4}}</td><td>{{what4}}</td></tr><tr><td class=\"art\">{{art5}}</td><td>{{what5}}</td></tr><tr><td class=\"art\">{{art6}}</td><td>{{what6}}</td></tr><tr><td class=\"art\">{{art7}}</td><td>{{what7}}</td></tr><tr><td class=\"art\">{{art8}}</td><td>{{what8}}</td></tr><tr><td class=\"art\">{{art9}}</td><td>{{what9}}</td></tr><tr><td class=\"art\">{{art10}}</td><td>{{what10}}</td></tr><tr><td class=\"art\">{{art11}}</td><td>{{what11}}</td></tr><tr><td class=\"art\">{{art12}}</td><td>{{what12}}</td></tr><tr><td class=\"art\">{{art13}}</td><td>{{what13}}</td></tr><tr><td class=\"art\">{{art14}}</td><td>{{what14}}</td></tr></table>"
   },
   "delegation.mapKey.tail": {
     "en": "f364a7825f8f3e5f",
@@ -206,6 +206,10 @@
   "delegation.mapKey.param.row13": {
     "en": "98bf6ee6df94528f",
     "text": "<strong>灰色虚线，从六边形出发：本服务向该参与方签发了凭据。</strong>它指向提出请求的一方——链中有中间方时指向中间方，没有时指向初始身份。"
+  },
+  "delegation.mapKey.param.row14": {
+    "en": "c0cbbe3c3fc5d67e",
+    "text": "<strong>一个 AI 代理。</strong>由 <code>ou=agents</code> 下的条目指明为其客户端的应用。软件以该代理的身份行事，没有人坐在它前面。第一行小字说明该代理处于其生命周期的哪个阶段。"
   },
   "delegation.mapKey.param.issuance0": {
     "en": "03efeb293124715d",

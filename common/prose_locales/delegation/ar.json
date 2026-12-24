@@ -136,8 +136,8 @@
     "text": "ما يجري الوصول إليه — الخدمة الخلفية، أو AppliesTo، أو الجمهور أو المورد. هو تطبيق لا شخص، وهو الطبقة التي تقرر إن كان لأي من هذا أثر."
   },
   "delegation.mapKey.table": {
-    "en": "4db151f5c8c7b7ac",
-    "text": "<table class=\"key\"><tr><th>الشكل</th><th>ما يعنيه</th></tr><tr><td class=\"art\">{{art0}}</td><td>{{what0}}</td></tr><tr><td class=\"art\">{{art1}}</td><td>{{what1}}</td></tr><tr><td class=\"art\">{{art2}}</td><td>{{what2}}</td></tr><tr><td class=\"art\">{{art3}}</td><td>{{what3}}</td></tr><tr><td class=\"art\">{{art4}}</td><td>{{what4}}</td></tr><tr><td class=\"art\">{{art5}}</td><td>{{what5}}</td></tr><tr><td class=\"art\">{{art6}}</td><td>{{what6}}</td></tr><tr><td class=\"art\">{{art7}}</td><td>{{what7}}</td></tr><tr><td class=\"art\">{{art8}}</td><td>{{what8}}</td></tr><tr><td class=\"art\">{{art9}}</td><td>{{what9}}</td></tr><tr><td class=\"art\">{{art10}}</td><td>{{what10}}</td></tr><tr><td class=\"art\">{{art11}}</td><td>{{what11}}</td></tr><tr><td class=\"art\">{{art12}}</td><td>{{what12}}</td></tr><tr><td class=\"art\">{{art13}}</td><td>{{what13}}</td></tr></table>"
+    "en": "bec559d29d7ec041",
+    "text": "<table class=\"key\"><tr><th>الشكل</th><th>ما يعنيه</th></tr><tr><td class=\"art\">{{art0}}</td><td>{{what0}}</td></tr><tr><td class=\"art\">{{art1}}</td><td>{{what1}}</td></tr><tr><td class=\"art\">{{art2}}</td><td>{{what2}}</td></tr><tr><td class=\"art\">{{art3}}</td><td>{{what3}}</td></tr><tr><td class=\"art\">{{art4}}</td><td>{{what4}}</td></tr><tr><td class=\"art\">{{art5}}</td><td>{{what5}}</td></tr><tr><td class=\"art\">{{art6}}</td><td>{{what6}}</td></tr><tr><td class=\"art\">{{art7}}</td><td>{{what7}}</td></tr><tr><td class=\"art\">{{art8}}</td><td>{{what8}}</td></tr><tr><td class=\"art\">{{art9}}</td><td>{{what9}}</td></tr><tr><td class=\"art\">{{art10}}</td><td>{{what10}}</td></tr><tr><td class=\"art\">{{art11}}</td><td>{{what11}}</td></tr><tr><td class=\"art\">{{art12}}</td><td>{{what12}}</td></tr><tr><td class=\"art\">{{art13}}</td><td>{{what13}}</td></tr><tr><td class=\"art\">{{art14}}</td><td>{{what14}}</td></tr></table>"
   },
   "delegation.mapKey.tail": {
     "en": "f364a7825f8f3e5f",
@@ -206,6 +206,10 @@
   "delegation.mapKey.param.row13": {
     "en": "98bf6ee6df94528f",
     "text": "<strong>رمادي ومتقطع، من السداسي: أصدرت هذه الخدمة لذلك الطرف.</strong> يذهب إلى من سأل — الوسيط حيث للسلسلة وسيط، والهوية الأولية حيث لا وسيط."
+  },
+  "delegation.mapKey.param.row14": {
+    "en": "c0cbbe3c3fc5d67e",
+    "text": "<strong>وكيل ذكاء اصطناعي.</strong> تطبيق يسمّيه مدخل تحت <code>ou=agents</code> عميلًا له. تتصرف البرمجية بهوية ذلك الوكيل، ولا يجلس أحد أمامها. ويذكر السطر الصغير الأول موضع الوكيل في دورة حياته."
   },
   "delegation.mapKey.param.issuance0": {
     "en": "03efeb293124715d",

@@ -1657,6 +1657,9 @@ issued to.
 * A **stick figure** is a party with an entry under `ou=users`, a **rectangle**
   one under `ou=applications`, a **rectangle with a figure inside** a party that
   is both, and a **hexagon** this service, labelled with the trust realm.
+* A **rectangle with a robot's head inside** is an [AI agent](agents.md),
+  under its display name, with where it is in its lifecycle. An agent and the
+  client it authenticates as are one box, which leads to the agent's page.
 * *Acts for* is the delegation relationship — amber for an impersonation,
   green for a delegation. *Reaches* is what the credential was FOR: its
   audience. A dashed grey line from the hexagon is this service having issued
