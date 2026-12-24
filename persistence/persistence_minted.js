@@ -6701,6 +6701,7 @@ module.exports = {
   // origin, and that is asserted against a stand-in bridge.
   onDemandRead: onDemandRead,
   onDemandByIndex: onDemandByIndex,
+  onDemandByIndexAsync: onDemandByIndexAsync,
   setDemandBridge: function (bridge) {
     log.debug("Entering setDemandBridge().");
     demandBridge = bridge || null;

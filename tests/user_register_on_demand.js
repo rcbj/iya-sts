@@ -227,6 +227,8 @@ function child() {
     config.setOverride('persistence.minted', true);
     minted.reset();
     const ORIGIN = 'process-a';
+    const pooled = [];
+    let pooledRows = [];
     minted.setDriver({
       origin: function () {
         return ORIGIN;
@@ -239,6 +241,10 @@ function child() {
       },
       readMinted: function () {
         return Promise.resolve(null);
+      },
+      mintedQuery: function (name, args) {
+        pooled.push({ name: name, args: args });
+        return Promise.resolve(pooledRows);
       },
       purgeMinted: function () {
         return Promise.resolve(0);
@@ -300,6 +306,33 @@ function child() {
          JSON.stringify(indexed.map(function (r) {
            return { key: r.key, origin: r.origin, own: r.own };
          })));
+    // B3 (#2614): the asynchronous door asks for rows under two keys at
+    // once, and says of a row that will not open that it is there.
+    pooledRows = [{ key: ownName, keySealed: '',
+                    body: sealed(blank(BOB, 4, 3000)) },
+                  { key: foreignName, keySealed: '',
+                    body: 'not a sealed body' }];
+    const lenient = await minted.onDemandByIndexAsync(HANDLE, REALM, 'one', 5,
+                                                      { also: 'two' });
+    let strict = null;
+    try {
+      await minted.onDemandByIndexAsync(HANDLE, REALM, 'one', 0,
+                                        { strict: true });
+    } catch (e) {
+      strict = e;
+    }
+    note(lenient.length === 1 && lenient[0].key === BOB &&
+         pooled[0].name === 'minted.byIndexBoth' &&
+         pooled[0].args.length === 5 && pooled[0].args[2] !==
+           pooled[0].args[3] && pooled[0].args[4] === 5 &&
+         pooled[1].name === 'minted.byIndex',
+         'B3. two index values are asked of the store as one question, by ' +
+         'their digests; a row that will not open is left out',
+         JSON.stringify([lenient.length, pooled]));
+    note(!!strict && strict.unopened === 1 && strict.rows.length === 1 &&
+         strict.rows[0].key === BOB,
+         'B3. asked strictly, that row makes it reject, with the rows that ' +
+         'opened', String(strict && strict.message));
     nodeFs.rmSync(dir, { recursive: true, force: true });
   })().catch(function (e) {
     note(false, 'the child threw', (e && e.stack) || e);
