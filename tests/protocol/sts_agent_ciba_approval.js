@@ -11,7 +11,8 @@
 //
 // 1. However many requests arrive together, the person has one to answer.
 // 2. Nobody is issued anything before the answer.
-// 3. An approval and a denial sent at once are one answer.
+// 3. Of an approval and a denial sent at once, a denial that is taken wins:
+//    it stands, or it withdraws what was approved and nobody has spent.
 // 4. An approved request is worth one token, however many poll for it.
 // 5. The token names the transaction and the delegation, and no refresh token
 //    and no ID Token comes with it.
@@ -114,12 +115,15 @@ async function round(w, alice, client, id) {
       return alice.api('POST', '/account-api/agent-approvals',
                        { action: action, id: rows[0].id });
     }));
-  const yes = said[0].status === HttpStatus.OK;
+  // An approval that nobody spent can be withdrawn. So where both answers
+  // were taken, the approval came first and the denial withdrew it.
+  const denied = deny && said[1].status === HttpStatus.OK;
+  const yes = said[0].status === HttpStatus.OK && !denied;
   if (deny) {
-    job.check('3. ' + id + ': one of two answers counts', function () {
-      assert.strictEqual(said.filter(function (r) {
-        return r.status === HttpStatus.OK;
-      }).length, 1, said.map((r) => r.text).join(' | ').slice(0, 400));
+    job.check('3. ' + id + ': an answer is taken, and the other is refused ' +
+      'or withdraws it', function () {
+      assert.ok(yes || denied,
+        said.map((r) => r.text).join(' | ').slice(0, 400));
     });
   } else {
     assert.ok(yes, said[0].text.slice(0, 300));
