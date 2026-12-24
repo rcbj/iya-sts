@@ -23,7 +23,8 @@
 // The checks run in the order of `CHECKS`. Each is given the call and
 // answers why it refuses, or ''. ANOTHER CHECK IS ADDED BY `check()`, and
 // reads the request's headers: a Transaction Token arrives in `Txn-Token`,
-// beside the access token and never in place of it.
+// beside the access token and never in place of it, and the lab adds
+// `agent_lab_txn.js`'s check of it.
 //
 // It answers what it was called with. It does nothing: what a real tool
 // would do is not what is shown.
@@ -183,7 +184,7 @@ class AgentTool {
       : { status: HttpStatus.OK, body: Object.assign({ ok: true, tool: name,
           arguments: args, operation: tool.operation,
           resource: tool.resource, audience: tool.audience,
-          scope: read.claims.scope,
+          scope: read.claims.scope, txn: call.txn || "",
           transaction: (read.claims.authorization_details || [])[0] || null },
         read.caller) };
   }

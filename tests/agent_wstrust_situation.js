@@ -37,6 +37,7 @@ const wstrust = require('../ws-trust/wstrust');
 const hosts = require('../common/agent_hosts');
 const exchange = require('../oauth-oidc/agent_exchange');
 const facts = require('../risk/agent_facts');
+const delegations = require('../common/agent_delegations');
 
 const log = require('bunyan').createLogger({
   name: 'agent_wstrust_situation',
@@ -303,6 +304,33 @@ function carried(t, engine) {
   log.debug('Leaving carried().');
 }
 
+// The delegations above the token's own, from the register.
+function above(t, engine) {
+  log.debug('Entering above().');
+  const one = 'urn:uuid:00000000-0000-4000-8000-00000000c128';
+  const two = 'urn:uuid:00000000-0000-4000-8000-00000000c228';
+  const chainOf = function (from, to, more) {
+    const made = delegations.grant(Object.assign({ delegator: from,
+      delegate: to, sponsor: PERSON_DN, operations: ['read'],
+      scopes: ['read'], expiresAt: '2099-01-01T00:00:00Z' }, more));
+    t.check(made.ok === true, 'fixture: a delegation', JSON.stringify(made));
+    return made.ok ? made.relationship.id : '';
+  };
+  const top = chainOf(PERSON_DN, one, { depth: 2, delegates: [two] });
+  const below = chainOf(one, two, { parent: top });
+  const said = [below, top].map(function (id) {
+    return (draft(engine, withFields({ relationshipId: id })).payload || {})
+      .relationshipAncestors;
+  });
+  t.check(JSON.stringify(said[0]) === JSON.stringify([top]) &&
+    said[1] === undefined, '1. and the delegations above that one',
+  JSON.stringify(said));
+  [below, top].forEach(function (id) {
+    delegations.revoke(id);
+  });
+  log.debug('Leaving above().');
+}
+
 function omitted(t, engine) {
   log.debug('Entering omitted().');
   t.log.info('=== 2. empty, object, missing, null ===');
@@ -514,6 +542,7 @@ function run(t) {
       'fixture: jwtDraft and projectDelegation are on the instance',
       typeof engine.jwtDraft);
     carried(t, engine);
+    above(t, engine);
     omitted(t, engine);
     successOf(t, engine);
   } finally {
@@ -534,5 +563,6 @@ module.exports = {
   describe: 'WS-Trust copies an agent projection\'s situation onto ' +
     'the JWT only when each field is a non-empty string (#3028)',
   run: require('./tools/operation_classes').during('op-use=read',
-    run)
+    require('./tools/delegators_hold_all').during(
+      require('./tools/agents_all_registered').during(run)))
 };

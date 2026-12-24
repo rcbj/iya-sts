@@ -118,6 +118,7 @@ a token with `sts_origin`.
 | `act` | The agents acting, the current one outermost |
 | `situation` | `agent-for-person`, `agent-for-sponsor` or `agent-for-agent`. Absent on a person's own token |
 | `relationshipId` | The delegation it was issued on |
+| `relationshipAncestors` | The delegations that one was made under, the nearest first. Absent when there is none |
 | `sessionId` | The execution session |
 | `sts_origin` | For work that began at another issuer: that `iss` and its own `sub`, and the `tenant` where that issuer has several. It grants nothing |
 
@@ -249,7 +250,12 @@ assertion from, and `none` is none. An empty value is the default.
 1. The access token is for this tool.
 2. The `Txn-Token` is signed by the realm, has the type `txntoken+jwt`, names
    the realm in `aud` and has not expired.
-3. Both are about the same subject and delegation.
+3. Both have the same `sub`, and the access token was issued on the
+   Transaction Token's delegation or on one made under it: `tctx.delegation`
+   is the access token's `relationshipId`, or is in its
+   `relationshipAncestors`. An agent such as a gateway that exchanges the
+   token calls the tool on a delegation of its own, under the caller's. Do not
+   compare `act` instead, because two delegations can name the same agents.
 4. The action is the one in `tctx.transaction`: its operation, resource and
    details, and a payment's payee, amount and currency.
 

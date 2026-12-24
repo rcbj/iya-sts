@@ -4811,8 +4811,10 @@ const RESERVED_JWT_CLAIMS = [
   // resource server checking an access token on its own reads whether it was
   // revoked. A settable one would point every token at a list somebody chose.
   'status',
-  // Who an agent's work began with at another issuer (#3028).
-  'sts_origin'
+  // Who an agent's work began with at another issuer (#3028), and the
+  // delegation it is done on with those above it. A tool tells by these two
+  // that one token was issued below another.
+  'sts_origin', 'relationshipId', 'relationshipAncestors'
 ];
 
 // Names a GNAP access-token JWT sets itself, beside the JWT list (#1250).

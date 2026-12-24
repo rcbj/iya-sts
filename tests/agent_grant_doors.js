@@ -262,10 +262,12 @@ function childMain() {
     const bearerAgent = agentOf('bearer');
     for (const name of Object.keys(bearer)) {
       const ordinary = await bearer[name](plain, {
-        sts_agent: bearerAgent.urn, relationshipId: 'invented' });
+        sts_agent: bearerAgent.urn, relationshipId: 'invented',
+        relationshipAncestors: 'invented' });
       note(ordinary.status === HttpStatus.OK && !!ordinary.json.refresh_token &&
         claimsOf(ordinary).sts_agent === undefined &&
-        claimsOf(ordinary).relationshipId === undefined,
+        claimsOf(ordinary).relationshipId === undefined &&
+        claimsOf(ordinary).relationshipAncestors === undefined,
       '1. ' + name + ': an ordinary client is issued a token, and no ' +
       'agent claim the assertion wrote', brief(ordinary));
     }
@@ -486,6 +488,8 @@ function childMain() {
     const passed = await exchange(child.client, 'access_token', onward);
     const nested = claimsOf(passed);
     note(passed.status === HttpStatus.OK && nested.relationshipId === below &&
+      JSON.stringify(nested.relationshipAncestors) ===
+        JSON.stringify([above]) &&
       nested.situation === 'agent-for-agent' && nested.scope === READ &&
       (nested.act || {}).sub === child.urn &&
       ((nested.act || {}).act || {}).sub === parent.urn,

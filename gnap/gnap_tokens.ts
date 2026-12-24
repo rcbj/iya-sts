@@ -615,6 +615,11 @@ class GnapTokens {
     // instance. `sessionId` is the execution session, not `sid`.
     // A configured row cannot replace them.
     this.keepAgentClaims(model, protocol);
+    if (protocol.relationshipId) {
+      const above = require('../oauth-oidc/agent_act_chain')
+        .ancestors(protocol.relationshipId);
+      protocol.relationshipAncestors = above.length ? above : undefined;
+    }
     // Protocol claims win by being assigned second (#1250). An undefined
     // protocol member is then deleted, which does not remove a configured
     // claim of a different name.

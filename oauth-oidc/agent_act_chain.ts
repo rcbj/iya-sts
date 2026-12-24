@@ -94,6 +94,12 @@
 // person is said on the token whatever the exchange's semantics. The chain a
 // caller presented is never copied.
 //
+// `act` NAMES PARTIES, AND A PARTY IS NOT A DELEGATION: two people may
+// delegate to one agent, and a delegation that was revoked and made again is
+// another one between the same two. `ancestors()` names the delegations
+// themselves, and the token carries them as `relationshipAncestors`, so that
+// whoever holds two tokens can tell that one was issued below the other.
+//
 // `issuedSub` is the issued subject. `actIssuer` is
 // `self.issuerOf(base)`, not an `iss` on the request.
 // ---------------------------------------------------------------------------
@@ -125,6 +131,7 @@ interface Built {
 }
 
 interface Row {
+  id?: unknown;
   delegator?: unknown;
   delegate?: unknown;
   status?: unknown;
@@ -265,6 +272,28 @@ class AgentActChain {
     const out = actors.length ? this.nest(actors, iss) :
       this.issuedAct(existing, subject, iss, clientId);
     log.debug("Leaving AgentActChain.onRelationship(). " + actors.length);
+    return out;
+  }
+
+  /**
+   * The delegations above one, the nearest first. None for one made by its
+   * first delegator, and none where the chain cannot be read whole: a part of
+   * it is never answered.
+   *
+   * @param relationshipId - the relationship the token is issued on
+   * @returns their ids
+   */
+  ancestors(relationshipId: unknown): string[] {
+    log.debug("Entering AgentActChain.ancestors().");
+    let out: string[] = [];
+    try {
+      out = this.lineage(this.text(relationshipId)).slice(1)
+        .map((row) => this.text(row.id));
+    } catch (e) {
+      log.debug("Caught in AgentActChain.ancestors(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentActChain.ancestors(). " + out.length);
     return out;
   }
 
