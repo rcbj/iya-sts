@@ -18,8 +18,9 @@
 //
 // A STOP IS A MOMENT. An event says who is stopped and when, and the gateway
 // takes no token of theirs that was issued up to then. A token issued later
-// was issued by a realm that knew, so nothing has to be taken back here when
-// an agent is let go on.
+// was issued by a realm that knew. An event that lets them go on ends the
+// stop, because the realm takes their older tokens again too. Events may come
+// late and in any order, so the newest one counts and not the last to arrive.
 //
 // IT DECIDES NOTHING ALONE. A gateway that missed an event still asks the
 // realm at each use (`agent_gateway.js`); one that got it need not.
@@ -27,7 +28,7 @@
 // A hold names a person and an agent host. A token names no host, so the
 // person's agents are all stopped until each has a new token.
 //
-// No timer: a stop leaves when a newer one needs its place.
+// No timer: an entry leaves when a newer one needs its place.
 // ===========================================================================
 
 const util = require("./companion_util.js");
@@ -43,28 +44,41 @@ const CAEP = "https://schemas.openid.net/secevent/caep/event-type/";
 const RISC = "https://schemas.openid.net/secevent/risc/event-type/";
 const OWN = "urn:iya:sts:secevent:event-type:";
 
-// Which events stop somebody, by what the event says. A type that is not here
-// is received and stops nobody.
+// Which events stop somebody, and which let them go on: by the type alone, or
+// by one member of the event. What is not here is received and does neither.
 const STOPS = {
-  [CAEP + "session-revoked"]: function () {
-    return true;
-  },
-  [RISC + "account-disabled"]: function () {
-    return true;
-  },
-  [OWN + "agent-runtime-compromised"]: function () {
-    return true;
-  },
-  [OWN + "agent-status-changed"]: function (event) {
-    return event.current_status !== "active";
-  },
-  [OWN + "agent-delegation-changed"]: function (event) {
-    return ["suspended", "revoked"].indexOf(event.change) >= 0;
-  },
-  [OWN + "agent-hold-changed"]: function (event) {
-    return event.change === "placed";
-  }
+  [CAEP + "session-revoked"]: {},
+  [RISC + "account-disabled"]: {},
+  [OWN + "agent-runtime-compromised"]: {},
+  [OWN + "agent-status-changed"]: { current_status: ["suspended",
+    "quarantined", "expired", "revoked", "terminated"] },
+  [OWN + "agent-delegation-changed"]: { change: ["suspended", "revoked"] },
+  [OWN + "agent-hold-changed"]: { change: ["placed"] }
 };
+const LIFTS = {
+  [RISC + "account-enabled"]: {},
+  [OWN + "agent-status-changed"]: { current_status: ["active",
+                                                     "restricted"] },
+  [OWN + "agent-delegation-changed"]: { change: ["resumed"] },
+  [OWN + "agent-hold-changed"]: { change: ["restored"] }
+};
+
+/**
+ * Whether an event is one of a table's.
+ *
+ * @param {object} table - `STOPS` or `LIFTS`
+ * @param {string} type - the event's type
+ * @param {object} event - what it says
+ * @returns {boolean} whether it is
+ */
+function among(table, type, event) {
+  log.debug("Entering among().");
+  const wanted = table[type];
+  log.debug("Leaving among(). " + !!wanted);
+  return !!wanted && Object.keys(wanted).every(function (name) {
+    return wanted[name].indexOf(event[name]) >= 0;
+  });
+}
 
 /**
  * The signals the gateway of one lab receives.
@@ -171,35 +185,42 @@ class AgentSignals {
     row.ok = true;
     row.events = Object.keys(events).map((type) => {
       const event = events[type] || {};
-      const key = STOPS[type] && STOPS[type](event)
-        ? AgentSignals.keyOf(subject, event) : "";
+      const stops = among(STOPS, type, event);
+      const lifts = among(LIFTS, type, event);
+      const key = stops || lifts ? AgentSignals.keyOf(subject, event) : "";
       if (key) {
-        this.stop(key, read.payload, event);
+        this.keep(key, stops, read.payload, event);
       }
       return { type: type.split(/[/:]/).pop(), subject: subject,
-               said: event, stops: key };
+               said: event, stops: stops ? key : "", lifts: lifts ? key : "" };
     });
     log.debug("Leaving AgentSignals.receive(). Taken.");
     return { status: HttpStatus.ACCEPTED, headers: {}, body: null };
   }
 
   /**
-   * Keeps one stop, the oldest leaving when there are too many.
+   * Keeps what the newest event said of somebody, the oldest entry leaving
+   * when there are too many.
    *
    * @param {string} key - who
+   * @param {boolean} stops - whether it stops them
    * @param {object} claims - the event token's
    * @param {object} event - the event; its `event_timestamp` is in seconds
    */
-  stop(key, claims, event) {
-    log.debug("Entering AgentSignals.stop().");
+  keep(key, stops, claims, event) {
+    log.debug("Entering AgentSignals.keep().");
     const at = Number(event.event_timestamp || claims.iat) || 0;
-    const held = this.stops.get(key) || 0;
+    const held = this.stops.get(key);
+    if (held && held.at > at) {
+      log.debug("Leaving AgentSignals.keep(). Something newer is known.");
+      return;
+    }
     this.stops.delete(key);
     while (this.stops.size >= CompanionProperties.LAB_STOPS) {
       this.stops.delete(this.stops.keys().next().value);
     }
-    this.stops.set(key, Math.max(held, at));
-    log.debug("Leaving AgentSignals.stop().");
+    this.stops.set(key, { at: at, stops: stops });
+    log.debug("Leaving AgentSignals.keep().");
   }
 
   /**
@@ -217,7 +238,8 @@ class AgentSignals {
       .concat(caller.chain.map(function (agent) {
         return "agent " + agent;
       })).some((key) => {
-        return this.stops.has(key) && issued <= this.stops.get(key);
+        const held = this.stops.get(key);
+        return !!held && held.stops && issued <= held.at;
       });
     log.debug("Leaving AgentSignals.stopped(). " + yes);
     return yes;

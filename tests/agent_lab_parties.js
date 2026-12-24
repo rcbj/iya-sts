@@ -568,12 +568,23 @@ async function signals(t, w) {
     'another session': goes, 'a hold': stops }),
   '10d. each event stops whom it is about at the three doors, and nobody is ' +
     'asked');
+  const order = [];
+  await listen();
+  for (const [change, age] of [['suspended', 0], ['resumed', 0],
+    ['suspended', 60], ['suspended', 0], ['resumed', 60]]) {
+    await push(w, { type: EVENTS + 'agent-delegation-changed',
+      said: { delegation_id: 'd-1', change: change, event_timestamp:
+        Math.floor(Date.now() / 1000) - age } });
+    order.push((await w.mcp(token, 'tools/list')).status);
+  }
+  t.equal(order.join(), '401,200,200,401,401', '10e. one let go on is taken ' +
+    'again, and an event that comes late does not undo a newer one');
   await listen();
   await push(w, status);
   const later = w.realm.agent(GATEWAY, { iat: Math.floor(Date.now() / 1000) +
     2 });
   const again = await w.mcp(later, 'tools/list');
-  t.equal(again.status, HttpStatus.OK, '10e. a token issued since is taken');
+  t.equal(again.status, HttpStatus.OK, '10e. and so is a token issued since');
   await listen();
   w.realm.live = false;
   const shut = (await doors(w, token)).split(',').slice(1).join();
