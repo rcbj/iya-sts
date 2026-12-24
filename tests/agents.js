@@ -2206,10 +2206,17 @@ function markedOf(t, agentOf) {
 
   const stopped = agentOf('sig-stopped');
   move(stopped, 'suspend');
-  const late = agents.compromised(urnOf(stopped), { actor: 'x' });
+  let late = null;
+  const reports = [1, 2].map(function () {
+    return toldWhile(function () {
+      late = agents.compromised(urnOf(stopped), { actor: 'x' });
+    });
+  });
   t.check(late.ok === true && late.suspended === false &&
     marked(stopped) === true,
   '14l. and so is one that was suspended already', JSON.stringify(late));
+  t.equal(reports.join('|'), 'runtime-compromise|',
+    '14l. whose streams are told that once, and not of a second report');
 
   const unstored = agentOf('sig-unstored');
   const original = facts.compromise;

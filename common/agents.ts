@@ -6081,8 +6081,10 @@ class Agents {
    *
    * WHO MAY SAY SO IS THE CALLER'S QUESTION: a verified event from a trusted
    * transmitter, or this service's own finding. An agent that is already
-   * stopped is left as it is and nothing is sent, so two services that tell
-   * each other do not go on doing so.
+   * stopped is left as it is. The streams are still told the first time,
+   * because a receiver that knows of a suspension does not know why. A
+   * report of an agent that is stopped and marked already sends nothing, so
+   * two services that tell each other do not go on doing so.
    *
    * @param subject - the agent, as its id, its `urn:uuid:` or its DN
    * @param by - `actor`, the name the audit row gives; `source` and
@@ -6104,12 +6106,16 @@ class Agents {
       log.debug("Leaving Agents.compromised(). No agent.");
       return refused;
     }
-    const marked = this.markCompromised(held.identifier, by);
+    const mark = this.markCompromised(held.identifier, by);
+    const marked = mark.ok;
     // Read again: the mark is on the entry the suspension rewrites.
     const noted = this.one(held.identifier) || held;
     const seen = this.effective(noted, Date.now());
     if (['suspended', 'quarantined', 'revoked', 'terminated', 'expired']
       .indexOf(seen) >= 0) {
+      if (mark.fresh) {
+        this.told('runtime-compromise', held.identifier);
+      }
       log.debug("Leaving Agents.compromised(). Stopped already.");
       return marked ? { ok: true, suspended: false } : this.refuse(
         'STS-AGENT-0565', 'The compromise could not be recorded.');
@@ -6154,8 +6160,9 @@ class Agents {
   }
 
   // The compromise mark of an agent, in this realm. Resuming the agent does
-  // not clear it.
-  private markCompromised(identifier: string, by: Json): boolean {
+  // not clear it. `fresh` is that it was not marked before.
+  private markCompromised(identifier: string, by: Json):
+    { ok: boolean, fresh: boolean } {
     const { log } = this.deps;
     log.debug("Entering Agents.markCompromised().");
     let answer: Json = null;
@@ -6172,7 +6179,7 @@ class Agents {
     }
     const marked = !!answer && answer.ok === true;
     log.debug("Leaving Agents.markCompromised(). " + marked);
-    return marked;
+    return { ok: marked, fresh: marked && answer.marked === true };
   }
 
   /**

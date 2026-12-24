@@ -30,6 +30,7 @@
 // 6. MCP's shape, the external check, the model's answer.
 // 7. Two labs do not see each other. The number of labs, runs and call rows
 //    is bounded.
+// 8. A token that nobody could look at is not refused as a bad one.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -97,6 +98,7 @@ async function realm() {
   const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
                             { kid: 'k1', alg: 'ES256', use: 'sig' });
   const it = { questions: [], forms: [], ids: [], registered: {},
+               secrets: {},
                introspected: [], live: true };
   it.sign = function (claims, key, typ) {
     log.debug('Entering sign().');
@@ -141,6 +143,10 @@ async function realm() {
   // Whether an assertion is the client's own, for this realm.
   it.client = function (form) {
     log.debug('Entering client().');
+    if (form.get('client_secret')) {
+      log.debug('Leaving client(). By its secret.');
+      return it.secrets[form.get('client_id')] === form.get('client_secret');
+    }
     const parts = String(form.get('client_assertion')).split('.');
     const claims = JSON.parse(Buffer.from(parts[1], 'base64url'));
     const key = it.registered[form.get('client_id')];
@@ -160,7 +166,9 @@ async function realm() {
     const text = await read(req);
     let status = HttpStatus.OK;
     let out = { keys: [jwk] };
-    if (/openid-configuration$/.test(req.url)) {
+    if (/jwks$/.test(req.url) && it.keysDown) {
+      status = HttpStatus.SERVICE_UNAVAILABLE;
+    } else if (/openid-configuration$/.test(req.url)) {
       out = { issuer: it.base };
     } else if (/token$/.test(req.url)) {
       const form = new URLSearchParams(text);
@@ -216,9 +224,9 @@ async function world() {
                           agentOrigins: [it.origin], gss: it.gss });
   it.at = async function (path, body, headers) {
     log.debug('Entering at(). ' + path);
-    const r = await fetch(it.origin + '/agent-lab' + path, body === undefined ? {} : { method: 'POST',
-      headers: headers || {}, body: typeof body === 'string' ? body
-        : JSON.stringify(body) });
+    const r = await fetch(it.origin + '/agent-lab' + path,
+      body === undefined ? {} : { method: 'POST', headers: headers || {},
+        body: typeof body === 'string' ? body : JSON.stringify(body) });
     const text = await r.text();
     let json = {};
     try {
@@ -769,6 +777,57 @@ async function bounds(t, w) {
   log.debug('Leaving bounds().');
 }
 
+// A token nobody could look at, because the realm's keys could not be read, is
+// not a bad token.
+async function unread(t, w) {
+  log.debug('Entering unread().');
+  const r = w.realm;
+  const token = r.agent(GATEWAY);
+  const own = r.agent(TOOLS[1].audience);
+  const task = { tool: 'notes.read' };
+  const chain = { act: { sub: EDGE, act: { sub: WORKER } } };
+  const doors = async function () {
+    log.debug('Entering doors().');
+    const bearer = function (one) {
+      return { authorization: 'Bearer ' + one };
+    };
+    const list = await w.mcp(token, 'tools/list');
+    const call = await w.mcp(token, 'tools/call', { name: 'notes.read' });
+    const tool = await w.tool(own);
+    const check = await w.at('/ext-authz', { jsonrpc: '2.0', id: 1,
+      method: 'tools/call', params: { name: 'notes.read' } }, bearer(token));
+    const said = await w.at('/a2a/tasks', task,
+                            bearer(r.agent(GATEWAY, chain)));
+    log.debug('Leaving doors().');
+    return [list, call].map(function (one) {
+      return one.status + ' ' + (one.json.error
+        ? one.json.error.data.reason : 'yes');
+    }).concat([tool, check, said].map(function (one) {
+      return one.status + ' ' + (one.json.reason || '');
+    })).join(', ');
+  };
+  r.reset();
+  await w.setup();
+  t.equal(await doors(), '200 yes, 200 yes, 200 , 200 , 200 ',
+    '8a. with the realm\'s keys, each door lets the caller in');
+  r.keysDown = true;
+  await w.setup();
+  const forms = r.forms.length;
+  t.equal(await doors(), '200 not-asked, 200 not-asked, 503 not-asked, 503 ' +
+    ', 503 not-asked', '8b. without them, each says that it could not ask');
+  t.equal(r.forms.length, forms, '8c. and nothing was exchanged');
+  r.keysDown = false;
+  const forged = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const bad = await w.mcp(r.sign({ aud: GATEWAY }, forged.privateKey),
+                          'tools/list');
+  t.check(bad.status === HttpStatus.UNAUTHORIZED &&
+    bad.json.error.data.reason === 'not-signed-by-the-realm',
+  '8d. and a token that is bad is refused as one', bad.text);
+  t.equal(await doors(), '200 yes, 200 yes, 200 , 200 , 200 ',
+    '8e. with the keys back, each lets the caller in, and nothing was kept');
+  log.debug('Leaving unread().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const w = await world();
@@ -783,6 +842,8 @@ async function run(t) {
     await shapes(t, w);
     t.log.info('=== 4. the tool ===');
     await tool(t, w);
+    t.log.info('=== 8. keys that cannot be read ===');
+    await unread(t, w);
     t.log.info('=== 7. the bounds ===');
     await bounds(t, w);
   } finally {
