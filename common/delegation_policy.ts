@@ -995,9 +995,9 @@ class DelegationPolicy {
           : 'Nothing allows this delegation to ' + target + ': the actor ' +
             'must be the application ' + (question.protocol === 'WS-Trust'
               ? 'the token inside <wst14:ActAs> was issued for'
-              : 'the subject token was issued for') + ' or ' +
-            'the target, and that application must delegate to the ' +
-            'target (appAllowedToDelegateTo on it, or ' +
+              : 'the subject token was issued for') + ', the ' +
+            'target, or one the target accepts, and that application must ' +
+            'delegate to the target (appAllowedToDelegateTo on it, or ' +
             'appAllowedToActOnBehalfOf on the target).'),
       // #430: across a Kerberos trust.
       'trust-disabled': 'The trust with ' + String((facts.trust || {})
