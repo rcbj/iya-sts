@@ -84,7 +84,7 @@ const ACTIONS = 'create, update, activate, suspend, resume, restrict, ' +
   'askSponsor, review, runDrill, setApprovalPolicy, setUnassessedRisk, ' +
   'issueCredential, ' +
   'rotateCredential, activateCredential, suspendCredential, ' +
-  'revokeCredential, attestWorkload, resolveCredential, clientTokens';
+  'revokeCredential, attestWorkload, resolveCredential';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 let checks = 0;
