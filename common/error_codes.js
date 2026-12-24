@@ -13733,8 +13733,10 @@ const CODES = [
     summary: 'The outstanding tokens carrying an authorization that was ' +
       'taken away (a role, a role or group membership, a delegated ' +
       'permission, an allowed scope) could not all be revoked ' +
-      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change ' +
-      'stands; the tokens not revoked are accepted until they expire.',
+      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2), or not all ' +
+      'read. The change stands, and the oauth2.authorization-revocation job ' +
+      'tries the rest again until it is done; the audit row it then writes ' +
+      'says so.',
     spec: 'none (recorded only)' },
   { code: 'STS-OAUTH-1023',
     summary: 'A slice of the tokens to revoke after a large authorization ' +
@@ -13750,11 +13752,12 @@ const CODES = [
       'revocation goes when its token expires. Raise the setting.',
     spec: 'none — logged, at most once a minute per process' },
   { code: 'STS-OAUTH-1025',
-    summary: 'The subjects left after the first slice of a large ' +
-      'authorization change could not be written down for the ' +
-      'oauth2.authorization-revocation job (#2321): their tokens are not ' +
-      'revoked and are accepted until they expire. The change stands; ' +
-      'the audit row of the change carries this code.',
+    summary: 'Subjects whose tokens are still to be revoked could not be ' +
+      'written down in the store (#2321). The change stands, and its audit ' +
+      'row carries this code. Where the oauth2.authorization-revocation job ' +
+      'met it, they are not written down yet and the job tries them again. ' +
+      'Where the change itself met it, nothing is kept to try from: what it ' +
+      'did not revoke is accepted until it expires.',
     spec: 'none (recorded only)' },
   { code: 'STS-OAUTH-1026',
     summary: 'A chunk of subjects a pending authorization change names was ' +
@@ -13811,6 +13814,17 @@ const CODES = [
       'fails closed: nothing is recorded, and the person may try again.',
     spec: 'none — the portal answers HTTP 503 with Retry-After under ' +
       'this code; the console test control (STS-ADMIN-0813) refuses' },
+  { code: 'STS-OAUTH-1034',
+    summary: 'A refresh was refused for now because the token register, ' +
+      'which says what the refresh token rests on, could not be read. ' +
+      'Nothing was spent or issued, and the same refresh token works once ' +
+      'the store answers.',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1035',
+    summary: 'Not every token of the grant could be read at the revocation ' +
+      'endpoint. Those that could be read are revoked, and the client sends ' +
+      'its request again.',
+    spec: 'RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -32677,6 +32691,11 @@ const CODES = [
       'administrators decide the two, so nothing was changed; send them ' +
       'apart (#3174).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1139',
+    summary: 'Revoking every token of a subject was not finished, because ' +
+      'not every token could be read. Those that could be are revoked, and ' +
+      'the answer says how many; do it again.',
+    spec: 'HTTP 400 { ok: false, errors } (API)' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

@@ -53,6 +53,7 @@
 // ---------------------------------------------------------------------------
 
 const { log, setJwtRecorder, nameForSubject, subjectForName,
+        subjectForNameOrThrow,
         personKeyOf, principalNameOf,
         namesForSubjects, namesForSubjectsAsync, subjectsForNamesAsync,
         namesFellBack,
@@ -8665,6 +8666,23 @@ function sessionAuthenticatedOfJti(jti) {
   return !record || record.sessionAuthenticated !== false;
 }
 
+/**
+ * What a token rests on, for the token issued from it: both answers above,
+ * read once. A register that could not be read throws, rather than answering
+ * that the token rests on nothing.
+ *
+ * @param jti - the token's jti
+ * @returns `sessionId`, '' for no sign-on session, and
+ *   `sessionAuthenticated`, as `sessionAuthenticatedOfJti()` says it
+ */
+function restsOnOrThrow(jti) {
+  log.debug("Entering restsOnOrThrow().");
+  const record = (jti && tokens.getOrThrow(String(jti))) || {};
+  log.debug("Leaving restsOnOrThrow().");
+  return { sessionId: String(record.sessionId || ''),
+    sessionAuthenticated: record.sessionAuthenticated !== false };
+}
+
 // AND WHICH GRANT IT DESCENDS FROM, by the same jti (#1072): UserInfo reads
 // a session's chosen dynamic roles only for a token of a grant with a
 // browser in it, and a refresh is the grant it came from — a device or
@@ -8703,13 +8721,61 @@ function grantOfJti(jti) {
 // subject" buttons, which exist because revoking one jti at a time is not how
 // anybody tests a resource server's behaviour when its tokens go bad.
 // `how` is passed to `revoke()` for its observer, as the door stated it.
+// WHAT COULD NOT BE READ IS NOT "REVOKED NONE". A revocation by index reads
+// strictly: every record it can read is revoked, and then it throws, with
+// `revoked` saying how many. The caller says the act is not finished, or
+// leaves the rest to `oauth-oidc/authorization_revocation.ts`' job.
+function revocationUnread(why, revoked) {
+  log.debug("Entering revocationUnread().");
+  const out = new Error('not every token could be read to be revoked: ' +
+                        ((why && why.message) || why));
+  log.debug("Leaving revocationUnread().");
+  return Object.assign(out, { revoked: revoked, unread: true });
+}
+
+// The records filed under index keys, each once, and the first thing that
+// could not be read, or null.
+function recordsUnder(indexKeys) {
+  log.debug("Entering recordsUnder().");
+  const keys = new Set();
+  let unread = null;
+  indexKeys.forEach(function (indexKey) {
+    let found = [];
+    try {
+      found = tokens.lookupOrThrow(String(indexKey));
+    } catch (e) {
+      log.debug("Caught in recordsUnder(): " + ((e && e.message) || e));
+      unread = unread || e;
+      found = (e && e.keys) || [];
+    }
+    found.forEach(function (key) {
+      keys.add(key);
+    });
+  });
+  const records = [];
+  keys.forEach(function (key) {
+    try {
+      const record = tokens.getOrThrow(key);
+      if (record) {
+        records.push(record);
+      }
+    } catch (e) {
+      log.debug("Caught in recordsUnder(): " + ((e && e.message) || e));
+      unread = unread || e;
+    }
+  });
+  log.debug("Leaving recordsUnder(). " + records.length + " record(s).");
+  return { records: records, unread: unread };
+}
+
 /**
  * Revokes every token a predicate picks.
  *
  * @param predicate - chooses the token records to revoke
  * @param via - which door revoked them
  * @param how - the door's statement of the act, passed to `revoke()`
- * @returns how many were newly revoked
+ * @returns how many were newly revoked; throws, with `revoked`, where what
+ *   was to be revoked could not all be read
  */
 // ---------------------------------------------------------------------------
 // ON DEMAND (#820 part 3) THE REGISTER IS NOT HELD WHOLE, so a predicate
@@ -8732,15 +8798,12 @@ function revokeWhere(predicate, via, how, candidates) {
   if (!tokens.onDemandLive()) {
     tokens.forEach(visit);
   } else if (Array.isArray(candidates)) {
-    const keys = new Set();
-    candidates.forEach(function (indexKey) {
-      tokens.lookup(String(indexKey)).forEach(function (key) {
-        keys.add(key);
-      });
-    });
-    keys.forEach(function (key) {
-      visit(tokens.get(key));
-    });
+    const under = recordsUnder(candidates);
+    under.records.forEach(visit);
+    if (under.unread) {
+      log.debug("Leaving revokeWhere(). Not all read; thrown.");
+      throw revocationUnread(under.unread, count);
+    }
   } else {
     // Collected first: revoking writes the register a walk is reading. Each
     // is then held, so `revoke()` does not read it from the store again.
@@ -8778,7 +8841,8 @@ function revokeWhere(predicate, via, how, candidates) {
  * Lists the token records still held for tokens one signing key signed.
  *
  * @param kid - the signing key's id
- * @returns the records
+ * @returns the records; throws where one could not be read, with `records`,
+ *   the ones that could be
  */
 function recordsSignedBy(kid) {
   log.debug("Entering recordsSignedBy(). " + kid);
@@ -8795,12 +8859,17 @@ function recordsSignedBy(kid) {
       }
     });
   } else {
-    tokens.lookup('k:' + wanted).forEach(function (key) {
-      const record = tokens.get(key);
-      if (record && record.kid === wanted) {
+    const under = recordsUnder(['k:' + wanted]);
+    under.records.forEach(function (record) {
+      if (record.kid === wanted) {
         out.push(record);
       }
     });
+    if (under.unread) {
+      log.debug("Leaving recordsSignedBy(). Not all read; thrown.");
+      throw Object.assign(revocationUnread(under.unread, 0),
+                          { records: out });
+    }
   }
   log.debug("Leaving recordsSignedBy(). " + out.length + " record(s).");
   return out;
@@ -8909,7 +8978,8 @@ async function revokeWhereAsync(predicate, via, how) {
  * @param how - the door's statement of the act, passed to `revoke()`
  * @param predicate - which of the person's records to revoke; all when
  *   omitted
- * @returns how many were newly revoked
+ * @returns how many were newly revoked; throws, with `revoked`, where one
+ *   could not be read
  */
 function revokeHeldBy(name, kinds, via, how, predicate) {
   log.debug("Entering revokeHeldBy().");
@@ -8919,7 +8989,29 @@ function revokeHeldBy(name, kinds, via, how, predicate) {
   };
   const nowMs = Date.now();
   let count = 0;
-  recordsHeldBy(name).forEach(function (record) {
+  // The rows `recordsHeldBy()` answers from, read strictly.
+  const given = String(name || '').trim();
+  const key = wholeIdentityOf(given).key;
+  // A subject is where its tokens are filed, whether or not the directory can
+  // say whose it is now; a name's has to be asked.
+  let subject = /^urn:uuid:/i.test(given) ? given : '';
+  let unasked = null;
+  try {
+    subject = subject || subjectForNameOrThrow(key);
+  } catch (e) {
+    log.debug("Caught in revokeHeldBy(): " + ((e && e.message) || e));
+    unasked = e || new Error('the directory did not answer');
+  }
+  const under = recordsUnder([given, key].filter(Boolean)
+    .map(function (one) {
+      return 'u:' + one;
+    }).concat(subject ? ['s:' + subject] : []));
+  const unread = under.unread || unasked;
+  under.records.forEach(function (record) {
+    if (holderKeyOf(record.username, record.sub) !== key &&
+        !(subject && record.sub === subject)) {
+      return;
+    }
     if (!record || !record.revocable || record.revoked ||
         wanted.indexOf(record.kind) < 0 || applicationOfToken(record) ||
         !picks(record)) {
@@ -8934,6 +9026,10 @@ function revokeHeldBy(name, kinds, via, how, predicate) {
       count++;
     }
   });
+  if (unread) {
+    log.debug("Leaving revokeHeldBy(). Not all read; thrown.");
+    throw revocationUnread(unread, count);
+  }
   log.debug("Leaving revokeHeldBy(). Revoked " + count + " token(s).");
   return count;
 }
@@ -8953,20 +9049,15 @@ function revokeHeldBy(name, kinds, via, how, predicate) {
  * @param predicate - chooses the token records to revoke
  * @param via - which door revoked them
  * @param how - the door's statement of the act, passed to `revoke()`
- * @returns how many were newly revoked
+ * @returns how many were newly revoked; throws, with `revoked`, where one
+ *   could not be read
  */
 function revokeFiledUnder(indexKeys, predicate, via, how) {
   log.debug("Entering revokeFiledUnder().");
   const nowMs = Date.now();
-  const keys = new Set();
-  (Array.isArray(indexKeys) ? indexKeys : []).forEach(function (indexKey) {
-    tokens.lookup(String(indexKey)).forEach(function (key) {
-      keys.add(key);
-    });
-  });
+  const under = recordsUnder(Array.isArray(indexKeys) ? indexKeys : []);
   let count = 0;
-  keys.forEach(function (key) {
-    const record = tokens.get(key);
+  under.records.forEach(function (record) {
     if (!record || !record.revocable || record.revoked ||
         !predicate(record)) {
       return;
@@ -8980,6 +9071,10 @@ function revokeFiledUnder(indexKeys, predicate, via, how) {
       count++;
     }
   });
+  if (under.unread) {
+    log.debug("Leaving revokeFiledUnder(). Not all read; thrown.");
+    throw revocationUnread(under.unread, count);
+  }
   log.debug("Leaving revokeFiledUnder(). Revoked " + count + " token(s).");
   return count;
 }
@@ -9513,6 +9608,7 @@ module.exports = {
   sessionIdOfJti: sessionIdOfJti,
   sessionIdOfJtiOrThrow: sessionIdOfJtiOrThrow,
   sessionAuthenticatedOfJti: sessionAuthenticatedOfJti,
+  restsOnOrThrow: restsOnOrThrow,
   grantOfJti: grantOfJti,
   recordAssertion: recordAssertion,
   recordTicket: recordTicket,
