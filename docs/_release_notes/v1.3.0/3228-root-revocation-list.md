@@ -2,6 +2,7 @@
 title: "A revocation on the Root's list is recorded on that list wherever it is asked for"
 kind: security
 issue: 3228
+pr: 3252
 backport: "1.2.x, 1.1.x"
 ---
 
