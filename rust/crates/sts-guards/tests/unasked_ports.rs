@@ -853,6 +853,14 @@ const UNFILLED: &[(&str, &str)] = &[
         "whether anybody hears, asked before a signal is made",
     ),
     (
+        "bins/sts-runtime/src/listener.rs|staple",
+        "a handshake without an OCSP response, which lets nobody in",
+    ),
+    (
+        "bins/sts-runtime/src/listeners.rs|register",
+        "the listener staples nothing, as above",
+    ),
+    (
         "bins/sts-runtime/src/account_events.rs|say",
         "the listener is set as the runtime is built; without one no signal is sent, and nobody is let in",
     ),

@@ -10,8 +10,8 @@
 //! of the eight claims is skipped and said (`STS-LDAP-0300`), and a document
 //! that is not JSON counts as none.
 //!
-//! What a client is ANSWERED in another language is the token endpoint's and
-//! UserInfo's own work (`select()`, `supported()`) and is not here.
+//! What a client is ANSWERED in another language, and how a stored document
+//! is read, are `sts_oauth::claim_locales`.
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
@@ -19,31 +19,11 @@ use sts_core::log::tag;
 use sts_http::i18n;
 use sts_mgmt_api::account::{refuse, Asked as Request, Out};
 
+pub(crate) use sts_oauth::claim_locales::{offered, ATTRIBUTE};
+use sts_oauth::claim_locales::{parse_stored, ADDRESS_MEMBERS, CLAIMS};
+
 use super::Account;
 
-/// `CLAIMS`: the eight a language is stored for.
-const CLAIMS: [&str; 8] = [
-    "name",
-    "given_name",
-    "family_name",
-    "middle_name",
-    "nickname",
-    "address",
-    "profile",
-    "website",
-];
-
-/// `ADDRESS_MEMBERS`.
-const ADDRESS_MEMBERS: [&str; 6] = [
-    "formatted",
-    "street_address",
-    "locality",
-    "region",
-    "postal_code",
-    "country",
-];
-
-pub(crate) const ATTRIBUTE: &str = "stsLocalizedClaims";
 /// `MAX_VALUE`, `MAX_LOCALES` and `MAX_DOCUMENT`.
 const MOST_VALUE: usize = 4000;
 const MOST_LOCALES: usize = 32;
@@ -58,86 +38,6 @@ type Doc = Map<String, Json>;
 // JavaScript's `length`: UTF-16 units, which the limits are counted in.
 fn length(text: &str) -> usize {
     text.encode_utf16().count()
-}
-
-/// `cleanClaim()`: one claim's languages; `skipped` where one was not.
-fn clean_claim(claim: &str, cell: &Json, skipped: &mut bool) -> Doc {
-    let mut out = Doc::new();
-    let Some(row) = cell.as_object() else {
-        *skipped = true;
-        return out;
-    };
-    for (raw, value) in row {
-        let tag = i18n::canonical(raw);
-        if tag.is_empty() {
-            *skipped = true;
-            continue;
-        }
-        if claim != "address" {
-            match value.as_str() {
-                Some("") => {}
-                Some(_) => {
-                    out.insert(tag, value.clone());
-                }
-                None => *skipped = true,
-            }
-            continue;
-        }
-        let Some(members) = value.as_object() else {
-            *skipped = true;
-            continue;
-        };
-        let mut address = Doc::new();
-        for member in ADDRESS_MEMBERS {
-            match members.get(member) {
-                None => {}
-                Some(Json::String(one)) if one.is_empty() => {}
-                Some(one @ Json::String(_)) => {
-                    address.insert(member.into(), one.clone());
-                }
-                Some(_) => *skipped = true,
-            }
-        }
-        if !address.is_empty() {
-            out.insert(tag, Json::Object(address));
-        }
-    }
-    out
-}
-
-/// `parseStored(raw)`; an attribute that is not there is an empty document.
-fn parse_stored(raw: &str) -> Doc {
-    if raw.is_empty() {
-        return Doc::new();
-    }
-    let read = serde_json::from_str::<Json>(raw);
-    let Ok(Json::Object(row)) = read else {
-        tracing::error!(
-            "{}localized claims: a stored document could not be read and is \
-             treated as absent.",
-            tag(codes::STS_LDAP_0300)
-        );
-        return Doc::new();
-    };
-    let mut skipped = row.keys().any(|key| !CLAIMS.contains(&key.as_str()));
-    let mut doc = Doc::new();
-    for claim in CLAIMS {
-        let Some(cell) = row.get(claim) else {
-            continue;
-        };
-        let clean = clean_claim(claim, cell, &mut skipped);
-        if !clean.is_empty() {
-            doc.insert(claim.into(), Json::Object(clean));
-        }
-    }
-    if skipped {
-        tracing::error!(
-            "{}localized claims: a stored document held a value that is not \
-             a language of one of the eight claims; that value was skipped.",
-            tag(codes::STS_LDAP_0300)
-        );
-    }
-    doc
 }
 
 /// One cell, as the form names it.
@@ -274,22 +174,6 @@ pub(crate) fn changed(
         return Err(why);
     }
     Ok(doc)
-}
-
-/// `offered()`: `oauth2.claimsLocales`, `en-US` where it names none.
-#[tracing::instrument(level = "debug", skip_all)]
-pub(crate) fn offered(settings: &sts_core::settings::Settings) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for part in settings.value_of("oauth2.claimsLocales").as_list() {
-        let tag = i18n::canonical(part);
-        if !tag.is_empty() && !out.contains(&tag) {
-            out.push(tag);
-        }
-    }
-    if out.is_empty() {
-        out.push("en-US".into());
-    }
-    out
 }
 
 impl Account {

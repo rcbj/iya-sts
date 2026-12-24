@@ -187,6 +187,9 @@ impl Facts {
 }
 
 impl sts_oauth::clients::Clients for Facts {
+    fn http_signatures_of(&self, _: &str) -> (bool, bool) {
+        (false, false)
+    }
     fn permissions_held_by(&self, _: &str) -> Vec<String> {
         Vec::new()
     }
@@ -304,6 +307,8 @@ impl sts_oauth::token_endpoint::GrantSessions for Live {
     fn ended(&self, _sid: &str) -> String {
         String::new()
     }
+
+    fn act_while_live(&self, _: &str) {}
 }
 
 fn settings_for(mode: &str) -> (Arc<Settings>, Arc<Mode>) {
@@ -787,6 +792,7 @@ async fn the_code_flow() {
             crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                release: None,
                 register: register.clone(),
                 encryption: sts_oauth::id_token_encryption::ClientEncryption {
                     mode: mode.clone(),
@@ -856,6 +862,9 @@ async fn the_code_flow() {
                 sts_oauth::metadata::as_metadata(&inputs)
             };
             let mut want = case["body"].clone();
+            for name in sts_oauth::metadata::NOT_SERVED {
+                want.as_object_mut().unwrap().shift_remove(*name);
+            }
             let signed = want
                 .as_object_mut()
                 .unwrap()
@@ -903,7 +912,12 @@ async fn the_code_flow() {
                 }
             }
             let claims = sts_oauth::metadata::signed_metadata_claims(&doc, 0);
-            let node_claims = decode(&s(&signed));
+            let mut node_claims = decode(&s(&signed));
+            for name in sts_oauth::metadata::NOT_SERVED {
+                if let Some(claims) = node_claims.as_object_mut() {
+                    claims.shift_remove(*name);
+                }
+            }
             let mine: Vec<&String> = claims.keys().collect();
             let theirs: Vec<&String> = node_claims
                 .as_object()

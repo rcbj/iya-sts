@@ -198,6 +198,8 @@ mod deliveries;
 
 /// The authorization server, built.
 pub struct OAuthStack {
+    /// The list a resource server reads a token's revocation from.
+    pub token_status: Arc<crate::access_token_status::AccessTokenStatus>,
     trust: Arc<crate::trust::Trust>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
@@ -246,6 +248,41 @@ pub struct OAuthStack {
 pub(crate) struct ClaimEntries(
     pub(crate) Arc<sts_authn_api::wiring::DirectoryPorts>,
 );
+
+/// What the `did` claim and the languages asked for read of a person.
+struct ReleasedPerson(
+    Arc<sts_authn_api::wiring::DirectoryPorts>,
+    Arc<sts_credentials::credentials::Credentials>,
+);
+
+impl ReleasedPerson {
+    fn values(&self, username: &str, attribute: &str) -> Vec<String> {
+        self.0
+            .person_attribute(username, attribute)
+            .unwrap_or_default()
+    }
+}
+
+impl sts_oauth::claim_release::PersonFacts for ReleasedPerson {
+    fn is_disabled(&self, username: &str) -> bool {
+        self.1.account_disabled(username)
+    }
+    fn preferred_did(&self, username: &str) -> String {
+        self.values(username, "stsSelfIssuedSubject")
+            .iter()
+            .filter_map(|held| sts_oid4vc::siop::Enrolled::read(held))
+            .find(|one| one.preferred)
+            .map(|one| one.subject)
+            .unwrap_or_default()
+    }
+    fn localized_claims(&self, username: &str) -> String {
+        let held = sts_oauth::claim_locales::ATTRIBUTE;
+        self.values(username, held)
+            .into_iter()
+            .next()
+            .unwrap_or_default()
+    }
+}
 
 impl sts_oauth::userinfo::ClaimDirectory for ClaimEntries {
     fn values_of(
@@ -427,6 +464,14 @@ impl Signer for RealmSigner {
         alg: &'a str,
     ) -> Awaited<'a, Result<String, String>> {
         Box::pin(async move { self.over()?.sign(payload, typ, alg).await })
+    }
+
+    fn sign_octets<'a>(
+        &'a self,
+        alg: &'a str,
+        octets: &'a (dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync),
+    ) -> Awaited<'a, Result<(String, Vec<u8>), String>> {
+        Box::pin(async move { self.over()?.sign_octets(alg, octets).await })
     }
 
     fn refresh_keys(&self) -> Json {
@@ -747,6 +792,10 @@ struct GrantSessionsOf(Arc<sts_authn::Sessions>);
 impl sts_oauth::token_endpoint::GrantSessions for GrantSessionsOf {
     fn ended(&self, sid: &str) -> String {
         sts_oauth::token_endpoint::GrantSessions::ended(self.0.as_ref(), sid)
+    }
+
+    fn act_while_live(&self, sid: &str) {
+        self.0.act_while_live(sid);
     }
 }
 
@@ -1185,6 +1234,16 @@ impl OAuthStack {
             ),
             now_ms: Arc::new(sts_core::time::now_ms_f64),
         });
+        let release = sts_oauth::claim_release::ClaimRelease::new(
+            settings.clone(),
+            apps.clone(),
+            scopes.clone(),
+            consents.clone(),
+            Arc::new(ReleasedPerson(
+                parts.directory_ports.clone(),
+                parts.credentials.clone(),
+            )),
+        );
         let servers = AuthorizationServers::declare(
             &parts.lifecycle,
             &parts.handles,
@@ -1246,6 +1305,20 @@ impl OAuthStack {
             effects.clone(),
             ciba.clone(),
         );
+        let token_status = crate::access_token_status::AccessTokenStatus::new(
+            &parts.lifecycle,
+            &parts.handles,
+            settings.clone(),
+            parts.registry.clone(),
+            parts.claims.clone(),
+            signer.clone(),
+        );
+        let bits = Arc::downgrade(&token_status);
+        register.mark_revoked_with(Box::new(move |jti, is_revoked| {
+            if let Some(bits) = bits.upgrade() {
+                bits.mark(jti, is_revoked);
+            }
+        }));
         let tokens = Arc::new(TokenEndpoint {
             settings: settings.clone(),
             mode: mode.clone(),
@@ -1283,13 +1356,12 @@ impl OAuthStack {
                     pairwise: pairwise.clone(),
                 },
             )),
-            status: Arc::new(
-                sts_oauth::token_endpoint::LocalStatusList::default(),
-            ),
+            status: token_status.clone(),
             signer: signer.clone(),
             crypto: parts.crypto.clone(),
             clock: Arc::new(SystemClock),
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                release: Some(release.clone()),
                 encryption,
                 custom: Some(parts.custom.clone()),
                 register: register.clone(),
@@ -1471,6 +1543,7 @@ impl OAuthStack {
             tokens: tokens.clone(),
             directory: Arc::new(ClaimEntries(parts.directory_ports.clone())),
             pairwise: Some(pairwise.clone()),
+            release: Some(release),
         });
         let logout = Arc::new(sts_oauth::logout_endpoint::LogoutEndpoint {
             settings: settings.clone(),
@@ -1510,6 +1583,7 @@ impl OAuthStack {
             now_s: Arc::new(|| chrono::Utc::now().timestamp()),
         };
         Arc::new(OAuthStack {
+            token_status,
             custom: parts.custom,
             registration,
             registrations,
@@ -2376,6 +2450,7 @@ impl OAuthStack {
             .unwrap_or(false);
         sts_oauth::userinfo::UserinfoAsk {
             any_audience: false,
+            query: request.uri().query().unwrap_or("").to_string(),
             htu: format!("{base}{path}"),
             base,
             method: request.method().as_str().to_string(),
@@ -2575,7 +2650,15 @@ impl OAuthStack {
             chrono::Utc::now().timestamp(),
         );
         let signer = &self.tokens.signer;
-        match signer.sign(&claims, "JWT", "RS256").await {
+        // `signPublishedDocumentAsync()`: as the setting names, or the
+        // realm's default where it does not sign with that one.
+        let named = self.settings.value_of("oauth2.signedMetadataAlgorithm");
+        let named = Some(named.as_str()).filter(|alg| !alg.is_empty());
+        let alg = sts_oauth::token_algorithms::usable_in_realm(
+            &self.settings,
+            named.unwrap_or("RS256").to_string(),
+        );
+        match signer.sign(&claims, "JWT", &alg).await {
             Ok(signed) => {
                 doc["signed_metadata"] = json!(signed);
             }

@@ -695,6 +695,9 @@ mod tests {
                 json!({})
             }
         }
+        fn http_signatures_of(&self, _: &str) -> (bool, bool) {
+            (false, false)
+        }
         fn declared_flows_of(&self, _: &str) -> Option<Json> {
             None
         }

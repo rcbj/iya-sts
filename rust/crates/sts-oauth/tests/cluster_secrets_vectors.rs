@@ -210,6 +210,9 @@ impl Clients for VectorClients {
     fn client_config_of(&self, client_id: &str) -> Json {
         self.0.get(client_id).cloned().unwrap_or_else(|| json!({}))
     }
+    fn http_signatures_of(&self, _: &str) -> (bool, bool) {
+        (false, false)
+    }
     fn declared_flows_of(&self, _client_id: &str) -> Option<Json> {
         None
     }

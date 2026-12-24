@@ -72,6 +72,33 @@ pub fn components(kind: Kind) -> &'static Json {
     model(kind).get("components").unwrap_or(&EMPTY)
 }
 
+/// The members `IssuedRecord` names (`tokenViewAllowed().issued`): what a
+/// view of the token register may show of a record. An allow-list read from
+/// the model, because the register keeps more than any page draws and an
+/// answer with a member the model lacks is a 500.
+// A hot path: asked for every row of a list.
+pub fn issued_members() -> &'static [String] {
+    static NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
+        let schema = &components(Kind::Management)["schemas"]["IssuedRecord"];
+        let names = |of: &str| {
+            schema[of]
+                .as_object()
+                .into_iter()
+                .flat_map(|members| members.keys().cloned())
+                .collect::<Vec<_>>()
+        };
+        let exact = |pattern: String| {
+            let name = pattern.strip_prefix('^')?.strip_suffix('$')?;
+            let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
+            name.chars().all(plain).then(|| name.to_string())
+        };
+        let mut out = names("properties");
+        out.extend(names("patternProperties").into_iter().filter_map(exact));
+        out
+    });
+    &NAMES
+}
+
 /// What every operation takes without saying so (#1476): `DPoP` and
 /// `cell` (`openapi.every.json`'s `management`). A hot path: read per
 /// request, so it carries no span.
@@ -184,4 +211,17 @@ pub fn served(
         }
     }
     Json::Object(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_issued_row_shows_what_its_model_names() {
+        let shown = issued_members();
+        let has = |name: &str| shown.iter().any(|one| one == name);
+        assert!(has("jti") && has("order") && has("x5tSpki"));
+        assert!(!has("roles") && !has("amr") && !has("claimsAt"));
+    }
 }

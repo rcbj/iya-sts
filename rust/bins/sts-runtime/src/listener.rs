@@ -89,6 +89,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tower::ServiceExt;
 
+use crate::stapling::{Presented, Staples};
+
 /// How long a connection that failed at the TLS layer is held.
 const ALERT_HOLD: Duration = Duration::from_secs(2);
 /// At most this many held per listener.
@@ -104,6 +106,9 @@ pub struct Applied {
     pub policy: ListenerPolicy,
     /// Whether h2 is offered; `None` for a listener that is not HTTP.
     pub http2: Option<bool>,
+    /// What an OCSP response stapled here has to be about; `None` where
+    /// the certificate is presented without its issuer.
+    pub presents: Option<Presented>,
 }
 
 fn ssl_version(v: TlsVersion) -> SslVersion {
@@ -207,6 +212,8 @@ pub fn build_context(
         b.set_session_cache_mode(SslSessionCacheMode::OFF);
     }
     let mut chain_added = false;
+    let mut leaves: Vec<Vec<u8>> = Vec::new();
+    let mut issuer: Option<Vec<u8>> = None;
     for certificate in certificates {
         let opened = certificate.open().map_err(|err| err.to_string())?;
         b.set_certificate(&opened.leaf)
@@ -214,6 +221,10 @@ pub fn build_context(
         b.set_private_key(&opened.key)
             .map_err(|err| e("key", err))?;
         b.check_private_key().map_err(|err| e("key", err))?;
+        leaves.push(opened.leaf.to_der().map_err(|err| e("cert", err))?);
+        if let (None, Some(first)) = (&issuer, opened.chain.first()) {
+            issuer = Some(first.to_der().map_err(|err| e("chain", err))?);
+        }
         // The chain is shared by every certificate of one listener (the
         // ML-DSA leaf is issued by the same TLS Issuing CA as the RSA one),
         // so it is the context's extra chain.
@@ -249,6 +260,8 @@ pub fn build_context(
     } else {
         b.set_verify(SslVerifyMode::NONE);
     }
+    crate::stapling::answer_status_requests(&mut b)
+        .map_err(|err| e("OCSPRequest", err))?;
     // `alpn` is `Some(http2)` for an HTTP listener and `None` for one that
     // speaks no ALPN protocol (LDAPS: tlsfuzzer's `noAlpnOnLdaps`).
     if let Some(http2) = alpn {
@@ -271,6 +284,7 @@ pub fn build_context(
         require_verified: reject,
         policy: policy.clone(),
         http2: alpn,
+        presents: issuer.map(|issuer| Presented::new(leaves, issuer)),
     })
 }
 
@@ -309,6 +323,7 @@ pub struct TlsListener {
     held: AtomicUsize,
     told_full: AtomicBool,
     clients: std::sync::OnceLock<Arc<dyn ClientHold>>,
+    staples: std::sync::OnceLock<Arc<Staples>>,
     pub status: Mutex<ListenerStatus>,
 }
 
@@ -496,6 +511,7 @@ impl TlsListener {
             held: AtomicUsize::new(0),
             told_full: AtomicBool::new(false),
             clients: std::sync::OnceLock::new(),
+            staples: std::sync::OnceLock::new(),
             status: Mutex::new(ListenerStatus {
                 id: id.to_string(),
                 port,
@@ -512,6 +528,30 @@ impl TlsListener {
     pub fn hold_clients_by(&self, hold: Arc<dyn ClientHold>) {
         if self.clients.set(hold).is_err() {
             tracing::debug!("{}: already holds its clients", self.label);
+        }
+    }
+
+    /// `OcspStapling.install()`: whose OCSP responses this listener staples.
+    /// Without one it staples nothing.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn staple_from(&self, staples: Arc<Staples>) {
+        if self.staples.set(staples).is_err() {
+            tracing::debug!("{}: already staples", self.label);
+        }
+    }
+
+    /// Puts the current OCSP response on a connection about to handshake,
+    /// where there is one. Never an error: a handshake without a staple is
+    /// a handshake.
+    // A hot path: at every connection that asks, so no span of its own.
+    pub async fn staple(&self, applied: &Applied, ssl: &mut Ssl) {
+        let (Some(staples), Some(presents)) =
+            (self.staples.get(), &applied.presents)
+        else {
+            return;
+        };
+        if let Some(der) = staples.current_for(presents, &self.id).await {
+            crate::stapling::put_on(ssl, der);
         }
     }
 
@@ -535,7 +575,9 @@ impl TlsListener {
         self.current().policy.clone()
     }
 
-    fn current(&self) -> Arc<Applied> {
+    /// What the next connection is answered with.
+    // A hot path: at every connection.
+    pub fn current(&self) -> Arc<Applied> {
         self.applied
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -616,6 +658,7 @@ impl TlsListener {
         // context of its own, which nothing resumes under.
         let (conn, offered) = Conn::sniffing(stream, self.clone()).await;
         let failed = conn.failed.clone();
+        let asks = asks_for_status(&conn.replay);
         let mut ssl = match Ssl::new(&applied.context) {
             Ok(ssl) => ssl,
             Err(e) => {
@@ -644,6 +687,9 @@ impl TlsListener {
             &session_id_context(&scope),
         ) {
             tracing::debug!("{}: the session id context: {}", self.label, e);
+        }
+        if asks {
+            self.staple(&applied, &mut ssl).await;
         }
         let mut tls = match tokio_openssl::SslStream::new(ssl, conn) {
             Ok(tls) => tls,
@@ -863,6 +909,39 @@ enum Offered {
     Name(String),
     None,
     Unreadable,
+}
+
+/// Whether a ClientHello's first record may ask for the certificate status
+/// (RFC 6066's `status_request`, extension type 5): anything that is not
+/// clearly a hello without it is a yes, since OpenSSL decides and a staple
+/// nobody asked for is not sent. It keeps a client that asks for none from
+/// waiting for one to be made.
+// A hot path: at every connection, so no span of its own.
+fn asks_for_status(record: &[u8]) -> bool {
+    fn without(record: &[u8]) -> Option<bool> {
+        let word = |at: usize| -> Option<usize> {
+            let b = record.get(at..at + 2)?;
+            Some(usize::from(b[0]) << 8 | usize::from(b[1]))
+        };
+        if record.first() != Some(&22) || record.get(5) != Some(&1) {
+            return None;
+        }
+        // The record's five octets, the handshake's four, the version and
+        // the random: the session id's length is at 43.
+        let mut at = 44 + usize::from(*record.get(43)?);
+        at += 2 + word(at)?;
+        at += 1 + usize::from(*record.get(at)?);
+        let end = at + 2 + word(at)?;
+        at += 2;
+        while at < end {
+            if word(at)? == 5 {
+                return None;
+            }
+            at += 4 + word(at + 2)?;
+        }
+        Some(true)
+    }
+    !without(record).unwrap_or(false)
 }
 
 /// The server name of a TLS ClientHello's first record

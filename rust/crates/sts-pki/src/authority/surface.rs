@@ -21,7 +21,7 @@ use openssl::sha::{sha1, sha256};
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 
-use super::catalog::{scope_from_segment, scope_segment};
+use super::catalog::{scope_from_segment, scope_segment, SERVICE_SCOPE};
 use super::hierarchy::{ms_of, Authority, Refusal};
 use super::ocsp::OcspAnswer;
 use crate::der;
@@ -117,7 +117,14 @@ pub fn ca_certificate_for(
 ) -> Answer {
     let ca = ca_file.strip_suffix(".cer").unwrap_or(ca_file);
     let scope = scope_from_segment(segment);
-    let Some(tier) = authority.tier_for(&scope, ca) else {
+    // THE ROOT A RENEWAL REPLACED (#2220): published beside the renewed one
+    // until it expires, so a renewal is never a silent swap.
+    let previous = (scope == SERVICE_SCOPE && ca == "root-previous")
+        .then(|| authority.previous_roots().into_iter().next())
+        .flatten()
+        .map(|pem| json!({ "certificatePem": pem }));
+    let held = previous.or_else(|| authority.tier_for(&scope, ca));
+    let Some(tier) = held else {
         return refuse(
             404,
             codes::STS_PKI_0070,

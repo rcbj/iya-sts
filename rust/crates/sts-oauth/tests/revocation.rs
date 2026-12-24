@@ -20,6 +20,7 @@ use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings;
+use sts_oauth::minted::{IssuedUnder, TokenRegister, LONGEST, SIGNED_OUT};
 use sts_oauth::revocation::{revoked_exp_of, RevokedTokens};
 
 const NOW_MS: i64 = 1_791_000_000_000;
@@ -136,4 +137,72 @@ fn each_realm_has_its_own() {
     // The purge reaches every realm.
     assert_eq!(r.purge_expired((NOW_S + 3600) * 1000), 2);
     realm::run_sync(other, || assert!(r.is_empty()));
+}
+
+/// A token that nobody swept is revoked all the same once the session it was
+/// issued on is signed out; what an `offline_access` grant is refreshed to
+/// afterwards is not, nor one an administrator restored.
+#[test]
+fn a_session_signed_out_ends_its_access_tokens_unswept() {
+    let settings = Arc::new(Settings::new(
+        json!({ "oauth2": { "clockSkewS": 60 } }),
+        HashMap::new(),
+    ));
+    let registry = Arc::new(RealmRegistry::new(Arc::new(
+        SettingsEnvironment::new(settings.clone(), Vec::new()),
+    )));
+    let mode = Arc::new(Mode::new(settings.clone()));
+    let lifecycle = RealmLifecycle::new(registry, settings.clone(), mode);
+    let handles = StoreHandles::new();
+    let revoked = RevokedTokens::new(&lifecycle, &handles, settings.clone());
+    let tokens = TokenRegister::new(&lifecycle, &handles, settings, revoked);
+    let here = realm::current_id();
+    let issue = |jti: &str, typ: &str, sid: &str, grant: &str, at: i64| {
+        let under = IssuedUnder {
+            session_id: sid.into(),
+            grant: grant.into(),
+            ..IssuedUnder::default()
+        };
+        let claims = json!({ "typ": typ, "jti": jti, "iat": NOW_S,
+                             "exp": NOW_S + 7200 });
+        tokens.record_jwt(&here, &claims, "a.b.c", &under, at);
+    };
+    issue("code", "Bearer", "s-1", "authorization_code", NOW_MS - 1);
+    issue("late", "Bearer", "s-1", "authorization_code", NOW_MS + 5);
+    issue("before", "Bearer", "s-1", "refresh_token", NOW_MS - 1);
+    issue("offline", "Bearer", "s-1", "refresh_token", NOW_MS + 5);
+    issue(
+        "refresh",
+        "Refresh",
+        "s-1",
+        "authorization_code",
+        NOW_MS - 1,
+    );
+    issue(
+        "elsewhere",
+        "Bearer",
+        "s-2",
+        "authorization_code",
+        NOW_MS - 1,
+    );
+    issue("nobody", "Bearer", "", "client_credentials", NOW_MS - 1);
+    tokens.session_signed_out(&here, "", NOW_MS);
+    assert!(!tokens.is_revoked("code"));
+    tokens.session_signed_out(&here, "s-1", NOW_MS);
+    for ended in ["code", "late", "before"] {
+        assert!(tokens.is_revoked(ended), "{ended}");
+    }
+    for lives in ["offline", "refresh", "elsewhere", "nobody", "unheard"] {
+        assert!(!tokens.is_revoked(lives), "{lives}");
+    }
+    // As long as the longest access token issued here may be accepted, and
+    // a realm's own setting where none was.
+    let kept = |handle: &str, key: &str| {
+        let store = handles.handle_for(handle).unwrap();
+        store.access.read(&here, key).unwrap()
+    };
+    assert_eq!(kept(SIGNED_OUT, "s-1")["exp"], json!(NOW_S + 7200 + 60));
+    assert_eq!(kept(LONGEST, "issued")["s"], json!(7200));
+    tokens.restore(&here, "code");
+    assert!(!tokens.is_revoked("code"));
 }

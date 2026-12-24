@@ -283,6 +283,14 @@ impl ScopePolicy {
         })
     }
 
+    /// `declares()`: a resource server's question on every call, so that a
+    /// value taken off the client cuts off tokens already issued.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn declares(&self, client_id: &str, scope: &str) -> bool {
+        let declared = self.declared_scopes(client_id).unwrap_or_default();
+        declared.iter().any(|one| one == scope)
+    }
+
     /// `defaultScopes()`: what a client that declares nothing may be
     /// issued, by `oauth2.undeclaredClientScopes` (#1589): `openid` alone,
     /// the default and what any value but the other two is read as;

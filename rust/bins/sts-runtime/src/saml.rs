@@ -500,7 +500,8 @@ impl SamlStack {
             wsfed_role: role.unwrap_or_default(),
             elsewhere: Vec::new(),
             want_authn_requests_signed: need.required().0,
-            pki_base: base.to_string(),
+            // Nothing answers `/crypto/metadata.xml` here yet.
+            pki_base: String::new(),
             algorithm_support: support,
             organization: metadata::organization_element(
                 s.value_of("saml.organizationName").as_str(),
