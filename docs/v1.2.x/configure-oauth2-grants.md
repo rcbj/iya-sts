@@ -461,7 +461,8 @@ api applications/set '{"application":"rv-a","attribute":"oauthRefreshTokenTtlS",
 ```
 
 The override attributes are `oauthAccessTokenTtlS`, `oauthIdTokenTtlS`,
-`oauthRefreshTokenTtlS`, `oauthRefreshIdleSeconds`, `oauthMaxAuthAgeS` and
+`oauthRefreshTokenTtlS`, `oauthRefreshIdleSeconds`, `oauthMaxAuthAgeS`,
+`oauthAccessTokenFormat` (`jwt` or `opaque`) and
 `oauthRevokeRefreshOnLogout` (`TRUE` or `FALSE`).
 
 ## Password (development only)

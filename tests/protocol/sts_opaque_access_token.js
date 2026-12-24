@@ -27,7 +27,9 @@
 //      refuses the next mint rather than evicting a live token, and the
 //      earlier handles still introspect active. The refusal is 503
 //      temporarily_unavailable, recorded STS-OAUTH-0979 (until
-//      fix/node-defects-1114 it was a 500 recorded STS-OAUTH-0228).
+//      fix/node-defects-1114 it was a 500 recorded STS-OAUTH-0228);
+//   7. the format per application (#3236, `oauthAccessTokenFormat`): the
+//      resource server's choice, then the client's, then the realm's.
 //
 // NOT carried, and why: the store's row shape (the handle's SHA-256 as the
 // key, no handle in the row, the jti index), an expired row deleted on read
@@ -49,7 +51,7 @@ const ID = "opq-client";
 const SECRET = "opq-secret-" + K.rand(16) + "-0123456789abcdef";
 const PERSON = "opq-ada-" + K.STAMP;
 const PASSWORD = "Opq-" + K.rand(9) + "-pw!";
-const FLOOR = 14;
+const FLOOR = 24;
 
 function check(what, fn) {
   K.check(what, fn);
@@ -59,7 +61,7 @@ async function setUp(realm) {
   log.debug("Entering setUp().");
   await K.app(realm, ID, { oauthClientId: [ID], oauthClientSecret: SECRET,
     oauthTokenEndpointAuthMethod: "client_secret_basic",
-    oauthGrantType: ["password", "client_credentials"],
+    oauthGrantType: ["password", "client_credentials", "refresh_token"],
     oauthAllowedScope: ["openid", "profile"] });
   await K.person(realm, PERSON, PASSWORD);
   log.debug("Leaving setUp().");
@@ -228,6 +230,107 @@ async function test() {
   check("6d. rather than evicting a live token: the first still " +
         "introspects active", function () {
     assert.strictEqual(first.json.active, true, first.text);
+  });
+
+  log.info("=== 7. the format per application (#3236) ===");
+  const A = await K.realm("opqapp", "development");
+  await setUp(A);
+  const RS = "https://opaque-rs.example.net/";
+  const RS2 = "https://jwt-rs.example.net/";
+  await K.app(A, "opaque-rs", { oauthAudience: [RS] });
+  await K.app(A, "jwt-rs", { oauthAudience: [RS2] });
+  // The format of a token for a resource, for several, or for none:
+  // "opaque" or "jwt".
+  const formatFor = async function (resource) {
+    const r = await K.send(K.rb(A) + "/oauth2/token", {
+      headers: { Authorization: K.basic(ID, SECRET) },
+      form: new URLSearchParams([["grant_type", "client_credentials"]]
+        .concat([].concat(resource || []).map(function (one) {
+          return ["resource", one];
+        }))).toString() });
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
+    const value = String(r.json.access_token);
+    return { value: value, format: K.decode(value) ? "jwt"
+      : /^[A-Za-z0-9_-]{43}$/.test(value) ? "opaque" : "neither" };
+  };
+  const setFormat = async function (id, value) {
+    const r = await K.appSet(A, id, "oauthAccessTokenFormat", value);
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
+  };
+  const plain = await formatFor(null);
+  check("7a. nothing set anywhere: a JWT", function () {
+    assert.strictEqual(plain.format, "jwt");
+  });
+  await setFormat(ID, "opaque");
+  const mine = await formatFor(null);
+  const read = await introspect(A, mine.value);
+  const miss = await userinfo(A, mutate(mine.value));
+  check("7b. opaque on the client, the realm still jwt: a handle that " +
+        "introspects active", function () {
+    assert.strictEqual(mine.format, "opaque");
+    assert.strictEqual(read.json.active, true, read.text);
+  });
+  check("7c. and an unknown handle is refused 401, as where the realm " +
+        "issues them", function () {
+    assert.strictEqual(miss.status, HttpStatus.UNAUTHORIZED, K.shown(miss));
+  });
+  await setFormat("jwt-rs", "jwt");
+  const decided = await formatFor(RS2);
+  check("7d. jwt on the resource server beats opaque on the client",
+        function () {
+    assert.strictEqual(decided.format, "jwt");
+  });
+  await setFormat(ID, "");
+  await setFormat("opaque-rs", "opaque");
+  const forRs = await formatFor(RS);
+  const elsewhere = await formatFor(null);
+  check("7e. opaque on the resource server decides for its audience, and " +
+        "for no other token of the same client", function () {
+    assert.strictEqual(forRs.format, "opaque");
+    assert.strictEqual(elsewhere.format, "jwt");
+  });
+  const both = await formatFor([RS, RS2]);
+  check("7h. one token for both resource servers, which disagree: opaque",
+        function () {
+    assert.strictEqual(both.format, "opaque");
+  });
+  await setFormat("opaque-rs", "");
+  const after = await introspect(A, mine.value);
+  const missAfter = await userinfo(A, mutate(mine.value));
+  check("7i. with no application or realm asking for opaque tokens any " +
+        "more, a handle already issued still introspects active", function () {
+    assert.strictEqual(after.json.active, true, after.text);
+    assert.strictEqual(missAfter.status, HttpStatus.UNAUTHORIZED,
+                       K.shown(missAfter));
+  });
+  // The other mint: a person's token, and the one its refresh token buys.
+  await setFormat(ID, "opaque");
+  const signedIn = await token(A, "password");
+  const again = await K.send(K.rb(A) + "/oauth2/token", {
+    headers: { Authorization: K.basic(ID, SECRET) },
+    form: { grant_type: "refresh_token",
+            refresh_token: String(signedIn.json.refresh_token) } });
+  check("7j. a person's token follows the client's format, and so does the " +
+        "one a refresh answers", function () {
+    assert.strictEqual(again.status, HttpStatus.OK, K.shown(again));
+    [signedIn, again].forEach(function (one) {
+      assert.ok(/^[A-Za-z0-9_-]{43}$/.test(String(one.json.access_token)),
+                K.shown(one));
+    });
+  });
+  await setFormat(ID, "jwt");
+  await K.set(A, "oauth2.accessTokenFormat", "opaque");
+  const kept = await formatFor(null);
+  check("7f. jwt on the client, the realm opaque: a JWT", function () {
+    assert.strictEqual(kept.format, "jwt");
+  });
+  const wrong = await K.appSet(A, ID, "oauthAccessTokenFormat", "macaroon");
+  const unchanged = await formatFor(null);
+  check("7g. a format that is neither is refused, and changes nothing",
+        function () {
+    assert.ok(wrong.status >= HttpStatus.BAD_REQUEST ||
+              (wrong.json && wrong.json.ok === false), K.shown(wrong));
+    assert.strictEqual(unchanged.format, "jwt");
   });
   log.debug("Leaving test().");
 }
