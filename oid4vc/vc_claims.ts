@@ -90,7 +90,7 @@ import crypto = require('../common/crypto');
 import realms = require('../common/realms');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
-// For ONE function: identityKeyOf(), which turns every spelling of a person
+// For ONE function: personKeyOf(), which turns every spelling of a person
 // into the one local name this service files them under. It is the same
 // normalisation ldap_server.js uses to build `uid=<name>,ou=users` and that
 // /admin/users files a row under, and using anything else here would be the bug
@@ -146,7 +146,7 @@ interface DirectoryHooks {
 
 interface VcClaimsDeps {
   log: typeof helpers.log;
-  stats: { identityKeyOf(name: unknown): string };
+  stats: { personKeyOf(name: unknown): string };
   mode: { inventsClaimValues(): boolean };
   errorCodes: { tag(code: string): string };
   state: { selection: string[] };
@@ -975,16 +975,16 @@ class VcClaims {
   personaFor(name: unknown) {
     const { log, stats } = this.deps;
     log.debug("Entering VcClaims.personaFor(). name=" + name);
-    // NORMALISED first, and this line is load-bearing. The three spellings of
-    // one person reach this module from three directions — `alice` from the
-    // directory sweep, `urn:uuid:<entryUUID>` from an access token's sub,
-    // `alice@EXAMPLE.COM` from a Kerberos-authenticated one — and the seed is
-    // the string. Seeding on the raw value invented a different person per
+    // NORMALISED first, and this line is load-bearing. The spellings of one
+    // person reach this module from several directions — `alice` from the
+    // directory sweep, `urn:uuid:<entryUUID>` from an access token's sub —
+    // and the seed is the string. A name with an '@' is a name of its own
+    // (#3215). Seeding on the raw value invented a different person per
     // spelling and then failed to find the entry any of them had, so a
     // credential for alice asserted a name her own directory entry
     // contradicted. It looked like the directory was not being read at all,
     // which is the wrong thing to go looking at.
-    const username = stats.identityKeyOf(name) || 'somebody';
+    const username = stats.personKeyOf(name) || 'somebody';
     const random = this.randomFor(username);
     const given = this.pick(random, GIVEN_NAMES);
     const family = this.pick(random, FAMILY_NAMES);
@@ -1175,7 +1175,7 @@ class VcClaims {
       // `urn:uuid:<entryUUID>` would otherwise look up an entry nothing ever
       // created.
       log.debug("Leaving VcClaims.directoryAttributes().");
-      return this.directory.attributesFor(stats.identityKeyOf(name)) || null;
+      return this.directory.attributesFor(stats.personKeyOf(name)) || null;
     } catch (e) {
       log.debug("Caught in VcClaims.directoryAttributes(): " +
                 ((e && e.message) || e));

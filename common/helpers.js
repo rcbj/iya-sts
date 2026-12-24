@@ -398,10 +398,11 @@ function hasSubjectResolver() {
  *
  * An object without both `subjectFor()` and `nameFor()` is ignored
  * (STS-CORE-0090). `namesFor(subs)`, many subjects at once, is optional,
- * and so is `subjectsForAsync(names)` (#881).
+ * and so are `subjectsForAsync(names)` (#881) and, since #3215,
+ * `keyFor(name, opts)` and `signInFor(typed)`.
  *
  * @param resolver - `{ subjectFor(name), nameFor(sub), namesFor?(subs),
- *   subjectsForAsync?(names) }`
+ *   subjectsForAsync?(names), keyFor?(name, opts), signInFor?(typed) }`
  */
 function setSubjectResolver(resolver) {
   log.debug("Entering setSubjectResolver().");
@@ -453,52 +454,111 @@ function subjectForName(name) {
 }
 
 // ---------------------------------------------------------------------------
-// A NAME AN OUTSIDE PARTY GAVE (2026-12-24). `subjectForName()` tries the
-// whole string and then the part before the '@', which is right for what a
-// person types at our own door and wrong for what somebody else asserts: a
-// partner's user who registers there as `admin@partner.example` would be this
-// realm's `admin`. A door that takes a name from a declared issuer or a
-// trusted Kerberos realm asks this BEFORE it records or looks up anybody.
+// WHICH PERSON A NAME IS (#3215). THREE QUESTIONS, THREE FUNCTIONS, and a
+// caller picks the one it is asking:
 //
-// The realm's own domain is ours, so `bob@<domain>` is bob — for an issuer.
-// Not for a Kerberos principal (`ownDomain: false`): there the local realm is
-// already off the name, and a foreign realm called like our domain is foreign.
+//   personKeyOf(name)      A name this service already holds: a session's, a
+//                          token's, a row's, an administrator's. The person
+//                          whose entry answers to the WHOLE name. A name that
+//                          fits nobody is that name, and never a shorter one.
+//   principalNameOf(text)  A Kerberos principal a ticket or a request named,
+//                          which always carries a realm. This realm's own
+//                          realm comes off; another realm's stays on.
+//   signInNameOf(typed)    What somebody typed to be signed in as it, asked
+//                          ONCE at that door before anything is checked.
+//
+// `admin_stats.js`'s `identityOf()` is none of them: it splits a name for a
+// page and for counting. `tests/person_name_resolution.js` holds that no
+// module that decides asks it.
 // ---------------------------------------------------------------------------
 /**
- * Whether a name an outside party gave would be matched to a person here only
- * by dropping its domain, so that it names nobody. Never throws.
+ * Returns the name of a Kerberos principal of the ambient realm's own
+ * Kerberos realm; any other text is returned as it is. Realm names are
+ * compared exactly (RFC 4120 section 6.1). Asks no directory.
  *
- * @param name - the name as given
- * @param options - `{ ownDomain: false }` where the realm's own domain does
- *   not make a name ours
- * @returns true when the name is an outsider's
+ * @param principal - the principal, `name@REALM`
+ * @returns the name without this realm's own Kerberos realm
  */
-function namesOutsider(name, options) {
-  log.debug("Entering namesOutsider().");
-  const text = String(name == null ? '' : name).trim();
+function principalNameOf(principal) {
+  // A hot path (every row of a users page): no Entering/Leaving pair.
+  const text = String(principal == null ? '' : principal).trim();
   const at = text.lastIndexOf('@');
-  // A subject, a DN and a DID are never split at an '@' (`identityOf()`'s own
-  // shapes). The legacy `urn:sts:user:<name>@<domain>` is, so it is asked.
-  if (at <= 0 || !subjectResolver || mode.foldsOutsideNames() ||
-      /^(urn:uuid:|did:[a-z0-9]+:|[a-z][a-z0-9-]*=)/i.test(text)) {
-    log.debug("Leaving namesOutsider(). Not a name with a domain.");
-    return false;
+  if (at <= 0 || config.value('krb5.enabled') === false ||
+      text.slice(at + 1) !== String(config.value('krb5.realm') || '')) {
+    return text;
   }
-  const domain = text.slice(at + 1).toLowerCase();
-  if (!(options && options.ownDomain === false) && domain &&
-      domain === String(realms.domainOf(realms.current())).toLowerCase()) {
-    log.debug("Leaving namesOutsider(). This realm's own domain.");
-    return false;
+  return text.slice(0, at);
+}
+
+/**
+ * Returns the key of the person a name is: the name their entry is filed
+ * under where one answers to the whole name, and otherwise the name itself.
+ * Never throws: a directory that cannot answer leaves the whole name.
+ *
+ * @param name - a username, or a subject this service issued
+ * @param opts - `principal: true` where the caller also takes a Kerberos
+ *   principal: this realm's own Kerberos realm then comes off first, as it
+ *   does when that principal signs in
+ * @returns the key, or '' for no name
+ */
+function personKeyOf(name, opts) {
+  log.debug("Entering personKeyOf().");
+  let text = String(name == null ? '' : name).trim();
+  if (text.indexOf(LEGACY_SUBJECT_PREFIX) === 0) {
+    text = text.slice(LEGACY_SUBJECT_PREFIX.length);
   }
-  let whole = '';
+  if (/^urn:uuid:/i.test(text)) {
+    const named = nameForSubject(text);
+    log.debug("Leaving personKeyOf(). A subject.");
+    return named || text;
+  }
+  // A name with no '@' has one reading, and costs no lookup.
+  if (text.indexOf('@') <= 0) {
+    log.debug("Leaving personKeyOf(). As it is.");
+    return text;
+  }
+  if (subjectResolver && typeof subjectResolver.keyFor === 'function') {
+    try {
+      const key = String(subjectResolver.keyFor(text, opts) || text);
+      log.debug("Leaving personKeyOf(). Asked.");
+      return key;
+    } catch (e) {
+      // The whole name is still nobody else's. What the caller asks of the
+      // directory next meets the same failure and is refused there.
+      log.debug("Caught in personKeyOf(): " + ((e && e.message) || e));
+      return text;
+    }
+  }
+  log.debug("Leaving personKeyOf(). No directory.");
+  return opts && opts.principal ? principalNameOf(text) : text;
+}
+
+/**
+ * Returns the username somebody typed to sign in means, for the doors where
+ * a person types one: the sign-in screen, the password grant and a
+ * UsernameToken. Asked once, before anything is checked; what it answers is
+ * the name everything after it uses.
+ *
+ * @param typed - what was typed
+ * @returns the username
+ */
+function signInNameOf(typed) {
+  log.debug("Entering signInNameOf().");
+  const text = String(typed == null ? '' : typed).trim();
+  if (text.indexOf('@') <= 0 || !subjectResolver ||
+      typeof subjectResolver.signInFor !== 'function') {
+    log.debug("Leaving signInNameOf(). As typed.");
+    return text;
+  }
   try {
-    whole = String(subjectResolver.subjectFor(text, true) || '');
+    const name = String(subjectResolver.signInFor(text) || text);
+    log.debug("Leaving signInNameOf().");
+    return name;
   } catch (e) {
-    // Nobody by that name could be found, so it is taken for an outsider's.
-    log.debug("Caught in namesOutsider(): " + ((e && e.message) || e));
+    log.debug("Caught in signInNameOf(): " + ((e && e.message) || e));
+    log.debug("Leaving signInNameOf(). As typed.");
+    return text;
   }
-  log.debug("Leaving namesOutsider(). " + (whole ? 'A person here.' : 'Yes.'));
-  return !whole;
 }
 
 // People a request is about to read by name, put in the directory's window
@@ -12312,7 +12372,9 @@ module.exports = {
   setSubjectResolver: setSubjectResolver,
   hasSubjectResolver: hasSubjectResolver,
   subjectForName: subjectForName,
-  namesOutsider: namesOutsider,
+  personKeyOf: personKeyOf,
+  principalNameOf: principalNameOf,
+  signInNameOf: signInNameOf,
   nameForSubject: nameForSubject,
   subjectIsGone: subjectIsGone,
   warmPeopleAsync: warmPeopleAsync,

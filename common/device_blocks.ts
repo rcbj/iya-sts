@@ -398,25 +398,25 @@ class DeviceBlocks {
   /**
    * Whether a refusal is of the DEVICE: it or the key is blocked, or holds
    * another person's credential (#3168), or whether it does could not be
-   * told. A door that has already written the credential takes it back for
-   * any of them.
+   * told, or its maker has to be named first (#3195). A door that has
+   * already written the credential takes it back for any of them.
    *
    * @param refusal - a refusal, or anything else
-   * @returns true for one of the four
+   * @returns true for one of the five
    */
   static isRefusal(refusal: Json): boolean {
     helpers.log.debug("Entering DeviceBlocks.isRefusal().");
     const code = refusal ? String(errorCodes.codeOf(refusal) || '') : '';
     helpers.log.debug("Leaving DeviceBlocks.isRefusal(). " + code);
     return ['STS-HWTOKEN-0018', 'STS-HWTOKEN-0019', 'STS-HWTOKEN-0026',
-            'STS-HWTOKEN-0027'].indexOf(code) >= 0;
+            'STS-HWTOKEN-0027', 'STS-HWTOKEN-0029'].indexOf(code) >= 0;
   }
 
   // The blocked device this question names, by its serial's row.
   private deviceRow(q: BlockQuestion): Json {
     const { log } = this.deps;
     log.debug("Entering DeviceBlocks.deviceRow().");
-    const serial = String(q.serial || '');
+    const serial = String(q.serial || '').toLowerCase();
     if (!serial) {
       log.debug("Leaving DeviceBlocks.deviceRow(). No serial.");
       return null;
@@ -509,8 +509,9 @@ class DeviceBlocks {
   private writeDevices(serial: string, devices: Json[]): void {
     const { log } = this.deps;
     log.debug("Entering DeviceBlocks.writeDevices().");
-    const key = 'd:' + serial;
-    const row = { serial: serial, devices: devices };
+    // Without its case (#3195), as the token register compares one.
+    const key = 'd:' + serial.toLowerCase();
+    const row = { serial: serial.toLowerCase(), devices: devices };
     let held: Json = null;
     try {
       held = blocks.get(key) || null;
@@ -580,7 +581,7 @@ class DeviceBlocks {
     // releasing one of them would leave it refused.
     const maker = this.deps.makerOf(vendor);
     const now = new Date(this.deps.now()).toISOString();
-    const row = blocks.get('d:' + serial);
+    const row = blocks.get('d:' + serial.toLowerCase());
     const freed: Json[] = ((row && row.devices) || []).filter((one: Json) => {
       // Not one blocked for a LATER loss, which this release is not about.
       return one.status === 'blocked' &&

@@ -289,9 +289,8 @@ class UmaClaims {
       issuer = String(verified.issuer || claims.iss || '');
     }
     const sub = String(claims.sub || '');
-    // An outside issuer's `bob@partner.example` is not this realm's bob.
     const subject = /^urn:uuid:/i.test(sub) ? sub
-      : (helpers.namesOutsider(sub) ? '' : helpers.subjectForName(sub));
+      : helpers.subjectForName(sub);
     if (!subject || !helpers.nameForSubject(subject)) {
       log.debug("Leaving UmaClaims.verifyClaimToken(). Nobody here.");
       return refuse('its subject is not a person of this realm');

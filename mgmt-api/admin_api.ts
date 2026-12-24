@@ -12764,7 +12764,7 @@ class AdminApi {
     const row: OwnerOperation = matched;
     const query = req.query || {};
     const body = method === 'GET' ? {} : (parseBody(req) || {});
-    const id = row.target(query, body).trim();
+    const id = row.target(query, body, action).trim();
     if (!id) {
       log.debug("Leaving AdminApi.ownedOperationOf(). It names no object.");
       return null;
@@ -15122,7 +15122,7 @@ interface OwnerOperation {
   kind: string;
   path?: string;
   pattern?: RegExp;
-  target: (query: any, body: any) => string;
+  target: (query: any, body: any, action: string) => string;
   project?: (answer: any) => any;
 }
 // The application attributes an owner's read answers: the access-control
@@ -15238,10 +15238,14 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
     } },
   { method: 'POST', kind: 'service-account',
     pattern: /^\/users\/([a-z][a-z-]*)$/,
-    target: function target(query, body) {
+    target: function target(query, body, action) {
       log.debug("Entering target().");
+      const named = String(body.user || body.username || '');
       log.debug("Leaving target().");
-      return String(body.user || body.username || '');
+      // THE ACCOUNT THE ACT IS ON (#3215): disable and enable read a name as
+      // `accountDisabledAction()` does, and the rule is asked about that one.
+      return action === 'disable' || action === 'enable'
+        ? stats.personKeyOf(named, { principal: true }) : named;
     } }
 ];
 // THE ACCESS GATE, armed by `xacml/xacml_access_pep.ts` at 23c. A LEAF

@@ -9,9 +9,9 @@
 // WHO A DECLARED ISSUER'S ASSERTION NAMES, when its subject is an address,
 // over the wire, in a product realm of this job's own.
 //
-// An issuer names a person of this realm by their name, or by that name at
-// the realm's own domain. `<name>@partner.example` is somebody at the
-// partner, and is nobody here even where the realm holds `<name>`:
+// An issuer names a person of this realm by their whole name (#3215).
+// `<name>@partner.example`, or `<name>` at the realm's own domain, is nobody
+// here even where the realm holds `<name>`:
 //
 //   J. the JWT bearer grant (RFC 7523);
 //   S. the SAML 2.0 bearer grant (RFC 7522);
@@ -150,10 +150,11 @@ async function door(letter, what, asks, refused) {
     assert.strictEqual(K.decode(plain.json.access_token).payload.sub, subject);
   });
   const own = await asks(PERSON + "@" + realm + ".example.net");
-  check(letter + "2. the person by their name at the realm's own domain",
+  check(letter + "2. their name at the realm's own domain is not theirs",
         function () {
-    assert.strictEqual(own.status, HttpStatus.OK, K.shown(own));
-    assert.strictEqual(K.decode(own.json.access_token).payload.sub, subject);
+    assert.ok(!(own.json && own.json.access_token),
+              "a token was issued: " + K.shown(own));
+    refused(own);
   });
   const other = await asks(PERSON + "@partner.example");
   check(letter + "3. the same name at another domain is nobody here",

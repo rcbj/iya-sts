@@ -167,7 +167,7 @@ function child() {
                      reason: 'lost', status: 'blocked', at: at };
     arrives('k:fido:one', blockedRow);
     arrives(certKey, blockedRow);
-    arrives('d:S1', { serial: 'S1', devices: [device] });
+    arrives('d:s1', { serial: 'S1', devices: [device] });
     const askCertificate = function () {
       return code(piv.signInRefusal('01', 'ab', made));
     };
@@ -211,8 +211,8 @@ function child() {
     const change = function (status, when) {
       const row = { serial: 'S1', devices: [Object.assign({}, device,
         { status: status, at: when })] };
-      stored.set('d:S1', row);
-      handle.restore('default', 'd:S1', row);
+      stored.set('d:s1', row);
+      handle.restore('default', 'd:s1', row);
     };
     change('released', at);
     const released = askDevice();

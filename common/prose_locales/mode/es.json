@@ -23,18 +23,6 @@
     "en": "b0da5c4d2cc617e2",
     "text": "Se verifica contra el `userPassword` con hash de la entrada de directorio de la persona, en cada una de esas puertas. Una persona sin `userPassword` definido no puede iniciar sesión en absoluto. La concesión de contraseña de OAuth 2.0 no existe en modo producto, que implica el modo RFC 9700 (sección 2.4). WS-Trust exige una credencial, y acepta una aserción solo cuando la firmó este dominio y está dentro de sus Conditions."
   },
-  "mode.requirements.outside-names.what": {
-    "en": "26a6d1192c4fff87",
-    "text": "Un nombre que da una parte externa solo designa a una persona de aquí si se toma entero"
-  },
-  "mode.requirements.outside-names.development": {
-    "en": "54f17a2cecf54745",
-    "text": "El nombre bob@partner.example de un emisor de aserciones declarado o de un dominio Kerberos de confianza se compara por la parte anterior a la @, de modo que es el bob de este dominio."
-  },
-  "mode.requirements.outside-names.product": {
-    "en": "08b6dd6642afa106",
-    "text": "Designa a la persona cuyo nombre es esa cadena completa o, si viene de un emisor, bob@ seguido del nombre DNS propio de este dominio; de lo contrario, a nadie: se rechaza la aserción o el tique."
-  },
   "mode.requirements.credential-issuer-tokens.what": {
     "en": "44c70d0922c9471b",
     "text": "Un endpoint de OpenID4VCI acepta solo un token de acceso que este dominio pueda verificar"

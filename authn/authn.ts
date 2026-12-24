@@ -476,8 +476,8 @@ const SESSION_TTL_MS = AuthnProperties.SESSION_TTL_MS;
 // directory entry per session, put a new row on /admin/users every time
 // somebody pressed the button, and leave `anonymous` a name that could never
 // be granted a configured role, because the name would be different by the
-// time anybody typed it. One entry, many sessions, is the same choice
-// `identityKeyOf()` makes for everybody else: the entry is the PERSON and the
+// time anybody typed it. One entry, many sessions, is the same choice made
+// for everybody else: the entry is the PERSON and the
 // session is one visit.
 //
 // It is exported because two other modules have to mean the same string by it
@@ -7008,6 +7008,22 @@ class Authn {
     };
   }
 
+  // The username somebody typed at the screen, as everything after it names
+  // them (`helpers.signInNameOf()`, #3215). Where a person of the whole name
+  // is homed in another cell the name stays as typed: this cell's directory
+  // does not hold them, and their own is about to be asked.
+  private async signInNameTyped(typed: string): Promise<string> {
+    const { log } = this.deps;
+    log.debug("Entering Authn.signInNameTyped().");
+    if (typed.indexOf('@') > 0 && cells.isMulti() &&
+        await cellRouting.homeOf(realms.currentId(), 'name', typed)) {
+      log.debug("Leaving Authn.signInNameTyped(). Homed as typed.");
+      return typed;
+    }
+    log.debug("Leaving Authn.signInNameTyped().");
+    return helpers.signInNameOf(typed);
+  }
+
   // Whether a session's person and the one signing in are the same. The SUBJECT
   // where both have one — `urn:uuid:<entryUUID>`, which a rename does not
   // change and a re-created person does not inherit — and the username
@@ -9085,10 +9101,9 @@ class Authn {
     // it.
     //
     // **"THE SAME PERSON" IS THE SAME `sub`**, which today is the same username
-    // exactly. `identityKeyOf()` is deliberately not used: it folds `alice` and
-    // `alice@SOME.REALM` together for the console's lists, and a federated or
-    // foreign-realm `alice` being treated as a re-authentication of the local
-    // one would hand one person's session to another.
+    // exactly. A federated or foreign-realm `alice@SOME.REALM` being treated
+    // as a re-authentication of the local `alice` would hand one person's
+    // session to another.
     //
     // It needs a SIGNED-IN session on both sides. An arrival session is
     // upgraded below rather than appended to; the anonymous principal has no
@@ -10628,10 +10643,9 @@ class Authn {
 
   // Every session this service holds for one person, newest first. The
   // comparison is on the USERNAME as typed, because that is what the session
-  // records and what /logout was asked about; admin_stats.js's identityKeyOf()
-  // normalisation is applied by the CALLER where it wants `alice` and
-  // `alice@REALM` to be one person, so that this function cannot quietly fold
-  // two names together for a caller that meant one.
+  // records and what /logout was asked about; `helpers.personKeyOf()` is
+  // applied by the CALLER where what it holds may be another spelling of the
+  // person, so that this function cannot quietly fold two names together.
   /**
    * Lists every session held for one username, newest first.
    *
@@ -21005,8 +21019,11 @@ class Authn {
     }
     // A LOCKED RECORD'S NAME IS THE RECORD'S (#109): see
     // beginAuthentication(). Whatever was typed is not read.
-    const username = record.lockedUsername ||
-                     String(body.username || '').trim();
+    // What was typed is resolved to the name everything below uses HERE and
+    // once (#3215), before a credential, a lock or a disabled account is
+    // looked at: see signInNameTyped().
+    const username = record.lockedUsername || await this.signInNameTyped(
+      String(body.username || '').trim());
     // The only two ways to fail: no username to put in the tokens, and the
     // reserved password the rest of this mock also refuses.
     if (!username) {
