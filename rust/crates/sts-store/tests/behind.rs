@@ -128,6 +128,9 @@ struct Slow {
 }
 
 impl Applier for Slow {
+    fn run_of(&self, _kind: &str) -> Option<&'static str> {
+        None
+    }
     fn apply<'a>(&'a self, row: &'a ChangeRow) -> StoreFuture<'a, ()> {
         Box::pin(async move {
             tokio::time::sleep(self.each).await;

@@ -258,9 +258,7 @@ pub trait Applier: Send + Sync {
     /// The rows of this kind are given to [`Applier::apply_run`] together
     /// with others of the same answer, as many as follow one another; `None`
     /// for a kind that is applied one row at a time.
-    fn run_of(&self, _kind: &str) -> Option<&'static str> {
-        None
-    }
+    fn run_of(&self, kind: &str) -> Option<&'static str>;
 
     /// Applies rows that follow one another: an answer for each, in their
     /// order. `Err` where NONE of them was applied: each is then given to
