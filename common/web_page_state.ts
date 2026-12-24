@@ -28,8 +28,9 @@
 //     the same realm, page and person within `MAX_AGE_MS`, saying which.
 //
 // **A CHOICE GOES BACK ONLY INTO THE FORM IT WAS MADE IN (2026-12-24).**
-// The forms of two requests that wait on one page have the same address and the same boxes, and differ in a hidden id. A form was found by
-// its place, so a tick could land on another request once the list had moved.
+// The forms of two requests that wait on one page have the same address and
+// the same boxes, and differ in a hidden id. A form was found by its place,
+// so a tick could land on another request once the list had moved.
 // `identityOf()` is a salted SHA-256 over all a form was drawn with, its
 // hidden fields among them, and a choice is put back where exactly one form
 // has the one kept. The values themselves are not kept. Otherwise it stays
