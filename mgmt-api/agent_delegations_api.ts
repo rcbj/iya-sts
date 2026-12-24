@@ -57,6 +57,8 @@ interface AgentDelegationsApiDeps {
   loadAgents(): Json;
   // What else the page of one relationship is drawn from, lazily too.
   loadSessions(): Json;
+  // A session with the agents it came through.
+  actingIn(session: Json): Json;
   loadApprovals(): Json;
   loadStanding(): Json;
   // The entry a name is, or ''.
@@ -115,6 +117,9 @@ class AgentDelegationsApi {
       },
       loadSessions: function (): Json {
         return require('../common/agent_sessions');
+      },
+      actingIn: function (session: Json): Json {
+        return require('./agent_sessions_api').actingIn(session);
       },
       loadApprovals: function (): Json {
         return require('../common/agent_approvals');
@@ -305,7 +310,8 @@ class AgentDelegationsApi {
         this.summaries(chain.rows.slice().reverse()) : null,
       onward: this.summaries(onward.relationships),
       onwardTotal: onward.total,
-      sessions: this.deps.loadSessions().openOn(id),
+      sessions: this.deps.loadSessions().openOn(id)
+        .map(this.deps.actingIn),
       waiting: this.deps.loadApprovals().waitingOn(id).map(
         function (one: Json): Json {
           return { id: one.id, operation: one.operation,
