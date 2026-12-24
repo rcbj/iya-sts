@@ -867,7 +867,7 @@ class AgentPlatformGrant {
       throw refused || AgentPlatformGrant.later();
     }
     const handles = await AgentPlatformGrant.place(platform, claims);
-    const made = AgentPlatformGrant.make(platform, claims, kept);
+    const made = await AgentPlatformGrant.make(platform, claims, kept);
     if (!made) {
       await require('../cluster/cluster_claims').releaseMany(handles);
       log.debug("Leaving AgentPlatformGrant.firstUse(). Not made.");
@@ -925,9 +925,10 @@ class AgentPlatformGrant {
    * @param platform - the registration
    * @param claims - the verified claims
    * @param row - the delegation as it was permitted
-   * @returns whether all of it was stored
+   * @returns a promise of whether all of it was stored
    */
-  private static make(platform: Json, claims: Json, row: Json): boolean {
+  private static async make(platform: Json, claims: Json, row: Json):
+      Promise<boolean> {
     log.debug("Entering AgentPlatformGrant.make().");
     const agents = require('../common/agents');
     const name = 'urn:sts:agent-platform:' + platform.id;
@@ -953,10 +954,11 @@ class AgentPlatformGrant {
       () => agents.act('issueCredential', { id: id, kind: 'workload',
         issuer: platform.issuer, subject: claims.sub,
         tenant: platform.tenantValue || undefined }, actor)];
-    const failed = steps.reduce(function (before: Json, step) {
-      const answer = before ? null : step();
-      return before || (answer.ok === true ? null : answer);
-    }, null);
+    let failed: Json = null;
+    for (const step of steps) {
+      const answer = failed ? null : await step();
+      failed = failed || (answer.ok === true ? null : answer);
+    }
     if (failed) {
       log.warn(errorCodes.tag('STS-AGENT-0630') + 'agent platforms: an ' +
         'agent was not made at its first use (' +

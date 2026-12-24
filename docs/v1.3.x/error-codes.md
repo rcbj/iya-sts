@@ -5760,6 +5760,8 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0793` | Somebody who is not the sponsor of the first agent of a chain granted, or was the source of, a delegation that lets an agent run with nobody present. A new sponsor grants it again (#3028). | — |
 | `STS-AGENT-0794` | A GNAP request sent agent_delegation with no value, or beside existing_access_token, whose token says on which delegation the agent acts (#3028). | — |
 | `STS-AGENT-0795` | An operation of an agent was refused because the realm's agent authorization policy needs workload evidence for its class (evidenceClasses) and the run has none: the agent presented no JWT-SVID, it ran out, its credential was revoked, or the session it was presented in has ended (#3028). | — |
+| `STS-AGENT-0850` | A credential reference was not bound to an agent because another request was binding the same reference at that moment. Nothing was changed, and a second try is told what came of it (#3028). | — |
+| `STS-AGENT-0851` | A credential reference was not bound to an agent because the store every process shares could not say whether it is bound already. Nothing was changed (#3028). | — |
 
 ## STS-HWTOKEN
 

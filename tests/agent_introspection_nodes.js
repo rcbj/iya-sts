@@ -369,7 +369,7 @@ async function issueFor(ways, base, post) {
     const id = must('an agent', agents.act('create', { owner: 'ain-alice',
       sponsor: 'ain-alice', purpose: 'node ' + i }, 'ain')).agent.id;
     must('its start', agents.act('activate', { id: id }, 'ain'));
-    must('its client', agents.act('issueCredential', { id: id,
+    must('its client', await agents.act('issueCredential', { id: id,
       kind: 'oauth-client', ref: client }, 'ain'));
     must('its host', hosts.create({ administrator: true, name: 'ain',
       realm: 'example' }, { displayName: 'host ' + i, owners: [person],
