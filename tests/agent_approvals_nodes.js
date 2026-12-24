@@ -63,6 +63,9 @@ const LIVE = {
   },
   covers: function () {
     return true;
+  },
+  schemas: function () {
+    return require('./tools/agent_schemas_open');
   }
 };
 

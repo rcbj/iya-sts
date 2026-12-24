@@ -130,6 +130,9 @@ function world(over) {
     kindOf: function () {
       return typeof w.kind === 'function' ? w.kind() : w.kind;
     },
+    schemas: function () {
+      return require('./tools/agent_schemas_open');
+    },
     sessions: function () {
       return {
         get: function (id) {
