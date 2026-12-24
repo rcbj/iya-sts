@@ -310,8 +310,8 @@ function operations() {
   const child = childProcess.spawnSync(process.execPath, ['-e',
     "require('./common/protocol_stack');" +
     "const all = require('./mgmt-api/admin_api').operationSummaries('all');" +
-    "require('fs').writeSync(1, '\\n" + mark + "' + JSON.stringify(all));" +
-    'process.exit(0);'],
+    "process.stdout.write('\\n" + mark + "' + JSON.stringify(all)," +
+    'function () { process.exit(0); });'],
   { cwd: path.join(__dirname, '..'), encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024 });
   const at = String(child.stdout).lastIndexOf(mark);
