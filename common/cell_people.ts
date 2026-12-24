@@ -359,6 +359,11 @@ class CellPeople {
       if (context.missed.size < CommonProperties.CELL_PEOPLE_MAX) {
         context.missed.set(key, { realm: realm, kind: kind,
                                   value: value.trim().toLowerCase() });
+      } else if (!context.quiet && !context.missed.has(key)) {
+        // More than one question holds: whoever is not asked about is not
+        // nobody. A later round asks for them, where there is one.
+        context.unanswered = UNASKED;
+        throw new PersonUnanswered(UNASKED);
       }
       return undefined;
     }
@@ -815,6 +820,7 @@ class CellPeople {
     const self = this;
     let rounds = again ? CommonProperties.CELL_PEOPLE_ROUNDS : 0;
     const reads = req.method === 'GET';
+    const before = context.unanswered;
     const attempt = function (): unknown {
       const send = res.send;
       context.missed.clear();
@@ -832,6 +838,8 @@ class CellPeople {
           self.ask(context).then(function () {
             res.status(HttpStatus.OK);
             errorCodes.clear(res);
+            // What it could not say then, it reads again.
+            context.unanswered = before;
             return attempt();
           }).catch(function (e) {
             log.debug("Caught in CellPeople.guard(): " +
@@ -844,6 +852,10 @@ class CellPeople {
             }
           });
           return res;
+        }
+        if (again && context.missed.size && refused) {
+          // Missed in the last round too, and never asked about.
+          context.unanswered = context.unanswered || UNASKED;
         }
         if (context.unanswered && (refused || CellPeople.saysNo(body))) {
           // error-code: none — `context.unanswered`, which it marks

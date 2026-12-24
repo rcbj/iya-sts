@@ -391,6 +391,39 @@ function main() {
         got.code === 'STS-CELL-0219' && got.body.indexOf('STS-') < 0,
       '7. ' + path + ' says that it is unavailable', JSON.stringify(got));
     }
+    // More people than one question holds, and more rounds than there are.
+    net.up = true;
+    const properties = w.load('common/properties');
+    const most = properties.CELL_PEOPLE_MAX;
+    properties.CELL_PEOPLE_MAX = 1;
+    const strangers = function (count, fresh) {
+      let run = 0;
+      return function (res) {
+        run += 1;
+        const code = threw(function () {
+          for (let i = 0; i < count; i += 1) {
+            w.agents.person('uid=nobody-' + (fresh ? run + '-' : '') + i +
+              ',' + usersDn);
+          }
+        });
+        res.status(HttpStatus.BAD_REQUEST).send(JSON.stringify({
+          code: code }));
+      };
+    };
+    const few = await operation('POST', '/admin-api/agents/create',
+      strangers(2, false));
+    note(few.status === HttpStatus.BAD_REQUEST && few.runs > 1,
+      '7. more people than one question holds are asked for in the next',
+      JSON.stringify(few));
+    for (const [what, act] of [['too many', strangers(9, false)],
+      ['others each time', strangers(1, true)]]) {
+      const got = await operation('POST', '/admin-api/agents/create', act);
+      note(got.status === HttpStatus.SERVICE_UNAVAILABLE &&
+        got.code === 'STS-CELL-0219', '7. ' + what + ': whoever was not ' +
+        'asked about is not said to be nobody', JSON.stringify(got));
+    }
+    properties.CELL_PEOPLE_MAX = most;
+    net.up = false;
     for (const [body, status] of [
       ['{"active":false}', HttpStatus.SERVICE_UNAVAILABLE],
       ['{"decision":false}', HttpStatus.SERVICE_UNAVAILABLE],
