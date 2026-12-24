@@ -100,6 +100,8 @@ const EVENTS: Record<string, [string, string]> = {
   'grant.revoked': ['revoked', 'grants revoked by the client'],
   'grant.modified': ['modified', 'grant modifications'],
   'grant.immediate': ['immediate', 'grants approved with no interaction'],
+  'grant.owner_queued': ['ownerQueued', 'grant requests that waited for ' +
+                                        'their owner on the portal'],
   'continue.poll': ['polls', 'continuation polls'],
   'continue.interact_ref': ['finishedContinuations', 'continuations after ' +
                                                      'interaction'],
@@ -181,6 +183,16 @@ class GnapMonitor {
     return row;
   }
 
+  // An identifier's own row, with a zero for every counter it does not hold:
+  // a row stored before an event was counted has none for it, and adding one
+  // to nothing is not a number.
+  private rowOf(id: string): CounterRow {
+    const { log, counters } = this.deps;
+    log.debug("Entering GnapMonitor.rowOf().");
+    log.debug("Leaving GnapMonitor.rowOf().");
+    return Object.assign(this.emptyRow(), counters.get(id) || {});
+  }
+
   // `detail.format` counts a token format; `detail.gnapError` counts the RFC
   // error a refusal returned, which is the column a client developer reads
   // first.
@@ -212,7 +224,7 @@ class GnapMonitor {
       const format = FORMATS.indexOf(said.format) >= 0 ? said.format : null;
       const gnapError = said.gnapError ?
         String(said.gnapError).slice(0, 40) : null;
-      const row = counters.has(id) ? counters.get(id) : this.emptyRow();
+      const row = this.rowOf(id);
       row[EVENTS[event][0]] += 1;
       if (format) {
         row.formats[format] = (row.formats[format] || 0) + 1;
@@ -238,9 +250,9 @@ class GnapMonitor {
 
   // This process's row plus every other process's (merge: 'own').
   private merge(id: string): CounterRow {
-    const { log, counters, replication } = this.deps;
+    const { log, replication } = this.deps;
     log.debug("Entering GnapMonitor.merge().");
-    const mine = counters.has(id) ? counters.get(id) : this.emptyRow();
+    const mine = this.rowOf(id);
     const theirs = replication.remoteRows('gnap_monitor.counters', undefined,
                                           id);
     if (!theirs.length) {
