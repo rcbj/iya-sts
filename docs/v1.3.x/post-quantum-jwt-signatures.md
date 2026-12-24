@@ -61,7 +61,7 @@ The access token's header, from the video:
 }
 ```
 
-* **The signature is 3,309 bytes**, FIPS 204's size for ML-DSA-65, against 256 for RS256 with a 2048-bit key. A token is correspondingly larger; a deployment that carries tokens in headers or cookies should allow for it.
+* **The signature is 3,309 bytes**, FIPS 204's size for ML-DSA-65, against 256 for RS256 with a 2048-bit key. A token is correspondingly larger; a deployment that carries tokens in headers or cookies should allow for it ([what to check](post-quantum.md#token-size-and-what-carries-the-token)).
 * **The public key in the key set is 1,952 bytes**, as an `AKP` JSON Web Key with `"alg": "ML-DSA-65"`.
 * **`x5u` names the key's certificate chain**: each published signing key is certified by the realm's JOSE signing Issuing CA.
 

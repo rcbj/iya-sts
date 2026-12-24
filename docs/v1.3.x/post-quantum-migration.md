@@ -152,6 +152,9 @@ realm's JOSE signing Issuing CA.
   Set holding an `AKP` key they do not know. A realm whose clients include
   such a library can turn `keys.postQuantumSigning` off; nothing
   post-quantum is then published.
+* Proxies, load balancers and web servers limit the size of request headers,
+  and a DPoP-bound ML-DSA token passes 8 KB, and with ML-DSA-87 16 KB
+  ([token size](post-quantum.md#token-size-and-what-carries-the-token)).
 * OpenID Connect Discovery requires RS256 for ID Tokens. Even with
   `keys.pqcOnly` on, RS256 stays for a client that registered it or
   registered no algorithm.
@@ -643,6 +646,11 @@ algorithm.
 3. **Publish.** Keep `keys.postQuantumSigning` on, so the realm's ML-DSA keys
    are in `/oauth2/jwks` and its algorithms in discovery before any token is
    signed with them. A relying party that caches the JWK Set has them in time.
+   Before any token grows, check the path it takes: a post-quantum access token
+   is four to seven times the size of an ES384 one, and many proxies stop at
+   8 KB of headers. Where a hop cannot be raised, **opaque access tokens are
+   the interim step** (`oauth2.accessTokenFormat` `opaque`, for the realm); see
+   [Token size, and what carries the token](post-quantum.md#token-size-and-what-carries-the-token).
 4. **Move clients one at a time.** Register `id_token_signed_response_alg`
    (and the other `*_signed_response_alg` values) as an ML-DSA algorithm for
    each client whose library verifies it.
@@ -678,6 +686,8 @@ What the plan cannot do yet, and what would close each one.
 | No post-quantum DKIM | [Mail](mail.md), `common/config.js` (`mail.dkimAlgorithm`) | An RFC registering a post-quantum algorithm in RFC 6376's IANA DKIM Key Type registry, as RFC 8463 did for Ed25519, and receivers that verify it |
 | An mdoc's post-quantum Mobile Security Object (`oid4vci.mdocSigningAlgorithm`, off by default) is listed by no ISO/IEC 18013-5 table, so a stock wallet does not verify it | [OpenID4VCI](oid4vci.md#post-quantum-support) | An amendment of ISO/IEC 18013-5 listing an ML-DSA COSE algorithm (RFC 9964) for the Mobile Security Object, and wallets that verify it |
 | `ssh-mldsa-65` is this service's own wire name; stock OpenSSH cannot verify it | [PKI](pki.md) | An RFC from the IETF sshm working group defining ML-DSA public keys and signatures for SSH (RFC 4253) and its certificates, and an OpenSSH release that implements it; OpenSSH 10 has post-quantum key exchange (`mlkem768x25519-sha256`), and OpenSSH 10.6 enabled a hybrid signature of its own, `ssh-mldsa44-ed25519`, which is not ML-DSA-65 and is not yet an RFC |
+| Opaque access tokens are chosen for a whole realm, not for one client or resource server | `oauth2.accessTokenFormat` | A choice of format on the application |
+| An HTTP/1.1 request with more than 16 KB of headers is refused, which a DPoP request signed with ML-DSA-87 is | [Token size](post-quantum.md#the-limits-it-meets) | A setting for the limit, or a higher default |
 | Credential-signing keys have no scheduled rotation, so a move to a new algorithm does not retire the old key on a schedule | `docs/v1.3.x/verifiable-credentials.md:958` | A rotation job for credential-signing keys |
 
 ## Related
