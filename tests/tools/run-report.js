@@ -122,6 +122,11 @@
 //                          names one (`fuzz`: schemathesis) and for that mode
 //                          alone, so an operator's --only still narrows it and
 //                          can never widen it.
+//   --not-only=<substr>[,...]
+//                          every job but these. With `--only=` of the same
+//                          words it is how CI gives the AI agents' jobs a
+//                          machine of their own in each mode (#3028): what
+//                          one leaves out the other runs.
 //   --conformance-only     only the protocol jobs MANIFEST.js marks
 //                          `conformance: true` (the OpenID conformance
 //                          suite's) and no in-process file. By the FLAG and
@@ -287,7 +292,7 @@ const RUN_ID = new Date().toISOString().replace(/:/g, '-').replace(/\..+$/, '');
 // ---------------------------------------------------------------------------
 function parseArgs(argv) {
   log.debug('Entering parseArgs().');
-  const opts = { only: [], modeOnly: [], list: false, protocol: 'on',
+  const opts = { only: [], modeOnly: [], notOnly: [], list: false, protocol: 'on',
                  parent: '',
                  conformanceOnly: false, lanes: [], notLanes: [],
                  reportDir: path.join(TESTS_DIR, 'report'),
@@ -349,6 +354,12 @@ function parseArgs(argv) {
       a.slice('--mode-only='.length).split(',').forEach(function (p) {
         if (p.trim()) {
           opts.modeOnly.push(p.trim());
+        }
+      });
+    } else if (a.indexOf('--not-only=') === 0) {
+      a.slice('--not-only='.length).split(',').forEach(function (p) {
+        if (p.trim()) {
+          opts.notOnly.push(p.trim());
         }
       });
     } else if (a.indexOf('--only=') === 0) {
@@ -2038,13 +2049,16 @@ async function main() {
 
   // ---- the jobs ---------------------------------------------------------
   const jobs = [];
-  // The mode's own filter (--mode-only), applied after --only, so the two
-  // intersect. Empty keeps everything.
+  // The mode's own filter (--mode-only) and what the run leaves out
+  // (--not-only), applied after --only, so they intersect. Empty keeps
+  // everything.
   const keptByMode = function keptByMode(file) {
     log.debug('Entering keptByMode().');
-    const kept = !opts.modeOnly.length || opts.modeOnly.some(function (p) {
+    const named = function (p) {
       return file.indexOf(p) >= 0;
-    });
+    };
+    const kept = (!opts.modeOnly.length || opts.modeOnly.some(named)) &&
+      !opts.notOnly.some(named);
     log.debug('Leaving keptByMode().');
     return kept;
   };
