@@ -133,6 +133,10 @@ impl Nodes {
     }
 }
 
+/// One test here holds a table of the database the other starts its services
+/// on, so they take turns.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn nothing_unstored_is_held(which: (&str, &str), units: bool) {
     let what = format!("{}, units {units}", which.0);
     let on = Nodes::start(which, units).await;
@@ -182,6 +186,7 @@ async fn nothing_unstored_is_held(which: (&str, &str), units: bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_authority_the_store_did_not_take_is_not_held() {
+    let _turn = TURN.lock().await;
     for (mode, database) in DATABASES {
         let Some(url) = database.address() else {
             continue;
@@ -217,6 +222,7 @@ async fn attested_once(which: (&str, &str), units: bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_whose_evidence_is_good_once_attests_at_one_node() {
+    let _turn = TURN.lock().await;
     for (mode, database) in DATABASES {
         let Some(url) = database.address() else {
             continue;
