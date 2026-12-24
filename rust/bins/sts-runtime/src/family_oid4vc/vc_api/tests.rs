@@ -336,6 +336,50 @@ async fn an_enveloped_presentation_is_for_its_domain() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_enveloped_presentation_answers_its_challenge() {
+    let run = open(json!({ "vcApi": { "enabled": true } })).await;
+    let me = Caller::new(&run, "").await;
+    for name in ["jose-p256", "sd-jwt-p256", "cose-p256"] {
+        let id = me.id_of(name).await;
+        let presented = json!({ "@context": [V2],
+            "type": ["VerifiablePresentation"], "holder": id });
+        let path = format!("holders/{name}/presentations/prove");
+        let mut made = Vec::new();
+        for options in [
+            json!({ "challenge": "c1", "domain": "https://a.example" }),
+            json!({ "domain": "https://a.example" }),
+        ] {
+            let body = json!({ "options": options, "presentation": presented });
+            let said = me.post(&path, body).await;
+            assert_eq!(said.status, 201, "{name}: {}", said.text());
+            made.push(said.json()["verifiablePresentation"].clone());
+        }
+        let (answering, silent) = (&made[0], &made[1]);
+        for (shown, asked, status) in [
+            (answering, json!({ "challenge": "c1" }), 200),
+            (
+                answering,
+                json!({ "challenge": "c1", "domain": "https://a.example" }),
+                200,
+            ),
+            (answering, json!({ "challenge": "c2" }), 400),
+            (
+                answering,
+                json!({ "challenge": "c1", "domain": "https://b.example" }),
+                400,
+            ),
+            (silent, json!({ "challenge": "c1" }), 400),
+        ] {
+            let body =
+                json!({ "verifiablePresentation": shown, "options": asked });
+            let said = me.post("presentations/verify", body).await;
+            assert_eq!(said.status, status, "{name} {asked}: {}", said.text());
+        }
+    }
+    run.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_holder_shows_less_of_a_selective_credential() {
     let run = open(json!({ "vcApi": { "enabled": true } })).await;
     let me = Caller::new(&run, "").await;

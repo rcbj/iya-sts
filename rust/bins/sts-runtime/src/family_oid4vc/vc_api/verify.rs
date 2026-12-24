@@ -330,7 +330,15 @@ impl Checker {
         if !out.verified() {
             return out;
         }
-        let inner = self.plain_presentation(document, true);
+        // Compared above, and claims of the envelope rather than statements
+        // of the presentation: the credentials context gives `nonce` no
+        // meaning outside a proof.
+        let mut statements = document.clone();
+        if let Some(members) = statements.as_object_mut() {
+            members.remove("nonce");
+            members.remove("aud");
+        }
+        let inner = self.plain_presentation(&statements, true);
         out.then(inner)
     }
 
