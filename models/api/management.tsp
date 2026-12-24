@@ -53357,7 +53357,7 @@ op `setAgentApprovalPolicy`(`requestBody/content/application~1json/schema`: Agen
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
-    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"POST /admin/agents"
   })
 op `setAgentUnassessedRisk`(`requestBody/content/application~1json/schema`: AgentUnassessedRiskBody,

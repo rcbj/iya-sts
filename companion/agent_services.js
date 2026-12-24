@@ -23,10 +23,12 @@
 //                   delegation and a hold are seen here at once.
 //   AuthZEN         only where `asks` is set, for a gateway that asks
 //                   nobody: may the agent see, and may it call, this tool.
+//                   One there is not is refused in the same words.
 //
 // WHERE THE REALM CANNOT BE ASKED, NOTHING IS DONE. `POST _fault` makes that
 // happen on purpose: `cut-off` is a service that cannot reach the realm, and
-// `down` one that does not answer.
+// `down` one that does not answer. `signature-only` is the mistake of a service
+// that never asks: it takes a token until the token expires.
 //
 // What arrived is kept by `agent_arrivals.js`, whether it was let in or not.
 // ===========================================================================
@@ -140,8 +142,12 @@ class AgentServices {
    */
   async stands(service, token) {
     log.debug("Entering AgentServices.stands().");
-    const cut = this.lab.faultOf("service:" + service.name) === "cut-off";
-    const said = cut ? null
+    const fault = this.lab.faultOf("service:" + service.name);
+    if (fault === "signature-only") {
+      log.debug("Leaving AgentServices.stands(). It does not ask.");
+      return "";
+    }
+    const said = fault === "cut-off" ? null
       : await this.lab.service.introspect(service.client, token);
     log.debug("Leaving AgentServices.stands().");
     return !said ? "not-established" : (said.active === true ? ""
@@ -233,10 +239,7 @@ class AgentServices {
     Object.assign(row, { ok: false, tool: name, arguments: args });
     if (!tool) {
       row.why = "no-such-tool";
-      log.debug("Leaving AgentServices.call(). No such tool.");
-      return { error: { code: mcp.RPC.PARAMS, message: "No such tool." } };
-    }
-    if (!await this.permits(service, tool, read, tool.operation)) {
+    } else if (!await this.permits(service, tool, read, tool.operation)) {
       row.why = "not-permitted";
     } else {
       const said = await held.checks.call(name, request.headers,
@@ -247,7 +250,7 @@ class AgentServices {
     if (row.why) {
       log.debug("Leaving AgentServices.call(). " + row.why);
       return { error: { code: mcp.RPC.REFUSED, message: "Not permitted.",
-                        data: { reason: row.why } } };
+        data: { reason: tool ? row.why : "not-permitted" } } };
     }
     row.ok = true;
     const result = AgentServices.effect(service, tool, args,

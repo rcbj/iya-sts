@@ -6,7 +6,7 @@
 // File: agent_limits.ts
 //
 // ===========================================================================
-// AN AGENT DOES NOT CHANGE WHAT LIMITS AGENTS (#3028, rcbj 2026-12-23).
+// AN AGENT DOES NOT CHANGE WHAT LIMITS AGENTS (#3028, 2026-12-23).
 //
 // `agent_stewards.ts` is about who answers for one agent. This is about what
 // every agent is held by: the settings its rules read, the policies, the
