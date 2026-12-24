@@ -11,6 +11,7 @@ pub mod appconfig;
 pub mod cells;
 pub mod counters;
 pub mod errors;
+pub mod indexed_rows;
 pub mod issuance;
 pub mod log;
 pub mod mode;
