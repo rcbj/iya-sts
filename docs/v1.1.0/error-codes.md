@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5798** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5831** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -67,37 +67,37 @@ is an ordinary outcome.
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 761
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 83
-* [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
-* [Federation (`STS-FED`)](#sts-fed) — 231
+* [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 33
+* [Federation (`STS-FED`)](#sts-fed) — 232
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 261
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 266
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 181
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 37
-* [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 87
-* [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 156
+* [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 90
+* [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 157
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 69
-* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 178
-* [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 142
+* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 185
+* [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 55
 * [Mail (`STS-MAIL`)](#sts-mail) — 40
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 15
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
-* [Device register (`STS-DEVICE`)](#sts-device) — 53
+* [Device register (`STS-DEVICE`)](#sts-device) — 56
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 225
+* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 229
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 141
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 99
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
-* [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
+* [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 76
 * [Admin console (`STS-ADMIN`)](#sts-admin) — 303
 * [Management API (`STS-API`)](#sts-api) — 97
 * [User portal (`STS-PORTAL`)](#sts-portal) — 122
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 23
 * [Sign-out (`STS-LOGOUT`)](#sts-logout) — 15
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
-* [Registries (`STS-REG`)](#sts-reg) — 192
+* [Registries (`STS-REG`)](#sts-reg) — 194
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
 * [Reporting (`STS-REPORT`)](#sts-report) — 59
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 16
@@ -687,7 +687,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0046` | A secret provider is selected but its location (file path, secret id, resource name, vault URL or read path) is not configured. | — |
 | `STS-KEYS-0047` | The file holding a secret could not be read. | — |
 | `STS-KEYS-0048` | A secret store answered with no value, or without the named field. | — |
-| `STS-KEYS-0049` | The database password's location is shared with the key-encryption key and holds something that is not a JSON object, so it was refused rather than handing the key to a database. | — |
+| `STS-KEYS-0049` | A password's location is shared with the key-encryption key (or, for an attribute source, with any secret of this service's own) and holds something that is not a JSON object, or the source names no field of its own there, so it was refused rather than handing that secret to a database. | — |
 | `STS-KEYS-0050` | A secret's provider setting names a provider that does not exist. | — |
 | `STS-KEYS-0051` | The secret store accepted the client certificate at the cert auth method and returned no token. | — |
 | `STS-KEYS-0052` | keys.vaultCertAuthMount is not a mount path this service will put into a request. | — |
@@ -2844,6 +2844,7 @@ Raised from: ws-federation/.
 | `STS-WSFED-0030` | A wsignin1.0 named an EAP phishing-resistant class URI as wauth (phr, or only phrh) and the session still had not earned that class after the one trip to the sign-in screen. A page, because this profile has no status to carry. Two class URIs in one wauth stay the unknown-method refusal (#737). | HTTP 400 error page |
 | `STS-WSFED-0031` | A WS-Federation sign-in was refused because the person declined, on the consent screen, to sign in to the relying party (ASVS 5.0.0 7.6.2). | — |
 | `STS-WSFED-0032` | A WS-Federation sign-in response (the RSTR posted in wresult) or the metadata role this service built does not match its model in models/ws/ (#1579): its root, an attribute, a fixed value, or a child element or its order. It is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the document is unchanged) |
+| `STS-WSFED-0043` | A WS-Federation sign-out named a wreply that is not an http(s) address registered for its relying party, so the page offered no link back. | none (logged) |
 
 ## STS-FED
 
@@ -3084,6 +3085,7 @@ Raised from: federation/.
 | `STS-FED-0272` | A plain OAuth 2.0 partner's JWT access token verified, and its header typ is not at+jwt (or application/at+jwt, compared case-insensitively): RFC 9068 section 4 step 1. A JWT of another type, an ID Token signed by the same key among them, is not an access token (#2980). Refused in every mode. | HTTP 401 page |
 | `STS-FED-0273` | A plain OAuth 2.0 partner's JWT access token verified, and its aud does not contain the relationship's fedAccessTokenAudience: RFC 9068 section 4 step 4. The partner minted it for another resource (#2980). Refused in every mode. | HTTP 401 page |
 | `STS-FED-0274` | A plain OAuth 2.0 partner's JWT access token arrived at a relationship with no fedAccessTokenAudience, so RFC 9068 section 4 step 4 has nothing to hold its aud to (#2980). readinessOf() names the field once fedJwks or fedJwksUri is set; this is the sign-in that began before it was cleared. | HTTP 401 page |
+| `STS-FED-0275` | An address a relationship would send a person's browser to (fedSsoUrl, fedSloUrl, or one a partner's document names) is not an absolute http or https URL. It is not written, and not followed. | refused; HTTP 502 at a sign-in |
 
 ## STS-OIDFED
 
@@ -3429,6 +3431,11 @@ Raised from: kerberos/.
 | `STS-KRB-0258` | GET /authn/spnego was asked to withhold the AP-REP (?mutual=off) where the test controls are closed (#896). | none (RFC 4120 section 3.2.5; a development test control) |
 | `STS-KRB-0259` | An AS-REQ or TGS-REQ changed the store and the commit of that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE instead of its reply; the change is retried (GitHub run #569). | KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9 |
 | `STS-KRB-0272` | Whether a client principal's account is disabled could not be read from the directory, so the KDC refused it as it refuses a disabled account, until the directory answers (#2865). | RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18) |
+| `STS-KRB-0277` | An S4U2Proxy request was refused: its evidence ticket has expired, is not yet valid or is flagged INVALID. | KRB_AP_ERR_TKT_EXPIRED (32) or KRB_AP_ERR_TKT_NYV (33) |
+| `STS-KRB-0278` | A PKINIT client certificate was refused because whose it is could not be looked up. | KDC_ERR_CLIENT_NAME_MISMATCH (75) |
+| `STS-KRB-0279` | A Kerberos ticket was presented before its start time, or carries the INVALID flag. | RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33) |
+| `STS-KRB-0280` | A Kerberos service ticket was refused because its client signed out after it was issued. | RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20) |
+| `STS-KRB-0281` | An S4U2Proxy request was refused: the user its evidence ticket names signed out after that ticket was issued. | RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20) |
 | `STS-KRB-0282` | A ticket sign-in was refused: the ticket is a trusted Kerberos realm's and nobody here is called by its whole principal (product mode, `mode.foldsOutsideNames()`). The person whose name is the part before the @ is somebody else. | HTTP 403 |
 
 ## STS-LDAP
@@ -3811,6 +3818,9 @@ Raised from: scim/.
 | `STS-SCIM-0090` | A SCIM create that was refused after its entry was written could not delete that entry again (ASVS 5.0.0 2.3.3). | — |
 | `STS-SCIM-0091` | A SCIM write of an administrator was refused, whoever asked: a create, PUT, PATCH or delete of a group that confers one of this service's own roles in the realm (the console's three, the groups of REMOTE_PEPS, XACML_USER and AUTHZEN_PEPS, and the groups the SSF and report roles list; by cn or DN, or a displayName naming one), or a PUT, PATCH or delete of the User of a person who holds a console role in the realm or is its bootstrap administrator, while scim.protectAdministrators is on (the default). Inside a Bulk the operation is refused alone. | HTTP 403 (SCIM Error) |
 | `STS-SCIM-0092` | A text the SCIM library parses as a filter expression (a filter, attributes or excludedAttributes, on the query string or in a SearchRequest body; a resource id; a PATCH path; the values of a PATCH remove; any of them inside a Bulk) held more than eight escape characters (backslashes and line feeds together), which the library's filter tokeniser is slow on. | SCIM invalidFilter (HTTP 400) |
+| `STS-SCIM-0094` | A SCIM filter was refused: its grouped conditions cannot be evaluated exactly (an unclosed group, "not" before a value filter, too many conditions once written without the groups, or a group in the value filter of a PATCH path). | 400 invalidFilter (RFC 7644 section 3.12) |
+| `STS-SCIM-0095` | A SCIM BulkRequest was refused: an operation refers to its own bulkId, which cannot be resolved. | 400 invalidValue (RFC 7644 section 3.12) |
+| `STS-SCIM-0096` | A SCIM credential was accepted, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 401 with every scheme's challenge |
 
 ## STS-SPIFFE
 
@@ -3856,7 +3866,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0034` | The sub claim of the JWT-SVID given to ValidateJWTSVID is not a valid SPIFFE ID. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0035` | This service holds no JWT bundle for the trust domain a JWT-SVID names, so it cannot be validated. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0036` | No key in the trust domain's JWT bundle has the kid a JWT-SVID names. | gRPC INVALID_ARGUMENT |
-| `STS-SPIFFE-0037` | A JWT-SVID did not verify: its signature, expiry or audience was wrong. | gRPC INVALID_ARGUMENT |
+| `STS-SPIFFE-0037` | A JWT-SVID did not verify: its signature, expiry or audience was wrong, it carries no exp, or its typ is neither JWT nor JOSE. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0038` | A verified JWT-SVID's subject differs from the one presented; this should be unreachable. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0039` | A federated bundle or federation relationship named a trust domain that is not a valid trust domain name. | gRPC INVALID_ARGUMENT (per batch item) |
 | `STS-SPIFFE-0040` | A federated bundle was submitted under a trust domain this service itself serves, in this realm or another. | gRPC INVALID_ARGUMENT (per batch item) |
@@ -3976,6 +3986,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0154` | A SPIFFE answer — a Workload API, SPIRE Server API or Broker API message a handler handed grpc-js, a bundle, a minted JWT-SVID's header or claims — carried a member its model in models/spiffe/*.tsp does not name (protobufjs drops it without a word), a value of a type the field does not take, or lacked one the model requires (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap or a defect to close. | none (recorded only; the answer is unchanged) |
 | `STS-SPIFFE-0155` | A SPIFFE gRPC call ended with a status its service and method in models/spiffe/*.tsp do not declare (#1579). The status is sent as it was: this is a model gap to close. | none (recorded only; the status is unchanged) |
 | `STS-SPIFFE-0160` | In product mode, an X509-SVID presented to the SPIRE Server API or the Broker API is signed over SHA-224 or SHA3-224, a 224-bit hash this service does not rely on (#3070, ASVS 5.0.0 11.4.3). Development mode accepts it, and tls.acceptSha224ClientCertificates admits it (STS-TLS-0105). | gRPC PERMISSION_DENIED |
+| `STS-SPIFFE-0161` | A realm's SPIRE Server API or Broker API listener could not take a new certificate though the one it presents is past half its life. It keeps the old one and the job spiffe.listener-certificate tries again at its next run; once the old one expires every caller refuses the listener. | an error log line |
 
 ## STS-TLS
 
@@ -4119,7 +4130,7 @@ Raised from: oid4vc/.
 | `STS-VC-0054` *(retired)* | A wallet sign-in was refused for a request that demanded two factors (retired: it is now followed by a second factor). | HTTP 403 refusal at /authn-api/wallet |
 | `STS-VC-0055` | A wallet sign-in was asked about by a browser that did not start it (no binding cookie, or the wrong one), so it was not finished there. | HTTP 403 refusal at /authn-api/wallet |
 | `STS-VC-0056` | A wallet sign-in's transaction is unknown, has expired, or belongs to a different pending authentication. | HTTP 400 refusal at /authn-api/wallet |
-| `STS-VC-0057` | A second OpenID4VP response arrived for a sign-in's transaction, which is answered once. | invalid_request (HTTP 400) |
+| `STS-VC-0057` | A second OpenID4VP response arrived for a transaction that is answered once: a sign-in's, or one already accepted. | invalid_request (HTTP 400) |
 | `STS-VC-0058` | A presentation verified and signed nobody in: the credential was signed by a certificate in oid4vp.trustedIssuerCertificates, not by this realm's issuer. | HTTP 403 refusal at /authn-api/wallet/{state}/status |
 | `STS-VC-0059` | A presentation verified and signed nobody in: this realm has no record of issuing the credential for a person on an access token it verified (another realm's, a foreign token's, or unknown). | HTTP 403 refusal at /authn-api/wallet/{state}/status |
 | `STS-VC-0060` | A presentation verified and signed nobody in: the directory entry the credential was issued for no longer exists. | HTTP 403 refusal at /authn-api/wallet/{state}/status |
@@ -4241,6 +4252,13 @@ Raised from: oid4vc/.
 | `STS-VC-0197` | A credential was not suspended or reinstated because somebody else changed its status at the same moment; only one of the two changes is made. | HTTP 409 { ok: false, errors } |
 | `STS-VC-0198` | A credential was not suspended or reinstated because the store that keeps such a change to one could not be asked. A revocation is made whether it can be asked or not. | HTTP 503 { ok: false, errors } |
 | `STS-VC-0199` | One status-list index had been given to two credentials that both live, and the earlier one was revoked: the index reads INVALID for both until the revoked one expires. It happens when cells or builds allocated indexes apart; revoke and issue the other again. | none (logged) |
+| `STS-VC-0200` | The cluster claim store could not be asked whether an OpenID4VP transaction was already answered, so the answer was refused. | server_error (HTTP 503) |
+| `STS-VC-0201` | A proof of possession carried private key material in its header's jwk. | invalid_proof (HTTP 400) |
+| `STS-VC-0202` | A Deferred Credential Request named a transaction that belongs to another access token's person or client. | invalid_transaction_id (HTTP 400) |
+| `STS-VC-0203` | The cluster claim store could not be asked whether a deferred credential was already collected, so it was not issued. | server_error (HTTP 503) |
+| `STS-VC-0204` | A JSON-LD document had more values, nesting, text or proofs than this service processes, so it was refused before it was read. | the caller's own refusal of a document or proof |
+| `STS-VC-0205` | A member of a JSON-LD document refers to nothing under its context. A signature would not have covered it, so the document was neither signed nor accepted. | the caller's own refusal of a document or proof |
+| `STS-VC-0206` | A BBS proof was about more messages than any credential issued here has, so it was refused before any of it was computed. | the presentation is refused |
 
 ## STS-SSF
 
@@ -4392,6 +4410,9 @@ Raised from: ssf/.
 | `STS-SSF-0161` | A Security Event Token this service built carried a claim models/ssf/ssf.tsp does not name, one of a type it does not allow, or lacked one RFC 8417 requires (#1579). The SET is sent as it was built; this is a model gap to close. | none (recorded only; the SET is unchanged) |
 | `STS-SSF-0162` | A document this realm exchanged with a federation partner's Shared Signals transmitter is not the shape models/ssf/ssf.tsp gives it (#1579): a configuration or a SET the partner sent, or a stream request or poll this realm sent. Recorded; what was received is still judged by the receiver's own checks, and what is sent is sent unchanged. | none (recorded only) |
 | `STS-SSF-0163` | X-Iya-Pep-Name was sent and is not a PEP name: one token of 1 to 128 letters, digits, ".", "_" or "-". A cluster member sends its registered name so its CAEP/RISC stream is its own; a header that is not one is refused rather than read as no header (#1760 phase 3). | HTTP 400 |
+| `STS-SSF-0170` | A verified Security Event Token from a federation partner was not acted on yet: another copy of it is being acted on, or the cluster's claim store could not be asked whether it was acted on before. The partner is asked to send it again. Also logged when a SET was acted on and the store could not remember it. | HTTP 503 with Retry-After; a poll neither acknowledges nor refuses it |
+| `STS-SSF-0171` | A verified Security Event Token from a federation partner was issued longer ago than this service remembers the ones it acted on, so it cannot be told from a replay. It is acknowledged and recorded, and nothing acts on it. | none (logged); HTTP 202, or acknowledged on the next poll |
+| `STS-SSF-0172` | An event was not sent on a stream whose owning client is told pairwise or ephemeral subjects, because the subject for that client could not be worked out (usually a pairwise client with no sector, OpenID Connect Core 8.1). It is not sent with the public subject. | none (recorded); the event is not delivered to that stream |
 
 ## STS-RISK
 
@@ -4962,6 +4983,9 @@ Raised from: common/devices.ts, admin-ui/devices_admin.ts.
 | `STS-DEVICE-0051` | An Android-attested key was registered and the Android attestation recheck could not be told (its registration mark not moved); the key was checked at registration, and a recheck after the next status list reaches it (#615). | — |
 | `STS-DEVICE-0052` | The Android attestation recheck's backfill could not write a device whose stsDeviceAndroidKey marker is missing or wrong; that device's keys are rechecked only once a later write of it derives the marker (#615). | — |
 | `STS-DEVICE-0053` | A device of a deleted person could not be removed from the register, so a person made again under the name owns it. Remove it on the Devices page. | — |
+| `STS-DEVICE-0055` | A device or a device key was not registered because another registration of the same key, on the same device or for the same owner was still being made, on this node or another, for longer than this one waited. Nothing was written. | action result with the reason (HTTP 409) |
+| `STS-DEVICE-0056` | A device or a device key was not registered because the lock that keeps two registrations of one key apart could not be taken in the shared store. Nothing was written. The reason is on the log line. | action result with the reason (HTTP 503) |
+| `STS-DEVICE-0057` | The writes of a device registration did not commit. Its lock was given back, and the next registration reads what the store holds. | none — a log line; the request is answered by the write barrier |
 
 ## STS-SVCACCT
 
@@ -5249,6 +5273,10 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0301` | issue-pep-credential named a service account that does not hold REMOTE_PEPS (it is not in the group roles.remotePepGroup names), so the key would authenticate an entry no PEP door admits (#1827, phase 3). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-XACML-0302` | issue-pep-credential certified and registered the new key, and revokePrevious could not revoke one of the entry's other RFC 7523 keys; the new key works, and the old one still does too (#1827, phase 3). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-XACML-0353` | A change nudge to a remote PEP was not sent because the realm could not sign it (#2397): the nudge is a JWS signed with the realm's signing key in the first JOSE algorithm of the realm's signature policy that the PEP verifies (RS, PS or ES), and the signer refused. Recorded on the audit log and on the PEP's row; the PEP converges on its next poll. | none — an audit row; nothing is dialled |
+| `STS-XACML-0356` | A change to a realm's XACML policies was refused because another change to them was still being made, on this node or another, for longer than the change waited. Nothing was written; send it again. | action result with the reason (HTTP 409) |
+| `STS-XACML-0357` | A change to a realm's XACML policies was refused because the lock that keeps two changes apart could not be taken in the shared store. Nothing was written. The reason is on the log line. | action result with the reason (HTTP 503) |
+| `STS-XACML-0358` | The writes of a change to a realm's XACML policies did not commit. The lock was given back, and the next change reads what the store holds. | none — a log line; the request is answered by the write barrier |
+| `STS-XACML-0359` | The access policy refused a XACML request or a remote PEP request: the client certificate verified, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
 
 ## STS-XPEP
 
@@ -5563,6 +5591,9 @@ Raised from: uma/.
 | `STS-UMA-0002` | A resource owner's UMA document was not written: it is larger than uma.maxOwnerPolicyBytes, or names no owner (#1168). | the caller's refusal (HTTP 400 on the account API); the document is left as it was |
 | `STS-UMA-0003` | A resource owner's UMA document was not written: it holds more rules than uma.maxOwnerRules (#1168). | the caller's refusal (HTTP 400 on the account API); the document is left as it was |
 | `STS-UMA-0004` | The uma.sweep scheduler job failed while removing expired permission tickets, PCTs, RPT records and pending approvals; a read still applies every deadline itself (#1168). | none — the run is recorded as failed |
+| `STS-UMA-0005` | A resource owner's UMA document, resources or waiting requests were not changed: another change to them was still being made, on this node or another. | HTTP 409 on the account API, 400 on the management API, temporarily_unavailable (HTTP 503) at the protection API and the token endpoint; nothing is changed |
+| `STS-UMA-0006` | A resource owner's UMA document, resources or waiting requests were not changed: the shared store could not be asked whether another node was changing them. | HTTP 503 on the account API, 400 on the management API, temporarily_unavailable (HTTP 503) at the protection API and the token endpoint; nothing is changed |
+| `STS-UMA-0007` | A change to a resource owner's UMA document, resources or waiting requests did not commit to the shared store; the owner's lock is given back and the next change reads what the store holds. | none — logged |
 | `STS-UMA-0100` | A UMA protection API request carried no protection API token (PAT): no Authorization: Bearer or DPoP header (#1168). | HTTP 401, WWW-Authenticate: Bearer realm="<issuer>" |
 | `STS-UMA-0101` | The PAT presented at the UMA protection API does not verify: not this realm's signature, expired, not an access token, or another issuer's (#1168). | HTTP 401 invalid_token |
 | `STS-UMA-0102` | The PAT presented at the UMA protection API is not audienced to this realm's /uma (#1168). | HTTP 401 invalid_token |
@@ -6454,6 +6485,8 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0372` | The directory refused the write of an application's WS-Trust decryption key pair (the certificate, its chain, the sealed private key and its source, written together). Nothing changed (#1668). | none (a console or management API refusal, HTTP 400) |
 | `STS-REG-0373` | More than one application holds the same WS-Trust decryption certificate, so a request whose EncryptedKey names it is opened by none of them: the key would otherwise decide whose request it was. Logged at the request; remove the certificate from all but one (#1668). | none (logged; the request is then refused STS-WSTRUST-0075) |
 | `STS-REG-0381` | groups.claimFromMemberOf, or an application's appGroupsClaimFromMemberOf, is set on and was ignored: both are retired (#1622). A person's own memberOf is never believed, so a groups claim carries the groups that list them and nothing else. Said once per process; remove the setting. | none — a logged warning |
+| `STS-REG-0382` | A create or an edit of an application put a private key on an attribute others read, usually pasted together with its certificate. Nothing was written. Replace the key if it was ever stored that way. | HTTP 400 |
+| `STS-REG-0383` | More than one application declares a WS-Federation wtrealm in wsfedRealm, so none of them is taken for it: its certificate, addresses and settings are not used. Remove the realm from all but one. | none — a log line |
 
 ## STS-DBG
 

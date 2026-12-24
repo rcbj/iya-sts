@@ -398,7 +398,12 @@ async function childBody() {
     }, { scope: 'uma.owner-change', waitMs: waitMs,
          status: 409,
          codes: { busy: 'STS-UMA-0005', store: 'STS-UMA-0006',
-                  commit: 'STS-UMA-0007' } });
+                  commit: 'STS-UMA-0007' },
+         says: { busy: function () {
+           return 'busy';
+         }, store: function () {
+           return 'no store';
+         } } });
     deps.ownerLock = function () {
       return lock;
     };

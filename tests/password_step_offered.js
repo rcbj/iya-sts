@@ -32,7 +32,7 @@ function asked(step) {
   self.mfaStepFor = function () { return step; };
   self.firstAmrOf = function (one) { return one.firstAmr; };
   log.debug("Leaving asked().");
-  return self.stepProblem('mfa-1', 'password');
+  return self.stepProblem('password', 'mfa-1');
 }
 
 /**
@@ -62,7 +62,7 @@ async function run(t) {
 
 module.exports = {
   name: 'password_step_offered',
-  description: 'a password answers a second step only where the step ' +
+  describe: 'a password answers a second step only where the step ' +
     'offered it',
   run: run
 };

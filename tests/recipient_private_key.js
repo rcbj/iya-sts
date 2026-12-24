@@ -26,6 +26,7 @@ require('../common/app');
 const applications = require('../common/applications');
 require('../ldap/ldap_server');
 const xmldsig = require('../common/crypto_impl/xmldsig.js');
+const x509 = require('../common/crypto_impl/x509.js');
 
 const log = require('bunyan').createLogger({ name: 'recipient_private_key',
   level: process.env.LOG_LEVEL || 'info' });
@@ -102,7 +103,7 @@ function registering(t, pair) {
   log.debug("Leaving registering().");
 }
 
-function run(t) {
+async function run(t) {
   log.debug("Entering run().");
   const pair = nodeCrypto.generateKeyPairSync('rsa', {
     modulusLength: 2048,
@@ -111,8 +112,18 @@ function run(t) {
   const rsa = { privateKeyPem: pair.privateKey,
                 certPem: xmldsig.selfSignedCertFor(pair.privateKey,
                                                    pair.publicKey, 'rpk') };
-  const ec = stsCrypto.selfSignedServerCertificate({
-    algorithm: 'ec-p256', commonName: 'rpk-ec' });
+  const ecPair = nodeCrypto.generateKeyPairSync('ec', {
+    namedCurve: 'prime256v1',
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+  const now = Date.now();
+  const issued = await x509.issueCertificate({
+    subject: 'CN=rpk-ec', subjectPublicKey: ecPair.publicKey, issuer: null,
+    issuerPrivateKey: ecPair.privateKey, signatureAlg: 'sha256-ecdsa',
+    notBefore: new Date(now - 60000), notAfter: new Date(now + 86400000),
+    extensions: [] });
+  const ec = { privateKeyPem: ecPair.privateKey,
+               certPem: issued.pem };
   sealing(t, { 'an RSA key': rsa, 'an EC key': ec });
   registering(t, rsa);
   log.debug("Leaving run().");

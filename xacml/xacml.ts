@@ -356,9 +356,8 @@ interface XacmlSurfaceDeps {
                                  checkCertificate(input: any,
                                                   options?: any): any;
                                  stillHeld(identity: any): boolean };
-  // Whether the person a certificate names may use any credential: a
-  // disabled account (`common/credentials.ts`) or a registration status that
-  // blocks sign-in (`common/registration_gate.ts`), required when asked.
+  // Whether the account of the person a certificate names is disabled
+  // (`common/credentials.ts`), required when asked.
   accountBlocked(username: string): boolean;
   // `common/revocation_status.js`'s register-only verdict, for a
   // certificate read without a handshake (#1189), required when asked.
@@ -538,8 +537,7 @@ class XacmlSurface {
       accountBlocked: function (username: string): boolean {
         helpers.log.debug("Entering accountBlocked().");
         const blocked =
-          require('../common/credentials').accountDisabled(username) ||
-          require('../common/registration_gate').blocks(username);
+          require('../common/credentials').accountDisabled(username);
         helpers.log.debug("Leaving accountBlocked(). " + blocked);
         return !!blocked;
       },

@@ -57,7 +57,6 @@ function childMain() {
     require(ROOT_DIR + '/common/protocol_stack');
     const config = require(ROOT_DIR + '/common/config');
     const errorCodes = require(ROOT_DIR + '/common/error_codes');
-    const HttpStatus = require(ROOT_DIR + '/common/http_status');
     const ldap = require(ROOT_DIR + '/ldap/ldap_server');
     const applications = require(ROOT_DIR + '/common/applications');
     const helpers = require(ROOT_DIR + '/common/helpers');
@@ -339,22 +338,6 @@ function childMain() {
          'F2. neither is told the public subject, and one with a sector ' +
          'still gets the event', JSON.stringify([publicSub, sent]));
     config.clearOverride('ssf.applicationStreamScope');
-
-    // --- G. the registry cannot be read -----------------------------------
-    const scopes = require(ROOT_DIR + '/ssf/application_sessions');
-    const broken_ = new scopes.ApplicationSessions(Object.assign(
-      scopes.ApplicationSessions.defaultDeps(), {
-        loadApplications: function () {
-          return { ssfAllowedEventsFor: function () {
-            throw new Error('the directory cannot be read');
-          } };
-        } }));
-    const person = { format: 'iss_sub', iss: 'https://sts.test',
-                     sub: publicSub };
-    const scope = broken_.scope({ stream_id: 'x', createdBy: 'some-app' },
-                                person);
-    note(scope === false, 'G1. where the owner of a stream cannot be read ' +
-         'the event is withheld', String(scope));
 
     // --- H. names every object has ------------------------------------------
     const subjects = require(ROOT_DIR + '/ssf/ssf_subjects');

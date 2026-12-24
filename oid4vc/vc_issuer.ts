@@ -137,6 +137,11 @@ import vcDidResolver = require('./vc_did_resolver');
 import clusterClaims = require('../cluster/cluster_claims');
 import capabilities = require('../cluster/cluster_capabilities');
 
+// The members of a JWK that are private or secret (RFC 7518 sections 6.2 to
+// 6.4, and the AKP type's `priv`).
+const PRIVATE_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k',
+                             'priv'];
+
 // THE HOLDER KEYS AN ldp_vc MAY BE BOUND TO (#38's follow-ups): the JOSE
 // algorithms whose keys a Data Integrity cryptosuite `vc_data_integrity.ts`
 // verifies can prove at presentation — P-256 and P-384 (ecdsa-jcs-2019),
@@ -1176,7 +1181,7 @@ class VcIssuer {
   static hasPrivateMember(jwk: any): boolean {
     helpers.log.debug("Entering VcIssuer.hasPrivateMember().");
     const found = !!jwk && typeof jwk === 'object' &&
-      Oid4vcProperties.PRIVATE_JWK_MEMBERS.some(function (name) {
+      PRIVATE_JWK_MEMBERS.some(function (name) {
         return jwk[name] !== undefined;
       });
     helpers.log.debug("Leaving VcIssuer.hasPrivateMember(). " + found);

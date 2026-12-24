@@ -643,8 +643,7 @@ interface ScimAuthDeps {
   audit: typeof audit;
   clusterClaims: typeof clusterClaims;
   scopePolicy: typeof scopePolicy;
-  // Whether the person a credential names may use any: a disabled account,
-  // or a registration status that blocks sign-in.
+  // Whether the person a credential names may use none: a disabled account.
   accountBlocked(username: string): boolean;
   // `common/tls_client_certificates.js`, required when first asked for — see
   // attemptClientCertificate().
@@ -890,8 +889,7 @@ class ScimAuth {
       },
       accountBlocked: function (username: string): boolean {
         helpers.log.debug("Entering accountBlocked().");
-        const blocked = credentials.accountDisabled(username) ||
-          require('../common/registration_gate').blocks(username);
+        const blocked = credentials.accountDisabled(username);
         helpers.log.debug("Leaving accountBlocked(). " + blocked);
         return !!blocked;
       },

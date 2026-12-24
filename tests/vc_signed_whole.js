@@ -32,7 +32,6 @@ const log = require('bunyan').createLogger({ name: 'vc_signed_whole',
 
 const errorCodes = require('../common/error_codes');
 const stsCrypto = require('../common/crypto');
-const bounds = require('../common/crypto_impl/properties');
 const di = require('../oid4vc/vc_data_integrity');
 const sd = require('../oid4vc/vc_ecdsa_sd');
 const bbs = require('../oid4vc/vc_bbs');
@@ -222,7 +221,7 @@ async function sectionF(t, sign) {
     ['deep', credential({ [KNOWS]: deep })],
     ['many terms', credential({ name: 'n' }, terms)],
     ['long text',
-     credential({ name: 'x'.repeat(bounds.JSONLD_MAX_CHARACTERS) })]];
+     credential({ name: 'x'.repeat(1024 * 1024) })]];
   for (const [what, document] of large) {
     const got = await outcome(function () {
       return jsonld.canonize(document);
@@ -263,7 +262,7 @@ async function sectionG(t) {
   const raw = Buffer.from(reveal.proof.proofValue.slice(1), 'base64url');
   const parts = codec.cborDecode(raw.subarray(3));
   const padded = Buffer.concat([parts[0],
-    Buffer.alloc(bounds.BBS_PROOF_MESSAGE_BYTES * 20000, 1)]);
+    Buffer.alloc(32 * 20000, 1)]);
   parts[0] = padded;
   const long = JSON.parse(JSON.stringify(reveal));
   long.proof.proofValue = 'u' + Buffer.concat([raw.subarray(0, 3),
@@ -282,7 +281,7 @@ async function sectionG(t) {
   t.check(legacy.value === false && legacy.ms < QUICK_MS,
           'G. and so is a pre-1.1 one', JSON.stringify(legacy));
   const over = [];
-  for (let i = 0; i <= bounds.BBS_MAX_MESSAGES; i++) {
+  for (let i = 0; i <= 256; i++) {
     over.push(new Uint8Array(1));
   }
   const issued = await outcome(function () {

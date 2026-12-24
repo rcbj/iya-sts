@@ -275,17 +275,23 @@ async function theCodeIsThisRealmsPersons(t) {
       ])) } }) };
   const asked = [];
   const real = provider.deps.credentials;
+  // The PIN is the password, and is right for both.
+  const longTermKey = principals.longTermKey;
+  principals.longTermKey = async function (_client, etype) {
+    return kcrypto.etypeById(etype).stringToKey('x', Buffer.alloc(0), null);
+  };
   try {
     provider.deps.credentials = Object.assign({}, real, {
-      secondFactorDemand: function (name) {
+      verifyTotpAsync: async function (name) {
         asked.push(name);
-        return { totp: false };
+        return { ok: false, reason: 'bad-code' };
       } });
     for (const realm of [principals.REALM, 'ELSEWHERE.TEST']) {
       await provider.checkOtpRequest({ name: ['alice'], realm: realm }, 18,
                                      pa, { armorKey: armorKey });
     }
   } finally {
+    principals.longTermKey = longTermKey;
     provider.deps.credentials = real;
   }
   t.check(JSON.stringify(asked) === '["alice"]', 'a one-time code is asked ' +
