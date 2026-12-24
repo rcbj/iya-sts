@@ -602,6 +602,11 @@ async function renewAndFollow(driver) {
       "'/admin-api/pki/recertify') && one.responseStatus === 201; });");
   };
   await steps.after(start, { settled: queued });
+  const wasQueued = await driver.wait(queued, 15000).catch(function (e) {
+    // The check below reports it.
+    log.debug("Caught in renewAndFollow(): " + ((e && e.message) || e));
+    return false;
+  });
   // The scheduler's tick, the renewal, and a loaded machine.
   let page = "";
   await driver.wait(async function () {
@@ -613,6 +618,9 @@ async function renewAndFollow(driver) {
     log.debug("Caught in renewAndFollow(): " + ((e && e.message) || e));
   });
   const seen = await driver.executeScript("return window.__stsRun;");
+  check("Renew is answered 201, a run made and not an act done", function () {
+    assert.strictEqual(wasQueued, true, JSON.stringify(seen));
+  });
   check("Renew is answered at once and the page says how the run stands, " +
         "its button waiting", function () {
     assert.ok(seen && seen.said.length >= 1, JSON.stringify(seen));

@@ -2433,6 +2433,10 @@ the console's three forms send it and follow it (`ConsoleRuntime.followRun()`).
   takes any parameters, so it would pass by the two-person approval that holds
   `build-scope` and the rule that a realm's administrator does not edit the
   service's branches.
+* **The same act asked twice while it waits is one run**, recorded under
+  whoever asked first; the second answer says `alreadyQueued`. **An act
+  without `async` does not join the queue**: it runs at once, and a build
+  already waiting replaces what it made when its turn comes.
 * **`build-root`, `reissue-use-case` and `rekey-ca-into-hsm` stay in the
   request.** A replaced Root is tied to the listener certificate the front
   process holds back until the answer has gone; the ticket did not ask for the

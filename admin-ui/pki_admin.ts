@@ -2159,8 +2159,9 @@ class PkiAdmin {
                      errors: [run.why || 'The run did not finish.'] };
     } else if (state === 'done') {
       // The scheduler keeps a whole answer for an hour at the most, and the
-      // run's row for longer.
-      out.answer = run.answer || { ok: true, message: 'The act was done. ' +
+      // run's row for longer. Said in `why`, as an act says it: `PkiRun`'s
+      // answer has no `message`, and a member outside it is a 500 (3dc).
+      out.answer = run.answer || { ok: true, why: 'The act was done. ' +
         'What it answered is no longer kept; GET /admin-api/pki has the ' +
         'hierarchy as it is.' };
     }

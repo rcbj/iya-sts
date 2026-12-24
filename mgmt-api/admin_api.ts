@@ -10048,7 +10048,7 @@ class AdminApi {
           { action: 'set-keys', operationId: 'setTruststoreKeys' }
         ] }),
 
-      // ONE ASYNCHRONOUS HIERARCHY ACT (#1651), as the 202 of `build`,
+      // ONE ASYNCHRONOUS HIERARCHY ACT (#1651), as the 201 of `build`,
       // `build-scope` or `recertify` named it. Never dispatched
       // (`common/request_pool.js`): the run store is the front process's.
       { method: 'GET', path: BASE + '/pki/run', tag: 'PKI',
@@ -10099,6 +10099,9 @@ class AdminApi {
         handler: function (req, res) {
           log.debug("Entering the management API PKI action endpoint.");
           const body = parseBody(req);
+          // Where a queued act's run is read, in the realm that was asked:
+          // another realm's address answers 404 for it.
+          const runAt = realms.href(BASE + '/pki/run');
           // **AWAITED, AND THE REJECTION IS TURNED INTO A REFUSAL.** Issuing a
           // certificate is Web Crypto all the way down, so this is the second
           // action handler in this API that resolves rather than returning
@@ -10117,9 +10120,8 @@ class AdminApi {
             // for the run it made: the 202 of `build-scope` has said "held
             // for a second administrator" since 1.2.0, and a caller that
             // reads that must not take a queued act for a held one.
-            if (result.ok && result.accepted) {
-              const run = BASE + '/pki/run?run=' +
-                          encodeURIComponent(result.runId);
+            if (result.accepted && result.runId) {
+              const run = runAt + '?run=' + encodeURIComponent(result.runId);
               res.set('Location', run);
               self.sendJson(res, HttpStatus.CREATED,
                             Object.assign({}, result, { run: run }));

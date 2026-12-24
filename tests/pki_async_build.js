@@ -59,6 +59,23 @@ const REALM = 'async-build-' + STAMP;
 const OTHER = 'async-other-' + STAMP;
 const JOB = pkiAdminModule.HIERARCHY_JOB;
 
+// What the Management API document's model finds wrong with a run as it is
+// answered, or ''. The gate answers 500 for anything this finds.
+function runProblem(value) {
+  log.debug('Entering runProblem().');
+  const Ajv = require('ajv');
+  const doc = require('../common/model_tables')
+    .file('openapi.management.json');
+  const ajv = new Ajv({ strict: false, allErrors: true });
+  require('ajv-formats')(ajv);
+  const validate = ajv.compile({
+    allOf: [{ $ref: '#/components/schemas/PkiRun' }],
+    components: doc.components });
+  const ok = validate(JSON.parse(JSON.stringify(value)));
+  log.debug('Leaving runProblem().');
+  return ok ? '' : JSON.stringify(validate.errors).slice(0, 400);
+}
+
 // One page module over one simulated node. The kit's realms enter nothing,
 // so the job's body is entered into the real realm here, as the real
 // scheduler does.
@@ -187,6 +204,17 @@ async function sectionBuild(t) {
           old.answer.chain.tiers[1].certificatePem === now,
           'A10. a run goes on answering the chain it built, not one since',
           JSON.stringify(old).slice(0, 300));
+  t.equal([waiting, over, after, built].map(runProblem).join(''), '',
+          'A11. a queued and a finished run match the model');
+  // PAST THE HOUR ITS ANSWER IS KEPT: the row stays, and so does the 200.
+  await b.w.advance(3600000 + 60000);
+  await b.s.purgeHistory();
+  const shed = await b.run(REALM, asked.runId);
+  t.check(shed.state === 'done' && shed.answer.ok && !shed.answer.chain &&
+          /no longer kept/.test(shed.answer.why),
+          'A12. a run whose answer is no longer kept says so',
+          JSON.stringify(shed).slice(0, 300));
+  t.equal(runProblem(shed), '', 'A13. and matches the model');
   log.debug('Leaving sectionBuild().');
 }
 
@@ -221,6 +249,7 @@ async function sectionRefused(t) {
           !/STS-[A-Z]+-\d{4}/.test(JSON.stringify(over)),
           'B2. a build that fails is a failed run with the reason and no ' +
           'code', JSON.stringify(over));
+  t.equal(runProblem(over), '', 'B5. and a failed run matches the model');
   const row = await failing.s.findRun(asked.runId);
   t.equal(row.errorCode, 'STS-PKI-0006',
           'B3. and the failure\'s own code on the scheduler\'s row');

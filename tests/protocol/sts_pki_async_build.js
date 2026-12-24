@@ -18,17 +18,20 @@
 //      chain in its answer is the one `GET /admin-api/pki` then has;
 //   B. a build refused for what it asks is a 400, with nothing queued;
 //   C. another realm does not have the run (404, STS-PKI-0336);
-//   D. without `async` the answer is 200 with the chain, as it always was.
+//   D. without `async` the answer is 200 with the chain, as it always was;
+//   E. with two-person approval on, `build-scope` with `async` is held (202)
+//      and its approval queues the run.
 //
 // OWNED HERE (local: true): this repository's own certificate authority.
 // ---------------------------------------------------------------------------
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_pki_async_build");
+const consoleSignIn = require("./console_signin.js");
 const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
-const FLOOR = 6;
+const FLOOR = 9;
 // The scheduler's tick, the act and a loaded machine.
 const WAIT_MS = 180000;
 
@@ -51,12 +54,14 @@ function runOf(realm, runId) {
                 encodeURIComponent(runId));
 }
 
-async function finished(realm, runId) {
-  log.debug("Entering finished(). " + runId);
+// Polls the address the answer named, as a caller does.
+async function finished(asked) {
+  const at = new URL(asked.location, K.base + "/").toString();
+  log.debug("Entering finished(). " + at);
   const until = Date.now() + WAIT_MS;
   let last = null;
   while (Date.now() < until) {
-    last = await runOf(realm, runId);
+    last = await K.send(at);
     assert.strictEqual(last.status, HttpStatus.OK, K.shown(last));
     if (last.json.answer) {
       log.debug("Leaving finished().");
@@ -64,7 +69,7 @@ async function finished(realm, runId) {
     }
     await K.sleep(1000);
   }
-  throw new Error("run " + runId + " did not finish: " + K.shown(last));
+  throw new Error(at + " did not finish: " + K.shown(last));
 }
 
 async function test() {
@@ -78,10 +83,12 @@ async function test() {
         function () {
     assert.strictEqual(asked.status, HttpStatus.CREATED, K.shown(asked));
     assert.ok(asked.json.accepted && asked.json.runId, K.shown(asked));
-    assert.ok(asked.json.run.endsWith(
-      encodeURIComponent(asked.json.runId)), K.shown(asked));
+    // The realm's own address: the default realm answers 404 for this run.
+    assert.strictEqual(asked.json.run, "/realm/" + realm +
+      "/admin-api/pki/run?run=" + encodeURIComponent(asked.json.runId));
+    assert.strictEqual(asked.location, asked.json.run);
   });
-  const run = await finished(realm, asked.json.runId);
+  const run = await finished(asked);
   const held = await K.send(K.rb(realm) + "/admin-api/pki");
   check("A2. it is done, and its chain is the hierarchy the realm has",
         function () {
@@ -127,7 +134,66 @@ async function test() {
     assert.strictEqual(old.json.answer.chain.organisation,
                        "Async " + K.STAMP);
   });
+  await heldThenQueued();
   log.debug("Leaving test().");
+}
+
+// E. `async` DOES NOT GET ROUND TWO-PERSON APPROVAL: the act is held as it
+// is without it, and the approval is what queues it. The realm's own setting,
+// so no other job's acts are held. The run's credential asks and a person of
+// the realm approves, signed in before the setting is on, since granting them
+// a role is itself an act it would hold.
+async function heldThenQueued() {
+  log.debug("Entering heldThenQueued().");
+  const realm = await K.realm("pkiheld");
+  const at = K.rb(realm);
+  // Serving a realm's console registers its callback.
+  await K.send(at + "/admin");
+  const second = await consoleSignIn.signInToTheConsole(at,
+    "second-" + K.STAMP, log, { grant: "write" });
+  const approve = function (held) {
+    log.debug("Entering approve().");
+    log.debug("Leaving approve().");
+    return second.api("POST", at + "/admin-api/approvals/approve",
+                      { id: held.json.approval.id });
+  };
+  await K.set(realm, "admin.dualControl", true);
+
+  const held = await K.send(at + "/admin-api/pki/build-scope",
+                            { json: { async: true } });
+  check("E1. with two-person approval on, an async build-scope is 202 held, " +
+        "with no run", function () {
+    assert.strictEqual(held.status, HttpStatus.ACCEPTED, K.shown(held));
+    assert.ok(held.json.pending && held.json.approval, K.shown(held));
+    assert.ok(!held.json.runId && !held.json.accepted, K.shown(held));
+  });
+  const approved = await approve(held);
+  const said = JSON.stringify(approved.json).slice(0, 600);
+  check("E2. approving it queues the run, and says so", function () {
+    assert.strictEqual(approved.status, HttpStatus.OK, said);
+    const result = approved.json.result;
+    assert.ok(result.accepted && result.runId, said);
+    assert.strictEqual(approved.json.approval.outcome.status,
+                       HttpStatus.CREATED, said);
+    assert.strictEqual(approved.json.approval.outcome.run, result.runId, said);
+    assert.strictEqual(result.run, "/realm/" + realm +
+      "/admin-api/pki/run?run=" + encodeURIComponent(result.runId));
+  });
+  const run = await finished({ location: approved.json.result.run });
+  check("E3. and the run is done", function () {
+    assert.strictEqual(run.json.state, "done", K.shown(run));
+    assert.strictEqual(run.json.action, "build-scope");
+  });
+
+  // Off again, which is an act it holds, so the realm can be removed.
+  const off = await K.send(K.base + "/admin-api/realms/set", { json: {
+    id: realm, key: "admin.dualControl", value: "false" } });
+  if (off.status === HttpStatus.ACCEPTED) {
+    const done = await approve(off);
+    assert.strictEqual(done.status, HttpStatus.OK,
+                       JSON.stringify(done.json).slice(0, 400));
+  }
+  log.debug("Leaving heldThenQueued().");
 }
 
 K.main(test, FLOOR);

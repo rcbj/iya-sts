@@ -1939,6 +1939,12 @@ that awaits — `/ssf/:action` is the first, and for a related reason. A rejecti
 is turned into a 500 with the message rather than being left as an unhandled
 one.
 
+**A QUEUED ACT ANSWERS 201, WHERE `keys/rotate` AND A SCHEDULER RUN ANSWER 202
+(#1651).** `build`, `build-scope` and `recertify` with `async` make a run with
+an address of its own, named in `Location` in the realm that was asked. The 202
+of `build-scope` has meant "held for a second administrator" since 1.2.0, so a
+queued act there cannot also be one, and the three answer alike.
+
 **NO PRIVATE KEY IS EVER IN THE REPLY.** `common/pki.js`'s `describe()` drops
 every one of them on the way out, so a handler here could not leak the Root's
 key by forgetting. The CERTIFICATES go out whole, because a certificate is the

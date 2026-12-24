@@ -2223,7 +2223,10 @@ curl -sk "https://localhost:8081/admin-api/pki/run?run=m-…" -H "$H"
   the scheduler's next tick (`scheduler.tickS`), and a trust realm runs one at a
   time, in the order they were asked. A second build asked while one runs waits
   for it. With five already waiting, another is refused with 503 and
-  `Retry-After`; the same act asked twice while it waits is one run.
+  `Retry-After`; the same act asked twice while it waits is one run, recorded
+  under whoever asked first, and the second answer says `alreadyQueued`.
+* A build asked **without** `async` while others wait does not wait for them:
+  it runs at once, and the waiting builds then replace what it made.
 * **Accept a 200 as well.** Where that job is switched off
   (`scheduler.enabled`, `scheduler.disabledJobs`), the act runs in the request
   and answers as it does without `async`.
