@@ -1683,6 +1683,45 @@ class GnapGrants {
     return chosen;
   }
 
+  // -------------------------------------------------------------------------
+  // WHAT CONDITIONAL ACCESS CAPS (`restrict-token`), read off the gate's
+  // answer as OAuth's token endpoint reads it, and applied to what GNAP
+  // issues: the access token's lifetime and rights here, and the ID Token's
+  // `exp` in `releaseSubject()`. Until 2026-12-23 the answer was dropped, so
+  // a cap an administrator set on an application bound its OAuth tokens and
+  // none of its GNAP ones.
+  //
+  // **THE SCOPE LIST IS A LIST OF NAMES, and a right is held to it by its
+  // name**: a reference string by itself, an object by its `type`. A right
+  // whose name is not on the list is not issued.
+  // -------------------------------------------------------------------------
+  private restrictionsOf(answer: any): any {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.restrictionsOf().");
+    const found = answer && answer.conditionalAccess;
+    log.debug("Leaving GnapGrants.restrictionsOf().");
+    return (found && found.restrictions) || null;
+  }
+
+  private restrictedAccess(access: any[], restrictions: any): any[] {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.restrictedAccess().");
+    if (!restrictions) {
+      log.debug("Leaving GnapGrants.restrictedAccess(). No cap.");
+      return access;
+    }
+    const nameOf = function (right: any): string {
+      return typeof right === 'string' ? right :
+        String((right && right.type) || '');
+    };
+    const names = require('../conditional-access/ca_service').constrainScopes(
+        access.map(nameOf), restrictions);
+    log.debug("Leaving GnapGrants.restrictedAccess(). " + names.length);
+    return access.filter(function (right) {
+      return names.indexOf(nameOf(right)) >= 0;
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // TOKEN ISSUANCE for an approved grant (section 3.2).
   //
@@ -1735,8 +1774,37 @@ class GnapGrants {
                                   why: String(allowed.why || '') } });
         continue;
       }
-      const rsIds = this.resourceServersFor(asked.access);
-      const format = this.chooseFormat(req, grant, asked.access, rsIds);
+      const restrictions = this.restrictionsOf(allowed);
+      let access = asked.access;
+      try {
+        access = this.restrictedAccess(asked.access, restrictions);
+      } catch (e) {
+        log.debug("Caught in GnapGrants.issueTokens(): " +
+                  ((e && e.message) || e));
+        // A cap that cannot be applied is a defect, not a decision: refused
+        // in product, left as it was in development (`oauth2.ts`'s
+        // `caFault()`).
+        const open = require('../common/mode').failsOpenOnPolicyFault() ===
+          true;
+        log.error(errorCodes.tag('STS-CA-0002') + 'gnap: a conditional ' +
+                  'access cap could not be applied to a token for grant ' +
+                  grant.id + ', so it was ' + (open ? 'issued without it' :
+                                               'refused') + ': ' +
+                  ((e && e.message) || e));
+        if (!open) {
+          continue;
+        }
+      }
+      if (!access.length) {
+        audit.failure('STS-GNAP-0913', { protocol: PROTOCOL, channel: 'http',
+                                         target: grant.client.identifier,
+                                         summary: 'Conditional access left ' +
+                                         'a GNAP access token no right',
+                                         detail: { grant: grant.id } });
+        continue;
+      }
+      const rsIds = this.resourceServersFor(access);
+      const format = this.chooseFormat(req, grant, access, rsIds);
       if (!format) {
         audit.failure('STS-GNAP-0091', { protocol: PROTOCOL, channel: 'http',
                                          target: grant.client.identifier,
@@ -1758,6 +1826,11 @@ class GnapGrants {
       if (typeof asked.maxLifetimeS === 'number' &&
           asked.maxLifetimeS < lifetime) {
         lifetime = asked.maxLifetimeS;
+      }
+      // And conditional access's, by the same rule.
+      const cap = restrictions && restrictions.maxLifetimeSeconds;
+      if (typeof cap === 'number' && cap > 0 && cap < lifetime) {
+        lifetime = cap;
       }
       const durable = !!config.value('gnap.durableTokens');
       const flags = [];
@@ -1781,7 +1854,7 @@ class GnapGrants {
         sub: username ? helpers.userFor(username).sub : null,
         aud: audience,
         instanceId: grant.client.identifier,
-        access: asked.access,
+        access: access,
         flags: flags,
         cnf: asked.bearer ? null : keys.confirmationOf(keyDescriptor),
         iat: iat,
@@ -1847,7 +1920,7 @@ class GnapGrants {
         revocationIds: minted.revocationIds || null
       }), minted.value);
       const response: Record<string, any> = { value: minted.value, access:
-                                              asked.access, expires_in:
+                                              access, expires_in:
                                               lifetime };
       if (asked.label) {
         response.label = asked.label;
@@ -1986,22 +2059,28 @@ class GnapGrants {
       out.sub_ids = ids;
     }
     const heldSession = this.sessionOfGrant(grant);
-    const wanted = assertionFormats.filter(function (format) {
+    let idTokenRestrictions = null;
+    const wanted = assertionFormats.filter((format) => {
       const kind = format === 'id_token' ? gate.ISSUANCE.ID_TOKEN :
                    gate.ISSUANCE.SAML_ASSERTION;
-      return gate.check({ application: grant.client.identifier, kind: kind,
-                          protocolFamilies: ['gnap'],
-                          subject: { kind: 'user', name: grant.ro.username,
-                                     authenticated: true },
-                          claims: null,
-                          session: heldSession }).allowed;
+      const answer = gate.check({
+        application: grant.client.identifier, kind: kind,
+        protocolFamilies: ['gnap'],
+        subject: { kind: 'user', name: grant.ro.username,
+                   authenticated: true },
+        claims: null, session: heldSession });
+      if (format === 'id_token') {
+        idTokenRestrictions = this.restrictionsOf(answer);
+      }
+      return answer.allowed;
     });
     if (wanted.length) {
       out.assertions = await subject.assertionsFor(grant.ro.username, wanted, {
         oauthBase: this.realmBase(req), instanceId: grant.client.identifier,
         issuer: issuer,
         authTime: grant.ro.authTime, amr: grant.ro.amr, acr: grant.ro.acr,
-        sessionId: grant.ro.sessionId, setId: grant.id });
+        sessionId: grant.ro.sessionId, setId: grant.id,
+        idTokenRestrictions: idTokenRestrictions });
     }
     out.updated_at = new Date((grant.ro.authTime ||
                                nowSec()) * 1000).toISOString();

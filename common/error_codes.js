@@ -25547,6 +25547,11 @@ const CODES = [
       'answer did not say what was shown. Nothing was recorded, and the page ' +
       'asks again.',
     spec: 'HTTP 409 on the approval page, 400 on the portal' },
+  { code: 'STS-GNAP-0913',
+    summary: 'A conditional access policy caps a GNAP application to a list ' +
+      'of scopes that names none of the rights its access token was approved ' +
+      'for; the token was left out of the response.',
+    spec: '' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +
