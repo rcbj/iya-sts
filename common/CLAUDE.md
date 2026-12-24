@@ -8405,6 +8405,24 @@ the listener-loadable key, the algorithms, the process chain, the lifetimes —
 BEFORE the queue, so a body refused for what it asks for is answered at once.
 `tests/pki_build_wait.js` holds all three.
 
+**THE ROOT'S LIST IS ON THE SERVICE ROW, WHATEVER SCOPE A CALLER NAMES
+(#3228)**: every function of `pki_revocation.js` that takes a scope and an
+authority goes through `owningScope()`, or a realm named with `root` reads and
+writes a row the Root's CRL never does. `admin_scope.ts` keeps both acts on
+that list a service administrator's. **What earlier releases left on another
+row is looked at by the front process's start (`adoptRootRevocations()`; rcbj,
+2026-12-24)**, after the listener is bound and whatever `pki.autoBuild` says.
+The default realm's row and the process branch's could only be written by a
+service administrator, so those entries go on the Root's list with their own
+date and reason, an `admin.change` audit row each, `STS-PKI-0339`. Any other
+realm's are only named (`STS-PKI-0338`): its own administrator could have
+written them. One node at a time, by a claim of the global tier
+(`tiers.ROOT_REVOCATIONS_SCOPE`), caught up first; the audit rows go with the
+change and not with its commit. A hold leaves its old row once the Root's list
+has committed, and `release()` takes it off that row too, or a released hold
+would come back at the next start. A failure is `STS-PKI-0340` and never stops
+one.
+
 **CRL NUMBERS ACROSS NODES** — `pki_revocation.js`'s `agreedCrlNumber()` advances
 the clock-based candidate in `cluster/cluster_counters.js` wherever a shared
 store is open, stepping past any number another node used; a store that cannot
