@@ -255,7 +255,8 @@ cookie.
 * **A cap on the `groups` claim.** Past `groups.claimMaxBytes` (4,096 bytes)
   the token carries a reference to the list and not the list.
 * **Reference tokens.** `oauth2.accessTokenFormat` set to `opaque` makes every
-  new access token of the realm a 43-character handle. The resource server
+  new access token of the realm a 43-character handle, and
+  `oauthAccessTokenFormat` does it for one application. The resource server
   asks for its claims at `/oauth2/introspect`, and can have the answer signed
   in a post-quantum algorithm
   ([RFC 9701](token-samples.md#introspection-response-as-a-jwt-rfc-9701)),
@@ -290,9 +291,11 @@ own key and signature: about 8.3 KB alone in ML-DSA-65, and 11.2 KB in
 ML-DSA-87. With DPoP, raise the limits, or sign the proof in a classical
 algorithm for the time being.
 
-**Limits today.** The format is chosen for a whole realm, and not for one
-client or one resource server. A realm of its own is the way to give one
-group of applications opaque tokens while the others keep JWTs. ID Tokens are
+**The format can be chosen for one application.** Set `oauthAccessTokenFormat`
+to `opaque` on the resource server whose path cannot carry a large token, or on
+one client, and the rest of the realm keeps its JWTs
+([how the format is decided](oauth-oidc.md#opaque-access-tokens-for-one-application)).
+ID Tokens are
 always JWTs; they are read from a response body, so their size matters only
 where an application puts one in a header, a cookie or a URL.
 
