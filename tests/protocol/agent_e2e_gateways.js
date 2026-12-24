@@ -35,6 +35,10 @@
 //   asksOtherwise     it asks the realm for a SAML assertion or a Kerberos
 //                     ticket, for a back end that takes no token. None does,
 //                     so a bridge behind it does (`backends` of a world)
+//   keepsGrant        once an agent that was stopped is let go on, it goes on
+//                     by itself. Where it does not, the person signs in there
+//                     again. Its proof wants what the first task then said, in
+//                     `s.resumed`
 //
 // AN ADAPTER is how the kit uses one: `setUp()` configures it for a world,
 // `connect()` does what it needs of a person after they delegated, `place()`,
@@ -67,23 +71,27 @@ const CAPABILITIES = {
   lab: { takesToken: true, exchanges: true, asksAuthzen: true, model: true,
          modelTakesToken: true, a2a: true, a2aCarries: true,
          a2aChecks: true, hearsSignals: true, rereadsAtModel: true,
-         asksOtherwise: false },
+         asksOtherwise: false, keepsGrant: true },
   agentgateway: { takesToken: true, exchanges: true, asksAuthzen: true,
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: true, hearsSignals: false,
-                  rereadsAtModel: false, asksOtherwise: false },
+                  rereadsAtModel: false, asksOtherwise: false,
+                  keepsGrant: true },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: false, hearsSignals: false,
-                  rereadsAtModel: false, asksOtherwise: false },
+                  rereadsAtModel: false, asksOtherwise: false,
+                  keepsGrant: true },
   bifrost: { takesToken: false, exchanges: false, asksAuthzen: false,
              model: true, modelTakesToken: false, a2a: true,
              a2aCarries: true, a2aChecks: false, hearsSignals: false,
-             rereadsAtModel: false, asksOtherwise: false },
+             rereadsAtModel: false, asksOtherwise: false,
+             keepsGrant: false },
   obot: { takesToken: false, exchanges: false, asksAuthzen: false,
           model: true, modelTakesToken: false, a2a: false,
           a2aCarries: false, a2aChecks: false, hearsSignals: false,
-          rereadsAtModel: false, asksOtherwise: false }
+          rereadsAtModel: false, asksOtherwise: false,
+          keepsGrant: false }
 };
 
 // Each capability, as a report says it.
@@ -98,7 +106,8 @@ const WORDS = {
   a2aChecks: 'refuse a message for that agent that has no token for it',
   hearsSignals: 'receive Shared Signals from the realm',
   rereadsAtModel: 'ask the realm again before it calls the model',
-  asksOtherwise: 'ask the realm for a SAML assertion or a Kerberos ticket'
+  asksOtherwise: 'ask the realm for a SAML assertion or a Kerberos ticket',
+  keepsGrant: 'go on by itself with an agent that is let go on'
 };
 
 function secret() {
@@ -169,7 +178,10 @@ function scopesOf(service) {
 // A tool nobody was given, which a gateway that asked would not call.
 function outside(s) {
   log.debug('Entering outside().');
-  const agent = Object.keys(s.grants)[0];
+  // One a person made. An agent behind the gateway has one below it.
+  const agent = Object.keys(s.grants).filter(function (name) {
+    return s.grants[name].person;
+  })[0];
   const found = [].concat.apply([], services(s).map(function (service) {
     return service.tools;
   })).filter(function (tool) {
@@ -342,6 +354,25 @@ async function hearsNothing(s) {
   return 'The gateway is set up and working, and the realm has no Shared ' +
     'Signals stream of its. Nothing tells it that an agent has to stop, so ' +
     'each use has to be asked about.';
+}
+
+// What a task said that began after the agent was let go on.
+async function droppedGrant(s) {
+  log.debug('Entering droppedGrant().');
+  assert.ok(s.resumed, 'no agent was let go on before this proof');
+  const call = s.resumed.said.steps.filter(function (one) {
+    return one.step === 'call';
+  })[0];
+  assert.ok(call && !call.ok && /auth/i.test(call.error),
+    'the gateway asked for no sign-in: ' +
+    JSON.stringify(s.resumed.said.steps).slice(0, 900));
+  assert.ok(s.resumed.rows.every(function (row) {
+    return !row.ok;
+  }), JSON.stringify(s.resumed.rows).slice(0, 600));
+  log.debug('Leaving droppedGrant().');
+  return 'The agent was let go on, and the gateway had dropped what it held ' +
+    'for the person. It asked for a new sign-in, and the agent could work ' +
+    'once the person had signed in there again.';
 }
 
 // What the realm issued the gateway, once an agent reached every back end.
@@ -712,7 +743,8 @@ const contextforge = {
   setUp: async function (w) {
     log.debug('Entering setUp().');
     const root = await serviceTrust.serviceRoot(w.root);
-    const state = w.product = { password: secret(), gateways: {}, known: {} };
+    const state = w.product = { password: secret(), gateways: {}, known: {},
+                                met: {} };
     const inside = [];
     for (const name of [hostOf(w.root), hostOf(w.companion)]) {
       inside.push((await dns.promises.lookup(name, { family: 4 })).address +
@@ -805,6 +837,14 @@ const contextforge = {
       log.debug('Leaving refresh(). ' + r.json.status);
       return r.json;
     };
+    if (names.every(function (name) {
+      return (state.met[who] || []).indexOf(name) >= 0;
+    })) {
+      // It knows the person and the tools. Another delegation is the realm's
+      // business and changes nothing here.
+      log.debug('Leaving connect(). Known.');
+      return;
+    }
     const first = await refresh(names[0]);
     assert.strictEqual(first.status, HttpStatus.FORBIDDEN, 'a person ' +
       'ContextForge never saw filled its catalog: ' + JSON.stringify(first));
@@ -838,6 +878,7 @@ const contextforge = {
           return one.id;
         }) }, visibility: 'public' })).id;
     }
+    state.met[who] = (state.met[who] || []).concat(names);
     log.debug('Leaving connect().');
   },
   close: NOTHING,
@@ -1043,7 +1084,7 @@ const bifrost = {
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
     a2aChecks: passesOn, hearsSignals: hearsNothing,
     rereadsAtModel: modelGoesOn,
-    asksOtherwise: noOther }
+    asksOtherwise: noOther, keepsGrant: droppedGrant }
 };
 
 // ---------------------------------------------------------------------------
@@ -1257,7 +1298,7 @@ const obot = {
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
     a2a: noPeer, a2aCarries: noPeer, a2aChecks: noPeer,
     hearsSignals: hearsNothing, rereadsAtModel: modelGoesOn,
-    asksOtherwise: noOther }
+    asksOtherwise: noOther, keepsGrant: droppedGrant }
 };
 
 // What an adapter owes for a capability it has.
