@@ -81,8 +81,23 @@ const CLIENT = 'agth-agent-' + STAMP;
 const LOGIN = 'agth-login-' + STAMP;
 const OWNERS = 'agth-owners-' + STAMP;
 const SECRET = crypto.randomBytes(24).toString('hex');
-const AUDIENCE = 'https://payroll-' + STAMP + '.example.net';
-const SCOPE = 'payroll.read';
+const PAYROLL = 'agth-payroll-' + STAMP;
+const AUDIENCE = 'https://payroll-' + STAMP + '.example.net/';
+// A permission of the payroll's API, as a request and a delegation name it.
+const SCOPE_NAME = 'payroll.read';
+const SCOPE = AUDIENCE + SCOPE_NAME;
+// The suite's mail catcher, over STARTTLS as sts_email_factor.js uses it.
+// Product mode has no other transport for a job; without one the messages
+// are captured, which development allows.
+const MAIL = process.env.MAILPIT_API_URL ? {
+  'mail.transport': 'smtp',
+  'mail.smtpHost': process.env.MAILPIT_SMTP_HOST || 'mailpit',
+  'mail.smtpPort': process.env.MAILPIT_SMTP_PORT || '1025',
+  'mail.smtpTls': 'starttls', 'mail.smtpAuth': 'none',
+  'mail.smtpCaFile': process.env.MAILPIT_CA_FILE ||
+    '/run/sts-test/mailpit/server.crt',
+  'mail.ratePerCategory': '30', 'mail.ratePerRecipient': '30'
+} : { 'mail.transport': 'capture' };
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 // An access token names no session, and an agent's exchange needs one.
 const TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
@@ -215,7 +230,7 @@ async function client(identifier, grant, more) {
   log.debug('Entering client(). ' + identifier);
   await done('/admin-api/applications/create', {
     identifier: identifier, kind: 'oauth2-client', name: identifier,
-    protocols: ['oauth2'],
+    protocols: ['oauth2', 'oidc'],
     fields: Object.assign({
       oauthClientId: [identifier],
       oauthClientSecret: SECRET,
@@ -231,13 +246,12 @@ async function client(identifier, grant, more) {
 // A person's own token for one of this service's two APIs.
 async function personToken(username, api, scope) {
   log.debug('Entering personToken(). ' + username);
-  const answer = await token(site(), { grant_type: 'password',
-    username: username, password: PASSWORD, client_id: OWNERS,
-    client_secret: SECRET, scope: scope, resource: site() + api });
-  assert.strictEqual(answer.status, HttpStatus.OK,
-    answer.text.slice(0, 400));
+  const value = await agentKit.personToken(site(), { client: OWNERS,
+    secret: SECRET, redirectUri: 'https://' + OWNERS + '.example.net/cb',
+    username: username, password: PASSWORD, scope: scope,
+    resource: site() + api });
   log.debug('Leaving personToken().');
-  return answer.body.access_token;
+  return value;
 }
 
 // What a person was told, by kind, as the portal's page reads it.
@@ -307,7 +321,7 @@ async function setUp() {
   reader = await adminToken('admin:read');
   await done('/admin-api/realms/create', {
     id: REALM, domain: REALM + '.example.net', name: 'agent hosts (#3028)',
-    overrides: { 'mail.transport': 'capture' }
+    overrides: MAIL
   });
   realmMade = true;
   prefix = '/realm/' + REALM;
@@ -315,12 +329,19 @@ async function setUp() {
   const cast = { alice: await person(ALICE), bob: await person(BOB),
     ada: await person(ADA), eve: await person(EVE) };
   await done('/admin-api/rbac/grant', { username: ADA, role: 'write' });
-  await client(CLIENT, EXCHANGE);
-  await client(LOGIN, 'authorization_code');
-  // A token is addressed only to an application registered ahead of time.
-  await client('agth-payroll-' + STAMP, 'client_credentials',
-    { oauthAudience: [AUDIENCE] });
-  await client(OWNERS, 'password', {
+  // The payroll's API defines the permission and accepts the agent's client.
+  // The person's application delegates to it, so what the person signed in
+  // for there can be exchanged for a token at the payroll.
+  await client(PAYROLL, 'client_credentials', { oauthAudience: [AUDIENCE],
+    oauthPermissionBaseUri: AUDIENCE, oauthPermission: [SCOPE_NAME] });
+  await client(CLIENT, EXCHANGE, { oauthDelegatedPermission: [SCOPE],
+    appDelegationSemantics: ['delegation', 'impersonation'],
+    appAllowedToDelegateTo: [PAYROLL] });
+  await done('/admin-api/applications/add', { application: PAYROLL,
+    attribute: 'appAllowedToActOnBehalfOf', value: CLIENT });
+  await client(LOGIN, 'authorization_code',
+    { appAllowedToDelegateTo: [PAYROLL] });
+  await client(OWNERS, 'authorization_code', {
     oauthAllowedScope: ['openid', 'owner:read', 'owner:write',
                         'account:manage'],
     oauthDelegatedPermission: ['urn:sts:admin-api:owner:read',

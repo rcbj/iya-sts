@@ -561,7 +561,67 @@ function roleLost(t) {
     '10. AuthZEN decides on what is held', JSON.stringify(asked));
   t.check(member(who, true) && delegations.live(only.a, only.b).ok,
     '8. the role back, the scope is back');
+  gnapRights(t);
   log.debug('Leaving roleLost().');
+}
+
+// A GNAP right names a permission by its bare name at the API that defines
+// it, and the delegation has the identifier. Nothing else is that action.
+function gnapRights(t) {
+  log.debug('Entering gnapRights().');
+  t.log.info('=== 10. a permission as a GNAP action ===');
+  const gnap = require('../gnap/gnap_grants');
+  const grants = new gnap.GnapGrants(gnap.GnapGrants.defaultDeps());
+  const right = function (actions, locations) {
+    return { type: 'api', actions: actions, locations: locations };
+  };
+  const other = 'https://elsewhere-' + RUN + '.example/';
+  t.equal(JSON.stringify(AgentRenewal.rights([right(['pay', 'view'],
+    [API])])), JSON.stringify({ scopes: [PAY, VIEW],
+    actions: [PAY, VIEW], targets: [API] }),
+  '10. a right\'s actions are the permissions of the API it is at');
+  t.equal(AgentRenewal.rights([right(['pay'], [API, other])]).scopes.join(),
+    [PAY, 'pay'].join(), '10. and at another API the action is itself, ' +
+    'which has to be delegated too');
+  const kept = function (access, scopes, at) {
+    return JSON.stringify(grants.accessWithin([access],
+      { scopes: scopes, targets: at }));
+  };
+  t.equal(kept(right(['pay', 'view'], [API]), [VIEW], [API]),
+    JSON.stringify([right(['view'], [API])]),
+    '10. a right keeps the actions whose permissions are delegated');
+  t.equal(kept({ type: 'api', locations: [API] }, [VIEW], [API]),
+    JSON.stringify([{ type: 'api', locations: [API], actions: ['view'] }]),
+    '10. one that names no action has their bare names');
+  t.equal(kept(right(['view'], [other]), [VIEW], [other]), '[]',
+    '10. a permission is no action of another API\'s');
+  t.equal(kept(right(['view'], [API]), ['view'], [API]), '[]',
+    '10. nor is a scope of the same name the permission');
+  // What an operation may do alone is said of its name.
+  const rights = AgentRenewal.rights([right(['pay'], [API])]);
+  const issuance = require('../common/agent_issuance');
+  const ask = verdicts.ask;
+  const acts = [];
+  verdicts.ask = function (asked) {
+    asked.questions.forEach(function (one) {
+      if (one.scope !== undefined) {
+        acts.push(one.scope + '=' + one.acts);
+      }
+    });
+    return ask(asked);
+  };
+  try {
+    issuance.wouldIssue({ agentId: agent(), relationshipId: 'none',
+      scopes: rights.scopes, actions: rights.actions,
+      targets: rights.targets, door: 'gnap', grant: 'gnap' });
+    AgentRenewal.refusal({ relationshipId: 'none', renews: rights }, []);
+  } finally {
+    verdicts.ask = ask;
+  }
+  t.equal(acts.join(), [PAY + '=pay', PAY + '=pay'].join(),
+    '10. the class of an action that is a permission is that of its name, ' +
+    'at issue and at renewal');
+  log.debug('Leaving gnapRights().');
 }
 
 function kinds(t, who) {
@@ -590,7 +650,9 @@ function kinds(t, who) {
   };
   try {
     refused(t, grant(who.dn, agent(), who.dn, { scopes: ['made.up'] }),
-      HELD, '9. and product does not');
+      'STS-AGENT-0740', '9. and product does not, and says why');
+    refused(t, grant(who.dn, agent(), who.dn, { scopes: ['scim:write'] }),
+      HELD, '9. which is not said of a scope that is declared');
     t.check(grant(who.dn, agent(), who.dn, { scopes: [VIEW] }).ok,
       '9. where a permission an application defines is still held');
   } finally {

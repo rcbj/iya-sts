@@ -120,6 +120,7 @@ const NAMED_CODE = 'STS-AGENT-0076';
 const EXPIRED_CODE = 'STS-AGENT-0077';
 const NO_EXPIRY_CODE = 'STS-AGENT-0078';
 const HELD_CODE = 'STS-AGENT-0079';
+const UNDECLARED_CODE = 'STS-AGENT-0740';
 const EMPTY_CODE = 'STS-AGENT-0080';
 const UNREADABLE_CODE = 'STS-AGENT-0330';
 const STANDING_CODE = 'STS-AGENT-0331';
@@ -157,6 +158,9 @@ const DELEGATE = 'The delegate is not an agent registered in this realm.';
 const EXPIRED = 'That delegation is expired or revoked.';
 const NO_EXPIRY = 'A delegation must say when it expires.';
 const HELD = 'That scope is not one the delegator holds.';
+const UNDECLARED = 'No application of this realm declares that scope. ' +
+  'Declare it as a permission of the API it is for, and delegate it by ' +
+  'its full identifier.';
 const TARGET = 'That audience or resource is not one the delegator may use.';
 const EMPTY = 'Those scopes, audiences, resources, and operations do ' +
   'not overlap the delegation.';
@@ -293,6 +297,7 @@ interface Authority {
     targets?: { audiences: string[]; resources: string[] }):
     Lists & { stands: boolean };
   standing(party: Party | null): string;
+  undeclared(scope: string): boolean;
 }
 
 // What hears of a change, each required when it is first told.
@@ -821,7 +826,9 @@ class AgentDelegations {
         require('./delegator_authority').holding(party, scopes, operations,
           targets),
       standing: (party) =>
-        require('./delegator_authority').standing(party)
+        require('./delegator_authority').standing(party),
+      undeclared: (scope) =>
+        require('./delegator_authority').undeclared(scope)
     };
     const listeners: Listeners = {
       audit: (event) => {
@@ -1572,6 +1579,26 @@ class AgentDelegations {
     return out;
   }
 
+  // A person does not hold a scope that nothing declares. That is said as it
+  // is, because a role does not put it right and a declaration does. The log
+  // names the scope, for whoever looks for the code.
+  private notDeclared(delegator: Party, refused: Json): Json | null {
+    const { log, errorCodes: codes, authority } = this.deps;
+    log.debug("Entering AgentDelegations.notDeclared().");
+    const scope = String((refused.question || {}).scope || '');
+    if (!scope || refused.code !== HELD_CODE ||
+        delegator.kind !== 'person' || !authority.undeclared(scope)) {
+      log.debug("Leaving AgentDelegations.notDeclared(). No.");
+      return null;
+    }
+    log.warn(codes.tag(UNDECLARED_CODE) + 'delegations: no application ' +
+      'declares the scope ' + JSON.stringify(scope));
+    const out = { ok: false, errors: [UNDECLARED] };
+    codes.mark(out, UNDECLARED_CODE);
+    log.debug("Leaving AgentDelegations.notDeclared(). It is not declared.");
+    return out;
+  }
+
   // A verdict's refusal, with the sentence this register has for its code.
   private refusedAs(refused: Json): Json {
     const { log } = this.deps;
@@ -2056,7 +2083,8 @@ class AgentDelegations {
         claimed ? claimed.value : null).dropped[0];
       if (denied) {
         log.debug("Leaving AgentDelegations.grant(). Refused.");
-        return this.refusedAs(denied);
+        return this.notDeclared(who.delegator, denied) ||
+          this.refusedAs(denied);
       }
       taken = this.takePair(who.delegator, who.delegate);
     } catch (e) {

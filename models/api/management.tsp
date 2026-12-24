@@ -53357,7 +53357,7 @@ op `setAgentApprovalPolicy`(`requestBody/content/application~1json/schema`: Agen
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
-    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"POST /admin/agents"
   })
 op `setAgentUnassessedRisk`(`requestBody/content/application~1json/schema`: AgentUnassessedRiskBody,
@@ -53943,7 +53943,7 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `expiresAt`?: string;
   @js(#{`description`:"The most the delegator says it may pass on. This service works out what the delegator holds, and this list only takes away from that. Not stored. Absent takes nothing away.",`maxItems`:64})
   `heldScopes`?: AgentDelegationWord[];
-  @js(#{`description`:"Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one.",`maxItems`:64})
+  @js(#{`description`:"Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one. Each is one the delegator holds. A permission of an API is written as its full identifier, the permission base URI and the name together. In product mode a scope that no application declares is refused.",`maxItems`:64})
   `scopes`?: AgentDelegationWord[];
   @js(#{`description`:"Audiences the relationship allows. A child cannot add one. Each is one the delegator may use: it holds a role the application behind it requires. In product mode an audience no application registers is refused.",`maxItems`:64})
   `audiences`?: AgentDelegationWord[];

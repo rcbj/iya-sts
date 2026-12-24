@@ -51,7 +51,8 @@ async function enforcementPoint(root, realm) {
   const name = 'door-pep-' + kit.stamp();
   const anchors = [];
   await kit.admin(base, '/users/create', { username: name, invent: false,
-    attributes: { cn: name, sn: name, givenName: name } });
+    attributes: { cn: name, sn: name, givenName: name,
+      mail: name + '@example.net' } });
   const pep = await credentials.mint({
     subject: 'CN=' + name + ',OU=agents,O=iya-sts tests' });
   const trusted = await credentials.trustRecorded(root, pep.anchorPem,
@@ -138,13 +139,10 @@ function doorsOf(w, pep, agent, held) {
     }],
     ['client credentials', async function () {
       return exchangeKit.issued(await w.token(agent.client,
-        { grant_type: 'client_credentials' }));
+        { grant_type: 'client_credentials', scope: 'openid' }));
     }],
     ['introspection', async function () {
-      const r = await kit.call('POST', w.base + '/oauth2/introspect',
-        new URLSearchParams({ token: held }));
-      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
-      return r.json.active === true;
+      return (await w.introspect(held)).active === true;
     }],
     ['AuthZEN', async function () {
       const r = await pep.ask(agent.urn, OPERATION, w.audience);
@@ -179,10 +177,12 @@ async function owners(base) {
   log.debug('Entering owners().');
   const client = 'door-owners-' + kit.stamp();
   const secret = 'Secret-' + kit.stamp() + kit.stamp();
+  const redirect = 'https://' + client + '.example.net/cb';
   await kit.admin(base, '/applications/create', { identifier: client,
-    kind: 'oauth2-client', name: client, protocols: ['oauth2'],
+    kind: 'oauth2-client', name: client, protocols: ['oauth2', 'oidc'],
     fields: { oauthClientId: [client], oauthClientSecret: secret,
-      oauthConfidential: 'TRUE', oauthGrantType: ['password'],
+      oauthConfidential: 'TRUE', oauthGrantType: ['authorization_code'],
+      oauthResponseType: ['code'], oauthRedirectUri: [redirect],
       oauthTokenEndpointAuthMethod: 'client_secret_post',
       oauthAllowedScope: OWNER_SCOPE.split(' '),
       oauthDelegatedPermission: ['urn:sts:admin-api:owner:read',
@@ -190,12 +190,12 @@ async function owners(base) {
   log.debug('Leaving owners().');
   return async function (username, password) {
     log.debug('Entering tokenOf(). ' + username);
-    const r = await kit.call('POST', base + '/oauth2/token',
-      new URLSearchParams({ grant_type: 'password', username: username,
-        password: password, client_id: client, client_secret: secret,
-        scope: OWNER_SCOPE, resource: base + '/admin-api' }));
+    const value = await kit.personToken(base, { client: client,
+      secret: secret, redirectUri: redirect, username: username,
+      password: password, scope: OWNER_SCOPE,
+      resource: base + '/admin-api' });
     log.debug('Leaving tokenOf().');
-    return exchangeKit.issued(r) ? r.json.access_token : '';
+    return value;
   };
 }
 

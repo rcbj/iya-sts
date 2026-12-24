@@ -18351,10 +18351,23 @@ class OAuth2Server {
     //
     // Always in product mode; in development a no-op unless
     // `oauth2.delegatedPermissionsEnforced` is on.
+    // One predicate: what is excused below is what `AgentPlatformGrant`
+    // redeems further down, and nothing else.
+    const platformGrant = grant === assertionGrant.GRANT_TYPE &&
+      assertionGrant.enabled() && AgentAssertion.declares(body.assertion);
     if (body.scope !== undefined && body.scope !== null &&
         String(body.scope) !== '') {
-      const permissionProblem = self.permissionRefusal(String(body.scope),
-        (client && client.client_id) || body.client_id, body.grant_type);
+      // EXCEPT A PLATFORM'S GRANT THAT NAMES NO CLIENT (#3028), as its
+      // profile allows: there is no entry a permission could be granted on.
+      // What a Security Administrator listed on the registration is the
+      // grant, and `AgentPlatformGrant` holds every scope to it, to the
+      // delegation and to the policies. One that names a client is judged
+      // by that client's own grants, here.
+      const platformAlone = platformGrant &&
+        !((client && client.client_id) || body.client_id);
+      const permissionProblem = platformAlone ? ''
+        : self.permissionRefusal(String(body.scope),
+          (client && client.client_id) || body.client_id, body.grant_type);
       if (permissionProblem) {
         log.debug("Leaving the token endpoint. An ungranted permission was " +
                   "asked for.");
@@ -20449,7 +20462,7 @@ class OAuth2Server {
     if (grant === assertionGrant.GRANT_TYPE) {
       // AN AGENT'S PLATFORM SAYS SO IN THE HEADER (#3028), and is verified
       // against its registration and nothing `verify()` would try.
-      if (assertionGrant.enabled() && AgentAssertion.declares(body.assertion)) {
+      if (platformGrant) {
         const redeemed = await AgentPlatformGrant.redeem({
           assertion: String(body.assertion || ''),
           issuer: self.issuerOf(base),
@@ -26261,8 +26274,12 @@ class OAuth2Server {
       registration_access_token: record.registration_access_token,
       registration_client_uri: record.registration_client_uri
     });
-    applications.updateRegistration(record.client_id, updated,
-                                    { softwareStatement: resolved.statement });
+    if (!applications.updateRegistration(record.client_id, updated,
+      { softwareStatement: resolved.statement })) {
+      this.registrationNotStored(res);
+      log.debug("Leaving OAuth2Server.updateClient(). It was not stored.");
+      return;
+    }
     res.status(HttpStatus.OK)
        .type('application/json')
        .set('Cache-Control', 'no-store')
@@ -26286,6 +26303,17 @@ class OAuth2Server {
          .send(JSON.stringify(record, null, 2));
     });
     log.debug("Leaving the client read endpoint.");
+  }
+
+  // A registration's change that was not stored is not answered as made.
+  private registrationNotStored(res: Res): void {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.registrationNotStored().");
+    errorCodes.mark(res, 'STS-REG-0020');
+    this.oauthError(res, HttpStatus.INTERNAL_SERVER_ERROR, 'server_error',
+                    'The registration could not be stored. Nothing was ' +
+                    'changed.');
+    log.debug("Leaving OAuth2Server.registrationNotStored().");
   }
 
   // AN AGENT DOES NOT CHANGE ITS OWN CLIENT (#3028, rcbj 2026-12-23). The
@@ -26347,7 +26375,10 @@ class OAuth2Server {
       // seen, and losing that an application was ever here because its
       // registration was withdrawn would be losing the fact rather than the
       // configuration.
-      applications.forgetRegistration(record.client_id);
+      if (!applications.forgetRegistration(record.client_id)) {
+        self.registrationNotStored(res);
+        return;
+      }
       res.status(HttpStatus.NO_CONTENT).end();
     });
     log.debug("Leaving the client delete endpoint.");

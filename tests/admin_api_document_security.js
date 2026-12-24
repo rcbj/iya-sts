@@ -174,6 +174,7 @@ async function run(t) {
                          row.path ===
                            '/admin-api/agent-risk/clearCompromise' ||
                          row.path === '/admin-api/agents/setApprovalPolicy' ||
+                         row.path === '/admin-api/agents/setUnassessedRisk' ||
                          row.path.indexOf('/admin-api/agent-platforms/') ===
                            0);
     // AND A REMOTE PEP'S DECISION RECORDS (#1827), xacml:pep-audit.

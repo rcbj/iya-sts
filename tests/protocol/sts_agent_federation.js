@@ -28,6 +28,7 @@ const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const exchanges = require('./agent_exchange_kit.js');
 const platforms = require('./agent_platform_kit.js');
+const facts = require('./service_facts.js');
 const chain = require('./token_exchange_chain_kit.js');
 
 let appconfig;
@@ -91,7 +92,7 @@ async function main() {
     name: 'The first realm', profile: 'id-jag', issuer: first.issuer,
     jwks: JSON.stringify({ keys: first.keys.keys.filter(function (one) {
       return one.kty === 'RSA' || one.kty === 'EC';
-    }) }), federation: 'first', scopes: [exchanges.SCOPE],
+    }) }), federation: 'first', scopes: [second.world.scope],
     audiences: [second.world.audience] });
   const theirs = exchanges.claimsOf(first.token);
   await kit.admin(second.base, '/users/federation-link', {
@@ -99,7 +100,7 @@ async function main() {
     subject: theirs.sub });
   const present = function (form) {
     return second.world.token(second.agent.client, Object.assign({
-      resource: second.world.audience, scope: exchanges.SCOPE }, form));
+      resource: second.world.audience, scope: second.world.scope }, form));
   };
   // A platform's registration declares nobody whose assertions are about
   // people, so these two are from an issuer this realm does not know.
@@ -115,7 +116,11 @@ async function main() {
     assert.ok(typed.status === HttpStatus.BAD_REQUEST &&
       !typed.json.access_token, typed.text.slice(0, 300));
   });
-  await kit.refusedAs(second.base, 'STS-AGENT-0602', function () {
+  // Product verifies every subject_token first, and development reads one it
+  // cannot verify and holds it to whose client presents it.
+  const product = await facts.isProduct(second.base + '/admin-api');
+  await kit.refusedAs(second.base, product ? 'STS-OAUTH-0555'
+    : 'STS-AGENT-0602', function () {
     return present({ grant_type: exchanges.EXCHANGE,
       subject_token: first.token,
       subject_token_type: exchanges.TYPE + 'access_token' });
