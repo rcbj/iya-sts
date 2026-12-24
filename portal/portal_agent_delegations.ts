@@ -438,9 +438,10 @@ class PortalAgentDelegations {
    *
    * @param me - the person
    * @param agent - the agent's urn
+   * @param backup - the group they last named to be asked in their place
    * @returns the offer, or null when no active agent has that id
    */
-  private offerFor(me: Me, agent: string): Json {
+  private offerFor(me: Me, agent: string, backup: string): Json {
     const { log } = this.deps;
     log.debug("Entering PortalAgentDelegations.offerFor().");
     const held = agent ? this.deps.agents()
@@ -493,7 +494,8 @@ class PortalAgentDelegations {
       agents: reach.agents,
       operations: this.offeredOperations(me, agent, rows,
         reach.targets),
-      groups: this.groupsOf(me)
+      groups: this.groupsOf(me),
+      backupGroup: backup
     };
     log.debug("Leaving PortalAgentDelegations.offerFor(). " + rows.length);
     return out;
@@ -551,15 +553,31 @@ class PortalAgentDelegations {
   }
 
   // The groups a person is in, who could be asked in their place.
-  private groupsOf(me: Me): string[] {
+  private groupsOf(me: Me): { cn: string, dn: string }[] {
     const { log } = this.deps;
     log.debug("Entering PortalAgentDelegations.groupsOf().");
     const found = this.deps.directory().groupsOfUser(me.username);
     const out = ((found && found.groups) || []).map(function (one: Json) {
-      return String((one && (one.name || one.cn)) || one);
-    }).slice(0, PER_PAGE);
+      return { cn: String(one.cn || one.dn), dn: String(one.dn) };
+    }).filter((one: Json) => this.deps.delegations().AgentDelegations
+      .mayBackUp(one.dn)).slice(0, PER_PAGE);
     log.debug("Leaving PortalAgentDelegations.groupsOf(). " + out.length);
     return out;
+  }
+
+  // The group the newest delegation that names one has: what the form starts
+  // with, so that it is chosen once. It is a choice the person made before,
+  // and never one that is made for them.
+  private lastGroup(rows: Json[]): string {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.lastGroup().");
+    const named = rows.filter((row) => !!row.backupApproverGroup &&
+      this.deps.delegations().AgentDelegations
+        .mayBackUp(row.backupApproverGroup))
+      .sort((a, b) => String((b.history[0] || {}).at || '')
+        .localeCompare(String((a.history[0] || {}).at || '')));
+    log.debug("Leaving PortalAgentDelegations.lastGroup().");
+    return named.length ? String(named[0].backupApproverGroup) : '';
   }
 
   // The first address each application answers to in a token.
@@ -625,7 +643,8 @@ class PortalAgentDelegations {
         .map((one) => this.shown(one.row)),
       depthLimit: Number(this.deps.setting(DEPTH_SETTING)),
       agents: this.pickable(me, read.relationships),
-      offer: this.offerFor(me, this.agentUrn(query && query.agent)),
+      offer: this.offerFor(me, this.agentUrn(query && query.agent),
+        this.lastGroup(read.relationships)),
       paging: { page: at, pages: pages, per: PER_PAGE, total: rows.length }
     };
     log.debug("Leaving PortalAgentDelegations.listFor(). " + rows.length);
@@ -978,6 +997,22 @@ class PortalAgentDelegations {
             function (me): unknown {
             return self.grant(ctx, res, me, input.body);
           }, { depth: self.depthOf(input.body) });
+        } },
+      { method: 'GET', path: ctx.BASE + '/agent-delegations/groups',
+        operationId: 'findAgentApproverGroups', tag: 'Agent delegations',
+        access: 'person',
+        mirrors: 'GET ' + ctx.PORTAL + '/agent-delegations/groups',
+        query: ModelZod.query('account', 'findAgentApproverGroups'),
+        handler: function (req, res, caller, input): unknown {
+          return self.asPerson(ctx, res, caller, 'list', '',
+            function (): unknown {
+            return require('./portal_delegate').lookUp(ctx, req, res, caller,
+              input.query, { action: 'agent.groups.search',
+                groups: self.deps.delegations().AgentDelegations.mayBackUp,
+                bucket: 'portal-agent-groups', looking: 'a group',
+                page: 'the portal\'s agent pages',
+                failed: 'portalAgents.groups.failed' });
+          });
         } },
       { method: 'GET', path: ctx.BASE + '/agent-delegations/delegation',
         operationId: 'getOwnAgentDelegation', tag: 'Agent delegations',

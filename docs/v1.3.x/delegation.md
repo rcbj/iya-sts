@@ -195,7 +195,11 @@ A person who was created here and later linked a partner account is still
 native. To name an application, type its DN in the box below the search. The
 operation is `GET /account-api/delegate/candidates?q=`. The forms about agents
 that ask for a person use the same search at `GET /account-api/agent-people?q=`,
-which answers an owner of an agent host and an Agent Supervisor.
+which answers an owner of an agent host and an Agent Supervisor. The form that
+lets an agent act for you finds a group to ask in your place in the same way,
+at `GET /account-api/agent-delegations/groups?q=`. The groups of the console's
+Admin Read, Admin Write and Security Administrator roles are not found, and
+cannot be named there.
 
 ### Realm settings
 

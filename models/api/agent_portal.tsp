@@ -270,7 +270,9 @@ model AgentPortalDelegationOffer {
   @js(#{`description`:"The realm's operations. `asks` is whether its rules have you approve each use, or null when that could not be learned."})
   `operations`: { `name`: string; `class`: "read" | "reversible" | "consequential"; `asks`: boolean | null }[];
   @js(#{`description`:"Groups you are in, which can be asked in your place."})
-  `groups`: string[];
+  `groups`: { `cn`: string; `dn`: string }[];
+  @js(#{`description`:"The group your newest delegation that names one has asked in your place, by distinguished name, or empty. The form starts with it."})
+  `backupGroup`: string;
 }
 
 model AgentPortalDelegationPage {
@@ -692,6 +694,82 @@ op getAgentHost(
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
 ): void;
+
+@endpoint("/account-api/agent-delegations/groups",
+  "get",
+  #{
+    `operationId`:"findAgentApproverGroups",
+    `tags`:#["Agent delegations"],
+    `summary`:"Finds groups that can be asked in your place, by part of their name",
+    `description`:"The groups of this realm whose name contains `q`, at least three characters, for whoever may delegate to an agent. At most ten, by name; `more` says that more matched. The groups that hold the console's roles are left out, and cannot be named in a grant. `dn` is what `backupApproverGroup` of a grant takes.",
+    `parameters`:#[
+      #{
+        `name`:"q",
+        `in`:"query",
+        `required`:true,
+        `schema`:null,
+        `description`:"Part of a group's name (`cn`), at least three characters.",
+        `example`:"pay"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"Fewer than three characters (STS-PORTAL-0620).",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, or this realm's policy does not let you delegate to agents.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `429`:#{
+        `description`:"Too many searches in the window (STS-PORTAL-0621, or the rate limiter's own code).",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The directory could not answer (STS-PORTAL-0622).",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/agent-delegations/groups"
+  })
+op `findAgentApproverGroups`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: {
+    `query`?: string;
+    @js(#{`description`:"At most ten."}) `groups`?: { `cn`: string; `dn`: string }[];
+    `more`?: boolean
+  },
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
 
 @endpoint("/account-api/agent-people",
   "get",

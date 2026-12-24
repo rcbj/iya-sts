@@ -205,7 +205,9 @@ class PortalDelegate {
   async lookUp(ctx: AccountContext, req: Json, res: Json,
                caller: AccountCaller, query: Json,
                about: { action: string; bucket: string; looking: string;
-                        page: string; failed: string }): Promise<unknown> {
+                        page: string; failed: string;
+                        groups?: (dn: string) => boolean }
+               ): Promise<unknown> {
     const { log, credentials } = this.deps;
     log.debug("Entering PortalDelegate.lookUp(). " + about.action);
     const who = caller.username;
@@ -242,7 +244,10 @@ class PortalDelegate {
     }
     let found: Json = null;
     try {
-      found = await credentials.findDelegateCandidates(who, typed);
+      found = about.groups ? Object.assign({ ok: true },
+        require('../ldap/ldap_server').groupCandidates(typed,
+          about.groups)) :
+        await credentials.findDelegateCandidates(who, typed);
     } catch (e) {
       log.debug("Caught in PortalDelegate.lookUp(): " +
                 ((e && e.message) || e));
@@ -256,6 +261,14 @@ class PortalDelegate {
       log.debug("Leaving PortalDelegate.lookUp(). The directory failed.");
       return ctx.refuse(res, 503, 'STS-PORTAL-0622',
                         t.text(about.failed));
+    }
+    if (about.groups) {
+      record('success', undefined, 'searched for ' + about.looking + ' (' +
+             found.groups.length + ' shown)', { shown: found.groups.length,
+                                                more: !!found.more });
+      log.debug("Leaving PortalDelegate.lookUp(). " + found.groups.length);
+      return ctx.json(res, 200, { query: typed, groups: found.groups,
+                                  more: !!found.more });
     }
     const people = (found.people || []).map(function (one: Json): Json {
       return { uid: String(one.uid || ''), cn: String(one.cn || ''),
