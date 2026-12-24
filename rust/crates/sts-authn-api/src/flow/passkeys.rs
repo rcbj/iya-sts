@@ -21,11 +21,8 @@
 //! `Sessions::start_session()` exactly where Node calls `startSession()`.
 //!
 //! WHAT IS NOT HERE, and how it answers meanwhile (the report says why):
-//! a post-login UPGRADE (#1100, #939's ceremony: `postLoginUpgradeAct()`,
-//! `upgradeStepFacts()`) — the upgrade's doors are a later slice's, so a
-//! step armed for one answers [`Outcome::Unported`] (Express's 404); an
-//! account recovery's enrolment (#724) is minted
-//! by doors not in this runtime, so no step carries `recovery`.
+//! an account recovery's enrolment (#724) is minted by doors not in this
+//! runtime, so no step carries `recovery`.
 
 use std::sync::OnceLock;
 
@@ -53,6 +50,9 @@ use super::{
     encode_component, num, number, text, truthy, Answer, Call, Outcome, SignIn,
     LOGIN_PATH, MFA_SETUP_PATH, WEBAUTHN_PATH,
 };
+use crate::post_login::{
+    can_register, key_to_upgrade, MAIL_ENCRYPTION, PASSKEY, PIV_REISSUE,
+};
 use sts_credentials::credentials::Credentials;
 
 /// The post-login step's page.
@@ -78,6 +78,28 @@ const PASSKEY_NOT_ACCEPTED: &str = "That passkey did not sign you in. Try \
 /// `DECOY_ID_LENGTHS`: what platform credential managers (16, 20, 32 bytes)
 /// and security keys (64) produce. Keep the length a power of two.
 const DECOY_ID_LENGTHS: [usize; 4] = [16, 20, 32, 64];
+
+// An upgrade's refusal, in its own first sentence.
+fn upgrade_refused(no: &Verdict, code: ErrorCode, otherwise: &str) -> Answer {
+    let first = text(no.value["errors"].get(0));
+    let why = if first.is_empty() {
+        Sentence::say(otherwise, &[])
+    } else {
+        Sentence::stored(first, &no.value["messages"][0])
+    };
+    SignIn::step_refused(why, 400).marked(no.code.unwrap_or(code))
+}
+
+/// `postLoginWhat()`: what an activity asks for, as an audit row says it.
+fn what_is_asked(due: &Json) -> &'static str {
+    match due["activity"].as_str() {
+        Some(MAIL_ENCRYPTION) => {
+            "move their mail encryption to a post-quantum key"
+        }
+        Some(PIV_REISSUE) => "enrol new PIV slot certificates",
+        _ => "register a post-quantum passkey",
+    }
+}
 
 fn code_of_text(t: &str) -> Option<ErrorCode> {
     sts_core::errors::known(t)
@@ -898,6 +920,9 @@ impl SignIn {
         lane: &str,
     ) -> (Json, Option<ErrorCode>, Option<ErrorCode>) {
         let username = text(step.get("username"));
+        if truthy(step.get("upgradeId")) {
+            return (self.upgrade_step_facts(call, step), None, None);
+        }
         let passwordless = truthy(step.get("passwordless"));
         let application = step
             .get("authn")
@@ -1345,12 +1370,10 @@ impl SignIn {
                 )
             }
         };
-        if truthy(step.get("upgradeId")) {
-            return Outcome::Unported("postLoginUpgradeOptions");
-        }
         let post_login = truthy(step.get("postLogin"));
         let pl = step["postLogin"].clone();
         let pl_retry_allowed = post_login
+            && !truthy(step.get("upgradeId"))
             && text(pl.get("reason")) == "none"
             && text(pl.get("fallback")) == "classical";
         if post_login
@@ -1565,9 +1588,6 @@ impl SignIn {
                 )
             }
         };
-        if truthy(step.get("upgradeId")) {
-            return Outcome::Unported("postLoginUpgradeAct");
-        }
         let (facts, _, _) = self.webauthn_facts(call, id, &mut step, "", "");
         let mode = text(facts.get("mode"));
         let Ok(credential) = parsed_credential(posted) else {
@@ -1613,11 +1633,12 @@ impl SignIn {
                 &Json::Null,
             );
             if truthy(step.get("postLogin")) {
-                self.post_login_unsupported(
-                    &step,
-                    &text(credential.get("error")),
-                );
+                self.post_login_unsupported(call, &step, &credential["error"]);
                 if facts["fallback"]["classical"] != json!(true) {
+                    if truthy(step.get("upgradeId")) {
+                        self.keys.abandon_key_enrolment(&username);
+                        step["upgradeId"] = Json::Null;
+                    }
                     step["factor"] = json!("post-login");
                     step["postLogin"]["failed"] = json!({
                         "error": sts_credentials::webauthn::ceremonies::client_error_name(
@@ -1694,6 +1715,17 @@ impl SignIn {
             mode != "create" && self.passkey_failure_is_generic(&step);
         let expected_origin = self.expected_origin_for(&call.base, &credential);
         let expected_rp_id = self.rp_id_of(&call.base);
+        if truthy(step.get("upgradeId")) {
+            let bound =
+                json!({ "origin": expected_origin, "rpId": expected_rp_id });
+            return Outcome::Answered(self.post_login_upgrade_act(
+                call,
+                id,
+                step,
+                &credential,
+                bound,
+            ));
+        }
         let response = &credential["response"];
         let threw = |code: ErrorCode, why: String| -> Outcome {
             self.note_step_ceremony(
@@ -1902,6 +1934,8 @@ impl SignIn {
             record.insert("provider".into(), provider);
             record.insert("providerSource".into(), source);
             let record = Json::Object(record);
+            // The entry first: the key is written on it.
+            self.sessions.note_key_enrolled(&username);
             let stored = self.keys.add_key_claimed(&username, &record).await;
             let verdict = if !stored.ok() {
                 let errors: Vec<String> = stored.value["errors"]
@@ -2620,7 +2654,7 @@ impl SignIn {
         let method = text(due.get("method"));
         let deadline = number(due.get("deadline"));
         let snooze = number(due.get("snoozeDays"));
-        json!({
+        let mut view = json!({
             "activity": text(due.get("activity")),
             "reason": text(due.get("reason")), "required": required,
             "canSkip": !required, "method": method,
@@ -2632,7 +2666,211 @@ impl SignIn {
             "deadline": if deadline.is_finite() && deadline > 0.0 {
                 chrono::DateTime::<chrono::Utc>::from_timestamp_millis(deadline as i64)
                     .map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
-                    .unwrap_or_default() } else { String::new() } })
+                    .unwrap_or_default() } else { String::new() } });
+        // Each due slot, and what the step has issued so far with the
+        // command that writes it to the card.
+        if due["activity"] == PIV_REISSUE {
+            let listed = |name: &str, keys: &[&str]| -> Vec<Json> {
+                let held = due[name].as_array().into_iter().flatten();
+                held.map(|one| {
+                    let mut row = Map::new();
+                    for key in keys {
+                        row.insert((*key).into(), json!(text(one.get(*key))));
+                    }
+                    if let Some(chain) = one.get("chainPem") {
+                        row.insert("chainPem".into(), chain.clone());
+                    }
+                    Json::Object(row)
+                })
+                .collect()
+            };
+            view["piv"] = json!({
+                "slots": listed("slots", &["slot", "profile", "serialHex",
+                    "notAfter", "reason"]),
+                "issued": listed("issued", &["slot", "profile", "serialHex",
+                    "certificatePem", "command"]) });
+        }
+        view
+    }
+
+    /// `upgradeStepFacts(base, step)`: `webauthn_facts()`'s shape, from the
+    /// pending upgrade: the proof, naming the one classical key, and then
+    /// the registration it arms, which excludes that key from nothing.
+    fn upgrade_step_facts(&self, call: &Call, step: &Json) -> Json {
+        let username = text(step.get("username"));
+        let application = text(step["authn"].get("application"));
+        self.webauthn.select(&username, &application);
+        let held = self.keys.pending_key_upgrade_for(&username);
+        let held = held.unwrap_or(Json::Null);
+        let pending = &held["upgrade"];
+        let is_proof = pending["phase"] != "registration";
+        let mode = if is_proof { "get" } else { "create" };
+        let rp_id = self.rp_id_of(&call.base);
+        let options = self.webauthn.settings();
+        let wanted = text(step.get("upgradeKey"));
+        let key = self
+            .credentials
+            .keys_of(&username)
+            .into_iter()
+            .find(|key| text(key.get("credentialId")) == wanted);
+        let lane = lane_or_primary(&text(held.get("lane"))).to_string();
+        let fallback = if is_proof {
+            Json::Null
+        } else {
+            json!({ "asksPostQuantum": true, "classical": false,
+                    "retrying": false, "upgrade": true })
+        };
+        let display = self.webauthn.display_name_for(&username, &username);
+        let mut user = lane_user(&username, &display, &lane);
+        user["id"] = json!(text(held.get("userHandle")));
+        let problem = self.rp_id_problem(&call.base);
+        let ceremony = if is_proof {
+            self.webauthn.assertion_options(&rp_id, key.as_slice())
+        } else {
+            let made_in = if self.webauthn.alongside_classical() {
+                "pqc"
+            } else {
+                PRIMARY_LANE
+            };
+            let kind = text(held.get("kind"));
+            let mut made = self
+                .webauthn
+                .creation_options(&rp_id, &kind, made_in, false);
+            let offered = self.webauthn.upgrade_algorithm_ids();
+            made["algorithms"] =
+                offered.into_iter().map(num).collect::<Vec<_>>().into();
+            made
+        };
+        let name = key
+            .as_ref()
+            .map_or_else(|| text(held.get("label")), key_name);
+        let conveyance = self.webauthn.attestation_conveyance(&rp_id);
+        json!({
+            "mode": mode, "passwordless": truthy(step.get("passwordless")),
+            "choices": [], "chosen": null, "problem": problem,
+            "problemRefusal": problem.as_refusal(),
+            "postQuantumRefused": null, "hardwareRefused": null,
+            "postQuantumHelp": null, "postQuantumAllowCredentials": "",
+            "fallback": fallback, "rpId": rp_id,
+            "widened": truthy(options.get("rpId")),
+            "challenge": text(held.get("challenge")),
+            "attestation": text(conveyance.get("requested")),
+            "algorithms": if is_proof { options["algorithms"].clone() }
+                else { json!(self.webauthn.upgrade_algorithms()) },
+            "postLogin": {
+                "required": step["postLogin"]["required"] == json!(true),
+                "upgrade": {
+                    "phase": if is_proof { "proof" } else { "registration" },
+                    "name": name,
+                    "previousAlgorithm":
+                        text(pending.get("previousAlgorithm")) } },
+            "lanes": if is_proof { json!([]) } else { json!([lane]) },
+            "lane": if is_proof { "" } else { lane.as_str() },
+            "userVerification": text(options.get("userVerification")),
+            "residentKey": text(options.get("residentKey")),
+            "attachment": text(options.get("authenticatorAttachment")),
+            "ceremony": {
+                "mode": mode, "challenge": text(held.get("challenge")),
+                "rpId": rp_id, "user": user,
+                "allow": if is_proof {
+                    json!([text(pending.get("credentialId"))])
+                } else { json!([]) },
+                "exclude": if is_proof || held["exclude"].is_null() {
+                    json!([])
+                } else { held["exclude"].clone() },
+                "options": ceremony, "fallback": fallback } })
+    }
+
+    /// `postLoginUpgradeAct()`: the proof, or the registration, handed to
+    /// the upgrade. A refusal leaves the classical passkey as it was; where
+    /// the upgrade was dropped it is begun again, so that the page may try
+    /// again.
+    fn post_login_upgrade_act(
+        &self,
+        call: &Call,
+        id: &str,
+        mut step: Json,
+        credential: &Json,
+        mut bound: Json,
+    ) -> Answer {
+        let username = text(step.get("username"));
+        let upgrade = text(step.get("upgradeId"));
+        bound["application"] = json!(text(step["authn"].get("application")));
+        let is_proof = self
+            .keys
+            .pending_key_upgrade_for(&username)
+            .is_none_or(|held| held["upgrade"]["phase"] != "registration");
+        let answer = if is_proof {
+            self.keys
+                .prove_key_upgrade(&username, &upgrade, credential, &bound)
+        } else {
+            self.keys
+                .confirm_key_upgrade(&username, &upgrade, credential, &bound)
+        };
+        if !answer.ok() {
+            if self.keys.pending_key_upgrade_for(&username).is_none() {
+                let key = text(step.get("upgradeKey"));
+                let again = self.keys.begin_key_upgrade(&username, &key, true);
+                if again.ok() {
+                    step["upgradeId"] = again.value["upgradeId"].clone();
+                } else {
+                    step["factor"] = json!("post-login");
+                    step["upgradeId"] = Json::Null;
+                }
+                self.stores.mfa.set(id, step);
+            }
+            return upgrade_refused(
+                &answer,
+                codes::STS_AUTHN_0458,
+                "refusals.authn.passkeyNotUpgraded",
+            );
+        }
+        if is_proof {
+            return self.step_answer(
+                call,
+                "mfa",
+                "webauthn",
+                id,
+                WEBAUTHN_PATH,
+                "mfa",
+            );
+        }
+        self.stores.mfa.delete(id);
+        let due = &step["postLogin"];
+        self.post_login.note_done(&username, due);
+        let made = text(answer.value.get("credentialId"));
+        let key = self
+            .credentials
+            .keys_of(&username)
+            .into_iter()
+            .find(|key| text(key.get("credentialId")) == made)
+            .unwrap_or(Json::Null);
+        let is_replaced = answer.value["mode"] == "replace";
+        self.facts.credential_changed(&json!({
+            "username": username,
+            "credentialType": key_credential_type(&key),
+            "fido2Aaguid": sts_credentials::evidence::aaguid_string(
+                &text(key.get("aaguid"))),
+            "friendlyName": text(key.get("label")),
+            "changeType": if is_replaced { "update" } else { "create" },
+            "initiatingEntity": "user", "via": "post-login passkey upgrade",
+            "reasonAdmin": format!("{username} upgraded a classical passkey \
+                to ML-DSA after signing in."),
+            "reasonUser": "You upgraded a passkey to a post-quantum \
+                           passkey." }));
+        self.facts.audit(&json!({
+            "action": "authn.post-login.done", "outcome": "success",
+            "actor": username, "target": username, "channel": "http",
+            "protocol": step["authn"]["protocol"],
+            "summary": format!("{username} upgraded a classical passkey to a \
+                post-quantum one after signing in"),
+            "detail": { "activity": text(due.get("activity")),
+                "method": "upgrade",
+                "algorithm": answer.value["algorithm"],
+                "previousAlgorithm": answer.value["previousAlgorithm"],
+                "mode": answer.value["mode"],
+                "profile": text(due.get("profile")) } }));
+        self.finish_post_login(call, step)
     }
 
     /// `postLogin.lane(method)`.
@@ -2644,31 +2882,29 @@ impl SignIn {
         }
     }
 
-    /// `postLogin.canRegister(method)`. An upgrade's own refusal
-    /// (`upgradeRefusal()`) is the upgrade's slice's; its conditions are
-    /// the others' here.
-    fn post_login_can_register(&self) -> bool {
-        self.webauthn.offered()
-            && self.webauthn.enrolment_allowed().ok()
-            && self.webauthn.offers_post_quantum(None)
-            && !self.webauthn.upgrade_algorithms().is_empty()
-            && (!self.webauthn.alongside_classical()
-                || self.webauthn.lane_refusal("pqc").ok())
-    }
-
     /// `postLoginUnsupported(req, step, error)` (#1105): the platform that
     /// could not make the passkey, on the audit log.
-    fn post_login_unsupported(&self, step: &Json, error: &str) {
+    fn post_login_unsupported(&self, call: &Call, step: &Json, error: &Json) {
+        use sts_credentials::webauthn::ceremonies::{
+            client_error_name, client_of,
+        };
         let username = text(step.get("username"));
+        let due = &step["postLogin"];
+        let is_upgrade = truthy(step.get("upgradeId"));
+        let agent = &call.request.user_agent;
+        let shown: String = agent.chars().take(256).collect();
         self.facts.audit(&json!({
             "action": "authn.post-login.unsupported", "outcome": "failure",
+            "errorCode": codes::STS_AUTHN_0022.as_str(),
             "actor": username, "target": username, "channel": "http",
-            "protocol": "WebAuthn",
-            "summary": format!("{username}'s device did not make the \
-                post-quantum passkey a post-login activity asked for"),
-            "detail": { "activity": text(step["postLogin"].get("activity")),
-                "clientError": sts_credentials::webauthn::ceremonies::client_error_name(
-                    &json!(error)) } }));
+            "protocol": step["authn"]["protocol"],
+            "summary": format!("the device of {username} did not complete \
+                the passkey a post-login activity asked for"),
+            "detail": { "activity": text(due.get("activity")),
+                "method": text(due.get("method")),
+                "phase": if is_upgrade { "upgrade" } else { "registration" },
+                "error": client_error_name(error),
+                "client": client_of(agent), "userAgent": shown } }));
     }
 
     /// `postLoginStep(res, record, username, said)`: the step minted on
@@ -2716,13 +2952,18 @@ impl SignIn {
                 "activity": text(due.get("activity")),
                 "reason": text(due.get("reason")),
                 "required": due["required"] == json!(true),
+                "enforceable": due["enforceable"] == json!(true),
                 "method": text(due.get("method")),
                 "fallback": fallback,
                 "snoozeDays": num(or("snoozeDays", 1.0)),
                 "graceDays": num(or("graceDays", 0.0)),
                 "deadline": num(if deadline.is_finite() { deadline } else { 0.0 }),
                 "profile": text(due.get("profile")),
-                "askedBy": text(due.get("askedBy")) },
+                "askedBy": text(due.get("askedBy")),
+                "offers": [], "current": null, "keepClassicalDays": 0,
+                "slots": due.get("slots").filter(|s| s.is_array())
+                    .cloned().unwrap_or(json!([])),
+                "issued": [] },
             "held": {
                 "amr": hold.get("amr").filter(|a| a.is_array()).cloned().unwrap_or(json!([])),
                 "acr": text(hold.get("acr")), "via": text(hold.get("via")),
@@ -2732,7 +2973,13 @@ impl SignIn {
                 "method": text(said.get("method")),
                 "rolesDone": said.get("rolesDone") == Some(&json!(true)),
                 "selectedRoles":
-                    said.get("selectedRoles").cloned().unwrap_or(json!([])) },
+                    said.get("selectedRoles").cloned().unwrap_or(json!([])),
+                "postLoginAsked": said.get("postLoginAsked")
+                    .filter(|a| a.is_array()).cloned().unwrap_or(json!([])),
+                "postLoginSkippableAsked":
+                    said.get("postLoginSkippableAsked") == Some(&json!(true)),
+                "termsSettled":
+                    said.get("termsSettled") == Some(&json!(true)) },
             "risk": said.get("risk").cloned().unwrap_or(Json::Null),
             "riskDecision": said.get("riskDecision").cloned().unwrap_or(Json::Null),
             "expires": num(self.facts.now_ms() + self.mfa_step_ttl_ms()) });
@@ -2742,9 +2989,8 @@ impl SignIn {
             "action": "authn.post-login.asked", "outcome": "success",
             "actor": username, "target": username, "channel": "http",
             "protocol": record.get("protocol").cloned().unwrap_or(Json::Null),
-            "summary": format!("{username} was asked, after signing in, to \
-                register a post-quantum passkey{}",
-                if required { "; it is required" } else { "" }),
+            "summary": format!("{username} was asked, after signing in, to {}{}",
+                what_is_asked(&due), if required { "; it is required" } else { "" }),
             "detail": { "activity": text(due.get("activity")),
                 "reason": text(due.get("reason")), "required": required,
                 "profile": text(due.get("profile")),
@@ -2785,7 +3031,31 @@ impl SignIn {
         };
         let username = text(step.get("username"));
         let mut said = Map::new();
-        said.insert("postLoginDone".into(), json!(true));
+        // HELD AGAIN for the next activity due, if there is one: this one is
+        // among those asked at this sign-in.
+        said.insert("postLoginHold".into(), json!(true));
+        let due = &step["postLogin"];
+        let activity = text(due.get("activity"));
+        let mut asked = held["postLoginAsked"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let is_named = !activity.is_empty();
+        if is_named {
+            asked.push(json!(activity));
+        }
+        said.insert("postLoginAsked".into(), json!(asked));
+        said.insert(
+            "postLoginSkippableAsked".into(),
+            json!(
+                held["postLoginSkippableAsked"] == json!(true)
+                    || (is_named && due["required"] != json!(true))
+            ),
+        );
+        said.insert(
+            "termsSettled".into(),
+            json!(held["termsSettled"] == json!(true)),
+        );
         // The roles are asked before this step: settled, and what the role
         // step chose is kept.
         said.insert("rolesSettled".into(), json!(true));
@@ -2901,8 +3171,9 @@ impl SignIn {
                 "actor": username, "target": username, "channel": "http",
                 "protocol": step.get("authn").and_then(|a| a.get("protocol")).cloned()
                     .unwrap_or(Json::Null),
-                "summary": format!("{username} put off registering a \
-                    post-quantum passkey for {} day(s)", text(due.get("snoozeDays"))),
+                "summary": format!("{username} put off a post-login activity \
+                    ({}) for {} day(s)", text(due.get("activity")),
+                    text(due.get("snoozeDays"))),
                 "detail": { "activity": text(due.get("activity")),
                     "snoozedUntil": chrono::DateTime::<chrono::Utc>::from_timestamp_millis(
                         if until.is_finite() { until as i64 } else { 0 })
@@ -2912,12 +3183,21 @@ impl SignIn {
                     "askedBy": text(due.get("askedBy")) } }));
             return Outcome::Answered(self.finish_post_login(call, step));
         }
-        let method = text(due.get("method"));
-        if method == "upgrade" {
-            // #1100's upgrade (`beginKeyUpgrade()`) is a later slice's.
-            return Outcome::Unported("beginKeyUpgrade");
+        // Another activity's step has acts of its own.
+        if due["activity"] != PASSKEY {
+            return Outcome::Answered(
+                SignIn::step_refused(
+                    Sentence::say(
+                        "refusals.authn.postLoginOtherActivityPasskey",
+                        &[],
+                    ),
+                    400,
+                )
+                .marked(codes::STS_AUTHN_0602),
+            );
         }
-        if !self.post_login_can_register() {
+        let method = text(due.get("method"));
+        if !can_register(&self.webauthn) {
             self.stores.mfa.delete(id);
             tracing::info!(
                 "{}authn: the post-login passkey of \"{}\" cannot be \
@@ -2930,6 +3210,37 @@ impl SignIn {
                 self.finish_post_login(call, step)
                     .marked(codes::STS_AUTHN_0475),
             );
+        }
+        // AN UPGRADE (#1100): the classical passkey this sign-in used, or
+        // else the one used last, is proved and replaced in its place.
+        if method == "upgrade" {
+            let used = text(step["held"]["credential"].get("id"));
+            let key = key_to_upgrade(&self.credentials, &username, &used);
+            let key = key.map(|key| text(key.get("credentialId")));
+            let begun = match &key {
+                Some(key) => self.keys.begin_key_upgrade(&username, key, true),
+                None => {
+                    return Outcome::Answered(
+                        SignIn::step_refused(
+                            Sentence::say(
+                                "refusals.authn.noClassicalPasskeyLeft",
+                                &[],
+                            ),
+                            400,
+                        )
+                        .marked(codes::STS_AUTHN_0451),
+                    )
+                }
+            };
+            if !begun.ok() {
+                return Outcome::Answered(upgrade_refused(
+                    &begun,
+                    codes::STS_AUTHN_0450,
+                    "refusals.authn.passkeyNotUpgradable",
+                ));
+            }
+            step["upgradeId"] = begun.value["upgradeId"].clone();
+            step["upgradeKey"] = json!(key);
         }
         step["factor"] = json!("webauthn");
         step["atSignIn"] = json!(true);
@@ -2946,6 +3257,126 @@ impl SignIn {
             WEBAUTHN_PATH,
             "mfa",
         ))
+    }
+
+    /// `postLoginMailAct(req, res, stepId, body)`: nobody is asked for a
+    /// mail encryption key here yet, so no step of this service asks for
+    /// one, and the act is refused as at any other activity's step.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn post_login_mail_act(&self, id: &str) -> Outcome {
+        let (code, why) = match self.step_problem("post-login", id) {
+            Ok(_) => (
+                codes::STS_AUTHN_0602,
+                Sentence::say("refusals.authn.postLoginOtherActivityMail", &[]),
+            ),
+            Err(problem) => problem,
+        };
+        Outcome::Answered(SignIn::step_refused(why, 400).marked(code))
+    }
+
+    /// `postLoginPivAct(req, res, stepId, body)`: a certificate for one due
+    /// slot, which stays on the step's page until the person has written it
+    /// to the card; and going on, once every slot has one.
+    #[tracing::instrument(level = "debug", skip(self, call, body))]
+    pub async fn post_login_piv_act(
+        &self,
+        call: &Call,
+        id: &str,
+        body: &Map<String, Json>,
+    ) -> Outcome {
+        let refused = |code: ErrorCode, why: Sentence| {
+            Outcome::Answered(SignIn::step_refused(why, 400).marked(code))
+        };
+        let mut step = match self.step_problem("post-login", id) {
+            Ok(step) => step,
+            Err((code, why)) => return refused(code, why),
+        };
+        let due = step["postLogin"].clone();
+        let Some(piv) = self
+            .post_login
+            .piv()
+            .filter(|_| due["activity"] == PIV_REISSUE)
+        else {
+            return refused(
+                codes::STS_AUTHN_0602,
+                Sentence::say("refusals.authn.postLoginOtherActivityPiv", &[]),
+            );
+        };
+        let username = text(step.get("username"));
+        let mut issued = due["issued"].as_array().cloned().unwrap_or_default();
+        let open: Vec<&Json> = due["slots"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|slot| !issued.iter().any(|i| i["slot"] == slot["slot"]))
+            .collect();
+        // A sign-in is never held for what cannot be done here any more.
+        let can_issue =
+            |slot: &&Json| piv.can_issue(&text(slot.get("profile")));
+        if !open.is_empty() && !open.iter().any(can_issue) {
+            self.stores.mfa.delete(id);
+            tracing::info!(
+                "{}authn: the post-login PIV re-issue of \"{}\" cannot be \
+                 done here any more; the held session is started without it.",
+                sts_core::log::tag(codes::STS_AUTHN_0623),
+                username
+            );
+            return Outcome::Answered(
+                self.finish_post_login(call, step)
+                    .marked(codes::STS_AUTHN_0623),
+            );
+        }
+        if body.get("act").is_some_and(|act| act == "piv-enrol") {
+            let made = match piv.enrol(&username, &due, body).await {
+                Ok(made) => made,
+                Err((code, why)) => return refused(code, why.into()),
+            };
+            issued.retain(|one| one["slot"] != made["slot"]);
+            issued.push(made);
+            step["postLogin"]["issued"] = json!(issued);
+            self.stores.mfa.set(id, step);
+            return Outcome::Answered(self.step_answer(
+                call,
+                "mfa",
+                "post-login",
+                id,
+                POST_LOGIN_PATH,
+                "mfa",
+            ));
+        }
+        let slots = |of: &mut dyn Iterator<Item = &Json>| {
+            of.map(|one| text(one.get("slot")))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        if !open.is_empty() {
+            return refused(
+                codes::STS_AUTHN_0622,
+                Sentence::say(
+                    "refusals.authn.postLoginPivSlotsOpen",
+                    &[("slots", slots(&mut open.into_iter()).into())],
+                ),
+            );
+        }
+        self.stores.mfa.delete(id);
+        self.post_login.note_done(&username, &due);
+        let certificates: Vec<Json> = issued
+            .iter()
+            .map(|one| {
+                json!({ "slot": one["slot"], "serialHex": one["serialHex"] })
+            })
+            .collect();
+        self.facts.audit(&json!({
+            "action": "authn.post-login.done", "outcome": "success",
+            "actor": username, "target": username, "channel": "http",
+            "protocol": step["authn"]["protocol"],
+            "summary": format!("{username} enrolled new PIV slot certificates \
+                ({}) after signing in", slots(&mut issued.iter())),
+            "detail": { "activity": due["activity"],
+                "certificates": certificates,
+                "profile": text(due.get("profile")),
+                "askedBy": text(due.get("askedBy")) } }));
+        Outcome::Answered(self.finish_post_login(call, step))
     }
 
     /// The screen's address for a refusal answered from a step.

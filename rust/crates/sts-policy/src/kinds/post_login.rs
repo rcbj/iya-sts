@@ -63,12 +63,13 @@ impl<'a> PostLoginPolicy<'a> {
         PostLoginPolicy { ports }
     }
 
-    /// Whether a profile asks for any activity (each kind's `enabledIn()`).
+    /// The rows a profile turns an activity on with (each kind's
+    /// `enabledIn()`).
     /// A hot path, so it carries no span (the logging rule's exemption).
-    pub fn asks(profile: &Value) -> bool {
+    pub fn asks(profile: &Value) -> impl Iterator<Item = &'static str> + '_ {
         ["enabled", "mailEnabled", "pivEnabled"]
-            .iter()
-            .any(|row| profile[*row] == Value::Bool(true))
+            .into_iter()
+            .filter(|row| profile[*row] == Value::Bool(true))
     }
 
     /// The rows.

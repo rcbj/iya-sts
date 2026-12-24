@@ -174,6 +174,8 @@ impl SignInPolicy for Plain {
     fn mfa_allowed(&self, _a: &str, _u: &str) -> Vec<String> {
         Vec::new()
     }
+    fn certificate_used(&self, _: &str, _: &str) {}
+
     fn post_login_next(
         &self,
         _u: &str,
@@ -251,6 +253,7 @@ impl Records for Plain {
     ) -> usize {
         0
     }
+    fn note_key_enrolled(&self, _u: &str) {}
     fn note_activity(&self, _u: &str, _s: &str) {}
     fn record_account_choice(&self, _k: &str, _n: Option<u64>) {}
 }

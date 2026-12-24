@@ -516,6 +516,17 @@ impl Records for IdentityFunnel {
         }
     }
 
+    fn note_key_enrolled(&self, username: &str) {
+        let made = self.observe(&json!({
+            "event": "enrolment", "presented": username,
+            "protocol": "WebAuthn", "method": "security key enrolled",
+            "isClient": false, "amr": [], "acr": ""
+        }));
+        if made.is_none() {
+            tracing::debug!("ldap: {username} has no entry of an enrolment.");
+        }
+    }
+
     fn note_activity(&self, username: &str, subject: &str) {
         self.review.note_activity(username, subject);
     }

@@ -281,12 +281,8 @@ impl SignInShells {
         person: &str,
     ) -> Response {
         let shown = self.signin.facts.client_display(application);
-        let logo = shown
-            .get("logoOrigin")
-            .and_then(Json::as_str)
-            .filter(|o| !o.is_empty());
         let html = self.shells.shells().signin(headers, application, person);
-        let options: ServeOptions = Shells::signin_options(logo);
+        let options: ServeOptions = Shells::client_options(&shown);
         sts_http::shell::serve(headers, html, &options)
     }
 

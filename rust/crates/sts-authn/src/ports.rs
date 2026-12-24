@@ -238,6 +238,9 @@ pub trait SignInPolicy: Send + Sync {
         asked: &[String],
         skippable_asked: bool,
     ) -> Option<Value>;
+    /// `pivCertificateUsed()`: a session started, or was signed in to again,
+    /// on this certificate. It cannot touch the sign-in.
+    fn certificate_used(&self, username: &str, serial: &str);
     /// `passkeyPolicy.select(username, application)`; `application` is the
     /// door's value as given (null where it named none).
     fn select_passkey_policy(&self, username: &str, application: &Value);
@@ -346,6 +349,11 @@ pub trait Records: Send + Sync {
     /// `recordAuthentication(record)`; `request` is the request the record
     /// was made for, which Node hands in as a member.
     fn record_authentication(&self, record: &Value, request: Option<&Request>);
+    /// `noteWebauthnEnrolled(username)`: a passkey is about to be stored
+    /// for this name. The person exists from the moment the key does, so
+    /// where this service creates people the entry is made here, and it is
+    /// no authentication.
+    fn note_key_enrolled(&self, username: &str);
     /// `noteActivityForReview(username, subject)`: a person's session
     /// honoured again, or their refresh grant redeemed.
     fn note_activity(&self, username: &str, subject: &str);

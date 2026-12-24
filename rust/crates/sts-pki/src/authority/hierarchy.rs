@@ -406,6 +406,20 @@ impl Authority {
         self.rows.get(&scope_id(scope))
     }
 
+    /// WHAT EVERY OPERATION SHARES IS NO OPERATION'S. A branch that is not
+    /// there is built by the first that needs it, and stands though that one
+    /// is refused; left in its unit, two units would each build one, and one
+    /// of the two would be refused for it. Only where the caller's own
+    /// operation has changed the scope or the Root is it that operation's,
+    /// which sees them as they will be.
+    #[tracing::instrument(level = "debug", skip(self, build))]
+    pub(super) fn shared<R>(&self, id: &str, build: impl FnOnce() -> R) -> R {
+        if self.rows.changing(id) || self.rows.changing(SERVICE_SCOPE) {
+            return build();
+        }
+        sts_core::unit::apart(build)
+    }
+
     /// `serviceRoot()`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn service_root(&self) -> Option<Json> {
@@ -1362,8 +1376,18 @@ impl Authority {
         if complete(&row) {
             return Ok(row.unwrap_or(Json::Null));
         }
+        self.shared(&id, || self.build_missing(&id, &wanted, &complete))
+    }
+
+    // The branch's part of `ensureScope()`: what is missing of it is built.
+    fn build_missing(
+        &self,
+        id: &str,
+        wanted: &[&'static UseCase],
+        complete: &dyn Fn(&Option<Json>) -> bool,
+    ) -> Result<Json, Refusal> {
         let _one = self.lock_builds();
-        let row = self.raw_row_for(&id);
+        let row = self.raw_row_for(id);
         if complete(&row) {
             return Ok(row.unwrap_or(Json::Null));
         }
@@ -1385,14 +1409,14 @@ impl Authority {
             && missing.len() < wanted.len()
             && missing.iter().all(|uc| uc.path_len == 0)
         {
-            return self.top_up_scope_now(&id, &missing);
+            return self.top_up_scope_now(id, &missing);
         }
         let options = BuildOptions {
             organisation: Some(self.config().organisation)
                 .filter(|s| !s.is_empty()),
             ..BuildOptions::default()
         };
-        self.build_scope_now(&id, &options)
+        self.build_scope_now(id, &options)
     }
 
     fn top_up_scope_now(
@@ -1684,9 +1708,11 @@ impl Authority {
                  being rebuilt before anything is issued from it.",
                 id
             );
-            self.repair_branch(&id).map_err(|r| Refusal {
-                code: codes::STS_PKI_0023,
-                errors: r.errors,
+            self.shared(&id, || self.repair_branch(&id)).map_err(|r| {
+                Refusal {
+                    code: codes::STS_PKI_0023,
+                    errors: r.errors,
+                }
             })?;
         }
         let row = self.raw_row_for(&id).unwrap_or(Json::Null);
@@ -1898,7 +1924,7 @@ impl Authority {
                  issuing.",
                 id
             );
-            self.repair_branch(&id).map_err(|r| {
+            self.shared(&id, || self.repair_branch(&id)).map_err(|r| {
                 tracing::error!(
                     "{}pki: that branch could not be rebuilt ({}), so nothing was certified.",
                     tag(codes::STS_PKI_0023),

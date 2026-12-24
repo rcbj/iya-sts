@@ -1260,6 +1260,12 @@ impl AuthnApi {
                     "registerPostLoginPasskey" => {
                         self.signin.post_login_act(call, id, "register")
                     }
+                    "answerPostLoginMail" => {
+                        self.signin.post_login_mail_act(id)
+                    }
+                    "answerPostLoginPiv" => {
+                        self.signin.post_login_piv_act(call, id, &body).await
+                    }
                     "skipPostLoginActivity" => {
                         self.signin.post_login_act(call, id, "skip")
                     }

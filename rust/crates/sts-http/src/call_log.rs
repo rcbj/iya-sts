@@ -272,6 +272,18 @@ pub(crate) fn keep_received(
     }
 }
 
+/// The `User-Agent` of the request being answered, for a row that says
+/// which client it was (`audit.currentRequest()`); empty outside one.
+#[tracing::instrument(level = "debug")]
+pub fn user_agent() -> String {
+    let said = CALL.try_with(|state| {
+        let asker = state.asker.as_ref()?;
+        let value = asker.headers.get(header::USER_AGENT)?;
+        Some(String::from_utf8_lossy(value.as_bytes()).into_owned())
+    });
+    said.ok().flatten().unwrap_or_default()
+}
+
 /// The request being answered; `None` outside one.
 #[tracing::instrument(level = "debug")]
 pub fn received() -> Option<Arc<Received>> {

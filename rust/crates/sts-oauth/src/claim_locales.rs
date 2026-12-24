@@ -13,9 +13,10 @@
 //! its value here or taken out: the entry's own value is never labelled as
 //! a language nobody stored it for.
 //!
-//! `claims_locales_supported` names what `oauth2.claimsLocales` offers. Node
-//! adds the languages people have stored, which it reads off every entry of
-//! the realm once; that needs a count in the directory's index first.
+//! `claims_locales_supported` names what `oauth2.claimsLocales` offers and
+//! then the languages people have stored. Those come from the directory's
+//! index, which every write keeps, wherever it was made; Node walks the
+//! realm's entries for them once.
 
 use serde_json::{Map, Value as Json};
 use sts_core::errors::codes;
@@ -143,6 +144,18 @@ pub fn offered(settings: &Settings) -> Vec<String> {
     }
     if out.is_empty() {
         out.push("en-US".into());
+    }
+    out
+}
+
+/// `supported()`: the offer, then what is stored and not in it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn supported(settings: &Settings, stored: &[String]) -> Vec<String> {
+    let mut out = offered(settings);
+    for tag in stored.iter().map(|one| i18n::canonical(one)) {
+        if !tag.is_empty() && !out.contains(&tag) {
+            out.push(tag);
+        }
     }
     out
 }

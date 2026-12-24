@@ -6287,6 +6287,7 @@ dependencies = [
  "sts-core",
  "sts-crypto",
  "sts-guards",
+ "sts-pki",
  "thiserror",
  "tokio",
  "tokio-postgres",

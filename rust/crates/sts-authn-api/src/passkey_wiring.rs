@@ -11,7 +11,6 @@
 //! | `KeyPorts` | the live directory's `stsWebauthnCredential` and user-handle attributes (`writeWebauthn()`, `readWebauthnUserHandle()`, `writeWebauthnUserHandle()`, `webauthnUserHandleOwner()`), the cluster's claims and counters, and the ceremony log |
 //! | `AttestationPorts` | the WebAuthn policy's attestation settings; the FIDO metadata, the Android status list and revocation are the runtime's ([`Authenticators`]) |
 //! | `AuditSink` | the audit log (`sts-audit`) the runtime hands in, else the log |
-//! | `PostLogin` | a process's progress rows; no post-login policy is read here, so none is ever due |
 //!
 //! WHAT REPLACED WHAT. Node's `claims.claim()` and `counters.advance()` are
 //! the cluster's claims and counters here too, handed in by the runtime, so
@@ -49,7 +48,7 @@ use sts_policy::ports::{
 use sts_store::model::StoredEntry;
 use sts_store::persistence::MemoryDirectory;
 
-use crate::ports::{PostLogin, SignInGate};
+use crate::ports::SignInGate;
 use crate::wiring::{DirectoryPorts, Environment};
 
 fn first(
@@ -175,6 +174,7 @@ impl PasskeyProfiles {
                     ("appPasskeyPolicy", "appPasskeyPolicy"),
                     ("appAuthnPolicy", "appAuthnPolicy"),
                     ("appLocalePolicy", "appLocalePolicy"),
+                    ("appPostLoginPolicy", "appPostLoginPolicy"),
                 ]
                 .into_iter()
                 .filter_map(|(name, attribute)| {
@@ -275,6 +275,7 @@ impl PolicyDirectory for PasskeyProfiles {
                 | Container::Password
                 | Container::ServiceAccount
                 | Container::Locale
+                | Container::PostLogin
         )
     }
 
@@ -289,6 +290,7 @@ impl PolicyDirectory for PasskeyProfiles {
             Container::ServiceAccount => "serviceaccountpolicies",
             Container::Locale => "localepolicies",
             Container::Authn => "authnpolicies",
+            Container::PostLogin => "postloginpolicies",
             _ => return None,
         };
         // By the index of containers, never a walk of the realm: this is
@@ -646,7 +648,12 @@ impl KeyPorts for KeyStore {
     }
 
     fn ceremony(&self, row: &Json) {
-        self.ceremonies.record(row, sts_core::time::now_ms_f64());
+        // Made far from the request, which the row names the client of.
+        let mut row = row.clone();
+        if row.get("userAgent").is_none() {
+            row["userAgent"] = json!(sts_http::call_log::user_agent());
+        }
+        self.ceremonies.record(&row, sts_core::time::now_ms_f64());
     }
 
     fn possibly_replaced(&self, facts: &Json) {
@@ -824,78 +831,6 @@ impl AttestationPorts for AttestationOver {
 
     fn refuses_unchecked_android_revocation(&self) -> bool {
         self.env.predicate("refusesUncheckedAttestationRevocation")
-    }
-}
-
-/// The post-login progress rows of one process.
-#[derive(Default)]
-pub struct LocalPostLogin {
-    // realm: held by a test or a run without a store.
-    rows: Mutex<HashMap<String, Json>>,
-}
-
-impl LocalPostLogin {
-    fn row(&self, username: &str, due: &Json) -> (String, Json) {
-        let key = format!(
-            "{}\u{0}{}\u{0}{}",
-            sts_core::realm::current_id(),
-            username,
-            due.get("activity").and_then(Json::as_str).unwrap_or("")
-        );
-        let row = self
-            .rows
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&key)
-            .cloned()
-            .unwrap_or_else(|| json!({}));
-        (key, row)
-    }
-
-    fn put(&self, key: String, row: Json) {
-        self.rows
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key, row);
-    }
-}
-
-impl PostLogin for LocalPostLogin {
-    fn note_asked(&self, username: &str, due: &Json) -> Json {
-        let now = sts_core::time::now_ms_f64().floor();
-        let (key, mut row) = self.row(username, due);
-        if row.get("invitedAt").and_then(Json::as_f64).unwrap_or(0.0) == 0.0 {
-            row["invitedAt"] = json!(now as i64);
-        }
-        row["asks"] =
-            json!(row.get("asks").and_then(Json::as_f64).unwrap_or(0.0) + 1.0);
-        self.put(key, row.clone());
-        row
-    }
-
-    fn note_skipped(&self, username: &str, due: &Json) -> Json {
-        if due.get("required") == Some(&Json::Bool(true)) {
-            return json!({ "ok": false });
-        }
-        let now = sts_core::time::now_ms_f64().floor();
-        let (key, mut row) = self.row(username, due);
-        let days = due
-            .get("snoozeDays")
-            .and_then(Json::as_f64)
-            .filter(|d| *d != 0.0)
-            .unwrap_or(1.0);
-        let until = now + days * 24.0 * 60.0 * 60.0 * 1000.0;
-        row["snoozedUntil"] = json!(until as i64);
-        self.put(key, row);
-        json!({ "ok": true, "snoozedUntil": until as i64 })
-    }
-
-    fn note_done(&self, username: &str, due: &Json) {
-        let now = sts_core::time::now_ms_f64().floor();
-        let (key, mut row) = self.row(username, due);
-        row["doneAt"] = json!(now as i64);
-        row["snoozedUntil"] = json!(0);
-        self.put(key, row);
     }
 }
 

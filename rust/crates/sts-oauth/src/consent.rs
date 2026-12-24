@@ -585,6 +585,17 @@ pub enum ActOutcome {
     },
 }
 
+/// What a right is said to mean, in each language (#1329): rows of
+/// `{ tag, text }`, of which the page draws the reader's.
+pub trait ConsentWords: Send + Sync {
+    /// `applications.scopeDescriptions(clientId, scope, permission)`.
+    fn of_scope(&self, client: &str, scope: &str) -> Vec<Json>;
+    /// `applications.typePresentation(type, preferred)`: the description of
+    /// whoever declares it, which stands before the definition's own, and
+    /// the translations.
+    fn of_type(&self, name: &str, preferred: &[String]) -> (String, Vec<Json>);
+}
+
 /// The screen: the pending records, the three checks, the view and the
 /// answer.
 pub struct ConsentScreen {
@@ -594,6 +605,9 @@ pub struct ConsentScreen {
     /// `authn.clientDisplay(clientId)` (#1300).
     pub client_display: Arc<dyn Fn(&str) -> Json + Send + Sync>,
     pub random_id: Arc<dyn Fn(usize) -> String + Send + Sync>,
+    /// Filled once the register of applications is there; until then a
+    /// right is shown by its own description.
+    pub words: std::sync::OnceLock<Arc<dyn ConsentWords>>,
 }
 
 impl ConsentScreen {
@@ -876,7 +890,7 @@ impl ConsentScreen {
                     Some(Json::String(t)) if t.is_empty() => json!(""),
                     Some(x) => x.clone(),
                 };
-                json!({
+                let mut row = json!({
                     "scope": s(one.get("scope")),
                     "permission": p.map(|p| json!({
                         "description": or_empty(p.get("description")),
@@ -886,7 +900,14 @@ impl ConsentScreen {
                     })).unwrap_or(Json::Null),
                     "releasesDid": one.get("releasesDid") == Some(&json!(true)),
                     "signsIn": one.get("signsIn") == Some(&json!(true)),
-                })
+                });
+                let words = self.words.get().map(|words| {
+                    words.of_scope(&client_id, &s(one.get("scope")))
+                });
+                if let Some(words) = words.filter(|all| !all.is_empty()) {
+                    row["descriptions"] = Json::from(words);
+                }
+                row
             })
             .collect();
         let already: Vec<Json> = arr("already")
@@ -920,13 +941,31 @@ impl ConsentScreen {
                     name if name.is_empty() => s(one.get("resource")),
                     name => name,
                 };
-                json!({
-                    "type": s(one.get("type")),
-                    "description": s(one.get("description")),
+                let kind = s(one.get("type"));
+                // Where the right is used, as the detail names it.
+                let used = s(one.get("audience"));
+                let preferred: Vec<String> = std::iter::once(client_id.clone())
+                    .chain(used.split(", ").map(str::to_string))
+                    .collect();
+                let (said, words) = self
+                    .words
+                    .get()
+                    .map(|words| words.of_type(&kind, &preferred))
+                    .unwrap_or_default();
+                let mut row = json!({
+                    "type": kind,
+                    "description": match said.is_empty() {
+                        true => s(one.get("description")),
+                        false => said,
+                    },
                     "resource": resource,
                     "audience": s(one.get("audience")),
                     "members": one["members"],
-                })
+                });
+                if !words.is_empty() {
+                    row["descriptions"] = Json::from(words);
+                }
+                row
             })
             .collect();
         json!({

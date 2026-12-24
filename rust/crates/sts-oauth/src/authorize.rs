@@ -728,6 +728,7 @@ impl AuthorizationEndpoint {
         scope: &str,
         ui_locales: &str,
     ) -> Answer {
+        let refused = params.iter().any(|(name, _)| name == "error");
         let mut fields: Vec<(String, String)> = params
             .into_iter()
             .map(|(k, v)| {
@@ -767,14 +768,16 @@ impl AuthorizationEndpoint {
                 )
                 .await
             {
-                Ok((true, jwt, _)) => self.form_post(
-                    ask,
-                    redirect_uri,
-                    &[("response".to_string(), jwt)],
-                    client_id,
-                    ui_locales,
-                ),
-                Ok((false, _, url)) => Answer::redirect(&url),
+                Ok((true, jwt, _)) => self
+                    .form_post(
+                        ask,
+                        redirect_uri,
+                        &[("response".to_string(), jwt)],
+                        client_id,
+                        ui_locales,
+                    )
+                    .refusing(refused),
+                Ok((false, _, url)) => Answer::redirect(&url).refusing(refused),
                 Err((code, why)) => {
                     tracing::error!(
                         "{}oauth2: a JARM response could not be made: {}",
@@ -786,13 +789,9 @@ impl AuthorizationEndpoint {
             };
         }
         if mode == "form_post" {
-            return self.form_post(
-                ask,
-                redirect_uri,
-                &fields,
-                client_id,
-                ui_locales,
-            );
+            return self
+                .form_post(ask, redirect_uri, &fields, client_id, ui_locales)
+                .refusing(refused);
         }
         let sep = if fragment {
             "#"
@@ -807,6 +806,7 @@ impl AuthorizationEndpoint {
             sep,
             crate::js::form_encode(&fields)
         ))
+        .refusing(refused)
     }
 
     /// `formPostResponse()`: the fields as hidden inputs, a real submit

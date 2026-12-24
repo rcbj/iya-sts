@@ -331,7 +331,7 @@ impl ApplicationRegister for Tape {
 }
 
 impl PolicyEnvironment for Tape {
-    fn asks_after_sign_in(&self) -> bool {
+    fn asks_after_sign_in(&self, _: &str) -> bool {
         true
     }
 

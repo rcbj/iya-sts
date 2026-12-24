@@ -171,7 +171,7 @@ fn wrapped(base64: &str) -> String {
 }
 
 /// What the catalogue is read from.
-pub(super) struct CertificateViews<'a> {
+pub(crate) struct CertificateViews<'a> {
     pub authority: &'a Authority,
     pub families: &'a Families,
     pub applications: Vec<Json>,
@@ -369,13 +369,28 @@ impl CertificateViews<'_> {
 
     /// `GET /admin-api/certificates`.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn view(&self, query: &Query) -> Answered {
+    pub(crate) fn view(&self, query: &Query) -> Answered {
         let wanted = js::or_empty(query.get("certificate"));
         if wanted.trim().is_empty() {
             ok(self.list(query))
         } else {
             self.one(&wanted)
         }
+    }
+
+    /// `ownDetailsView()` (#2302): one certificate a person holds, which the
+    /// caller found on their own entry. Nothing is looked up across the
+    /// realm; its path is built over this realm's authorities alone.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn own_view(&self, pem: &str) -> Result<Json, String> {
+        let catalogue = self.authorities();
+        let all: Vec<String> =
+            catalogue.0.values().map(|one| one.pem.clone()).collect();
+        let anchors = self.anchors(&catalogue);
+        let model = details::details_for(pem, &all, &anchors, Utc::now())
+            .map_err(|e| e.to_string())?;
+        let own = json!([{ "label": "Your entry", "where": "persons" }]);
+        Ok(shown(model, own))
     }
 
     fn list(&self, query: &Query) -> Json {
@@ -484,7 +499,7 @@ impl CertificateViews<'_> {
 
     /// `POST /admin-api/console/certificates/{action}`. It writes nothing.
     #[tracing::instrument(level = "debug", skip(self, body))]
-    pub(super) fn act(&self, action: &str, body: &Json) -> Answered {
+    pub(crate) fn act(&self, action: &str, body: &Json) -> Answered {
         if action != "inspect" {
             return answered(
                 400,

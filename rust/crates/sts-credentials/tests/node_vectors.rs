@@ -36,10 +36,12 @@ use sts_authn::ports::CredentialChecks;
 use sts_cluster::schedule::BoxFuture;
 use sts_cluster::scheduler::{Claim, ClaimRefused, Claims};
 use sts_core::counters::{Advance, CounterFuture, Counters};
+use sts_core::errors::{codes, ErrorCode};
 use sts_core::mode::Mode;
 use sts_core::realm::{RealmEnvironment, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
+use sts_core::sentence::Sentence;
 use sts_core::settings::Settings;
 use sts_credentials::app_passwords::AppPasswords;
 use sts_credentials::backup_codes::BackupCodes;
@@ -60,6 +62,7 @@ use sts_credentials::webauthn::enrolment::{
     cloned_key_verdict, declare_pending_admin_keys, declare_pending_keys,
     KeyDoors, KeyDoorsDeps, KeyPorts, PasskeyProfile, WebauthnRules,
 };
+use sts_credentials::webauthn::policy::Expectations;
 use sts_credentials::webauthn::trust::{
     AndroidStatus, AttestationPorts, Metadata, Revocation,
 };
@@ -1128,6 +1131,24 @@ impl WebauthnRules for Tape {
     }
     fn alongside_classical(&self) -> bool {
         self.ask(vec![s("webauthn.alongsideClassical")]) == json!(true)
+    }
+    // No recorded act is an upgrade's.
+    fn upgrade_refusal(&self) -> Verdict {
+        Verdict::of(json!({ "ok": false, "why": "not recorded" }))
+    }
+    fn upgrade_algorithm_ids(&self) -> Vec<f64> {
+        Vec::new()
+    }
+    fn assertion_expectations(
+        &self,
+        _: &Json,
+        _: &str,
+        _: &Json,
+    ) -> Result<Expectations, (ErrorCode, Sentence)> {
+        Err((codes::STS_AUTHN_0450, "not recorded".into()))
+    }
+    fn insecure_algorithms_allowed(&self) -> bool {
+        false
     }
 }
 

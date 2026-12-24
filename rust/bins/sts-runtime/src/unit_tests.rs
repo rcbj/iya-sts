@@ -174,6 +174,55 @@ async fn a_revocation_stands_when_its_request_failed() {
     }
 }
 
+/// A CERTIFICATE IS ISSUED WITH THE ACT IT IS ISSUED IN: a request that was
+/// not stored has issued nothing AND HANDED NOTHING OUT, not even the
+/// certificate its handler had signed; one that was has its record. The
+/// authority it was issued under is everybody's and stands.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_certificate_is_issued_with_its_request() {
+    use sts_pki::authority::signing_key::SigningKeySpec;
+    let (stack, store) = stack(true).await;
+    let authority = stack.pki.get().unwrap().clone();
+    let issued = || {
+        let row = authority.raw_row_for("default").unwrap_or_default();
+        row["issuedKeyPairs"].as_array().map_or(0, Vec::len)
+    };
+    for (fails, how, status, more) in [
+        (true, "200", 503, 0),
+        (false, "500", 500, 0),
+        (false, "200", 200, 1),
+    ] {
+        authority.ensure_scope("default").unwrap();
+        let before = issued();
+        store.fails.store(fails, Ordering::SeqCst);
+        let ca = authority.clone();
+        let routes = axum::Router::new().route(
+            "/issue",
+            axum::routing::get(move || async move {
+                let spec = SigningKeySpec {
+                    identifier: "an-app".into(),
+                    ..SigningKeySpec::default()
+                };
+                let made = ca.issue_signing_key("default", &spec).unwrap();
+                let status = axum::http::StatusCode::from_bytes(how.as_bytes());
+                let answers = Some(made.certificate_pem);
+                let answers = answers.filter(|_| how == "200");
+                (status.unwrap(), answers.unwrap_or_default())
+            }),
+        );
+        let ask = Request::get("/issue").body(Body::empty()).unwrap();
+        let answer = stack.guard(routes).oneshot(ask).await.unwrap();
+        assert_eq!(answer.status().as_u16(), status);
+        store.fails.store(false, Ordering::SeqCst);
+        assert_eq!(issued(), before + more, "{how}, refused: {fails}");
+        let said = text_of(answer).await;
+        let handed_out = said.contains("BEGIN CERTIFICATE");
+        assert_eq!(handed_out, status == 200, "{how}, refused: {fails}");
+        assert!(authority.has_chain("default"));
+    }
+    stack.stop().await;
+}
+
 // ---------------------------------------------------------------------------
 // An authorization code.
 // ---------------------------------------------------------------------------
@@ -247,6 +296,50 @@ async fn a_code_whose_redemption_was_not_stored_is_not_spent() {
     assert_eq!(status, 400, "{body}");
     assert!(body.contains("invalid_grant"), "{body}");
     stack.stop().await;
+}
+
+/// A code withdrawn by somebody who signs out while it is redeemed: whoever
+/// is first, the person is signed out. It is the redemption that may lose.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sign_out_is_never_undone_by_a_redemption() {
+    use tokio::sync::Notify;
+    for redeemed_first in [true, false] {
+        let (stack, _) = stack(true).await;
+        a_resource_server(&stack);
+        a_code(&stack, "left");
+        let key = sts_crypto::secrets::credential_digest("left").unwrap();
+        let (gone, go_on) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let (writer, said, wait) = (stack.clone(), gone.clone(), go_on.clone());
+        let routes = axum::Router::new().route(
+            "/leave",
+            axum::routing::get(move || async move {
+                if redeemed_first {
+                    // What the sign-out saw before the code was redeemed.
+                    writer.listener_keys.set("k", json!({ "left": true }));
+                    said.notify_one();
+                    wait.notified().await;
+                }
+                writer.oauth.tokens.grants.withdraw(&key);
+                writer.listener_keys.set("k", json!({ "left": true }));
+                if !redeemed_first {
+                    said.notify_one();
+                    wait.notified().await;
+                }
+                axum::http::StatusCode::OK
+            }),
+        );
+        let ask = Request::get("/leave").body(Body::empty()).unwrap();
+        let leaving = tokio::spawn(stack.guard(routes).oneshot(ask));
+        gone.notified().await;
+        let (status, body) = redeem(&stack, "left").await;
+        go_on.notify_one();
+        let left = leaving.await.unwrap().unwrap();
+        assert_eq!(left.status(), 200, "redeemed first: {redeemed_first}");
+        assert!(stack.listener_keys.get("k").is_some());
+        let bought = if redeemed_first { 200 } else { 400 };
+        assert_eq!(status, bought, "{body}");
+        stack.stop().await;
+    }
 }
 
 /// Presented by many at once it buys tokens once, and the others are told

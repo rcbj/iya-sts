@@ -334,7 +334,9 @@ async fn a_post_login_policy_says_that_nobody_is_asked() {
     let says = |of: &Json| of.to_string().contains(NOT_ASKED);
     let off = save(json!({ "enabled": false }));
     assert!(!says(&off), "{off}");
-    let on = save(json!({ "pivEnabled": true }));
+    let answered = save(json!({ "pivEnabled": true }));
+    assert!(!says(&answered), "{answered}");
+    let on = save(json!({ "mailEnabled": true }));
     assert!(says(&on["message"]) && says(&on["rules"]), "{on}");
     let page = view(&stack, "getPolicies", "policies/", &json!({})).body;
     assert!(says(&page["postLogin"]["rules"]), "{}", page["postLogin"]);
