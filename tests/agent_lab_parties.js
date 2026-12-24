@@ -389,6 +389,19 @@ async function waiting(t, w) {
     }).length === 2 && twice.status === HttpStatus.BAD_REQUEST,
   '7c. going on, it carries the token it had, which the service and the ' +
     'model\'s gateway refuse; and it goes on once', on.text);
+  w.realm.answer = function () {
+    return { status: HttpStatus.INTERNAL_SERVER_ERROR };
+  };
+  const unasked = await w.at('/agents/worker/task', task(w, { tools: [{
+    name: 'files', url: w.origin + '/agent-lab/mcp',
+    access: { audience: GATEWAY, scope: 'lab.read' } }] }));
+  w.realm.reset();
+  t.check(unasked.json.status === 'failed' &&
+    /could not be asked/.test(unasked.json.answer) &&
+    !unasked.json.steps.some(function (one) {
+      return one.step === 'model';
+    }), '7f. where the realm does not answer, the person is told that it ' +
+    'could not be asked, and the model is not', unasked.text);
   log.debug('Leaving waiting().');
 }
 

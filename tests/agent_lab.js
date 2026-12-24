@@ -343,15 +343,19 @@ async function gateway(t, w) {
     '3c. the tool gets the decision\'s id and another token',
     JSON.stringify(tool));
 
-  const refuse = async function (what, answer) {
+  // `reason` is `not-asked` where the realm said nothing that is an answer.
+  const refuse = async function (what, answer, reason) {
     log.debug('Entering refuse(). ' + what);
     r.reset();
     r.answer = answer;
     const forms = r.forms.length;
     const call = await w.mcp(token, 'tools/call', { name: 'notes.read' });
     const list = await w.mcp(token, 'tools/list');
+    const listed = reason ? !list.json.result &&
+      list.json.error.data.reason === reason
+      : list.json.result.tools.length === 0;
     t.check(call.json.error && call.json.error.data.reason ===
-      'not-permitted' && list.json.result.tools.length === 0 &&
+      (reason || 'not-permitted') && listed &&
       !r.forms.slice(forms).some(function (one) {
         return one.get('client_id') === 'edge';
       }), '3d. refused, and nothing exchanged: ' + what,
@@ -375,10 +379,10 @@ async function gateway(t, w) {
   });
   await refuse('an answer that is not JSON', function () {
     return 'yes';
-  });
+  }, 'not-asked');
   await refuse('an error that says yes', function () {
     return { status: HttpStatus.INTERNAL_SERVER_ERROR, decision: true };
-  });
+  }, 'not-asked');
   r.reset();
   let yes = true;
   r.answer = function () {
