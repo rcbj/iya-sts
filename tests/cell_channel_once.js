@@ -75,12 +75,18 @@ async function run(t) {
   const { CellChannel } = require('../common/cell_channel');
   const pki = require('../common/pki');
   const keystore = require('../common/keystore');
+  const kept = {};
+  // One of several cells before the hierarchy is built, so that it has the
+  // channel's Issuing CA.
+  const stubs = { isMulti: () => true, id: () => 'a',
+                  hostname: () => 'localhost', get: () => null };
+  Object.keys(stubs).forEach(function (name) {
+    kept[name] = cells[name];
+    cells[name] = stubs[name];
+  });
   await keystore.start();
   await pki.start({ realmIds: [] });
   await pki.ensureScope(pki.PROCESS_SCOPE);
-  const kept = cells.get;
-  const hostname = cells.hostname;
-  cells.hostname = () => 'localhost';
   const channel = new CellChannel();
   const leaf = await channel.ensureLeaf();
   const seen = [];
@@ -145,8 +151,7 @@ async function run(t) {
     other.close();
   } finally {
     config.value = value;
-    cells.get = kept;
-    cells.hostname = hostname;
+    Object.assign(cells, kept);
   }
   log.debug('Leaving run().');
 }
