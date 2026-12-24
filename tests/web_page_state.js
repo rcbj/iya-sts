@@ -149,6 +149,9 @@ async function checkIdentity(t) {
   t.check(pair.state === 'unplaced' && pair.back === 'off,off',
           'A. nor does either of two forms that are the same',
           JSON.stringify(pair));
+  const left = await across([request(made), request()], [request()]);
+  t.check(left.state === 'unplaced' && left.back === 'off',
+          'A. nor does the one of them that is left', JSON.stringify(left));
   const secret = { extra: [field('client_secret', 'hidden', 'hush')] };
   const hidden = await across([request(Object.assign({}, made, secret))],
                               [request(secret)]);
