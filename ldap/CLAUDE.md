@@ -4161,7 +4161,8 @@ owns the attribute NAMED in the message. The list is
 app, recovery codes, app passwords, a HOBA key, a self-issued subject, the
 emailed factor and its failure count, Kerberos keys, a CIBA user code, the
 EAB keys and SCEP challenges of both kinds of entry, an enrolled certificate
-and its server-generated key, a device's secret, key and credential id) and
+and its server-generated key, a device's secret, key and credential id, and
+since #3189 a person's OpenPGP key) and
 `CREDENTIAL_ATTRIBUTE_PREFIXES` (`stsAssertion*`, `stsSamlAssertion*`, a
 person's signing key pair and everything recorded about it).
 
@@ -5152,6 +5153,14 @@ named function so the Web Key Directory's `l` parameter asks the same index.
 In a whole-directory process that lookup walks the people, as the
 forgot-password one always has; it is reached only when the publication
 register misses and `l` hashes to the asked name.
+
+**The key is not written over the socket, in either mode (#3189, rcbj,
+2026-12-23)**: `stsOpenPgpKey`, `-Fingerprint` and `-KeyInfo`, and the
+classical pair kept beside a post-quantum key (#2009), are in
+`CREDENTIAL_ATTRIBUTE_DOORS`. A key is stored once it has signed a challenge,
+and a raw write skipped that and could name `provenBy` for it (#3148).
+`stsMailEncryption` stays writable, being a choice, and so does
+`userSMIMECertificate`, which has LDAP as one of its doors.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 

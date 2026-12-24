@@ -3894,7 +3894,7 @@ class IndexedMap extends Map {
  *   pageFrom: (after: string) =>
  *     { rows: { key: any, value: any }[], next: string },
  *   warm: (keys: any[]) => Promise<void>, peek: (k: any) => any,
- *   lookupEntriesAsync: (indexKey: string) =>
+ *   lookupEntriesAsync: (indexKey: string, limit?: number) =>
  *     Promise<{ key: any, origin?: string, own?: boolean, value: any }[]>,
  *   newestAsync: (limit: number) =>
  *     Promise<{ key: any, value: any }[] | null>,
@@ -4683,10 +4683,12 @@ function map(options) {
     // whole, they answer from the Map: the store and the Map are one.
     // -----------------------------------------------------------------------
     // The ambient realm's records filed under one index key, as
-    // `[{ key, value }]`. A store that cannot be asked rejects.
-    lookupEntriesAsync: async function (indexKey) {
+    // `[{ key, value }]`, at most `limit` of them where one is given. A
+    // store that cannot be asked rejects.
+    lookupEntriesAsync: async function (indexKey, limit) {
       log.debug("Entering lookupEntriesAsync().");
       const target = per();
+      const most = limit > 0 ? limit : Infinity;
       const out = new Map();
       if (typeof target.lookup === 'function') {
         target.lookup(indexKey).forEach(function (key) {
@@ -4711,11 +4713,11 @@ function map(options) {
         log.debug("Leaving lookupEntriesAsync(). Held.");
         return Array.from(out, function (e) {
           return { key: e[0], value: e[1] };
-        });
+        }).slice(0, most);
       }
       const realmId = partitionId(currentId());
       const rows = await onDemandReader.byIndexAsync(handleName, realmId,
-                                                     indexKey);
+                                                     indexKey, limit);
       // ANOTHER PROCESS'S ROWS of a `merge: 'own'` store (#1001) are handed
       // over as they are, each with its origin, beside this process's; a
       // held row is the fresher only for THIS process's own row.
@@ -4736,7 +4738,7 @@ function map(options) {
                 foreign.length) + " row(s).");
       return Array.from(out, function (e) {
         return { key: e[0], origin: '', own: true, value: e[1] };
-      }).concat(foreign);
+      }).concat(foreign).slice(0, most);
     },
     // The newest rows of the ambient realm, highest `sortBy` first, as
     // `[{ key, value }]`: the store's newest `limit` and every held row

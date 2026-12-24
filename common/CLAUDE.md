@@ -14976,6 +14976,15 @@ this directory has to know beside it:
   and one person's passkey joined another's token, where either could
   report the other's lost. It only compares: a record keeps its key,
   because keys are stored, answered and named in access policies.
+* **The same serial under another maker (#3182)** is named by a loss report
+  and never blocked: `sameSerialAs()` answers the records in use that
+  `oneDevice()` does not join, on the answer, on each blocked row `list()`
+  draws and on the audit row. Pass `onlyHolder` for a person's own door, or
+  it tells them somebody else holds one: it then reads their records and never
+  the serial's. It reads at most `SAME_SERIAL_READ` records and says when there
+  are more, because a maker may ship one number on every unit; **`siblingsOf()`
+  has no such cap, since what it leaves out would stay live**. An unblocked
+  record keeps `status: 'lost'`, so ask `isBlocked()` whether one is in use.
 * **Two nodes and one token (#3146).** The writer is synchronous up through
   `credentials.addKey()`, so it takes no claim. Two records of one device
   are a normal state: `markLost()` acts on every record `siblingsOf()`

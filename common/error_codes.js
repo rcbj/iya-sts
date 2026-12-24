@@ -18416,10 +18416,10 @@ const CODES = [
       'security key, an authenticator app, recovery codes, an app ' +
       'password, a signing key pair, a HOBA key, a self-issued subject, ' +
       'the emailed factor, Kerberos keys, a CIBA user code, an enrolment ' +
-      'credential or a device secret). Credentials are written only ' +
-      'through the doors that check them and send CAEP credential-change ' +
-      '(#237), in every mode and for every bind, administrator included; ' +
-      'the refusal names the door.',
+      'credential, a device secret or an OpenPGP key). Credentials are ' +
+      'written only through the doors that check them ' +
+      '(#237, #3189), in every mode and for every bind, administrator ' +
+      'included; the refusal names the door.',
     spec: 'RFC 4511 section 4.1.9 unwillingToPerform (53)' },
   { code: 'STS-LDAP-0112',
     summary: 'The node-ldapjs in use does not support the ' +

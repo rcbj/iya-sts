@@ -21,6 +21,7 @@
   "device.lost": "Nawala ko ang device na kinalalagyan nito",
   "device.stolen": "Ninakaw ang device na iyon",
   "done.notAll": "{n} ang hindi maalis: hilingin sa iyong administrator na alisin ang mga ito.",
+  "done.sameSerial": "May isa ka pang device na may parehong serial number: {keys}. Kung iisang device ito, iulat din ang isang iyon.",
   "done.sessionsEnded": "{n} session na binuksan nito ang isinara.",
   "done.recovery": "Sa susunod mong pag-sign in nang walang passkey, hihilingin sa iyong magrehistro ng bago bago mo magamit ang anumang application.",
   "done.noWayIn": "Ito lamang ang paraan mo para mag-sign in: humingi ng activation link sa iyong administrator, o gamitin ang iyong mga recovery code.",

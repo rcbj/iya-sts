@@ -14199,6 +14199,22 @@ const CREDENTIAL_ATTRIBUTE_DOORS = {
   // #1955 P5: a YubiKey OTP's public identity and sealed AES key.
   stsyubiotpcredential: '/portal/mfa, or /admin/hardware-tokens (assign)',
   stsbackupcodes: '/portal/mfa, or /admin/users (clear)',
+  // A person's OpenPGP key (#3189): stored only once the key has signed a
+  // challenge (#1955), with the record of which key proved it and what a
+  // YubiKey attested (#3148). Written by hand it would be published, and
+  // mail encrypted to it, for a key nobody proved. The classical key kept
+  // beside a post-quantum one (#2009) is published too, so it is here as
+  // well. `stsMailEncryption` is a choice and `userSMIMECertificate` has
+  // this socket for one of its doors: neither is.
+  stsopenpgpkey: 'the OpenPGP tab of /portal/tokens-and-keys, or ' +
+    '/admin/users (OpenPGP and S/MIME)',
+  stsopenpgpfingerprint: 'the doors of stsOpenPgpKey, with which it is ' +
+    'written',
+  stsopenpgpkeyinfo: 'the doors of stsOpenPgpKey, with which it is written',
+  stsopenpgpclassicalkey: 'the doors of stsOpenPgpKey; it is kept when a ' +
+    'post-quantum key replaces a classical one',
+  stsopenpgpclassicalkeyinfo: 'the doors of stsOpenPgpKey, with whose ' +
+    'classical key it is written',
   stsapppassword: '/portal/app-passwords, or /admin/users',
   hobapublickey: 'the SCIM HOBA registration (/scim/v2 with Hobareg)',
   stsselfissuedsubject: '/portal/self-issued, or /admin/users',

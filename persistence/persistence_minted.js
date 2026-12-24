@@ -4988,9 +4988,11 @@ function onDemandCountEstimateAsync(handle, realmId) {
  * @param handle - the store's handle
  * @param realmId - the realm
  * @param value - the index value
+ * @param limit - at most this many (`minted_queries.BY_INDEX_LIMIT` caps it,
+ *   and is what is read without one)
  * @returns a promise of `[{ key, value }]`
  */
-function onDemandByIndexAsync(handle, realmId, value) {
+function onDemandByIndexAsync(handle, realmId, value, limit) {
   log.debug("Entering onDemandByIndexAsync(). " + handle);
   const digest = indexKeyOf(handle, realmId, value);
   if (!digest) {
@@ -4998,7 +5000,8 @@ function onDemandByIndexAsync(handle, realmId, value) {
     return Promise.resolve([]);
   }
   log.debug("Leaving onDemandByIndexAsync().");
-  return mintedQueryAsync('minted.byIndex', [handle, realmId, digest])
+  return mintedQueryAsync('minted.byIndex',
+                          [handle, realmId, digest].concat(limit || []))
     .then(function (rows) {
       return openedRows(handle, rows, false);
     });
