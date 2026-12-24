@@ -17270,6 +17270,55 @@ function ownerOf(dn) {
   return null;
 }
 
+/**
+ * The applications a name reaches: the entry it identifies, and each one
+ * that has it as a client id. The two can be different entries.
+ *
+ * @param name - an application's identifier, its DN, or a client id
+ * @returns `[{ dn, clients }]`, `clients` being every name of the entry; for
+ *   a name nothing has, the entry a create would make
+ */
+function applicationsNamed(name) {
+  log.debug('Entering applicationsNamed().');
+  const wanted = String(name || '');
+  const found = new Map();
+  const add = function (stored) {
+    found.set(normalizeDn(stored.dn), { dn: stored.dn,
+      clients: applicationNamesOf(stored.attributes) });
+  };
+  const own = applicationEntry(wanted) ||
+    (isUnder(wanted, applicationsDn()) ? getEntry(wanted) : null);
+  if (own) {
+    add(own);
+  }
+  entriesUnder(applicationsDn()).forEach(function (stored) {
+    if ((stored.attributes.oauthclientid || []).indexOf(wanted) >= 0) {
+      add(stored);
+    }
+  });
+  if (!found.size) {
+    found.set('', { dn: applicationDn(wanted), clients: [wanted] });
+  }
+  log.debug('Leaving applicationsNamed(). ' + found.size);
+  return Array.from(found.values());
+}
+
+// What an application is called in a token: its client ids and its
+// identifier, whatever case the attribute map's names are in.
+function applicationNamesOf(attributes) {
+  log.debug('Entering applicationNamesOf().');
+  const out = [];
+  Object.keys(attributes || {}).forEach(function (key) {
+    if (['oauthclientid', 'appidentifier'].indexOf(key.toLowerCase()) >= 0) {
+      [].concat(attributes[key]).forEach(function (one) {
+        out.push(String(one));
+      });
+    }
+  });
+  log.debug('Leaving applicationNamesOf(). ' + out.length);
+  return out;
+}
+
 function applicationDnOf(clientId) {
   log.debug('Entering applicationDnOf().');
   const wanted = String(clientId || '');
@@ -19459,6 +19508,11 @@ if (typeof certEnrollment.setDirectory === 'function') {
       const list = (values || []).map(function (one) {
         return String(one);
       });
+      if (kind === 'application' && ProtectedFields.applicationRefusal(
+        stored.dn, 'update', applicationNamesOf(stored.attributes))) {
+        log.debug('Leaving write(). The policy refused it.');
+        return false;
+      }
       const before = kind === 'person' ? attributeSnapshot(stored) : null;
       if (!list.length) {
         delete stored.attributes[attribute];
@@ -27583,6 +27637,16 @@ function writeApplication(identifier, attributes, options) {
   log.debug('Entering writeApplication(). identifier=' + identifier);
   const existing = applicationEntry(identifier);
   const dn = existing ? existing.dn : applicationDn(identifier);
+  // AN AGENT AND ITS OWN CLIENT, OR THE APPLICATION THAT OWNS IT (#3028):
+  // the door that states who writes says whether this one may. A sighting is
+  // this service's own record.
+  if (!(options && options.observation) && ProtectedFields.applicationRefusal(
+    dn, existing ? 'update' : 'create', [String(identifier)].concat(
+      applicationNamesOf(existing && existing.attributes),
+      applicationNamesOf(attributes)))) {
+    log.debug('Leaving writeApplication(). The policy refused it.');
+    return false;
+  }
   if (!existing && applicationCount() >= maxApplications()) {
     // Warned rather than thrown, exactly as a full directory is when somebody
     // authenticates: whatever this application was doing succeeded, and a
@@ -27647,6 +27711,11 @@ function deleteApplicationEntry(identifier, options) {
   const stored = applicationEntry(identifier);
   if (!stored) {
     log.debug('Leaving deleteApplicationEntry(). It was not here.');
+    return false;
+  }
+  if (ProtectedFields.applicationRefusal(stored.dn, 'delete',
+    applicationNamesOf(stored.attributes))) {
+    log.debug('Leaving deleteApplicationEntry(). The policy refused it.');
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
@@ -37099,6 +37168,7 @@ module.exports = {
   objectFor: objectFor,
   groupsFor: groupsFor,
   groupsOfUser: groupsOfUser,
+  applicationsNamed: applicationsNamed,
   // The group index's builds and clock, for tests/group_index_clock.js (#618).
   groupIndexState: groupIndexState,
   userHandleIndexState: userHandleIndexState,

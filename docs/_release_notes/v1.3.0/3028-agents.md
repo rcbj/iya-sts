@@ -207,9 +207,12 @@ host no longer lifts that hold themselves, an administrator included, and the
 fields that say who owns an agent or what a delegation allows need Admin Write
 over LDAP in every mode.
 
-**An agent does not change who answers for it.** With a right to write people
-and groups, over SCIM or in the management API, it is refused the people and
-groups that are its owner, deputy, sponsor or operator, nested groups included.
+**An agent does not change who answers for it.** With a right to write people,
+groups and applications, over SCIM or in the management API, it is refused its
+owner, deputy, sponsor and operators, whoever may approve what it asks for,
+who answers for the host it runs on, and its own OAuth client or that of an
+agent above it. Nested groups are included. A registered client that an agent
+holds no longer updates or deletes its registration (RFC 7592).
 
 **An agent has somebody who answers for it and something that stops it.** The
 sponsor is one enabled person, and when that person leaves, their manager is

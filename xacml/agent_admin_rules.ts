@@ -242,10 +242,12 @@ class AgentAdminRules {
     const itself = and(credential, caller('agent'), or(never,
       ...receives('self', relation('self'))));
 
-    // AN AGENT WRITES PEOPLE AND GROUPS with a right it was given at a
-    // door, and none that answer for it (`common/agent_stewards.ts`). It is
-    // not a parameter: an agent that could would choose its own owner.
-    const entry = kind('directory-person', 'directory-group');
+    // AN AGENT WRITES PEOPLE, GROUPS AND APPLICATIONS with a right it was
+    // given at a door, and none that answer for it or are its own client
+    // (`common/agent_stewards.ts`). It is not a parameter: an agent that
+    // could would choose its own owner, or its own approver.
+    const entry = kind('directory-person', 'directory-group',
+      'directory-application');
     const writesEntry = and(entry, caller('agent'),
       act('create', 'update', 'delete'));
 
@@ -339,10 +341,18 @@ class AgentAdminRules {
       ['agent', 'An agent, or a token somebody acts with for another ' +
         'person, administers nothing and approves nothing.',
         and(caller('agent', 'delegated'), not(itself), not(writesEntry))],
-      ['answers-for-caller', 'An agent does not change the people and ' +
-        'groups that are its owner, deputy, sponsor or operator.',
+      ['answers-for-caller', 'An agent does not change the people, ' +
+        'groups and applications that are its owner, deputy, sponsor or ' +
+        'operator, that approve what it asks for, or that answer for the ' +
+        'agent host it runs on.',
         and(entry, state('owner-of-caller', 'deputy-of-caller',
-          'sponsor-of-caller', 'operator-of-caller'))],
+          'sponsor-of-caller', 'operator-of-caller', 'approver-of-caller',
+          'host-steward-of-caller'))],
+      ['client-of-caller', 'An agent does not change its own OAuth client.',
+        and(entry, state('client-of-caller'))],
+      ['client-of-parent', 'An agent does not change the OAuth client of ' +
+        'an agent above it in a delegation.',
+        and(entry, state('client-of-parent'))],
       ['nobody', 'The signed-in name is no enabled person of this realm.',
         and(portal, caller('nobody'))],
       ['security-setting', 'The user portal does not change what a ' +
