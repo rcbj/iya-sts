@@ -196,6 +196,13 @@ async function theActs(t, cast) {
     '2. ' + what + ': the agent is ' + after + ', and the audit log names ' +
       'the supervisor', JSON.stringify([done, row]));
   }
+  // An agent that is resumed resumes no delegation.
+  const first = (await one('sue', cast.agent)).delegations[0];
+  const again = await act('sue', { on: 'delegation', act: 'resume',
+    id: first.id, seen: first.seen });
+  t.check(first.status === 'suspended' && !first.maySuspend &&
+    again.status === HttpStatus.OK, '2. its delegation is resumed by itself',
+  JSON.stringify([first, again]));
   const view = await one('sue', cast.agent);
   t.check(view.may.suspend && view.may.quarantine && view.may.review &&
     !view.may.resume && !view.may.releaseQuarantine && view.own === false &&
@@ -206,6 +213,9 @@ async function theActs(t, cast) {
   const off = await act('sue', { on: 'delegation', act: 'suspend',
     id: line.id, seen: line.seen });
   const between = (await one('sue', cast.agent)).delegations[0];
+  refused(t, await act('sam', { on: 'delegation', act: 'resume',
+    id: line.id, seen: line.seen }), MOVED,
+  '2. a page drawn before a delegation was suspended is told so');
   const on = await act('sam', { on: 'delegation', act: 'resume',
     id: line.id, seen: between.seen });
   t.check(off.status === HttpStatus.OK && between.status === 'suspended' &&
@@ -390,9 +400,9 @@ function theNotices(t) {
                                                realm: REALM });
   t.check(granted.ok === true, 'fixture: an administrator',
           JSON.stringify(granted));
-  t.check(rbac.rolesOf('sue').length === 0,
-    '7. a supervisor holds no console role',
-    JSON.stringify(rbac.rolesOf('sue')));
+  const console = rbac.rolesOf('sue', REALM);
+  t.check(console.groups.length === 0 && console.roles.length === 0,
+    '7. a supervisor holds no console role', JSON.stringify(console));
   t.equal(told('n-1'), 'own sue sam',
     '7. the supervisors are told, and the administrator is not');
   t.equal(told('n-2', { kind: 'sponsor-missing', values: { agent: 'A' } }),

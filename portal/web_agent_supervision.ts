@@ -202,7 +202,8 @@ class AgentSupervisionPages {
       word(t, 'reviewLead') + '</p>' + AgentSupervisionPages.act(t,
       AgentSupervisionPages.ONE, { on: 'agent', act: 'review',
         id: view.agent.id, seen: view.agent.seen }, false,
-      pick('answer', ['confirm', 'narrow', 'end'], '',
+      pick('answer', view.agent.state === 'suspended' ? ['confirm', 'end']
+        : ['confirm', 'narrow', 'end'], '',
         kit.esc(view.agent.name)) + rows.map(function (row): string {
         return pick('delegations', ['confirm', 'end'], ':' + row.id,
           kit.esc(row.delegator) + ' ' +

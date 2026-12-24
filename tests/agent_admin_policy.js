@@ -426,12 +426,12 @@ const RULES = [
   ['agent', 'update', WATCH, { attributes: ['owner'] }, WRITE],
   ['agent', 'update', WATCH, { attributes: ['review'] }, WRITE],
   ['agent', 'issueCredential', WATCH, {}, WRITE],
-  ['agent', 'setApprovalPolicy', WATCH, {}, 'STS-AGENT-0514'],
+  ['agent', 'setApprovalPolicy', WATCH, {}, WRITE],
   ['agent', 'terminate', WATCH, {}, WRITE],
   ['agent-host', 'update', WATCH, {}, 'STS-AGENT-0248'],
   ['agent-risk', 'compromise', WATCH, {}, WRITE],
   ['agent-standing', 'revoke', WATCH, {}, 'STS-AGENT-0206'],
-  ['agent-platform', 'suspend', WATCH, {}, 'STS-AGENT-0611'],
+  ['agent-platform', 'suspend', WATCH, {}, WRITE],
   // What is theirs they stop, and somebody else lets it go on.
   ['agent', 'quarantine', WATCH, { relations: ['sponsor'] }, 'Permit'],
   ['agent', 'resume', WATCH, { relations: ['sponsor'] }, OWN,
@@ -462,7 +462,7 @@ const RULES = [
   ['agent-delegation', 'resume', WATCH, { state: ['suspended',
     'suspended-in-portal', 'sponsor-stands'] }, 'STS-AGENT-0413'],
   ['agent-delegation', 'resume', WATCH, { relations: ['delegator'],
-    state: ['suspended', 'sponsor-stands'] }, OWN],
+    state: ['suspended', 'sponsor-stands'] }, 'STS-AGENT-0413'],
   // An approval, and what repeats.
   ['agent-approval', 'approve', PERSON, { relations: ['approver'],
     state: ['pending'], approval: 'webauthn', signIn: FRESH }, 'Permit'],

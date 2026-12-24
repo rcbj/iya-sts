@@ -1459,6 +1459,26 @@ class AdminRbac {
   }
 
   /**
+   * Lists every name a group of the bound realm answers to: the one given,
+   * its DN, and each cn it holds or is named by.
+   *
+   * @param group - the group's cn or DN
+   * @returns the names, as they are written
+   */
+  namesOfGroup(group): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AdminRbac.namesOfGroup().");
+    const entry = this.groupEntryNamed(group);
+    const out = [String(group === undefined || group === null ? '' : group),
+                 String((entry && entry.dn) || '')]
+      .concat(this.valuesOn(entry, 'cn'))
+      .concat(SecurityOperations.rdnNames(entry && entry.dn, 'cn'))
+      .concat(SecurityOperations.rdnNames(group, 'cn'));
+    log.debug("Leaving AdminRbac.namesOfGroup().");
+    return out;
+  }
+
+  /**
    * Lists the console roles a group, named by its cn or its DN, is the group
    * of in the bound realm, as `rolesOf()` reads one: by its DN or its cn.
    *
@@ -1469,19 +1489,13 @@ class AdminRbac {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AdminRbac.rolesOfGroupNamed().");
-    const entry = self.groupEntryNamed(group);
     const out = [];
-    [String(group === undefined || group === null ? '' : group),
-     String((entry && entry.dn) || '')]
-      .concat(self.valuesOn(entry, 'cn'))
-      .concat(SecurityOperations.rdnNames(entry && entry.dn, 'cn'))
-      .concat(SecurityOperations.rdnNames(group, 'cn'))
-      .forEach(function (name) {
-        const role = self.roleOfGroup(name);
-        if (role && out.indexOf(role) < 0) {
-          out.push(role);
-        }
-      });
+    self.namesOfGroup(group).forEach(function (name) {
+      const role = self.roleOfGroup(name);
+      if (role && out.indexOf(role) < 0) {
+        out.push(role);
+      }
+    });
     log.debug("Leaving AdminRbac.rolesOfGroupNamed(). " + out.join(', '));
     return out;
   }
@@ -2292,6 +2306,7 @@ class AdminRbac {
       groupValues: this.bound(this.groupValues, 2),
       isSecurityGroup: this.bound(this.isSecurityGroup, 1),
       rolesOfGroupNamed: this.bound(this.rolesOfGroupNamed, 1),
+      namesOfGroup: this.bound(this.namesOfGroup, 1),
       grant: this.inContextRealm(this.grant),
       revoke: this.inContextRealm(this.revoke),
       revokeOnce: this.inContextRealm(this.revokeOnce),
@@ -2391,6 +2406,7 @@ export = {
   groupValues: wrapped('groupValues'),
   isSecurityGroup: wrapped('isSecurityGroup'),
   rolesOfGroupNamed: wrapped('rolesOfGroupNamed'),
+  namesOfGroup: wrapped('namesOfGroup'),
   grant: wrapped('grant'),
   revoke: wrapped('revoke'),
   // rcbj, 2026-12-19: the security role's revoke, claimed across nodes.

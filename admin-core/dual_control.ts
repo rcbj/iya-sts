@@ -962,7 +962,10 @@ class DualControl {
         log.debug("Entering isSupervisorGroup().");
         const named = String(config.value('roles.agentSupervisorGroup') ||
           '').trim();
-        const answer = !!named && SecurityOperations.sameName(group, named);
+        const answer = !!named && self.deps.loadRbac().namesOfGroup(
+          group, self.deps.realms.currentId()).some(function (name: string): boolean {
+            return SecurityOperations.sameName(name, named);
+          });
         log.debug("Leaving isSupervisorGroup(). " + answer);
         return answer;
       },

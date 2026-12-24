@@ -27591,9 +27591,8 @@ const CODES = [
       'supervisor does not have on that kind of object (#3271).',
     spec: 'HTTP 400' },
   { code: 'STS-AGENT-0884',
-    summary: 'Two Agent Supervisors acted on one agent or one delegation at ' +
-      'once, or the claim that tells them apart could not be taken. This ' +
-      'one did nothing (#3271).',
+    summary: 'Another Agent Supervisor\'s act on the same agent or ' +
+      'delegation did not end in time. This one did nothing (#3271).',
     spec: 'HTTP 409' },
   { code: 'STS-AGENT-0885',
     summary: 'The agents, holds or delegations could not be read or ' +

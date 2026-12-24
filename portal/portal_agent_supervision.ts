@@ -33,6 +33,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import ModelZod = require('../common/model_zod');
 import HttpStatus = require('../common/http_status');
+import PortalProperties = require('./properties');
 import AgentDoor = require('../mgmt-api/agent_door');
 import PortalAgentDoor = require('./portal_agent_door');
 
@@ -57,6 +58,15 @@ const LOCK = 'agents.supervision';
 
 const AGENT_ACTS = Object.freeze(['suspend', 'resume', 'quarantine',
   'releaseQuarantine', 'review']);
+
+/** From where an act leads on; one that repeats itself is not offered. */
+const FROM: Record<string, string[]> = {
+  suspend: ['active', 'restricted'],
+  resume: ['suspended'],
+  quarantine: ['active', 'restricted', 'suspended'],
+  releaseQuarantine: ['quarantined'],
+  review: ['active', 'restricted', 'suspended']
+};
 
 const DELEGATION_ACTS = Object.freeze(['suspend', 'resume']);
 
@@ -90,6 +100,7 @@ interface SupervisionDeps {
   audit(): Json;
   /** Runs an act while no other of the same name runs in the service. */
   alone(name: string, act: () => Json): Promise<Json>;
+  wait(ms: number): Promise<void>;
 }
 
 /**
@@ -119,7 +130,7 @@ class PortalAgentSupervision {
       governance: (): Json => require('../common/agent_governance'),
       administration: (): Json => require('../common/agent_administration'),
       delegations: (): Json => require('../common/agent_delegations'),
-      authority: (): Json => require('../common/agent_delegation_authority'),
+      authority: (): Json => require('../common/delegator_authority'),
       holds: (): Json => require('../common/agent_holds'),
       hosts: (): Json => require('../common/agent_hosts'),
       hostsOf: (id: string): string[] | null =>
@@ -128,7 +139,10 @@ class PortalAgentSupervision {
       alone: (name: string, act: () => Json): Promise<Json> =>
         require('../common/registration_lock').withLock(name,
           (lock: Json): Json => lock.caughtUp ? act() : { locked: 'store' },
-          LOCK)
+          LOCK),
+      wait: (ms: number): Promise<void> => new Promise((go) => {
+        setTimeout(go, ms);
+      })
     };
   }
 
@@ -316,7 +330,8 @@ class PortalAgentSupervision {
                                                          id);
     const may: Record<string, boolean> = {};
     AGENT_ACTS.forEach((act) => {
-      may[act] = this.may(person, 'agent', id, act, facts);
+      may[act] = FROM[act].indexOf(held.lifecycle) >= 0 &&
+        this.may(person, 'agent', id, act, facts);
     });
     const read = this.deps.delegations().delegatorsOf('urn:uuid:' + id);
     if (!read || read.ok !== true) {
@@ -511,6 +526,25 @@ class PortalAgentSupervision {
     return out;
   }
 
+  // One act on one thing at a time. The later one waits for the other to end,
+  // and then sees what it did.
+  private async inTurn(name: string, act: () => Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.inTurn().");
+    let out = await this.deps.alone(name, act);
+    for (let i = 1; i < PortalProperties.TURN_TRIES && out &&
+         out.locked === 'busy'; i += 1) {
+      await this.deps.wait(PortalProperties.TURN_WAIT_MS);
+      out = await this.deps.alone(name, act);
+    }
+    if (out && out.locked) {
+      out = out.locked === 'busy' ? this.refused('STS-AGENT-0884', BUSY)
+        : this.refused('STS-AGENT-0885', UNREAD);
+    }
+    log.debug("Leaving PortalAgentSupervision.inTurn().");
+    return out;
+  }
+
   /**
    * Does one act. The policy decides it; what it was done to is judged as
    * it is now.
@@ -534,12 +568,9 @@ class PortalAgentSupervision {
     } else if (body.on === 'hold') {
       out = await this.onHold(person, body);
     } else {
-      out = await this.deps.alone(body.on + ':' + String(body.id),
+      out = await this.inTurn(body.on + ':' + String(body.id),
         () => body.on === 'agent' ? this.onAgent(person, body)
           : this.onDelegation(person, body));
-      if (out && out.locked) {
-        out = this.refused('STS-AGENT-0884', BUSY);
-      }
     }
     if (out && out.ok === true) {
       this.recorded(person.name, body, out);

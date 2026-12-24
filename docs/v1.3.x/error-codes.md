@@ -5772,7 +5772,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0881` | The Agent Supervisors of a realm could not be read, so its administrators were told about an agent instead (#3271). | — |
 | `STS-AGENT-0882` | An Agent Supervisor acted on an agent, a delegation or a hold that somebody else had changed since the page was drawn. Nothing was done, and the answer says who changed it (#3271). | HTTP 409 |
 | `STS-AGENT-0883` | A request on the supervision page named an act that a supervisor does not have on that kind of object (#3271). | HTTP 400 |
-| `STS-AGENT-0884` | Two Agent Supervisors acted on one agent or one delegation at once, or the claim that tells them apart could not be taken. This one did nothing (#3271). | HTTP 409 |
+| `STS-AGENT-0884` | Another Agent Supervisor's act on the same agent or delegation did not end in time. This one did nothing (#3271). | HTTP 409 |
 | `STS-AGENT-0885` | The agents, holds or delegations could not be read or changed for an Agent Supervisor, and the request was not carried out (#3271). | HTTP 503 |
 | `STS-AGENT-0886` | A person who is no Agent Supervisor of the realm, or whom the access-control policy does not let read agents, asked for the supervision page (#3271). | HTTP 403 |
 

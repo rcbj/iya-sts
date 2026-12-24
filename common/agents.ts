@@ -6333,6 +6333,7 @@ export = {
   act: slot.forward('act'),
   clientTokensAtStake: slot.forward('clientTokensAtStake'),
   agentsOf: slot.forward('agentsOf'),
+  waiting: slot.forward('waiting'),
   approvalPolicyOf: slot.forward('approvalPolicyOf'),
   anyClient: slot.forward('anyClient'),
   person: slot.forward('person'),

@@ -81,6 +81,9 @@ and suspended agents. A supervisor can
 - place and lift a [hold](agents.md#restriction-holds)
 - do the [periodic review](#periodic-review).
 
+Resuming an agent resumes none of its delegations. The supervisor resumes each
+one that should work again.
+
 The realm's access-control policy decides each act, and the
 [parameters](agents.md#who-may-administer-an-agent-is-a-policy) of its template
 narrow them.
