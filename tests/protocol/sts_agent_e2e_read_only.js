@@ -24,6 +24,7 @@
 
 const assert = require('assert');
 const e2e = require('./agent_e2e_kit.js');
+const modes = require('./agent_e2e_modes.js');
 
 const log = require('bunyan').createLogger({ name: 'sts_agent_e2e_read_only',
   level: process.env.LOG_LEVEL || 'info' });
@@ -164,6 +165,7 @@ async function scenario(s) {
     });
   }
   await refusals(s, grant, facts);
+  await modes.differences(s);
   log.debug('Leaving scenario().');
 }
 

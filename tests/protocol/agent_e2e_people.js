@@ -75,7 +75,8 @@ const TEXT = `
  * @param {object} who - `{ base, username, password, name, factor }`; `base`
  *   is the realm's, and `factor` is that the realm wants a second factor of
  *   everybody: this person has a device, and adds its passkey when the
- *   sign-in asks for one
+ *   sign-in asks for one. `automated` leaves the browser its own name,
+ *   which says that a program drives it
  * @returns {object} the person
  */
 function person(who) {
@@ -151,8 +152,10 @@ function person(who) {
     if (!driver) {
       const options = new chrome.Options();
       options.addArguments('--headless=new', '--no-sandbox',
-        '--disable-dev-shm-usage', '--window-size=1400,1300',
-        '--user-agent=' + AGENT);
+        '--disable-dev-shm-usage', '--window-size=1400,1300');
+      if (!who.automated) {
+        options.addArguments('--user-agent=' + AGENT);
+      }
       browserFlags.addBrowserAccessFlags(options, new URL(who.base).origin);
       driver = await new Builder().forBrowser('chrome')
         .setChromeOptions(options).build();

@@ -247,6 +247,7 @@ async function make(root, spec, gateway, state) {
   w.gatewayApi = clientOf('gateway-api');
   secrets[w.gatewayApi] = 'Secret-' + kit.stamp() + kit.stamp();
   const landing = w.front.at(lab + '/landed');
+  Object.assign(w, { web: web, site: site, landing: landing });
 
   async function application(identifier, jwk, fields) {
     log.debug('Entering application(). ' + identifier);

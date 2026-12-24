@@ -4123,13 +4123,15 @@ companion's own gateway and each of the four above that the run has. **Without
 the gateway profile a job runs over the lab's alone, and says so for each
 other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
 
-* **The kit is seven files.** `agent_e2e_kit.js` plays a scenario over the
+* **The kit is eight files.** `agent_e2e_kit.js` plays a scenario over the
   gateways and checks its steps; `agent_e2e_gateways.js` has the capability
   table, an adapter for each product and the proofs; `agent_e2e_world.js`
   makes the realm with its people, agents and services; `agent_e2e_people.js`
   is a person on the pages; `agent_e2e_front.js` is https in front of what
   the lab has in the clear; `agent_e2e_program.js` states an administrator's
-  acts before it makes them; `agent_e2e_report.js` writes the run down.
+  acts before it makes them; `agent_e2e_modes.js` asks for what product
+  refuses and development lets through; `agent_e2e_report.js` writes the run
+  down.
 * **BOTH MODES, ONE SETUP.** The realm is in the service's own mode, or in
   `E2E_MODE`'s. In product the kit puts back what the suite's stack turns down
   for its other jobs (`AS_SHIPPED`), and everybody has a second factor from
@@ -4140,6 +4142,10 @@ other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
   a person signs in to their application, and agents exchange THAT token.
   Nothing of the service is opened for this. A scenario writes scopes by the
   short name, except where it speaks to an endpoint itself.
+* **THE KIT MEETS NO REFUSAL OF PRODUCT'S, SO ONE JOB ASKS FOR THEM.** The
+  read-only job ends with `modes.differences()`: an exchange, a permission, a
+  delegated scope and a sign-in that nobody registered, each refused under its
+  code in product and let through in development.
 * **ONE STEP, FOUR WITNESSES.** `s.step()` takes the facts once and holds the
   page, the token, what arrived and the audit log to them. None can be left
   out: a step where one has nothing to say writes `{ none: 'why' }`, and the
