@@ -23626,6 +23626,19 @@ function externalBind(req, res, next) {
       new ldap.InvalidCredentialsError('the client certificate names an ' +
         'application; only a person binds to this directory'));
   }
+  // AN AGENT'S CERTIFICATE IS NO PERSON'S BIND (#3028), whoever it is stored
+  // on: asked by its fingerprint, as the register of agents keeps it, in the
+  // realm the certificate is of.
+  const limits = require('../common/agent_limits');
+  const agents = limits.credentialRefusal('certificate',
+    'certificate-sha256:' + stsCrypto.sha256Hex(certificate.leaf),
+    limits.WRITES.bind);
+  if (agents) {
+    log.debug("Leaving externalBind(). An agent's.");
+    return refuse(errorCodes.codeOf(agents) || 'STS-AGENT-0693',
+      'the certificate is a credential of an AI agent',
+      new ldap.InvalidCredentialsError(agents.errors[0]));
+  }
   if (!gates.stillHeld(identity)) {
     log.debug("Leaving externalBind(). No longer held.");
     return refuse('STS-LDAP-0186', 'it was issued to "' + identity.username +

@@ -54960,7 +54960,7 @@ op `getAgentStanding`(
   #{
     `operationId`:"revokeAgentStanding",
     `summary`:"Revoke a standing approval (#3028)",
-    `description`:"Ends it for good. The agent's next request asks the person. A token already issued stays good until it expires.\n\n**Mirrors** `POST /admin/agent-standing/revoke` on the admin console.",
+    `description`:"Ends it for good. The agent's next request asks the person. A token already issued stays good until it expires.\n\n**Mirrors** `POST /admin/agent-standing` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"It is revoked.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54970,7 +54970,7 @@ op `getAgentStanding`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-standing/revoke"
+    `x-mirrors`:"POST /admin/agent-standing"
   })
 op `revokeAgentStanding`(
   `requestBody/content/application~1json/schema`: AgentStandingIdBody,
@@ -54984,7 +54984,7 @@ op `revokeAgentStanding`(
   #{
     `operationId`:"restoreAgentStanding",
     `summary`:"Restore a standing approval after a review (#3028)",
-    `description`:"Puts back one that ended on a new kind of error or on risk, with the runs it had left. That kind of error does not end it again. One that was revoked, or whose date or runs are over, is refused.\n\n**Mirrors** `POST /admin/agent-standing/restore` on the admin console.",
+    `description`:"Puts back one that ended on a new kind of error or on risk, with the runs it had left. That kind of error does not end it again. One that was revoked, or whose date or runs are over, is refused.\n\n**Mirrors** `POST /admin/agent-standing` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"It may be used again.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54994,7 +54994,7 @@ op `revokeAgentStanding`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-standing/restore"
+    `x-mirrors`:"POST /admin/agent-standing"
   })
 op `restoreAgentStanding`(
   `requestBody/content/application~1json/schema`: AgentStandingIdBody,
@@ -55008,7 +55008,7 @@ op `restoreAgentStanding`(
   #{
     `operationId`:"scheduleAgentStanding",
     `summary`:"Shorten a standing approval (#3028)",
-    `description`:"Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent-approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.\n\n**Mirrors** `POST /admin/agent-standing/schedule` on the admin console.",
+    `description`:"Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent-approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.\n\n**Mirrors** `POST /admin/agent-standing` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"Its new schedule applies from the next run.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55018,7 +55018,7 @@ op `restoreAgentStanding`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-standing/schedule"
+    `x-mirrors`:"POST /admin/agent-standing"
   })
 op `scheduleAgentStanding`(
   `requestBody/content/application~1json/schema`: AgentStandingScheduleBody,
@@ -55130,7 +55130,7 @@ op `getAgentRisk`(
   #{
     `operationId`:"assessAgentRisk",
     `summary`:"Assess the risk of an agent (#3028)",
-    `description`:"Records a score, which stands in place of every earlier assessment of this agent. A later one by anybody counts again. The agent authorization policy says what a level changes: it may refuse the agent, and it may end its execution sessions.\n\n**Mirrors** `POST /admin/agent-risk/assess` on the admin console.",
+    `description`:"Records a score, which stands in place of every earlier assessment of this agent. A later one by anybody counts again. The agent authorization policy says what a level changes: it may refuse the agent, and it may end its execution sessions.\n\n**Mirrors** `POST /admin/agent-risk` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"It is recorded.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55142,7 +55142,7 @@ op `getAgentRisk`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-risk/assess"
+    `x-mirrors`:"POST /admin/agent-risk"
   })
 op `assessAgentRisk`(
   `requestBody/content/application~1json/schema`: AgentRiskAssessBody,
@@ -55158,7 +55158,7 @@ op `assessAgentRisk`(
   #{
     `operationId`:"markAgentCompromised",
     `summary`:"Mark an agent as compromised (#3028)",
-    `description`:"The agent is suspended, issued nothing, and none of its tokens is accepted until the mark is taken off. Resuming the agent does not take it off, and neither does a low score.\n\n**Mirrors** `POST /admin/agent-risk/compromise` on the admin console.",
+    `description`:"The agent is suspended, issued nothing, and none of its tokens is accepted until the mark is taken off. Resuming the agent does not take it off, and neither does a low score.\n\n**Mirrors** `POST /admin/agent-risk` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"It is marked.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55170,7 +55170,7 @@ op `assessAgentRisk`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-risk/compromise"
+    `x-mirrors`:"POST /admin/agent-risk"
   })
 op `markAgentCompromised`(
   `requestBody/content/application~1json/schema`: AgentRiskMarkBody,
@@ -55186,7 +55186,7 @@ op `markAgentCompromised`(
   #{
     `operationId`:"clearAgentCompromise",
     `summary`:"Take a compromise mark off an agent (#3028)",
-    `description`:"A Security Administrator's act. The policies decide about the agent again. Its lifecycle does not change: an agent that is suspended stays suspended.\n\n**Mirrors** `POST /admin/agent-risk/clearCompromise` on the admin console.",
+    `description`:"A Security Administrator's act. The policies decide about the agent again. Its lifecycle does not change: an agent that is suspended stays suspended.\n\n**Mirrors** `POST /admin/agent-risk` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The mark is off.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55198,7 +55198,7 @@ op `markAgentCompromised`(
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-risk/clearCompromise"
+    `x-mirrors`:"POST /admin/agent-risk"
   })
 op `clearAgentCompromise`(
   `requestBody/content/application~1json/schema`: AgentRiskMarkBody,

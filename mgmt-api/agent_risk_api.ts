@@ -31,6 +31,7 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
 import AgentDoor = require('./agent_door');
+import ApiRows = require('../common/api_rows');
 
 type Json = any;
 
@@ -47,6 +48,12 @@ interface AgentRiskApiDeps {
 const BASE = '/admin-api/agent-risk';
 
 const NO_AGENT = 'No such agent.';
+
+const ACTIONS = [
+  { action: 'assess', operationId: 'assessAgentRisk' as const },
+  { action: 'compromise', operationId: 'markAgentCompromised' as const },
+  { action: 'clearCompromise', operationId: 'clearAgentCompromise' as const }
+];
 
 const AGENT_QUERY = [
   { name: 'agent', in: 'query', required: false,
@@ -184,6 +191,13 @@ class AgentRiskApi {
   act(action: string, req: Json, res: Json): void {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering AgentRiskApi.act(). " + action);
+    if (!ACTIONS.some((one) => one.action === action)) {
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AGENT-0003',
+        'Unknown action "' + action.slice(0, 64) + '". The actions are: ' +
+        ACTIONS.map((one) => one.action).join(', ') + '.');
+      log.debug("Leaving AgentRiskApi.act(). Unknown.");
+      return;
+    }
     const body = this.deps.parseBody(req) || {};
     const caller = this.deps.door.admit(req, res, { kind: 'agent-risk',
       id: String(body.agent || '').slice(0, 128), act: action,
@@ -236,24 +250,14 @@ class AgentRiskApi {
         handler: (req, res) => {
           this.read(req, res);
         } },
-      { method: 'POST', path: BASE + '/assess',
-        tag: 'Directory', operationId: 'assessAgentRisk',
-        mirrors: 'POST /admin/agent-risk/assess',
+      // By `:action`, which is how the gate knows the act and so asks a
+      // Security Administrator's scope of the one that is theirs.
+      ApiRows.actions({ method: 'POST', route: BASE + '/:action',
+        tag: 'Directory', mirrors: 'POST /admin/agent-risk',
         handler: (req, res) => {
-          this.act('assess', req, res);
-        } },
-      { method: 'POST', path: BASE + '/compromise',
-        tag: 'Directory', operationId: 'markAgentCompromised',
-        mirrors: 'POST /admin/agent-risk/compromise',
-        handler: (req, res) => {
-          this.act('compromise', req, res);
-        } },
-      { method: 'POST', path: BASE + '/clearCompromise',
-        tag: 'Directory', operationId: 'clearAgentCompromise',
-        mirrors: 'POST /admin/agent-risk/clearCompromise',
-        handler: (req, res) => {
-          this.act('clearCompromise', req, res);
-        } }
+          this.act(String((req.params && req.params.action) || ''), req, res);
+        },
+        actions: ACTIONS })
     ];
     log.debug("Leaving AgentRiskApi.buildRoutes().");
     return ROUTES;

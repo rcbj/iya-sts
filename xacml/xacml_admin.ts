@@ -579,7 +579,8 @@ class XacmlAdmin {
         // listing is where an administrator learns it goes Indeterminate.
         const parsedPolicy = store.parseDocument(row.document);
         view.problems = validate.problemsIn(parsedPolicy)
-          .concat(validate.patternProblemsIn(parsedPolicy));
+          .concat(validate.patternProblemsIn(parsedPolicy))
+          .concat(self.olderThanItsTemplate(row.name, parsedPolicy));
       } catch (error) {
         log.debug('Caught in XacmlAdmin.policiesJson(): ' +
                   ((error && error.message) || error));
@@ -636,6 +637,34 @@ class XacmlAdmin {
       answer.query = { q: q, routable: onlyRoutable };
     }
     return answer;
+  }
+
+  // THE REACTIONS A SAVED SIGNAL RESPONSE POLICY DOES NOT NAME (#3028). Each
+  // was added to the template after a release, and a copy saved before that
+  // goes on deciding without it: the event is recorded and nothing happens.
+  // Only the policy the realm asks is looked at, and an administrator who
+  // left the rule out on purpose is told no more than what that does.
+  private olderThanItsTemplate(name: string, policy: any): string[] {
+    const { log, config, templates } = this.deps;
+    log.debug('Entering XacmlAdmin.olderThanItsTemplate(). ' + name);
+    const asked = String(config.value('xacml.signalResponsePolicy') ||
+                         'signal-response');
+    const action = templates.SIGNAL_RESPONSE;
+    const text = JSON.stringify(policy);
+    const out = String(name).toLowerCase() !== asked.toLowerCase() ? []
+      : [[action.SUSPEND_AGENT, 'suspends an AI agent that a partner ' +
+          'reports as compromised'],
+         [action.SCORE_AGENT, 'raises the risk of an AI agent when a ' +
+          'partner reports a higher level']]
+        .filter(function (one) {
+          return text.indexOf('"' + one[0] + '"') < 0;
+        }).map(function (one) {
+          return 'No rule here names "' + one[0] + '", so nothing ' + one[1] +
+            '. A policy saved before 1.3.0 has no such rule. Create it ' +
+            'from the signal-response template again to have it.';
+        });
+    log.debug('Leaving XacmlAdmin.olderThanItsTemplate(). ' + out.length);
+    return out;
   }
 
   // ---------------------------------------------------------------------------
