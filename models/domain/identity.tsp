@@ -597,6 +597,12 @@ model Agent {
   @fromAttr(#{attr: "stsAgentCompromised", transform: "first"})
   compromised?: string;
 
+  @fromAttr(#{attr: "stsAgentRequestSchema"})
+  requestSchemas?: string[];
+
+  @fromAttr(#{attr: "stsAgentResponseSchema"})
+  responseSchemas?: string[];
+
   @fromAttr(#{attr: "stsAgentCounted", transform: "first"})
   counted?: string;
 

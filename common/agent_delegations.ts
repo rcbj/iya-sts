@@ -344,6 +344,9 @@ interface Listeners {
   signal(event: Json): void;
   sessionsOf(agent: string): Json[];
   endSession(id: string): void;
+  // What the delegate may do changed, so its schemas may need another
+  // version (#3267).
+  widened(delegate: string): void;
 }
 
 interface Deps {
@@ -924,6 +927,11 @@ class AgentDelegations {
         (require('./agent_sessions').forAgent(agent) || {}).sessions || [],
       endSession: (id) => {
         require('./agent_sessions').terminate(id);
+      },
+      widened: (delegate) => {
+        // Not waited for: a request makes what it needs itself, and a
+        // failure is logged there.
+        void require('./agent_schemas').follow(delegate);
       }
     };
     const deps = { log: helpers.log, errorCodes: errorCodes, store: null,
@@ -1350,6 +1358,11 @@ class AgentDelegations {
       listeners.signal({ type: told.signal, subject: row.id,
         agent: row.delegate, realm: String(realms.currentId() || '') });
     });
+    if (act === 'grant' || act === 'complete') {
+      tell('schemas', function (): void {
+        listeners.widened(row.delegate);
+      });
+    }
     if (act === 'revoke') {
       tell('sessions', function (): void {
         listeners.sessionsOf(row.delegate).forEach(function (one): void {

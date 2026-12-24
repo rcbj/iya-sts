@@ -1323,6 +1323,12 @@ base, structural class `stsAgent`, `cn` a UUID `common/agents.ts` assigns.
 It is not `ou=agents,ou=spiffe`. A credential reference stored on the entry
 confers no authority.
 
+**`stsAgentRequestSchema` and `stsAgentResponseSchema` are append-only (#3267).**
+An add or a modify that names either is refused for everybody
+(`agentFieldRefusal()`, STS-AGENT-0858), and below it `putEntry()` refuses a
+write that loses or alters a value, this service's own included
+(`ProtectedFields.APPEND_ONLY`). `common/agent_schemas.ts` argues it.
+
 **Everything that carries authority on an agent or a delegation is a protected
 field**, so an LDAP modify needs Admin Write in every mode, and the registers
 write as the directory (`ProtectedFields.asDirectory()`), having asked the

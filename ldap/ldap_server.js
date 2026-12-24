@@ -13630,6 +13630,17 @@ function protectedLdapRefusal(req, operation, dn, before, after) {
 // ---------------------------------------------------------------------------
 function agentFieldRefusal(req, operation, dn, types) {
   log.debug('Entering agentFieldRefusal(). ' + operation + ' ' + dn);
+  // THE VERSIONS OF AN AGENT'S SCHEMAS (#3267) are nobody's to write, in
+  // every mode and whatever role: the register adds one, and none changes.
+  const versions = ProtectedFields.appendOnlyIn(types);
+  if (versions.length) {
+    log.debug('Leaving agentFieldRefusal(). Append-only.');
+    return ldapRefusal(req, 'STS-AGENT-0858', 'a ' + operation + ' of ' + dn +
+      ' writes ' + versions.join(', ') + ', which nobody may',
+      new ldap.InsufficientAccessRightsError(versions.join(', ') +
+        ' cannot be written. A new version is registered through the ' +
+        'management API'), dn);
+  }
   const named = SecurityOperations.agentAttributesIn(types);
   const boundDn = boundDnOf(req);
   if (!named.length || (boundDn && (boundDnHoldsRole(boundDn, 'security') ||

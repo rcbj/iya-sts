@@ -50,9 +50,10 @@ const RULE = ':rule:agent-administration';
 const ADVICE = NS + 'refusal';
 
 // The acts on an agent that are a Security Administrator's: the name of its
-// approval policy, and what it counts as while nobody has assessed its risk.
+// approval policy, what it counts as while nobody has assessed its risk, and
+// a version of its schemas.
 const SECURITY_ACTS = ['setApprovalPolicy', 'setUnassessedRisk',
-  'clearCompromise'];
+  'registerSchema', 'clearCompromise'];
 
 /** The attributes of a question about agent administration. */
 const ATTRIBUTE = {

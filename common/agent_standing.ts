@@ -239,10 +239,11 @@ class AgentStanding {
 
   /**
    * Refusals that are no error of the agent's: a question that waits, was
-   * answered or could not be put, and a restriction hold.
+   * answered or could not be put, a restriction hold, and a schema of this
+   * service's that could not be read or that its own answer failed.
    */
   static readonly NO_ERROR =
-    /^STS-AGENT-(049[2-8]|021[5-9]|022[0-4]|0397)$/;
+    /^STS-AGENT-(049[2-8]|021[5-9]|022[0-4]|0397|085[346])$/;
 
   /** The entry of `ou=policies` for an agent that names none. */
   static readonly POLICY_NAME = StandingPolicy.ENTRY;
