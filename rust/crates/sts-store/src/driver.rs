@@ -140,6 +140,12 @@ pub trait Driver: Send + Sync {
         None
     }
 
+    /// How this process logs into it; `None` for a store that is no
+    /// database.
+    fn login(&self) -> Option<&dyn crate::login::Login> {
+        None
+    }
+
     /// The change log, for a store several processes share.
     fn change_log(&self) -> Option<&dyn ChangeLog> {
         None

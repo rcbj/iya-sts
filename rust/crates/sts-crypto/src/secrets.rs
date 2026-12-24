@@ -1527,9 +1527,29 @@ pub fn hkdf_sha256(
     info: &[u8],
     len: usize,
 ) -> CryptoResult<Vec<u8>> {
+    hkdf(Md::sha256(), ikm, info, len)
+}
+
+/// HKDF-SHA384 with no salt, what the VC API's post-quantum keys are
+/// derived with.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn hkdf_sha384(
+    ikm: &[u8],
+    info: &[u8],
+    len: usize,
+) -> CryptoResult<Vec<u8>> {
+    hkdf(Md::sha384(), ikm, info, len)
+}
+
+fn hkdf(
+    md: &openssl::md::MdRef,
+    ikm: &[u8],
+    info: &[u8],
+    len: usize,
+) -> CryptoResult<Vec<u8>> {
     let mut ctx = PkeyCtx::new_id(openssl::pkey::Id::HKDF)?;
     ctx.derive_init()?;
-    ctx.set_hkdf_md(Md::sha256())?;
+    ctx.set_hkdf_md(md)?;
     ctx.set_hkdf_mode(HkdfMode::EXTRACT_THEN_EXPAND)?;
     ctx.set_hkdf_key(ikm)?;
     ctx.set_hkdf_salt(&[])?;

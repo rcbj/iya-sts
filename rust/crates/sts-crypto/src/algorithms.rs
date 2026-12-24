@@ -68,6 +68,26 @@ pub trait SignaturePolicy: Send + Sync {
         None
     }
 
+    /// The same where an administrator chose the algorithm in a setting that
+    /// is not the surface's own list (`SignContext.chosenBy`, #2686): the
+    /// setting's name.
+    fn sign_cause_chosen(
+        &self,
+        surface: Surface,
+        alg: &str,
+        chosen_by: Option<&str>,
+    ) -> Option<Cause> {
+        let _ = chosen_by;
+        self.sign_cause(surface, alg)
+    }
+
+    /// `signListNames(surface, alg)`: whether the realm's sign list says
+    /// this algorithm by name. A realm with no list names none.
+    fn sign_list_names(&self, surface: Surface, alg: &str) -> bool {
+        let _ = (surface, alg);
+        false
+    }
+
     /// What the realm's MODE allows a short key, which `rsaKeyProblem()` and
     /// `hmacKeyProblem()` ask for themselves (`mode.usesBrokenAlgorithms()`),
     /// so it outranks what a caller said. `None` where no realm is asked.
@@ -432,6 +452,28 @@ impl Registry {
         self.recorded(consumer)
             .iter()
             .filter_map(Json::as_i64)
+            .collect()
+    }
+
+    /// `provisionalCoseIds()`: the composites with a COSE identifier, every
+    /// one of which is provisional (#2635), in Node's order.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn provisional_cose_names(&self) -> Vec<&str> {
+        self.cose_ids("cose")
+            .into_iter()
+            .filter_map(|id| self.by_spelling(Surface::Cose, &id.to_string()))
+            .filter(|row| row.pqc.as_deref() == Some("composite"))
+            .map(|row| row.id.as_str())
+            .collect()
+    }
+
+    /// `compositeJoseNames()`, in the registry's order.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn composite_jose_names(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .filter(|row| row.pqc.as_deref() == Some("composite"))
+            .filter_map(|row| row.spelled(Surface::Jose))
             .collect()
     }
 

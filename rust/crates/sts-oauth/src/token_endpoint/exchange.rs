@@ -35,12 +35,11 @@
 //! One that does not hold is refused in product; development reads the JWT
 //! unverified, as it reads any other.
 //!
+//! A KERBEROS TOKEN, presented or asked for, is
+//! [`super::exchange_kerberos`]'s.
+//!
 //! NOT HERE, and what this runtime answers meanwhile:
 //!
-//! * KERBEROS TOKENS (#658, `krb5_tokens.ts`): the six Kerberos Token
-//!   Profile types are not taken (`STS-OAUTH-0627`), and one asked for is
-//!   refused `STS-OAUTH-0994` as Node refuses it with the output off (its
-//!   default).
 //! * OPAQUE TOKENS (#501, off by default): a handle is not found, and reads
 //!   as a token this realm cannot verify.
 //! * A PERSON IN ANOTHER CELL (#98 D6): cells are not ported.
@@ -51,6 +50,7 @@ use sts_authzen::external;
 use sts_core::errors::{codes, ErrorCode};
 
 use super::exchange_assertion::{consumed, is_assertion_type};
+use super::exchange_kerberos::{self as kerberos, AcceptedTicket, Shape};
 use super::{s, values_of, Issuing, Mint, TokenEndpoint};
 use crate::answer::Answer;
 use crate::assertion_grant::Asserted;
@@ -72,8 +72,7 @@ pub const DEVICE_SECRET_TYPE: &str =
 pub const SAML2_TYPE: &str = "urn:ietf:params:oauth:token-type:saml2";
 pub const SAML1_TYPE: &str = "urn:ietf:params:oauth:token-type:saml1";
 
-/// `EXCHANGE_TOKEN_TYPES`, the types this runtime exchanges. Node's table
-/// also carries the Kerberos Token Profile's six (see the module header).
+/// `EXCHANGE_TOKEN_TYPES`, with [`KERBEROS_TYPES`] after them.
 pub const TOKEN_TYPES: [(&str, &str); 6] = [
     (ACCESS_TOKEN_TYPE, "access_token"),
     (REFRESH_TOKEN_TYPE, "refresh_token"),
@@ -93,7 +92,23 @@ pub const KERBEROS_TYPES: [&str; 6] = [
     "http://docs.oasis-open.org/wss/oasis-wss-kerberos-token-profile-1.1#GSS_Kerberosv5_AP_REQ4120",
 ];
 
+/// `krb5Tokens.isType()`.
+#[tracing::instrument(level = "trace")]
+pub(super) fn is_kerberos_type(declared: &str) -> bool {
+    KERBEROS_TYPES.contains(&declared.trim())
+}
+
+/// Whether Kerberos tokens are taken, and issued.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Kerberos {
+    pub input: bool,
+    pub output: bool,
+}
+
 fn kind_of_type(t: &str) -> &'static str {
+    if is_kerberos_type(t) {
+        return "kerberos";
+    }
     TOKEN_TYPES
         .iter()
         .find(|(u, _)| *u == t)
@@ -105,6 +120,7 @@ fn kind_of_type(t: &str) -> &'static str {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn exchange_type_problem(
     body: &Map<String, Json>,
+    kerberos: Kerberos,
 ) -> Option<(ErrorCode, String)> {
     let subject_type = s(body.get("subject_token_type")).trim().to_string();
     let actor_type = s(body.get("actor_token_type")).trim().to_string();
@@ -112,6 +128,7 @@ pub fn exchange_type_problem(
     let supported = TOKEN_TYPES
         .iter()
         .map(|(u, _)| *u)
+        .chain(KERBEROS_TYPES)
         .collect::<Vec<_>>()
         .join(", ");
     if subject_type.is_empty() {
@@ -178,8 +195,18 @@ pub fn exchange_type_problem(
             ),
         ));
     }
+    if (is_kerberos_type(&subject_type) || is_kerberos_type(&actor_type))
+        && !kerberos.input
+    {
+        return Some((
+            codes::STS_OAUTH_0987,
+            "Kerberos token types are not exchanged here: \
+             oauth2.tokenExchangeKerberosInput is off."
+                .into(),
+        ));
+    }
     let requested = s(body.get("requested_token_type"));
-    if KERBEROS_TYPES.contains(&requested.as_str()) {
+    if is_kerberos_type(&requested) && !kerberos.output {
         return Some((
             codes::STS_OAUTH_0994,
             "A Kerberos token is not issued here: \
@@ -502,6 +529,27 @@ impl TokenEndpoint {
         ))
     }
 
+    // What takes and issues Kerberos tokens, and which of the two it may.
+    fn kerberos_here(
+        &self,
+    ) -> (Option<&dyn kerberos::KerberosExchange>, Kerberos) {
+        let port = self.kerberos.get().map(std::sync::Arc::as_ref);
+        let on = |key| port.is_some() && self.settings.value_of(key).as_bool();
+        let may = Kerberos {
+            input: on("oauth2.tokenExchangeKerberosInput"),
+            output: on("oauth2.tokenExchangeKerberosOutput"),
+        };
+        (port, may)
+    }
+
+    fn not_exchanged(&self, client_id: &str, no: &kerberos::Refused) -> Answer {
+        tracing::info!(
+            "oauth2: a token exchange by \"{client_id}\" was refused: {}",
+            no.why
+        );
+        self.refusal(no.code, 400, no.error, &no.why)
+    }
+
     fn invalid(&self, code: ErrorCode, description: &str) -> Answer {
         self.refusal(code, 400, "invalid_request", description)
     }
@@ -517,7 +565,8 @@ impl TokenEndpoint {
             return self
                 .invalid(codes::STS_OAUTH_0224, "subject_token is required.");
         }
-        if let Some((code, description)) = exchange_type_problem(body) {
+        let (port, may) = self.kerberos_here();
+        if let Some((code, description)) = exchange_type_problem(body, may) {
             return self.invalid(code, &description);
         }
         let issuer = crate::jwt_access_token::JwtAccessTokens::new(
@@ -545,7 +594,30 @@ impl TokenEndpoint {
         let mut subject_assertion: Option<Asserted> = None;
         let subject_type = s(body.get("subject_token_type"));
         let subject_type = subject_type.trim();
-        let own = match self.signer.verify_own(&subject_jws, now) {
+        let kerberos_type = s(body.get("requested_token_type"));
+        let kerberos_type =
+            Some(kerberos_type.trim()).filter(|t| is_kerberos_type(t));
+        let mut subject_ticket: Option<AcceptedTicket> = None;
+        let mut ticket_claims = None;
+        if let Some(port) = port.filter(|_| is_kerberos_type(subject_type)) {
+            let presented = (subject_token.as_str(), subject_type);
+            let out = kerberos_type.is_some();
+            match self
+                .kerberos_subject(port, &client_id, presented, out)
+                .await
+            {
+                Ok((claims, ticket)) => {
+                    subject_ticket = Some(ticket);
+                    ticket_claims = Some(claims);
+                }
+                Err(no) => return self.not_exchanged(&client_id, &no),
+            }
+        }
+        let verified = match ticket_claims {
+            Some(claims) => Ok(claims),
+            None => self.signer.verify_own(&subject_jws, now),
+        };
+        let own = match verified {
             Err(_) if is_assertion_type(subject_type) => {
                 let presented = (subject_token.as_str(), subject_type);
                 match self
@@ -633,7 +705,10 @@ impl TokenEndpoint {
                 subject["username"] = json!(named);
             }
         }
-        if subject_verified && subject_assertion.is_none() {
+        if subject_verified
+            && subject_assertion.is_none()
+            && subject_ticket.is_none()
+        {
             let kind = own_token_kind(&subject_token, &subject);
             let mismatch = kind_problem(
                 s(body.get("subject_token_type")).trim(),
@@ -668,6 +743,17 @@ impl TokenEndpoint {
         let mut actor_claims: Option<Json> = None;
         let mut actor_assertion: Option<Asserted> = None;
         let declared = s(body.get("actor_token_type")).trim().to_string();
+        let mut actor_ticket: Option<AcceptedTicket> = None;
+        if let Some(port) = port.filter(|_| is_kerberos_type(&declared)) {
+            let presented = (actor_token.as_str(), declared.as_str());
+            match self.kerberos_actor(port, &client_id, presented).await {
+                Ok((claims, ticket)) => {
+                    actor_claims = Some(claims);
+                    actor_ticket = Some(ticket);
+                }
+                Err(no) => return self.not_exchanged(&client_id, &no),
+            }
+        }
         // As one of this realm's own, or not at all.
         let own_actor = match actor_token.as_str() {
             "" => None,
@@ -697,6 +783,7 @@ impl TokenEndpoint {
         }
         if crate::js::truthy(body.get("actor_token"))
             && actor_assertion.is_none()
+            && actor_ticket.is_none()
         {
             if strict {
                 let claims = match own_actor {
@@ -831,11 +918,12 @@ impl TokenEndpoint {
         });
         let subject_username = s(subject.get("username"));
         let subject_sub = s(subject.get("sub"));
-        // An assertion's subject was recorded where it was verified.
+        // An assertion's subject was recorded where it was verified, and a
+        // ticket's where it was accepted.
         if let Some(records) = self
             .records
             .as_ref()
-            .filter(|_| subject_assertion.is_none())
+            .filter(|_| subject_assertion.is_none() && subject_ticket.is_none())
         {
             records.record_authentication(
                 &json!({
@@ -1025,9 +1113,10 @@ impl TokenEndpoint {
         } else {
             subject_sub.clone()
         };
-        let consumed_subject = match &subject_assertion {
-            Some(held) => consumed("subject_token", held),
-            None => {
+        let consumed_subject = match (&subject_assertion, &subject_ticket) {
+            (Some(held), _) => consumed("subject_token", held),
+            (None, Some(t)) => kerberos::consumed("subject_token", t, t.shape),
+            (None, None) => {
                 consumed_input("subject_token", &subject_jti, subject_verified)
             }
         };
@@ -1178,7 +1267,8 @@ impl TokenEndpoint {
         }
         // THE EXTERNAL AUTHZEN PDP (#1200), asked after the realm's own
         // policy has allowed the exchange and narrowed its scope. It may
-        // only narrow further.
+        // only narrow further. Not of a Kerberos token: the profile's tuples
+        // name a registered OAuth token type, and it is not one.
         let mut issued_scope =
             exchange_scope.unwrap_or_else(|| s(subject.get("scope")));
         let subject_is_client = subject_sub.starts_with("urn:sts:client:")
@@ -1217,7 +1307,11 @@ impl TokenEndpoint {
             act: subject.get("act").cloned().unwrap_or(Json::Null),
             may_act: may_act.clone().unwrap_or(Json::Null),
         };
-        let lifetime_cap_s = match policy.outside_opinion(&asked).await {
+        let opinion = match kerberos_type {
+            Some(_) => Ok(Default::default()),
+            None => policy.outside_opinion(&asked).await,
+        };
+        let lifetime_cap_s = match opinion {
             Ok(narrowed) => {
                 if let Some(scope) = narrowed.scope {
                     issued_scope = scope;
@@ -1277,20 +1371,48 @@ impl TokenEndpoint {
             ..Mint::default()
         };
         if let Some(asked) = &issuing.details {
-            let own = own_subject_chain.then(|| {
+            let covers = own_subject_chain && subject_ticket.is_none();
+            let own = covers.then(|| {
                 subject.get("authorization_details").unwrap_or(&Json::Null)
             });
             if let Err((code, why)) = self.rich().exchange_bound(asked, own) {
                 return self.details_refused(code, &why);
             }
         }
-        let mut exchanged = match self.issue(issuing, opts).await {
-            Ok(v) => v,
-            Err(a) => return a,
+        let mut made = None;
+        let exchanged = match port.zip(kerberos_type) {
+            Some((port, token_type)) => {
+                let first = decision.targets.first();
+                let wanted = kerberos::Wanted {
+                    issuing,
+                    token_type,
+                    username: &subject_username,
+                    presented: subject_ticket.as_ref(),
+                    act: &act,
+                    audiences: &issued_audiences,
+                    target: first.map_or("", |t| t.application.as_str()),
+                };
+                match self.kerberos_answer(port, &wanted).await {
+                    Ok((answer, ticket)) => {
+                        made = Some(ticket);
+                        answer
+                    }
+                    Err(no) => return self.not_exchanged(&client_id, &no),
+                }
+            }
+            None => match self.issue(issuing, opts).await {
+                Ok(mut answer) => {
+                    answer["issued_token_type"] = json!(ACCESS_TOKEN_TYPE);
+                    answer
+                }
+                Err(a) => return a,
+            },
         };
-        exchanged["issued_token_type"] = json!(ACCESS_TOKEN_TYPE);
         // THE DELEGATION ACT, for /admin/delegation.
-        let issued_jti = jti_of(self, &s(exchanged.get("access_token")));
+        let issued_jti = match made {
+            None => jti_of(self, &s(exchanged.get("access_token"))),
+            Some(_) => String::new(),
+        };
         let issued_id_jti = jti_of(self, &s(exchanged.get("id_token")));
         let issued_refresh_jti =
             jti_of(self, &s(exchanged.get("refresh_token")));
@@ -1307,6 +1429,8 @@ impl TokenEndpoint {
             let mut inputs = vec![consumed_subject];
             if let Some(held) = &actor_assertion {
                 inputs.push(consumed("actor_token", held));
+            } else if let Some(t) = &actor_ticket {
+                inputs.push(kerberos::consumed("actor_token", t, Shape::Own));
             } else if let Some(c) = &actor_claims {
                 inputs.push(json!({
                     "kind": "actor_token",
@@ -1319,7 +1443,27 @@ impl TokenEndpoint {
                 }));
             }
             let act_sub = s(act.get("sub"));
-            let mut produced = vec![json!({
+            let ticket = made.as_ref().map(|ticket| {
+                json!({
+                    "kind": "Kerberos AP-REQ",
+                    "identifier": ticket.key_identifier,
+                    "note": format!(
+                        "its Kerberosv5APREQSHA1 key identifier; the ticket \
+                         inside is for {}{}",
+                        ticket.service_principal,
+                        if act.is_null() {
+                            String::new()
+                        } else {
+                            format!(
+                                ", and its PAC's S4U_DELEGATION_INFO names \
+                                 every party that acted, {act_sub} last"
+                            )
+                        }
+                    ),
+                })
+            });
+            let mut produced =
+                vec![ticket.unwrap_or_else(|| json!({
                 "kind": "access_token", "identifier": issued_jti,
                 "note": if !act.is_null() {
                     format!("carries an `act` claim naming {}{}",
@@ -1334,7 +1478,7 @@ impl TokenEndpoint {
                     "carries nothing about the client that exchanged it"
                         .to_string()
                 },
-            })];
+            }))];
             if crate::js::truthy(exchanged.get("id_token")) {
                 produced.push(json!({
                     "kind": "id_token", "identifier": issued_id_jti,

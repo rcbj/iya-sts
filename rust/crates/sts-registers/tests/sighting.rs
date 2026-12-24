@@ -13,17 +13,23 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
+use sts_directory::shared::SharedDirectory;
 use sts_directory::Directory;
 use sts_registers::applications::env::{CoreEnv, NoEffects};
 use sts_registers::applications::{ApplicationRegistry, Sighting};
 
 fn register(mode: &str) -> ApplicationRegistry {
+    let directory = Directory::new("dc=example,dc=com").into();
+    over(Arc::new(directory), mode)
+}
+
+fn over(directory: Arc<SharedDirectory>, mode: &str) -> ApplicationRegistry {
     let settings = Arc::new(Settings::new(
         Value::Null,
         HashMap::from([("STS_MODE".to_string(), mode.to_string())]),
     ));
     ApplicationRegistry::new(
-        Some(Arc::new(Directory::new("dc=example,dc=com").into())),
+        Some(directory),
         Arc::new(CoreEnv {
             settings: settings.clone(),
             mode: Mode::shared(settings),
@@ -62,4 +68,22 @@ fn product_mode_makes_no_application_out_of_a_sighting() {
     let first = seen_by("alicew", "https://rp.example/cb", true);
     assert_eq!(apps.sighting(&first), Sighting::Nothing);
     assert!(apps.seen(&first).is_none());
+}
+
+#[test]
+fn a_panic_elsewhere_under_the_tree_does_not_empty_the_registry() {
+    let directory = Directory::new("dc=example,dc=com").into();
+    let directory: Arc<SharedDirectory> = Arc::new(directory);
+    let apps = over(directory.clone(), "development");
+    let first = seen_by("alicew", "https://rp.example/cb", false);
+    assert!(apps.seen(&first).is_some());
+    let ended = std::thread::spawn(move || {
+        let _tree = directory.lock().unwrap();
+        panic!("a holder of the tree fails");
+    });
+    assert!(ended.join().is_err());
+    assert!(apps.get("rp").is_some());
+    let other = seen_by("alicew", "https://rp.example/other", false);
+    assert!(apps.seen(&other).is_some());
+    assert_eq!(apps.sighting(&other), Sighting::Nothing);
 }

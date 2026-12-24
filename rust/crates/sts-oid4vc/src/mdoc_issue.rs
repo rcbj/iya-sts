@@ -23,8 +23,8 @@ use crate::status_codec::Reference;
 use crate::{VcError, VcResult};
 
 const TAG_TDATE: u64 = 0;
-/// The setting that names the algorithm.
-const CHOSEN_BY: &str = "oid4vci.mdocSigningAlgorithm";
+/// The setting an mdoc's algorithm is chosen in.
+pub const CHOSEN_BY: &str = "oid4vci.mdocSigningAlgorithm";
 /// The `kty` of a COSE_Key whose algorithm names it (RFC 9964).
 const COSE_KTY_AKP: i64 = 7;
 
@@ -150,7 +150,11 @@ impl MdocIssuer<'_> {
             );
             (codes::STS_VC_0195, message)
         } else {
-            let cause = self.policy.sign_cause(Surface::Cose, name)?;
+            let cause = self.policy.sign_cause_chosen(
+                Surface::Cose,
+                name,
+                Some(CHOSEN_BY),
+            )?;
             (cause.code, cause.message)
         };
         tracing::error!("{}vc_mdoc_issue: {}", tag(code), message);

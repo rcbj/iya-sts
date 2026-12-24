@@ -22,7 +22,7 @@ use sts_crypto::keys::{JwsKey, KeyPolicy, Material};
 use sts_oid4vc::algorithms::Algorithms;
 use sts_oid4vc::issued::{Issued, IssuedCredential, IssuedRow};
 use sts_oid4vc::sd_jwt::IssuerSignatures;
-use sts_oid4vc::siop::{Enrolled, Pinning, SubjectRegister, WebDids};
+use sts_oid4vc::siop::WebDids;
 use sts_oid4vc::vp_answer::{Disowned, Facts, IssuedRegister, Later, Standing};
 use sts_oid4vc::vp_request::{ResponseKeys, RESPONSE_ENC_VALUES};
 use sts_oid4vc::{js, VcError, VcResult};
@@ -32,6 +32,7 @@ use sts_trust::revocation::registered::Material as Registered;
 
 use super::fetched::{fetch_published, Standings};
 use super::keys::Keys;
+use super::person_dids::PersonDids;
 use super::ports::{algorithms_of, Trusted};
 use super::stores::Stores;
 use super::Vc;
@@ -49,6 +50,7 @@ pub struct IssuerKeys {
     own: Vec<Json>,
     /// The PEM of each certificate, and its key.
     named: Vec<(String, JwsKey)>,
+    people: Arc<PersonDids>,
 }
 
 /// `kidNamesKey()`: a kid in either of the two forms a key is published
@@ -69,12 +71,14 @@ impl IssuerKeys {
         key_policy: KeyPolicy,
         own: Vec<Json>,
         trusted: &Trusted,
+        people: &Arc<PersonDids>,
     ) -> IssuerKeys {
         IssuerKeys {
             algorithms: algorithms.clone(),
             key_policy,
             own,
             named: Self::certificates(trusted),
+            people: people.clone(),
         }
     }
 
@@ -203,9 +207,9 @@ impl IssuerSignatures for IssuerKeys {
         Err(VcError::new(last))
     }
 
-    // No did:web is published for a person here.
-    fn hosted_key(&self, _: &str) -> Option<Json> {
-        None
+    // Of the version it was bound to, which the kid names.
+    fn hosted_key(&self, kid: &str) -> Option<Json> {
+        self.people.key(kid, false)?.ok().map(|key| key.jwk)
     }
 }
 
@@ -262,30 +266,14 @@ impl IssuedRegister for Register<'_> {
     }
 }
 
-/// The self-issued subjects people enrolled. Nothing here writes one, so a
-/// token signs nobody in and a did:web, which only an enrolled subject may
-/// be, is refused.
-pub struct NoSubjects;
-
-impl SubjectRegister for NoSubjects {
-    fn owner_of(&self, _: &str) -> String {
-        String::new()
-    }
-    fn list(&self, _: &str) -> Option<Vec<Enrolled>> {
-        None
-    }
-    fn pin(&self, _: &str, _: &str, _: &str) -> Pinning {
-        Pinning::NotStored
-    }
-}
-
 /// The DID documents of others, through the one outbound door.
 pub struct OthersDids(pub Arc<Vc>);
 
 #[async_trait]
 impl WebDids for OthersDids {
-    fn hosted_key(&self, _: &str) -> Option<Result<Json, String>> {
-        None
+    fn hosted_key(&self, did_url: &str) -> Option<Result<Json, String>> {
+        let found = self.0.shared.dids.key(did_url, true)?;
+        Some(found.map(|key| key.jwk))
     }
     async fn fetch(&self, url: &str) -> VcResult<Json> {
         let d = &self.0.shared.deps;

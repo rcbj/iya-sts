@@ -1210,6 +1210,9 @@ impl<'a> TrustDesk<'a> {
             other => text(other),
         };
         let wanted = wanted.trim();
+        // The copy is as old as its last use: it has what this process wrote,
+        // and not what a unit of work committed since.
+        self.family.shared.door.refresh();
         // Decorated after the page is cut: a record's health reads the other
         // realm's.
         let (total, shown, paging, one) =

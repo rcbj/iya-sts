@@ -26,15 +26,15 @@ use sts_oid4vc::ldp_vc::LdpVerifier;
 use sts_oid4vc::mdoc::MdocVerifier;
 use sts_oid4vc::ports::JosePolicy as _;
 use sts_oid4vc::sd_jwt::SdJwtVerifier;
-use sts_oid4vc::siop::{Expected, IdTokenReport, Siop};
+use sts_oid4vc::siop::{self, Expected, IdTokenReport, Siop};
 use sts_oid4vc::vp_answer::{
-    one_holder, return_address, verdict_of, Admitted, Answers, Presented,
-    TransactionStore,
+    one_holder, return_address, sign_in_outcome, verdict_of, Admitted,
+    AnswerRefusal, Answers, Outcome, Presented, TransactionStore,
 };
 use sts_oid4vc::vp_request::{
-    self, client_id_prefix, configured_attestation, NewRequest, Requests,
-    ResponseMode, ResponseType, SignedClient, Transaction, Verdict,
-    SIGNED_CLIENT_ID_PREFIXES,
+    self, client_id_prefix, configured_attestation, BuiltRequest, FetchedBy,
+    NewRequest, NewSignIn, Requests, ResponseMode, ResponseType, SignedClient,
+    Transaction, Verdict, SIGNED_CLIENT_ID_PREFIXES,
 };
 use sts_oid4vc::{VcError, VcResult};
 
@@ -43,7 +43,7 @@ use super::keys::{RealmJose, Signing, REQUEST_OBJECT};
 use super::ports::{ByStatus, RealmKeys, Trusted};
 use super::verifier_config::Wanted;
 use super::verifier_ports::{
-    AnswerKeys, IssuerKeys, NoSubjects, OthersDids, Register, Stands,
+    AnswerKeys, IssuerKeys, OthersDids, Register, Stands,
 };
 use super::{
     answer, compact, last_segment, now_ms, plain, refused, Arrived, Vc, JSON,
@@ -52,7 +52,8 @@ use super::{
 use crate::admin_families::views::with_protocol_endpoints;
 
 const X509_PREFIXES: [&str; 2] = ["x509_san_dns", "x509_hash"];
-const REISSUE_PATH: &str = "/portal/wallet";
+const REQUEST_ALG: &str = "oid4vp.requestObjectSigningAlgorithm";
+pub(super) const REISSUE_PATH: &str = "/portal/wallet";
 const MDOC_ISSUERS: &str = "vc-issuer-mdoc";
 /// `VERIFICATIONS_SHOWN`.
 pub(super) const SHOWN: usize = 25;
@@ -61,6 +62,20 @@ pub(super) const SHOWN: usize = 25;
 struct Signer {
     client: SignedClient,
     key: Signing,
+}
+
+impl Signer {
+    /// A Request Object, signed on this thread, one of the crypto pool's.
+    fn sign(
+        &self,
+        (header, payload): (Map<String, Json>, Json),
+    ) -> VcResult<String> {
+        self.key.jws_here(header, &payload).map_err(|e| VcError {
+            message: format!("the Request Object could not be signed: {e}"),
+            code: e.code.or(Some(codes::STS_VC_0155)),
+            ..e
+        })
+    }
 }
 
 /// `x509Material()`.
@@ -85,6 +100,7 @@ struct Bench {
     mdoc: MdocVerifier,
     anchors_pem: String,
     own_anchors: Vec<String>,
+    base: String,
     prefix: String,
     now_ms: i64,
 }
@@ -144,7 +160,7 @@ struct Judged {
 }
 
 impl Bench {
-    async fn new(me: &Arc<Vc>, prefix: &str) -> VcResult<Bench> {
+    async fn new(me: &Arc<Vc>, base: &str, prefix: &str) -> VcResult<Bench> {
         let trusted = me.trusted();
         let own_anchors = me.keys.mdoc_anchors().await?;
         let mut anchors = trusted.configured(MDOC_ISSUERS);
@@ -156,11 +172,13 @@ impl Bench {
                 me.key_policy(),
                 own,
                 &trusted,
+                &me.shared.dids,
             ),
             mdoc: me.mdoc_verifier(),
             trusted,
             anchors_pem: anchors.join("\n"),
             own_anchors,
+            base: base.to_string(),
             prefix: prefix.to_string(),
             now_ms: now_ms(),
             me: me.clone(),
@@ -188,11 +206,84 @@ impl Bench {
         }
     }
 
-    /// Keeps what an answer came to.
-    fn record(&self, admitted: Admitted, verdict: Verdict) -> VcResult<()> {
-        let kept =
-            answers!(self, |answers| answers.record(admitted, verdict, None));
-        kept.map(|_| ())
+    /// Keeps what an answer came to, and answers where the wallet sends the
+    /// browser. A sign-in's browser comes back with a code of its own where
+    /// the answer signs somebody in.
+    fn record(
+        &self,
+        admitted: Admitted,
+        verdict: Verdict,
+        outcome: Option<Outcome>,
+    ) -> VcResult<String> {
+        let tx = admitted.transaction().clone();
+        let outcome = outcome.filter(|_| tx.sign_in.is_some());
+        let code = answers!(self, |answers| {
+            answers.record(admitted, verdict, outcome)
+        })?;
+        let hides = self.me.shared.deps.mode.hides_step_ids();
+        let code = code.unwrap_or_default();
+        Ok(return_address(&self.base, &tx, &code, hides))
+    }
+
+    /// `signInOutcome()`: whom a presentation signs in.
+    fn holder(&self, presented: Option<&Presented>) -> Outcome {
+        let withdrawn = ByStatus(self.me.statuses(), &self.me.issues.0);
+        let register = Register(Issued {
+            store: &*self.me.stores,
+            withdrawn: &withdrawn,
+            now_ms: self.now_ms,
+        });
+        sign_in_outcome(presented, &register, &self.me.people)
+    }
+
+    /// Whom a self-issued answer signs in, or enrols its key for.
+    fn self_issued(
+        &self,
+        tx: &Transaction,
+        id_token: &IdTokenReport,
+        presented: Option<&Result<Presented, String>>,
+        ok: bool,
+    ) -> Option<Outcome> {
+        let sign_in = tx.sign_in.as_ref()?;
+        Some(match presented {
+            Some(_) if !ok => Outcome::not_one_holder(),
+            Some(one) => self.holder(one.as_ref().ok()),
+            None if sign_in.enrol.is_empty() => {
+                siop::sign_in_outcome(id_token, &*self.me.shared.dids)
+            }
+            None => siop::enrolment_outcome(id_token, &sign_in.enrol),
+        })
+    }
+
+    /// An answer that is an error of the wallet's own, kept: where the
+    /// browser goes. The answer back for any other.
+    fn declined(
+        &self,
+        admitted: Admitted,
+    ) -> Result<Admitted, VcResult<String>> {
+        let Some(error) = admitted.refused() else {
+            return Ok(admitted);
+        };
+        let outcome = Outcome::declined(&error);
+        let verdict = Verdict {
+            at_ms: self.now_ms,
+            refused: error,
+            refused_description: admitted.refused_because(),
+            ..Verdict::default()
+        };
+        Err(self.record(admitted, verdict, Some(outcome)))
+    }
+
+    /// One that carries no presentation, kept.
+    fn no_answer(&self, admitted: Admitted, why: &str) -> VcResult<String> {
+        let mut checks = Checks::default();
+        checks.add("vp_token", false, why.to_string());
+        let verdict = Verdict {
+            at_ms: self.now_ms,
+            checks,
+            ..Verdict::default()
+        };
+        self.record(admitted, verdict, Some(self.holder(None)))
     }
 
     /// Every check of an answer. CPU work, with fetches in the middle.
@@ -205,7 +296,7 @@ impl Bench {
                 settings: &*d.settings,
                 policy: &*sts_crypto::signature_policy::installed(),
                 key_policy: self.me.key_policy(),
-                register: &NoSubjects,
+                register: &*self.me.shared.dids,
                 dids: &OthersDids(self.me.clone()),
                 once: &self.me.once,
                 pins_on_first_use: d.mode.pins_self_issued_keys_on_first_use(),
@@ -214,15 +305,27 @@ impl Bench {
             let expected = Expected {
                 client_id: &tx.client_id,
                 nonce: &tx.nonce,
-                enrolment: None,
+                enrolment: tx
+                    .sign_in
+                    .as_ref()
+                    .filter(|one| !one.enrol.is_empty())
+                    .map(|one| siop::Enrolment {
+                        username: &one.enrol,
+                        state: &tx.state,
+                        expires_ms: tx.expires_ms,
+                    }),
             };
             let token = admitted.id_token();
             out.id_token = Some(siop.verify(&token, &expected).await);
         }
         if tx.response_type.wants_presentation() {
             let read = answers!(self, |answers| {
-                // Node says of either audience what it says of an origin.
-                answers.verify(admitted, &tx.client_id, true).await?
+                if tx.sign_in.as_ref().is_some_and(|one| one.via_dc_api) {
+                    answers.verify_dc_api(admitted).await?
+                } else {
+                    // Node says of either audience what it says of an origin.
+                    answers.verify(admitted, &tx.client_id, true).await?
+                }
             });
             out.presented = Some(read);
         }
@@ -410,27 +513,31 @@ impl Vc {
         })
     }
 
-    /// `requestSigner()`.
-    fn request_signer(&self) -> VcResult<Signing> {
-        const SETTING: &str = "oid4vp.requestObjectSigningAlgorithm";
-        let named = self.text(SETTING);
+    fn request_algorithm(&self) -> VcResult<String> {
+        let named = self.text(REQUEST_ALG);
         let alg = if named.is_empty() {
             "RS256".to_string()
         } else {
             named
         };
-        if let Some(refused) = self.algorithms.signing_refusal(&alg, SETTING) {
-            return Err(refused);
+        match self.algorithms.signing_refusal(&alg, REQUEST_ALG) {
+            Some(refused) => Err(refused),
+            None => Ok(alg),
         }
+    }
+
+    /// `requestSigner()`.
+    fn request_signer(&self) -> VcResult<Signing> {
+        let alg = self.request_algorithm()?;
         self.keys.held_key(&alg).map_err(|e| {
             tracing::error!(
-                "{}oid4vp: {SETTING} is {alg}, and {e}",
+                "{}oid4vp: {REQUEST_ALG} is {alg}, and {e}",
                 tag(codes::STS_VC_0155)
             );
             VcError::coded(
                 format!(
-                    "{SETTING} is {alg}, and this realm holds no key to sign \
-                     with it."
+                    "{REQUEST_ALG} is {alg}, and this realm holds no key to \
+                     sign with it."
                 ),
                 codes::STS_VC_0155,
             )
@@ -567,9 +674,18 @@ impl Vc {
     ) -> Response {
         let row = self.stores.requests.get(&last_segment(&asked.path));
         let state = row.as_ref().and_then(|row| row["state"].as_str());
-        let known = state.is_some_and(|state| {
-            TransactionStore::get(&*self.stores, state).is_some()
-        });
+        let held =
+            state.and_then(|state| TransactionStore::get(&*self.stores, state));
+        let known = held.is_some();
+        // Where a key proved later came from.
+        let sign_in = held.as_ref().and_then(|tx| tx.sign_in.as_ref());
+        if sign_in.is_some_and(|one| one.fetched_by.is_none()) {
+            let by = FetchedBy {
+                web: asked.param("via").as_deref() == Some("web"),
+                agent: siop::reported_name(asked.header("user-agent")),
+            };
+            self.stores.note_fetch(state.unwrap_or(""), by);
+        }
         let object = row.as_ref().and_then(|row| row["requestObject"].as_str());
         match object.filter(|_| known) {
             Some(object) => answer(
@@ -659,7 +775,7 @@ impl Vc {
         self: &Arc<Self>,
         asked: &Arrived,
     ) -> Response {
-        let bench = match Bench::new(self, &asked.prefix).await {
+        let bench = match Bench::new(self, &asked.base, &asked.prefix).await {
             Ok(bench) => Arc::new(bench),
             Err(e) => return self.not_judged(&e),
         };
@@ -675,58 +791,30 @@ impl Vc {
                 return refused(400, e.code, error, &e.description, &headers);
             }
         };
-        let hides = self.shared.deps.mode.hides_step_ids();
-        let next =
-            |tx: &Transaction| return_address(&asked.base, tx, "", hides);
-        if let Some(error) = admitted.refused() {
-            let to = next(admitted.transaction());
-            let verdict = Verdict {
-                at_ms: bench.now_ms,
-                refused: error,
-                refused_description: admitted.refused_because(),
-                ..Verdict::default()
-            };
-            if let Err(e) = bench.record(admitted, verdict) {
-                return self.not_judged(&e);
+        let admitted = match bench.declined(admitted) {
+            Ok(admitted) => admitted,
+            Err(Ok(to)) => {
+                return sts_http::mark(taken(&to), codes::STS_VC_0037)
             }
-            return sts_http::mark(taken(&to), codes::STS_VC_0037);
-        }
-        let (admitted, judged) = {
-            let (bench, one) = (bench.clone(), realm::current());
-            let work = realm::run(one, async move {
-                let judged = bench.judge(&admitted).await;
-                (admitted, judged)
-            });
-            let pool = &self.shared.deps.threads.crypto;
-            match crate::family_kerberos::on_pool(pool, work).await {
-                Ok((admitted, Ok(judged))) => (admitted, judged),
-                Ok((_, Err(e))) => return self.not_judged(&e),
-                Err(e) => return self.not_judged(&VcError::new(e)),
-            }
+            Err(Err(e)) => return self.not_judged(&e),
         };
-        let to = next(admitted.transaction());
+        let (admitted, judged) = match self.judged(&bench, admitted).await {
+            Ok(judged) => judged,
+            Err(e) => return self.not_judged(&e),
+        };
         if let Some(id_token) = judged.id_token {
             let presented = judged.presented;
             return self
-                .self_issued(asked, &bench, admitted, id_token, presented, &to)
+                .self_issued(asked, &bench, admitted, id_token, presented)
                 .await;
         }
         match judged.presented {
             Some(Ok(presented)) => {
-                self.presentation(asked, &bench, admitted, &presented, &to)
-                    .await
+                self.presentation(asked, &bench, admitted, &presented).await
             }
             other => {
                 let why = other.and_then(Result::err).unwrap_or_default();
-                let mut checks = Checks::default();
-                checks.add("vp_token", false, why.clone());
-                let verdict = Verdict {
-                    at_ms: bench.now_ms,
-                    checks,
-                    ..Verdict::default()
-                };
-                let kept = bench.record(admitted, verdict);
-                if let Err(e) = kept {
+                if let Err(e) = bench.no_answer(admitted, &why) {
                     return self.not_judged(&e);
                 }
                 invalid(
@@ -738,6 +826,60 @@ impl Vc {
                 )
             }
         }
+    }
+
+    /// An answer judged, on the crypto pool.
+    async fn judged(
+        &self,
+        bench: &Arc<Bench>,
+        admitted: Admitted,
+    ) -> VcResult<(Admitted, Judged)> {
+        let (bench, one) = (bench.clone(), realm::current());
+        let work = realm::run(one, async move {
+            let judged = bench.judge(&admitted).await;
+            (admitted, judged)
+        });
+        let pool = &self.shared.deps.threads.crypto;
+        let done = crate::family_kerberos::on_pool(pool, work).await;
+        let (admitted, judged) = done.map_err(VcError::new)?;
+        Ok((admitted, judged?))
+    }
+
+    /// `answerDcApi()`: an answer the page of a sign-in posts, from the
+    /// Digital Credentials API. It is judged and kept, for that page to
+    /// come back for.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn answer_dc_api(
+        self: &Arc<Self>,
+        (base, prefix): (&str, &str),
+        (state, origin): (&str, &str),
+        response: &Json,
+    ) -> VcResult<Result<(), AnswerRefusal>> {
+        let bench = Arc::new(Bench::new(self, base, prefix).await?);
+        let admitted = answers!(bench, |answers| {
+            answers.admit_dc_api(state, origin, response).await
+        });
+        let admitted = match admitted {
+            Ok(admitted) => admitted,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let admitted = match bench.declined(admitted) {
+            Ok(admitted) => admitted,
+            Err(kept) => return kept.map(|_| Ok(())),
+        };
+        let (admitted, judged) = self.judged(&bench, admitted).await?;
+        match judged.presented {
+            Some(Ok(one)) => {
+                let verdict = verdict_of(&one, bench.now_ms);
+                let outcome = bench.holder(Some(&one));
+                bench.record(admitted, verdict, Some(outcome))?;
+            }
+            other => {
+                let why = other.and_then(Result::err).unwrap_or_default();
+                bench.no_answer(admitted, &why)?;
+            }
+        }
+        Ok(Ok(()))
     }
 
     /// The answer when this service could not judge one: nothing is
@@ -755,14 +897,29 @@ impl Vc {
         bench: &Bench,
         admitted: Admitted,
         presented: &Presented,
-        next: &str,
     ) -> Response {
         let format = format_of(admitted.transaction());
         let client_id = admitted.transaction().client_id.clone();
+        let signs_in = admitted.transaction().sign_in.is_some();
+        let outcome = signs_in.then(|| bench.holder(Some(presented)));
         let verdict = verdict_of(presented, bench.now_ms);
-        if let Err(e) = bench.record(admitted, verdict) {
-            return self.not_judged(&e);
-        }
+        let next = match bench.record(admitted, verdict, outcome.clone()) {
+            Ok(next) => next,
+            Err(e) => return self.not_judged(&e),
+        };
+        let nobody = match outcome.as_ref().map(Outcome::person) {
+            None => Some(
+                "it was made for a verification, which signs nobody in — a \
+                 wallet signs in at /authn/wallet."
+                    .to_string(),
+            ),
+            Some(Err(why)) => Some(format!(
+                "it was made to sign in, and {}",
+                why.sentence().text()
+            )),
+            // Its session records it, in the browser that comes back.
+            Some(Ok(_)) => None,
+        };
         let facts = presented.facts();
         tracing::info!(
             "oid4vp: a presentation of {format} was {}.",
@@ -806,24 +963,24 @@ impl Vc {
             }
             return invalid(presented.refusal_code(), &said);
         }
-        if !facts.sub.is_empty() {
+        if let Some(why) = nobody.filter(|_| !facts.sub.is_empty()) {
             let row = json!({
                 "presented": facts.sub,
                 "protocol": "OpenID4VP",
                 "method": format!("verifiable presentation ({format})"),
                 "client_id": client_id,
                 "applicationKind": "oid4vp-verifier",
-                "note": "A presentation that verified against every check \
-                    this Verifier makes. It started no session: it was made \
-                    for a verification, which signs nobody in — a wallet \
-                    signs in at /authn/wallet.",
+                "note": format!(
+                    "A presentation that verified against every check this \
+                     Verifier makes. It started no session: {why}"
+                ),
             });
             self.record(&asked.address, row).await;
         }
-        taken(next)
+        taken(&next)
     }
 
-    /// `answerSelfIssued()`, of a request that signs nobody in.
+    /// `answerSelfIssued()`.
     async fn self_issued(
         &self,
         asked: &Arrived,
@@ -831,7 +988,6 @@ impl Vc {
         admitted: Admitted,
         id_token: IdTokenReport,
         presented: Option<Result<Presented, String>>,
-        next: &str,
     ) -> Response {
         let tx = admitted.transaction().clone();
         let mut checks = id_token.checks.clone();
@@ -860,10 +1016,23 @@ impl Vc {
         }));
         verdict.checks = checks.clone();
         let ok = verdict.ok;
-        if let Err(e) = bench.record(admitted, verdict) {
-            return self.not_judged(&e);
+        let outcome = bench.self_issued(&tx, &id_token, presented.as_ref(), ok);
+        let signs_in = outcome.as_ref().is_some_and(|o| o.person().is_ok());
+        if let Some(Err(why)) = outcome.as_ref().map(Outcome::person) {
+            if ok {
+                tracing::info!(
+                    "{}oid4vp: a self-issued ID Token verified and signs \
+                     nobody in: {}",
+                    tag(why.code),
+                    why.sentence().text()
+                );
+            }
         }
-        if ok && !id_token.subject().is_empty() {
+        let next = match bench.record(admitted, verdict, outcome) {
+            Ok(next) => next,
+            Err(e) => return self.not_judged(&e),
+        };
+        if ok && !signs_in && !id_token.subject().is_empty() {
             let row = json!({
                 "presented": id_token.subject(),
                 "protocol": "SIOPv2",
@@ -894,11 +1063,11 @@ impl Vc {
                      close this page.",
                 )
             } else {
-                answer(303, "text/plain", &[("location", next)], "", true)
+                answer(303, "text/plain", &[("location", &next)], "", true)
             });
         }
         if ok {
-            return taken(next);
+            return taken(&next);
         }
         invalid(
             codes::STS_VC_0090,
@@ -1003,6 +1172,115 @@ impl Vc {
         .map_err(|why| (400, codes::STS_VC_0123, why))
     }
 
+    /// A request and its transaction, over the realm's settings and keys.
+    /// Its keys are made on the thread that asks, one of the crypto pool's.
+    async fn request(&self, new: NewRequest<'_>) -> VcResult<BuiltRequest> {
+        self.requests(async |requests| requests.build(new).await)
+            .await
+    }
+
+    async fn requests<T>(
+        &self,
+        work: impl AsyncFnOnce(&Requests<'_>) -> VcResult<T>,
+    ) -> VcResult<T> {
+        let settings = &self.shared.deps.settings;
+        let wanted = Wanted::of(self);
+        work(&Requests {
+            settings: &**settings,
+            config: wanted.config(settings),
+            formats_supported: dcql::formats_supported(
+                &self.algorithms,
+                &self.mdoc_verifier().cose_algs(),
+            ),
+            id_token_algs: self
+                .algorithms
+                .offered(&Registry::get().asymmetric_jose_names()),
+            keys: &AnswerKeys {
+                keys: &self.keys,
+                stores: &self.stores,
+            },
+            random: &self.random(),
+            stamp: &|id| id,
+        })
+        .await
+    }
+
+    fn keep(&self, tx: &Transaction, object: Option<String>) {
+        TransactionStore::put(&*self.stores, tx);
+        if let Some(object) = object {
+            self.stores.requests.set(
+                &tx.id,
+                json!({ "state": tx.state, "requestObject": object }),
+            );
+        }
+    }
+
+    /// The request a sign-in at this realm, or the enrolment of a key, asks
+    /// a wallet: signed, kept, and offered to the Digital Credentials API of
+    /// this origin too where it asks for a presentation.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn sign_in_request(
+        self: &Arc<Self>,
+        base: &str,
+        origin: &str,
+        self_issued: bool,
+        sign_in: NewSignIn,
+    ) -> VcResult<Transaction> {
+        let settings = self.shared.deps.settings.clone();
+        let prefix = vp_request::sign_in_client_id_prefix(&*settings);
+        // Its key set is made on first use, and what follows only reads it.
+        let alg = if X509_PREFIXES.contains(&prefix.as_str()) {
+            self.x509_algorithm()?
+        } else {
+            self.request_algorithm()?
+        };
+        self.keys.realm_key(&alg).await?;
+        let (me, one) = (self.clone(), realm::current());
+        let (base, origin) = (base.to_string(), origin.to_string());
+        let work = realm::run(one, async move {
+            let signer = me.signer(&base, &origin, &prefix)?;
+            let now_ms = now_ms();
+            let made = me
+                .request(NewRequest {
+                    base: &base,
+                    response_type: if self_issued {
+                        ResponseType::IdToken
+                    } else {
+                        ResponseType::VpToken
+                    },
+                    response_mode: ResponseMode::of(""),
+                    format: "",
+                    sign_in: Some(sign_in),
+                    signed: Some(signer.client.clone()),
+                    now_ms,
+                })
+                .await?;
+            let mut tx = made.transaction;
+            let object = made.request_object;
+            let object = object.map(|one| signer.sign(one)).transpose()?;
+            if !self_issued {
+                let client = signer.client.clone();
+                let asked = me
+                    .requests(async |requests| {
+                        let tx = &mut tx;
+                        requests.dc_api(tx, client, &origin, "", now_ms).await
+                    })
+                    .await?;
+                let request = signer.sign(asked)?;
+                let offered = tx.sign_in.as_mut();
+                if let Some(dc) = offered.and_then(|one| one.dc_api.as_mut()) {
+                    dc.request = request;
+                }
+            }
+            me.keep(&tx, object);
+            Ok(tx)
+        });
+        let pool = &self.shared.deps.threads.crypto;
+        crate::family_kerberos::on_pool(pool, work)
+            .await
+            .map_err(VcError::new)?
+    }
+
     /// `startVerification()`, and the answer of its operation.
     fn started(&self, asked: &Asked<'_>) -> Result<Json, Refused> {
         let settings = &self.shared.deps.settings;
@@ -1034,25 +1312,7 @@ impl Vc {
             .then(|| self.signer(base, origin, &prefix))
             .transpose()
             .map_err(failed)?;
-        let wanted = Wanted::of(self);
-        let made = Requests {
-            settings: &**settings,
-            config: wanted.config(settings),
-            formats_supported: dcql::formats_supported(
-                &self.algorithms,
-                &self.mdoc_verifier().cose_algs(),
-            ),
-            id_token_algs: self
-                .algorithms
-                .offered(&Registry::get().asymmetric_jose_names()),
-            keys: &AnswerKeys {
-                keys: &self.keys,
-                stores: &self.stores,
-            },
-            random: &self.random(),
-            stamp: &|id| id,
-        }
-        .build(NewRequest {
+        let made = self.request(NewRequest {
             base,
             response_type: match response_type.as_str() {
                 "id_token" => ResponseType::IdToken,
@@ -1064,24 +1324,16 @@ impl Vc {
             sign_in: None,
             signed: signer.as_ref().map(|one| one.client.clone()),
             now_ms: now_ms(),
-        })
+        });
         // Its keys are made on this thread, so it has nothing to wait for.
-        .now_or_never()
-        .unwrap_or_else(|| Err(VcError::new("the request was not built")))
-        .map_err(failed)?;
+        let made = made
+            .now_or_never()
+            .unwrap_or_else(|| Err(VcError::new("the request was not built")))
+            .map_err(failed)?;
         let mut tx = made.transaction;
         let object = match (made.request_object, &signer) {
-            (Some((header, payload)), Some(signer)) => {
-                let signed = signer.key.jws_here(header, &payload);
-                Some(signed.map_err(|e| {
-                    failed(VcError {
-                        message: format!(
-                            "the Request Object could not be signed: {e}"
-                        ),
-                        code: e.code.or(Some(codes::STS_VC_0155)),
-                        ..e
-                    })
-                })?)
+            (Some(object), Some(signer)) => {
+                Some(signer.sign(object).map_err(failed)?)
             }
             _ => None,
         };
@@ -1110,13 +1362,7 @@ impl Vc {
             wallet
         };
         tx.completion_uri = completion.clone();
-        TransactionStore::put(&*self.stores, &tx);
-        if let Some(object) = object {
-            self.stores.requests.set(
-                &tx.id,
-                json!({ "state": tx.state, "requestObject": object }),
-            );
-        }
+        self.keep(&tx, object);
         let wallet_url = format!("{wallet}?{query}");
         let request_uri = format!("{scheme}?{query}");
         let state = sts_oauth::js::encode_uri_component(&tx.state);

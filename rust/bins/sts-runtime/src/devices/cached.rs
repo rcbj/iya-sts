@@ -53,8 +53,9 @@ fn most(register: &Weak<Register>, key: &str) -> usize {
     usize::try_from(setting(register, key)).unwrap_or(0)
 }
 
-// Every realm's rows of a store.
-fn rows_of(
+/// Every realm's rows of a store.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn rows_of(
     store: &RealmMap<Json>,
     row: impl Fn(String, &str, &Json) -> Row,
 ) -> Vec<Row> {

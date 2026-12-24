@@ -830,6 +830,7 @@ async fn the_code_flow() {
             ciba: None,
             consents: None,
             offers: none_offered(),
+            kerberos: Default::default(),
             uma: Default::default(),
             fine: Arc::default(),
             servers: None,

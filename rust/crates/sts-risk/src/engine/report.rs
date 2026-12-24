@@ -11,7 +11,8 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::realm;
 use sts_credentials::js;
 use sts_store::risk::{
-    AssessmentFilter, GeographyAsk, History, Metrics, Place,
+    AssessmentFilter, AssessmentRow, GeographyAsk, History, Metrics, Page,
+    Place,
 };
 
 use super::assess::to_precision;
@@ -401,6 +402,33 @@ impl Engine {
                 json!({ "factor": js::num(factor) })
             })
         }))
+    }
+
+    /// A page of one person's assessments of the last `days`, the newest
+    /// first. A person with no subject has none: an empty one would ask for
+    /// everybody's.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn sign_ins_of(
+        &self,
+        subject: &str,
+        days: i64,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Page<AssessmentRow>, Refusal> {
+        if subject.is_empty() {
+            return Ok(Page::default());
+        }
+        let window = days.saturating_mul(DAY_MS);
+        let filter = AssessmentFilter {
+            since: self.ports.now_ms().saturating_sub(window),
+            subject: subject.to_string(),
+            limit,
+            offset,
+            ..AssessmentFilter::default()
+        };
+        let realm = realm::current_id();
+        let found = self.history().list_assessments(&realm, &filter).await;
+        found.map_err(Refusal::store)
     }
 
     /// `geography()`: the realm's people by place, of a window or of the

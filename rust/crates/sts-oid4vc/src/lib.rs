@@ -77,6 +77,7 @@ pub mod mdoc;
 pub mod mdoc_issue;
 pub mod multikey;
 pub mod offers;
+pub mod person_did;
 pub mod ports;
 pub mod proofs;
 pub mod properties;

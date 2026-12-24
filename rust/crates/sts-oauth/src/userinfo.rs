@@ -45,7 +45,7 @@
 //! request sent on THIS request (its `claims` and `claim` parameters are
 //! ignored rather than refused; the token's request is answered, through
 //! [`crate::requested_claims`], `verified_claims` among it), the Claims
-//! Providers, the `did` claim, a step-up
+//! Providers, a step-up
 //! requirement on this service's own resource (RFC 9470, off unless
 //! configured), FAPI 2.0 HTTP Signatures, opaque access tokens (#501, off
 //! by default: a handle is read as a foreign token), and a claim the

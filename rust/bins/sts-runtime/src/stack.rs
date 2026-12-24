@@ -1697,6 +1697,11 @@ impl Stack {
         // request as if a person held nothing.
         self.risk.ready()?;
         self.persistence.start().await?;
+        // Once the store is read back: the migrations and the restore take
+        // as long as they take.
+        let key = "persistence.statementTimeoutMs";
+        let ms = self.settings.value_of(key).as_int().max(0);
+        self.persistence.bound_statements(ms.unsigned_abs())?;
         // A VALUE BOUND TO ITS RECORD waits for every node of a cluster to
         // read one (`clusterReadsBoundEnvelopes()`). This runtime does not
         // read the members' versions yet, which Node answers with no: such
@@ -1774,6 +1779,7 @@ impl Stack {
             load: self.load.clone(),
             scheduler: Arc::downgrade(&self.scheduler),
             challenges: self.enroll.est.challenges(),
+            authn: self.signin.api.clone(),
         });
         if self.pki.set(authority).is_err() {
             tracing::debug!("pki: the authority was already made.");

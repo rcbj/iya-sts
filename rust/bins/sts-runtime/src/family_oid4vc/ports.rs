@@ -30,6 +30,7 @@ use sts_oid4vc::ports::{
 use sts_oid4vc::proofs::{
     AttesterKey, AttesterKeys, Attesters, HostedKeys, NamedKey,
 };
+use sts_oid4vc::siop::Proof;
 use sts_oid4vc::status::RevokedArtifacts;
 use sts_oid4vc::VcResult;
 use sts_pki::path::entry::Entry;
@@ -41,13 +42,11 @@ use sts_trust::material::Cert;
 use sts_trust::rules::Rules;
 
 use super::keys::Keys;
+use super::person_dids::{owner_in, subjects_in, PersonDids};
 use crate::family::FamilyDeps;
 use crate::trust::Trust;
 
 /// The people of the ambient realm.
-///
-/// No register of the DIDs people enrolled exists in this runtime, so
-/// nobody has proved one: a credential bound to a person's DID is refused.
 #[derive(Clone)]
 pub struct Directory {
     ports: Arc<DirectoryPorts>,
@@ -158,14 +157,28 @@ impl People for Directory {
             .disabled_state(username)
             .ne(&AccountLock::Enabled)
     }
-    fn proven(&self, _: &str) -> Vec<String> {
-        Vec::new()
+    fn proven(&self, username: &str) -> Vec<String> {
+        let all = subjects_in(&self.ports, username).unwrap_or_default();
+        all.into_iter()
+            .filter(|one| one.proof == Proof::Wallet)
+            .map(|one| one.subject)
+            .collect()
     }
-    fn enrolled(&self, _: &str) -> Vec<(String, Enrolment)> {
-        Vec::new()
+    fn enrolled(&self, username: &str) -> Vec<(String, Enrolment)> {
+        let all = subjects_in(&self.ports, username).unwrap_or_default();
+        all.into_iter()
+            .map(|one| {
+                let how = match one.proof {
+                    Proof::Realm => Enrolment::RealmKept,
+                    Proof::Issued => Enrolment::HandedOver,
+                    Proof::Wallet | Proof::Admin => Enrolment::Other,
+                };
+                (one.subject, how)
+            })
+            .collect()
     }
-    fn owner_of(&self, _: &str) -> String {
-        String::new()
+    fn owner_of(&self, did: &str) -> String {
+        owner_in(&self.ports, did)
     }
 }
 
@@ -185,15 +198,13 @@ impl KemRecipients for NoKem {
     }
 }
 
-/// The did:web identifiers published for people: none is held here.
-pub struct NoneHosted;
-
-impl HostedKeys for NoneHosted {
+/// The did:web identifiers published for people.
+impl HostedKeys for PersonDids {
     fn publishing(&self) -> bool {
-        false
+        PersonDids::publishing(self)
     }
-    fn proof_key(&self, _: &str) -> Option<Result<NamedKey, String>> {
-        None
+    fn proof_key(&self, kid: &str) -> Option<Result<NamedKey, String>> {
+        self.key(kid, true)
     }
 }
 
@@ -595,8 +606,10 @@ impl DidKeys for RealmKeys {
     }
 }
 
-/// The DIDs this realm answers for: its own. A person's is not held here.
+/// The DIDs this realm answers for: its own, and those it publishes for
+/// people.
 pub struct OwnDids {
+    pub(super) people: Arc<PersonDids>,
     pub base: String,
     pub did: RealmDid,
 }
@@ -609,8 +622,12 @@ impl RealmDids for OwnDids {
     async fn own_document(&self) -> VcResult<Json> {
         self.did.document(&self.base, super::now_ms()).await
     }
-    async fn hosted(&self, _: &str, _: &VersionAsked) -> Option<HostedDid> {
-        None
+    async fn hosted(
+        &self,
+        did: &str,
+        asked: &VersionAsked,
+    ) -> Option<HostedDid> {
+        self.people.named(did).map(|found| found.resolve(asked))
     }
 }
 
