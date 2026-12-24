@@ -61,7 +61,7 @@ impl Saml {
             get(move |request: axum::extract::Request| {
                 let (me, view) = (me.clone(), view.clone());
                 async move {
-                    let visit = me.browser.visit(&request);
+                    let visit = me.browser.visit(&request).await;
                     me.describe(&visit, path, title, &view(&visit))
                 }
             })

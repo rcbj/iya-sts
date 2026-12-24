@@ -324,6 +324,7 @@ fn world_at(product: bool, later_ms: i64) -> World {
             session_management: None,
             risk: None,
             claims: None,
+            shared_claims: None,
             clock: Arc::new(SystemClock),
         },
         &lifecycle,

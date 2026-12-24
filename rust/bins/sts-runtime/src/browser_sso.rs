@@ -11,6 +11,7 @@
 //! browser about to be sent off this service is asked first, where the
 //! setting says so, and `POST /authn/leaving` is its Continue.
 
+use std::future::Future;
 use std::sync::Arc;
 
 use axum::extract::Request as HttpRequest;
@@ -348,7 +349,7 @@ impl BrowserSso {
             axum::routing::post(move |request: HttpRequest| {
                 let me = me.clone();
                 async move {
-                    let visit = me.visit(&request);
+                    let visit = me.visit(&request).await;
                     visit.finish(me.continued(&visit))
                 }
             })
@@ -356,9 +357,29 @@ impl BrowserSso {
         )
     }
 
-    /// The request, with nothing done about its session yet.
+    /// The request, with nothing done about its session yet but that the
+    /// account chosen for it is the one it is read as.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn visit(&self, request: &HttpRequest) -> Visit {
+    pub fn visit<'a>(
+        &'a self,
+        request: &HttpRequest,
+    ) -> impl Future<Output = Visit> + Send + 'a {
+        // Read before anything is waited for: a request's body cannot be
+        // held across a wait.
+        let mut visit = self.passing(request);
+        async move {
+            let sessions = &self.deps().sessions;
+            sessions.spend_account_ticket(&mut visit.request).await;
+            let query = visit.request.url.split_once('?').map(|(_, q)| q);
+            visit.query = query.unwrap_or_default().to_string();
+            visit
+        }
+    }
+
+    /// A request that is only sent on: the ticket of a chosen account it may
+    /// carry is for another address, and is not spent.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn passing(&self, request: &HttpRequest) -> Visit {
         let http = &self.deps().http;
         let found = request.extensions();
         let over_tls = found.get::<sts_http::cookie_wire::OverTls>().is_some();
@@ -375,7 +396,7 @@ impl BrowserSso {
             let held = headers.get(name).and_then(|v| v.to_str().ok());
             held.unwrap_or("").to_string()
         };
-        let mut session = Request {
+        let session = Request {
             cookie: text("cookie"),
             user_agent: text("user-agent"),
             skipped: text("secure-session-skipped"),
@@ -384,11 +405,9 @@ impl BrowserSso {
             ..Request::default()
         };
         session.accounts.lock().response_open = true;
-        self.deps().sessions.spend_account_ticket(&mut session);
-        let query = session.url.split_once('?').map_or("", |(_, q)| q);
         Visit {
             method: request.method().to_string(),
-            query: query.to_string(),
+            query: raw_query.clone(),
             path,
             raw_query,
             base: sts_authn_api::router::base_of(

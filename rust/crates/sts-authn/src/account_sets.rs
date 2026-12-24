@@ -43,6 +43,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use serde_json::{json, Value};
+use sts_cluster::scheduler::{release_unless_committed, ClaimRefused, Claims};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm;
@@ -66,6 +67,11 @@ pub const SETS_HANDLE: &str = "authn.accountSets";
 pub const TICKETS_HANDLE: &str = "authn.accountTickets";
 /// How long a ticket lives: the redirect it rides on is followed at once.
 const TICKET_TTL_MS: f64 = 2.0 * 60.0 * 1000.0;
+/// The claim a ticket is spent under, by whichever node is asked first.
+const TICKET_CLAIM: &str = "authn.account-ticket";
+/// How long after its ticket's end a claim stands: a node may still hold the
+/// row then, by its own clock.
+const CLAIM_MARGIN_MS: f64 = 60.0 * 1000.0;
 /// How many ended sids and forgotten keys a row keeps for the merge.
 const MERGE_MEMORY: usize = 40;
 const DAY_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
@@ -126,6 +132,9 @@ pub struct AccountSets {
     tickets: RealmMap<Value>,
     settings: Arc<dyn Settings>,
     clock: Arc<dyn Clock>,
+    /// The claims every node shares; `None` for one process that shares its
+    /// tickets with nobody.
+    claims: Option<Arc<dyn Claims>>,
     // realm: forgotten with it.
     passes: Mutex<HashMap<String, Pass>>,
 }
@@ -165,6 +174,7 @@ impl AccountSets {
     pub fn new(
         settings: Arc<dyn Settings>,
         clock: Arc<dyn Clock>,
+        claims: Option<Arc<dyn Claims>>,
         lifecycle: &Arc<RealmLifecycle>,
         handles: &Arc<StoreHandles>,
     ) -> AccountSets {
@@ -181,11 +191,13 @@ impl AccountSets {
         let mut tickets = StoreSpec::persisted(TICKETS_HANDLE);
         tickets.retain = Retain::Age;
         tickets.expires_at = Some(expiry_field(Some("expires"), 1.0));
+        tickets.spent_by = claims.is_some().then_some(TICKET_CLAIM);
         AccountSets {
             sets: RealmMap::new(lifecycle, handles, spec),
             tickets: RealmMap::new(lifecycle, handles, tickets),
             settings,
             clock,
+            claims,
             passes: Mutex::new(HashMap::new()),
         }
     }
@@ -655,22 +667,37 @@ impl AccountSets {
         )
     }
 
-    /// `spendTicket(ticket)`: deleted whatever it held, answered only while
-    /// it has not expired.
+    /// `spendTicket(ticket)`: what it held, where it has not expired and
+    /// this is the first request, at any node, to spend it. One that could
+    /// not be proved unspent chooses nobody.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn spend_ticket(&self, ticket: &str) -> Option<Value> {
-        if ticket.is_empty() {
+    pub async fn spend_ticket(&self, ticket: &str) -> Option<Value> {
+        let row = self.tickets_here().get(ticket)?;
+        let left = js::number(row.get("expires")) - self.clock.now_ms();
+        let is_live = left > 0.0;
+        if !is_live {
+            // Spent by nobody: past its life.
+            self.tickets_here().evict(ticket);
             return None;
         }
-        let view = self.tickets_here();
-        let row = view.get(ticket);
-        view.delete(ticket);
-        let row = row.filter(|r| js::truthy(Some(r)))?;
-        if js::number(row.get("expires")) > self.clock.now_ms() {
-            Some(row)
-        } else {
-            None
+        if let Some(claims) = &self.claims {
+            let realm = realm::current_id();
+            let ttl = left + CLAIM_MARGIN_MS;
+            match claims.claim(TICKET_CLAIM, ticket, &realm, ttl).await {
+                Ok(claim) => release_unless_committed(claims, &claim),
+                Err(ClaimRefused::Held) => return None,
+                Err(ClaimRefused::Store(why)) => {
+                    tracing::error!(
+                        "{}authn: an account selection ticket could not be \
+                         proved unspent ({why}), so it is ignored.",
+                        tag(codes::STS_AUTHN_0346)
+                    );
+                    return None;
+                }
+            }
         }
+        // Of two requests of one process, the one that takes it away has it.
+        self.tickets_here().delete(ticket).then_some(row)
     }
 
     /// `stripTicket(req)` over an address: the address without the
