@@ -369,6 +369,46 @@ impl DirectoryPorts {
         self.write(name, attribute, values)
     }
 
+    /// One attribute's values as `change` makes them of the ones the entry
+    /// holds at the write, so a value written in between is not lost:
+    /// `None` where it asks for no write, `false` where nobody has the name.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn change_attribute(
+        &self,
+        name: &str,
+        attribute: &str,
+        change: &mut dyn FnMut(&[String]) -> Option<Vec<String>>,
+    ) -> Hook<Option<bool>> {
+        let Some((realm, key, _)) = self.person(name) else {
+            return Ok(Some(false));
+        };
+        let stamp = chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string();
+        let attribute = attribute.to_ascii_lowercase();
+        let mut answer = Some(false);
+        self.directory.update_entry(&realm, &key, &mut |held| {
+            let mut entry = held?.clone();
+            let now = entry.attributes.get(&attribute);
+            let Some(rows) = change(now.map_or(&[], Vec::as_slice)) else {
+                answer = None;
+                return None;
+            };
+            if rows.is_empty() {
+                entry.attributes.shift_remove(&attribute);
+            } else {
+                entry.attributes.insert(attribute.clone(), rows);
+            }
+            entry
+                .attributes
+                .insert("modifytimestamp".into(), vec![stamp.clone()]);
+            answer = Some(true);
+            Some(Some(entry))
+        });
+        if answer == Some(true) {
+            self.persistence.directory_changed(Some(&key));
+        }
+        Ok(answer)
+    }
+
     /// Several attributes of a person's entry in one write, so no reader and
     /// no other node sees half of the change.
     #[tracing::instrument(level = "trace", skip_all)]
@@ -807,6 +847,15 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
         let done =
             self.write(name, "stsWebauthnCredential", Some(values.to_vec()))?;
         Ok(json!({ "ok": done }))
+    }
+
+    fn change_webauthn(
+        &self,
+        name: &str,
+        change: &mut dyn FnMut(&[String]) -> Option<Vec<String>>,
+    ) -> Hook<Option<Json>> {
+        self.change_attribute(name, "stsWebauthnCredential", change)
+            .map(|written| written.map(|ok| json!({ "ok": ok })))
     }
 
     fn read_recovery_pending(&self, name: &str) -> Hook<Option<String>> {

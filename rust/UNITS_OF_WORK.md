@@ -307,9 +307,12 @@ refuses a bare `tokio::spawn` in a crate that writes:
 `outside()`, `checkpoint()` and remote intents keep Node's meaning: commit what
 is written, make the call with no unit open, continue in a new unit.
 
-`outside()` and `step()` are awaited by the request's own task, never by work
-on a crypto thread: the commit waits for that work, so it would wait for
-itself. The console's acts (`Handler::Family`) run on one.
+`outside()` and `step()` are awaited by the request's own task or by the work
+it handed to a blocking thread and waits for (`Shared::waiting()`): a commit
+waits for the operation's work on other threads, and not for the one that asks
+for the commit, which writes nothing meanwhile and goes on in the new unit
+(`Membership` in `unit.rs`). Never by work on a crypto thread, which would keep
+that thread for as long as a partner takes.
 
 ### 5.7 A bulk operation
 

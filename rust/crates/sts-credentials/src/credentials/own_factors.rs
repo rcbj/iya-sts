@@ -203,18 +203,38 @@ impl Credentials {
         Verdict::of(json!({ "ok": true, "username": name }))
     }
 
-    fn write_keys(&self, name: &str, keys: &[Json]) -> Result<(), Verdict> {
-        let Some(directory) = &self.d.directory else {
-            return Err(no_store());
-        };
-        let rows: Vec<String> = keys.iter().map(Json::to_string).collect();
-        let written = directory.replace_webauthn(name, &rows);
-        written.map(|_| ()).map_err(|e| {
+    /// A person's keys changed in one write over the keys held at that
+    /// write, so one enrolled or removed in between is neither lost nor
+    /// brought back. `change` may run again, and asks no store anything;
+    /// its `Err` writes nothing.
+    fn change_keys_or<T>(
+        &self,
+        name: &str,
+        mut change: impl FnMut(&[Json]) -> Result<(T, Vec<Json>), Verdict>,
+    ) -> Result<T, Verdict> {
+        let mut out = Err(no_store());
+        let written = self.change_keys(name, &mut |held| match change(held) {
+            Ok((done, keys)) => {
+                out = Ok(done);
+                Some(keys)
+            }
+            Err(refusal) => {
+                out = Err(refusal);
+                None
+            }
+        });
+        written.map_err(|e| {
             errors(
                 codes::STS_AUTHN_0068,
                 format!("The credential store refused the write: {e}"),
             )
-        })
+        })?;
+        out
+    }
+
+    /// Every key a person holds, removed; answers which they were.
+    fn take_every_key(&self, name: &str) -> Result<Vec<Json>, Verdict> {
+        self.change_keys_or(name, |held| Ok((held.to_vec(), Vec::new())))
     }
 
     /// `removeKey(username, credentialId, { lost })`: never the only way in,
@@ -231,37 +251,50 @@ impl Credentials {
             return no_store();
         }
         let name = trimmed(username);
-        let keys = self.keys_of(&name);
-        let held = keys.len();
-        let kept: Vec<Json> = keys
-            .into_iter()
-            .filter(|one| id_of(one) != credential_id)
-            .collect();
-        if kept.len() == held {
-            return errors(
+        let without = |held: &[Json]| {
+            let kept: Vec<Json> = held
+                .iter()
+                .filter(|one| id_of(one) != credential_id)
+                .cloned()
+                .collect();
+            if kept.len() < held.len() {
+                return Ok(kept);
+            }
+            Err(errors(
                 codes::STS_AUTHN_0069,
                 format!("No security key of that id is enrolled for {name}."),
-            );
-        }
-        let is_way_in = self.d.policies.key_use_allowed("primary");
-        let still = kept
-            .iter()
-            .any(|one| !js::truthy_opt(one.get("possiblyReplacedBy")));
-        if is_way_in && !lost && !self.has_password(&name) && !still {
-            return errors(
-                codes::STS_AUTHN_0070,
-                format!(
-                    "That is the only way {name} can sign in — there is no \
-                     password and no other passkey. Set a password first, or \
-                     enrol another key."
-                ),
-            );
-        }
-        if let Err(refusal) = self.write_keys(&name, &kept) {
+            ))
+        };
+        if let Err(refusal) = without(&self.keys_of(&name)) {
             return refusal;
         }
+        // Asked before the write, which holds the entry.
+        let needs_one = self.d.policies.key_use_allowed("primary")
+            && !lost
+            && !self.has_password(&name);
+        let remaining = self.change_keys_or(&name, |held| {
+            let kept = without(held)?;
+            let still = kept
+                .iter()
+                .any(|one| !js::truthy_opt(one.get("possiblyReplacedBy")));
+            if needs_one && !still {
+                return Err(errors(
+                    codes::STS_AUTHN_0070,
+                    format!(
+                        "That is the only way {name} can sign in — there is \
+                         no password and no other passkey. Set a password \
+                         first, or enrol another key."
+                    ),
+                ));
+            }
+            Ok((kept.len(), kept))
+        });
+        let remaining = match remaining {
+            Ok(remaining) => remaining,
+            Err(refusal) => return refusal,
+        };
         tracing::info!("credentials: a passkey was removed for {name}.");
-        Verdict::of(json!({ "ok": true, "remaining": kept.len() }))
+        Verdict::of(json!({ "ok": true, "remaining": remaining }))
     }
 
     /// `removePrimaryKeys(username)`: every passkey, refused where a person
@@ -292,9 +325,12 @@ impl Credentials {
                 ),
             );
         }
-        if let Err(refusal) = self.write_keys(&name, &[]) {
-            return Verdict::coded(codes::STS_AUTHN_0163, refusal.value);
-        }
+        let keys = match self.take_every_key(&name) {
+            Ok(keys) => keys,
+            Err(refusal) => {
+                return Verdict::coded(codes::STS_AUTHN_0163, refusal.value);
+            }
+        };
         tracing::info!(
             "credentials: {} passkey(s) of {name} were removed; they sign in \
              with their password now.",
@@ -390,7 +426,7 @@ impl Credentials {
             }
         };
         if !keys.is_empty() {
-            self.write_keys(name, &[])?;
+            let keys = self.take_every_key(name)?;
             gone["keys"] = keys.iter().map(key_summary).collect();
         }
         if totp {
@@ -476,24 +512,28 @@ impl Credentials {
             );
         }
         let name = trimmed(username);
-        let mut keys = self.keys_of(&name);
-        let Some(found) = keys.iter_mut().find(|k| id_of(k) == credential_id)
-        else {
-            return errors(
-                codes::STS_AUTHN_0299,
-                format!("No passkey of that id is registered for {name}."),
-            );
+        let renamed = self.change_keys_or(&name, |held| {
+            let mut keys = held.to_vec();
+            let found = keys.iter_mut().find(|k| id_of(k) == credential_id);
+            let Some(found) = found else {
+                return Err(errors(
+                    codes::STS_AUTHN_0299,
+                    format!("No passkey of that id is registered for {name}."),
+                ));
+            };
+            let previous = key_name(found);
+            let now = if wanted.is_empty() {
+                default_key_name(found)
+            } else {
+                wanted.to_string()
+            };
+            found["label"] = json!(now);
+            Ok(((now, previous), keys))
+        });
+        let (now, previous) = match renamed {
+            Ok(names) => names,
+            Err(refusal) => return refusal,
         };
-        let previous = key_name(found);
-        let now = if wanted.is_empty() {
-            default_key_name(found)
-        } else {
-            wanted.to_string()
-        };
-        found["label"] = json!(now);
-        if let Err(refusal) = self.write_keys(&name, &keys) {
-            return refusal;
-        }
         tracing::info!("credentials: a passkey of {name} was renamed.");
         Verdict::of(json!({ "ok": true, "label": now, "previous": previous }))
     }

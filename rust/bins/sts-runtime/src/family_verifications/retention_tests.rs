@@ -6,17 +6,25 @@
 
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings;
+use sts_store::persistence::{LiveDirectory as _, MemoryDirectory};
 
 use super::*;
+use crate::admin_api::{Database, Engine};
+use crate::stack::Stack;
 
 const NOW: i64 = 1_830_000_000_000; // 2027-12-28
 
 fn due(days: i64) -> Due {
+    due_over(days, Arc::default())
+}
+
+fn due_over(days: i64, live: Arc<MemoryDirectory>) -> Due {
     let handles = StoreHandles::new();
     let lifecycle = crate::devices::tests_lifecycle();
     let settings = Settings::new(json!({ SETTING: days }), Default::default());
     Due {
         rows: RealmMap::new(&lifecycle, &handles, StoreSpec::memory()),
+        people: LiveIndex::new(live),
         settings: Arc::new(settings),
     }
 }
@@ -46,23 +54,26 @@ fn entry(raw: &[Json]) -> Option<Arc<StoredEntry>> {
 }
 
 fn wrote(
-    due: &Due,
+    (due, live): &(Due, Arc<MemoryDirectory>),
     before: Option<Arc<StoredEntry>>,
     after: Option<Arc<StoredEntry>>,
 ) {
     let key = "uid=ann,ou=users,dc=x".to_string();
+    live.apply_entry("default", &key, after.as_deref().cloned());
     due.wrote("default", &[EntryWrite { key, before, after }]);
 }
 
 #[test]
 fn a_row_follows_the_entry_and_goes_with_it() {
-    let due = due(0);
+    let live = Arc::<MemoryDirectory>::default();
+    let both_of = (due_over(0, live.clone()), live);
+    let due = &both_of.0;
     let rows = due.rows.in_realm("default");
     let both = entry(&[
         record("a", "2027-05-06T00:00:00Z"),
         record("b", "2027-03-04T00:00:00Z"),
     ]);
-    wrote(&due, None, both.clone());
+    wrote(&both_of, None, both.clone());
     let row = rows.get("urn:uuid:u-1").unwrap();
     assert_eq!(row["day"], "2027-03-04", "the oldest of the two");
     let shard = row["shard"].as_u64().unwrap();
@@ -93,7 +104,7 @@ fn a_row_follows_the_entry_and_goes_with_it() {
         ],
     );
     assert!(rows.has("urn:uuid:u-1"));
-    wrote(&due, both, None);
+    wrote(&both_of, both, None);
     assert!(!rows.has("urn:uuid:u-1"));
 }
 
@@ -127,7 +138,11 @@ fn nothing_is_filed_where_no_run_will_look() {
     let due = due(30);
     let rows = due.rows.in_realm("default");
     let old = [record("a", "2026-02-03T00:00:00Z")];
-    due.file(&rows, "s", "ann", &old, NOW);
+    let held = Holder {
+        username: "ann".into(),
+        oldest: ida::oldest_evidence(&old),
+    };
+    due.file(&rows, "s", &held, NOW);
     assert_eq!(rows.get("s").unwrap()["day"], day_of(NOW - 30 * DAY_MS));
     assert_eq!(
         rows.get("s").unwrap()["verified"],
@@ -154,12 +169,25 @@ fn evidence_goes_and_what_a_claim_stands_on_stays() {
     assert_eq!(after[1], held[1]);
 }
 
+/// One run of the job in the default realm.
+async fn run(stack: &Stack) -> Json {
+    let mut jobs = stack.families.jobs().into_iter();
+    let job = jobs.find(|job| job.id == JOB).unwrap();
+    let context = RunContext {
+        realm: "default".into(),
+        run_id: "one".into(),
+        trigger: "test".into(),
+        params: Json::Null,
+        still_owner: Arc::new(|| true),
+        now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis() as f64),
+    };
+    job.run.unwrap()(context).await.unwrap()
+}
+
 /// Whoever was written while nobody followed the entries (a store read back,
 /// a service from before the index) is filed by the realm's first run.
 #[tokio::test(flavor = "multi_thread")]
 async fn who_was_written_before_anybody_followed_is_filed_by_the_first_run() {
-    use sts_store::persistence::LiveDirectory as _;
-
     let operator = json!({ "persistence": { "mode": "memory" } });
     let stack = crate::admin_api::first_start::tests::started(operator).await;
     stack.scheduler.stop();
@@ -178,22 +206,153 @@ async fn who_was_written_before_anybody_followed_is_filed_by_the_first_run() {
     let store = stack.handles.handle_for(HANDLE).unwrap();
     let row = || store.access.read("default", "urn:uuid:u-1");
     assert_eq!(row(), None);
-    let run = || async {
-        let mut jobs = stack.families.jobs().into_iter();
-        let job = jobs.find(|job| job.id == JOB).unwrap();
-        let context = RunContext {
-            realm: "default".into(),
-            run_id: "one".into(),
-            trigger: "test".into(),
-            params: Json::Null,
-            still_owner: Arc::new(|| true),
-            now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis() as f64),
-        };
-        job.run.unwrap()(context).await.unwrap()
-    };
-    let first = run().await;
+    let first = run(&stack).await;
     assert_eq!(first["backfilled"], 1);
     assert_eq!(row().unwrap()["username"], "ann");
-    assert_eq!(run().await["backfilled"], 0);
+    assert_eq!(run(&stack).await["backfilled"], 0);
     stack.stop().await;
+}
+
+const PEOPLE: usize = 300;
+
+fn dn_of(stack: &Stack, n: usize) -> String {
+    let base = stack.registry.base_dn_of(&stack.registry.default_realm());
+    format!("uid=held{n},ou=users,{base}")
+}
+
+/// A person whose oldest evidence is of this time.
+fn person(stack: &Stack, n: usize, time: &str) -> StoredEntry {
+    let mut one = (*entry(&[record("a", time)]).unwrap()).clone();
+    one.dn = dn_of(stack, n);
+    for (name, value) in [
+        ("objectclass", "inetOrgPerson".to_string()),
+        ("uid", format!("held{n}")),
+        ("entryuuid", format!("0000-{n}")),
+    ] {
+        one.attributes.insert(name.to_string(), vec![value]);
+    }
+    one
+}
+
+/// One entry written as a door writes it: an operation of its own, told to
+/// whoever follows the entries.
+async fn write(at: &Stack, one: StoredEntry) {
+    let key = one.dn.to_lowercase();
+    let work = async {
+        at.directory
+            .update_entry("default", &key, &mut |_| Some(Some(one.clone())));
+        at.persistence.directory_changed(Some(&key));
+    };
+    let ended = at.units.run("a person", work, |()| true).await;
+    assert!(matches!(ended, Ended::Committed(())), "{key}");
+}
+
+/// The job files everybody at `runs` while `writes` writes some of them,
+/// each once and at any moment of the run; then each row is of the entry
+/// that stands, at both.
+async fn filed_while_written(runs: &Stack, writes: &Stack) {
+    let settle = || async {
+        for _ in 0..2 {
+            for at in [runs, writes] {
+                at.persistence.flush().await.unwrap();
+                let read = at.persistence.caught_up(unit::time()).await;
+                read.unwrap();
+            }
+        }
+    };
+    for n in 0..PEOPLE {
+        let one = person(writes, n, "2027-06-01T00:00:00Z");
+        write(writes, one).await;
+    }
+    settle().await;
+    let store = runs.handles.handle_for(HANDLE).unwrap();
+    for round in 0..8 {
+        // The realm's first run again, with nobody filed.
+        for (key, _) in store.access.dump("default") {
+            store.access.write("default", &key, None).unwrap();
+        }
+        settle().await;
+        let month = round + 1;
+        let time = format!("2027-0{month}-02T00:00:00Z");
+        let writing = async {
+            for n in (0..PEOPLE).step_by(7).rev() {
+                let one = person(writes, n, &time);
+                write(writes, one).await;
+                if n % 3 == 0 {
+                    writes.persistence.flush().await.unwrap();
+                }
+                tokio::task::yield_now().await;
+            }
+            writes.persistence.flush().await.unwrap();
+        };
+        let (ran, ()) = tokio::join!(run(runs), writing);
+        settle().await;
+        assert_eq!(ran["backfilled"], PEOPLE, "round {round}");
+        for (node, at) in [("runs", runs), ("writes", writes)] {
+            let store = at.handles.handle_for(HANDLE).unwrap();
+            for n in 0..PEOPLE {
+                let key = dn_of(at, n).to_lowercase();
+                let held = at.directory.row("default", &key).unwrap();
+                let subject = format!("urn:uuid:0000-{n}");
+                let row = store.access.read("default", &subject);
+                let row = row.unwrap_or(Json::Null);
+                let records = &held.attributes["stsidaverification"][0];
+                let records = ida::records_of(records, "");
+                let oldest = ida::oldest_evidence(&records);
+                let told = format!("at {node}, round {round}, person {n}");
+                assert_eq!(row["verified"], json!(oldest), "{told}");
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_written_while_the_job_files_them_has_the_later_row() {
+    for atomic in [false, true] {
+        let stack = crate::admin_api::first_start::tests::started(json!({
+            "persistence": { "mode": "memory", "atomicUnits": atomic },
+        }))
+        .await;
+        stack.scheduler.stop();
+        filed_while_written(&stack, &stack).await;
+        stack.stop().await;
+    }
+}
+
+/// The same with the job at one node and the writer at another, of one
+/// database.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_written_at_another_node_has_the_later_row() {
+    let drawn = sts_crypto::random::random_uuid().unwrap();
+    let kek = std::env::temp_dir().join(format!("sts-ida-kek-{drawn}"));
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    for (engine, mode) in
+        [(Engine::Postgres, "postgres"), (Engine::Mariadb, "mariadb")]
+    {
+        for atomic in [false, true] {
+            let Some(own) = Database::new(engine).await else {
+                continue;
+            };
+            let node = |name: &str| {
+                crate::admin_api::first_start::tests::started(json!({
+                    "persistence": { "mode": mode, "databaseUrl": own.url,
+                        "atomicUnits": atomic,
+                        "databaseTlsRejectUnauthorized": false },
+                    "global": { "publicBaseUrl": "https://sts.example" },
+                    "cluster": { "mode": "active-active", "nodeName": name },
+                    "keys": { "source": "persisted", "kekProvider": "file",
+                              "kekFile": kek.to_str().unwrap() },
+                }))
+            };
+            let one = node("one").await;
+            let two = node("two").await;
+            one.scheduler.stop();
+            two.scheduler.stop();
+            eprintln!("{mode}, units {atomic}");
+            filed_while_written(&one, &two).await;
+            one.stop().await;
+            two.stop().await;
+        }
+    }
+    std::fs::remove_file(kek).unwrap();
 }

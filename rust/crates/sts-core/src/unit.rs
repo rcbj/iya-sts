@@ -463,6 +463,8 @@ tokio::task_local! {
     /// Set while the operation waits for somebody outside ([`waiting`]):
     /// it has no turn to give up a second time.
     static AWAY: ();
+    /// The work on another thread the caller is ([`carried`]).
+    static MEMBERSHIP: Arc<Membership>;
 }
 
 /// A TURN AT SOMETHING ONE OPERATION AT A TIME WORKS ON, which it gives up
@@ -984,6 +986,11 @@ async fn end_savepoint(
 /// (5.7): the end of one step of a bulk operation. A refusal undid this
 /// step alone; the steps before it stand, and the operation says whether it
 /// stops or passes over the item. Outside a unit there is nothing to do.
+///
+/// It may be work on another thread that asks ([`carried`]): that thread
+/// writes nothing while it waits here, so the step does not wait for it, nor
+/// for whoever waits for it, and both are the new unit's. Any other work of
+/// the operation is waited for.
 #[tracing::instrument(level = "debug", skip_all)]
 pub async fn step() -> Result<(), Refusal> {
     let Some(scope) = scope() else {
@@ -1000,6 +1007,11 @@ pub async fn step() -> Result<(), Refusal> {
     }
     let unit = std::mem::replace(&mut *lock(&scope.now), Unit::new(None));
     scope.steps.fetch_add(1, Ordering::Relaxed);
+    let mut asking = Membership::asking(&scope);
+    while let Some(one) = asking {
+        one.join(&scope.unit());
+        asking = one.under.clone();
+    }
     let units = scope.units.clone();
     let ended = units.end(&scope, unit).await;
     *lock(&scope.held.time) = Time::default();
@@ -1338,15 +1350,56 @@ pub fn within<T: Send + 'static>(
 /// Runs something with the operation around it, once.
 pub type Around = Box<dyn FnOnce(&mut dyn FnMut()) + Send>;
 
+/// A piece of work on another thread that its unit waits for.
+struct Membership {
+    /// The operation it is work of.
+    of: Weak<Scope>,
+    ended: Mutex<Option<oneshot::Sender<()>>>,
+    /// The work that handed this over and waits for it.
+    under: Option<Arc<Membership>>,
+}
+
+impl Membership {
+    // Hot path (every piece of work on another thread): no span.
+    fn begun(scope: &Arc<Scope>) -> Arc<Membership> {
+        let one = Arc::new(Membership {
+            of: Arc::downgrade(scope),
+            ended: Mutex::default(),
+            under: Membership::asking(scope),
+        });
+        one.join(&scope.unit());
+        one
+    }
+
+    /// The work of this operation the caller is. An operation begun by
+    /// another's work is not that work's: `None`.
+    fn asking(scope: &Arc<Scope>) -> Option<Arc<Membership>> {
+        let one = MEMBERSHIP.try_with(Clone::clone).ok()?;
+        std::ptr::eq(one.of.as_ptr(), Arc::as_ptr(scope)).then_some(one)
+    }
+
+    /// Is a member of this unit, and no longer of the one it was in.
+    fn join(&self, unit: &Unit) {
+        let (tx, done) = oneshot::channel();
+        lock(&unit.members).push(Member { stop: None, done });
+        self.told(Some(tx));
+    }
+
+    fn told(&self, next: Option<oneshot::Sender<()>>) {
+        let was = std::mem::replace(&mut *lock(&self.ended), next);
+        if was.is_some_and(|tx| tx.send(()).is_err()) {
+            tracing::debug!("units: work outlived its operation.");
+        }
+    }
+}
+
 /// Says that a piece of work has ended, however it did: run, panicked, or
 /// taken back before a thread had it.
-struct Told(Option<oneshot::Sender<()>>);
+struct Told(Arc<Membership>);
 
 impl Drop for Told {
     fn drop(&mut self) {
-        if self.0.take().is_some_and(|tx| tx.send(()).is_err()) {
-            tracing::debug!("units: work outlived its operation.");
-        }
+        self.0.told(None);
     }
 }
 
@@ -1364,15 +1417,15 @@ pub fn carried() -> Option<Around> {
     let Some(scope) = scope() else {
         return around;
     };
-    let (tx, done) = oneshot::channel();
-    let told = Told(Some(tx));
-    lock(&scope.unit().members).push(Member { stop: None, done });
+    let told = Told(Membership::begun(&scope));
     Some(Box::new(move |work| {
+        let member = told.0.clone();
         let _told = told;
-        SCOPE.sync_scope(Some(scope), || match around {
+        let work = || match around {
             Some(around) => around(work),
             None => work(),
-        });
+        };
+        SCOPE.sync_scope(Some(scope), || MEMBERSHIP.sync_scope(member, work));
     }))
 }
 

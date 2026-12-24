@@ -723,3 +723,7 @@ impl AccountPorts for Account {
 #[cfg(test)]
 #[path = "family_account_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "family_account/keys_at_once_tests.rs"]
+mod keys_at_once_tests;

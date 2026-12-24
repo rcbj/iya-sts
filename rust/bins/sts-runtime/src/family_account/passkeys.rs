@@ -455,7 +455,7 @@ impl Account {
             .into_iter()
             .find(|key| key["credentialId"] == json!(id))
             .unwrap_or(Json::Null);
-        let gone = self.remove_key(who, &id);
+        let gone = self.shared.deps.credentials.remove_key(who, &id, false);
         if !gone.ok() {
             let code = gone.code.unwrap_or(codes::STS_PORTAL_0037);
             let or = "The passkey could not be removed.";
@@ -491,7 +491,7 @@ impl Account {
         use sts_mgmt_api::account::AccountPorts;
         let who = asked.who();
         let (id, label) = (asked.said("credentialId"), asked.said("label"));
-        let named = self.rename_key(who, &id, &label);
+        let named = self.shared.deps.credentials.rename_key(who, &id, &label);
         let row = &named.value;
         if !named.ok() {
             let code = named.code.unwrap_or(codes::STS_PORTAL_0245);

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! WHAT THE CREDENTIAL STORE'S CRATE DOES NOT DO YET, over the same
-//! directory port it writes through: an authenticator app removed, a
-//! passkey removed or renamed, and what a passkey is in words. Each is a
+//! directory port it writes through: an authenticator app removed, and what
+//! a passkey is in words. Each is a
 //! method of `common/credentials.ts` and belongs in `sts-credentials`,
 //! which replaces it here when it has it.
 
@@ -11,19 +11,13 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_credentials::credentials::Credentials;
 use sts_credentials::ports::CredentialDirectory;
-use sts_credentials::webauthn::enrolment::{
-    default_key_name, is_user_handle, key_name, lane_user,
-};
+use sts_credentials::webauthn::enrolment::{is_user_handle, lane_user};
 use sts_credentials::Verdict;
 
 use super::Account;
 
 fn refused(code: ErrorCode, why: String) -> Verdict {
     Verdict::coded(code, json!({ "ok": false, "errors": [why] }))
-}
-
-fn id_of(key: &Json) -> &str {
-    key["credentialId"].as_str().unwrap_or("")
 }
 
 impl Account {
@@ -50,94 +44,6 @@ impl Account {
              That account is down to one factor."
         );
         Verdict::of(json!({ "ok": true, "username": who }))
-    }
-
-    fn write_keys(&self, who: &str, keys: &[Json]) -> Result<(), Verdict> {
-        let rows: Vec<String> = keys.iter().map(Json::to_string).collect();
-        let written = self.shared.deps.people.replace_webauthn(who, &rows);
-        written.map(|_| ()).map_err(|e| {
-            refused(
-                codes::STS_AUTHN_0068,
-                format!("The credential store refused the write: {e}"),
-            )
-        })
-    }
-
-    /// `credentials.removeKey(username, credentialId)`: never the only way
-    /// in. A key a later one may have replaced counts as no way in.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub(super) fn remove_key(&self, who: &str, id: &str) -> Verdict {
-        let deps = &self.shared.deps;
-        let keys = deps.credentials.keys_of(who);
-        let held = keys.len();
-        let kept: Vec<Json> =
-            keys.into_iter().filter(|one| id_of(one) != id).collect();
-        if kept.len() == held {
-            return refused(
-                codes::STS_AUTHN_0069,
-                format!("No security key of that id is enrolled for {who}."),
-            );
-        }
-        let still = kept.iter().any(|one| {
-            one["possiblyReplacedBy"].as_str().unwrap_or("").is_empty()
-        });
-        if deps.signin.webauthn.use_allowed("primary").ok()
-            && !still
-            && !deps.credentials.has_password(who)
-        {
-            return refused(
-                codes::STS_AUTHN_0070,
-                format!(
-                    "That is the only way {who} can sign in — there is no \
-                     password and no other passkey. Set a password first, or \
-                     enrol another key."
-                ),
-            );
-        }
-        if let Err(refusal) = self.write_keys(who, &kept) {
-            return refusal;
-        }
-        tracing::info!("credentials: a passkey was removed for {who}.");
-        Verdict::of(json!({ "ok": true, "remaining": kept.len() }))
-    }
-
-    /// `credentials.renameKey(username, credentialId, label)`.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub(super) fn rename_key(
-        &self,
-        who: &str,
-        id: &str,
-        label: &str,
-    ) -> Verdict {
-        let wanted = label.trim();
-        let long = wanted.encode_utf16().count() > 60;
-        if long || wanted.chars().any(|c| c.is_ascii_control()) {
-            return refused(
-                codes::STS_AUTHN_0300,
-                "A passkey's name is at most 60 characters, with no control \
-                 characters."
-                    .into(),
-            );
-        }
-        let mut keys = self.shared.deps.credentials.keys_of(who);
-        let Some(found) = keys.iter_mut().find(|one| id_of(one) == id) else {
-            return refused(
-                codes::STS_AUTHN_0299,
-                format!("No passkey of that id is registered for {who}."),
-            );
-        };
-        let previous = key_name(found);
-        let now = if wanted.is_empty() {
-            default_key_name(found)
-        } else {
-            wanted.to_string()
-        };
-        found["label"] = json!(now);
-        if let Err(refusal) = self.write_keys(who, &keys) {
-            return refusal;
-        }
-        tracing::info!("credentials: a passkey of {who} was renamed.");
-        Verdict::of(json!({ "ok": true, "label": now, "previous": previous }))
     }
 }
 
