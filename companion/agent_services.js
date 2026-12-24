@@ -60,7 +60,7 @@ function read(given, origin) {
   log.debug("Entering read().");
   let why = "";
   const services = given.map(function (one) {
-    const url = origin + "/services/" + String(one.name) + "/mcp";
+    const url = origin + "/services/" + String(one.name) + "/mcp/";
     const audience = String(one.audience || url);
     const tools = (Array.isArray(one.tools) ? one.tools : []).map(
       function (tool) {

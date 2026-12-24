@@ -419,7 +419,7 @@ class Lab {
     if (party && this.faultOf(party) === "down") {
       this.arrivals.add(party, request).why = "down";
       out = { gone: true };
-    } else if (found[1] === "services" && rest === "/mcp") {
+    } else if (found[1] === "services" && /^\/mcp\/?$/.test(rest)) {
       out = await this.services.handle(name, request);
     } else if (found[1] === "model") {
       out = this.model.handle("/" + name + rest, request);
@@ -766,7 +766,7 @@ class AgentLab {
       out = { status: HttpStatus.CONFLICT,
               body: { ok: false, why: "the lab is not set up" } };
     } else if (about) {
-      out = lab.services.metadata((/^\/services\/([^/]+)\/mcp$/.exec(under) ||
+      out = lab.services.metadata((/^\/services\/([^/]+)\/mcp\/?$/.exec(under) ||
         [])[1]);
     } else if (req.method === "GET" && under === "/_calls") {
       out = { status: HttpStatus.OK, body: { ok: true, calls: lab.calls } };

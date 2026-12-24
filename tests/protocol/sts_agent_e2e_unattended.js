@@ -80,7 +80,8 @@ function alone(s, access) {
   log.debug('Leaving alone().');
   return s.at('/agents/' + AGENT + '/call', { self: true, method: 'GET',
     url: s.lab + '/_nothing', access: Object.assign({
-      audience: s.own.audience, scope: 'ledger.read' }, access || {}) });
+      audience: s.own.audience, scope: s.permissions(s.own.audience,
+        ['ledger.read'])[0] }, access || {}) });
 }
 
 function refusedAlone(s, what, r, error) {
@@ -124,7 +125,8 @@ async function granted(s) {
   if (!s.gateway.can.exchanges) {
     s.own.audience = s.services.ledger.audience;
     s.own.id = await s.people.alice.grant({ agent: s.agents[AGENT].urn,
-      scopes: terms.scopes, audiences: [s.own.audience],
+      scopes: s.permissions(s.own.audience, terms.scopes),
+      audiences: [s.own.audience],
       resources: [s.own.audience], operations: terms.operations,
       expiresInDays: 1, unattended: true });
   }
@@ -335,7 +337,8 @@ async function withdrawn(s) {
   const after = await alone(s);
   refusedAlone(s, 'revoked, it is refused, and has no token of its own',
                after);
-  const terms = { scopes: ['ledger.read'], audiences: [s.own.audience],
+  const terms = { scopes: s.permissions(s.own.audience, ['ledger.read']),
+                  audiences: [s.own.audience],
                   operations: ['read'], approval: 'none' };
   const plain = await kit.delegate(s.base, alice.dn, s.agents[AGENT].urn,
                                    alice.dn, terms);

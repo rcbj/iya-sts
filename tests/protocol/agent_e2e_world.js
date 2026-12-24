@@ -22,6 +22,12 @@
 // the agent behind it. `acting()` answers the agents a tool's token must
 // name, so a scenario states its facts once.
 //
+// THE REALM IS IN THE SERVICE'S OWN MODE, and one setup serves both. What
+// product mode asks for is set for every world as an administrator would set
+// it, and in product each person has a second factor of their own.
+// `E2E_MODE=product` is a hand run of a product realm in a development
+// service.
+//
 // Not a job.
 // ---------------------------------------------------------------------------
 
@@ -33,6 +39,9 @@ const credentials = require('../tools/pep-credential.js');
 const kit = require('./agent_job_kit.js');
 const registry = require('./sts_applications.js');
 const people = require('./agent_e2e_people.js');
+const fronts = require('./agent_e2e_front.js');
+const facts = require('./service_facts.js');
+const program = require('./agent_e2e_program.js');
 
 const log = require('bunyan').createLogger({ name: 'agent_e2e_world',
   level: process.env.LOG_LEVEL || 'info' });
@@ -63,6 +72,17 @@ function anchors() {
   log.debug('Leaving anchors().');
   return file ? fs.readFileSync(file, 'utf8') : '';
 }
+
+// What the suite's stack turns down for its other jobs, as product mode ships
+// it (docker-compose-run-tests.yml, the `..._ALLOW_...` variables).
+const AS_SHIPPED = { 'global.mode': 'product',
+  'authn.allowOptionalSecondFactor': false,
+  'oauth2.allowConfidentialWithoutPkce': false,
+  'oauth2.allowUndeclaredGrants': false,
+  'transactions.enforce': 'on',
+  'security.protocolLeavingNotice': true,
+  'crypto.allowCbcJwe': false,
+  'crypto.allowLegacyHashes': false };
 
 // How many agents in a row a person can grant on the portal, unless the
 // scenario's `overrides` say otherwise.
@@ -110,27 +130,63 @@ async function make(root, spec, gateway, state) {
   const base = root + '/realm/' + id;
   const host = '-' + stamp + '.example.com';
   const lab = COMPANION + '/agent-lab/labs/' + id;
+  const placeOf = function (name) {
+    log.debug('Entering placeOf(). ' + name);
+    log.debug('Leaving placeOf().');
+    return 'https://' + name + host + '/';
+  };
   const can = gateway.can;
   const hops = Number((spec.overrides || {})[HOPS] || PORTAL_HOPS);
   const w = { id: id, root: root, base: base, lab: lab, stamp: stamp,
     gateway: gateway, spec: spec, people: {}, agents: {}, services: {},
     peers: {}, issuers: {}, backends: {}, anchors: [], secrets: {}, grants: {},
-    audience: 'https://gateway' + host, companion: COMPANION,
+    audience: placeOf('gateway'), companion: COMPANION,
     model: { name: 'small',
       key: 'sk-provider-' + crypto.randomBytes(20).toString('hex') } };
   const secrets = {};
+  w.mode = process.env.E2E_MODE || (await facts.isProduct(root +
+    '/admin-api') ? 'product' : 'development');
+  w.front = await fronts.start(id);
+  await w.front.open(COMPANION);
+  if (gateway.signsIn) {
+    await w.front.open(gateway.signsIn());
+  }
+  const plain = w.mode === 'product' ? program.names(base) : null;
+  // Every browser started from here on takes the front's key.
+  process.env.STACK_TLS_SPKI_PIN = w.front.pin;
   const clientOf = function (name) {
     log.debug('Entering clientOf(). ' + name);
     log.debug('Leaving clientOf().');
     return 'e2e-' + name + '-' + stamp;
   };
+  /**
+   * Scopes by the names they are asked for and granted by: a permission's is
+   * its API's address and then its own. A token has the last part alone.
+   *
+   * @param {string|string[]} audiences - the APIs
+   * @param {string[]} wanted - the scopes, as a token has them
+   * @returns {string[]} each API's own of them
+   */
+  w.permissions = function (audiences, wanted) {
+    log.debug('Entering permissions().');
+    const out = [];
+    [].concat(audiences).forEach(function (audience) {
+      (declared[audience] || []).forEach(function (name) {
+        if (wanted.indexOf(name) >= 0) {
+          out.push(audience + name);
+        }
+      });
+    });
+    log.debug('Leaving permissions(). ' + out.length);
+    return out;
+  };
   const names = [];
   (spec.services || []).forEach(function (one) {
     w.services[one.name] = { name: one.name, client: clientOf(one.name),
-      url: lab + '/services/' + one.name + '/mcp', party: 'service:' +
+      url: lab + '/services/' + one.name + '/mcp/', party: 'service:' +
         one.name, tools: one.tools };
     w.services[one.name].audience = can.exchanges
-      ? 'https://' + one.name + host : w.services[one.name].url;
+      ? placeOf(one.name) : w.services[one.name].url;
     one.tools.forEach(function (tool) {
       names.push(tool.name);
     });
@@ -150,6 +206,28 @@ async function make(root, spec, gateway, state) {
       return one.scope;
     })).filter(Boolean)));
   w.scopes = scopes;
+  // A scope is a permission of the API it is for, which product mode asks
+  // for. `declared` is each API's own, by its address, and the gateway has
+  // all of them: an agent asks it for what it then asks a service for.
+  const declared = { [w.audience]: scopes };
+  const permissions = [];
+  function declare(audience, own) {
+    log.debug('Entering declare(). ' + audience);
+    declared[audience] = Array.from(new Set(own));
+    log.debug('Leaving declare().');
+  }
+  (spec.services || []).forEach(function (one) {
+    declare(w.services[one.name].audience, one.tools.map(function (tool) {
+      return tool.scope;
+    }));
+  });
+  (spec.peers || []).forEach(function (one) {
+    declare(placeOf(one.name), [one.scope]);
+  });
+  Object.keys(declared).forEach(function (audience) {
+    permissions.push.apply(permissions, w.permissions(audience,
+                                                      declared[audience]));
+  });
   // `retrieval` is the tool a gateway in front of the model reads for whoever
   // asks, where it does that (CAPABILITIES, `retrieves`).
   if (spec.retrieval && can.retrieves) {
@@ -164,7 +242,7 @@ async function make(root, spec, gateway, state) {
   const web = clientOf('web');
   const pep = clientOf('pep');
   const own = w.gatewayClient = clientOf('gateway');
-  const landing = lab + '/landed';
+  const landing = w.front.at(lab + '/landed');
 
   async function application(identifier, jwk, fields) {
     log.debug('Entering application(). ' + identifier);
@@ -173,12 +251,25 @@ async function make(root, spec, gateway, state) {
     await kit.admin(base, '/applications/create', { identifier: identifier,
       kind: 'oauth2-client', name: identifier, protocols: ['oauth2'],
       fields: Object.assign({ oauthClientId: [identifier],
-        oauthConfidential: 'TRUE', oauthAllowedScope: scopes }, jwk ? {
+        oauthConfidential: 'TRUE', oauthAllowedScope: permissions,
+        oauthDelegatedPermission: permissions }, jwk ? {
         oauthTokenEndpointAuthMethod: 'private_key_jwt',
         oauthJwks: JSON.stringify({ keys: [jwk] }) } : {
         oauthTokenEndpointAuthMethod: 'client_secret_post',
         oauthClientSecret: secrets[identifier] }, fields) });
     log.debug('Leaving application().');
+  }
+
+  // An API with its own permissions, which are there before anybody is
+  // granted one, so it holds none itself.
+  async function api(identifier, jwk, audience, fields) {
+    log.debug('Entering api(). ' + identifier);
+    await application(identifier, jwk, Object.assign({
+      oauthAudience: [audience], oauthPermissionBaseUri: audience,
+      oauthPermission: declared[audience], oauthAllowedScope: [],
+      oauthDelegatedPermission: [],
+      appAllowedToActOnBehalfOf: callers }, fields || {}));
+    log.debug('Leaving api().');
   }
 
   /** One request to the companion's lab. */
@@ -212,8 +303,9 @@ async function make(root, spec, gateway, state) {
   }
   await kit.admin(root, '/realms/create', { id: id,
     domain: id + '.example.net', name: spec.title + ', ' + gateway.title,
-    overrides: Object.assign({ 'global.mode': 'development',
-      'mail.transport': 'off',
+    overrides: Object.assign({}, w.mode === 'product' ? AS_SHIPPED
+      : { 'global.mode': w.mode }, w.front.caFile
+      ? { 'ssf.pushCaFile': w.front.caFile } : {}, { 'mail.transport': 'off',
       'authzen.callerAuthentication': gateway.asksWithCertificate
         ? 'mtls' : 'bearer' }, w.kerberosRealm ? {
       'krb5.realm': w.kerberosRealm, 'krb5.enabled': true,
@@ -232,7 +324,8 @@ async function make(root, spec, gateway, state) {
     const password = 'Agent-' + kit.stamp() + '-9a!B';
     await registry.ensurePerson(base, username, password);
     w.people[one] = people.person({ base: base, name: one,
-      username: username, password: password });
+      username: username, password: password,
+      factor: w.mode === 'product' });
     w.people[one].dn = await kit.personDn(base, username);
     w.secrets[one + '\'s password'] = password;
     if (one === 'admin' || one === 'auditor') {
@@ -287,7 +380,8 @@ async function make(root, spec, gateway, state) {
             application: own, records: recordsOf(one),
             secret: isAgent(one.name) ? secrets[service.client] : undefined,
             tools: one.tools.map(function (tool) {
-              return Object.assign({ resource: w.resource(tool.name) }, tool);
+              return Object.assign({ resource: w.resource(tool.name) }, tool,
+                { scope: w.permissions(service.audience, [tool.scope])[0] });
             }) };
         }),
         model: Object.assign({ rules: (spec.rules || []).concat(
@@ -317,12 +411,14 @@ async function make(root, spec, gateway, state) {
     return r.json;
   };
 
+  // Which of the agents an API lets act for somebody.
+  const callers = (spec.agents || []).concat('gateway').map(clientOf);
   // What was there before: a relying party of assertions, or a Kerberos
   // service with a keytab. Each is one more place a token can be for.
   const receivers = [clientOf('gateway-api')];
   w.gatewayApi = receivers[0];
   for (const one of spec.backends || []) {
-    const audience = 'https://' + one.name + host;
+    const audience = placeOf(one.name);
     const kept = w.backends[one.name] = { name: one.name, kind: one.kind,
       audience: audience, party: 'backend:' + one.name };
     if (one.kind === 'kerberos') {
@@ -338,7 +434,8 @@ async function make(root, spec, gateway, state) {
       receivers.push(kept.principal);
     } else {
       await application(clientOf(one.name), null, { oauthAudience: [audience],
-        wstrustAppliesTo: [audience], samlEntityId: [audience] });
+        wstrustAppliesTo: [audience], samlEntityId: [audience],
+        appAllowedToActOnBehalfOf: callers });
       receivers.push(clientOf(one.name));
     }
   }
@@ -379,7 +476,7 @@ async function make(root, spec, gateway, state) {
       return one.name === tool;
     })[0].under;
     log.debug('Leaving resource().');
-    return service.audience + '/' + (under ? under + '/' : '') + tool;
+    return service.audience + (under ? under + '/' : '') + tool;
   };
 
   const set = await w.setup();
@@ -387,17 +484,14 @@ async function make(root, spec, gateway, state) {
     w.issuers[name] = { name: name, issuer: 'https://' + name + host,
       jwks: set.issuers[name] };
   });
-  await application(web, null, { oauthRedirectUri: [landing],
-    oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] });
-  await application(receivers[0], null, { oauthAudience: [w.audience] });
+  await api(receivers[0], null, w.audience);
   for (const name of Object.keys(w.services)) {
     const service = w.services[name];
     // A bridge asks by a key where it can. WS-Trust's UsernameToken has a
     // secret.
-    await application(service.client, set.keys[service.client],
-      Object.assign({ oauthAudience: [service.audience] }, isAgent(name)
-        ? Object.assign({ oauthClientSecret: secrets[service.client] }, ACTS)
-        : {}));
+    await api(service.client, set.keys[service.client], service.audience,
+      isAgent(name) ? Object.assign({
+        oauthClientSecret: secrets[service.client] }, ACTS) : {});
     if (isAgent(name)) {
       w.agents[name] = { name: name, client: service.client, urn: '' };
     }
@@ -405,12 +499,24 @@ async function make(root, spec, gateway, state) {
   }
   for (const one of spec.peers || []) {
     w.peers[one.name] = { name: one.name, scope: one.scope,
-      agent: one.agent, audience: 'https://' + one.name + host,
+      agent: one.agent, audience: placeOf(one.name),
       party: 'peer:' + one.name };
     receivers.push(clientOf(one.name + '-api'));
-    await application(receivers[receivers.length - 1], null,
-                      { oauthAudience: [w.peers[one.name].audience] });
+    await api(receivers[receivers.length - 1], null,
+              w.peers[one.name].audience);
   }
+  // A bridge asks for what is behind it with the permission it was called
+  // with.
+  for (const name of Object.keys(w.services).filter(isAgent)) {
+    const service = w.services[name];
+    for (const one of w.permissions(service.audience, scopes)) {
+      await kit.admin(base, '/permissions/grant-permission',
+                      { client: service.client, permission: one });
+    }
+  }
+  await application(web, null, { oauthRedirectUri: [landing],
+    oauthGrantType: ['authorization_code'], oauthResponseType: ['code'],
+    appAllowedToDelegateTo: receivers.concat(callers) });
 
   // Who asks AuthZEN: the product by certificate, this service's default, or
   // whoever in the companion does, by token.
@@ -543,11 +649,13 @@ async function make(root, spec, gateway, state) {
     assert.ok(above, listed.text.slice(0, 300));
     const terms = Object.assign({}, narrower, {
       expiresAt: narrower.expiresAt || above.expiresAt });
+    const passed = w.permissions(parent.audiences, narrower.scopes ||
+                                 parent.scopes);
     const made = await kit.delegate(base, from, w.agents[to].urn,
-      w.people[parent.person].dn, Object.assign({ scopes: parent.scopes,
-        heldScopes: parent.scopes, audiences: parent.audiences,
+      w.people[parent.person].dn, Object.assign({ audiences: parent.audiences,
         resources: parent.audiences, operations: parent.operations,
-        depth: 1, approval: parent.approval, parent: parent.id }, terms));
+        depth: 1, approval: parent.approval, parent: parent.id }, terms,
+      { scopes: passed, heldScopes: passed }));
     log.debug('Leaving below(). ' + made.id);
     return made.id;
   }
@@ -589,7 +697,8 @@ async function make(root, spec, gateway, state) {
       return w.agents[name].urn;
     });
     const approval = terms.approval || 'none';
-    const asked = Object.assign({ scopes: terms.scopes,
+    const asked = Object.assign({
+      scopes: w.permissions(audiences, terms.scopes),
       audiences: audiences, resources: audiences, operations: operations,
       approval: approval }, delegates.length ? { delegates: delegates } : {},
     terms.backupGroup ? { backupApproverGroup: terms.backupGroup } : {},
@@ -630,7 +739,8 @@ async function make(root, spec, gateway, state) {
       made.own = Object.assign({}, made, { agent: agent, audiences: reach,
         depth: PORTAL_HOPS });
       made.own.id = await w.people[who].grant({ agent: w.agents[agent].urn,
-        scopes: terms.scopes, audiences: reach, resources: reach,
+        scopes: w.permissions(reach, terms.scopes),
+        audiences: reach, resources: reach,
         operations: operations, delegates: delegates, approval: approval,
         expiresInDays: terms.days || 1 });
     }
@@ -660,8 +770,7 @@ async function make(root, spec, gateway, state) {
       operations: asked.operations ? [SEEING].concat(asked.operations)
         : parent.operations });
     made.id = await below(parent, w.agents[from].urn, to, {
-      scopes: made.scopes, heldScopes: made.scopes,
-      operations: made.operations, depth: made.depth,
+      scopes: made.scopes, operations: made.operations, depth: made.depth,
       delegates: can.exchanges ? [w.agents.gateway.urn] : [],
       expiresAt: asked.expiresAt });
     made.onward = can.exchanges ? await below(made, w.agents[to].urn,
@@ -687,7 +796,8 @@ async function make(root, spec, gateway, state) {
     const state = crypto.randomBytes(12).toString('hex');
     const address = w.metadata.authorization_endpoint + '?' +
       new URLSearchParams({ response_type: 'code', client_id: web,
-        redirect_uri: landing, scope: (wanted || scopes).join(' '),
+        redirect_uri: landing, scope: w.permissions(audience || w.audience,
+          wanted || scopes).join(' '),
         state: state, code_challenge: s256(verifier),
         code_challenge_method: 'S256',
         resource: audience || w.audience });
@@ -720,16 +830,18 @@ async function make(root, spec, gateway, state) {
   w.signInAt = async function (who, issuer, agent) {
     log.debug('Entering signInAt(). ' + who + ' ' + issuer);
     const at = lab + '/issuers/' + issuer;
+    // That issuer is the companion's, and so is where it sends people.
+    const back = lab + '/landed';
     const verifier = crypto.randomBytes(32).toString('base64url');
     const state = crypto.randomBytes(12).toString('hex');
     const address = at + '/authorize?' + new URLSearchParams({
       response_type: 'code', client_id: w.agents[agent].client,
-      redirect_uri: landing, state: state, code_challenge: s256(verifier),
+      redirect_uri: back, state: state, code_challenge: s256(verifier),
       code_challenge_method: 'S256' });
     await w.people[who].at(address);
     const shown = { text: await w.people[who].shows(),
                     picture: await w.people[who].screenshot() };
-    const landed = new URL(await w.people[who].visit(address, landing));
+    const landed = new URL(await w.people[who].visit(address, back));
     assert.strictEqual(landed.searchParams.get('state'), state);
     const got = await kit.call('POST', at + '/token', new URLSearchParams({
       grant_type: 'authorization_code', client_id: w.agents[agent].client,
@@ -762,7 +874,8 @@ async function make(root, spec, gateway, state) {
   // exchange, a new one each time.
   async function taskOf(agent, asked, subject) {
     log.debug('Entering taskOf(). ' + agent);
-    const wanted = asked.scopes || (w.grants[agent] || {}).scopes || scopes;
+    const wanted = w.permissions(w.audience, asked.scopes ||
+      (w.grants[agent] || {}).scopes || scopes);
     const body = { message: asked.message, pauseAfter: asked.pauseAfter,
       pauseAt: asked.pauseAt, self: asked.self, assertion: asked.assertion,
       workload: asked.workload, identity: asked.identity, holds: asked.holds,
@@ -801,7 +914,8 @@ async function make(root, spec, gateway, state) {
       const peer = w.peers[name];
       const at = gateway.peerPlace(w, peer);
       body.peers.push({ name: name, card: at.card, url: at.url,
-        access: { audience: peer.audience, scope: peer.scope,
+        access: { audience: peer.audience,
+          scope: w.permissions(peer.audience, [peer.scope])[0],
           subjectToken: await subject(), headers: at.headers,
           gate: at.gate ? { audience: w.audience, scope: wanted.join(' '),
             subjectToken: await subject(), header: gateway.gateHeader }
@@ -980,6 +1094,10 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering close().');
     for (const name of Object.keys(w.people)) {
       await w.people[name].close();
+    }
+    await w.front.close();
+    if (plain) {
+      plain();
     }
     await credentials.settleAnchors(root, w.anchors, failed || null);
     log.debug('Leaving close().');

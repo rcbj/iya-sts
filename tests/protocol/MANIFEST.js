@@ -3960,6 +3960,8 @@ const LOCAL_HELPERS = [
   'agent_e2e_gateways.js',
   'agent_e2e_world.js',
   'agent_e2e_people.js',
+  'agent_e2e_front.js',
+  'agent_e2e_program.js',
   'agent_e2e_report.js',
   // A workload's JWT-SVID from the Workload API, as a workload asks.
   'agent_svid_kit.js',

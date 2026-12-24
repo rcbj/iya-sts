@@ -39,6 +39,10 @@ const consoleSteps = require('./console_steps.js');
 const log = require('bunyan').createLogger({ name: 'agent_e2e_people',
   level: process.env.LOG_LEVEL || 'info' });
 
+// These are people at a desktop. Headless Chrome's own name says that it is a
+// program, which is a high risk, and product mode signs none in.
+const AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 ' +
+  '(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 const DRAWN_MS = 30000;
 const MARK = '__agentE2e';
 const PORTAL = '/portal/agent-delegations';
@@ -68,8 +72,10 @@ const TEXT = `
 /**
  * One person's browser.
  *
- * @param {object} who - `{ base, username, password, name }`; `base` is the
- *   realm's
+ * @param {object} who - `{ base, username, password, name, factor }`; `base`
+ *   is the realm's, and `factor` is that the realm wants a second factor of
+ *   everybody: this person has a device, and adds its passkey when the
+ *   sign-in asks for one
  * @returns {object} the person
  */
 function person(who) {
@@ -123,15 +129,33 @@ function person(who) {
       await evidence());
   }
 
+  // A device that holds passkeys, in this browser.
+  async function authenticator() {
+    log.debug('Entering authenticator().');
+    const options = new VirtualAuthenticatorOptions();
+    options.setProtocol(Protocol.CTAP2);
+    options.setTransport(Transport.INTERNAL);
+    options.setHasResidentKey(true);
+    options.setHasUserVerification(true);
+    options.setIsUserVerified(true);
+    options.setIsUserConsenting(true);
+    await driver.addVirtualAuthenticator(options);
+    log.debug('Leaving authenticator().');
+  }
+
   async function begin() {
     log.debug('Entering begin().');
     if (!driver) {
       const options = new chrome.Options();
       options.addArguments('--headless=new', '--no-sandbox',
-        '--disable-dev-shm-usage', '--window-size=1400,1300');
+        '--disable-dev-shm-usage', '--window-size=1400,1300',
+        '--user-agent=' + AGENT);
       browserFlags.addBrowserAccessFlags(options, new URL(who.base).origin);
       driver = await new Builder().forBrowser('chrome')
         .setChromeOptions(options).build();
+      if (who.factor) {
+        await authenticator();
+      }
       steps = consoleSteps.forDriver(driver, { log: log,
         credentials: function () {
           return { username: who.username, password: who.password };
@@ -163,7 +187,8 @@ function person(who) {
     await until('signing in as ' + who.name + ' gets through',
       async function () {
         if (Date.now() - pressed > 4000) {
-          for (const css of ['#mfa-setup-ignore', '#wa-go']) {
+          for (const css of [who.factor ? '#mfa-setup-webauthn'
+            : '#mfa-setup-ignore', '#wa-go']) {
             if (await present(css)) {
               pressed = Date.now();
               await driver.findElement(By.css(css)).click();
@@ -225,9 +250,18 @@ function person(who) {
       const at = await driver.getCurrentUrl();
       return at.indexOf(ends) >= 0 && at.indexOf(who.base) < 0;
     };
+    // Consent, and product mode's page that says where they are sent next.
+    const goOn = function (press) {
+      log.debug('Entering goOn(). ' + press);
+      log.debug('Leaving goOn().');
+      return script('const b = Array.from(document.querySelectorAll(' +
+        '"button")).filter(function (one) { return /^(allow|approve|' +
+        'accept|consent|yes|continue)/i.test(one.textContent.trim()); })' +
+        '[0]; if (b && arguments[0]) { b.click(); } return !!b;', press);
+    };
     await until('the visit gets somewhere', async function () {
-      return await present('#username') || await present('.consent, ' +
-        '#consent, form[action*=consent]') || await there();
+      return await present('#username') || await goOn(false) ||
+        await there();
     });
     if (await present('#username')) {
       await signInHere(async function () {
@@ -238,12 +272,7 @@ function person(who) {
     let pressed = 0;
     await until('the visit ends at ' + ends, async function () {
       if (!await there() && Date.now() - pressed > 4000) {
-        const button = await script('const b = Array.from(' +
-          'document.querySelectorAll("button")).filter(function (one) {' +
-          ' return /^(allow|approve|accept|consent|yes)/i.test(' +
-          'one.textContent.trim()); })[0]; if (b) { b.click(); }' +
-          ' return !!b;');
-        pressed = button ? Date.now() : pressed;
+        pressed = await goOn(true) ? Date.now() : pressed;
       }
       return there();
     }, 60000);
@@ -464,22 +493,25 @@ function person(who) {
     return shown;
   }
 
-  /** Gives this person a passkey, held by a virtual authenticator. */
+  /**
+   * Gives this person a passkey, held by a virtual authenticator. One with a
+   * `factor` has theirs from their first sign-in, and the page lists it.
+   */
   async function enrol() {
     log.debug('Entering enrol().');
     await begin();
-    const options = new VirtualAuthenticatorOptions();
-    options.setProtocol(Protocol.CTAP2);
-    options.setTransport(Transport.INTERNAL);
-    options.setHasResidentKey(true);
-    options.setHasUserVerification(true);
-    options.setIsUserVerified(true);
-    options.setIsUserConsenting(true);
-    await driver.addVirtualAuthenticator(options);
+    if (!who.factor) {
+      await authenticator();
+    }
     await open('/portal/keys');
     const listed = function () {
       return script('return document.querySelectorAll("li > .ico").length;');
     };
+    if (who.factor) {
+      await until('the page lists the passkey', listed);
+      log.debug('Leaving enrol(). Held already.');
+      return;
+    }
     const before = await listed();
     await driver.findElement(By.css('button[name="kind"][value="passkey"]'))
       .click();

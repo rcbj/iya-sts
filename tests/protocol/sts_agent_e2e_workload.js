@@ -27,18 +27,22 @@
 // token of the agent's to go on from, so nothing it calls has evidence. That
 // is asserted, and is a refusal.
 //
-// Not in product, where the Workload API's TCP port needs another selector.
+// The Workload API answers over TCP, on one named address and by the address
+// a workload calls from, which is what product mode asks of it. The policy
+// that wants the credential is this job's own act in either mode: no realm
+// has it unless an administrator made it.
 // `local: true`. Each gateway's realm is removed when it passed.
 // ===========================================================================
 
 const assert = require('assert');
 const crypto = require('crypto');
+const dns = require('dns');
 const e2e = require('./agent_e2e_kit.js');
 const kit = require('./agent_job_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
 const facts = require('./service_facts.js');
 const { declineToRun } = require('./expectation.js');
-const { place: workloadApi, svid } = require('./agent_svid_kit.js');
+const { place: workloadApi, svid, from } = require('./agent_svid_kit.js');
 
 const log = require('bunyan').createLogger({
   name: 'sts_agent_e2e_workload',
@@ -55,11 +59,16 @@ const LONG_S = 900;
 const BRIEF_S = 30;
 const BASE = chain.serviceBase();
 
+// The one address the realms' Workload API is served on. main() finds it.
+let served = '';
+
 const WORLD = {
   // Read once for each gateway's realm. A realm that failed is kept, and its
   // port with it.
   get overrides() {
     return { 'spiffe.workloadPort': 20000 + crypto.randomInt(9000),
+             'spiffe.grpcHost': served,
+             'spiffe.workloadTcpSourceAuthenticated': true,
              'spiffe.serverPort': 0, 'spiffe.brokerPort': 0,
              'spiffe.workloadSocketEnabled': false };
   },
@@ -125,11 +134,10 @@ async function realm(s) {
   const domain = (about.json || {}).trustDomain;
   assert.ok(domain, about.text.slice(0, 300));
   const settings = await facts.settings(s.base + '/admin-api');
-  s.workloads = Object.assign(workloadApi(new URL(BASE).hostname + ':' +
-    settings['spiffe.workloadPort']), {
+  const place = workloadApi(served + ':' + settings['spiffe.workloadPort']);
+  s.workloads = Object.assign(place, {
     root: 'spiffe://' + domain + '/agents/',
-    selectors: 'transport:tcp, endpoint:' + settings['spiffe.grpcHost'] +
-      ':' + settings['spiffe.workloadPort'] });
+    selectors: 'transport:tcp, peer:' + await from(place) });
   for (const row of [[AGENT, LONG_S], [OTHER, LONG_S], ['unbound', LONG_S],
     ['brief', BRIEF_S]]) {
     await kit.admin(s.base, '/spiffe/entries/create', {
@@ -359,7 +367,7 @@ async function refusals(s, brief, own, shown) {
 async function main() {
   log.debug('Entering main().');
   const api = BASE + '/admin-api';
-  if (await facts.isProduct(api) || process.env.STS_SPIFFE_WORKLOAD_URL ||
+  if (process.env.STS_SPIFFE_WORKLOAD_URL ||
       String(process.env.STS_TEST_UNPUBLISHED || '').split(',')
         .indexOf('spiffe') >= 0) {
     declineToRun(log, 'this deployment does not serve a realm\'s Workload ' +
@@ -367,6 +375,11 @@ async function main() {
     log.debug('Leaving main(). Skipped.');
     return;
   }
+  // A named address of the service, where it is on every address.
+  const host = String(await facts.setting(api, 'spiffe.grpcHost') || '');
+  served = host && !/^(0\.0\.0\.0|::|\[::\])$/.test(host) ? host
+    : (await dns.promises.lookup(new URL(BASE).hostname, { family: 4 }))
+      .address;
   await e2e.play({ name: 'workload', paper: '14.10',
     title: 'Workload evidence is required',
     needs: ['takesToken', 'exchanges', 'asksAuthzen', 'model',
