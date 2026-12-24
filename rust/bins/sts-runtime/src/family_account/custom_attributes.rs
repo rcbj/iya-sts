@@ -101,6 +101,7 @@ fn changed(
 
 impl Account {
     /// `customAttributesOf(entry)`: the ones the realm shows, by name.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn custom_attributes_on(&self, entry: &Json) -> Vec<Json> {
         let shown = self.policies().definitions().into_iter();
         shown
