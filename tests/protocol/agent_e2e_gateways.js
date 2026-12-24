@@ -357,8 +357,8 @@ async function hearsNothing(s) {
 }
 
 // What a task said that began after the agent was let go on.
-async function droppedGrant(s) {
-  log.debug('Entering droppedGrant().');
+function askedAgain(s) {
+  log.debug('Entering askedAgain().');
   assert.ok(s.resumed, 'no agent was let go on before this proof');
   const call = s.resumed.said.steps.filter(function (one) {
     return one.step === 'call';
@@ -369,10 +369,33 @@ async function droppedGrant(s) {
   assert.ok(s.resumed.rows.every(function (row) {
     return !row.ok;
   }), JSON.stringify(s.resumed.rows).slice(0, 600));
+  log.debug('Leaving askedAgain().');
+}
+
+async function droppedGrant(s) {
+  log.debug('Entering droppedGrant().');
+  askedAgain(s);
   log.debug('Leaving droppedGrant().');
   return 'The agent was let go on, and the gateway had dropped what it held ' +
     'for the person. It asked for a new sign-in, and the agent could work ' +
     'once the person had signed in there again.';
+}
+
+// Bifrost keeps what the realm no longer takes, and counts it as good: its
+// own tool for signing in says that there is nothing to do.
+async function keptDead(s) {
+  log.debug('Entering keptDead().');
+  askedAgain(s);
+  const held = await bifrost.held(s);
+  assert.ok(held.length && held.every(function (row) {
+    return row.status === 'active';
+  }), 'the gateway knows that it was refused: ' +
+    JSON.stringify(held).slice(0, 900));
+  log.debug('Leaving keptDead().');
+  return 'The agent was let go on, and the gateway went on with the token ' +
+    'the realm had ended, which it still lists as active. It offers the ' +
+    'person no sign-in by itself. Its administrator has to start one, and ' +
+    'the agent could work once the person had signed in there again.';
 }
 
 // What the realm issued the gateway, once an agent reached every back end.
@@ -1018,8 +1041,19 @@ const bifrost = {
       });
     log.debug('Leaving setUp().');
   },
+  // What it holds for the agent's key, one row for each service.
+  held: async function (w) {
+    log.debug('Entering held().');
+    const r = await w.product.managed('GET', '/api/mcp/sessions?limit=100');
+    log.debug('Leaving held().');
+    return r.sessions.filter(function (row) {
+      return row.kind === 'token' && row.auth_mode === 'vk';
+    });
+  },
   // Its administrator signs in once for each service, which it checks and
-  // then drops. Then the person does, from the link it gives their agent.
+  // then drops. Then the person does, from the link it gives their agent. A
+  // service it holds a token for gets no such link, whatever the token is
+  // worth: its administrator starts that sign-in, and the person follows it.
   connect: async function (w, who, agent, names) {
     log.debug('Entering connect(). ' + who);
     const state = w.product;
@@ -1041,7 +1075,17 @@ const bifrost = {
     const mcp = gateways.mcp(gateways.gatewayUrl(BF) + '/mcp',
                              { 'x-bf-vk': state.key });
     await mcp.open();
+    const held = await bifrost.held(w);
     for (const name of names) {
+      const row = held.filter(function (one) {
+        return one.mcp_client && one.mcp_client.client_id === name;
+      })[0];
+      if (row) {
+        const again = await state.managed('POST', '/api/mcp/sessions/' +
+          row.id + '/reauth', {});
+        await w.people[who].visit(again.authorize_url, back);
+        continue;
+      }
       const r = await mcp.call(name + '-connect');
       const flow = (/[?&]flow=([A-Za-z0-9_-]+)/.exec(r.text) || [])[1];
       assert.ok(flow, 'no sign-in link: ' + r.text.slice(0, 600));
@@ -1087,7 +1131,7 @@ const bifrost = {
     asksAuthzen: asksNobody, modelTakesToken: modelDoorShut,
     a2aChecks: passesOn, hearsSignals: hearsNothing,
     rereadsAtModel: modelGoesOn,
-    asksOtherwise: noOther, keepsGrant: droppedGrant }
+    asksOtherwise: noOther, keepsGrant: keptDead }
 };
 
 // ---------------------------------------------------------------------------
