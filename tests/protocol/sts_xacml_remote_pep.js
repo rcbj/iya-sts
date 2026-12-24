@@ -3633,7 +3633,8 @@ async function anAgentIsNeverDecidedAtTheEdge() {
     oauthClientSecret: nodeCrypto.randomBytes(24).toString("base64url"),
     oauthAudience: [EDGE_API], oauthAllowedScope: ["openid"] },
     "registered the application an agent acts on");
-  await createApplication(client, ["oauth2"], {
+  // "oidc" too: its exchange asks for openid, and is answered an ID Token.
+  await createApplication(client, ["oauth2", "oidc"], {
     oauthClientId: [client], oauthConfidential: "TRUE",
     oauthClientSecret: secret,
     oauthTokenEndpointAuthMethod: "client_secret_post",
