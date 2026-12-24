@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5831** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5833** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -86,9 +86,9 @@ is an ordinary outcome.
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
 * [Device register (`STS-DEVICE`)](#sts-device) — 56
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 229
+* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 230
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 141
-* [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 99
+* [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 100
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 76
 * [Admin console (`STS-ADMIN`)](#sts-admin) — 303
@@ -3820,7 +3820,7 @@ Raised from: scim/.
 | `STS-SCIM-0092` | A text the SCIM library parses as a filter expression (a filter, attributes or excludedAttributes, on the query string or in a SearchRequest body; a resource id; a PATCH path; the values of a PATCH remove; any of them inside a Bulk) held more than eight escape characters (backslashes and line feeds together), which the library's filter tokeniser is slow on. | SCIM invalidFilter (HTTP 400) |
 | `STS-SCIM-0094` | A SCIM filter was refused: its grouped conditions cannot be evaluated exactly (an unclosed group, "not" before a value filter, too many conditions once written without the groups, or a group in the value filter of a PATCH path). | 400 invalidFilter (RFC 7644 section 3.12) |
 | `STS-SCIM-0095` | A SCIM BulkRequest was refused: an operation refers to its own bulkId, which cannot be resolved. | 400 invalidValue (RFC 7644 section 3.12) |
-| `STS-SCIM-0096` | A SCIM credential was accepted, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 401 with every scheme's challenge |
+| `STS-SCIM-0096` | A SCIM credential was accepted, and the account it belongs to is disabled or could not be read. | HTTP 401 with every scheme's challenge |
 
 ## STS-SPIFFE
 
@@ -5276,7 +5276,8 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0356` | A change to a realm's XACML policies was refused because another change to them was still being made, on this node or another, for longer than the change waited. Nothing was written; send it again. | action result with the reason (HTTP 409) |
 | `STS-XACML-0357` | A change to a realm's XACML policies was refused because the lock that keeps two changes apart could not be taken in the shared store. Nothing was written. The reason is on the log line. | action result with the reason (HTTP 503) |
 | `STS-XACML-0358` | The writes of a change to a realm's XACML policies did not commit. The lock was given back, and the next change reads what the store holds. | none — a log line; the request is answered by the write barrier |
-| `STS-XACML-0359` | The access policy refused a XACML request or a remote PEP request: the client certificate verified, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
+| `STS-XACML-0359` | The access policy refused a XACML request or a remote PEP request: the client certificate verified, and the account it belongs to is disabled or could not be read. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
+| `STS-XACML-0360` | The access policy refused a XACML request or a remote PEP request: this service issued the client certificate, and its holder has no entry in the realm or no longer lists the certificate. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
 
 ## STS-XPEP
 
@@ -5535,6 +5536,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0120` | A remote PEP's access token at /access/v1 names no entry under this realm's ou=users, or one that does not hold REMOTE_PEPS: the token of the client every PEP shares admits only a remote PEP (#1827). | HTTP 401 (no entry) or 403 (not a remote PEP) |
 | `STS-AUTHZEN-0121` | A remote PEP's access token arrived at /access/v1 while xacml.pepAuthentication is certificate, which accepts a remote PEP only by its client certificate (#1827). | HTTP 401, WWW-Authenticate: DPoP error="invalid_token" |
 | `STS-AUTHZEN-0161` | An access request was not decided or cancelled: the claim that makes its decision the only one, on every node, could not be asked for, so nothing was decided (#1590). | HTTP 503 { ok: false, errors } on /admin-api and /account-api; 503 problem+json on a PEP's cancellation; the code is recorded, not sent |
+| `STS-AUTHZEN-0173` | An AuthZEN caller's client certificate verified, and the account it belongs to is disabled or could not be read. | HTTP 401, an error message |
 
 ## STS-FGA
 
