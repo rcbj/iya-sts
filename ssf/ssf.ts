@@ -4067,8 +4067,7 @@ class SharedSignals {
     const report: Json = await this.transmit(record, { txn: this.newTxn(),
       uri: events.ATTENTION, payload: payload, toe: payload.event_timestamp,
       subject: { format: 'iss_sub', iss: this.issuerFor(null),
-                 sub: String(asked.sub) },
-      now: true });
+                 sub: String(asked.sub) } });
     log.debug('Leaving SharedSignals.askAttention().');
     return { sent: report && report.ok ? 1 : 0,
              why: (report && report.why) || '' };

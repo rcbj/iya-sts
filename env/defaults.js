@@ -218,7 +218,7 @@ var config = {
     cibaMaxExpiryS: 600,                           // CIBA request longest lifetime (s)
     cibaIntervalS: 5,                              // CIBA poll interval (s)
     cibaMaxPendingPerPerson: 5,                    // CIBA requests waiting per person
-    cibaMailPerson: false,                         // mail a person whom a CIBA request waits for
+    cibaMailPerson: false,                         // CIBA mails the person
     cibaNotifyTimeoutMs: 5000,                     // CIBA notification timeout (ms)
     cibaNotifyAttempts: 5,                         // CIBA notification attempts
     cibaNotifyBackoffMs: 2000,                     // CIBA notification backoff (ms)

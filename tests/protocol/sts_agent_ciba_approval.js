@@ -94,7 +94,8 @@ async function round(w, alice, client, id) {
   job.check('1. ' + id + ': one request to answer, with its message',
     function () {
       assert.ok(taken.length > 0 && asked.every(function (r) {
-        return taken.indexOf(r) >= 0 || r.status === 503;
+        return taken.indexOf(r) >= 0 ||
+          r.status === HttpStatus.SERVICE_UNAVAILABLE;
       }), asked.map((r) => r.text).join(' | ').slice(0, 600));
       assert.deepStrictEqual(rows.map((one) => one.message),
                              ['Order ' + id]);

@@ -367,6 +367,8 @@ class ProtocolStack {
     require('./agent_hosts');
     require('./agent_holds');
     require('./agent_notices');
+    // What waits for a person, as their portal was told (#3322).
+    require('./attention');
     require('./agent_evidence_mail');
     // Why an agent was permitted or refused, for the same reason.
     require('../xacml/agent_explanations').registerJobs();
