@@ -93,6 +93,14 @@ The provider receives the gateway's key and nothing of the person's.
 the four keep a token for some time. Introspection is what makes a hold or a
 revocation take effect at once.
 
+**At the model there is nobody to introspect.** None of the four asks the realm
+again before it passes a request to the model provider. An agent whose
+delegation is suspended, or that is held, is refused at the next tool call and
+can still ask the model with what it has: a token until it expires, a
+gateway's own key until it is taken away. Keep the gateway's tokens short,
+and take the key away too. As they are set up here, none of the four receives
+[Shared Signals](agents.md#telling-others-shared-signals) that would tell it.
+
 ### A back end that takes no token
 
 A back end that is older than OAuth2 may take only a SAML assertion or a
