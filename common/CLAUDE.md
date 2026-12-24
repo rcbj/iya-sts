@@ -20194,6 +20194,17 @@ in RFC 8693, GNAP and WS-Trust. An exchange binding outlives its subject
 token and no longer, and its cap is per agent, so one agent cannot push out
 another's. The caps make room at the write; `agent_retention.ts` only tidies.
 
+**What an agent presented of its workload is on the session of the agent the
+run began with** (`presented()`, `evidence()`). A session opened with another
+agent's token keeps that session's id in `from`, and `evidence()` walks to the
+first: a gateway's own SVID is never the agent's, so nothing on the way counts,
+and a session is reused only for the same `from`. `from` is not read from
+`agent_correlation.ts`, which is a record and drops rows. The door hands over
+what it VERIFIED (`agent_workload_actor.ts`); `agent_question.ts` asks again
+whether the SPIFFE ID is still that agent's, so a revoked credential ends the
+evidence at the next question. A session the CALLER chose, because a question
+named none, gives no evidence.
+
 **A run through several agents is several sessions, and `agent_correlation.ts`
 links them.** `AgentExchange.onward()` answers the presented token's session
 with the relationship, `evaluate()` writes `from` and `onward` into the two

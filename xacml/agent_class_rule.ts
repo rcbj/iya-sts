@@ -22,6 +22,11 @@
 // id, as `agent_admin_rules.ts` does for its own, and where it is not there
 // the enforcement point asks `policy()` first. Both have to permit.
 //
+// A SECOND RULE DEMANDS WORKLOAD EVIDENCE (`evidence()`), of the classes a
+// realm names. It names none by default, so a policy from before it, and one
+// nobody edited, asks for nothing. Its refusal has a reason of its own: no
+// person's approval stands in for a credential that was not presented.
+//
 // A LIBRARY: it registers no route and reads no register.
 // ---------------------------------------------------------------------------
 
@@ -40,6 +45,7 @@ const RULE = ':rule:class-approval';
 
 /** What the refusal says, and the obligation that carries it. */
 const REASON = 'class-approval';
+const EVIDENCE = 'workload-evidence';
 const OBLIGATION = 'urn:sts:xacml:obligation:agent-refusal';
 
 /** The classes that run alone when nobody changed the policy. */
@@ -53,7 +59,10 @@ const ATTRIBUTE = Object.freeze({
   // The environment's: "operation <name>" and "resource <value>" of this
   // question, and of what a person approved.
   ASKS_FOR: NS + 'asks-for',
-  APPROVED: NS + 'approved-for'
+  APPROVED: NS + 'approved-for',
+  // The environment's: the SPIFFE ID the agent the work began with presented
+  // in this run. `agent:workload` is every one recorded for the agent.
+  PRESENTED: NS + 'workload-presented'
 });
 
 /**
@@ -61,6 +70,7 @@ const ATTRIBUTE = Object.freeze({
  */
 class AgentClassRule {
   static readonly REASON = REASON;
+  static readonly EVIDENCE = EVIDENCE;
   static readonly OBLIGATION = OBLIGATION;
   static readonly ATTRIBUTE = ATTRIBUTE;
 
@@ -72,6 +82,16 @@ class AgentClassRule {
           'An operation of any other class needs a person\'s approval of ' +
           'that one action. The realm says what class an operation has; ' +
           'one it gave none is unclassified. "none" lets nothing run alone.'
+  };
+
+  /** The template's parameter the rule about evidence reads. */
+  static readonly EVIDENCE_PARAMETER = {
+    name: 'evidenceClasses', label: 'Classes that need workload evidence',
+    dflt: 'none', type: 'string',
+    help: 'Comma separated, as above. For an operation of one of them the ' +
+          'agent the work began with has to have presented its workload ' +
+          'credential (a SPIFFE JWT-SVID) in this run, and it must not have ' +
+          'expired. "none" builds no such rule.'
   };
 
   /**
@@ -90,6 +110,50 @@ class AgentClassRule {
     });
     log.debug("Leaving AgentClassRule.heldBy(). " + yes);
     return yes;
+  }
+
+  // An obligation of the refusal: the reason, for the enforcement point.
+  private static because(B: Json, reason: string): Json {
+    log.debug("Entering AgentClassRule.because().");
+    log.debug("Leaving AgentClassRule.because().");
+    return { id: OBLIGATION, on: model.EFFECT.DENY,
+      assignments: [{ attributeId: NS + 'reason', category: null,
+        issuer: null, expression: B.value(TYPE.STRING, reason) }] };
+  }
+
+  /**
+   * The rule that demands workload evidence.
+   *
+   * @param B - the template module's node builders
+   * @param classes - the classes that need it
+   * @param idBase - the policy's id
+   * @returns the Deny rule
+   */
+  static evidence(B: Json, classes: string[], idBase: string): Json {
+    log.debug("Entering AgentClassRule.evidence().");
+    const oneOf = (id: string, words: string[]): Json =>
+      B.apply(F1 + 'string-at-least-one-member-of', [
+        B.designator(model.CATEGORY.ACTION, id, TYPE.STRING),
+        B.apply(F1 + 'string-bag', words.map((one) =>
+          B.value(TYPE.STRING, one)))]);
+    const out = {
+      id: idBase + ':rule:' + EVIDENCE, effect: model.EFFECT.DENY,
+      description: 'An operation that is ' + classes.join(' or ') + ' needs ' +
+        'the workload credential of the agent, presented in this run.',
+      target: null,
+      condition: B.apply(F1 + 'and', [
+        oneOf(NS + 'action', ['open-session', 'issue', 'renew', 'use',
+                              'act']),
+        oneOf(ATTRIBUTE.CLASS, classes),
+        B.apply(F1 + 'integer-equal', [
+          B.apply(F1 + 'string-bag-size', [B.designator(
+            model.CATEGORY.ENVIRONMENT, ATTRIBUTE.PRESENTED, TYPE.STRING)]),
+          B.value(TYPE.INTEGER, '0')])]),
+      obligations: [AgentClassRule.because(B, EVIDENCE)],
+      advice: []
+    };
+    log.debug("Leaving AgentClassRule.evidence().");
+    return out;
   }
 
   /**
@@ -124,9 +188,7 @@ class AgentClassRule {
         B.apply(F1 + 'not', [within(
           B.requiredDesignator(env, ATTRIBUTE.ASKS_FOR, TYPE.STRING),
           B.designator(env, ATTRIBUTE.APPROVED, TYPE.STRING))])]),
-      obligations: [{ id: OBLIGATION, on: model.EFFECT.DENY,
-        assignments: [{ attributeId: NS + 'reason', category: null,
-          issuer: null, expression: B.value(TYPE.STRING, REASON) }] }],
+      obligations: [AgentClassRule.because(B, REASON)],
       advice: []
     };
     log.debug("Leaving AgentClassRule.rule().");

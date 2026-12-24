@@ -54418,7 +54418,13 @@ op `removeAgentPlatform`(
   @js(#{`description`:"When it ended, ISO 8601. Empty until then."})
   `endedAt`: string;
   @js(#{`description`:"Why it is not live. Empty while it is."})
-  `endReason`: string
+  `endReason`: string;
+  @js(#{`description`:"The session of the token this one began with, where another agent handed it on. Empty otherwise."})
+  `from`: string;
+  @js(#{`description`:"The SPIFFE ID of the workload credential the agent presented in this session, verified. Empty where it presented none."})
+  `workload`: string;
+  @js(#{`description`:"When that credential runs out, ISO 8601. After that the session has no workload evidence until the agent presents another."})
+  `workloadExpiresAt`: string
 }
 
 @hoisted model AgentSessionEvent {

@@ -3538,6 +3538,9 @@ class GnapGrants {
       if (!relationship) {
         relationship = require('../oauth-oidc/agent_exchange').onward(
           existing || {}, agentId);
+      } else {
+        relationship = require('../oauth-oidc/agent_exchange').arrivedWith(
+          relationship, existing || {});
       }
       input.agentId = agentId;
       input.subject = this.derivedSubject(agentId, username,

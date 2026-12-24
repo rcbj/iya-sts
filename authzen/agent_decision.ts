@@ -440,6 +440,7 @@ class AgentDecision {
       this.deps.hosts().hostForClient(String(caller.clientId)) || '') : '';
     const about = question.gather({ agentId: facts.agentId,
       relationshipId: id, sessionId: sessionId, door: 'authzen',
+      sessionGuessed: !named.session,
       hostIds: host ? [host] : undefined,
       holdClientIds: named.client ? [String(named.client)] : undefined,
       approval: this.approvalOf(read.relationship, sessionId, named,

@@ -812,6 +812,8 @@ const SENTENCES: Record<string, string> = Object.freeze({
   'no-host': 'Name the agent host.',
   'never': 'No agent may do that.',
   'class-approval': 'That operation needs a person\'s approval.',
+  'workload-evidence': 'That operation needs the workload credential of ' +
+    'the agent, presented in this session.',
   'session-other': 'That session is not for this agent, delegation and ' +
     'audience.',
   'session-ended': 'That session is not live.',

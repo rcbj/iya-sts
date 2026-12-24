@@ -27425,6 +27425,13 @@ const CODES = [
       'beside existing_access_token, whose token says on which ' +
       'delegation the agent acts (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0795',
+    summary: 'An operation of an agent was refused because the realm\'s ' +
+      'agent authorization policy needs workload evidence for its class ' +
+      '(evidenceClasses) and the run has none: the agent presented no ' +
+      'JWT-SVID, it ran out, its credential was revoked, or the ' +
+      'session it was presented in has ended (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

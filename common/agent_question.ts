@@ -77,6 +77,9 @@ interface AgentFacts {
   lifecycle: string;
   capabilities: string[];
   workloads: string[];
+  // The SPIFFE ID the agent the work began with presented in this run, while
+  // it has not run out and is still that agent's. Never a recorded one.
+  presented: string[];
   basis: string;
   // Whether nobody is present: the agent asked as itself, on a delegation,
   // now or when its session was opened.
@@ -175,6 +178,12 @@ interface Asking {
   // `chain` stops at the delegation, `agent` at the agent and its chain.
   only?: 'chain' | 'agent';
   sessionId?: string;
+  // Whether the caller chose that session and the request did not name it.
+  sessionGuessed?: boolean;
+  // The session of another agent's token the request came with, and the
+  // workload credential the agent presented, as the door verified it.
+  fromSessionId?: string;
+  workload?: { spiffeId: string, expiresAt: number };
   audience?: string;
   // The names of the client that authenticated, and the hosts the door
   // already found for it.
@@ -637,6 +646,29 @@ class AgentQuestion {
     log.debug("Leaving AgentQuestion.sessionOf(). " + !!facts.session);
   }
 
+  /**
+   * The workload credential this run rests on. A token that came from another
+   * agent brings that agent's, and nothing the presenter shows replaces it.
+   *
+   * @param asking - the request
+   * @param facts - `agentId` is read, `presented` filled in
+   */
+  private evidenceOf(asking: Asking, facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.evidenceOf().");
+    const sessions = this.deps.sessions();
+    const named = String(asking.sessionId || '');
+    const onward = asking.fromSessionId || (named &&
+      sessions.wentOn(named) ? named : '');
+    const shown = asking.workload && !onward ? {
+      agentId: facts.agentId, spiffeId: asking.workload.spiffeId }
+      : (asking.sessionGuessed ? null : sessions.evidence(onward || named));
+    facts.presented = shown && this.deps.agents().workload(shown.agentId,
+      shown.spiffeId).ok === true ? [shown.spiffeId] : [];
+    log.debug("Leaving AgentQuestion.evidenceOf(). " +
+      facts.presented.length);
+  }
+
   // Fills `facts` in, in the order a later fact needs an earlier one.
   private read(asking: Asking, facts: Partial<AgentFacts>): void {
     const { log } = this.deps;
@@ -677,6 +709,9 @@ class AgentQuestion {
     facts.unattended = rows.length > 0 &&
       (facts.grant === 'client_credentials' ||
        (!!facts.session && facts.session.unattended === true));
+    if (rows.length) {
+      this.evidenceOf(asking, facts);
+    }
     this.clients(asking, facts);
     this.hosts(evidence.credentials, asking, facts);
     this.riskOf(facts);
@@ -703,6 +738,7 @@ class AgentQuestion {
       allowedSemantics: [], repeat: asking.repeat || null,
       credential: asking.credential, firstUse: asking.firstUse,
       unattended: false, hasUnattended: false, bySponsor: false,
+      presented: [],
       chain: [], holders: [], parties: [], standing: [],
       forbidden: { operations: [], resources: [] }, classes: [] };
     let out: Gathered;

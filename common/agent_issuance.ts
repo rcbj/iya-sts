@@ -51,6 +51,8 @@ interface Wanted extends Asking {
   targets?: string[];
   // A session the presented token was issued in, used when none is named.
   priorSessionId?: string;
+  fromSessionId?: string;
+  workload?: { spiffeId: string, expiresAt: number };
   // The door settles an approval next, where one is asked for.
   settles?: boolean;
   // Which of the scopes are operations: the actions of GNAP rights.
@@ -369,7 +371,8 @@ class AgentIssuance {
     const session = this.deps.sessions().resolve({ agentId: wanted.agentId,
       delegationId: wanted.relationshipId, audience: audience,
       named: wanted.sessionId, prior: wanted.priorSessionId,
-      unattended: facts.unattended });
+      unattended: facts.unattended, from: wanted.fromSessionId,
+      workload: wanted.workload });
     if (!session || session.ok !== true) {
       log.debug("Leaving AgentIssuance.issue(). No session.");
       return session;

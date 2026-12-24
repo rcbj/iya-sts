@@ -72,14 +72,17 @@ class AgentWorkloadActor {
    * @param input - `token`, `agentId` (the agent whose client
    *   authenticated), `clientId`, and `audiences`, any one of which the
    *   SVID must be addressed to
-   * @returns null when it is the agent's own workload, or the refusal
+   * @returns `refused`, null when it is the agent's own workload, and that
+   *   `workload`: its SPIFFE ID and when the SVID runs out
    */
-  static async refusal(input: { token: string, agentId: string,
+  static async check(input: { token: string, agentId: string,
       clientId: string, audiences: string[] }):
-      Promise<{ code: string, sentence: string } | null> {
-    log.debug("Entering AgentWorkloadActor.refusal().");
+      Promise<{ refused: { code: string, sentence: string } | null,
+                workload: { spiffeId: string, expiresAt: number } | null }> {
+    log.debug("Entering AgentWorkloadActor.check().");
     let refused: Json = { code: 'STS-AGENT-0374', sentence: NOT_VERIFIED };
     let spiffeId = '';
+    let until = 0;
     try {
       const ca = require('../spiffe/spiffe_ca');
       let checked: Json = null;
@@ -92,6 +95,7 @@ class AgentWorkloadActor {
       }
       if (checked && checked.ok === true) {
         spiffeId = String(checked.spiffeId);
+        until = Number(checked.claims.exp) * 1000;
         const bound = require('../common/agents')
           .workload(input.agentId, spiffeId);
         refused = bound && bound.ok === true ? null :
@@ -100,15 +104,16 @@ class AgentWorkloadActor {
     } catch (e) {
       // The trust domain or the register could not be asked: refused, with
       // whichever of the two sentences was being decided.
-      log.debug("Caught in AgentWorkloadActor.refusal(): " +
+      log.debug("Caught in AgentWorkloadActor.check(): " +
         ((e && (e as Error).message) || e));
       refused = spiffeId ? { code: 'STS-AGENT-0375', sentence: NOT_BOUND } :
         refused;
     }
     AgentWorkloadActor.note(input, spiffeId, refused);
-    log.debug("Leaving AgentWorkloadActor.refusal(). " +
+    log.debug("Leaving AgentWorkloadActor.check(). " +
       (refused ? refused.code : 'Bound.'));
-    return refused;
+    return { refused: refused, workload: refused ? null
+      : { spiffeId: spiffeId, expiresAt: until } };
   }
 
   /**

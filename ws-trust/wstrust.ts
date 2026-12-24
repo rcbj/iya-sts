@@ -4755,7 +4755,8 @@ class WsTrust {
         // Live, not only stored: its instants, and every hop above it.
         const hop = delegations.live(delegator, delegate);
         const token = held.agentToken || {};
-        const row = hop && hop.ok && hop.relationship ? hop.relationship
+        const row = hop && hop.ok && hop.relationship
+          ? agentExchange.arrivedWith(hop.relationship, token)
           : agentExchange.onward(token, delegate);
         if (row) {
           input.relationship = row;

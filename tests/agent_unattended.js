@@ -395,8 +395,8 @@ async function doors(t, w) {
     const paid = kit.agent(k, w.owner);
     w.let(paid, { approval: 'ciba' });
     const waits = ask[name](paid);
-    t.check(!!waits.code || waits.asks === true, name + ': one that needs an approval is not issued ' +
-      'without', JSON.stringify(waits));
+    t.check(!!waits.code || waits.asks === true, name + ': one that needs ' +
+      'an approval is not issued without', JSON.stringify(waits));
   }
   log.debug('Leaving doors().');
 }

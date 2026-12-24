@@ -9472,7 +9472,8 @@ class OAuth2Server {
         const hop = delegations.live(String(subjectLive || ''),
           String(actorLive || ''));
         if (hop && hop.ok === true && hop.relationship) {
-          relationship = hop.relationship;
+          relationship = input.ownSubject ? require('./agent_exchange')
+            .arrivedWith(hop.relationship, subject) : hop.relationship;
         } else if (actorAgent && !subjectAgent && input.ownSubject) {
           relationship = require('./agent_exchange').onward(subject,
             actorAgent);
@@ -9506,6 +9507,7 @@ class OAuth2Server {
       // agent: the delegation has to allow it, as WS-Trust's OnBehalfOf.
       semantics: String(input.semantics || ''),
       transaction: this.exchangeTransaction(input),
+      workload: input.workload || null,
       scope: scopeWords.join(' '),
       resource: input.resource,
       exchangeId: String(subject.jti || ''),
@@ -21503,9 +21505,12 @@ class OAuth2Server {
       // with none the token issued below was about `mock-user`
       // (`helpers.userFor()`'s default), and the policy judged a person
       // nobody named. The name is read off the subject through the directory.
+      // An agent's own token (#3028) is about no person, and is named by its
+      // subject.
       if (subjectVerified && subject && !subject.username &&
           /^urn:uuid:/i.test(String(subject.sub || ''))) {
-        const named = String(self.deps.nameForSubject(subject.sub) || '');
+        const named = String(self.deps.nameForSubject(subject.sub) || '') ||
+          (subject.sts_agent === subject.sub ? String(subject.sub) : '');
         if (named) {
           subject = Object.assign({}, subject, { username: named });
         }
@@ -21596,12 +21601,12 @@ class OAuth2Server {
       // an actor of its own, so `actorClaims` stays null and the exchange is
       // decided as the client's. See agent_workload_actor.ts.
       const workloadActor = require('./agent_workload_actor');
-      let actorWorkload = false;
+      let actorWorkload: Json = null;
       if (body.actor_token && actorType === exchangeAssertions.TYPES.jwt &&
           workloadActor.claimed(String(body.actor_token))) {
         const calling = self.exchangeClientAgent(client.client_id);
         if (calling.ok !== true || calling.agentId) {
-          const refused = await workloadActor.refusal({
+          const { refused, workload } = await workloadActor.check({
             token: String(body.actor_token), agentId: calling.agentId,
             clientId: client.client_id,
             audiences: [base + '/oauth2/token', self.issuerOf(base)]
@@ -21613,7 +21618,7 @@ class OAuth2Server {
             return self.oauthError(res, 400, 'invalid_grant',
                                    refused.sentence);
           }
-          actorWorkload = true;
+          actorWorkload = workload;
         }
       }
       if (body.actor_token && !actorWorkload &&
@@ -22350,6 +22355,7 @@ class OAuth2Server {
           subject: subject,
           ownSubject: ownSubject,
           semantics: issuedSemantics,
+          workload: actorWorkload,
           actorClaims: actorClaims,
           act: act,
           subjectApplication: subjectApplication,
@@ -22533,6 +22539,7 @@ class OAuth2Server {
           subject: subject,
           ownSubject: ownSubject,
           semantics: issuedSemantics,
+          workload: actorWorkload,
           actorClaims: actorClaims,
           act: act,
           subjectApplication: subjectApplication,

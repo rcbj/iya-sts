@@ -4573,7 +4573,7 @@ const TEMPLATES: TemplateRow[] = [
         dflt: '', type: 'string',
         help: 'Comma separated operation names, as a delegation spells ' +
               'them. Empty builds no such rule.' },
-      AgentClassRule.PARAMETER
+      AgentClassRule.PARAMETER, AgentClassRule.EVIDENCE_PARAMETER
     ],
     build: function (answers, options) {
       log.debug('Entering buildAgentAuthorization().');
@@ -4655,6 +4655,12 @@ const TEMPLATES: TemplateRow[] = [
               B.requiredDesignator(env, AGENT_ATTRIBUTE.DEPTH,
                                    TYPE.INTEGER)]),
             B.value(TYPE.INTEGER, depth)])));
+      }
+      // Before the rule that asks a person: no approval makes up for it.
+      const proven = levels(AgentClassRule.EVIDENCE_PARAMETER.name,
+                            AgentClassRule.EVIDENCE_PARAMETER.dflt);
+      if (proven.length) {
+        rules.push(AgentClassRule.evidence(B, proven, options.idBase));
       }
       rules.push(AgentClassRule.rule(B, listed(
         AgentClassRule.PARAMETER.name, AgentClassRule.PARAMETER.dflt),

@@ -4607,6 +4607,12 @@ its word in `CODES`. `tests/agent_authz.js` asks each rule by itself, and
   `unclassified`. Every class given has to run alone, so an agent's own can
   only be stricter. The refusal carries `class-approval` in an obligation,
   which `agent_tool_policy.ts` reads as "ask a person".
+* **WHICH CLASS NEEDS WORKLOAD EVIDENCE IS TOO** (`AgentClassRule.evidence()`,
+  the parameter `evidenceClasses`, `none` by default, so no stored policy
+  changes). It reads `agent:workload-presented`, which holds what was shown in
+  THIS run and is not `agent:workload`, every SPIFFE ID recorded. It stands
+  before the rule above, and its reason is read first: no approval makes up for
+  it (STS-AGENT-0795). `continue` is not asked it.
 * **A STORED POLICY FROM BEFORE THE RULE** is found by the rule's id
   (`heldBy()`), and the built-in rule is asked beside it. Both have to permit.
 * **`continue` IS THE SCHEDULER'S QUESTION**: may this agent go on, given its

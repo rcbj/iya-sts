@@ -128,6 +128,14 @@ An operation that needs an approval still needs it.
 present](agent-delegation.md#an-agent-that-runs-with-nobody-present) has the
 request.
 
+**A realm can demand workload evidence for an operation.** The execution
+session records the SPIFFE ID an agent presented as the actor token and when it
+runs out, and the session of a gateway that exchanges the agent's token goes on
+from it. The parameter `evidenceClasses` of the `agent-authorization` policy
+names the classes of operations that are refused without it. It is `none` at
+first. [Credentials and workload
+bindings](agents.md#credentials-and-workload-bindings) has the rules.
+
 **The governance of agents over SCIM**, off by default. With
 `scim.agentGovernance` and `scim.agents` on, an Agent carries the lifecycle
 state, autonomy level and validity of an individual Internet-Draft,
