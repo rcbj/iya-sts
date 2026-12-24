@@ -608,6 +608,16 @@ class DelegationPolicy {
         mayAct: String(facts.mayAct || '')
       };
     }
+    // AN AGENT IN ITS OWN TOKEN (#3028): `sub` is the agent, and its client's
+    // entry says what it holds and whether it may be delegated. Read as
+    // nobody, it had not even EVERYBODY's role, and in product mode a gateway
+    // could do nothing for an agent that runs with nobody present.
+    const client = /^urn:uuid:/i.test(wanted) ? this.clientOfAgent(wanted)
+      : '';
+    if (client && this.applicationFor(client)) {
+      log.debug("Leaving DelegationPolicy.partyFacts(). An agent.");
+      return Object.assign(this.partyFacts(client), { id: wanted });
+    }
     log.debug("Leaving DelegationPolicy.partyFacts(). Nobody known.");
     return { id: wanted, kind: /^urn:uuid:/i.test(wanted) ? 'user'
                                                          : 'application',
@@ -851,6 +861,22 @@ class DelegationPolicy {
     const registered = this.agentRegistered(id);
     log.debug("Leaving DelegationPolicy.agentParty(). " + registered);
     return registered;
+  }
+
+  // The client an agent authenticates as, or '' for anybody else. A register
+  // that cannot be read names none, and nobody holds no role.
+  private clientOfAgent(name: string): string {
+    const { log } = this.deps;
+    log.debug("Entering DelegationPolicy.clientOfAgent().");
+    let out = '';
+    try {
+      out = String(require('./agents').clientOf(name) || '');
+    } catch (e) {
+      log.debug("Caught in DelegationPolicy.clientOfAgent(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving DelegationPolicy.clientOfAgent(). " + !!out);
+    return out;
   }
 
   /**

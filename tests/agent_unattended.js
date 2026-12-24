@@ -116,6 +116,20 @@ async function itself(t, w) {
   const after = await w.alone(agent);
   t.check(after.status === 200 && after.claims.relationshipId === undefined,
     '1. and an ordinary delegation changes nothing', after.text);
+  // Who the token is about, as the delegation policy reads it when a gateway
+  // exchanges it: product mode refuses a subject without the roles that the
+  // applications require.
+  const party = require('../common/delegation_policy').partyFacts;
+  const own = party(agent.client);
+  const asAgent = party(agent.urn);
+  t.check(asAgent.id === agent.urn && asAgent.registered === true &&
+    asAgent.roles.indexOf('EVERYBODY') >= 0 &&
+    JSON.stringify(asAgent.roles) === JSON.stringify(own.roles),
+  '1. the delegation policy knows an agent by the roles of its client',
+  JSON.stringify([asAgent, own]));
+  const stranger = party('urn:uuid:' + nodeCrypto.randomUUID());
+  t.check(stranger.registered === false && !stranger.roles.length,
+    '1. and nobody by none', JSON.stringify(stranger));
   await w.refused(t, '1. one that does not have it cannot be named for it',
     'STS-AGENT-0790', () => w.alone(agent, { agent_delegation: plain.id }));
   log.debug('Leaving itself().');
