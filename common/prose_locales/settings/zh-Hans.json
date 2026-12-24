@@ -6208,8 +6208,8 @@
     "text": "联合用户名前缀"
   },
   "federation.usernamePrefix|description": {
-    "en": "81424ee1cba2373a",
-    "text": "放在 `link-at-first-sign-in` 确认所查找的名称以及 `any-existing` 所匹配的名称前面，在该值被选定并截取为最后一个 `@` 之前的部分之后。默认为空，因此伙伴主体 `alice@partner.example` 会确认本地的 `alice`。当该查找不得遇到本地人员时设置它（例如 `fed-`）。在 `link-at-first-sign-in` 或 `jit-namespaced` 下由登录创建的条目始终是 `<relationship>~<subject>`，此前缀不是该名称的一部分。"
+    "en": "cae754eed9206602",
+    "text": "放在 `link-at-first-sign-in` 确认所查找的名称以及 `any-existing` 所匹配的名称前面，在该值被选定并截取为最后一个 `@` 之前的部分之后。此处有条目以完整形式持有的值不会被截取。默认为空，因此伙伴主体 `alice@partner.example` 会确认本地的 `alice`。当该查找不得遇到本地人员时设置它（例如 `fed-`）。在 `link-at-first-sign-in` 或 `jit-namespaced` 下由登录创建的条目始终是 `<relationship>~<subject>`，此前缀不是该名称的一部分。"
   },
   "federation.loginButtons|label": {
     "en": "712a94d0c664c839",

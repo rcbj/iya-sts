@@ -6208,8 +6208,8 @@
     "text": "聯合使用者名稱的前置詞"
   },
   "federation.usernamePrefix|description": {
-    "en": "81424ee1cba2373a",
-    "text": "放在 `link-at-first-sign-in` 確認所查找的名稱，以及 `any-existing` 所比對的名稱之前，於該值被選定並截取為最後一個 `@` 之前的部分之後。預設為「空白」，因此夥伴主體 `alice@partner.example` 會確認本機的 `alice`。當該查找不得遇到本機人員時設定它（例如 `fed-`）。在 `link-at-first-sign-in` 或 `jit-namespaced` 下由登入建立的項目一律是 `<relationship>~<subject>`，此前綴不是該名稱的一部分。"
+    "en": "cae754eed9206602",
+    "text": "放在 `link-at-first-sign-in` 確認所查找的名稱，以及 `any-existing` 所比對的名稱之前，於該值被選定並截取為最後一個 `@` 之前的部分之後。此處有項目以完整形式持有的值不會被截取。預設為「空白」，因此夥伴主體 `alice@partner.example` 會確認本機的 `alice`。當該查找不得遇到本機人員時設定它（例如 `fed-`）。在 `link-at-first-sign-in` 或 `jit-namespaced` 下由登入建立的項目一律是 `<relationship>~<subject>`，此前綴不是該名稱的一部分。"
   },
   "federation.loginButtons|label": {
     "en": "712a94d0c664c839",

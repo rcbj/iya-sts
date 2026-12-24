@@ -6208,8 +6208,8 @@
     "text": "Präfix für föderierte Benutzernamen"
   },
   "federation.usernamePrefix|description": {
-    "en": "81424ee1cba2373a",
-    "text": "Wird dem Namen vorangestellt, den eine Bestätigung per `link-at-first-sign-in` nachschlägt, und dem Namen, den `any-existing` abgleicht, nachdem dieser Wert gewählt und auf den Teil vor dem letzten `@` gekürzt wurde. Standardmäßig LEER, sodass ein Partner-Subjekt `alice@partner.example` das lokale `alice` bestätigt. Setzen Sie es (zum Beispiel `fed-`), wenn diese Suche keine lokale Person treffen darf. Ein Eintrag, den eine Anmeldung unter `link-at-first-sign-in` oder `jit-namespaced` anlegt, lautet so oder so `<relationship>~<subject>`, und dieses Präfix gehört nicht zu diesem Namen."
+    "en": "cae754eed9206602",
+    "text": "Wird dem Namen vorangestellt, den eine Bestätigung per `link-at-first-sign-in` nachschlägt, und dem Namen, den `any-existing` abgleicht, nachdem dieser Wert gewählt und auf den Teil vor dem letzten `@` gekürzt wurde. Ein Wert, den ein Eintrag hier vollständig trägt, wird nicht gekürzt. Standardmäßig LEER, sodass ein Partner-Subjekt `alice@partner.example` das lokale `alice` bestätigt. Setzen Sie es (zum Beispiel `fed-`), wenn diese Suche keine lokale Person treffen darf. Ein Eintrag, den eine Anmeldung unter `link-at-first-sign-in` oder `jit-namespaced` anlegt, lautet so oder so `<relationship>~<subject>`, und dieses Präfix gehört nicht zu diesem Namen."
   },
   "federation.loginButtons|label": {
     "en": "712a94d0c664c839",
