@@ -91,6 +91,7 @@ struct Facts {
     dir: Arc<LiveDir>,
     lifecycle: Arc<RealmLifecycle>,
     people: DirectoryPorts,
+    credentials: Arc<sts_credentials::credentials::Credentials>,
     policies: SignInPolicies,
     passkeys: Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>,
     audit: Arc<sts_audit::AuditLog>,
@@ -127,6 +128,11 @@ impl Facts {
 }
 
 impl Facts {
+    // `hardware_tokens.byKey()`.
+    fn token(&self, key: &str) -> Option<Json> {
+        self.credentials.register()?.by_key(key)
+    }
+
     // `RiskEngine.enforced()`, where sign-ins are assessed at all.
     fn enforces_risk(&self) -> bool {
         let on = |key| self.settings.value_of(key).as_bool();
@@ -241,7 +247,11 @@ impl IssuanceFacts for Facts {
         Ok(self.allowed(application, person, "mechanisms"))
     }
     fn mechanisms_of(&self, sign_in: SignIn<'_>) -> Vec<String> {
-        satisfied(sign_in, mechanisms::of_event)
+        satisfied(sign_in, |event| {
+            mechanisms::of_event(event, |key| {
+                self.token(key).is_some_and(|t| t["status"] == "active")
+            })
+        })
     }
     fn allowed_second_factors(
         &self,
@@ -268,8 +278,11 @@ impl IssuanceFacts for Facts {
     fn latest_event_of(&self, session: &Json) -> Asked<Option<Json>> {
         Ok(PhishingResistance::latest_event_of(session).cloned())
     }
-    fn hardware_token(&self, _: &str, _: &str) -> Asked<Option<HeldToken>> {
-        missing("the hardware token register")
+    fn hardware_token(&self, _: &str, key: &str) -> Asked<Option<HeldToken>> {
+        Ok(self.token(key).map(|token| HeldToken {
+            status: text(&token["status"]).to_string(),
+            holder: text(&token["holder"]).to_string(),
+        }))
     }
     fn audit(&self, _: &str, row: Object) {
         self.audit.audit(&Json::Object(row));
@@ -435,6 +448,7 @@ impl Issuance {
                 settings: deps.settings.clone(),
                 mode: deps.mode.clone(),
             },
+            credentials: deps.credentials.clone(),
             policies: SignInPolicies::new(
                 registers.dir.clone(),
                 deps.settings.clone(),

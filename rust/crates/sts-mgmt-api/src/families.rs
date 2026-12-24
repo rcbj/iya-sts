@@ -176,6 +176,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scep" => "scep",
         "scim" => "scim",
         "gnap" => "gnap",
+        "hardware-tokens" => "hardware-tokens",
         "conditional-access" => "conditional-access",
         "uma" => "uma",
         "xacml" | "pep-audit" => "xacml",

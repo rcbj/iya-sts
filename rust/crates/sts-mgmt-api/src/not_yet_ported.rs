@@ -97,7 +97,6 @@ macro_rules! not_yet_ported {
         | Operation::CancelAuthzenAccessRequest
         | Operation::GetPasskeyReport
         | Operation::ExportPasskeyReport
-        | Operation::ExportPasskeyAttestationEvidence
         | Operation::RecountPasskeyReport
         | Operation::GetPostLoginActivities
         | Operation::StartPostLoginActivity
@@ -133,22 +132,9 @@ macro_rules! not_yet_ported {
         | Operation::ApproveHeldAct
         | Operation::RefuseHeldAct
         | Operation::WithdrawHeldAct
-        | Operation::GetHardwareTokensSettings
-        | Operation::GetOathTokensSettings
         | Operation::RekeyPkiCaIntoHsm
         | Operation::GetNewAttributeSourceForm
         | Operation::GetNewSecretDestinationForm
-        | Operation::GetHardwareTokens
-        | Operation::ReportHardwareTokenLost
-        | Operation::GetOathTokens
-        | Operation::ImportPskcSeedFile
-        | Operation::AssignOathToken
-        | Operation::RemoveOathToken
-        | Operation::ImportYubiOtpCsv
-        | Operation::AssignYubiOtp
-        | Operation::RemoveYubiOtp
-        | Operation::AddYkvalClient
-        | Operation::RemoveYkvalClient
         | Operation::GetOpenPgpKeys
         | Operation::IssueOpenPgpChallenge
         | Operation::RegisterOpenPgpKey
@@ -161,7 +147,6 @@ macro_rules! not_yet_ported {
         | Operation::RecoverEscrowedPivKey
         | Operation::RevokeUserSshCertificate
         | Operation::IssueUserSshCertificate
-        | Operation::GetYubiOtpTokens
         | Operation::GetUserSshCertificates
         | Operation::GetEscrowedPivKeys
         | Operation::GetCspReports

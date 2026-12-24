@@ -32,6 +32,7 @@ mod sharing;
 mod signals;
 mod signing_keys;
 mod ssh_certificates;
+mod tokens;
 mod wallet;
 
 use std::sync::Arc;
@@ -697,6 +698,8 @@ impl AccountPorts for Account {
             "changeCertificates" => return self.change_certificates(asked),
             "getConnectedAccounts" => self.connected_accounts(asked),
             "connectAccount" => self.change_connected(asked),
+            "getTokens" | "getTokensAndKeys" => self.hardware_tokens(asked),
+            "actOnTokens" => return self.act_on_tokens(asked),
             "getMfa" => self.mfa(asked),
             "changeMfa" => return self.change_mfa(asked),
             "getKeys" => self.keys(asked),

@@ -1374,3 +1374,13 @@ On the cutover release's list (D21) as well.
   (STS-TLS-0052, #507), so neither answers on the resumed session. For TLS
   1.3, where RFC 8446 section 4.2.11 leaves the choice to the client, Node
   resumes. The same job takes either.
+
+### 11.8 A deliberate difference in the numbers of the audit log
+
+On the cutover release's list (D21) as well.
+
+* **A shared store that does not answer at the start stops the start.** Each
+  node leases the numbers of its audit rows and delegations from the store, in
+  blocks. Where the first block cannot be leased, Node logs it and numbers in a
+  range of its own until the store answers; Rust does that only for a store
+  that is lost after the start.

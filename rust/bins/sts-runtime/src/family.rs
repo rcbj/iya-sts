@@ -455,6 +455,9 @@ pub struct Shared {
     /// The partners a person may connect, for the portal's own page. Unset
     /// until that family is declared.
     pub(crate) federation: OnceLock<Weak<crate::family_federation::Federation>>,
+    /// The hardware tokens, for the portal's page of them. Unset likewise.
+    pub(crate) hardware_tokens:
+        OnceLock<Weak<crate::family_hardware_tokens::HardwareTokenFamily>>,
 }
 
 /// `federationVerifierMetadata()` of the ambient realm at a base URL.
@@ -531,6 +534,7 @@ impl Shared {
             intents,
             partner_signals: OnceLock::new(),
             federation: OnceLock::new(),
+            hardware_tokens: OnceLock::new(),
             deps,
             door,
             registers,
@@ -679,6 +683,9 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_oid4vc::Vc::family(shared.clone()),
         crate::family_gnap::Gnap::family(shared.clone()),
         crate::family_uma::Uma::family(shared.clone()),
+        crate::family_hardware_tokens::HardwareTokenFamily::family(
+            shared.clone(),
+        ),
         crate::family_federation::Federation::family(shared.clone()),
         crate::family_conditional_access::ConditionalAccessFamily::family(
             shared.clone(),

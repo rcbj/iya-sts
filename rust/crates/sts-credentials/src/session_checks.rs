@@ -82,6 +82,55 @@ fn kind_of(credential: &Json) -> String {
 }
 
 impl CredentialChecks for SessionChecks {
+    fn built_in_administrator(&self, username: &str) -> bool {
+        self.credentials.built_in_administrator(username)
+    }
+
+    fn exempt_service_account(&self, username: &str) -> bool {
+        let requirement = self.credentials.mfa_requirement_for(username);
+        requirement["exemptServiceAccount"] == json!(true)
+    }
+
+    #[tracing::instrument(level = "debug", skip(self, credential))]
+    fn hardware_token_of(
+        &self,
+        username: &str,
+        credential: &Json,
+    ) -> Option<Json> {
+        let register = self.credentials.register()?;
+        let said = |name: &str| js::string_or_empty(credential.get(name));
+        let proof = match kind_of(credential).as_str() {
+            "webauthn" => register.evidence_for(username, "fido", &said("id")),
+            // By its thumbprint and its serial, for its holder only.
+            "certificate" if !said("serial").is_empty() => register
+                .certificate_evidence(username, &said("id"), &said("serial")),
+            _ => return None,
+        };
+        if !proof.hardware {
+            return None;
+        }
+        let token = register.by_key(&proof.token)?;
+        let mut out = json!({
+            "key": token["key"], "vendor": token["vendor"],
+            "model": token["model"], "source": proof.source,
+            "smartCard": proof.smart_card,
+        });
+        for (name, value) in [
+            ("pinPolicy", proof.pin_policy),
+            ("touchPolicy", proof.touch_policy),
+            ("firmware", proof.firmware),
+            ("formFactor", proof.form_factor),
+        ] {
+            if !value.is_empty() {
+                out[name] = json!(value);
+            }
+        }
+        if proof.fips {
+            out["fips"] = json!(true);
+        }
+        Some(out)
+    }
+
     /// `passkeySignInRefusal(username, credential)`: whether the passkey
     /// that answered may sign this person in — its BE flag, the PIN length
     /// it reported, its algorithm and lane, asked of the passkey policy.

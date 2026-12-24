@@ -571,6 +571,78 @@ impl Credentials {
         Verdict::of(json!({ "ok": true, "username": name }))
     }
 
+    /// `installImportedOath(username, token)`: an imported token's secret as
+    /// the person's credential of its kind, in place of the one they had.
+    /// `token` is the inventory's row with its secret open, `lastCounter`
+    /// the step a claim's code spent, and `claim` whether it is a claim.
+    ///
+    /// The stored counter is the NEXT one, so everything below a token's
+    /// counter is spent. One the store has HIGHER (it was assigned before)
+    /// starts from the store's: a code spent under one holder is not good
+    /// under the next. A CLAIM whose code the store is past is refused: that
+    /// code proves nothing about who holds the token now.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn install_imported_oath(
+        &self,
+        username: &str,
+        token: &Json,
+    ) -> Verdict {
+        let name = trimmed(username);
+        let key = text(token, "key");
+        let whole = |member: &str| {
+            js::number_or_fallback(token.get(member), 0.0)
+                .floor()
+                .max(0.0)
+        };
+        let or = |member: &str, instead: f64| {
+            js::num(js::number_or_fallback(token.get(member), instead))
+        };
+        let mut record = json!({
+            "source": "pskc-import", "token": key,
+            "vendor": text(token, "vendor"),
+            "serial": text(token, "serial"),
+            "model": text(token, "model"),
+            "secret": text(token, "secret"),
+            "algorithm": js::string_or(token.get("algorithm"), "SHA1"),
+            "digits": or("digits", 6.0),
+            "enrolledAt": js::num(self.now()), "lastUsedAt": 0,
+            "label": format!("hardware token {}", text(token, "serial")),
+        });
+        if token["kind"] == "totp" {
+            record["period"] = or("period", 30.0);
+            record["lastCounter"] = js::num(whole("lastCounter"));
+            return self.write_totp_record(&name, &record);
+        }
+        let id = format!("pskc:{key}");
+        let mut counter = whole("counter") as i64;
+        if counter > 0 {
+            match self.raise(HOTP_COUNTER_SCOPE, &id, counter).await {
+                Advance::Ok => {}
+                Advance::Unproved(why) => {
+                    tracing::debug!("the counter was not recorded: {why}");
+                    return errors(
+                        codes::STS_OATH_0006,
+                        "The token's counter could not be recorded just \
+                         now. Try again."
+                            .to_string(),
+                    );
+                }
+                Advance::Behind(_) if token["claim"] == json!(true) => {
+                    return errors(
+                        codes::STS_OATH_0051,
+                        "That code was already used. Press the token for a \
+                         new code and claim it again."
+                            .to_string(),
+                    );
+                }
+                Advance::Behind(highest) => counter = counter.max(highest),
+            }
+        }
+        record["id"] = json!(id);
+        record["counter"] = json!(counter);
+        self.write_hotp_record(&name, &record)
+    }
+
     fn no_hotp(name: &str) -> Verdict {
         refused(
             codes::STS_OATH_0007,
@@ -642,12 +714,10 @@ impl Credentials {
                 name
             );
         }
-        // `hardware` is earned only by an imported token the hardware token
-        // register still holds. That register is not read here, so the
-        // answer may understate a token and never overstates a secret.
         Verdict::of(json!({ "ok": true, "kind": "hotp",
             "counter": verdict.value["counter"],
-            "drift": verdict.value["ahead"], "hardware": false }))
+            "drift": verdict.value["ahead"],
+            "hardware": self.oath_hardware(name, "hotp", &record) }))
     }
 
     /// `verifyHotpAsync(username, code)`: by look-ahead, and spent.
@@ -742,6 +812,13 @@ impl Credentials {
     fn public_ids(&self) -> sts_core::realm_store::RealmView<Json> {
         let ids = &self.d.pending.yubi_public_ids;
         ids.in_realm(&self.d.env.realm_id())
+    }
+
+    /// Whose public identity it is (`lookupPublicId()`).
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn yubi_holder(&self, public_id: &str) -> Option<String> {
+        let held = self.public_ids().get(public_id)?;
+        Some(text(&held, "username")).filter(|who| !who.is_empty())
     }
 
     /// `dropPublicId()`: only the row of the credential named.
@@ -964,16 +1041,8 @@ impl Credentials {
             return no;
         }
         let public_id = text(&held, "publicId");
-        let indexed = self.index_public_id(
-            &public_id,
-            json!({ "username": name, "credentialId": id, "serial": "" }),
-        );
-        if !indexed.ok() {
-            return indexed;
-        }
-        let prior = self.yubi_status_of(&name);
         let now = js::num(self.now());
-        let written = self.write_yubi_record(
+        let kept = self.keep_yubi(
             &name,
             &json!({ "id": id, "publicId": public_id, "k": held["k"],
                 "p": held["p"], "use": fields["use"],
@@ -981,6 +1050,64 @@ impl Credentials {
                 "enrolledAt": now, "lastUsedAt": now, "source": "enrolled",
                 "serial": "", "token": "" }),
         );
+        if !kept.ok() {
+            return kept;
+        }
+        self.abandon_yubi_enrolment(&name);
+        tracing::info!(
+            "credentials: {} enrolled a YubiKey OTP as a second factor.",
+            name
+        );
+        Verdict::of(json!({ "ok": true, "username": name, "kind": "yubiotp",
+                            "id": id, "publicId": public_id }))
+    }
+
+    /// `installImportedYubi()`: an inventoried key as the person's
+    /// credential, its OTP checked by the caller and spent here before the
+    /// entry is written. `secret` is `{ k, p, publicId }`.
+    #[tracing::instrument(level = "debug", skip(self, secret, fields))]
+    pub async fn install_imported_yubi(
+        &self,
+        username: &str,
+        serial: &str,
+        secret: &Json,
+        fields: &Json,
+    ) -> Verdict {
+        let name = trimmed(username);
+        let id = format!("yubi:{serial}");
+        let composite = js::number(&fields["composite"]) as i64;
+        if let Err(no) = self.yubi_advance(&name, &id, composite).await {
+            return as_errors(no, codes::STS_YUBIOTP_0005);
+        }
+        let public_id = text(secret, "publicId");
+        let now = js::num(self.now());
+        let record = json!({ "id": id, "publicId": public_id,
+            "k": secret["k"], "p": secret["p"], "use": fields["use"],
+            "session": fields["session"], "composite": composite,
+            "enrolledAt": now, "lastUsedAt": now, "source": "csv-import",
+            "serial": serial, "token": id });
+        let kept = self.keep_yubi(&name, &record);
+        if kept.ok() {
+            Verdict::of(json!({ "ok": true, "id": id, "username": name }))
+        } else {
+            kept
+        }
+    }
+
+    /// The public identity indexed, then the record written in place of the
+    /// one before it.
+    fn keep_yubi(&self, name: &str, record: &Json) -> Verdict {
+        let (public_id, id) = (text(record, "publicId"), text(record, "id"));
+        let indexed = self.index_public_id(
+            &public_id,
+            json!({ "username": name, "credentialId": id,
+                    "serial": text(record, "serial") }),
+        );
+        if !indexed.ok() {
+            return indexed;
+        }
+        let prior = self.yubi_status_of(name);
+        let written = self.write_yubi_record(name, record);
         if !written.ok() {
             self.drop_public_id(&public_id, &id);
             return written;
@@ -991,13 +1118,7 @@ impl Credentials {
                 self.drop_public_id(&old, &text(&prior, "id"));
             }
         }
-        self.abandon_yubi_enrolment(&name);
-        tracing::info!(
-            "credentials: {} enrolled a YubiKey OTP as a second factor.",
-            name
-        );
-        Verdict::of(json!({ "ok": true, "username": name, "kind": "yubiotp",
-                            "id": id, "publicId": public_id }))
+        written
     }
 
     /// `removeYubiOtp(username, { onlySerial })`: nothing held is nothing

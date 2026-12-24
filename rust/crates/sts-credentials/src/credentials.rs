@@ -27,7 +27,7 @@
 //! — is the one ported. A one-time code is spent through
 //! [`Counters`], the one step that waits on the store.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use serde_json::{json, Value as Json};
 use sts_core::counters::{Advance, Counters};
@@ -47,6 +47,7 @@ use sts_directory::AccountLock;
 
 use crate::app_passwords::{door_ids, AppPasswords};
 use crate::backup_codes::BackupCodes;
+use crate::hardware_tokens::HardwareTokens;
 use crate::hotp::Hotp;
 use crate::js;
 use crate::ports::{
@@ -220,6 +221,9 @@ pub struct Credentials {
     yubi_index: Mutex<()>,
     backup: BackupCodes,
     apps: AppPasswords,
+    /// The hardware token register, which says whether an imported token's
+    /// secret is evidence of hardware. Unset, nothing earns it.
+    register: OnceLock<Weak<HardwareTokens>>,
 }
 
 fn coded(code: ErrorCode, value: Json) -> Verdict {
@@ -244,6 +248,7 @@ impl Credentials {
             yubi_index: Mutex::new(()),
             backup: BackupCodes::new(d.env.clone(), d.policies.clone()),
             apps: AppPasswords::new(d.env.clone()),
+            register: OnceLock::new(),
             d,
         }
     }
@@ -276,6 +281,70 @@ impl Credentials {
 
     fn now(&self) -> f64 {
         self.d.env.now_ms()
+    }
+
+    /// The register whose evidence [`Credentials::oath_hardware`] reads. It
+    /// is built over these credentials, so it is held weakly.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_register(&self, register: &Arc<HardwareTokens>) {
+        if self.register.set(Arc::downgrade(register)).is_err() {
+            tracing::debug!("the credentials have their register already");
+        }
+    }
+
+    /// The register, once it is there.
+    // A hot path: every sign-in asks it.
+    pub fn register(&self) -> Option<Arc<HardwareTokens>> {
+        self.register.get().and_then(Weak::upgrade)
+    }
+
+    /// `fidoKeyAmr()`: what a passkey's answer earns, `hwk` or `swk`; `hwk`
+    /// where there is no register to ask.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn fido_amr(&self, username: &str, id: &str) -> &'static str {
+        let Some(register) = self.register() else {
+            return "hwk";
+        };
+        let keys = self.keys_of(username);
+        let known = keys.iter().find(|key| key["credentialId"] == id);
+        register.fido_amr(username, known.unwrap_or(&Json::Null))
+    }
+
+    /// `noteFidoKey()` at an enrolment: the token its passkey is on. One
+    /// that cannot be recorded never undoes the passkey.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn note_enrolled(&self, username: &str, key: &Json) {
+        let Some(register) = self.register() else {
+            return;
+        };
+        let by = js::string_or_empty(key["enrolledBy"].get("username"));
+        let (actor, via) = match by.as_str() {
+            "" => (username, "webauthn"),
+            by => (by, "admin"),
+        };
+        let noted = register.note_fido_key(username, key, actor, via);
+        if let Some(Err(no)) = noted {
+            tracing::error!(
+                "{}credentials: the passkey of {username} was written and \
+                 the hardware token it is on could not be recorded: {}",
+                tag(codes::STS_HWTOKEN_0011),
+                no.why
+            );
+        }
+    }
+
+    /// `oathHardware(kind, record)`: whether an imported token's credential
+    /// is evidence of hardware. It names its token, and the register has
+    /// that token active with this person. A secret from a QR code never
+    /// is.
+    fn oath_hardware(&self, name: &str, kind: &str, record: &Json) -> bool {
+        let said = |member: &str| js::string_or_empty(record.get(member));
+        let token = said("token");
+        if said("source") != "pskc-import" || token.is_empty() {
+            return false;
+        }
+        let register = self.register.get().and_then(Weak::upgrade);
+        register.is_some_and(|r| r.evidence_for(name, kind, &token).hardware)
     }
 
     // -----------------------------------------------------------------------
@@ -500,6 +569,14 @@ impl Credentials {
             name: trimmed(username),
         };
         sts_authn::requirement::mfa_requirement_for(&facts, username)
+    }
+
+    /// Whether a name is the default realm's built-in administrator.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn built_in_administrator(&self, username: &str) -> bool {
+        !username.is_empty()
+            && sts_core::realm::current_id() == sts_core::realm::DEFAULT_ID
+            && self.d.people.bootstrap_name() == username
     }
 
     /// `secondFactorDemand(username)`: whether this person holds or must
@@ -2515,12 +2592,12 @@ impl Credentials {
                 name
             );
         }
-        // The kind and the hardware evidence (#1955 P4). An imported hardware
-        // token's record is not read here yet, so nothing earns `hwk`: the
-        // answer may understate a token and never overstates an app.
+        // The kind and the hardware evidence (#1955 P4).
         Verdict::of(json!({ "ok": true, "counter": verdict.value["counter"],
                             "drift": verdict.value["drift"],
-                            "kind": "totp", "hardware": false }))
+                            "kind": "totp",
+                            "hardware":
+                                self.oath_hardware(name, "totp", &record) }))
     }
 
     /// `verifyTotp(username, code, { at, window })`: the code checked for

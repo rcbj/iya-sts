@@ -20,6 +20,7 @@
 use std::sync::Arc;
 
 use serde_json::Value as Json;
+use sts_credentials::{hardware_tokens, oath_tokens, yubiotp_store};
 use sts_oauth::js::{string_of, to_number};
 use sts_store::side::IndexHooks;
 
@@ -49,6 +50,9 @@ pub const FILED: &[(&str, By, Option<Sort>)] = &[
         ssh_certificate,
         Some(ssh_certificate_sort),
     ),
+    (hardware_tokens::HANDLE, token_of_hardware, Some(registered)),
+    (oath_tokens::HANDLE, oath_token, Some(imported)),
+    (yubiotp_store::HANDLE, yubikey, Some(imported)),
 ];
 
 /// Declares them.
@@ -111,9 +115,63 @@ fn ssh_certificate(row: &Json, _key: &str) -> Vec<String> {
 }
 
 fn ssh_certificate_sort(row: &Json, _key: &str) -> Option<Json> {
-    let at = text(row, "issuedAt")?;
+    instant(row, "issuedAt")
+}
+
+fn registered(row: &Json, _key: &str) -> Option<Json> {
+    instant(row, "registeredAt")
+}
+
+fn imported(row: &Json, _key: &str) -> Option<Json> {
+    instant(row, "importedAt")
+}
+
+/// A row whose holder's entry was not written.
+fn owed(row: &Json) -> Option<String> {
+    let owed = row.get("entrySync").and_then(Json::as_str) == Some("pending");
+    owed.then(|| "e:pending".to_string())
+}
+
+/// A hardware token: its holder, its serial, each credential on it, and each
+/// other person who has one there.
+fn token_of_hardware(row: &Json, _key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let holder = text(row, "holder");
+    out.extend(holder.as_ref().map(|v| format!("h:{v}")));
+    out.extend(text(row, "serial").map(|v| format!("s:{v}")));
+    let on_it = row.get("credentials").and_then(Json::as_array);
+    for one in on_it.into_iter().flatten() {
+        let named = text(one, "kind").zip(text(one, "ref"));
+        out.extend(named.map(|(kind, id)| format!("c:{kind}:{id}")));
+        let whose = text(one, "holder").filter(|v| Some(v) != holder.as_ref());
+        out.extend(whose.map(|v| format!("h:{v}")));
+    }
+    out.extend(owed(row));
+    out
+}
+
+fn oath_token(row: &Json, _key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    out.extend(text(row, "serial").map(|v| format!("s:{v}")));
+    out.extend(text(row, "holder").map(|v| format!("h:{v}")));
+    out.extend(text(row, "status").map(|v| format!("st:{v}")));
+    out.extend(owed(row));
+    out
+}
+
+fn yubikey(row: &Json, _key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    out.extend(text(row, "publicId").map(|v| format!("p:{v}")));
+    out.extend(text(row, "status").map(|v| format!("st:{v}")));
+    out.extend(owed(row));
+    out
+}
+
+/// A time a row carries as text, as a number to sort by.
+fn instant(row: &Json, name: &str) -> Option<Json> {
+    let at = text(row, name)?;
     let at = chrono::DateTime::parse_from_rfc3339(&at)
-        .inspect_err(|e| tracing::debug!("ssh: no instant: {e}"))
+        .inspect_err(|e| tracing::debug!("{name}: no instant: {e}"))
         .ok()?
         .timestamp_millis();
     (at > 0).then(|| Json::from(at as f64))
