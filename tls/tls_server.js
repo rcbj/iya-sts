@@ -5854,8 +5854,8 @@ const httpListeners = [];
  * @param kind - `main`, `debugger`, `revocation` or `custom`
  * @param realmId - for `custom`, the listener's id
  * @returns `{ keepAliveTimeoutS, headersTimeoutS, maxRequestsPerSocket,
- *   maxConnections, http2, http2MaxConcurrentStreams }`, the header timeout
- *   resolved
+ *   maxConnections, maxHeaderBytes, http2, http2MaxConcurrentStreams }`, the
+ *   header timeout resolved
  */
 function httpPolicyFor(kind, realmId) {
   log.debug('Entering httpPolicyFor(). ' + kind);
@@ -5881,6 +5881,25 @@ function httpPolicyFor(kind, realmId) {
   // that is not a number.
   const streams = Math.max(1, pick('http2MaxConcurrentStreams',
                                    'http.http2MaxConcurrentStreams') || 100);
+  // THE HEADERS ONE REQUEST MAY CARRY (#3235). Never 0: node reads that as
+  // its own 16 KiB. The row's `min` is 8192, and a custom listener's
+  // definition is held to the same range here.
+  const most = TlsProperties.MOST_HEADER_BYTES;
+  const headerBytes = Math.min(most, Math.max(TlsProperties.LEAST_HEADER_BYTES,
+    pick('maxHeaderBytes', 'http.maxHeaderBytes') || most));
+  // AN OPERATOR WHO SET NODE'S OWN FLAG KEEPS WHAT THEY SET, higher or lower.
+  // NODE_OPTIONS=--max-http-header-size was the only way to change this until
+  // the setting existed, and the documentation said to use it, so an upgrade
+  // may not overrule it. The setting decides once somebody has SET it, here or
+  // for the listener: asked by where the value came from and not by what it
+  // is, so that setting it to 65536 is a decision too.
+  const flagged = require('http').maxHeaderSize;
+  const ownBytes = kind ? ownValue(kind, realmId, 'maxHeaderBytes')
+                        : undefined;
+  const source = config.sourceOf('http.maxHeaderBytes');
+  const byFlag = flagged !== TlsProperties.NODE_HEADER_BYTES &&
+                 ownBytes === undefined &&
+                 (source === 'default' || source === 'defaults');
   log.debug('Leaving httpPolicyFor().');
   return {
     keepAliveTimeoutS: keepAlive,
@@ -5891,6 +5910,7 @@ function httpPolicyFor(kind, realmId) {
                                            'http.maxRequestsPerSocket') || 0),
     maxConnections: Math.max(0, pick('maxConnections',
                                      'http.maxConnections') || 0),
+    maxHeaderBytes: byFlag ? flagged : headerBytes,
     http2: http2,
     http2MaxConcurrentStreams: streams
   };
@@ -5923,6 +5943,9 @@ function applyHttpPolicy(entry) {
   // at a maxConnections of 0.
   entry.server.maxConnections = p.maxConnections > 0 ? p.maxConnections
                                                      : Infinity;
+  // Read by node at each new HTTP/1.1 connection, on the http2 secure server
+  // as well (#3235). HTTP/2's half is in the SETTINGS below.
+  entry.server.maxHeaderSize = p.maxHeaderBytes;
   // HTTP/2 OFFERED OR NOT (#407). Only node's http2 secure server — built
   // with `allowHTTP1` for every TLS HTTP listener — speaks both, and it reads
   // `ALPNProtocols` at each new connection, so the offer changes here, in
@@ -5938,8 +5961,15 @@ function applyHttpPolicy(entry) {
     // `maxConnections` bounded connections and nothing bounded the work on
     // each. `updateSettings()` is what a new session announces; an open one
     // is sent the new SETTINGS too, and given the new idle timeout.
+    // The header list is bounded the same way (#3235), where node announces
+    // no bound of its own: nghttp2 holds a request to what was announced once
+    // the client has acknowledged it, and counts 32 octets more for each
+    // field (RFC 9113 section 6.5.2). Past it the STREAM is reset and the
+    // connection lives; at 100,000 bytes, measured, the session itself ends
+    // whatever was announced.
     entry.server.updateSettings({
-      maxConcurrentStreams: p.http2MaxConcurrentStreams });
+      maxConcurrentStreams: p.http2MaxConcurrentStreams,
+      maxHeaderListSize: p.maxHeaderBytes });
     entry.policy = p;
     entry.sessions.forEach(function (session) {
       holdHttp2Session(entry, session);
@@ -5958,7 +5988,8 @@ function applyHttpPolicy(entry) {
  *   is closed GRACEFULLY — a GOAWAY, then whatever stream is still open
  *   finishes — which is what the keep-alive timeout does to an idle HTTP/1.1
  *   connection.
- * - **Streams**: the SETTINGS the session announces.
+ * - **Streams, and the headers of each**: the SETTINGS the session
+ *   announces.
  *
  * @param entry - the listener's registration
  * @param session - the server's `Http2Session`
@@ -5971,7 +6002,8 @@ function holdHttp2Session(entry, session) {
     return;
   }
   try {
-    session.settings({ maxConcurrentStreams: p.http2MaxConcurrentStreams });
+    session.settings({ maxConcurrentStreams: p.http2MaxConcurrentStreams,
+                       maxHeaderListSize: p.maxHeaderBytes });
   } catch (e) {
     // A session part-way through closing refuses new SETTINGS; it is
     // about to go, and the next one announces the new value.

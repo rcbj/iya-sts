@@ -155,6 +155,14 @@
     "en": "1dda75e901fc49af",
     "text": "HTTP 接聽程式同時保持開啟的連線數；超出的一個在抵達時即被關閉。0（預設）表示無限制（node 自己的行為）。"
   },
+  "http.maxHeaderBytes|label": {
+    "en": "ef8a5a1db5a45f78",
+    "text": "請求標頭上限（位元組）"
+  },
+  "http.maxHeaderBytes|description": {
+    "en": "5381d246e0264bad",
+    "text": "一個請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的 HTTP/1.1 請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求受同一限制，每個標頭另計 32 位元組，超出時其串流會被拒絕。在未設定此項之前，改由 NODE_OPTIONS 中的 --max-http-header-size 決定，其值可以更大。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
+  },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
     "text": "提供 HTTP/2"
@@ -3116,8 +3124,8 @@
     "text": "存取權杖格式"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "新的存取權杖是 RFC 9068 JWT（jwt，預設）還是 256 位元不透明控制代碼（opaque）。不透明權杖的宣告留在此領域；重新整理權杖仍是巢狀 JWT，ID 權杖仍是 JWT。已經簽發的權杖保持其簽發時的形態。"
+    "en": "c796970a7063485b",
+    "text": "新的存取權杖是 RFC 9068 JWT（jwt，預設）還是 256 位元不透明控制代碼（opaque）。不透明權杖的宣告留在此領域；重新整理權杖仍是巢狀 JWT，ID 權杖仍是 JWT。已經簽發的權杖保持其簽發時的形態。應用程式的 oauthAccessTokenFormat 優先於此項：先看資源伺服器的，再看用戶端的。"
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3652,8 +3660,8 @@
     "text": "記住的不透明存取權杖（每個領域）"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "此領域記住多少個不透明存取權杖。存滿時先丟掉過期的列，再拒絕繼續簽發（STS-OAUTH-0979），而不是逐出一個仍有效的權杖。當 oauth2.accessTokenFormat 為 opaque 時適用。"
+    "en": "9ed8f5e7da6e0500",
+    "text": "此領域記住多少個不透明存取權杖。存滿時先丟掉過期的列，再拒絕繼續簽發（STS-OAUTH-0979），而不是逐出一個仍有效的權杖。當 oauth2.accessTokenFormat 或某個應用程式的 oauthAccessTokenFormat 為 opaque 時適用。"
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",
@@ -16586,6 +16594,30 @@
   "listenerRevocation.maxConnections|description": {
     "en": "33c1557318481882",
     "text": "僅適用於撤銷（純 HTTP）監聽器：http.maxConnections。預設值 -1 依循 http.maxConnections；其他任何值只對此監聽器生效。HTTP 監聽器同時保持開啟的連線數；再多一條會在到達時被關閉。預設值 0 表示無限制（node 自己的預設）。"
+  },
+  "listenerMain.maxHeaderBytes|label": {
+    "en": "10f17f31b858d3cb",
+    "text": "主連接埠：請求標頭上限（位元組）"
+  },
+  "listenerMain.maxHeaderBytes|description": {
+    "en": "ffb7bd472e7e5fc9",
+    "text": "僅適用於主連接埠監聽器：http.maxHeaderBytes。預設值 -1 依循 http.maxHeaderBytes；其他任何值只對此監聽器生效。一個請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的 HTTP/1.1 請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求受同一限制，每個標頭另計 32 位元組，超出時其串流會被拒絕。在未設定此項之前，改由 NODE_OPTIONS 中的 --max-http-header-size 決定，其值可以更大。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
+  },
+  "listenerDebugger.maxHeaderBytes|label": {
+    "en": "c476219af5ae7485",
+    "text": "協定偵錯工具：請求標頭上限（位元組）"
+  },
+  "listenerDebugger.maxHeaderBytes|description": {
+    "en": "3b92eca227ba712a",
+    "text": "僅適用於協定偵錯工具監聽器：http.maxHeaderBytes。預設值 -1 依循 http.maxHeaderBytes；其他任何值只對此監聽器生效。一個請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的 HTTP/1.1 請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求受同一限制，每個標頭另計 32 位元組，超出時其串流會被拒絕。在未設定此項之前，改由 NODE_OPTIONS 中的 --max-http-header-size 決定，其值可以更大。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
+  },
+  "listenerRevocation.maxHeaderBytes|label": {
+    "en": "c5cf076ff2ada812",
+    "text": "撤銷（純 HTTP）：請求標頭上限（位元組）"
+  },
+  "listenerRevocation.maxHeaderBytes|description": {
+    "en": "134a1f8be00168cf",
+    "text": "僅適用於撤銷（純 HTTP）監聽器：http.maxHeaderBytes。預設值 -1 依循 http.maxHeaderBytes；其他任何值只對此監聽器生效。一個請求的請求行與所有標頭（包括 Cookie）合計可占用的位元組數；更大的 HTTP/1.1 請求會得到 431 回應。預設值 65536 可容納以 ML-DSA-87 簽署的存取權杖和 DPoP 證明，兩者合計約 18 KB。HTTP/2 請求受同一限制，每個標頭另計 32 位元組，超出時其串流會被拒絕。在未設定此項之前，改由 NODE_OPTIONS 中的 --max-http-header-size 決定，其值可以更大。前方的代理或負載平衡器有自己的限制，通常為 8 KB。新連線會立即遵循變更。"
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",

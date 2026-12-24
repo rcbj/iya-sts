@@ -2285,6 +2285,7 @@ Scope: `admin:read`.
 | `custom[].http.http2MaxConcurrentStreams` | number |  |  |
 | `custom[].http.keepAliveTimeoutS` | number |  |  |
 | `custom[].http.maxConnections` | number |  |  |
+| `custom[].http.maxHeaderBytes` | number |  |  |
 | `custom[].http.maxRequestsPerSocket` | number |  |  |
 | `custom[].id` | string |  |  |
 | `custom[].label` | string, or null |  |  |
@@ -2324,6 +2325,7 @@ Scope: `admin:read`.
 | `listeners[].http.http2MaxConcurrentStreams` | number |  |  |
 | `listeners[].http.keepAliveTimeoutS` | number |  |  |
 | `listeners[].http.maxConnections` | number |  |  |
+| `listeners[].http.maxHeaderBytes` | number |  |  |
 | `listeners[].http.maxRequestsPerSocket` | number |  |  |
 | `listeners[].id` | string |  |  |
 | `listeners[].name` | string |  |  |

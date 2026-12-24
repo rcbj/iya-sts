@@ -1019,6 +1019,10 @@
     "en": "a97604c8265b331c",
     "text": "簽發給此用戶端之存取權杖的存續時間，以秒計，僅為它覆寫 oauth2.accessTokenTtlS。它會成為權杖的 `exp`，因此在簽署時即寫入，此處的任何設定都無法縮短已簽發的權杖。在某個用戶端上設為 30，即可觀察該用戶端重新整理，而其他所有用戶端照常運作。"
   },
+  "applications.schema.attributes.oauthAccessTokenFormat.what": {
+    "en": "edc4782dd53a201a",
+    "text": "此應用程式的存取權杖是 RFC 9068 JWT（`jwt`）還是不透明控制代碼（`opaque`），覆寫 oauth2.accessTokenFormat。先讀取權杖所面向之資源伺服器（依其受眾尋找）上的值，再讀取用戶端上的值；兩者皆未設定時，由領域的設定決定。若權杖面向多個意見不一致的資源伺服器，則為不透明權杖。資源伺服器在自省端點讀取不透明權杖。此決定於簽發時作出，因此已簽發的權杖保留其格式。"
+  },
   "applications.schema.attributes.oauthIdTokenTtlS.what": {
     "en": "8cc6c14509612cb8",
     "text": "OIDC ID Token 的同類設定，覆寫 oauth2.idTokenTtlS。之所以與存取權杖分開，是因為兩者交給不同的讀者：ID Token 在登入時取用一次，存取權杖則在其效期內持續出示。"

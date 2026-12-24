@@ -220,6 +220,7 @@
   "middleName": 208,
   "oauthAccessTokenClaim": 209,
   "oauthAccessTokenClaimsCombine": 210,
+  "oauthAccessTokenFormat": 1900,
   "oauthAccessTokenTtlS": 211,
   "oauthAllowedScope": 212,
   "oauthAllowedTokenResponseTypes": 213,

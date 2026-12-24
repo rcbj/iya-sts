@@ -28,9 +28,9 @@
 //     the same realm, page and person within `MAX_AGE_MS`, saying which.
 //
 // **A CHOICE GOES BACK ONLY INTO THE FORM IT WAS MADE IN (#3028,
-// 2026-12-24).** The forms of two requests that wait on one page have the same
-// address and the same boxes, and differ in a hidden id. A form was found by
-// its place, so a tick could land on another request once the list had moved.
+// 2026-12-24).** Two forms of one page may have the same address and the same
+// boxes, and differ in a hidden id. A form was found by its place, so once the
+// list had changed a choice could appear in another form.
 // `identityOf()` is a salted SHA-256 over all a form was drawn with, its
 // hidden fields among them, and a choice is put back where exactly one form
 // has the one kept. The values themselves are not kept. Otherwise it stays
@@ -293,7 +293,9 @@ class WebPageState {
    * @param key - the storage key
    * @param facts - `{ prefix, path, subject }`: the realm, the page and the
    *   person; with `notSent`, an act was pressed and not sent, `act` the
-   *   words on its button and `form` the form it is of
+   *   words on its button, `form` the form it is of, and `part` the
+   *   surface's own name for the part of it that was not sent, where the
+   *   rest was done
    * @returns whether anything was kept
    */
   static async save(env: Json, key: string, facts: Json): Promise<boolean> {
@@ -303,14 +305,24 @@ class WebPageState {
     }
     const salt = env.crypto && env.crypto.getRandomValues
       ? WebPageState.hex(env.crypto.getRandomValues(new Uint8Array(16))) : '';
-    const forms = doc.querySelectorAll('form');
+    const forms = Array.from(doc.querySelectorAll('form'));
+    const rows = forms.map(WebPageState.choicesOf);
     const kept: Json[] = [];
-    for (let i = 0; i < forms.length; i++) {
-      const fields = WebPageState.choicesOf(forms[i]);
-      if (fields.length) {
-        kept.push({ identity: await WebPageState.identityOf(env, salt,
-          forms[i]), fields: fields });
+    if (rows.some(function (fields: Json[]): boolean {
+      return fields.length > 0;
+    })) {
+      const ids: string[] = [];
+      for (const form of forms) {
+        ids.push(await WebPageState.identityOf(env, salt, form));
       }
+      rows.forEach(function (fields: Json[], i: number) {
+        if (fields.length) {
+          // One of two that are the same has no identity, also where the
+          // other has gone when the page is back.
+          const alone = ids.indexOf(ids[i]) === ids.lastIndexOf(ids[i]);
+          kept.push({ identity: alone ? ids[i] : '', fields: fields });
+        }
+      });
     }
     const record: Json = {
       prefix: facts.prefix, path: facts.path, subject: facts.subject,
@@ -318,6 +330,7 @@ class WebPageState {
     if (facts.notSent) {
       record.notSent = true;
       record.act = String(facts.act || '');
+      record.part = String(facts.part || '');
       record.pressed = facts.form
         ? await WebPageState.identityOf(env, salt, facts.form) : '';
     }
@@ -344,7 +357,8 @@ class WebPageState {
    *   (every choice was put back), `unplaced` (some was not), or `notSent`
    *   (an act was not sent, and not every choice, or none, was put back),
    *   which has `act`, the words of a button the page shows, or ''. Where
-   *   an act was not sent, `form` is the one form it was pressed on, or null
+   *   an act was not sent, `form` is the one form it was pressed on, or
+   *   null, and `part` the part of it that was not sent, where one was kept
    */
   static async take(env: Json, key: string, facts: Json): Promise<Json> {
     const none = { state: 'none', restored: 0, unplaced: 0 };
@@ -373,6 +387,9 @@ class WebPageState {
     const done: Json = await WebPageState.putBack(env, saved);
     if (saved.notSent) {
       done.form = await WebPageState.formOf(env, saved);
+    }
+    if (saved.part) {
+      done.part = String(saved.part);
     }
     if (saved.notSent && (done.unplaced || !done.restored)) {
       const buttons = doc && doc.querySelectorAll
@@ -418,11 +435,8 @@ class WebPageState {
       (drawn[id] = drawn[id] || []).push(forms[i]);
     }
     kept.forEach(function (one: Json) {
-      const same = kept.filter(function (each: Json) {
-        return each.identity === one.identity;
-      });
       const found = drawn[one.identity] || [];
-      if (!one.identity || same.length !== 1 || found.length !== 1) {
+      if (!one.identity || found.length !== 1) {
         out.unplaced += one.fields.length;
         return;
       }

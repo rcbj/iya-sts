@@ -512,7 +512,7 @@ class CommonProperties {
   // common/outbound_limits.ts
   static readonly MAX_REQUEST_TARGET_BYTES = 8192;
   // common/outbound_limits.ts
-  static readonly MAX_HEADER_BYTES = 16384;
+  static readonly MAX_HEADER_BYTES = 65536;
   // common/outbound_tls_profiles.ts
   static readonly MAX_RULES = 1024;
   // common/outbound_tls_profiles.ts
@@ -744,6 +744,8 @@ class CommonProperties {
   static readonly REPLAY_BODY_BYTES = 1024 * 1024;
   // common/request_pool.js
   static readonly WORKER_ANSWER_MAX_HEADER_BYTES = 1024 * 1024;
+  // common/request_worker.ts, common/cell_channel.ts
+  static readonly WORKER_REQUEST_MAX_HEADER_BYTES = 1024 * 1024;
   // common/request_pool.js
   static readonly LOOP_LAG_FRESH_MS = 30 * 1000;
   // common/request_pool.js

@@ -12,3 +12,6 @@ request. A choice is now put back only when the form is the same one, with the
 same hidden id and the same other fields. Otherwise it stays off, and the page
 says to check it. The console and the reports application now also say that an
 act was not sent when the page had no choice to put back, as the portal does.
+Saving a report definition also sets the groups it is shared with. Where only
+that second part was interrupted or refused, the page says that the definition
+was saved and its sharing was not.

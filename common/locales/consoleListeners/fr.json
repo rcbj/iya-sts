@@ -70,6 +70,7 @@
   "rowRequestsPer": "Requêtes par connexion",
   "noLimit": "pas de limite",
   "rowMaxConnections": "Connexions ouvertes au maximum",
+  "rowMaxHeaders": "Taille maximale des en-têtes de requête (octets)",
   "rowHttp2": "HTTP/2 proposé",
   "rowHttp2Streams": "Flux HTTP/2 simultanés par connexion",
   "headInForce": "En vigueur sur cet écouteur",

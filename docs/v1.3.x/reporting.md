@@ -268,7 +268,10 @@ it, `per` at most 100.
 The **Groups emailed the result** pane is a search over the realm's
 groups (`GET /report-api/groups?q=&page=`, five a page, with Previous
 and Next), an Add beside each hit, and the chosen groups in a list with a
-Remove beside each. Save sends the list to the share endpoint. Members of
+Remove beside each. Save sends the list to the share endpoint. It does that after
+saving the definition. If only the second part fails, or a new sign-in
+interrupts it, the page says that the definition was saved and its sharing was
+not. Members of
 those groups may run the definition and read its result, as before.
 
 **Since #989 those groups are also who is emailed.** When a job of the

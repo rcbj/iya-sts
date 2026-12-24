@@ -287,6 +287,12 @@ const JOBS = [
   // One realm, which the runner removes when it passed.
   { file: 'sts_agent_holds_console.js',  browser: true, local: true,
     timeoutMs: 600000 },
+  // AN ACT THAT A SIGN-IN INTERRUPTS (#3028), in Chrome: the session ends
+  // elsewhere, and the console and the reports application say what was not
+  // sent, with a choice back in its own form and in no other. One realm,
+  // which the runner removes when it passed.
+  { file: 'sts_sign_in_interrupted.js',  browser: true, local: true,
+    timeoutMs: 600000 },
   // AN EXECUTION SESSION (#3028). Terminating one leaves another
   // that names the same delegation live, and the ended row stays
   // readable. A missing id is refused. `local: true`: the routes
@@ -2314,6 +2320,10 @@ const JOBS = [
   { file: 'sts_main_port_http2.js', browser: false, local: true,
     optIn: '444',
     exclusive: true },
+  // #3235: DPoP requests signed with ML-DSA-87 are past 16 KiB of headers and
+  // are answered, over HTTP/1.1 and HTTP/2; past 64 KiB is 431. A realm of
+  // its own, and no process-wide setting.
+  { file: 'sts_large_request_headers.js', browser: false, local: true },
   // D12 (#444): the listeners' TLS policy off real handshakes — defaults,
   // disableTls12, tls13CipherSuites, pqcOnly (STS-TLS-0043), the main
   // port's client-certificate toggles, a realm listener's own TLS 1.2 on
