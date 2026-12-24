@@ -43,6 +43,10 @@
 //       factor offer is passed, and the console is waited for. The runtime
 //       puts the page back with a note that NOTHING WAS SENT, so the answer
 //       says `leftToSignIn` and the caller presses again — as a person does.
+//       A PASSKEY STEP after the password has a button of its own, which is
+//       pressed. A virtual authenticator also answers the username field's
+//       autofill unasked: where that reaches the service before the
+//       password there is no second step, and on a busy machine there is.
 //   (b) A POPUP — a window that was not there before the press. It is
 //       switched to, a sign-in in it is completed, it is waited for until it
 //       closes itself, and the job is switched back to its own window.
@@ -119,8 +123,9 @@ function isStepChallenge(status, headers) {
 // or a popup. One look and at most one act per call, so that the loop that
 // calls it sees a window close or a page change between acts.
 //
-// Answers 'typed' (a form was filled and submitted), 'ignored' (a second
-// factor offer was passed), 'screen' (a sign-in page with nothing to do
+// Answers 'typed' (a form was filled and submitted), 'passkey' (the passkey
+// step's button was pressed), 'ignored' (a second factor offer was passed),
+// 'screen' (a sign-in page with nothing to do
 // yet), 'off' (not a sign-in page) or 'gone' (the window closed).
 const LOOK = `
   if (document.readyState !== 'complete') { return { at: 'loading' }; }
@@ -129,6 +134,7 @@ const LOOK = `
   const ignore = document.getElementById('mfa-setup-ignore');
   const user = document.querySelector("input[name='username']");
   const secret = document.querySelector("input[name='password']");
+  const passkey = document.getElementById('wa-go');
   const visible = function (e) {
     return !!e && e.checkVisibility() && !e.disabled;
   };
@@ -136,6 +142,7 @@ const LOOK = `
            href: location.href,
            text: document.body ? document.body.innerText.slice(0, 300) : '',
            ignore: !!ignore && visible(ignore),
+           passkey: visible(passkey),
            user: visible(user), userLocked: !!user && user.readOnly,
            userValue: user ? user.value : '',
            secret: visible(secret) };
@@ -175,6 +182,27 @@ async function signInStep(driver, credentials, done, where) {
       });
     log.debug("Leaving signInStep(). Ignored a second factor offer.");
     return "ignored";
+  }
+  if (seen.passkey && !done[seen.href]) {
+    // THE PASSKEY STEP AFTER A PASSWORD waits for its button. Whether it is
+    // met depends on which the realm had first: the password, or the
+    // passkey a virtual authenticator answers the username field's autofill
+    // with, which ends the sign-in in one step.
+    done[seen.href] = true;
+    try {
+      await driver.findElement(By.id("wa-go")).click();
+    } catch (e) {
+      if (!REDRAWN.test(String((e && e.name) || ""))) {
+        throw e;
+      }
+      delete done[seen.href];
+      log.debug("Caught pressing the passkey button: " + e.message);
+      log.debug("Leaving signInStep(). Drawn again.");
+      return "screen";
+    }
+    log.info("[steps] used the passkey at " + seen.path + ".");
+    log.debug("Leaving signInStep(). The passkey's button.");
+    return "passkey";
   }
   if (!seen.user && !seen.secret) {
     log.debug("Leaving signInStep(). A sign-in page with nothing to type.");
@@ -297,7 +325,7 @@ function forDriver(driver, options) {
           log.debug("Caught in the popup: " + ((e && e.message) || e));
           return "gone";
         });
-      if (did === "typed") {
+      if (did === "typed" || did === "passkey") {
         typed = true;
         typedAt = Date.now();
       }
@@ -402,6 +430,8 @@ function forDriver(driver, options) {
         const did = await signInStep(driver, credentials, done);
         if (did === "typed") {
           out.signIns += 1;
+        }
+        if (did === "typed" || did === "passkey") {
           out.leftToSignIn = true;
         }
         await pause(POLL_MS);
