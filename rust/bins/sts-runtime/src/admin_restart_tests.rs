@@ -525,6 +525,34 @@ fn name_of(test: &str) -> String {
     format!("{path}::{test}")
 }
 
+/// Kerberos keys are made once the start is over, so one process may have read
+/// the realm before they were there and the other after. What only one of them
+/// saw is left out; keys that both saw have to be the same.
+fn only_what_both_made(seen: &mut [Entries]) {
+    let [one, two] = seen else {
+        panic!("two processes");
+    };
+    let random = |dn: &String| {
+        dn.starts_with("cn=krbtgt/") || dn.starts_with("cn=http/")
+    };
+    let names: Vec<String> = one.keys().chain(two.keys()).cloned().collect();
+    for dn in names {
+        let (Some(a), Some(b)) = (one.get_mut(&dn), two.get_mut(&dn)) else {
+            if random(&dn) {
+                one.remove(&dn);
+                two.remove(&dn);
+            }
+            continue;
+        };
+        if a.contains_key("stskrb5keys") != b.contains_key("stskrb5keys") {
+            for made in ["stskrb5keys", "stskrb5keyinfo", "modifytimestamp"] {
+                a.remove(made);
+                b.remove(made);
+            }
+        }
+    }
+}
+
 /// TWO PROCESSES ON ONE EMPTY STORE AT ONCE. Whichever builds the realm, what
 /// each holds the moment it has started is the same realm: one secret for
 /// each client, one administrator, one password.
@@ -563,6 +591,7 @@ async fn two_processes(engine: Engine, test: &str) {
             seen.push(of.unwrap());
         }
         assert!(seen[0].len() > 40, "{what}");
+        only_what_both_made(&mut seen);
         let apart = differences(&seen[0], &seen[1]);
         assert_eq!(apart, Vec::<String>::new(), "{what}");
         let files = ["one", "two"].map(|name| {
