@@ -228,7 +228,9 @@ function svids() {
  */
 async function main() {
   log.debug("Entering main().");
-  if (['127.0.0.1', 'localhost'].indexOf(new URL(BASE).hostname) < 0) {
+  if (['127.0.0.1', 'localhost', '[::1]']
+    .indexOf(new URL(BASE).hostname) < 0) {
+    log.debug("Leaving main(). Not a loopback service.");
     throw new Error('only a loopback service is captured from');
   }
   const token = (await post('/oauth2/token',
