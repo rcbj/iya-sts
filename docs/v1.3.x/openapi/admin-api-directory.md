@@ -6637,7 +6637,7 @@ Replaces the realm's `agents.unassessedRisk` for this agent. A security administ
 
 **Mirrors** `POST /admin/agents` on the admin console.
 
-Scope: `admin:write`.
+Scope: `admin:security`.
 
 **Parameters**
 
