@@ -191,6 +191,22 @@
     "en": "71471822b228b1b8",
     "text": "Löscht die für die Limits jedes GNAP-Grants geführten laufenden Summen, sobald der Grant beendet ist und kein Token von ihm mehr vorgelegt werden kann (#432)."
   },
+  "sched.jobs.hardware-tokens.block-old-losses.title": {
+    "en": "3914f70dcb4684df",
+    "text": "Vor 1.3.0 als verloren gemeldete Geräte"
+  },
+  "sched.jobs.hardware-tokens.block-old-losses.describe": {
+    "en": "aafc541751e41951",
+    "text": "Sperrt die vor 1.3.0 als verloren gemeldeten Geräte und die Schlüssel, die darauf waren, so wie es eine heutige Meldung tut. Liest das Register der Hardware-Token einmal, seitenweise, und ist danach ausgeschaltet."
+  },
+  "sched.jobs.hardware-tokens.block-old-losses-again.title": {
+    "en": "75fc45720b1c7b91",
+    "text": "Während des Upgrades auf 1.3.0 als verloren gemeldete Geräte"
+  },
+  "sched.jobs.hardware-tokens.block-old-losses-again.describe": {
+    "en": "1507866cc0b93b04",
+    "text": "Liest das Register der Hardware-Token noch einmal von vorn und sperrt die Geräte, die an einem Knoten mit einer früheren Version als verloren gemeldet wurden. Von Hand ausführen, sobald jeder Knoten aktualisiert ist."
+  },
   "sched.jobs.hardware-tokens.entries.title": {
     "en": "9d8b09e882eac9f4",
     "text": "Hardware-Token auf Einträgen"

@@ -109,9 +109,59 @@ which checks both halves of a composite signature, and an SLH-DSA
 signature over a digest of at least 256 bits. A new registration replaces
 the key you had.
 
-**The service cannot tell a key on a card from one in a file.** A signature
-made by a YubiKey's OpenPGP card is the same bytes as one made by GnuPG with
-a key on disk, so nothing is recorded as hardware-bound.
+### Which device holds the key
+
+A signature made by a YubiKey's OpenPGP card is the same bytes as one made by
+GnuPG with a key on disk, so the challenge alone does not say where a key is. A
+YubiKey with firmware 5.2 or later can say so: it **attests** a key it
+generated, with a certificate that leads to a Yubico root. If you have one,
+send it with your registration, or later under **Record the device** on your
+key.
+
+```bash
+ykman openpgp keys attest sig sig.pem             # the signing key
+ykman openpgp keys attest dec dec.pem             # the encryption key
+ykman openpgp certificates export att att.pem     # the YubiKey's own
+```
+
+Paste the three files into the attestation box, or choose them one after
+another. Each of the first two commands overwrites the cardholder certificate
+stored in that slot of the YubiKey.
+
+The YubiKey is then recorded with your key, on its row in
+[Hardware tokens](hardware-tokens.md). Reporting it lost or stolen removes the
+key, and neither the key nor the YubiKey can be registered again until an
+administrator unblocks the YubiKey.
+
+An attestation is refused, and nothing changes, when it is not one to three
+statements with the YubiKey's certificate (`STS-OPENPGP-0042`), when it is of
+another key (`STS-OPENPGP-0043`), when it does not lead to a trusted root
+(`STS-OPENPGP-0044`), when it does not say the key was generated on the device
+(`STS-OPENPGP-0045`), or when it names no serial number or two
+(`STS-OPENPGP-0046`). The fingerprint, name and date inside a statement are
+not used: whoever has the YubiKey's admin PIN can change them. The service
+compares the public keys.
+
+The attestation must cover the key that signed the challenge, or it is refused
+(`STS-OPENPGP-0053`). A statement is public, and anybody can add another
+person's public encryption key to their own key, so a statement of the
+encryption key alone does not show that you have the YubiKey. Always send the
+one for the signing key. A key registered before 1.3.0 that has more than one
+signing key has to be registered again to be attested (`STS-OPENPGP-0054`).
+
+In product mode an attestation from a YubiKey that somebody else holds is
+refused as well
+([One person per device](hardware-tokens.md#one-person-per-device)).
+
+If only some of the key's subkeys are attested, the page names the others. A
+primary key you keep elsewhere, and which only certifies, does not count.
+
+**To accept only keys generated on a YubiKey**, turn on
+`openpgp.requireAttestation`. A key is then registered only when every key of
+it that signs or is encrypted to is attested (`STS-OPENPGP-0047`). Keys already
+registered stay. No YubiKey attests a post-quantum OpenPGP key, so do not turn
+it on together with `openpgp.pqcOnly` or `openpgp.pqcAlongsideClassical`: no
+key could then be registered.
 
 An administrator can do the same for a person on **Directory → OpenPGP
 keys** (`/admin/openpgp`), on the **OpenPGP and S/MIME** sub-tab of the
@@ -247,6 +297,15 @@ send that mail: the send fails with `STS-OPENPGP-0041` (and
 `STS-MAIL-0243`) rather than encrypting in JavaScript. Mail to a key whose
 suite is AES-GCM or EAX, or a version 1 SEIPD, is unaffected. See
 [Error codes](error-codes.md).
+
+**An OpenPGP key cannot be written over LDAP** (from 1.3.0). An add or modify
+that names `stsOpenPgpKey`, `stsOpenPgpFingerprint`, `stsOpenPgpKeyInfo`,
+`stsOpenPgpClassicalKey` or `stsOpenPgpClassicalKeyInfo`, a removal included,
+is refused with `unwillingToPerform` (53) for every bind in both modes
+(`STS-LDAP-0111`), because a key is stored only once it has signed a
+challenge. Register or remove it on this page, or as an administrator on the
+person's **OpenPGP and S/MIME** sub-tab or through `/admin-api`. The
+attributes are still read over LDAP, and a key already on an entry stays.
 
 The S/MIME certificate is the person's `userSMIMECertificate`. They can set
 it on the same page (a PEM certificate that can receive S/MIME now and names
@@ -389,6 +448,8 @@ there, and could not be changed in the console.
 | `openpgp.challengeLifetimeS` | `600` | How long a registration challenge is good |
 | `openpgp.signatureSkewS` | `300` | How far the signing computer's clock may be off |
 | `openpgp.algorithms` | the RFC 9980 composites and the three SLH-DSA parameter sets, then the classical names | Which algorithms a key may use, in order |
+| `openpgp.requireAttestation` | `false` | Register a key only with a YubiKey's attestation of it |
+| `openpgp.attestationAnchors` | empty | The roots an attestation must lead to, PEM; empty is the two Yubico publishes |
 | `openpgp.pqcOnly` | `false` | A new registration must use a post-quantum algorithm (a composite or SLH-DSA) |
 | `openpgp.pqcAlongsideClassical` | `false` | A new registration must carry a post-quantum algorithm and a separate classical one |
 | `openpgp.minRsaBits` | `3072` | The shortest RSA key accepted |

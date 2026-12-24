@@ -800,6 +800,15 @@ class DeviceEnrolment {
           return typeof f === 'string' ? f : String(f && f.name);
         }).join('; ') || 'unknown') + '.');
     }
+    // A PASSKEY ON A DEVICE REPORTED LOST OR STOLEN (#3147) proves nothing
+    // about who has it.
+    const lost = credentials.Credentials.lostDeviceRefusal(key);
+    if (lost) {
+      challenges.delete(challenge);
+      log.debug("Leaving DeviceEnrolment.checkLink(). A lost device.");
+      return this.refuse(this.deps.errorCodes.codeOf(lost), lost.why,
+                         lost.status);
+    }
     const spent = await credentials.spendAssertion({ username: username,
       credentialId: key.credentialId, signCount: verdict.signCount,
       challenge: challenge, ttlMs: challengeTtlMs(), flags: verdict.flags });

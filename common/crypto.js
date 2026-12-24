@@ -1569,79 +1569,49 @@ function withoutCertificateText(signatureXml) {
 // verified since 2026-09-17** — see the SignedInfo note further down, where
 // the in-scope namespace declarations are put back before the engine reads it.
 // ---------------------------------------------------------------------------
-
-// WHAT AN ENVELOPED ds:Signature MAY CARRY (2026-12-22): one SignedInfo, one
-// SignatureValue, at most one KeyInfo, and in the KeyInfo the elements that
-// describe a key. The enveloped-signature transform leaves the Signature out
-// of the digest, so apart from SignedInfo nobody signed what is in it, and
-// SAML puts it AHEAD of the Subject: a NameID in a ds:Object verified with the
-// assertion and was the first NameID a reader found. The names are a list
-// rather than a rule about namespaces, because a reader here looks an element
-// up by its local name in any namespace; no name on it is one a protocol
-// reads. The prefix of an entry is the namespace it is accepted in.
-const SIGNATURE_PARTS = ['SignedInfo', 'SignatureValue', 'KeyInfo'];
-const WSSE_NS = 'http://docs.oasis-open.org/wss/2004/01/' +
-  'oasis-200401-wss-wssecurity-secext-1.0.xsd';
-const KEY_INFO_ELEMENTS = {
-  [DS_NS]: ['KeyName', 'KeyValue', 'RetrievalMethod', 'Transforms',
-            'Transform', 'MgmtData', 'RSAKeyValue', 'Modulus', 'Exponent',
-            'DSAKeyValue', 'P', 'Q', 'G', 'Y', 'J', 'Seed', 'PgenCounter',
-            'X509Data', 'X509IssuerSerial', 'X509IssuerName',
-            'X509SerialNumber', 'X509SKI', 'X509SubjectName',
-            'X509Certificate', 'X509CRL', 'PGPData', 'PGPKeyID',
-            'PGPKeyPacket', 'SPKIData', 'SPKISexp'],
-  'http://www.w3.org/2009/xmldsig11#': [
-    'ECKeyValue', 'NamedCurve', 'PublicKey', 'ECParameters', 'FieldID',
-    'Prime', 'GnB', 'TnB', 'PnB', 'M', 'K', 'K1', 'K2', 'K3', 'Curve', 'A',
-    'B', 'Base', 'Order', 'CoFactor', 'ValidationData', 'seed',
-    'DEREncodedKeyValue', 'KeyInfoReference', 'X509Digest'],
-  'http://www.w3.org/2001/04/xmldsig-more#': [
-    'ECDSAKeyValue', 'DomainParameters', 'NamedCurve', 'PublicKey', 'X', 'Y',
-    'PKCS7signedData'],
-  [WSSE_NS]: ['SecurityTokenReference', 'Reference', 'KeyIdentifier']
-};
+// WHAT A ds:Signature MAY HOLD BESIDES ITS SignedInfo (2026-12-22): the
+// parts of a signature value and of a key, and nothing else. The enveloped
+// transform takes the Signature out before the element is digested, so
+// nothing in it but the SignedInfo is vouched for, while a reader of the
+// verified element looks among all its descendants, by local name. A name
+// that is not one of these is therefore refused rather than ignored, and
+// ds:Object with it (SAML 2.0 errata E91). None of these is a name a SAML
+// or WS-Federation reader looks for outside a key.
+const SIGNATURE_PART_NAMES = Object.freeze(['SignatureValue', 'KeyInfo',
+  'KeyName', 'KeyValue', 'MgmtData', 'RetrievalMethod', 'KeyInfoReference',
+  'Transforms', 'Transform', 'RSAKeyValue', 'Modulus', 'Exponent',
+  'DSAKeyValue', 'P', 'Q', 'G', 'Y', 'J', 'X', 'Seed', 'PgenCounter',
+  'ECKeyValue', 'ECDSAKeyValue', 'DomainParameters', 'NamedCurve',
+  'PublicKey', 'DEREncodedKeyValue', 'X509Data', 'X509Certificate',
+  'X509IssuerSerial', 'X509IssuerName', 'X509SerialNumber', 'X509SKI',
+  'X509SubjectName', 'X509CRL', 'X509Digest', 'OCSPResponse', 'PGPData',
+  'PGPKeyID', 'PGPKeyPacket', 'SPKIData', 'SPKISexp',
+  'SecurityTokenReference', 'KeyIdentifier', 'Reference']);
 
 /**
- * Says what an enveloped signature carries that is no part of a signature, so
- * that nothing unsigned stands inside the element a caller goes on to read.
+ * Names the first element in a ds:Signature, outside its SignedInfo, that is
+ * not a part of a signature or a key.
  *
  * @param sigEl - the ds:Signature
- * @returns the problem as a sentence, or ''
+ * @returns the element's local name, or ''
  */
-function foreignSignatureContent(sigEl) {
-  log.debug("Entering foreignSignatureContent().");
-  let keyInfo = null;
+function strangerInSignature(sigEl) {
+  log.debug("Entering strangerInSignature().");
   for (let c = sigEl.firstChild; c; c = c.nextSibling) {
-    if (c.nodeType !== 1) {
+    if (c.nodeType !== 1 ||
+        (c.localName === 'SignedInfo' && c.namespaceURI === DS_NS)) {
       continue;
     }
-    if (c.namespaceURI !== DS_NS ||
-        SIGNATURE_PARTS.indexOf(c.localName) < 0) {
-      log.debug("Leaving foreignSignatureContent(). A foreign child.");
-      return 'the Signature carries a <' + c.localName + '>, which its own ' +
-             'signature does not cover';
-    }
-    if (c.localName === 'KeyInfo') {
-      if (keyInfo) {
-        log.debug("Leaving foreignSignatureContent(). Two KeyInfos.");
-        return 'the Signature carries more than one <KeyInfo>';
+    const inside = c.getElementsByTagName('*');
+    for (let i = -1; i < inside.length; i++) {
+      const el = i < 0 ? c : inside[i];
+      if (SIGNATURE_PART_NAMES.indexOf(el.localName) < 0) {
+        log.debug("Leaving strangerInSignature(). " + el.localName);
+        return String(el.localName || el.nodeName);
       }
-      keyInfo = c;
     }
   }
-  const inside = keyInfo ? keyInfo.getElementsByTagName('*') : [];
-  for (let i = 0; i < inside.length; i++) {
-    const names = Object.prototype.hasOwnProperty.call(KEY_INFO_ELEMENTS,
-      String(inside[i].namespaceURI))
-      ? KEY_INFO_ELEMENTS[inside[i].namespaceURI] : [];
-    if (names.indexOf(inside[i].localName) < 0) {
-      log.debug("Leaving foreignSignatureContent(). A foreign KeyInfo.");
-      return 'the Signature\'s <KeyInfo> carries a <' +
-             inside[i].localName + '>, which describes no key and which the ' +
-             'signature does not cover';
-    }
-  }
-  log.debug("Leaving foreignSignatureContent(). Nothing.");
+  log.debug("Leaving strangerInSignature(). None.");
   return '';
 }
 
@@ -1758,13 +1728,15 @@ function verifyXmlSignature(xml, opts) {
                   'checked: ' + parts.problem }, 'STS-KEYS-0267');
   }
 
-  // AND NOTHING BESIDE THEM: see foreignSignatureContent().
-  const foreign = foreignSignatureContent(sigEl);
-  if (foreign) {
-    log.debug('Leaving verifyXmlSignature(). Signature content: ' + foreign);
+  // NOTHING IN THE SIGNATURE BUT A SIGNATURE: see SIGNATURE_PART_NAMES.
+  const stranger = strangerInSignature(sigEl);
+  if (stranger) {
+    log.debug('Leaving verifyXmlSignature(). A stranger in the Signature.');
     return errorCodes.mark({ ok: false, present: true,
              why: 'the signature on this <' + wanted + '> cannot be ' +
-                  'accepted: ' + foreign }, 'STS-KEYS-0301');
+                  'checked: its ds:Signature carries a <' + stranger +
+                  '>, which is no part of a signature or a key' },
+                           'STS-KEYS-0267');
   }
 
   // The reference must name THIS element. A signature whose reference points
@@ -1919,8 +1891,11 @@ function verifyXmlSignature(xml, opts) {
   try {
     // Always with the caller's key, through `verifier`: the engine's own
     // key paths (a KeyInfo certificate, an RSAKeyValue) are never reached.
+    // The Reference was checked against this element's id above, and the
+    // element digested is this one, whatever else carries the id.
     result = xmldsig.verifyXml(signatureXml, {
       referencedXml: referencedXml,
+      firstReferenceIsRoot: true,
       allowedTransforms: XML_ACCEPTED_TRANSFORMS,
       verifier: function (octets, signatureBytes) {
         return verifyXmlSignatureValue(signatureMethod, found.key,
@@ -2042,6 +2017,8 @@ function verifyXmlSignature(xml, opts) {
 // Who the certificate IS, whether it is revoked and whether the message is
 // fresh and new are the caller's questions too (`ws-trust/wstrust.ts`).
 // ===========================================================================
+const WSSE_NS = 'http://docs.oasis-open.org/wss/2004/01/' +
+  'oasis-200401-wss-wssecurity-secext-1.0.xsd';
 const WSU_NS = 'http://docs.oasis-open.org/wss/2004/01/' +
   'oasis-200401-wss-wssecurity-utility-1.0.xsd';
 const EXC_C14N = 'http://www.w3.org/2001/10/xml-exc-c14n#';
@@ -16393,6 +16370,78 @@ function yubicoPivAttestationFacts(extensions) {
   return out;
 }
 
+// ----- Yubico's OpenPGP attestation extensions (#3148) ----------------------
+//
+// developers.yubico.com/PGP/Attestation.html, arc 1.3.6.1.4.1.41482.5. The
+// cardholder name (.1), the key's fingerprint (.4) and its generation date
+// (.5) are NOT read: the admin PIN can overwrite them, and that page says not
+// to trust them. The signature counter (.6) decides nothing here.
+/** Yubico's OpenPGP attestation extension OIDs, by what they carry. */
+const YUBICO_OPENPGP_EXTENSIONS = Object.freeze({
+  keySource: '1.3.6.1.4.1.41482.5.2',
+  firmware: '1.3.6.1.4.1.41482.5.3',
+  serial: '1.3.6.1.4.1.41482.5.7',
+  touch: '1.3.6.1.4.1.41482.5.8',
+  formFactor: '1.3.6.1.4.1.41482.5.9',
+  fips: '1.3.6.1.4.1.41482.5.10',
+  cspn: '1.3.6.1.4.1.41482.5.11'
+});
+// The User Interaction Flag, in the words the PIV policy uses; the two
+// "permanent" values are the policies the owner can no longer change.
+const YUBICO_OPENPGP_TOUCH = { 0: 'never', 1: 'always', 2: 'always',
+                               3: 'cached', 4: 'cached' };
+
+/**
+ * Reads Yubico's OpenPGP attestation extensions off a certificate's
+ * extensions, as `pki.attestationCertificateFacts()` answers them.
+ *
+ * @param extensions - `{ oid: { critical, value } }`
+ * @returns `{ statement, keySource, firmware, serial, touchPolicy,
+ *   formFactorName, shape, fips, cspn }`: `statement` whether it is an
+ *   attestation statement at all, `keySource` 'generated', 'imported' or ''
+ */
+function yubicoOpenpgpAttestationFacts(extensions) {
+  log.debug("Entering yubicoOpenpgpAttestationFacts().");
+  const ext = extensions || {};
+  // A value the page types as an Octet String or an Integer arrives as that
+  // DER element or as its bare octets; both are read.
+  const octetsOf = function (name, tag) {
+    const row = ext[YUBICO_OPENPGP_EXTENSIONS[name]];
+    let raw = row && row.value ? Buffer.from(row.value) : null;
+    if (raw && raw.length > 2 && raw[0] === tag &&
+        raw[1] === raw.length - 2) {
+      raw = raw.subarray(2);
+    }
+    return raw;
+  };
+  const one = function (name, tag) {
+    const raw = octetsOf(name, tag);
+    return raw && raw.length === 1 ? raw[0] : -1;
+  };
+  const source = one('keySource', 0x02);
+  const firmware = octetsOf('firmware', 0x04);
+  const serial = octetsOf('serial', 0x02);
+  const shape = one('formFactor', 0x04);
+  const known = shape > 0 ? YUBICO_FORM_FACTORS[shape & 0x0f] : null;
+  const out = {
+    statement: !!ext[YUBICO_OPENPGP_EXTENSIONS.keySource],
+    keySource: source === 1 ? 'generated' : (source === 0 ? 'imported' : ''),
+    firmware: firmware && firmware.length === 3
+      ? Array.from(firmware).join('.') : '',
+    serial: serial ? yubicoSerialOf(serial) : '',
+    touchPolicy: YUBICO_OPENPGP_TOUCH[one('touch', 0x04)] || '',
+    formFactorName: known ? known.name : '',
+    shape: known ? known.shape : 'other',
+    fips: !!ext[YUBICO_OPENPGP_EXTENSIONS.fips] ||
+      (shape > 0 && (shape & 0x80) !== 0),
+    cspn: !!ext[YUBICO_OPENPGP_EXTENSIONS.cspn] ||
+      (shape > 0 && (shape & 0x40) !== 0)
+  };
+  log.debug("Leaving yubicoOpenpgpAttestationFacts(). serial " +
+            (out.serial ? 'read' : 'absent') + ".");
+  return out;
+}
+
 // A certificate's certificatePolicies (RFC 5280 section 4.2.1.4): the
 // policy identifiers, in order, or [] when it carries none. Read for the
 // FIPS 201 PIV Authentication policy an outside PIV or CAC card's
@@ -25428,6 +25477,28 @@ async function openpgpReadKey(input, options) {
 }
 
 /**
+ * The public key of an OpenPGP key's primary and of each subkey, each as a
+ * canonical SubjectPublicKeyInfo (`canonicalSpki()`), for comparison with a
+ * card's attestation of it (#3148).
+ *
+ * @param key - the key `openpgpReadKey()` answered
+ * @returns `[{ fingerprint, primary, spki }]`; `spki` null for a key of an
+ *   algorithm no card attests, a post-quantum one among them
+ */
+function openpgpPublicKeys(key) {
+  log.debug("Entering openpgpPublicKeys().");
+  let keys = [];
+  if (key && key.keyPacket) {
+    keys = openpgpEngine.publicKeysOf(key).map(function (one) {
+      return Object.assign({}, one, {
+        spki: one.spki ? canonicalSpki(one.spki) : null });
+    });
+  }
+  log.debug("Leaving openpgpPublicKeys(). " + keys.length);
+  return keys;
+}
+
+/**
  * Normalises a challenge's text as a cleartext signature carries it: line
  * ends as LF, trailing white space on each line and at the end removed
  * (RFC 9580 section 7.1 strips it before signing).
@@ -28334,6 +28405,7 @@ module.exports = {
   openpgpAlgorithmProblem: openpgpAlgorithmProblem,
   openpgpRegistrationProblem: openpgpRegistrationProblem,
   openpgpReadKey: openpgpReadKey,
+  openpgpPublicKeys: openpgpPublicKeys,
   openpgpNormaliseText: openpgpNormaliseText,
   openpgpVerifyChallenge: openpgpVerifyChallenge,
   openpgpEncrypt: openpgpEncrypt,
@@ -28887,6 +28959,8 @@ module.exports = {
   YUBICO_PIV_STATEMENT: YUBICO_PIV_STATEMENT,
   YUBICO_PIV_EXTENSIONS: YUBICO_PIV_EXTENSIONS,
   yubicoPivAttestationFacts: yubicoPivAttestationFacts,
+  YUBICO_OPENPGP_EXTENSIONS: YUBICO_OPENPGP_EXTENSIONS,
+  yubicoOpenpgpAttestationFacts: yubicoOpenpgpAttestationFacts,
   certificatePolicyOids: certificatePolicyOids,
   tpm2bContents: tpm2bContents,
   tcgTpmCertifyStatement: tcgTpmCertifyStatement,

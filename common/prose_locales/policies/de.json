@@ -1336,8 +1336,8 @@
     "text": "Kontowiederherstellung für eine Person, die einen Passkey hält"
   },
   "passkey.FIELDS.recoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` STANDARDMÄSSIG IN DER ENTWICKLUNG, `not-weaker` IM PRODUKT. Ob ein Weg zurück in das Konto, der keinen Passkey verlangt — ein Link zum Zurücksetzen des Passworts, ein Aktivierungslink, ein Wiederherstellungscode, ein per E-Mail gesendeter Code oder Link — einer Person, die einen hält, den Zugang wiederherstellt. `any`: sofort. `not-weaker`: Die erste Anmeldung danach, die keine Passkey-Anmeldung ist, erreicht keine Anwendung; die Person registriert einen Passkey, der diese Richtlinie erfüllt, und meldet sich damit an. `operator-only`: wie not-weaker, und die Zugänge der Selbstbedienung (das Formular \"Passwort vergessen\", ein Wiederherstellungscode oder ein per E-Mail gesendeter Code oder Link bei der Anmeldung) werden abgelehnt; es bleiben nur der Zurücksetzungslink eines Administrators, ein erzeugtes Passwort oder ein Aktivierungslink. Beim Speichern weggelassen, bleibt der eingebaute Standard erhalten."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` STANDARDMÄSSIG IN DER ENTWICKLUNG, `not-weaker` IM PRODUKT. Ob ein Weg zurück in das Konto, der keinen Passkey verlangt — ein Link zum Zurücksetzen des Passworts, ein Aktivierungslink, ein Wiederherstellungscode, ein per E-Mail gesendeter Code oder Link — einer Person, die einen hält, den Zugang wiederherstellt. `any`: sofort. `not-weaker`: Die erste Anmeldung danach, die keine Passkey-Anmeldung ist, erreicht keine Anwendung; die Person registriert einen Passkey, der diese Richtlinie erfüllt, und meldet sich damit an. `operator-only`: wie not-weaker, und die Zugänge der Selbstbedienung (das Formular \"Passwort vergessen\", ein Wiederherstellungscode oder ein per E-Mail gesendeter Code oder Link bei der Anmeldung) werden abgelehnt; es bleiben nur der Zurücksetzungslink eines Administrators, ein erzeugtes Passwort oder ein Aktivierungslink. Beim Speichern weggelassen, bleibt der eingebaute Standard erhalten. Eine PIV-Karte zählt hier wie ein Passkey."
   },
   "passkey.FIELDS.attestationAlgorithms.label": {
     "en": "fe72fed238e39ede",
@@ -1378,6 +1378,14 @@
   "passkey.FIELDS.enforceCredProtect.what": {
     "en": "52a07dbeabc876c9",
     "text": "STANDARDMÄSSIG AUS. Eingeschaltet wird der Browser gebeten, die Zeile darüber durchzusetzen (enforceCredentialProtectionPolicy), und eine Registrierung, deren Authentifikator eine niedrigere Stufe meldet, als die Zeile darüber verlangt, wird abgelehnt; ein Schlüssel, der nichts meldet, ist auf Stufe 1. Benötigt die Zeile darüber auf einer anderen Stufe als none. Bei einem Speichern weggelassen, bleibt der eingebaute Standardwert erhalten."
+  },
+  "passkey.FIELDS.allowSharedDevices.label": {
+    "en": "82b16396def93a42",
+    "text": "Eine Hardware-Einrichtung mehreren Personen erlauben"
+  },
+  "passkey.FIELDS.allowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "STANDARDMÄSSIG AUS. Im Produktmodus wird ein Sicherheitsschlüssel oder eine Smartcard, auf der ein Credential einer Person liegt (ein Passkey, ein Zertifikat, ein SSH- oder OpenPGP-Schlüssel, ein Code-Token), jeder anderen Person in diesem Realm verweigert. Ein: Mehrere Personen dürfen Credentials auf einem Gerät registrieren; meldet eine von ihnen es verloren oder gestohlen, werden die Credentials aller entfernt. Ein Gerät wird nur erkannt, wenn seine Attestierung die Seriennummer nennt. Geräte, die bereits mehrere Personen nutzen, funktionieren weiter und nehmen keine neue Person auf, solange dies aus ist. Der Entwicklungsmodus verweigert niemanden. Nur im Standardprofil, für den ganzen Realm. Fehlt der Wert beim Speichern, bleibt der gespeicherte erhalten."
   },
   "passkey.SCHEMA.objectClasses.stsPasskeyPolicy.what": {
     "en": "44bab556bd6240cc",
@@ -1472,8 +1480,8 @@
     "text": "STANDARDMÄSSIG EIN: ein Schritt \"Passkey verwenden\", dessen Anfrage jeden einzelnen Passkey der Person aufführt, und der Browser bietet den an, der vorhanden ist. Ausgeschaltet wird einer Person mit mehr als einem je Passkey eine Wahl nach seinem Namen gezeigt, und die Anfrage nennt nur diesen einen."
   },
   "passkey.SCHEMA.attributes.stsPasskeyRecoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` STANDARDMÄSSIG IN DER ENTWICKLUNG, `not-weaker` IM PRODUKT. Ob ein Weg zurück in das Konto, der keinen Passkey verlangt — ein Link zum Zurücksetzen des Passworts, ein Aktivierungslink, ein Wiederherstellungscode, ein per E-Mail gesendeter Code oder Link — einer Person, die einen hält, den Zugang wiederherstellt. `any`: sofort. `not-weaker`: Die erste Anmeldung danach, die keine Passkey-Anmeldung ist, erreicht keine Anwendung; die Person registriert einen Passkey, der diese Richtlinie erfüllt, und meldet sich damit an. `operator-only`: wie not-weaker, und die Zugänge der Selbstbedienung (das Formular \"Passwort vergessen\", ein Wiederherstellungscode oder ein per E-Mail gesendeter Code oder Link bei der Anmeldung) werden abgelehnt; es bleiben nur der Zurücksetzungslink eines Administrators, ein erzeugtes Passwort oder ein Aktivierungslink. Beim Speichern weggelassen, bleibt der eingebaute Standard erhalten."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` STANDARDMÄSSIG IN DER ENTWICKLUNG, `not-weaker` IM PRODUKT. Ob ein Weg zurück in das Konto, der keinen Passkey verlangt — ein Link zum Zurücksetzen des Passworts, ein Aktivierungslink, ein Wiederherstellungscode, ein per E-Mail gesendeter Code oder Link — einer Person, die einen hält, den Zugang wiederherstellt. `any`: sofort. `not-weaker`: Die erste Anmeldung danach, die keine Passkey-Anmeldung ist, erreicht keine Anwendung; die Person registriert einen Passkey, der diese Richtlinie erfüllt, und meldet sich damit an. `operator-only`: wie not-weaker, und die Zugänge der Selbstbedienung (das Formular \"Passwort vergessen\", ein Wiederherstellungscode oder ein per E-Mail gesendeter Code oder Link bei der Anmeldung) werden abgelehnt; es bleiben nur der Zurücksetzungslink eines Administrators, ein erzeugtes Passwort oder ein Aktivierungslink. Beim Speichern weggelassen, bleibt der eingebaute Standard erhalten. Eine PIV-Karte zählt hier wie ein Passkey."
   },
   "passkey.SCHEMA.attributes.stsPasskeyAttestationAlgorithms.what": {
     "en": "cb4ed83be3a69177",
@@ -1495,6 +1503,10 @@
     "en": "52a07dbeabc876c9",
     "text": "STANDARDMÄSSIG AUS. Eingeschaltet wird der Browser gebeten, die Zeile darüber durchzusetzen (enforceCredentialProtectionPolicy), und eine Registrierung, deren Authentifikator eine niedrigere Stufe meldet, als die Zeile darüber verlangt, wird abgelehnt; ein Schlüssel, der nichts meldet, ist auf Stufe 1. Benötigt die Zeile darüber auf einer anderen Stufe als none. Bei einem Speichern weggelassen, bleibt der eingebaute Standardwert erhalten."
   },
+  "passkey.SCHEMA.attributes.stsPasskeyAllowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "STANDARDMÄSSIG AUS. Im Produktmodus wird ein Sicherheitsschlüssel oder eine Smartcard, auf der ein Credential einer Person liegt (ein Passkey, ein Zertifikat, ein SSH- oder OpenPGP-Schlüssel, ein Code-Token), jeder anderen Person in diesem Realm verweigert. Ein: Mehrere Personen dürfen Credentials auf einem Gerät registrieren; meldet eine von ihnen es verloren oder gestohlen, werden die Credentials aller entfernt. Ein Gerät wird nur erkannt, wenn seine Attestierung die Seriennummer nennt. Geräte, die bereits mehrere Personen nutzen, funktionieren weiter und nehmen keine neue Person auf, solange dies aus ist. Der Entwicklungsmodus verweigert niemanden. Nur im Standardprofil, für den ganzen Realm. Fehlt der Wert beim Speichern, bleibt der gespeicherte erhalten."
+  },
   "passkey.SCHEMA.attributes.stsPasskeyPrecedence.what": {
     "en": "cd02467de702ad24",
     "text": "Welche benannte Passkey-Richtlinie gewinnt, wo mehrere zutreffen: die niedrigste, von 1 bis 1000."
@@ -1504,8 +1516,8 @@
     "text": "Wofür das Profil gedacht ist, für die nächste Person."
   },
   "passkey.SCHEMA.personAttributes.stsRecoveryPending.what": {
-    "en": "bb82df307a8e5b9a",
-    "text": "Eine Wiederherstellung hat dieser Person, die einen Passkey hält, den Zugang zurückgegeben, und seither hat kein Passkey sie angemeldet: der Zugang und wann, als `<door> <ISO 8601 instant>`. Solange recoveryAssurance der Passkey-Richtlinie not-weaker oder operator-only ist, erreicht eine Anmeldung, die kein Passkey ist, keine Anwendung. Von diesem Dienst gepflegt."
+    "en": "390cdf5bfe62d4b1",
+    "text": "Eine Wiederherstellung hat dieser Person, die einen Passkey hält, den Zugang zurückgegeben, und seither hat kein Passkey sie angemeldet: der Zugang und wann, als `<door> <ISO 8601 instant>`. Solange recoveryAssurance der Passkey-Richtlinie not-weaker oder operator-only ist, erreicht eine Anmeldung, die kein Passkey ist, keine Anwendung. Von diesem Dienst gepflegt. Eine PIV-Karte zählt hier wie ein Passkey."
   },
   "passkey.SCHEMA.personAttributes.stsPasswordResetSource.what": {
     "en": "110d1231fc9be5f4",
@@ -1628,12 +1640,12 @@
     "text": "eine Kontowiederherstellung stellt den Zugang sofort wieder her, unabhängig davon, welchen Passkey die Person hält"
   },
   "passkey.sentences.recoveryNotWeaker": {
-    "en": "37557fd6d60301ce",
-    "text": "nach einer Kontowiederherstellung erreicht eine Person, die einen Passkey hält, keine Anwendung, bis ein Passkey, der diese Richtlinie erfüllt, sie angemeldet hat"
+    "en": "8fd46912799a95d3",
+    "text": "nach einer Kontowiederherstellung erreicht eine Person, die einen Passkey hält, keine Anwendung, bis ein Passkey, der diese Richtlinie erfüllt, sie angemeldet hat (eine PIV-Karte zählt wie ein Passkey)"
   },
   "passkey.sentences.recoveryOperatorOnly": {
-    "en": "1a8f0b4a3319a435",
-    "text": "eine Person, die einen Passkey hält, stellt ihr Konto nur über einen Administrator wieder her und erreicht danach keine Anwendung, bis ein Passkey, der diese Richtlinie erfüllt, sie angemeldet hat"
+    "en": "bdc2253d91ed2897",
+    "text": "eine Person, die einen Passkey hält, stellt ihr Konto nur über einen Administrator wieder her und erreicht danach keine Anwendung, bis ein Passkey, der diese Richtlinie erfüllt, sie angemeldet hat (eine PIV-Karte zählt wie ein Passkey)"
   },
   "passkey.sentences.registrationList": {
     "en": "fec8859790708542",
@@ -1666,6 +1678,10 @@
   "passkey.sentences.adminEnrolment": {
     "en": "41023a55f549b1cd",
     "text": "ein Administrator darf für eine Person einen Passkey registrieren, im eigenen Browser des Administrators, geprüft wie der eigene der Person"
+  },
+  "passkey.sentences.allowSharedDevices": {
+    "en": "67cae1dc32b89668",
+    "text": "ein Hardware-Gerät darf die Credentials mehrerer Personen tragen"
   },
   "passkey.sentences.clientRules": {
     "en": "1081afaa606e937a",

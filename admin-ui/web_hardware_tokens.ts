@@ -86,6 +86,41 @@ class HardwareTokensPage {
   // fixed, by that person's Hardware tokens sub-tab on Directory → Users
   // (#2052): one table, so the two cannot disagree about a token.
   /**
+   * The acts on a row: report a token lost or stolen, or unblock one that
+   * was (#3147), which asks for a reason.
+   *
+   * @param t - the translator
+   * @param r - the token's row
+   * @param c - the render context
+   * @returns the forms; nothing for a reader who may not write
+   */
+  static lossForms(t: Json, r: Json, c: Json): string {
+    const esc = WebKit.esc;
+    const open = '<form method="post" action="' + PAGE + '" class="inline">' +
+      '<input type="hidden" name="key" value="' + esc(r.key) + '">';
+    if (!c.write) {
+      return '';
+    }
+    if (r.blocked) {
+      return open + '<input type="hidden" name="action" value="unblock">' +
+        '<input type="text" name="reason" size="24" maxlength="256" ' +
+        'required aria-label="' +
+        esc(t.text('consoleHardwareTokens.unblockReason')) +
+        '" placeholder="' +
+        esc(t.text('consoleHardwareTokens.unblockReason')) + '">' +
+        '<button type="submit">' + t.html('consoleHardwareTokens.unblock') +
+        '</button></form>';
+    }
+    return ['lost', 'stolen'].map(function (reason: string): string {
+      return open + '<input type="hidden" name="action" value="lost">' +
+        '<input type="hidden" name="reason" value="' + reason + '">' +
+        '<button class="danger" type="submit">' +
+        t.html('consoleHardwareTokens.' + (reason === 'stolen'
+          ? 'reportStolen' : 'reportLost')) + '</button></form>';
+    }).join(' ');
+  }
+
+  /**
    * The tokens table, a Report lost on each active token.
    *
    * @param t - the translator
@@ -99,17 +134,27 @@ class HardwareTokensPage {
       const lost = r.status === 'lost';
       return '<tr><td>' + esc(r.model || r.vendor) + '<br><small><code>' +
         esc(r.key) + '</code></small></td><td>' + esc(r.holder || '—') +
+        (r.shared ? '<br><strong>' + t.html('consoleHardwareTokens.shared') +
+          '</strong>' : '') +
         '</td><td>' + esc((r.evidenceSources || []).join(', ')) +
         '</td><td>' + HardwareTokensPage.credentialsCell(t, r) + '</td><td>' +
-        (lost ? t.html('consoleHardwareTokens.lostOn', { at: r.lostAt,
-                                                         by: r.lostBy })
-              : t.html('consoleHardwareTokens.active')) + '</td><td>' +
-        (lost || !c.write ? '' : '<form method="post" action="' + PAGE +
-          '" class="inline"><input type="hidden" name="action" ' +
-          'value="lost"><input type="hidden" name="key" value="' +
-          esc(r.key) + '"><button class="danger" type="submit">' +
-          t.html('consoleHardwareTokens.reportLost') + '</button></form>') +
-        '</td></tr>';
+        (lost ? t.html('consoleHardwareTokens.' +
+                       (r.lossReason === 'stolen' ? 'stolenOn' : 'lostOn'),
+                       { at: r.lostAt, by: r.lostBy })
+              : t.html('consoleHardwareTokens.active')) +
+        (r.unblockedAt ? '<br><small>' +
+          t.html('consoleHardwareTokens.unblockedOn', { at: r.unblockedAt,
+            by: r.unblockedBy, why: r.unblockReason }) + '</small>' : '') +
+        // #3182: the same number under another maker, in use.
+        ((r.sameSerial || []).length ? '<br><strong>' +
+          t.html('consoleHardwareTokens.sameSerial',
+                 { keys: r.sameSerial.join(', ') }) + '</strong>' : '') +
+        (r.sameSerialCheck === 'more' ? '<br><small>' +
+          t.html('consoleHardwareTokens.sameSerialMore') + '</small>' : '') +
+        (r.sameSerialCheck === 'unchecked' ? '<br><small>' +
+          t.html('consoleHardwareTokens.sameSerialUnchecked') + '</small>'
+          : '') +
+        '</td><td>' + HardwareTokensPage.lossForms(t, r, c) + '</td></tr>';
     }).join('');
     const table = tokens.length
       ? '<table class="grid"><thead><tr><th>' +
@@ -155,24 +200,32 @@ class HardwareTokensPage {
       'value="' + esc(v.q || '') + '"><label for="hwt-status">' +
       t.html('consoleHardwareTokens.status') + '</label>' +
       '<select id="hwt-status" name="status">' +
-      ['', 'active', 'lost'].map(function (s: string): string {
+      ['', 'active', 'lost', 'shared'].map(function (s: string): string {
         return '<option value="' + s + '"' + (s === (v.status || '')
           ? ' selected' : '') + '>' + (s === 'active'
             ? t.html('consoleHardwareTokens.active')
             : (s === 'lost' ? t.html('consoleHardwareTokens.lost')
-                            : t.html('consoleHardwareTokens.any'))) +
+              : (s === 'shared' ? t.html('consoleHardwareTokens.shared')
+                                : t.html('consoleHardwareTokens.any')))) +
           '</option>';
       }).join('') + '</select><button type="submit">' +
       t.html('consoleHardwareTokens.filter') + '</button></div></form>';
     const table = self.tokensTable(t, v.tokens || [], c);
-    return WebKit.note(t.html('consoleHardwareTokens.lead'),
+    // A NODE THAT CANNOT TELL (#3147) refuses these credentials, said first.
+    const check = v.blockCheck || {};
+    const refusing = !check.refusing ? ''
+      : WebKit.warn(t.html(check.why === 'switched-off'
+        ? 'consoleHardwareTokens.refusingOff'
+        : 'consoleHardwareTokens.refusingBehind'));
+    return refusing + WebKit.note(t.html('consoleHardwareTokens.lead'),
                        t.text('consoleHardwareTokens.whatThisIs')) +
       '<h2 data-tab="tokens">' + t.html('console.nav.hardware-tokens') +
       '</h2>' +
       WebKit.frame(filters + (v.capped
         ? WebKit.note(t.html('consoleHardwareTokens.capped')) : '') +
         nav.head + table + nav.foot +
-        WebKit.note(t.html('consoleHardwareTokens.lostWhat'))) +
+        WebKit.note(t.html('consoleHardwareTokens.lostWhat')) +
+        WebKit.note(t.html('consoleHardwareTokens.blockedWhat'))) +
       '<h2 data-tab="oath">' + t.html('consoleHardwareTokens.oath.heading') +
       '</h2>' + self.oathTab(v, c) +
       '<h2 data-tab="yubiotp">' +

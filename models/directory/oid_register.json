@@ -630,6 +630,7 @@
   "stsOwnerProtected": 590,
   "stsPasskeyAdminEnrolment": 591,
   "stsPasskeyAggregateDevices": 592,
+  "stsPasskeyAllowSharedDevices": 1624,
   "stsPasskeyAllowUsernameless": 593,
   "stsPasskeyAttestationAlgorithms": 594,
   "stsPasskeyBackupEligibility": 595,

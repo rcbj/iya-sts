@@ -191,6 +191,22 @@
     "en": "71471822b228b1b8",
     "text": "يحذف المجاميع الجارية المحفوظة لحدود كل منحة GNAP بمجرد انتهاء المنحة، عندما لا يمكن تقديم أي رمز منها (#432)."
   },
+  "sched.jobs.hardware-tokens.block-old-losses.title": {
+    "en": "3914f70dcb4684df",
+    "text": "الأجهزة التي أُبلغ عن فقدها قبل 1.3.0"
+  },
+  "sched.jobs.hardware-tokens.block-old-losses.describe": {
+    "en": "aafc541751e41951",
+    "text": "تحظر الأجهزة التي أُبلغ عن فقدها قبل 1.3.0 والمفاتيح التي كانت عليها، كما يفعل البلاغ الآن. تقرأ سجل رموز الأجهزة مرة واحدة، صفحة تلو الأخرى، ثم تتوقف."
+  },
+  "sched.jobs.hardware-tokens.block-old-losses-again.title": {
+    "en": "75fc45720b1c7b91",
+    "text": "الأجهزة التي أُبلغ عن فقدها أثناء الترقية إلى 1.3.0"
+  },
+  "sched.jobs.hardware-tokens.block-old-losses-again.describe": {
+    "en": "1507866cc0b93b04",
+    "text": "تقرأ سجل رموز الأجهزة من البداية مرة أخرى وتحظر الأجهزة التي أُبلغ عن فقدها في عقدة كانت لا تزال على إصدار سابق. شغّلها يدويًا بعد ترقية كل العقد."
+  },
   "sched.jobs.hardware-tokens.entries.title": {
     "en": "9d8b09e882eac9f4",
     "text": "الرموز المادية على الإدخالات"

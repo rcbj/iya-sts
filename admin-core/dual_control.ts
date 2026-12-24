@@ -67,6 +67,7 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import realms = require('../common/realms');
+import SecurityOperations = require('../common/security_operations');
 import stsCrypto = require('../common/crypto');
 import writeScope = require('../persistence/write_scope');
 import AdminCoreProperties = require('./properties');
@@ -205,8 +206,8 @@ interface RowContext {
   onIn(realmId: string): boolean;
   // The people holding a console roster role (`write`, `security`) here.
   holders(rosterRole: string): string[];
-  // The configured group names of the console roles.
-  consoleGroups(): string[];
+  // Whether a group, by its cn or its DN, is a console role's group.
+  isConsoleGroup(group: string): boolean;
 }
 
 // One held act.
@@ -246,8 +247,9 @@ function readsOn(value: unknown): boolean {
 function settingWrite(body: Json): boolean {
   log.debug("Entering settingWrite().");
   const b = body || {};
-  const held = touchesControl(b.key) &&
-    (String(b.key).trim() === LIFETIME_SETTING || !readsOn(b.value));
+  // `reset` puts a setting back whatever the action says (#3175).
+  const held = touchesControl(b.reset) || (touchesControl(b.key) &&
+    (String(b.key).trim() === LIFETIME_SETTING || !readsOn(b.value)));
   log.debug("Leaving settingWrite(). " + held);
   return held;
 }
@@ -282,9 +284,7 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   { operationId: 'addGroupMember',
     what: 'Add a member to an administrator role\'s group',
     when: function (body: Json, ctx: RowContext): boolean {
-      const group = String((body || {}).group || '').trim().toLowerCase()
-        .replace(/^cn=([^,]+),.*$/, '$1');
-      return ctx.consoleGroups().indexOf(group) >= 0;
+      return ctx.isConsoleGroup(String((body || {}).group || '').trim());
     } },
   // TAKING THE CONTROL OUT OF FORCE: a revoke that would leave fewer than
   // two people holding Admin Write or Security Administrator (see the
@@ -347,14 +347,15 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     what: 'Turn two-person approval off, or change its lifetime',
     when: function (body: Json): boolean {
       const b = body || {};
-      return Object.keys(b).some(function (key: string) {
-        return settingWrite({ key: key, value: b[key] });
-      });
+      return settingWrite({ reset: b.reset }) ||
+        Object.keys(b).some(function (key: string) {
+          return settingWrite({ key: key, value: b[key] });
+        });
     } },
   { operationId: 'resetSetting',
     what: 'Turn two-person approval off, or change its lifetime',
     when: function (body: Json): boolean {
-      return touchesControl((body || {}).key);
+      return SecurityOperations.settingsNamedIn(body).some(touchesControl);
     } },
   { operationId: 'resetAllSettings',
     what: 'Reset every setting, two-person approval with them' },
@@ -586,10 +587,15 @@ class DualControl {
       holders: function (rosterRole: string): string[] {
         return self.holders(rosterRole);
       },
-      consoleGroups: function (): string[] {
-        return CONSOLE_GROUP_SETTINGS.map(function (key: string) {
-          return String(config.value(key) || '').trim().toLowerCase();
-        }).filter(Boolean);
+      // The name as given, for a group that is not there to be read, and
+      // the one the directory resolves it to.
+      isConsoleGroup: function (group: string): boolean {
+        log.debug("Entering isConsoleGroup().");
+        const answer = CONSOLE_GROUP_SETTINGS.some(function (key: string) {
+          return SecurityOperations.sameName(group, config.value(key));
+        }) || self.deps.loadRbac().rolesOfGroupNamed(group).length > 0;
+        log.debug("Leaving isConsoleGroup(). " + answer);
+        return answer;
       }
     };
   }

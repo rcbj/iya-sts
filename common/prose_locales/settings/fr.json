@@ -3935,6 +3935,22 @@
     "en": "f51a30de72243d25",
     "text": "Les algorithmes OpenPGP qu'une clé peut utiliser, par ordre de préférence. D'abord les algorithmes post-quantiques de la RFC 9980 : ML-DSA-65+Ed25519 et ML-DSA-87+Ed448 signent, de même que SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f et SLH-DSA-SHAKE-256s sur une clé v6 ; ML-KEM-768+X25519 et ML-KEM-1024+X448 chiffrent. Puis les noms classiques : ed25519, ed448, eddsaLegacy/ed25519Legacy, ecdsa sur nistP256, nistP384 et nistP521, rsaSign et rsaEncryptSign, x25519, x448, ecdh sur curve25519Legacy et les mêmes courbes NIST, et rsaEncrypt. Un nom absent de cette liste est refusé à l'enregistrement et à la vérification (STS-OPENPGP-0004). La valeur par défaut les nomme tous."
   },
+  "openpgp.requireAttestation|label": {
+    "en": "fe30b738fcbfc481",
+    "text": "Exiger l'attestation d'un appareil pour les clés OpenPGP"
+  },
+  "openpgp.requireAttestation|description": {
+    "en": "2e0082b1448d2bfa",
+    "text": "Activé, une clé OpenPGP n'est enregistrée qu'avec une attestation YubiKey de chacune de ses clés qui signe ou pour laquelle on chiffre (STS-OPENPGP-0047), de sorte que seule une clé générée sur un tel appareil peut être enregistrée. Désactivé, valeur par défaut, une clé sans attestation est enregistrée sans preuve matérielle ; une attestation envoyée qui ne se vérifie pas est refusée dans les deux cas. Une clé déjà enregistrée n'est pas jugée de nouveau."
+  },
+  "openpgp.attestationAnchors|label": {
+    "en": "d6dc936e865c5324",
+    "text": "Racines d'attestation OpenPGP (PEM)"
+  },
+  "openpgp.attestationAnchors|description": {
+    "en": "3e8153b58b4a2a4e",
+    "text": "Les racines auxquelles doit remonter l'attestation d'une clé OpenPGP de YubiKey, sous forme de lot PEM. Vide, les deux que Yubico publie sont utilisées (Yubico OpenPGP Attestation CA, et Yubico Attestation Root 1 pour le micrologiciel 5.7.4 et ultérieur), livrées dans common/pki_openpgp_anchors.json et épinglées par SHA-256. Un certificat ici remplace les racines livrées."
+  },
   "openpgp.pqcOnly|label": {
     "en": "d3ff53ec011bbf1f",
     "text": "N’enregistrer que des clés post-quantiques"
@@ -5078,6 +5094,14 @@
   "pki.paranoidPivAttestation|description": {
     "en": "fdb7c0eb631758ea",
     "text": "Cas d’usage `piv-attestation` (#1955) : le certificat d’attestation de l’emplacement et le certificat d’attestation f9 d’un enregistrement PIV. Le mode paranoïaque vérifie la fenêtre de validité à l’instant présent, le chemin vers piv.attestationAnchors et la révocation lorsque la chaîne désigne une liste. Désactivé, ce seul cas d’usage effectue la vérification du chemin sans les vérifications des champs, tandis que toutes les autres lignes et le réglage principal restent intacts ; désactivé en mode produit, c’est journalisé une fois (STS-PKI-0239) et affiché en rouge sur /admin/pki/trust."
+  },
+  "pki.paranoidOpenpgpAttestation|label": {
+    "en": "2c05585700276346",
+    "text": "Paranoïaque : une chaîne d'attestation de clé OpenPGP de YubiKey"
+  },
+  "pki.paranoidOpenpgpAttestation|description": {
+    "en": "1146b822b83de357",
+    "text": "Cas d'usage `openpgp-attestation` (#3148) : les attestations et le certificat d'attestation de l'appareil envoyés avec une clé OpenPGP. Le mode paranoïaque vérifie la fenêtre de validité à l'instant présent, le chemin jusqu'à openpgp.attestationAnchors et la révocation lorsque la chaîne nomme une liste. Désactivé, seul ce cas d'usage exécute la vérification du chemin sans les vérifications de champs, tandis que toutes les autres lignes et l'interrupteur principal restent inchangés ; désactivé en mode produit, cela est journalisé une fois (STS-PKI-0239) et affiché en rouge sur /admin/pki/trust."
   },
   "pki.paranoidPivCard|label": {
     "en": "4078a93e7117d6f9",

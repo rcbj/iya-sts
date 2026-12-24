@@ -3221,8 +3221,11 @@ class Scim {
             : 'create a group that confers one of this service\'s roles');
         }
         // THE ROLE'S GROUP (#645): see securityRefusal().
-        if (this.isSecurityGroup(existing
-              ? this.groupCnOf(existing, resource.id) : displayName)) {
+        // Its name now and the name the write would give it.
+        if ((existing ? [this.groupCnOf(existing, resource.id), displayName]
+                      : [displayName]).some((one) => {
+          return this.isSecurityGroup(one);
+        })) {
           const refusedHere = this.securityRefusal(req,
             'change the Security Administrator\'s group');
           if (refusedHere) {

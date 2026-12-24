@@ -212,8 +212,8 @@
     "text": "खाता पुनर्प्राप्ति के बाद एक साइन इन पासकी पंजीकृत करने तक सीमित था"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "एक पासकी ने खाता पुनर्प्राप्ति के बाद किसी को साइन इन कराया"
+    "en": "f7e16a37fd478142",
+    "text": "खाता पुनर्प्राप्ति के बाद किसी पासकी या PIV कार्ड ने किसी को साइन इन कराया"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",
@@ -595,6 +595,10 @@
     "en": "f7fb5461e2325e1e",
     "text": "एक हार्डवेयर टोकन खोया हुआ बताया गया और उसके क्रेडेंशियल हटाए गए"
   },
+  "audit.actions.hardware-token.unblock.label": {
+    "en": "21f9222f943ec85a",
+    "text": "किसी व्यवस्थापक ने खोए या चोरी हुए हार्डवेयर टोकन को अनब्लॉक किया"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "किसी व्यक्ति की प्रविष्टि से एक हार्डवेयर टोकन हटाया गया, और उस पर उनके क्रेडेंशियल रजिस्टर से हट गए"
@@ -670,6 +674,10 @@
   "audit.actions.openpgp.key-refused.label": {
     "en": "f1e7e3c6808ba33b",
     "text": "एक OpenPGP कुंजी पंजीकृत नहीं की गई"
+  },
+  "audit.actions.openpgp.key-attested.label": {
+    "en": "ccb6cf8e9eeaa464",
+    "text": "किसी डिवाइस द्वारा OpenPGP कुंजी का प्रमाणन दर्ज किया गया"
   },
   "audit.actions.openpgp.key-removed.label": {
     "en": "89a284fa6508eae4",

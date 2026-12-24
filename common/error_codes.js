@@ -4775,8 +4775,9 @@ const CODES = [
     spec: 'refusal by the calling protocol' },
   { code: 'STS-KEYS-0267',
     summary: 'An XML signature was not checked: its ds:Signature carries ' +
-      'more than one SignedInfo or SignatureValue, or one of them outside ' +
-      'the XML Signature namespace.',
+      'more than one SignedInfo or SignatureValue, one of them outside ' +
+      'the XML Signature namespace, or an element that is no part of a ' +
+      'signature or a key.',
     spec: 'refusal by the calling protocol' },
   { code: 'STS-KEYS-0269',
     summary: 'A request object was encrypted with a PBES2 algorithm by a ' +
@@ -4950,12 +4951,6 @@ const CODES = [
       'signing.retire run, or revoking it again, tries again (#1392, ' +
       'rcbj\'s D4).',
     spec: 'none — the revocation stands' },
-  { code: 'STS-KEYS-0301',
-    summary: 'An XML signature was not accepted: its ds:Signature carries ' +
-      'something other than a SignedInfo, a SignatureValue and one KeyInfo ' +
-      'describing a key. The signature does not cover what stands inside ' +
-      'it.',
-    spec: 'refusal by the calling protocol' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -7787,7 +7782,9 @@ const CODES = [
     spec: 'action result with the reason' },
   { code: 'STS-AUTHN-0068',
     summary: 'Writing a security key to the credential store threw, or the ' +
-      'store refused to record a verified key.',
+      'store refused to record a verified key; or a passkey being upgraded ' +
+      'could not be put back after its replacement was refused, so its ' +
+      'holder has neither and registers one again.',
     spec: 'action result with the reason' },
   { code: 'STS-AUTHN-0069',
     summary: 'Removing a security key named a credential id that is not ' +
@@ -9081,17 +9078,19 @@ const CODES = [
     summary: 'A self-service account recovery — the forgot-password form, ' +
       'a reset link the person asked for, a recovery code or an emailed ' +
       'code or link at sign-in — was refused for a person who holds a ' +
-      'passkey: the passkey policy\'s recoveryAssurance is operator-only ' +
-      '(#724), decided by the issuance policy (recover-account).',
+      'passkey or a PIV card (#3149): the passkey policy\'s ' +
+      'recoveryAssurance is operator-only (#724), decided by the ' +
+      'issuance policy (recover-account).',
     spec: 'none — the forgot-password form answers its one sentence; the ' +
       'reset link and the sign-in screen say why' },
   { code: 'STS-AUTHN-0381',
-    summary: 'A session for a person who holds a passkey, after an account ' +
-      'recovery (one pending on their entry, or a recovery code or an ' +
-      'emailed code or link at this sign-in), was not started because no ' +
-      'passkey answered: the passkey policy\'s recoveryAssurance is ' +
-      'not-weaker or operator-only (#724). At the sign-in screen the person ' +
-      'is asked to register a passkey instead.',
+    summary: 'A session for a person who holds a passkey or a PIV card ' +
+      '(#3149), after an account recovery (one pending on their entry, or ' +
+      'a recovery code or an emailed code or link at this sign-in), was ' +
+      'not started because no passkey or PIV card answered: the passkey ' +
+      'policy\'s recoveryAssurance is not-weaker or operator-only ' +
+      '(#724). At the sign-in screen the person is asked to register ' +
+      'a passkey instead.',
     spec: 'none — no session; the set-up step, or the refusal' },
   { code: 'STS-AUTHN-0382',
     summary: 'A pending account recovery (stsRecoveryPending) could not be ' +
@@ -18445,10 +18444,10 @@ const CODES = [
       'security key, an authenticator app, recovery codes, an app ' +
       'password, a signing key pair, a HOBA key, a self-issued subject, ' +
       'the emailed factor, Kerberos keys, a CIBA user code, an enrolment ' +
-      'credential or a device secret). Credentials are written only ' +
-      'through the doors that check them and send CAEP credential-change ' +
-      '(#237), in every mode and for every bind, administrator included; ' +
-      'the refusal names the door.',
+      'credential, a device secret or an OpenPGP key). Credentials are ' +
+      'written only through the doors that check them ' +
+      '(#237, #3189), in every mode and for every bind, administrator ' +
+      'included; the refusal names the door.',
     spec: 'RFC 4511 section 4.1.9 unwillingToPerform (53)' },
   { code: 'STS-LDAP-0112',
     summary: 'The node-ldapjs in use does not support the ' +
@@ -19026,8 +19025,9 @@ const CODES = [
     summary: 'An LDAP connection was closed before its next message was ' +
       'read: the length the message\'s BER header declared was over ' +
       'ldap.maxMessageBytes (or, before a bind, ' +
-      'ldap.maxMessageBytesBeforeBind), or it used the indefinite length ' +
-      'LDAP does not allow. None of the message was buffered (#2220). ' +
+      'ldap.maxMessageBytesBeforeBind), it used the indefinite length ' +
+      'LDAP does not allow, or it was not an LDAP message. None of the ' +
+      'message was buffered (#2220). ' +
       'Logged at most once a minute, with a count of the rest.',
     spec: 'RFC 4511 section 5.1 — the connection is closed with no result' },
   { code: 'STS-LDAP-0228',
@@ -20892,11 +20892,13 @@ const CODES = [
     summary: 'A resumed TLS session\'s client certificate was demoted: under ' +
       'paranoid PKI mode its full handshake was refused, or no record of it ' +
       'reached this process within tls.resumedChainWaitMs (#1360); in any ' +
-      'mode, its full handshake was demoted by a chain guard, for a ' +
-      'signature over a 224-bit hash (STS-TLS-0104) or a key outside the ' +
-      'NIST curves (STS-TLS-0035); in product mode, no record of the chain ' +
-      'guards\' verdict on its full handshake reached this process within ' +
-      'tls.resumedChainWaitMs (#3082). The next full handshake settles it.',
+      'mode, the ticket it resumes is not in tls.verifiedTickets with every ' +
+      'check its listener asks now (#3082, #3105): its full handshake was ' +
+      'demoted by a chain guard, for a signature over a 224-bit hash ' +
+      '(STS-TLS-0104) or a key outside the NIST curves (STS-TLS-0035), or ' +
+      'broke a path rule (#201), or was not asked a check the listener ' +
+      'asks now, or the ticket\'s row was lost or had not reached this ' +
+      'process after a read barrier. The next full handshake settles it.',
     spec: 'none (logged): the certificate is treated as unverified' },
   { code: 'STS-TLS-0059',
     summary: 'GET /tls/sign-in was asked for by a browser other than as a ' +
@@ -21223,6 +21225,39 @@ const CODES = [
       'certificate and process, naming its SHA-256 fingerprint: turn the ' +
       'setting off once the issuing CA signs with SHA-256 or better.',
     spec: 'none (logged): the certificate is accepted' },
+  { code: 'STS-TLS-0106',
+    summary: 'The record of client-certificate handshakes that resumed ' +
+      'sessions were held to (tls.handshakeVerdicts, #3105) was at its ' +
+      'bound and held nothing but refusals. Retired 2026-12-21 before any ' +
+      'release: that record was replaced by tls.verifiedTickets, which ' +
+      'holds no refusal to keep',
+    spec: '', retired: true },
+  { code: 'STS-TLS-0107',
+    summary: 'What the chain guards or the path rules said of a client ' +
+      'certificate on a full TLS handshake could not be recorded, and ' +
+      'every resumption that found no record was refused. Retired ' +
+      '2026-12-21 before any release: under tls.verifiedTickets a lost ' +
+      'row only demotes the sessions of its own ticket (STS-TLS-0108)',
+    spec: '', retired: true },
+  { code: 'STS-TLS-0108',
+    summary: 'A session ticket issued by a full TLS handshake whose client ' +
+      'certificate chain passed the chain guards and the path rules could ' +
+      'not be recorded in tls.verifiedTickets (#3105): the write failed, ' +
+      'or the store was full with every row it could forget still waiting ' +
+      'to be written to the persistence store (said once until there is ' +
+      'room again). The connection is ' +
+      'answered as judged; a session resumed from that ticket is treated ' +
+      'as unverified (STS-TLS-0058) until the client makes a full ' +
+      'handshake again.',
+    spec: 'none (logged): the ticket is sent unrecorded' },
+  { code: 'STS-TLS-0109',
+    summary: 'A verified TLS 1.3 session ticket on a listener sharing the ' +
+      'cluster\'s ticket key was sent before its row in ' +
+      'tls.verifiedTickets had been committed, because the store did not ' +
+      'answer in time (#3105). A session resumed from it on another node ' +
+      'before the row arrives there is treated as unverified ' +
+      '(STS-TLS-0058); look at the persistence store\'s health.',
+    spec: 'none (logged): the ticket is sent' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
@@ -25855,7 +25890,8 @@ const CODES = [
   { code: 'STS-HWTOKEN-0005',
     summary: 'The lost-key act named a hardware token that is not in the ' +
       'realm\'s register, or (at the portal) not held by the caller ' +
-      '(#1955).',
+      '(#1955); or a report or an unblock named a passkey or a token ' +
+      'nobody there holds (#3147).',
     spec: 'HTTP 404 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0006',
     summary: 'The lost-key act named a hardware token already reported ' +
@@ -25880,8 +25916,9 @@ const CODES = [
   { code: 'STS-HWTOKEN-0010',
     summary: 'At the portal\'s lost-key act a credential on the token was ' +
       'registered by another person, so it was left for an ' +
-      'administrator to retire (#1955).',
-    spec: '' },
+      'administrator to retire (#1955). Retired by #3147: a report ' +
+      'retires every credential on the device.',
+    spec: '', retired: true },
   { code: 'STS-HWTOKEN-0011',
     summary: 'A passkey was written and the hardware token register ' +
       'could not record the token its attestation named; the key ' +
@@ -25893,7 +25930,7 @@ const CODES = [
       'the page\'s (#1955).',
     spec: 'HTTP 400 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0013',
-    summary: 'The hardware token list or the lost-key act failed with ' +
+    summary: 'The hardware token list, a report or an unblock failed with ' +
       'an unexpected error at /admin-api; the log line has the stack ' +
       '(#1955).',
     spec: 'HTTP 500' },
@@ -25922,6 +25959,70 @@ const CODES = [
       'taken off, and audited with the writer: a serial is recorded only ' +
       'from attestation and a token assigned only by its inventory (#2051).',
     spec: 'none — audited' },
+  { code: 'STS-HWTOKEN-0018',
+    summary: 'A credential was refused, at a registration or a sign-in, ' +
+      'because the device it is on, or the key itself, was reported lost ' +
+      'or stolen in this realm. An administrator can unblock a recovered ' +
+      'device; the keys that were on it stay refused (#3147).',
+    spec: 'HTTP 403 (or the door\'s own refusal)' },
+  { code: 'STS-HWTOKEN-0019',
+    summary: 'Whether a device or key was reported lost or stolen could ' +
+      'not be read from the store, so the credential was refused rather ' +
+      'than taken unchecked, or the unblock not made (#3147). Also: this ' +
+      'process has heard nothing of other processes\' reports for a ' +
+      'minute, or its change-log pull is switched off; the check at a ' +
+      'TLS or PKINIT certificate sign-in failed ' +
+      'unexpectedly; or a key\'s certificate was issued unchecked and is ' +
+      'not revoked yet.',
+    spec: 'HTTP 503 (or the door\'s own refusal)' },
+  { code: 'STS-HWTOKEN-0020',
+    summary: 'A report of a lost device gave a reason that is neither ' +
+      '`lost` nor `stolen` (#3147).',
+    spec: 'HTTP 400' },
+  { code: 'STS-HWTOKEN-0021',
+    summary: 'An administrator asked to unblock a device and gave no ' +
+      'reason (#3147).',
+    spec: 'HTTP 400' },
+  { code: 'STS-HWTOKEN-0022',
+    summary: 'An administrator asked to unblock a device that is not ' +
+      'blocked (#3147).',
+    spec: 'HTTP 409' },
+  { code: 'STS-HWTOKEN-0023',
+    summary: 'A certificate was issued on a device that was reported lost ' +
+      'or stolen meanwhile, or for which that could no longer be checked. ' +
+      'The request was refused, and the certificate could not be revoked, ' +
+      'so it is still valid: revoke it. Its key is refused at a sign-in, ' +
+      'and where the device could not be checked, revoking it lifts that, ' +
+      'as its expiry does (#3147).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0024',
+    summary: 'A certificate was revoked, and the block on its key, made ' +
+      'only because its device could not be checked, could not be read or ' +
+      'lifted. The key stays refused until the certificate would have ' +
+      'expired; revoke the certificate again to retry (#3147).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0025',
+    summary: 'The hardware-tokens.block-old-losses job, which blocks the ' +
+      'devices reported lost before 1.3.0 and lists the ones several ' +
+      'people held, could not read the register or commit a page. Its next ' +
+      'run goes on from the last page finished (#3147, #3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0026',
+    summary: 'A credential was refused on a hardware device that holds ' +
+      'another person\'s credential in the realm: product mode, with ' +
+      'allowSharedDevices off in the realm\'s default passkey policy. What ' +
+      'the door had already written was taken back (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0027',
+    summary: 'A credential was refused on a hardware device because ' +
+      'whether somebody else holds the device could not be settled: ' +
+      'another registration on it was under way, or the store could not be ' +
+      'asked (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0028',
+    summary: 'A named passkey policy was not saved: allowSharedDevices is ' +
+      'the realm\'s, set in the default profile only (#3168).',
+    spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
     summary: 'An HOTP code (or a pair given to resynchronise) was not ' +
@@ -25972,7 +26073,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-OATH-0011',
     summary: 'The credential store threw or refused while an HOTP ' +
-      'credential was read or written (#1955).',
+      'credential was read or written (#1955), or while an HOTP or TOTP ' +
+      'token refused after it was installed was taken back (#3147).',
     spec: '' },
   { code: 'STS-OATH-0012',
     summary: 'No credential store is installed, so an HOTP credential ' +
@@ -26703,6 +26805,77 @@ const CODES = [
       'AES is table-driven; the mail send records STS-MAIL-0243 with the ' +
       'sentence.',
     spec: 'none — the mail is not sent' },
+  { code: 'STS-OPENPGP-0042',
+    summary: 'The attestation sent with an OpenPGP key (#3148) is not one ' +
+      'to three YubiKey attestation statements with the device\'s ' +
+      'attestation certificate, as PEM. The key was not registered.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0043',
+    summary: 'An attestation statement is of a public key that is not in ' +
+      'the OpenPGP key it was sent with (#3148): the two public keys were ' +
+      'compared, never the fingerprint in the statement, which its owner ' +
+      'can change.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0044',
+    summary: 'An OpenPGP attestation statement does not chain to an OpenPGP ' +
+      'attestation anchor of the realm (openpgp.attestationAnchors, or the ' +
+      'truststores of the use case openpgp-attestation; #3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0045',
+    summary: 'An OpenPGP attestation statement does not say that the key ' +
+      'was generated on the device (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0046',
+    summary: 'An OpenPGP attestation statement names no serial number, or ' +
+      'the statements sent together name two (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0047',
+    summary: 'The realm requires a device attestation of every OpenPGP key ' +
+      'that signs or is encrypted to (openpgp.requireAttestation), and none ' +
+      'was sent or one of them is not attested (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0048',
+    summary: 'A shipped OpenPGP attestation certificate ' +
+      '(common/pki_openpgp_anchors.json) did not match its pinned SHA-256 ' +
+      'and is not used (#3148).',
+    spec: '' },
+  { code: 'STS-OPENPGP-0049',
+    summary: 'Refused under paranoid PKI mode for openpgp-attestation: a ' +
+      'YubiKey OpenPGP key attestation chain; nothing established what the ' +
+      'use case needs, or the use case itself refused (a self-signed leaf, ' +
+      'an anchor out of reach).',
+    spec: 'the use case\'s refusal (#1360, #3148)' },
+  { code: 'STS-OPENPGP-0050',
+    summary: 'An OpenPGP key was written to a person\'s entry, the device ' +
+      'that attested it could not be recorded, and the key could not be ' +
+      'taken back (#3148). The registration was refused; remove the key ' +
+      'under Directory → OpenPGP keys.',
+    spec: '' },
+  { code: 'STS-OPENPGP-0051',
+    summary: 'The OpenPGP key on the entry was replaced or removed while an ' +
+      'attestation of it was being verified (#3148). Nothing was changed.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0052',
+    summary: 'A request to attest a registered OpenPGP key carried no ' +
+      'attestation (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0053',
+    summary: 'An OpenPGP attestation does not cover the key that signed the ' +
+      'challenge (#3148). Anybody can bind another person\'s public ' +
+      'encryption key to their own key, so its statement alone does not ' +
+      'show that they have the device.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0054',
+    summary: 'A registered OpenPGP key cannot be attested because which of ' +
+      'its keys signed the challenge is not known: it was registered before ' +
+      'that was kept and had several signing keys (#3148). Register it again.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0055',
+    summary: 'A refused OpenPGP registration did not put back the key the ' +
+      'person had before (#3148): its device was reported lost or stolen, ' +
+      'or whether it was could not be read. They have to register a key ' +
+      'again.',
+    spec: '' },
   // ===== SVCACCT ===========================================================
   { code: 'STS-SVCACCT-0001',
     summary: 'A service-account policy profile was named with something ' +

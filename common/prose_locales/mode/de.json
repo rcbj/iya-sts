@@ -1559,6 +1559,30 @@
     "en": "f55874a104fe39a1",
     "text": "Dasselbe standardmäßig. Ist devices.androidRevocationRequired eingeschaltet, wird eine ungeprüfte Kette als self-asserted aufgezeichnet: Ein Geräteschlüssel wird dann abgelehnt (STS-DEVICE-0024), und einer WebAuthn-Aussage android-key wird nicht vertraut."
   },
+  "mode.requirements.device-reports-heard.what": {
+    "en": "446078cfd5fe1223",
+    "text": "Ein Hardware-Anmeldemittel wird abgelehnt, solange dieser Knoten nicht feststellen kann, welche Geräte an anderen Knoten als verloren gemeldet wurden"
+  },
+  "mode.requirements.device-reports-heard.development": {
+    "en": "f507a0f14c8897fc",
+    "text": "Ein Knoten, der seit einer Minute keine Änderungen der anderen Knoten gelesen hat oder dessen Abruf des Änderungsprotokolls ausgeschaltet ist, antwortet anhand der Meldungen, die er hat. Ein seitdem anderswo als verloren gemeldetes Gerät meldet sich hier also weiterhin an."
+  },
+  "mode.requirements.device-reports-heard.product": {
+    "en": "928ac21f7148b553",
+    "text": "Ein solcher Knoten lehnt Anmeldungen und Registrierungen mit einem Passkey, einem Clientzertifikat oder einem importierten Code-Token ab, bis er die Änderungen der anderen wieder liest (STS-HWTOKEN-0019). Eine Liste gesperrter Geräte, die nicht gelesen werden kann, führt in beiden Modi zur Ablehnung."
+  },
+  "mode.requirements.one-person-per-device.what": {
+    "en": "818fc5c3ca42ec87",
+    "text": "Ein Hardware-Gerät trägt die Credentials einer Person"
+  },
+  "mode.requirements.one-person-per-device.development": {
+    "en": "5ab447a59535ae93",
+    "text": "Mehrere Personen dürfen Credentials auf einem Sicherheitsschlüssel oder einer Smartcard registrieren."
+  },
+  "mode.requirements.one-person-per-device.product": {
+    "en": "68ed74db661e8181",
+    "text": "Ein Gerät, dessen Attestierung die Seriennummer nennt, wird einer zweiten Person verweigert, solange ein Credential einer anderen Person darauf liegt (STS-HWTOKEN-0026), sofern allowSharedDevices in der Standard-Passkey-Richtlinie des Realms nicht eingeschaltet ist. Ein Gerät, das schon mehrere Personen nutzten, funktioniert für sie weiter und nimmt niemanden Neuen auf."
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "Eine TPM-Schlüsselattestierung in einer Gerätezertifikatsanfrage muss frisch sein"

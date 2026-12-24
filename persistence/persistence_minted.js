@@ -4647,22 +4647,38 @@ function openedBody(handle, body) {
   }
 }
 
+// What a strict store's reader throws (`onDemandRead()`). The failure itself
+// is logged where it happened.
+function unreadable(handle, why) {
+  log.debug("Entering unreadable().");
+  log.debug("Leaving unreadable().");
+  return new Error('the on-demand store "' + handle + '" could not be read: ' +
+                   String(why));
+}
+
 /**
  * One row of an on-demand store, read from `sts_minted` by its name.
  *
  * A read that fails answers absent — every reader of these stores refuses
  * what it cannot find, which is the safe side — and is logged under
- * STS-STORE-0084.
+ * STS-STORE-0084. For a STRICT store (`realms.map()`, #3147), whose row is a
+ * refusal, absent is the unsafe side: there a failed read throws, and so does
+ * a row that will not open.
  *
  * @param handle - the store's handle
  * @param realmId - the realm
  * @param name - the row's name, as the store keys it
+ * @param strict - throw what could not be read, rather than answer absent
  * @returns `{ present: true, value }` or `{ present: false }`
  */
-function onDemandRead(handle, realmId, name) {
+function onDemandRead(handle, realmId, name, strict) {
   log.debug("Entering onDemandRead(). " + handle);
   const bridge = onDemandBridge();
   if (!bridge) {
+    if (strict) {
+      log.debug("Leaving onDemandRead(). No bridge; thrown.");
+      throw unreadable(handle, 'there is no bridge to the store');
+    }
     log.debug("Leaving onDemandRead(). No bridge.");
     return { present: false };
   }
@@ -4677,6 +4693,10 @@ function onDemandRead(handle, realmId, name) {
   } catch (e) {
     log.error(errorCodes.tag('STS-STORE-0084') + 'persistence: an on-demand "' +
               handle + '" row could not be read: ' + ((e && e.message) || e));
+    if (strict) {
+      log.debug("Leaving onDemandRead(). Failed; thrown.");
+      throw unreadable(handle, (e && e.message) || e);
+    }
     log.debug("Leaving onDemandRead(). Failed.");
     return { present: false };
   }
@@ -4685,6 +4705,10 @@ function onDemandRead(handle, realmId, name) {
     return { present: false };
   }
   const value = openedBody(handle, answer.body);
+  if (strict && value === undefined) {
+    log.debug("Leaving onDemandRead(). Unopened; thrown.");
+    throw unreadable(handle, 'a row will not open');
+  }
   log.debug("Leaving onDemandRead().");
   return value === undefined ? { present: false }
     : { present: true, value: value };
@@ -4964,9 +4988,11 @@ function onDemandCountEstimateAsync(handle, realmId) {
  * @param handle - the store's handle
  * @param realmId - the realm
  * @param value - the index value
+ * @param limit - at most this many (`minted_queries.BY_INDEX_LIMIT` caps it,
+ *   and is what is read without one)
  * @returns a promise of `[{ key, value }]`
  */
-function onDemandByIndexAsync(handle, realmId, value) {
+function onDemandByIndexAsync(handle, realmId, value, limit) {
   log.debug("Entering onDemandByIndexAsync(). " + handle);
   const digest = indexKeyOf(handle, realmId, value);
   if (!digest) {
@@ -4974,7 +5000,8 @@ function onDemandByIndexAsync(handle, realmId, value) {
     return Promise.resolve([]);
   }
   log.debug("Leaving onDemandByIndexAsync().");
-  return mintedQueryAsync('minted.byIndex', [handle, realmId, digest])
+  return mintedQueryAsync('minted.byIndex',
+                          [handle, realmId, digest].concat(limit || []))
     .then(function (rows) {
       return openedRows(handle, rows, false);
     });

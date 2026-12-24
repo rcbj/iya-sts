@@ -162,6 +162,7 @@ interface OathTokensDeps {
   // Reached at the moment of use (header).
   loadCredentials: () => Json;
   loadHardwareTokens: () => Json;
+  loadDeviceBlocks: () => Json;
   loadClaims: () => Json;
   loadPskc: () => Json;
   loadHotp: () => Json;
@@ -205,6 +206,9 @@ class OathTokens {
       },
       loadHardwareTokens: function (): Json {
         return require('./hardware_tokens');
+      },
+      loadDeviceBlocks: function (): Json {
+        return require('./device_blocks');
       },
       loadClaims: function (): Json {
         return require('../cluster/cluster_claims');
@@ -252,6 +256,14 @@ class OathTokens {
           label: kind === 'hotp' ? 'HOTP token secret' : 'TOTP token secret',
           retire: function (token: Json, c: Json, ctx: Json): Promise<Json> {
             return self.retire(kind, c, ctx);
+          },
+          // One that cannot be read counts (#3168).
+          holds: function (c: Json, username: string): boolean {
+            const credentials = self.deps.loadCredentials();
+            const one = kind === 'hotp' ? credentials.hotpOf(username)
+                                        : credentials.totpOf(username);
+            return !!one && (!!one.unusable ||
+                             String(one.token || '') === String(c.ref));
           }
         });
       });
@@ -418,7 +430,23 @@ class OathTokens {
     const skipped: Json[] = (opened.skipped || []).slice(0);
     for (const k of opened.keys) {
       const key = OathTokens.keyOf(k.vendor, k.serial, k.keyId);
-      if (inventory.get(key) || await this.heldElsewhere(key)) {
+      // A DEVICE REPORTED LOST OR STOLEN is not taken back into the
+      // inventory; once an administrator unblocks it, its retired row is
+      // replaced by the seed file's (#3147). The HOTP counter carries on
+      // from the cluster's (`credentials.installImportedOath()`), so a code
+      // already spent stays spent.
+      const refusedDevice = this.deps.loadDeviceBlocks().refusalFor({
+        vendor: k.vendor, serial: k.serial });
+      if (refusedDevice) {
+        skipped.push({ index: k.index, serial: k.serial, keyId: k.keyId,
+                       errorCode:
+                         this.deps.errorCodes.codeOf(refusedDevice),
+                       why: String(refusedDevice.why) });
+        continue;
+      }
+      const known = await this.rowOf(key);
+      if (known && !(known.status === 'retired' &&
+                     await this.unblocked(k.vendor, k.serial))) {
         skipped.push({ index: k.index, serial: k.serial, keyId: k.keyId,
                        errorCode: 'STS-OATH-0030',
                        why: 'Token ' + key + ' is already in this realm\'s ' +
@@ -471,16 +499,18 @@ class OathTokens {
              }) };
   }
 
-  // A row this process does not hold may still be in the store (on demand):
-  // `warm()` reads it in, then the Map answers.
-  private async heldElsewhere(key: string): Promise<boolean> {
+  // Whether this device was reported lost and an administrator released it.
+  private async unblocked(vendor: string, serial: string): Promise<boolean> {
     const { log } = this.deps;
-    log.debug("Entering OathTokens.heldElsewhere().");
-    const found = !!(await this.rowOf(key));
-    log.debug("Leaving OathTokens.heldElsewhere(). " + found);
-    return found;
+    log.debug("Entering OathTokens.unblocked().");
+    const out = await this.deps.loadHardwareTokens().wasUnblocked(vendor,
+                                                                  serial);
+    log.debug("Leaving OathTokens.unblocked(). " + out);
+    return out;
   }
 
+  // A row this process does not hold may still be in the store (on demand):
+  // `warm()` reads it in, then the Map answers.
   private async rowOf(key: string): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering OathTokens.rowOf().");
@@ -569,6 +599,14 @@ class OathTokens {
                              : 'one-time code tokens (hotp)') + ' off, so ' +
         'this token cannot be given to anybody.');
     }
+    // A TOKEN REPORTED LOST OR STOLEN (#3147) is given to nobody until an
+    // administrator unblocks it.
+    const refusedDevice = this.deps.loadDeviceBlocks().refusalFor({
+      vendor: row.vendor, serial: row.serial });
+    if (refusedDevice) {
+      log.debug("Leaving OathTokens.assign(). A blocked device.");
+      return refusedDevice;
+    }
     const secret = this.openSecret(row);
     if (!secret) {
       log.error(this.deps.errorCodes.tag('STS-OATH-0045') + 'oath tokens: ' +
@@ -585,8 +623,14 @@ class OathTokens {
     // row's `unassigned` above was a read; this is the write that decides.
     // A loser is told the token is taken; a winner that fails to install
     // releases the claim so the token can be assigned again.
+    // THE CLAIM IS ON THIS IMPORT OF THE TOKEN (#3147), not on its key
+    // alone: a claim outlives its assignment by a day, so a token unblocked,
+    // or removed, and imported again was refused as "being assigned" until
+    // then. Within one import it is still won once.
     const taken = await this.deps.loadClaims().claim({
-      scope: ASSIGN_SCOPE, value: key, ttlMs: ASSIGN_TTL_MS });
+      scope: ASSIGN_SCOPE,
+      value: key + ' ' + String(row.importedAt || ''),
+      ttlMs: ASSIGN_TTL_MS });
     if (!taken || !taken.ok) {
       const store = !!taken && taken.reason === 'store';
       log.debug("Leaving OathTokens.assign(). " +
@@ -603,6 +647,8 @@ class OathTokens {
       return this.refuse('STS-OATH-0041', 'Token ' + key + ' was assigned ' +
         'by another request just now, so it cannot be assigned.');
     }
+    const putBack = this.deps.loadCredentials().codeCredentialCopy(
+      username, row.kind, key);
     const installed = await this.deps.loadCredentials().installImportedOath(
       username, { key: key, kind: row.kind, secret: secret,
                   algorithm: row.algorithm, digits: row.digits,
@@ -622,15 +668,40 @@ class OathTokens {
       log.debug("Leaving OathTokens.assign(). Not installed.");
       return installed;
     }
-    const recorded = this.deps.loadHardwareTokens().recordAttested({
-      username: username, vendor: row.vendor || 'unknown',
-      serial: row.serial, model: row.model,
-      credential: { kind: row.kind, ref: key,
-                    label: (row.kind === 'hotp' ? 'HOTP' : 'TOTP') +
-                           ' key ' + (row.keyId || '1') },
-      evidence: { source: 'pskc-import', keyId: row.keyId,
-                  detail: 'imported ' + String(row.importedAt || '') },
-      actor: s.actor || username, via: s.via || '' });
+    const tokens = this.deps.loadHardwareTokens();
+    const recorded = await tokens.underDevice({ username: username,
+      vendor: row.vendor || 'unknown', serial: row.serial },
+                                              function (): Json {
+      return tokens.recordAttested({
+        username: username, vendor: row.vendor || 'unknown',
+        serial: row.serial, model: row.model,
+        credential: { kind: row.kind, ref: key,
+                      label: (row.kind === 'hotp' ? 'HOTP' : 'TOTP') +
+                             ' key ' + (row.keyId || '1') },
+        evidence: { source: 'pskc-import', keyId: row.keyId,
+                    detail: 'imported ' + String(row.importedAt || '') },
+        actor: s.actor || username, via: s.via || '' });
+    });
+    const blocks = this.deps.loadDeviceBlocks();
+    const since = blocks.DeviceBlocks.isRefusal(recorded) ? recorded
+      : blocks.refusalFor({ vendor: row.vendor, serial: row.serial });
+    if (since) {
+      // REPORTED LOST WHILE IT WAS BEING ASSIGNED (#3147): taken back off
+      // the person, who has what they had before, and the row left
+      // unassigned for when it is unblocked. The former token comes back
+      // even where its own device cannot be told of (STS-HWTOKEN-0019), and
+      // not as `openpgp_keys.ts`'s `putBack()` does: `lostTokenRefusal()`
+      // (`credentials.ts`: `hotpPrepare()`, `totpPrepare()`) asks at every
+      // sign-in and refuses until it can be told.
+      if (!putBack()) {
+        log.error(this.deps.errorCodes.tag('STS-OATH-0011') + 'oath tokens: ' +
+                  'the refused token ' + key + ' could not be taken back ' +
+                  'off ' + username + '. Its device refuses it at a sign-in.');
+      }
+      await this.deps.loadClaims().release(taken.handle);
+      log.debug("Leaving OathTokens.assign(). Blocked since.");
+      return since;
+    }
     if (!recorded || !recorded.ok) {
       // The credential stands, as a QR-enrolled one would: without the
       // register row it simply earns no `hwk`. Logged under the register's

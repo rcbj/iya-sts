@@ -3848,7 +3848,8 @@ connection, from `recordConnectionEnd()`:
   `close` with `detail.reason`: `sign-out` (noted by `dropConnectionsFor()`
   before its `destroy()`, so a worker's header and another node's
   instruction say it too), `message-too-large` (noted by the size guard's
-  `refused`; the row is `refused` and coded `STS-LDAP-0227`), `error` (the
+  `refused`; the row is `refused` and coded `STS-LDAP-0227`) or `not-ldap`
+  (the same guard, for bytes that are no LDAP message), `error` (the
   socket's `error` event, because ldapjs destroys an erring socket with no
   error and `close`'s `hadError` is then false), or `client-closed`. The
   first reason noted wins (`noteConnectionEnding()`).
@@ -3915,8 +3916,8 @@ arrived, so one unauthenticated connection could make the process hold
 whatever it declared. `ldap/ldap_message_guard.ts` reads each message's tag
 and length from the stream and closes the connection (`STS-LDAP-0227`, one
 line a minute) when it is over `ldap.maxMessageBytesBeforeBind` (128 KiB)
-before a bind or `ldap.maxMessageBytes` (5 MiB) after, or uses the indefinite
-length. **It is done here, not in the fork, and patches nothing**: the
+before a bind or `ldap.maxMessageBytes` (5 MiB) after, uses the indefinite
+length, or is not an LDAP message at all (a first octet other than 0x30). **It is done here, not in the fork, and patches nothing**: the
 `connection`/`secureConnection` handler that holds the socket runs after
 ldapjs's own (registered when `createServer()` ran), finds the `data` listener
 ldapjs added, and moves it behind the guard (`guardMessages()`). The raw
@@ -4088,7 +4089,8 @@ owns the attribute NAMED in the message. The list is
 app, recovery codes, app passwords, a HOBA key, a self-issued subject, the
 emailed factor and its failure count, Kerberos keys, a CIBA user code, the
 EAB keys and SCEP challenges of both kinds of entry, an enrolled certificate
-and its server-generated key, a device's secret, key and credential id) and
+and its server-generated key, a device's secret, key and credential id, and
+since #3189 a person's OpenPGP key) and
 `CREDENTIAL_ATTRIBUTE_PREFIXES` (`stsAssertion*`, `stsSamlAssertion*`, a
 person's signing key pair and everything recorded about it).
 
@@ -5079,6 +5081,14 @@ named function so the Web Key Directory's `l` parameter asks the same index.
 In a whole-directory process that lookup walks the people, as the
 forgot-password one always has; it is reached only when the publication
 register misses and `l` hashes to the asked name.
+
+**The key is not written over the socket, in either mode (#3189, rcbj,
+2026-12-23)**: `stsOpenPgpKey`, `-Fingerprint` and `-KeyInfo`, and the
+classical pair kept beside a post-quantum key (#2009), are in
+`CREDENTIAL_ATTRIBUTE_DOORS`. A key is stored once it has signed a challenge,
+and a raw write skipped that and could name `provenBy` for it (#3148).
+`stsMailEncryption` stays writable, being a choice, and so does
+`userSMIMECertificate`, which has LDAP as one of its doors.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 

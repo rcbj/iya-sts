@@ -43,12 +43,16 @@ signing a challenge, and the card makes that signature. Mail can then be
 encrypted to the key and the key is published in the Web Key Directory when
 that is on. See [Registering a key](openpgp.md#registering-a-key).
 
-**Not implemented**: the service cannot tell a key on a card from one in a
-file, so an OpenPGP key is never recorded as hardware-bound and earns
-nothing. Signing in with an OpenPGP key is not offered
-([Not offered](openpgp.md#not-offered)). Recording that an OpenPGP
-signature was made on a card has no draft, so a post-quantum mail key is
-not marked hardware-bound ([Hardware tokens](hardware-tokens.md)).
+A YubiKey can also attest the keys it generated. Sent with the registration,
+or later, that attestation records the YubiKey as the device that holds the
+key, so reporting it lost removes the key. See
+[Which device holds the key](openpgp.md#which-device-holds-the-key).
+
+**Not implemented**: without an attestation the service cannot tell a key on
+a card from one in a file. Other makers' OpenPGP cards offer none that it
+reads. Signing in with an OpenPGP key is not offered
+([Not offered](openpgp.md#not-offered)). No device holds a post-quantum
+OpenPGP key yet, so none can be attested.
 
 ## OpenSSH user certificates for a card's key
 

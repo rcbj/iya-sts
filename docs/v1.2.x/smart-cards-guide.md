@@ -339,6 +339,37 @@ UUID for a new card
 A CA that re-keys needs its new key beside the old in the profile's
 `issuers`.
 
+## Recovering an account protected by a card
+
+A person who holds a PIV card may still get back into the account without it:
+with a password reset link, a password an administrator generated, an
+activation link, a recovery code, or an emailed code or link. The passkey
+policy's `recoveryAssurance` row decides what that reaches, as it does for a
+passkey ([Passkeys](passkeys.md#losing-a-passkey-and-account-recovery)). In
+product mode (`not-weaker`) the next sign-in reaches no application until the
+person does one of these:
+
+- **registers a passkey** at the sign-in screen and signs in with it, or
+- **signs in with a PIV card** that was on their entry before the recovery,
+  was enrolled for them by an administrator, or whose key has a verified
+  hardware attestation.
+
+A certificate the person enrolls themselves during the recovery, with no
+attestation, does not count: its key may be in a file. Neither does a card
+authentication certificate (slot 9e), which asks for no PIN.
+
+A card that was revoked or reported lost does not count either.
+
+**Who is covered.** A person with a valid `piv-auth` certificate enrolled in
+the realm, or a valid certificate under another sign-in profile (such as
+`smartcard-logon`) whose key has a verified card attestation; a person with an
+outside card's UUID on their entry where `piv.externalIssuers` is set; and a
+person whose last card was reported lost.
+
+**A card known only through a `certSignIn.profiles` profile** neither covers a
+person nor completes a recovery. Such a profile may match a card by a mail
+address, and a mailbox is often what the recovery itself proved.
+
 ## A lost card
 
 **A card this realm enrolled** (it is in the hardware token register):
@@ -357,7 +388,8 @@ A CA that re-keys needs its new key beside the old in the profile's
 3. If the 9d key was escrowed, the holder or a PIV key recovery
    administrator recovers it to read old mail
    ([Escrowed encryption keys](hardware-tokens.md#escrowed-encryption-keys)).
-4. Enrol a new card as in the YubiKey recipe.
+4. Enrol a new card as in the YubiKey recipe. Until the person has signed in
+   with a strong credential again, the next section applies.
 
 **An outside card** is not in the register and cannot be reported lost here.
 Its issuer revokes it, and with a verified revocation status required (step

@@ -212,8 +212,8 @@
     "text": "En inloggning efter en kontoåterställning begränsades till att registrera en nyckel"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "En nyckel loggade in någon efter en kontoåterställning"
+    "en": "f7e16a37fd478142",
+    "text": "En nyckel eller ett PIV-kort loggade in någon efter en kontoåterställning"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",
@@ -595,6 +595,10 @@
     "en": "f7fb5461e2325e1e",
     "text": "En maskinvarutoken anmäldes förlorad och dess inloggningsuppgifter återkallades"
   },
+  "audit.actions.hardware-token.unblock.label": {
+    "en": "21f9222f943ec85a",
+    "text": "En förlorad eller stulen hårdvarutoken avblockerades av en administratör"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "En maskinvarutoken togs bort från en persons post, och personens autentiseringsuppgifter på den lämnade registret"
@@ -670,6 +674,10 @@
   "audit.actions.openpgp.key-refused.label": {
     "en": "f1e7e3c6808ba33b",
     "text": "En OpenPGP-nyckel registrerades inte"
+  },
+  "audit.actions.openpgp.key-attested.label": {
+    "en": "ccb6cf8e9eeaa464",
+    "text": "En enhets intyg för en OpenPGP-nyckel registrerades"
   },
   "audit.actions.openpgp.key-removed.label": {
     "en": "89a284fa6508eae4",

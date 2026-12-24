@@ -93,6 +93,8 @@ const BUILT_INS: Json = {
     'anchor of the FIDO MDS3 BLOB.',
   'yubico-piv': 'Yubico\'s PIV attestation roots and intermediates, shipped ' +
     'and pinned by SHA-256.',
+  'yubico-openpgp': 'Yubico\'s OpenPGP attestation roots and ' +
+    'intermediates, shipped and pinned by SHA-256.',
   'device-vendors': 'Google\'s Android Key Attestation and Apple\'s App ' +
     'Attest roots, shipped and pinned by SHA-256.',
   'cloud-attestation': 'The Azure roots SPIRE embeds for its IMDS attestor, ' +
@@ -418,6 +420,12 @@ class Truststores {
         const piv = pki.pivAttestationAnchors('');
         pems = ders(piv.anchors);
         intermediates = ders(piv.intermediates);
+        break;
+      }
+      case 'yubico-openpgp': {
+        const opgp = pki.openpgpAttestationAnchors('');
+        pems = ders(opgp.anchors);
+        intermediates = ders(opgp.intermediates);
         break;
       }
       case 'device-vendors':

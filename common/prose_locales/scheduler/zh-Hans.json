@@ -191,6 +191,22 @@
     "en": "71471822b228b1b8",
     "text": "在 GNAP 授予结束、其令牌已无法出示之后，删除为该授予的限额保留的累计值（#432）。"
   },
+  "sched.jobs.hardware-tokens.block-old-losses.title": {
+    "en": "3914f70dcb4684df",
+    "text": "1.3.0 之前报告丢失的设备"
+  },
+  "sched.jobs.hardware-tokens.block-old-losses.describe": {
+    "en": "aafc541751e41951",
+    "text": "阻止 1.3.0 之前报告丢失的设备及其上的密钥，与现在的报告相同。它逐页读取一次硬件令牌登记册，之后即关闭。"
+  },
+  "sched.jobs.hardware-tokens.block-old-losses-again.title": {
+    "en": "75fc45720b1c7b91",
+    "text": "升级到 1.3.0 期间报告丢失的设备"
+  },
+  "sched.jobs.hardware-tokens.block-old-losses-again.describe": {
+    "en": "1507866cc0b93b04",
+    "text": "从头再次读取硬件令牌登记册，并阻止在仍使用早期版本的节点上报告丢失的设备。所有节点升级后请手动运行。"
+  },
   "sched.jobs.hardware-tokens.entries.title": {
     "en": "9d8b09e882eac9f4",
     "text": "条目上的硬件令牌"

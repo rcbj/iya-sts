@@ -351,6 +351,22 @@
     "en": "1d89a0731fc525e7",
     "text": "isang signature na nakita na, kaya tinanggihan ang request"
   },
+  "caches.store.hardware_tokens.blocks.title": {
+    "en": "e663071d35938097",
+    "text": "Mga naka-block na device at key"
+  },
+  "caches.store.hardware_tokens.blocks.description": {
+    "en": "65ecb8204330d2a2",
+    "text": "Ang mga hardware token na iniulat na nawala o ninakaw sa realm na ito at ang mga key na nasa mga iyon, tinatanggihan sa bawat pagrehistro at pag-sign in. Walang pinapangalanang tao ang isang row at walang lihim na laman."
+  },
+  "caches.store.hardware_tokens.blocks.bound": {
+    "en": "1b2409611ca2ae53",
+    "text": "Ipinapatupad: ang mga row na hawak ng isang proseso ay isang cache na 5,000 bawat realm; itinatapon ang pinakaluma at binabasang muli mula sa store kapag hiningi ulit."
+  },
+  "caches.store.hardware_tokens.blocks.lifetime": {
+    "en": "0227c6e3f09eed8f",
+    "text": "Pinananatili: ang device hanggang i-unblock ito ng isang administrator, ang key nang permanente."
+  },
   "caches.store.hardware_tokens.register.title": {
     "en": "f1c8d3f653154823",
     "text": "Rehistro ng mga hardware token"
@@ -1610,6 +1626,22 @@
   "caches.store.tls.ticket-names.lifetime": {
     "en": "f016ce1d11af0c30",
     "text": "Ibinabahagi sa bawat node at nire-replicate: ang session lifetime ng listener (tls.sessionTimeoutS), na kasinghaba ng buhay ng isang ticket."
+  },
+  "caches.store.tls.verified-tickets.title": {
+    "en": "9815e7a456ccf56e",
+    "text": "Mga na-verify na ticket ng client certificate, para sa mga ipinagpatuloy na session"
+  },
+  "caches.store.tls.verified-tickets.description": {
+    "en": "3ededdc2d407e705",
+    "text": "Ang mga session ticket na inilabas ng mga buong TLS handshake na ang client certificate chain ay pumasa sa mga chain guard at sa mga path rule, bawat listener, bawat isa ay may mga uri ng pagsusuri na pinasa nito (#3105). Nananatiling verified ang certificate ng isang ipinagpatuloy na session kapag narito lamang ang ticket nito; walang isinusulat para sa tinanggihang handshake, kaya ang nawalang row ay makakapagbaba lamang. Naka-key sa mga digest lamang: walang ticket id o session secret na itinatago."
+  },
+  "caches.store.tls.verified-tickets.bound": {
+    "en": "c4a73571436b9202",
+    "text": "Ipinatutupad: 262144 row bawat realm, kasama ang mga row mula sa ibang node; kinakalimutan dito ang row na hawak ng prosesong ito na pinakamaagang mag-e-expire para magkaroon ng puwang, na nagpapawalang-verify lamang sa pagpapatuloy mula rito. Kung wala itong maaaring kalimutan (naghihintay pa sa store ang bawat row), ipinapadala ang bagong ticket nang hindi naitatala."
+  },
+  "caches.store.tls.verified-tickets.lifetime": {
+    "en": "e96dfb4404292717",
+    "text": "Isinusulat nang isang beses at ini-replicate: ang haba ng session ng listener at isang minuto mula sa buong handshake, na siyang tagal na maaaring iharap ang ticket nito."
   },
   "caches.store.vc-api.issued.title": {
     "en": "146ad69e9e6c821f",

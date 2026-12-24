@@ -320,14 +320,14 @@ async function test() {
     attestationCertificate: form.slotPem, attestationIssuer: form.f9Pem });
   const unknown = await post(api + "/hardware-tokens/misplaced", {});
   check("enrol-piv issues an attested piv-sign certificate on the token, " +
-        "and an unknown action names the three acts", function () {
+        "and an unknown action names the acts there are", function () {
     assert.strictEqual(viaApi.status, HttpStatus.OK, viaApi.text.slice(0, 300));
     assert.strictEqual(viaApi.json.attested, true, viaApi.text.slice(0, 300));
     assert.strictEqual(viaApi.json.token, "yubico/" + form.serial);
     assert.ok(/BEGIN CERTIFICATE/.test(viaApi.json.certificatePem));
     assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.text
       .slice(0, 300));
-    assert.ok(/lost, enrol-piv, recover-key/.test(unknown.text),
+    assert.ok(/lost, unblock, enrol-piv, recover-key/.test(unknown.text),
               unknown.text.slice(0, 300));
   });
 

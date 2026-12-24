@@ -888,6 +888,25 @@ refused every request on the listener (STS-TLS-0047), so
 `sts_openpgp_card_mail`'s Web Key Directory answered gpg 404. It is
 `checkStoredOverride()` now. `tests/stored_override_order.js`.
 
+**And a refused value is kept until somebody decides it (#3127).** The
+process-wide shadow is the whole table, so a value `applyPersistedOverrides()`
+refused was held and not live, which `appconfigDelta()` read as cleared here:
+the next change of any other setting deleted it. The `ldif` driver, which
+writes its whole file from what is live, lost a realm's too. `common/config.js`
+now holds which stored keys each scope refused (`refusedStoredKeys()`), and:
+
+* both deltas neither set nor clear such a key, so a value another node's newer
+  build wrote is not written over with the old one this process still holds;
+* the realm shadow keeps it (`heldShadowRowOf()`), so a reset can delete it;
+* a set, a clear or a reset of everything takes the key out of the list, and an
+  undone write puts it back (`refused` on the image);
+* `delta.kept` names them for the `ldif` driver, which copies them from the file
+  it replaces as they are there, a sealed one still sealed.
+
+A name no row defines cannot be cleared alone in the service's settings
+(`STS-CORE-0004`), only by a reset of everything.
+`tests/refused_stored_settings.js`.
+
 ## When the flush happens
 
 Both modes schedule; they differ only in the delay.
@@ -3145,8 +3164,8 @@ directory and everything it had minted. Now:
   SQL — `(stored - cleared) || set` — so a setting another node made on the
   same realm stays), the settings set and cleared. The driver interface grew a
   second argument, `saveRealms(rows, delta)` and `saveOverrides(map, delta)`;
-  the `ldif` driver ignores it and writes its whole file, which is right for a
-  store one process owns.
+  the `ldif` driver writes its whole file, which is right for a store one
+  process owns, and reads only `delta.kept` (#3127).
 * a realm is DELETED only when `realms.remove()` was called in this process
   (`removedHere`, filled by the `onChange()` watcher unless restoring), and the
   directory's `removedRealms` is the same list.

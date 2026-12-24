@@ -275,8 +275,8 @@ git tag `vM.N.O`, no GitHub release `vM.N.O` (published or draft), no
 GitHub release whose notes name that image's digest, and no other run of
 the workflow, on `main` or on the line's branch `M.N.x`, that reached its
 *Publish the images* step for `M.N.O` (an earlier attempt at the same
-release, or the same release under way from the other branch, which is
-refused, unless it is an
+release, or the same release published first from the other branch,
+since the two publish one after the other, which is refused, unless it is an
 earlier attempt of this same run with this same build, which
 **Re-run failed jobs** finishes). It then pushes the
 release over it, in both registries and for both images, and the run shows

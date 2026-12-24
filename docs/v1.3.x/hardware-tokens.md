@@ -95,6 +95,49 @@ extension. The service must also trust the attestation, and the registration
 must have asked for enterprise attestation. When all of that holds, the
 service records a token at the moment it writes the passkey.
 
+**One device is one record, whoever made it.** The maker comes from the
+attestation certificate's organization name, or from a seed file's
+`Manufacturer`. Two names are the same maker when they differ only in an
+`iana.` prefix or in the company's legal form, such as "Inc." or "Co., Ltd.".
+A one-word name shorter than six letters is compared as it is written. A
+credential from the same maker with the same serial joins the record that
+exists, which keeps its key. So does one that names the same model (AAGUID),
+unless the two makers' names disagree. A `Manufacturer` that is an `oath.`
+prefix code is matched only with itself.
+
+**Give a seed file the maker's registered name.** A file that says "Example"
+for a device whose certificate says "Example Technologies Co., Ltd." makes a
+second record of the same device.
+
+**A loss report covers every record of the device** that names the same maker
+or model. A record an earlier release filed under a model alone, and one from
+a seed file, share neither: report each of them lost.
+So do records whose makers' names differ by more than a legal form, such as
+"Example" in a seed file and "Example Technologies Co., Ltd." in the device's
+certificate.
+
+**You are warned when that may have happened.** When a device is reported lost
+and its serial number is also on a record in use under another maker's name,
+the answer and the device's row in the hardware token list name that record for
+as long as it is in use. A device that was unblocked is in use again. It is not
+blocked, because two makers can use the same number: report it if it is the
+same device. People reporting their own device are told only of other records of
+their own.
+
+At most 20 records of one serial number are read. The row and the answer say so
+when there are more, and when the records could not be read.
+
+**A credential added at the moment of the report** at another server is
+retired by the `token.entries` job a few minutes later. Reporting the token a
+second time retires it at once, and tries again anything the first report could
+not retire.
+
+**The vendor of a key that is not Yubico's is its maker's name**
+(`example-keys`), in the token's key and in the
+`urn:sts:xacml:hardware-token-vendor` attribute. Before this release it was
+`aaguid:<aaguid>`, and tokens recorded then keep that value. An access policy
+that names such a vendor needs both values.
+
 A key registered without enterprise attestation still works as a passkey. It
 does not appear among the person's hardware tokens.
 
@@ -103,14 +146,47 @@ assigns an imported one-time code token, or its holder claims it, the
 service records the token by the serial the file's `DeviceInfo` names, with
 evidence `pskc-import`. See [One-time code tokens](one-time-code-tokens.md).
 A YubiKey PIV key attestation records a smart-card certificate the same way,
-with evidence `piv-attestation`.
+with evidence `piv-attestation`, and an attested
+[OpenPGP key](openpgp.md#which-device-holds-the-key) with evidence
+`openpgp-attestation`.
 
 **A token's holder is whoever registered it first.** A second person who
 registers a credential on the same physical key is recorded as that
 credential's holder; the token's holder does not change (the audit row
 `hardware-token.holder-change` says a second person's credential was
-added). Either person may report the token lost, and each retires only their
-own credentials.
+added). Either person may report the token lost or stolen, and the report
+retires every credential on it, whoever registered it. A token with nobody's
+credential left on it belongs to whoever registers it next.
+
+### One person per device
+
+In **product mode** a hardware device that holds one person's credential is
+refused to anybody else in the realm (`STS-HWTOKEN-0026`), for every kind of
+credential: a passkey, a certificate, an SSH or OpenPGP key, a code token. The
+refusal says that somebody holds the device, and not who.
+
+- **A device is recognized only where its attestation names a serial number.**
+  A passkey registered with ordinary attestation names none, so a second
+  person's passkey on the same key is not refused.
+- **A device several people already hold keeps working for them**, and each of
+  them may add to it. It takes no new holder.
+- **To hand a device on**, first remove every credential its last holder has on
+  it, or delete that person. A revoked or expired certificate no longer counts.
+  An SSH key does, until the person is deleted: for one, report the device lost
+  and then unblock it. The next person to register it becomes its holder. The
+  former holder's keys on it are blocked too if it is later reported, unless
+  that person was deleted or removed a passkey from it: those are forgotten.
+- Two registrations of one device at the same moment are settled one at a time,
+  on every node. The one that has to wait is refused and can be tried again
+  (`STS-HWTOKEN-0027`).
+
+To let people share devices, turn on **Allow one hardware device to be shared
+between people** (`allowSharedDevices`) in the `default`
+[passkey policy](authentication.md#the-passkey-policy). It is for the whole realm,
+so a named passkey policy cannot set it (`STS-HWTOKEN-0028`). Remember that one
+person's loss report then removes everybody's credentials on that device.
+
+Development mode refuses nobody, so one test key can serve several test people.
 
 **A certificate is recorded by its SHA-256 thumbprint**, with its serial
 beside it. A serial is unique only within one issuer, so a certificate that
@@ -124,6 +200,7 @@ under that serial.
 |---|---|
 | `fido-enterprise-attestation` | A passkey registration whose trusted enterprise attestation names a serial |
 | `piv-attestation` | A certificate issued from a verified YubiKey PIV key attestation |
+| `openpgp-attestation` | An OpenPGP key registered with a verified YubiKey attestation of it |
 | `pskc-import` | The serial a vendor's PSKC seed file names, recorded when that token is assigned or claimed |
 | `yubiotp-import` | The serial an administrator's YubiKey OTP CSV names, recorded when that token is assigned or claimed |
 | `ssh-security-key-attestation` | The device serial a trusted OpenSSH security-key attestation names when an SSH user certificate is issued for that key. An attestation that names no device serial records no token: the evidence stays on the issued certificate |
@@ -148,8 +225,9 @@ under that serial.
   table are twenty to a page. `/portal/tokens` opens the Hardware tokens
   tab, and `/portal/openpgp` opens the OpenPGP and S/MIME tab.
 - **Administrators** see the realm's tokens under **Directory → Hardware
-  tokens** (`/admin/hardware-tokens`). The list can be filtered by status
-  and searched by serial or by person. Where the store is read on demand,
+  tokens** (`/admin/hardware-tokens`). The list can be filtered by status,
+  or to the devices **shared by several people**, and searched by serial or
+  by person. Where the store is read on demand,
   the unsearched list shows the newest thousand tokens and says so. The page
   draws from `GET /admin-api/hardware-tokens`. Its other tabs are *OATH
   tokens*, *Enrol PIV*, *Escrowed keys* and *SSH certificates*.
@@ -212,32 +290,46 @@ Tokens recorded before 1.2.0 are copied onto their holders' entries by the
 
 ## Reporting a token lost
 
-The person, from the portal, or an administrator, from the console or with
-`POST /admin-api/hardware-tokens/lost` and `{ "key": "<vendor>/<serial>" }`,
-can report a token lost. The `key` may also be the one a
-[PSKC import](one-time-code-tokens.md) answered for an OATH token,
-`<vendor>/<serial>/<key id>`, once that token is assigned; it names the same
-token. On the portal, `POST /account-api/tokens` with `action` `lost` takes
-either key the same way. The service then does all of the following at once:
+A person, from the portal, or an administrator, from the console, can report
+a device **lost** or **stolen**. The device is then refused in this realm, for
+everybody and every application on it, until an administrator
+[unblocks it](#unblocking-a-recovered-device).
 
-1. The token is marked **lost**. From that moment none of its credentials
+| Door | How |
+|---|---|
+| Portal, Tokens and keys → Hardware tokens | *I lost this key* or *This key was stolen* on the token |
+| Portal, Passkeys | *I lost the device it is on* or *That device was stolen* on a passkey, for a device that is not listed as a hardware token |
+| Console, Directory → Hardware tokens | *Report lost* or *Report stolen* |
+| `POST /account-api/tokens` | `action` `lost`, `reason` `lost` (the default) or `stolen`, and `key` or `credentialId` |
+| `POST /admin-api/hardware-tokens/lost` | `reason`, and `key`, or `username` with `credentialId` |
+
+The `key` is `<vendor>/<serial>`. It may also be the one a
+[PSKC import](one-time-code-tokens.md) answered for an OATH token,
+`<vendor>/<serial>/<key id>`, once that token is assigned. The service then
+does all of the following at once:
+
+1. The device, and every key on it, is **blocked** in the realm. Nobody can
+   register a passkey, a PIV or SSH certificate, a one-time code token or an
+   OpenPGP key from it, and a credential that could not be removed below is
+   refused at sign-in. The block outlives the person's account.
+2. The token is marked **lost**. From that moment none of its credentials
    counts as hardware evidence.
-2. Each **passkey** on it is removed from its holder's entry. The removal
+3. Each **passkey** on it is removed from its holder's entry. The removal
    goes through even when the key was the person's only way to sign in,
    because whoever found the key could otherwise still use it. A person left
    with no way in needs an activation link or their recovery codes. The
    portal says so.
-3. Each **certificate** on it is revoked for `keyCompromise` through the
+4. Each **certificate** on it is revoked for `keyCompromise` through the
    ordinary revocation path, so the CRL and OCSP show it, and the sign-on
    sessions the certificate signed in end.
    Each **one-time code secret** imported from a seed file is taken off its
    holder's entry (where it is still that token's), and the token is marked
-   retired in the inventory, never to be assigned again.
-4. A CAEP **credential-change** is sent through Shared Signals for each
+   retired in the inventory.
+5. A CAEP **credential-change** is sent through Shared Signals for each
    credential, and the sign-on sessions those credentials started are ended.
-5. An audit row (`hardware-token.lost`) lists what was retired and what was
+6. An audit row (`hardware-token.lost`) lists what was retired and what was
    not.
-6. A person whose **every passkey** was on the lost token is handed to the
+7. A person whose **every passkey** was on the lost token is handed to the
    [account recovery](passkeys.md) rules: a `lost-key` recovery is recorded
    on their entry before the keys go. Under the passkey policy's
    `recoveryAssurance` `not-weaker` (the default in product mode), the next
@@ -245,16 +337,74 @@ either key the same way. The service then does all of the following at once:
    and not to an application. A passkey sign-in then completes the
    recovery. Under `any` nothing is recorded.
 
-The portal retires only the caller's own credentials, and asks for a recent
-sign-in. A person who holds any credential on the token may report it lost
-there. Someone else might have registered a credential on the same physical
-key; the portal leaves those for an administrator. When an administrator
-reports lost a token on which a Security Administrator holds a credential, the
-act needs `admin:security`, as clearing that person's factors does.
+The report retires **every** credential on the device, including one another
+person registered. On the portal, the answer names only the caller's own. The
+portal asks for a recent sign-in. When an administrator reports a token on
+which a Security Administrator holds a credential, the act needs
+`admin:security`, as clearing that person's factors does.
 
 If a credential cannot be retired, the service names it in the answer and on
-the audit row, and that credential is still live. A key that turns up again is
-registered again as a new passkey.
+the audit row.
+
+**A device that gave no serial.** Most security keys sold to individuals do not
+name their serial, so the service cannot recognize the device itself. Reporting
+its passkey removes the passkey and blocks it. A *new* passkey made on the same
+device looks like one from any other device and is not refused. To have a
+device recognized, register it with
+[enterprise attestation](passkeys.md).
+
+### When a node cannot tell
+
+Several nodes share the list of blocked devices through the database. A node
+that has read none of the others' changes for a minute, or whose change-log
+pull (`persistence.change-log-pull`) is switched off under Scheduler, cannot
+tell which devices were reported lost elsewhere.
+
+- **In product mode** it refuses sign-ins and enrolments with a passkey, a
+  client certificate or an imported code token until it reads them again
+  (`STS-HWTOKEN-0019`). Directory → Hardware tokens says so at the top.
+- **In development mode** it answers from the reports it holds, so a device
+  reported lost elsewhere since then still signs in at that node.
+
+`GET /admin-api/hardware-tokens` answers it as `blockCheck`, for the node that
+answered. A list of blocked devices that cannot be read at all refuses in both
+modes.
+
+### Unblocking a recovered device
+
+An administrator unblocks a device that was found again on Directory →
+Hardware tokens, or with `POST /admin-api/hardware-tokens/unblock` and
+`{ "key": "<vendor>/<serial>", "reason": "..." }`. The reason is required and
+is on the audit row (`hardware-token.unblock`) with the administrator's name.
+The act asks for a recent sign-in. A person cannot unblock their own device.
+
+- **The device can be used again**, for every application: its owner registers
+  new passkeys, certificates and keys on it.
+- **The old credentials stay revoked and their keys stay blocked.** Whoever
+  had the device might have used them.
+- **A one-time code token or YubiKey OTP** has a secret set at the factory or
+  when it was programmed. Import its seed file again and assign it. Codes used
+  before the loss stay used. Unblock one only if you are sure nobody copied its
+  secret, because the service cannot replace it.
+
+### Devices reported lost before 1.3.0
+
+A device reported lost in an earlier release is blocked too, with the keys that
+were on it, until an administrator unblocks it as above. Earlier releases let
+the device be registered again without one.
+
+The `hardware-tokens.block-old-losses` job does this after the upgrade. It
+reads each realm's tokens once, a page at a time, goes on from where it stopped
+if it is interrupted, and is then off. A device you have unblocked is not
+blocked again, and neither is one that an earlier release registered again under
+another spelling of its maker's name: only its old keys are blocked.
+
+The same job then reads the tokens once more to list the devices that several
+people already held, so the **shared** filter shows them too.
+
+If a device was reported lost at a node still on the earlier release while the
+nodes were being upgraded, run `hardware-tokens.block-old-losses-again` in that
+realm from **Monitoring → Scheduler** once every node is upgraded.
 
 ## What a sign-in claims
 
@@ -623,6 +773,7 @@ rather than with code of its own. What it establishes:
 | `piv.externalIssuers` | empty | The outside PIV and CAC issuing CAs mapped by card UUID |
 | `piv.externalPolicyOids` | the two PIV Authentication policies | The policies an outside card must assert |
 | `roles.pivKeyRecoveryGroup` | `piv-key-recovery` | The group whose members hold PIV_KEY_RECOVERY |
+| `pki.paranoidOpenpgpAttestation` | on | The OpenPGP attestation's row under paranoid PKI mode |
 | `pki.paranoidPivAttestation`, `pki.paranoidPivCard` | on | The two use cases' rows under paranoid PKI mode |
 | `hardwareTokens.offered` | on | Whether the user portal offers the Hardware tokens tab to a person who holds none. On by default. A token already on the entry stays. |
 | `hardwareTokens.hardwareClaims` | `inference` | Whether a PKINIT inference, and a passkey without trusted attestation, still earns `hwk` |

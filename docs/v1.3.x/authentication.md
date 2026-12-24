@@ -575,6 +575,7 @@ row says `disallow`. See [XACML](xacml.md).
 | `deviceBoundRequired` | off | On, an issuance to an application this profile covers waits until the sign-on session is bound to the browser's key. Refused while `authn.deviceBoundSessions` is off (`STS-AUTHN-0461`). |
 | `credProtect` | `none` | The CTAP 2.1 credential protection a registration asks a security key for: `userVerificationOptional`, `userVerificationOptionalWithCredentialIDList` or `userVerificationRequired`. The level the key reports is recorded on the passkey. See [Passkeys → Credential protection on a security key](passkeys.md#credential-protection-on-a-security-key-credprotect). |
 | `enforceCredProtect` | off | On, the browser is asked to enforce `credProtect`, and a key reporting a lower level is refused (`STS-AUTHN-0559`). Needs `credProtect` set (`STS-AUTHN-0560`). |
+| `allowSharedDevices` | off | On, several people may register credentials on one hardware device; off, product mode refuses a second person (`STS-HWTOKEN-0026`). Set in the `default` policy only, for the whole realm. |
 | `recoveryAssurance` | `any` in development, `not-weaker` in product | Whether recovering an account without its passkey restores access at once (`any`), only once a new passkey has signed the person in (`not-weaker`), or only through an administrator and then only that way (`operator-only`) (below). |
 
 **Both portal buttons ask for a discoverable credential by default.** *Create
@@ -609,7 +610,10 @@ a device-bound, attested security key does.
   Only an administrator's reset link, generated password or activation link
   remains.
 
-A person holding no passkey is not affected by any value. Whether a recovery
+A person who holds a **PIV card** is covered in the same way, and signing in
+with the card completes the recovery as a passkey does. See
+[Recovering an account protected by a card](smart-cards-guide.md#recovering-an-account-protected-by-a-card).
+A person who holds neither is not affected by any value. Whether a recovery
 may restore access is decided by the issuance policy (`recover-account`), so
 a realm's own policy can refine it. The codes are `STS-AUTHN-0380` (refused)
 and `STS-AUTHN-0381` (limited to registering a passkey).
@@ -1229,7 +1233,8 @@ off.** The setting is on by default, by the owner's decision of
 accepted: a TOTP code from an authenticator app, a recovery code, an
 emailed sign-in link and an emailed code, as the authentication policy
 allows them. (The emailed factors are still off in the built-in policy,
-and for a person who holds a passkey a recovery code or an emailed factor
+and for a person who holds a passkey or a PIV card a recovery code or an
+emailed factor
 counts as a recovery, `recoveryAssurance`.) ASVS 5.0.0 6.3.3's Level 3
 hardware clause is met only with the setting off, or where the policy
 requires attested hardware; see

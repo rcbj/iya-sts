@@ -1339,9 +1339,9 @@ boolean field drew no rows before).
 three searches (`authzen/CLAUDE.md`, *Search*), read through
 `authzen.runSearch()`. **rcbj's decisions (2026-10-29):** "reports should run
 with the permissions of the person logged into the report", and the person is
-the CALLER. So `reportRunOne()` puts `reportActor(job)` and `job.ownerRealm`
-on `control`, and `reportReadAuthzen()` asks with that name as
-`urn:sts:xacml:authzen:caller` and `sts-report` as the application, with
+the CALLER. So `reportRunOne()` puts `reportActor(job)`, `job.ownerRealm`
+and `job.ownerKind` on `control`, and `reportReadAuthzen()` asks with that
+name as `urn:sts:xacml:authzen:caller` and `sts-report` as the application, with
 `checkScope: false`, because the person is not a PEP and the report rights
 have already admitted them. A scheduled run therefore asks as the owner AT
 RUN TIME, never with what they held when they saved the definition.
@@ -1357,11 +1357,16 @@ RUN TIME, never with what they held when they saved the definition.
 * **An owner from another realm (#1038) is refused** (`STS-REPORT-0055`,
   `forbidden`). The caller is a NAME, and in the realm the report runs in
   that name is somebody else, or nobody. So is a run with the search APIs off
-  (`unavailable`).
+  (`unavailable`). **So is an owner that is not recorded as a person** (#3203),
+  an application or a row with no `ownerKind`: `reportSubmit()` and
+  `reportSave()` record '' for a kind nobody gave, and nothing on the way
+  reads that as `user`. A SYNCHRONOUS read passes no owner, so it is refused
+  for everybody.
 * A search's own refusal (an unknown action, an undeclared property) fails
   the job under the search's `STS-AUTHZEN-*` code.
 * Tests: `tests/authzen_evaluation.js` R1–R10, against that file's realm and
-  policy (rule `reportOwnerAudits`).
+  policy (rule `reportOwnerAudits`), and over HTTP section G of
+  `tests/protocol/sts_report_access_policy.js`.
 
 ## What the tests hold
 

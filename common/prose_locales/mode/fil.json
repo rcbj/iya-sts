@@ -1559,6 +1559,30 @@
     "en": "f55874a104fe39a1",
     "text": "Pareho bilang default. Kapag naka-on ang devices.androidRevocationRequired, itinatala bilang self-asserted ang unchecked na chain: tinatanggihan noon ang device key (STS-DEVICE-0024) at hindi pinagkakatiwalaan ang WebAuthn android-key statement."
   },
+  "mode.requirements.device-reports-heard.what": {
+    "en": "446078cfd5fe1223",
+    "text": "Tinatanggihan ang isang hardware credential habang hindi matukoy ng node na ito kung aling mga device ang iniulat na nawala sa ibang mga node"
+  },
+  "mode.requirements.device-reports-heard.development": {
+    "en": "f507a0f14c8897fc",
+    "text": "Ang node na isang minuto nang walang nababasang pagbabago mula sa ibang mga node, o na naka-off ang pagkuha ng change log, ay sumasagot ayon sa mga ulat na hawak nito, kaya nakakapag-sign in pa rin dito ang device na iniulat na nawala sa ibang node mula noon."
+  },
+  "mode.requirements.device-reports-heard.product": {
+    "en": "928ac21f7148b553",
+    "text": "Tinatanggihan ng ganoong node ang mga pag-sign in at pagpaparehistro gamit ang passkey, client certificate o na-import na code token hanggang mabasa nitong muli ang mga pagbabago ng iba (STS-HWTOKEN-0019). Ang listahan ng mga naka-block na device na hindi mabasa ay nagdudulot ng pagtanggi sa parehong mode."
+  },
+  "mode.requirements.one-person-per-device.what": {
+    "en": "818fc5c3ca42ec87",
+    "text": "Ang isang hardware device ay may hawak na credential ng iisang tao"
+  },
+  "mode.requirements.one-person-per-device.development": {
+    "en": "5ab447a59535ae93",
+    "text": "Maaaring magrehistro ng credential ang ilang tao sa iisang security key o smart card."
+  },
+  "mode.requirements.one-person-per-device.product": {
+    "en": "68ed74db661e8181",
+    "text": "Ang device na nakasaad sa attestation ang serial number ay tinatanggihan sa ikalawang tao habang may credential ito ng iba (STS-HWTOKEN-0026), maliban kung naka-on ang allowSharedDevices sa default na passkey policy ng realm. Ang device na dati nang hawak ng ilang tao ay patuloy na gagana para sa kanila at hindi tatanggap ng bagong tao."
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "Dapat sariwa ang TPM key attestation sa device certificate request"

@@ -306,6 +306,11 @@ interface CredentialsDeps {
   // `persistence/persistence.js`, loaded where it is used — see
   // `sharedStore()`.
   loadPersistence(): typeof import('../persistence/persistence');
+  // Lazily (#3149): `cert_enrollment.ts` requires this module.
+  loadEnrollment(): {
+    enrolledOf(entry: { kind: string; id: string }): any[];
+    normalSerial(serial: unknown): string;
+  };
   // #246: the console roles a person holds (`admin-ui/admin_rbac.ts`), loaded
   // where it is used — the console is built at 18, long after this module,
   // and requiring it here would close a cycle through the directory.
@@ -986,6 +991,9 @@ class Credentials {
       },
       loadPersistence: function () {
         return require('../persistence/persistence');
+      },
+      loadEnrollment: function () {
+        return require('./cert_enrollment');
       }
     };
   }
@@ -4362,6 +4370,14 @@ class Credentials {
     if (enrolledBy) {
       facts.enrolledBy = enrolledBy;
     }
+    // A DEVICE OR PASSKEY REPORTED LOST OR STOLEN (#3147).
+    const lostDevice = Credentials.lostDeviceRefusal(credential);
+    if (lostDevice) {
+      log.info('credentials: a passkey was NOT enrolled for ' + name + ': ' +
+               'its device is blocked in this realm.');
+      log.debug("Leaving Credentials.addKey(). A blocked device.");
+      return lostDevice;
+    }
     const synced = this.deps.passkeyPolicy.refusalFor('registration', facts);
     if (synced) {
       const reason = synced.reason === 'pin-length' ? 'pin-length'
@@ -4596,9 +4612,45 @@ class Credentials {
     // use (it reaches this file lazily the other way); a failure there
     // never undoes the key.
     try {
-      require('./hardware_tokens').noteFidoKey(name, record, {
+      const noted = require('./hardware_tokens').noteFidoKey(name, record, {
         actor: enrolledBy ? enrolledBy.username : name,
         via: enrolledBy ? 'admin' : 'webauthn' });
+      // REPORTED LOST BETWEEN THE CHECK ABOVE AND THE WRITE (#3147): the
+      // report blocks the device first and then retires what it finds, so
+      // it is asked again here; and the token's own record may refuse it
+      // where the block register has no row. On another node, a report not
+      // yet committed when this asks is caught later instead: the two writes
+      // of the token's record are merged, and the entries job retires what
+      // the loss has not dealt with.
+      const since = require('./device_blocks').DeviceBlocks.isRefusal(noted)
+        ? noted : Credentials.lostDeviceRefusal(record);
+      if (since) {
+        // Nobody is told of it: the notices are the doors', for a key that
+        // was added, and `removeKey()` sends none.
+        this.removeKey(name, record.credentialId, { lost: true });
+        if (upgrading) {
+          // The passkey it was to replace, or that was marked as upgraded,
+          // is as it was, whatever the register says of ITS device, and not
+          // as `openpgp_keys.ts`'s `putBack()` does: `lostDeviceRefusal()`
+          // asks at every sign-in with it (`authn/authn.ts`) and refuses a
+          // blocked device and one that cannot be told of.
+          const rest = this.keysOf(name).filter(function (one) {
+            return String(one.credentialId) !==
+                   String(upgrading.credentialId);
+          });
+          // In the same turn as the write above, so nothing came between.
+          if (!directory.replaceWebauthn(name, rest.concat([upgrading])
+            .map(function (one) {
+              return JSON.stringify(one);
+            }))) {
+            log.error(errorCodes.tag('STS-AUTHN-0068') + 'credentials: the ' +
+                      'passkey an upgrade was to replace could not be put ' +
+                      'back for ' + name + '.');
+          }
+        }
+        log.debug("Leaving Credentials.addKey(). Blocked since.");
+        return since;
+      }
     } catch (e) {
       log.error(errorCodes.tag('STS-HWTOKEN-0011') +
                 'credentials: the passkey of ' + name + ' was written and ' +
@@ -4762,7 +4814,7 @@ class Credentials {
     return claims.claim({
       scope: WEBAUTHN_REGISTRATION_SCOPE, value: credentialId,
       ttlMs: WEBAUTHN_REGISTRATION_CLAIM_MS, realm: realms.currentId()
-    }).then((claimed) => {
+    }).then(async (claimed) => {
       if (!claimed.ok && claimed.reason === 'used') {
         log.warn('credentials: a security key registration for ' + name +
                  ' was REFUSED: its credential id is being registered, or ' +
@@ -4779,7 +4831,18 @@ class Credentials {
         return coded('STS-AUTHN-0194', { ok: false, reason: 'store',
           errors: [Sentence.say('refusals.passkey.notRegisteredNow')] });
       }
-      const stored = this.addKey(username, credential, opts);
+      // The device alone, where it may hold one person's credentials only
+      // (#3168): `addKey()` records it, and takes the key back when the
+      // register refuses it.
+      const att = credential.attestation || {};
+      const named = att.verified === true && att.trusted === true;
+      const tokens = require('./hardware_tokens');
+      const stored = await tokens.underDevice({ username: name,
+        vendor: named ? tokens.HardwareTokens.fidoVendor(att) : '',
+        serial: named ? String(att.deviceSerial || '') : '',
+        aaguid: String(att.aaguid || credential.aaguid || '') }, () => {
+        return this.addKey(username, credential, opts);
+      });
       if (!stored.ok) {
         claims.release(claimed.handle);
       }
@@ -6572,6 +6635,12 @@ class Credentials {
       return { done: coded('STS-AUTHN-0077', { ok: false, reason: 'unusable',
                detail: Sentence.say('refusals.factor.totpUnreadable') }) };
     }
+    // An imported token's serial; an authenticator app's record has none.
+    const lost = this.lostTokenRefusal(record.vendor, record.serial);
+    if (lost) {
+      log.debug('Leaving Credentials.totpPrepare(). A lost token.');
+      return { done: lost };
+    }
     const verdict = totp.verify(record, code, options);
     // Narrowed by the tag, as in confirmTotpEnrolment().
     if (verdict.ok === false) {
@@ -7253,6 +7322,97 @@ class Credentials {
 
   // Everything decided against the entry, before the store: totpPrepare()'s
   // shape.
+  // -------------------------------------------------------------------------
+  // THE CODE CREDENTIAL AN IMPORTED TOKEN IS ABOUT TO REPLACE (#3147). A
+  // person holds one of each kind, so an install writes over the one they
+  // had; an assignment refused after the install puts it back.
+  // -------------------------------------------------------------------------
+  /**
+   * Takes a copy of a person's one-time code credential of one kind.
+   *
+   * @param username - the person
+   * @param kind - `totp`, `hotp` or `yubico-otp`
+   * @param token - the token about to be installed, as its record names it
+   * @returns a function that puts it back as it was, or removes what is
+   *   there when there was none; it answers whether it could. It does
+   *   nothing once the token is no longer what is there: somebody has reset
+   *   or replaced it since, and that stands. A former token whose device is
+   *   blocked is not put back. One that cannot be told IS: every sign-in with
+   *   it asks again and refuses until it can, and dropping it would leave the
+   *   person without their second step
+   */
+  codeCredentialCopy(username, kind, token) {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug("Entering Credentials.codeCredentialCopy(). " + kind);
+    const name = String(username || '').trim();
+    const doors = { totp: ['readTotp', 'writeTotp'],
+                    hotp: ['readHotp', 'writeHotp'],
+                    'yubico-otp': ['readYubi', 'writeYubi'] }[String(kind)];
+    // The stored value, sealed as it is: it is written back and never opened.
+    const raw = directory[doors[0]](name) || null;
+    const prior = kind === 'yubico-otp' ? this.yubiStatusOf(name) : null;
+    log.debug("Leaving Credentials.codeCredentialCopy().");
+    return () => {
+      const now = kind === 'yubico-otp' ? this.yubiStatusOf(name) : null;
+      let blocked = false;
+      try {
+        const there = JSON.parse(directory[doors[0]](name) || 'null');
+        if (!there || String(there.token || '') !== String(token)) {
+          return true;
+        }
+        const old = JSON.parse(raw || 'null') || {};
+        blocked = this.deps.errorCodes.codeOf(this.lostTokenRefusal(
+          kind === 'yubico-otp' ? 'yubico' : old.vendor, old.serial)) ===
+          'STS-HWTOKEN-0018';
+        if (!directory[doors[1]](name, blocked ? null : raw)) {
+          return false;
+        }
+      } catch (e) {
+        log.debug("Caught in Credentials.codeCredentialCopy(): " +
+                  ((e && e.message) || e));
+        return false;
+      }
+      if (now && now.publicId) {
+        this.yubiStore().dropPublicId(now.publicId, now.id || '');
+      }
+      if (prior && prior.publicId && !blocked) {
+        this.yubiStore().indexPublicId(prior.publicId, { username: name,
+          credentialId: prior.id || '', serial: prior.serial || '' });
+      }
+      return true;
+    };
+  }
+
+  // WHY A CREDENTIAL ON A DEVICE REPORTED LOST OR STOLEN IS REFUSED (#3147),
+  // or null: asked where one is registered and where one signs in, since a
+  // report that could not retire a credential leaves it on the entry.
+  static lostDeviceRefusal(key) {
+    helpers.log.debug("Entering Credentials.lostDeviceRefusal().");
+    const blocks = require('./device_blocks');
+    const att = (key && key.attestation) || {};
+    const attested = att.verified === true && att.trusted === true;
+    helpers.log.debug("Leaving Credentials.lostDeviceRefusal().");
+    return blocks.refusalFor({
+      vendor: attested
+        ? require('./hardware_tokens').HardwareTokens.fidoVendor(att) : '',
+      serial: attested ? String(att.deviceSerial || '') : '',
+      aaguid: String(att.aaguid || (key && key.aaguid) || ''),
+      keys: blocks.DeviceBlocks.fidoKeys(key && key.credentialId) });
+  }
+
+  // The same for an imported one-time code token, by the serial its import
+  // named; `{ done }` as a prepare step answers.
+  private lostTokenRefusal(vendor, serial) {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.lostTokenRefusal().");
+    const refused = serial ? require('./device_blocks').refusalFor({
+      vendor: String(vendor || ''), serial: String(serial) }) : null;
+    log.debug("Leaving Credentials.lostTokenRefusal(). " + !!refused);
+    return refused ? this.coded(this.deps.errorCodes.codeOf(refused),
+      { ok: false, reason: refused.reason, detail: refused.why }) : null;
+  }
+
   private hotpPrepare(name, code, options) {
     const { log, errorCodes } = this.deps;
     const coded = this.coded.bind(this);
@@ -7272,6 +7432,11 @@ class Credentials {
       log.debug("Leaving Credentials.hotpPrepare(). Unusable.");
       return { done: coded('STS-OATH-0002', { ok: false, reason: 'unusable',
         detail: Sentence.say('refusals.factor.hotpUnreadable') }) };
+    }
+    const lost = this.lostTokenRefusal(record.vendor, record.serial);
+    if (lost) {
+      log.debug("Leaving Credentials.hotpPrepare(). A lost token.");
+      return { done: lost };
     }
     const verdict = this.hotpLib().verify(record, code, options);
     if (!verdict.ok) {
@@ -7978,6 +8143,11 @@ class Credentials {
       log.debug("Leaving Credentials.verifyYubiOtpAsync(). Unusable.");
       return coded('STS-YUBIOTP-0002', { ok: false, reason: 'unusable',
         detail: Sentence.say('refusals.factor.yubiUnreadable') });
+    }
+    const lost = this.lostTokenRefusal('yubico', record.serial);
+    if (lost) {
+      log.debug("Leaving Credentials.verifyYubiOtpAsync(). A lost token.");
+      return lost;
     }
     const opened = this.yubiLib().open(
       { k: record.k, p: record.p, publicId: record.publicId }, otp);
@@ -12640,6 +12810,15 @@ class Credentials {
                          verdict.signCount + ', last recorded ' +
                          key.signCount + ' (a passkey upgrade)');
     }
+    // A PASSKEY ON A DEVICE REPORTED LOST OR STOLEN (#3147) proves nothing
+    // about who has it, and an upgrade would replace it with one that is
+    // not refused.
+    const lost = verdict.ok ? Credentials.lostDeviceRefusal(key) : null;
+    if (lost) {
+      log.debug("Leaving Credentials.proveKeyUpgrade(). A lost device.");
+      return Promise.resolve(dropped(errorCodes.codeOf(lost),
+        lost.why + ' Nothing was changed.'));
+    }
     if (!verdict.ok) {
       log.debug("Leaving Credentials.proveKeyUpgrade(). It did not verify.");
       return Promise.resolve(dropped(webauthnPolicy.failureCodeFor(verdict),
@@ -13944,6 +14123,148 @@ class Credentials {
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // THE PIV CARDS A RECOVERY MUST BE NO WEAKER THAN (#3149). A person whose
+  // strong sign-in is a smart card is covered by `recoveryAssurance` as a
+  // passkey holder is. Two things say so, both already on the entry: a valid
+  // certificate enrolled here that is a card a person signs in with
+  // (`PivAttestation.isSignInCard()`: `piv-auth`, or a key attested on a card
+  // under another sign-in profile, which the TLS door takes as a smart card
+  // too), and, where the realm trusts an outside issuer
+  // (`piv.externalIssuers`), a card UUID in `stsPivCardUuid`. The card
+  // authentication key (slot 9e) works with no PIN and is not counted. THROWS where the certificates cannot be read; each
+  // caller decides what that means, and both decide the safe way.
+  // ---------------------------------------------------------------------------
+  private smartCardCertificatesOf(name: string): any[] {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.smartCardCertificatesOf().");
+    // Required at the moment of use, as the enrolment register is.
+    const cards = require('./piv_attestation').PivAttestation;
+    const out = (this.deps.loadEnrollment()
+      .enrolledOf({ kind: 'person', id: name }) || [])
+      .filter(function (one: any) {
+        return String(one.status || '') === 'valid' &&
+               cards.isSignInCard(one);
+      });
+    log.debug("Leaving Credentials.smartCardCertificatesOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Whether a person holds a PIV card they can sign in with (#3149).
+   *
+   * @param username - the person
+   * @returns true for a valid PIV authentication certificate, or an outside
+   *   card where the realm trusts its issuer; true also where the
+   *   certificates cannot be read, so a recovery is held rather than let by
+   */
+  holdsSmartCard(username) {
+    const { log, config } = this.deps;
+    log.debug("Entering Credentials.holdsSmartCard().");
+    const name = String(username || '').trim();
+    const directory = this.directory;
+    if (!name || !directory) {
+      log.debug("Leaving Credentials.holdsSmartCard(). Nobody to ask about.");
+      return false;
+    }
+    let held = false;
+    try {
+      held = this.smartCardCertificatesOf(name).length > 0;
+      if (!held && typeof directory.readPivCardUuid === 'function') {
+        const issuers = config.value('piv.externalIssuers');
+        held = (Array.isArray(issuers) ? issuers.length > 0 : !!issuers) &&
+               !!directory.readPivCardUuid(name);
+      }
+    } catch (e) {
+      log.debug("Caught in Credentials.holdsSmartCard(): " +
+                ((e && e.message) || e));
+      held = true;
+    }
+    log.debug("Leaving Credentials.holdsSmartCard(). " + held);
+    return held;
+  }
+
+  /**
+   * Whether `recoveryAssurance` covers a person: they hold a passkey (#724)
+   * or a PIV card (#3149), or reported their last one lost.
+   *
+   * @param username - the person
+   * @returns true when a recovery must be no weaker than what they hold
+   */
+  recoveryCovered(username) {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.recoveryCovered().");
+    const out = this.holdsPasskey(username) || this.holdsSmartCard(username);
+    log.debug("Leaving Credentials.recoveryCovered(). " + out);
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHICH CARD COMPLETES A RECOVERY (#3149). A password a recovery set can
+  // enrol a certificate (EST takes one), and a `piv-auth` profile says
+  // nothing of where the key is: a software key enrolled that way would
+  // otherwise complete the recovery that produced it. So a certificate
+  // enrolled here counts when it was issued BEFORE the recovery, or by an
+  // administrator who is somebody else, or over an attested hardware key,
+  // which is what registering a new passkey under the policy proves. It must
+  // still be valid: a card reported lost must not clear the recovery its own
+  // loss recorded. One not enrolled here counts only as an outside PIV card
+  // the realm mapped by its card UUID (`pivCard`), which an administrator put
+  // on the entry; a card a `certSignIn.profiles` profile covers may be bound
+  // by a mail address, which is what the recovery itself proved. The card
+  // authentication key never counts: it asks for no PIN.
+  // ---------------------------------------------------------------------------
+  /**
+   * Whether the certificate that signed a person in is a smart card that
+   * may complete a pending recovery (#3149).
+   *
+   * @param username - the person
+   * @param credential - the session's certificate credential: `kind`,
+   *   `serial`, `smartCard`, `pivCard`, `cardAuth`
+   * @returns true when it answers a recovery as a passkey does
+   */
+  smartCardAnswersRecovery(username, credential) {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.smartCardAnswersRecovery().");
+    const given = credential || {};
+    if (String(given.kind || '') !== 'certificate' ||
+        given.smartCard !== true || given.cardAuth === true) {
+      log.debug("Leaving Credentials.smartCardAnswersRecovery(). No card.");
+      return false;
+    }
+    const name = String(username || '').trim();
+    let record: any = null;
+    try {
+      const enrollment = this.deps.loadEnrollment();
+      const wanted = enrollment.normalSerial(String(given.serial || ''));
+      record = (enrollment.enrolledOf({ kind: 'person', id: name }) || [])
+        .filter(function (one: any) {
+          return !!wanted && enrollment.normalSerial(one.serialHex) === wanted;
+        })[0] || null;
+    } catch (e) {
+      log.debug("Caught in Credentials.smartCardAnswersRecovery(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving Credentials.smartCardAnswersRecovery(). Unread.");
+      return false;
+    }
+    if (!record || String(record.status || '') !== 'valid') {
+      const outside = !record && given.pivCard === true;
+      log.debug("Leaving Credentials.smartCardAnswersRecovery(). " +
+                (record ? 'Not valid.' : 'An outside card: ' + outside));
+      return outside;
+    }
+    const pending = this.recoveryPending(name);
+    const by = record.requestedBy || {};
+    const since = pending ? Date.parse(pending.at) : NaN;
+    const out = !pending ||
+      Date.parse(String(record.issuedAt || '')) < since ||
+      (by.admin === true && !!by.id &&
+       String(by.id).toLowerCase() !== name.toLowerCase()) ||
+      String(record.keySource || '') === 'attested-hardware';
+    log.debug("Leaving Credentials.smartCardAnswersRecovery(). " + out);
+    return out;
+  }
+
   /**
    * The pending recovery on a person's entry (#724).
    *
@@ -13998,8 +14319,12 @@ class Credentials {
     // — a passkey signing them in — ends it.
     const current = door ? this.recoveryPending(name) : null;
     const kept = current && current.door === 'lost-key' ? 'lost-key' : '';
-    const value = door ? String(kept || door) + ' ' +
-                         new Date().toISOString() : '';
+    // AND THE FIRST INSTANT IS KEPT (#3149): `at` is when the recovery that
+    // nothing has completed began. A second recovery that moved it would
+    // make a certificate enrolled between the two look older than both.
+    const began = current && Number.isFinite(Date.parse(current.at))
+      ? current.at : new Date().toISOString();
+    const value = door ? String(kept || door) + ' ' + began : '';
     let written = false;
     try {
       written = !!directory.writeRecoveryPending(name, value);
@@ -14033,9 +14358,9 @@ class Credentials {
     const { log, passkeyPolicy } = this.deps;
     log.debug("Entering Credentials.recoveryHoldRequired().");
     const name = String(username || '').trim();
-    if (!name || !this.holdsPasskey(name)) {
+    if (!name || !this.recoveryCovered(name)) {
       log.debug("Leaving Credentials.recoveryHoldRequired(). Holds no " +
-                "passkey.");
+                "passkey and no smart card.");
       return false;
     }
     if (!passkeyPolicy.hasSelection()) {
@@ -14099,13 +14424,25 @@ class Credentials {
     }
     const issuedAt = held && held.expires
       ? Number(held.expires) - this.activationTtlMs() : 0;
-    const before = issuedAt > 0 && this.keysOf(name).some(function (one) {
+    let before = issuedAt > 0 && this.keysOf(name).some(function (one) {
       return Number(one.enrolledAt || 0) > 0 &&
              Number(one.enrolledAt) < issuedAt;
     });
+    if (!before && issuedAt > 0) {
+      // Or a PIV card (#3149). Certificates that cannot be read hold it.
+      try {
+        before = this.smartCardCertificatesOf(name).some(function (one) {
+          return Date.parse(String(one.issuedAt || '')) < issuedAt;
+        });
+      } catch (e) {
+        log.debug("Caught in Credentials.noteActivationRecovery(): " +
+                  ((e && e.message) || e));
+        before = true;
+      }
+    }
     if (!before) {
       log.debug("Leaving Credentials.noteActivationRecovery(). No passkey " +
-                "held before the link.");
+                "or smart card held before the link.");
       return false;
     }
     const out = this.noteRecovery(name, 'activation');
@@ -15151,6 +15488,9 @@ export = {
   consumePasswordReset: slot.forward('consumePasswordReset'),
   holdsPasskey: slot.forward('holdsPasskey'),
   recoveryPending: slot.forward('recoveryPending'),
+  holdsSmartCard: slot.forward('holdsSmartCard'),
+  recoveryCovered: slot.forward('recoveryCovered'),
+  smartCardAnswersRecovery: slot.forward('smartCardAnswersRecovery'),
   setRecoveryPending: slot.forward('setRecoveryPending'),
   recoveryHoldRequired: slot.forward('recoveryHoldRequired'),
   noteRecovery: slot.forward('noteRecovery'),
@@ -15194,6 +15534,7 @@ export = {
   confirmYubiEnrolment: slot.forward('confirmYubiEnrolment'),
   installImportedYubi: slot.forward('installImportedYubi'),
   removeYubiOtp: slot.forward('removeYubiOtp'),
+  codeCredentialCopy: slot.forward('codeCredentialCopy'),
   verifyYubiOtpAsync: slot.forward('verifyYubiOtpAsync'),
   yubiPasswordSplit: slot.forward('yubiPasswordSplit'),
   spendAssertion: slot.forward('spendAssertion'),

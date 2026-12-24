@@ -1336,8 +1336,8 @@
     "text": "Kontoåterställning för en person som har en nyckel"
   },
   "passkey.FIELDS.recoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` SOM STANDARD I UTVECKLING, `not-weaker` I PRODUKT. Om en väg tillbaka in i kontot som inte kräver någon nyckel — en länk för att återställa lösenordet, en aktiveringslänk, en återställningskod, en kod eller länk som skickats via e-post — återger åtkomsten för en person som har en. `any`: genast. `not-weaker`: den första inloggningen därefter som inte är en nyckelinloggning når inget program; personen registrerar en nyckel som uppfyller den här policyn och loggar in med den. `operator-only`: som not-weaker, och självbetjäningsdörrarna (formuläret för glömt lösenord, en återställningskod eller en kod eller länk via e-post vid inloggning) nekas; bara en administratörs återställningslänk, genererade lösenord eller aktiveringslänk återstår. Utelämnas den vid en sparning behålls det inbyggda standardvärdet."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` SOM STANDARD I UTVECKLING, `not-weaker` I PRODUKT. Om en väg tillbaka in i kontot som inte kräver någon nyckel — en länk för att återställa lösenordet, en aktiveringslänk, en återställningskod, en kod eller länk som skickats via e-post — återger åtkomsten för en person som har en. `any`: genast. `not-weaker`: den första inloggningen därefter som inte är en nyckelinloggning når inget program; personen registrerar en nyckel som uppfyller den här policyn och loggar in med den. `operator-only`: som not-weaker, och självbetjäningsdörrarna (formuläret för glömt lösenord, en återställningskod eller en kod eller länk via e-post vid inloggning) nekas; bara en administratörs återställningslänk, genererade lösenord eller aktiveringslänk återstår. Utelämnas den vid en sparning behålls det inbyggda standardvärdet. Ett PIV-kort räknas här som en nyckel."
   },
   "passkey.FIELDS.attestationAlgorithms.label": {
     "en": "fe72fed238e39ede",
@@ -1378,6 +1378,14 @@
   "passkey.FIELDS.enforceCredProtect.what": {
     "en": "52a07dbeabc876c9",
     "text": "AV SOM STANDARD. På ombeds webbläsaren att genomdriva raden ovan (enforceCredentialProtectionPolicy), och en registrering vars autentiserare rapporterar en lägre nivå än raden ovan begär avvisas; en nyckel som inte rapporterar något är på nivå 1. Kräver att raden ovan är satt till en annan nivå än none. Utelämnad vid en sparning behålls den inbyggda standarden."
+  },
+  "passkey.FIELDS.allowSharedDevices.label": {
+    "en": "82b16396def93a42",
+    "text": "Tillåt att en hårdvaruenhet delas mellan personer"
+  },
+  "passkey.FIELDS.allowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "AV SOM STANDARD. I produktläge nekas alla andra i denna realm en säkerhetsnyckel eller ett smartkort som bär en persons autentiseringsuppgift (en passkey, ett certifikat, en SSH- eller OpenPGP-nyckel, en kodtoken). På: flera personer får registrera autentiseringsuppgifter på en enhet; anmäler en av dem den förlorad eller stulen tas allas bort. En enhet känns igen bara om dess attestering anger serienumret. Enheter som flera redan delar fortsätter att fungera och tar ingen ny person medan detta är av. Utvecklingsläget nekar ingen. Anges bara i standardprofilen, för hela realmen. Utelämnas det när profilen sparas behålls det sparade värdet."
   },
   "passkey.SCHEMA.objectClasses.stsPasskeyPolicy.what": {
     "en": "44bab556bd6240cc",
@@ -1472,8 +1480,8 @@
     "text": "PÅSLAGEN SOM STANDARD: ett enda steg ”Använd nyckel” vars begäran listar var och en av personens nycklar, och webbläsaren erbjuder den som finns till hands. Avstängd visas en person med fler än en ett val per nyckel, efter dess namn, och begäran anger bara den."
   },
   "passkey.SCHEMA.attributes.stsPasskeyRecoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` SOM STANDARD I UTVECKLING, `not-weaker` I PRODUKT. Om en väg tillbaka in i kontot som inte kräver någon nyckel — en länk för att återställa lösenordet, en aktiveringslänk, en återställningskod, en kod eller länk som skickats via e-post — återger åtkomsten för en person som har en. `any`: genast. `not-weaker`: den första inloggningen därefter som inte är en nyckelinloggning når inget program; personen registrerar en nyckel som uppfyller den här policyn och loggar in med den. `operator-only`: som not-weaker, och självbetjäningsdörrarna (formuläret för glömt lösenord, en återställningskod eller en kod eller länk via e-post vid inloggning) nekas; bara en administratörs återställningslänk, genererade lösenord eller aktiveringslänk återstår. Utelämnas den vid en sparning behålls det inbyggda standardvärdet."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` SOM STANDARD I UTVECKLING, `not-weaker` I PRODUKT. Om en väg tillbaka in i kontot som inte kräver någon nyckel — en länk för att återställa lösenordet, en aktiveringslänk, en återställningskod, en kod eller länk som skickats via e-post — återger åtkomsten för en person som har en. `any`: genast. `not-weaker`: den första inloggningen därefter som inte är en nyckelinloggning når inget program; personen registrerar en nyckel som uppfyller den här policyn och loggar in med den. `operator-only`: som not-weaker, och självbetjäningsdörrarna (formuläret för glömt lösenord, en återställningskod eller en kod eller länk via e-post vid inloggning) nekas; bara en administratörs återställningslänk, genererade lösenord eller aktiveringslänk återstår. Utelämnas den vid en sparning behålls det inbyggda standardvärdet. Ett PIV-kort räknas här som en nyckel."
   },
   "passkey.SCHEMA.attributes.stsPasskeyAttestationAlgorithms.what": {
     "en": "cb4ed83be3a69177",
@@ -1495,6 +1503,10 @@
     "en": "52a07dbeabc876c9",
     "text": "AV SOM STANDARD. På ombeds webbläsaren att genomdriva raden ovan (enforceCredentialProtectionPolicy), och en registrering vars autentiserare rapporterar en lägre nivå än raden ovan begär avvisas; en nyckel som inte rapporterar något är på nivå 1. Kräver att raden ovan är satt till en annan nivå än none. Utelämnad vid en sparning behålls den inbyggda standarden."
   },
+  "passkey.SCHEMA.attributes.stsPasskeyAllowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "AV SOM STANDARD. I produktläge nekas alla andra i denna realm en säkerhetsnyckel eller ett smartkort som bär en persons autentiseringsuppgift (en passkey, ett certifikat, en SSH- eller OpenPGP-nyckel, en kodtoken). På: flera personer får registrera autentiseringsuppgifter på en enhet; anmäler en av dem den förlorad eller stulen tas allas bort. En enhet känns igen bara om dess attestering anger serienumret. Enheter som flera redan delar fortsätter att fungera och tar ingen ny person medan detta är av. Utvecklingsläget nekar ingen. Anges bara i standardprofilen, för hela realmen. Utelämnas det när profilen sparas behålls det sparade värdet."
+  },
   "passkey.SCHEMA.attributes.stsPasskeyPrecedence.what": {
     "en": "cd02467de702ad24",
     "text": "Vilken namngiven nyckelpolicy som vinner där flera matchar: den lägsta, från 1 till 1000."
@@ -1504,8 +1516,8 @@
     "text": "Vad profilen är till för, för nästa person."
   },
   "passkey.SCHEMA.personAttributes.stsRecoveryPending.what": {
-    "en": "bb82df307a8e5b9a",
-    "text": "En återställning återgav åtkomsten för den här personen, som har en nyckel, och ingen nyckel har loggat in hen sedan dess: dörren och när, som `<door> <ISO 8601 instant>`. Så länge nyckelpolicyns recoveryAssurance är not-weaker eller operator-only når en inloggning som inte är en nyckel inget program. Underhålls av den här tjänsten."
+    "en": "390cdf5bfe62d4b1",
+    "text": "En återställning återgav åtkomsten för den här personen, som har en nyckel, och ingen nyckel har loggat in hen sedan dess: dörren och när, som `<door> <ISO 8601 instant>`. Så länge nyckelpolicyns recoveryAssurance är not-weaker eller operator-only når en inloggning som inte är en nyckel inget program. Underhålls av den här tjänsten. Ett PIV-kort räknas här som en nyckel."
   },
   "passkey.SCHEMA.personAttributes.stsPasswordResetSource.what": {
     "en": "110d1231fc9be5f4",
@@ -1628,12 +1640,12 @@
     "text": "en kontoåterställning återger åtkomsten genast, oavsett vilken nyckel personen har"
   },
   "passkey.sentences.recoveryNotWeaker": {
-    "en": "37557fd6d60301ce",
-    "text": "efter en kontoåterställning når en person som har en nyckel inget program förrän en nyckel som uppfyller den här policyn har loggat in hen"
+    "en": "8fd46912799a95d3",
+    "text": "efter en kontoåterställning når en person som har en nyckel inget program förrän en nyckel som uppfyller den här policyn har loggat in hen (ett PIV-kort räknas som en nyckel)"
   },
   "passkey.sentences.recoveryOperatorOnly": {
-    "en": "1a8f0b4a3319a435",
-    "text": "en person som har en nyckel återställer sitt konto bara genom en administratör, och når sedan inget program förrän en nyckel som uppfyller den här policyn har loggat in hen"
+    "en": "bdc2253d91ed2897",
+    "text": "en person som har en nyckel återställer sitt konto bara genom en administratör, och når sedan inget program förrän en nyckel som uppfyller den här policyn har loggat in hen (ett PIV-kort räknas som en nyckel)"
   },
   "passkey.sentences.registrationList": {
     "en": "fec8859790708542",
@@ -1666,6 +1678,10 @@
   "passkey.sentences.adminEnrolment": {
     "en": "41023a55f549b1cd",
     "text": "en administratör får registrera en nyckel för en person, i administratörens egen webbläsare, verifierad som personens egen"
+  },
+  "passkey.sentences.allowSharedDevices": {
+    "en": "67cae1dc32b89668",
+    "text": "en hårdvaruenhet får bära flera personers autentiseringsuppgifter"
   },
   "passkey.sentences.clientRules": {
     "en": "1081afaa606e937a",

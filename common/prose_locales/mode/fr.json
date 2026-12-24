@@ -1559,6 +1559,30 @@
     "en": "f55874a104fe39a1",
     "text": "La même chose par défaut. Avec devices.androidRevocationRequired activé, une chaîne non vérifiée est consignée comme auto-déclarée : une clé d’appareil est alors refusée (STS-DEVICE-0024) et une déclaration WebAuthn android-key n’est pas considérée comme fiable."
   },
+  "mode.requirements.device-reports-heard.what": {
+    "en": "446078cfd5fe1223",
+    "text": "Un justificatif matériel est refusé tant que ce nœud ne peut pas savoir quels appareils ont été déclarés perdus sur d'autres nœuds"
+  },
+  "mode.requirements.device-reports-heard.development": {
+    "en": "f507a0f14c8897fc",
+    "text": "Un nœud qui n'a lu aucune modification des autres nœuds depuis une minute, ou dont la lecture du journal des modifications est désactivée, répond d'après les déclarations qu'il détient : un appareil déclaré perdu ailleurs depuis lors se connecte donc encore ici."
+  },
+  "mode.requirements.device-reports-heard.product": {
+    "en": "928ac21f7148b553",
+    "text": "Un tel nœud refuse les connexions et les enregistrements avec une clé d'accès, un certificat client ou un jeton à code importé jusqu'à ce qu'il lise de nouveau les modifications des autres (STS-HWTOKEN-0019). Une liste d'appareils bloqués qui ne peut pas être lue entraîne le refus dans les deux modes."
+  },
+  "mode.requirements.one-person-per-device.what": {
+    "en": "818fc5c3ca42ec87",
+    "text": "Un appareil matériel porte les identifiants d'une seule personne"
+  },
+  "mode.requirements.one-person-per-device.development": {
+    "en": "5ab447a59535ae93",
+    "text": "Plusieurs personnes peuvent enregistrer des identifiants sur une même clé de sécurité ou carte à puce."
+  },
+  "mode.requirements.one-person-per-device.product": {
+    "en": "68ed74db661e8181",
+    "text": "Un appareil dont l'attestation donne le numéro de série est refusé à une deuxième personne tant qu'il porte l'identifiant d'une autre (STS-HWTOKEN-0026), sauf si allowSharedDevices est activé dans la politique de passkeys par défaut du realm. Un appareil que plusieurs personnes partageaient déjà continue de fonctionner pour elles et n'accepte personne de plus."
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "Une attestation de clé TPM dans une demande de certificat d’appareil doit être récente"

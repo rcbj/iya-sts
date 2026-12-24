@@ -1151,14 +1151,66 @@ The header is one of `common/request_headers.ts`'s internal names.
   `STS-WORKER-0060`, which is the truth.
 * **An answer held for a Root replaced AGAIN waited the whole budget** (two
   build-roots, or a build-root and an HSM re-key, answered by two workers),
-  and logged a false `STS-WORKER-0060`. The wait now ends as SUPERSEDED, at
-  debug, when the Root this process holds after a look is neither the one
+  and logged a false `STS-WORKER-0060`. **Where the keystore reads the
+  store** (product, or `keys.source` `persisted`) the wait now ends as
+  SUPERSEDED, at debug, when the Root this process holds after a look is neither the one
   asked for nor the one held when the wait began (recorded per wait, since
   the wait is shared by fingerprint) AND the listener chains to it
   (`tls.heldRootFingerprint()`, `tls.listenerChainsTo()`). So a superseded
-  answer never goes out while the port is on a stale chain. One limit: if
+  answer never goes out while the port is on a stale chain. ~~One limit: if
   this process already held the later Root when the wait began, it cannot
-  tell it from the old one, and the wait runs out as before.
+  tell it from the old one, and the wait runs out as before.~~ **Closed by
+  the fourth review**: that is exactly two build-roots back to back on two
+  workers, so the worker now names the Root its act REPLACED
+  (`x-sts-pool-listener-root: NEW;REPLACED`, from `pki_admin.ts` through
+  `pki.listenerRootReplaced()`), and the wait excludes that one instead
+  (the Root held when it began only when the worker named none). **The
+  replaced Root is read inside `buildRootNow()`** (`built.replaced`), under
+  the per-process queue and the cluster claim with the row read again (the
+  review of #3139): read by the act before it was queued, a second act
+  behind a first named a Root two steps back, as did a worker's copy
+  behind the store, and the front ended its wait as superseded before the
+  port moved. **And superseded is judged only against the store's CURRENT
+  Root, as READ** (the re-reviews of #3139): a look must have read both
+  rows — `keystore.applyStoredChange()` answers `read: true` only when it
+  loaded the row, `read: false` where the keystore does not merge PKI rows
+  (`mergesPkiRows()`: development, unless `keys.source` is `persisted`) —
+  with no error and no write of ours pending, and the Root held must be
+  the one the service row gave in that look. Excluding the two named
+  Roots let a copy two Roots behind pass as later (`R2;R1` named, R0
+  held), and the answer went out with the port on R0. **Where nothing is
+  read, nothing supersedes, and that brings the first complaint back
+  there**: without a persisted store (development, unless `keys.source`
+  is `persisted`) two Root replacements back to back on two workers hold
+  the first answer the whole `LISTENER_HOLD_MS`, 20 s, and log
+  `STS-WORKER-0060`, even though the port already presents the later
+  Root's chain. That is the trade-off chosen (the merger, 2026-12-22): a
+  slow answer and a log line where nothing was read, rather than an answer
+  sent while the port is on a stale chain. An ordered marker (a generation in the service
+  row, or the Root's notBefore and serial) was the other way, and was
+  refused: where the row is not merged each worker's copy is its own, so
+  two workers number their Roots from different copies and a later Root
+  can carry the lower number, the same false "later" again; and two
+  builds in one second leave notBefore tied with a random serial. In the
+  same mode `buildRootNow()`'s `replaced` is the worker's copy, which is
+  harmless now that it is asked only where a read is real.
+  `tests/front_listener_hold.js` C16 and C16b (the real non-persisted
+  path) and P0–P2 (a persisted keystore over a merging store in memory,
+  its first read failing in P2).
+
+**And the fourth review found the window of the hold itself unguarded.**
+While an answer is held (for the settings catch-up or the listener), its
+stream had no `error` listener, and node emits an IncomingMessage's
+failure only to a listener: a worker connection cut in that window left a
+destroyed stream that the hold then piped, which never ends, so the client
+waited for nothing and the request never finished. And the request was
+not yet `answered`, so its ticket ended as abandoned though the worker had
+run the act. `request_pool.js`'s `receive()` now marks a held answer
+`answered` on arrival (never resent, never a 502: a client told the
+build-root failed would build a third Root), listens for its failure, and
+on release forwards nothing once the request is finished, the client gone
+or the headers sent; a failed answer is ended as a truncation
+(`STS-WORKER-0029`). `tests/front_listener_hold.js` C16-C19.
 
 **What it does not cover is another NODE.** Each node re-issues its own
 listener when the two rows reach it through the change log, and no answer of
@@ -1955,33 +2007,145 @@ things in this module's policy, all fixed here.
   and process, keyed by the certificate's SHA-256 in a bounded per-process
   set (`WEAK_HASH_ADMITTED_ENTRIES`): once, so a partner's every connection
   is not a line, and never silently. Development never asks it.
-* **A RESUMED SESSION MEETS THE CHAIN GUARDS' VERDICT ON ANY NODE (#3082,
-  rcbj 2026-12-20).** Both guards above, the hash guard and #212's curve
-  guard, ask the whole chain at a full handshake and cannot at a resumption,
-  and the main port and LDAPS share the cluster's ticket key, so the next
-  connection may resume on a node the demotion's row has not reached.
-  `holdChainGuardVerdict()` makes the verdict a precondition, because
-  neither alternative exists in node: a session carries no data of the
-  server's own (no `SSL_SESSION_set1_ticket_appdata()`), and a ticket is
-  resumed inside OpenSSL with no event to refuse it in. Every full
-  handshake OpenSSL verified writes the guards' verdict on the leaf's
-  `tls.presentedChains` row (`rememberGuardVerdict()`: false on a demotion
-  or a curve refusal in every mode, true in product); a resumption recorded
-  false is demoted in every mode; and in product, outside paranoid PKI
-  mode, a resumption with NO record here is marked `stsResumedGuardPending`
-  and settled by `awaitResumedChain()` before any request is read
-  (`common/app.js` on the main port and the custom listeners,
-  `holdConnectionsOn()` on LDAPS and the debugger's, which does that much
-  even out of force), demoted unless `true` arrives within
-  `tls.resumedChainWaitMs`. **The verdict is a field of its own (`guards`),
-  never paranoid mode's `held`**: that is the path rules' verdict, and
-  writing it here let a session made before paranoid mode was turned on
-  resume as held. A `true` is written only for a chain OpenSSL verified,
-  last write wins between two chains of one leaf (either is an authentic
-  leaf), and eviction or expiry reads as no record, so the failure mode is
-  a demoted connection, never a trusted one.
-  `tests/tls_resumed_chain_guards.js` holds it with two listeners sharing a
-  ticket key and the row withheld.
+* **A RESUMED SESSION IS VERIFIED ONLY BY ITS OWN TICKET (#3082, rcbj
+  2026-12-20; #3105, rcbj's design of 2026-12-21: "record only the tickets
+  of handshakes that verified").** Both guards above, the hash guard and
+  #212's curve guard, and #201's path rules (`holdToPathRules()`, the
+  sighting above) ask the whole chain at a full handshake and cannot at a
+  resumption, which shows the leaf alone with its issuer completed from the
+  listener's anchors; and the main port and LDAPS share the cluster's
+  ticket key, so the next connection may resume on another node. Node
+  offers no way to refuse a ticket (it is resumed inside OpenSSL with no
+  event) or to carry data of the server's own in one (no
+  `SSL_SESSION_set1_ticket_appdata()`), and a refused handshake's tickets
+  cannot be withheld without closing it (they are built in the flight the
+  verdict is reached in). So the TICKETS are what is recorded:
+  - **a full handshake notes each kind's verdict on its socket**
+    (`recordVerdict()`: `guards` by `holdChainGuardVerdict()` and the
+    curve guard's handler, `hash` by `demoteWeakHashChain()`, `paths` by
+    `pathVerdictOfResumption()`, under paranoid PKI mode too), and its
+    tickets are recorded in `tls.verifiedTickets`
+    (`common/revocation_status.js`, which argues the store and its
+    concurrency) with the kinds asked, only when every one held **and the
+    socket is still `authorized` when the row is written** (the re-review
+    of #3106: a handshake the path-rule hold demoted for a status check
+    that threw under paranoid PKI mode had noted `paths: true` for what the
+    rules alone said, and its tickets verified once the mode was off; every
+    demotion in that hold now notes `paths: false` too). A refusal
+    writes NOTHING, so it cannot be lost, overwritten, out-voted or
+    evicted, and a later good handshake of the same leaf has tickets of its
+    own and revives nothing. The demotions made after a full handshake's
+    tickets are out — paranoid PKI mode's revocation verdict on LDAPS and
+    the debugger's listener (`holdConnectionsOn()`) — are not a kind: a
+    resumption meets that check again while the mode is on, and no
+    connection is asked it once it is off;
+  - **what a ticket is** (the investigation on #3105, node 24.22.1 /
+    OpenSSL 3.5.9; proofs in its comment): in TLS 1.3, the session id
+    OpenSSL generates for each NewSessionTicket, which node's `newSession`
+    reports as the ticket is built (`recordIssuedTicket()`; the socket from
+    `watchClientHello()`'s `issuingSocket`, since the event carries none)
+    and `getSession()` returns on its resumption; in TLS 1.2, the master
+    secret, the same across a resumption (`recordTls12Ticket()`, on the
+    turn after every `secureConnection` listener, since a TLS 1.2 ticket
+    session has no id and raises no event). `ticketOf()` and
+    `ticketOfIssued()` hand on a DIGEST of either, prefixed with the
+    version; the row key is a digest of that and the listener. No ticket id
+    or session secret is held anywhere;
+  - **why a row is written once and lives one session lifetime**: node's
+    ticket-key callback never asks OpenSSL to renew a ticket
+    (`crypto_context.cc`, `TicketCompatibilityCallback()` answers 1), so a
+    resumption is issued no NewSessionTicket (the kit's `WHY` table below
+    says the same) and every ticket a client holds dates from a full
+    handshake. `until` is the listener's own session lifetime and a minute
+    (`listenerLifetimeMs()`: a custom listener's `sessionTimeoutS` is in
+    its own record, up to 86400 s). `tests/tls_resumed_path_rules.js` X
+    pins the fact;
+  - **a resumption is judged by its ticket, for the kinds its listener
+    asks NOW** (`judgeResumedTicket()`): verified when the row holds each,
+    demoted (`STS-TLS-0058`) when the row lacks one or there is none. LDAPS
+    and the debugger ask the path rules only under paranoid PKI mode, so a
+    session made there before the mode was on is demoted once it is on,
+    and one made under it verifies once it is off. **The hash guard is
+    `hash`, a kind of its own (the review of #3137)**: it refuses a 224-bit
+    link only in product with `tls.acceptSha224ClientCertificates` off
+    (`hashGuardAskedNow()`), so every verified chain is read for one in
+    every mode, none notes `hash: true`, and a link development or the
+    setting admits notes nothing. Sharing `guards` with the curve guard,
+    a session made in development (or under the setting) from a SHA-224
+    Intermediate's chain resumed verified after a switch to product (or
+    after the setting went off), where a full handshake is refused.
+    Paranoid mode's `held` and the leaf's own fields are asked beside the
+    row, never in its place;
+  - **a row on its way is a barrier away, not a timeout**: on a listener
+    sealing tickets under the key the nodes share
+    (`resumptionMayComeFromAnotherNode()`, `session_tickets.sharesKey()` of
+    `socket.server`), a TLS 1.3 ticket of a verified handshake is released
+    to the client only once its row is committed (`releaseTicket()`: node
+    sends nothing on the connection while a `newSession` callback is
+    outstanding, and one `done()` releases the flight's every ticket, so a
+    socket's tickets are released together after one `flushMinted()`,
+    bounded by `TICKET_RELEASE_WAIT_MS`, `STS-TLS-0109` past it — and,
+    since the review of #3106, so are every other socket's that issued
+    tickets in the same turn: one flush, one timer, one budget for the
+    group, the wait itself being rcbj's decision (c)). A node
+    that resumes one and finds no row marks the socket
+    (`revocation_status.markVerdictPending()`) and `awaitResumedChain()`
+    makes ONE read barrier before any request is read (`common/app.js` on
+    the main port and the custom listeners, `holdConnectionsOn()` on LDAPS
+    and the debugger's, which does that much even out of force); a TLS 1.2
+    ticket leaves a moment before its row, so it gets #507's
+    `TICKET_NAME_BARRIERS`. Still missing, it is demoted. **The barriers
+    and their pauses are bounded together by `tls.resumedChainWaitMs`**
+    (the re-review of #3106, which reverses "no longer applies to it";
+    rcbj accepted the reversal, rcbj, 2026-12-22):
+    each was awaited to its end, and with a slow or failing store four
+    pulls of up to SYNC_DEADLINE_MS held one resumed request about 19 s,
+    LDAPS paused all that time. Each is raced against the time left; run
+    out, the row is missing and the session is demoted (decision (d)); `0`
+    makes no barrier. TLS 1.2 keeps its extra barriers, because its row
+    trails its ticket. A refused chain's TLS 1.2 resumption still pays
+    them, up to the bound: a negative row would end that early, but the
+    design records NOTHING for a refusal, so that is rcbj's to decide.
+    The setting still bounds #406's chain wait and #1360's hold.
+    Elsewhere the session was made
+    here, so a missing row was never written or was lost;
+  - **a lost row only demotes**: forgotten for room
+    (`VERIFIED_TICKET_ENTRIES`, sized as rate × life and evicted by EXPIRY,
+    rows from other nodes held under it too, and bounded work with a hard
+    cap through a store outage: `revocation_status.js`, *Sizing*), not
+    replicated, or not recordable (`STS-TLS-0108`), its sessions resume
+    unverified until the client's
+    next full handshake. Before this design a single node let OpenSSL's
+    verdict stand on a missing record, because a leaf-keyed record could
+    not tell a lost `ok` from a lost refusal; a ticket's row can only ever
+    have said `ok`;
+  - **settled on every exit**: `awaitResumedChain()` demotes a socket still
+    pending when its wait or its settlement throws (`demoteUnsettled()`),
+    and so does the middleware's failure handler.
+  **What it replaced** (#3105's first designs, never released): a record
+  keyed by (listener, leaf), merged so a refusal won and extended by every
+  resumption it demoted, with a refusal fail-closed everywhere once one
+  could not be recorded (`STS-TLS-0106`, `STS-TLS-0107`, both retired). Its
+  premise, that OpenSSL issues a resumption a fresh ticket the refusal must
+  outlive, was false under node; and keyed by the leaf, a refusal demoted
+  the sessions of a good handshake of the same certificate.
+  **The wait runs above every reader of `socket.authorized` in
+  `common/app.js`**: the RFC 9440 adopter, the edge's empty view, the cell
+  placement (whose relay forwards `authorized` through
+  `request_pool.peerOf()`) and the pool; below the realm middleware and the
+  edge refusal, which read no certificate. **There, a proxy's own socket
+  waits only for a pending verdict**: for a peer in `global.edgeProxies`,
+  or a peer in `tls.trustedProxyAddresses` presenting a pinned certificate
+  (`fromPinnedProxy()`, the adopter's own test; an ordinary client from
+  inside the range keeps #406's chain wait), `resumedChainMiddleware()`
+  settles a marked socket for its verdict alone (`verdictOnly`) and lets an
+  unmarked one straight on. `peerOf()`, `recordClientCertificate()` and the
+  adopter's `fromTrustedProxy()` treat a socket still marked pending as
+  unverified, by the one predicate `revocationStatus.resumedVerdictPending()`.
+  **A throw can only demote**: the record is read after the hold's try, and
+  a record that cannot be read demotes.
+  `tests/tls_resumed_chain_guards.js` and `tests/tls_resumed_path_rules.js`
+  hold it, the latter's Q the store itself.
 * **`tls.groups`**: the key-exchange groups, as OpenSSL tuples. The three
   post-quantum hybrids come first, then X25519 and P-256, then X448, P-384
   and P-521. Node's `auto` offered one hybrid of the three, plus ffdhe2048

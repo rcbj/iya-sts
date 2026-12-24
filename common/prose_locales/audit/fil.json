@@ -212,8 +212,8 @@
     "text": "Ang isang sign-in pagkatapos ng pag-recover ng account ay nilimitahan sa pag-register ng passkey"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "Nag-sign in ng isang tao ang passkey pagkatapos ng pag-recover ng account"
+    "en": "f7e16a37fd478142",
+    "text": "Isang passkey o PIV card ang nag-sign in sa isang tao matapos ang pag-recover ng account"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",
@@ -595,6 +595,10 @@
     "en": "f7fb5461e2325e1e",
     "text": "Iniulat na nawala ang isang hardware token at inalis ang mga credential nito"
   },
+  "audit.actions.hardware-token.unblock.label": {
+    "en": "21f9222f943ec85a",
+    "text": "In-unblock ng isang administrator ang isang nawala o ninakaw na hardware token"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Inalis ang isang hardware token sa entry ng isang tao, at umalis sa rehistro ang kanilang mga credential dito"
@@ -670,6 +674,10 @@
   "audit.actions.openpgp.key-refused.label": {
     "en": "f1e7e3c6808ba33b",
     "text": "May OpenPGP key na hindi nairehistro"
+  },
+  "audit.actions.openpgp.key-attested.label": {
+    "en": "ccb6cf8e9eeaa464",
+    "text": "Naitala ang patunay ng isang device sa isang OpenPGP key"
   },
   "audit.actions.openpgp.key-removed.label": {
     "en": "89a284fa6508eae4",

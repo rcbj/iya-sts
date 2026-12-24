@@ -417,7 +417,8 @@ const ACTIONS = [
     label: 'A sign-in after an account recovery was limited to registering ' +
            'a passkey' },
   { action: 'authn.recovery.completed', category: 'authentication',
-    label: 'A passkey signed somebody in after an account recovery' },
+    label: 'A passkey or a PIV card signed somebody in after an account ' +
+           'recovery' },
   { action: 'authn.sign-in.started-over', category: 'authentication',
     label: 'Somebody left a sign-in step and started the sign-in over' },
 
@@ -735,6 +736,9 @@ const ACTIONS = [
            'one who held it' },
   { action: 'hardware-token.lost', category: 'directory',
     label: 'A hardware token was reported lost and its credentials retired' },
+  { action: 'hardware-token.unblock', category: 'directory',
+    label: 'A lost or stolen hardware token was unblocked by an ' +
+           'administrator' },
   { action: 'hardware-token.entry-removed', category: 'directory',
     label: 'A hardware token was removed from a person\'s entry, ' +
            'and their credentials on it left the register' },
@@ -790,6 +794,8 @@ const ACTIONS = [
     label: 'An OpenPGP key was registered on a proof of possession' },
   { action: 'openpgp.key-refused', category: 'directory',
     label: 'An OpenPGP key was not registered' },
+  { action: 'openpgp.key-attested', category: 'directory',
+    label: 'A device\'s attestation of an OpenPGP key was recorded' },
   { action: 'openpgp.key-removed', category: 'directory',
     label: 'An OpenPGP key was removed' },
   { action: 'openpgp.publication', category: 'directory',

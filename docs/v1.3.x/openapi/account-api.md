@@ -8945,6 +8945,18 @@ Scope: `account:manage`.
 | `key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `key.armored` | string | yes | The public key, ASCII-armored. |
+| `key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `key.attested.keys[].fingerprint` | string | yes |  |
+| `key.attested.keys[].slot` | string | yes |  |
+| `key.attested.keys[].touchPolicy` | string | yes |  |
+| `key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `key.attested.missing[]` | string |  |  |
+| `key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `key.created` | string | yes | When the key was made, ISO 8601. |
 | `key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -9042,7 +9054,7 @@ Scope: `account:manage`.
 
 **Registers, removes or publishes your OpenPGP key, or sets your mail encryption**
 
-`challenge` issues a registration challenge (one at a time, for `openpgp.challengeLifetimeS`). `register` takes `publicKey` (one armored public key) and `signed` (the challenge signed with `gpg --clearsign`; on a YubiKey OpenPGP card the card signs): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (including an RFC 9980 composite), carry a valid user id with your entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to a post-quantum composite. `remove` removes it. `publish` and `withdraw` set whether the Web Key Directory answers it. `mail-encryption` takes `choice` (`none`, `openpgp`, `smime`). `smime` takes `certificate` (a PEM certificate naming your address; empty removes it). `smime-kem-challenge` takes `publicKey`, an ML-KEM public key (RFC 9935; the PEM `openssl pkey -pubout` writes), and answers in the view's `smimeKemChallenge` a ciphertext encapsulated to it (#2220). `smime-kem-issue` takes `secret`, the 32-octet shared secret `openssl pkeyutl -decap` recovers from it with the private key, hex or base64: on a match the realm's EST Issuing CA issues an ML-KEM S/MIME certificate naming your address (the `email` profile, `keyEncipherment` only), it becomes your S/MIME certificate, and the answer's `view.smimeKemIssued` carries it with its chain. The challenge is spent whatever the answer. It asks for a recent sign-in. A refusal carries the page's `view`.
+`challenge` issues a registration challenge (one at a time, for `openpgp.challengeLifetimeS`). `register` takes `publicKey` (one armored public key) and `signed` (the challenge signed with `gpg --clearsign`; on a YubiKey OpenPGP card the card signs): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (including an RFC 9980 composite), carry a valid user id with your entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to a post-quantum composite. With `attestation`, the device that generated the key is recorded with it, and reporting that device lost removes the key; an attestation that does not verify refuses the registration, and `openpgp.requireAttestation` refuses a key without one. `attest` takes `attestation` for the key registered now. `remove` removes it. `publish` and `withdraw` set whether the Web Key Directory answers it. `mail-encryption` takes `choice` (`none`, `openpgp`, `smime`). `smime` takes `certificate` (a PEM certificate naming your address; empty removes it). `smime-kem-challenge` takes `publicKey`, an ML-KEM public key (RFC 9935; the PEM `openssl pkey -pubout` writes), and answers in the view's `smimeKemChallenge` a ciphertext encapsulated to it (#2220). `smime-kem-issue` takes `secret`, the 32-octet shared secret `openssl pkeyutl -decap` recovers from it with the private key, hex or base64: on a match the realm's EST Issuing CA issues an ML-KEM S/MIME certificate naming your address (the `email` profile, `keyEncipherment` only), it becomes your S/MIME certificate, and the answer's `view.smimeKemIssued` carries it with its chain. The challenge is spent whatever the answer. It asks for a recent sign-in. A refusal carries the page's `view`.
 
 The door of the portal's `POST /portal/openpgp`.
 
@@ -9060,7 +9072,8 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `action` | one of `challenge`, `register`, `remove`, `publish`, `withdraw`, `mail-encryption`, `smime`, `smime-kem-challenge`, `smime-kem-issue` | yes | What to do. |
+| `action` | one of `challenge`, `register`, `attest`, `remove`, `publish`, `withdraw`, `mail-encryption`, `smime`, `smime-kem-challenge`, `smime-kem-issue` | yes | What to do. |
+| `attestation` | string |  | `register`, optional, and `attest`: a YubiKey's attestation of the key (#3148), as PEM: the certificate `ykman openpgp keys attest` writes for each key of it, and the device's own (`ykman openpgp certificates export att`). |
 | `certificate` | string |  | `smime`: a PEM or base64 DER certificate; empty removes it. |
 | `choice` | string |  | `mail-encryption`: `none`, `openpgp` or `smime`. |
 | `publicKey` | string |  | `register`: the armored OpenPGP public key. `smime-kem-challenge`: the ML-KEM public key, PEM. |
@@ -9083,6 +9096,18 @@ Scope: `account:manage`.
 | `(shape 1).view.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `(shape 1).view.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `(shape 1).view.key.armored` | string | yes | The public key, ASCII-armored. |
+| `(shape 1).view.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `(shape 1).view.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `(shape 1).view.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `(shape 1).view.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `(shape 1).view.key.attested.keys[].fingerprint` | object | yes | Nested deeper than this page draws. |
+| `(shape 1).view.key.attested.keys[].slot` | object | yes | Nested deeper than this page draws. |
+| `(shape 1).view.key.attested.keys[].touchPolicy` | object | yes | Nested deeper than this page draws. |
+| `(shape 1).view.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `(shape 1).view.key.attested.missing[]` | string |  |  |
+| `(shape 1).view.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `(shape 1).view.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `(shape 1).view.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `(shape 1).view.key.created` | string | yes | When the key was made, ISO 8601. |
 | `(shape 1).view.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `(shape 1).view.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -9142,6 +9167,18 @@ Scope: `account:manage`.
 | `view.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.key.attested.keys[].fingerprint` | string | yes |  |
+| `view.key.attested.keys[].slot` | string | yes |  |
+| `view.key.attested.keys[].touchPolicy` | string | yes |  |
+| `view.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.key.attested.missing[]` | string |  |  |
+| `view.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -9231,6 +9268,18 @@ Scope: `account:manage`.
 | `view.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.key.attested.keys[].fingerprint` | string | yes |  |
+| `view.key.attested.keys[].slot` | string | yes |  |
+| `view.key.attested.keys[].touchPolicy` | string | yes |  |
+| `view.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.key.attested.missing[]` | string |  |  |
+| `view.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -9284,6 +9333,18 @@ Scope: `account:manage`.
 | `view.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.key.attested.keys[].fingerprint` | string | yes |  |
+| `view.key.attested.keys[].slot` | string | yes |  |
+| `view.key.attested.keys[].touchPolicy` | string | yes |  |
+| `view.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.key.attested.missing[]` | string |  |  |
+| `view.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -15263,6 +15324,7 @@ Scope: `account:manage`.
 | `tokenChoices[].vendor` | string | yes |  |
 | `tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -15271,11 +15333,13 @@ Scope: `account:manage`.
 | `tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `tokens[].model` | string | yes |  |
 | `tokens[].registeredAt` | string | yes |  |
 | `tokens[].serial` | string | yes | The serial its attestation named. |
 | `tokens[].status` | string | yes | `active` or `lost`. |
+| `tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `tokens[].vendor` | string | yes |  |
 | `tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `tokensPaging.page` | integer |  |  |
@@ -15343,7 +15407,7 @@ Scope: `account:manage`.
 
 **Reports one of your hardware tokens lost, claims an imported token, enrols a PIV certificate, or recovers an escrowed key**
 
-`claim` (#1955 P4) takes a one-time code token an administrator imported from its vendor's PSKC file: give the `serial` printed on it and a `code` it shows now (rate limited, one refusal for a wrong serial and a wrong code alike), and it becomes your second factor with that code spent. `lost` marks the token lost and retires every credential of yours on it: its passkeys are removed, its certificates revoked (keyCompromise), a CAEP credential-change is sent for each, and the sign-on sessions they signed in end. `enrol-piv` issues you a PIV slot certificate (`profile`) from a certificate request (`csr`) and, optionally, its YubiKey PIV attestation: the slot's attestation certificate (`attestationCertificate`) and the f9 attestation certificate (`attestationIssuer`). `recover-key` answers your escrowed piv-key-management key for certificate `serial`. `attach-key` notes which of your tokens (`key`) the escrowed key of certificate `serial` was loaded on, so reporting the token lost revokes it. Each asks for a recent sign-in. A refusal carries the page's `view`.
+`claim` (#1955 P4) takes a one-time code token an administrator imported from its vendor's PSKC file: give the `serial` printed on it and a `code` it shows now (rate limited, one refusal for a wrong serial and a wrong code alike), and it becomes your second factor with that code spent. `lost` reports the token lost or stolen (`reason`), blocks it in this realm so that nobody can register or sign in with it until an administrator unblocks it, and retires every credential on it: its passkeys are removed, its certificates revoked (keyCompromise), a CAEP credential-change is sent for each, and the sign-on sessions they signed in end. `enrol-piv` issues you a PIV slot certificate (`profile`) from a certificate request (`csr`) and, optionally, its YubiKey PIV attestation: the slot's attestation certificate (`attestationCertificate`) and the f9 attestation certificate (`attestationIssuer`). `recover-key` answers your escrowed piv-key-management key for certificate `serial`. `attach-key` notes which of your tokens (`key`) the escrowed key of certificate `serial` was loaded on, so reporting the token lost revokes it. Each asks for a recent sign-in. A refusal carries the page's `view`.
 
 The door of the portal's `POST /portal/tokens`.
 
@@ -15365,9 +15429,11 @@ Scope: `account:manage`.
 | `attestationCertificate` | string |  | `enrol-piv`: the slot's attestation certificate, PEM (ykman piv keys attest). |
 | `attestationIssuer` | string |  | `enrol-piv`: the f9 attestation certificate, PEM (ykman piv certificates export f9), and any intermediate after it. |
 | `code` | string |  | `claim`: a code the token shows now. |
+| `credentialId` | string |  | `lost`, with no `key`: one of your passkeys whose device gave no serial, by its credential id. |
 | `csr` | string |  | `enrol-piv`: the PKCS#10 certificate request, PEM. |
 | `key` | string |  | `lost` and `attach-key`: the token's key, `<vendor>/<serial>`. `lost` also takes the key its OATH import was given, `<vendor>/<serial>/<key id>`. |
 | `profile` | string |  | `enrol-piv`: piv-auth, piv-sign, piv-key-management or piv-card-auth. |
+| `reason` | one of `lost`, `stolen` |  | `lost`: what happened to it; `lost` where none is given. |
 | `serial` | string |  | `claim`: the serial printed on the token. `recover-key` and `attach-key`: the escrowed certificate's serial, hex. |
 
 **200**: The answer.
@@ -15420,6 +15486,7 @@ Scope: `account:manage`.
 | `(shape 1).view.tokenChoices[].vendor` | string | yes |  |
 | `(shape 1).view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `(shape 1).view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `(shape 1).view.tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `(shape 1).view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `(shape 1).view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `(shape 1).view.tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -15428,11 +15495,13 @@ Scope: `account:manage`.
 | `(shape 1).view.tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `(shape 1).view.tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `(shape 1).view.tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `(shape 1).view.tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `(shape 1).view.tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `(shape 1).view.tokens[].model` | string | yes |  |
 | `(shape 1).view.tokens[].registeredAt` | string | yes |  |
 | `(shape 1).view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `(shape 1).view.tokens[].status` | string | yes | `active` or `lost`. |
+| `(shape 1).view.tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `(shape 1).view.tokens[].vendor` | string | yes |  |
 | `(shape 1).view.tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `(shape 1).view.tokensPaging.page` | integer |  |  |
@@ -15496,6 +15565,7 @@ Scope: `account:manage`.
 | `view.tokenChoices[].vendor` | string | yes |  |
 | `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `view.tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `view.tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -15504,11 +15574,13 @@ Scope: `account:manage`.
 | `view.tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `view.tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `view.tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `view.tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `view.tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `view.tokens[].model` | string | yes |  |
 | `view.tokens[].registeredAt` | string | yes |  |
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
+| `view.tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `view.tokens[].vendor` | string | yes |  |
 | `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `view.tokensPaging.page` | integer |  |  |
@@ -15602,6 +15674,7 @@ Scope: `account:manage`.
 | `view.tokenChoices[].vendor` | string | yes |  |
 | `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `view.tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `view.tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -15610,11 +15683,13 @@ Scope: `account:manage`.
 | `view.tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `view.tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `view.tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `view.tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `view.tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `view.tokens[].model` | string | yes |  |
 | `view.tokens[].registeredAt` | string | yes |  |
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
+| `view.tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `view.tokens[].vendor` | string | yes |  |
 | `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `view.tokensPaging.page` | integer |  |  |
@@ -15672,6 +15747,7 @@ Scope: `account:manage`.
 | `view.tokenChoices[].vendor` | string | yes |  |
 | `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `view.tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `view.tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -15680,11 +15756,13 @@ Scope: `account:manage`.
 | `view.tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `view.tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `view.tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `view.tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `view.tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `view.tokens[].model` | string | yes |  |
 | `view.tokens[].registeredAt` | string | yes |  |
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
+| `view.tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `view.tokens[].vendor` | string | yes |  |
 | `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `view.tokensPaging.page` | integer |  |  |
@@ -15742,6 +15820,7 @@ Scope: `account:manage`.
 | `view.tokenChoices[].vendor` | string | yes |  |
 | `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `view.tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `view.tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -15750,11 +15829,13 @@ Scope: `account:manage`.
 | `view.tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `view.tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `view.tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `view.tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `view.tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `view.tokens[].model` | string | yes |  |
 | `view.tokens[].registeredAt` | string | yes |  |
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
+| `view.tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `view.tokens[].vendor` | string | yes |  |
 | `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `view.tokensPaging.page` | integer |  |  |
@@ -15825,6 +15906,7 @@ Scope: `account:manage`.
 | `tokenChoices[].vendor` | string | yes |  |
 | `tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -15833,11 +15915,13 @@ Scope: `account:manage`.
 | `tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `tokens[].model` | string | yes |  |
 | `tokens[].registeredAt` | string | yes |  |
 | `tokens[].serial` | string | yes | The serial its attestation named. |
 | `tokens[].status` | string | yes | `active` or `lost`. |
+| `tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `tokens[].vendor` | string | yes |  |
 | `tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `tokensPaging.page` | integer |  |  |

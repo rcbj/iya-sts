@@ -84,6 +84,10 @@ function issuerWith(policy, ambientActor) {
     } },
     hardwareTokens: { recordAttested: function () {
       return { ok: true };
+    }, sharedRefusalFor: async function () {
+      return null;
+    }, underDevice: async function (_device, act) {
+      return act();
     } },
     errorCodes: errorCodes,
     audit: {
@@ -333,7 +337,8 @@ async function checkStore(t) {
     '00112233445566778899aabbccddeeff\n' +
     serials[1] + ',ccccccbcdefh,0102030405a7,' +
     'ffeeddccbbaa99887766554433221100';
-  const imported = yubi.importCsv({ csv: csv, actor: 'test', via: 'test' });
+  const imported = await yubi.importCsv({ csv: csv, actor: 'test',
+                                          via: 'test' });
   t.check(imported.ok && imported.imported.length === 2,
           'precondition: two YubiKey OTPs are imported',
           JSON.stringify(imported));

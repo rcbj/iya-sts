@@ -601,10 +601,11 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
     'passkey the person holds',
   recoveryNotWeaker: 'after an account recovery, a person who holds a ' +
     'passkey reaches no application until a passkey satisfying this ' +
-    'policy has signed them in',
+    'policy has signed them in (a PIV card counts as a passkey)',
   recoveryOperatorOnly: 'a person who holds a passkey recovers their ' +
     'account only through an administrator, and then reaches no ' +
-    'application until a passkey satisfying this policy has signed them in',
+    'application until a passkey satisfying this policy has signed them in ' +
+    '(a PIV card counts as a passkey)',
   // #940: said only where the profile sets a registration row of its own.
   registrationList: 'a passkey registration offers {{algorithms}}, in that ' +
     'order, in place of the realm\'s list',
@@ -622,6 +623,9 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
     'realm\'s webauthn.pqcAlongsideClassical says',
   adminEnrolment: 'an administrator may enrol a passkey for a person, in ' +
     'the administrator\'s own browser, verified as the person\'s own is',
+  // #3168: said only while it is on.
+  allowSharedDevices: 'one hardware device may hold the credentials of ' +
+    'several people',
   // #1112: said only while the row names a client.
   clientRules: 'a passkey registration from {{rules}} offers no ML-DSA, ' +
     'where a classical passkey is allowed'
@@ -2389,6 +2393,21 @@ class PasskeyPolicy {
     return on;
   }
 
+  /**
+   * Whether one hardware device may hold several people's credentials in
+   * this realm (#3168): the `default` profile's row, whoever asks. A device
+   * is shared or not for everybody, so no named profile decides it.
+   *
+   * @returns true where the realm allows it
+   */
+  allowsSharedDevices(): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PasskeyPolicy.allowsSharedDevices().");
+    const on = this.read(DEFAULT_PROFILE).allowSharedDevices === true;
+    log.debug("Leaving PasskeyPolicy.allowsSharedDevices(). " + on);
+    return on;
+  }
+
   // -------------------------------------------------------------------------
   // WHETHER AN ATTESTATION'S ALGORITHMS SATISFY THE LIST (#941), computed in
   // ONE place — `question()` — as `postQuantum` is for #718, so a door
@@ -3008,6 +3027,8 @@ class PasskeyPolicy {
       // #945: said only while it is on, so a profile with it off is
       // described as it was.
       ...(this.adminEnrolmentAllowed(rules) ? [SENTENCES.adminEnrolment] : []),
+      ...(rules.allowSharedDevices === true
+        ? [SENTENCES.allowSharedDevices] : []),
       // #1112: said only while a rule is set, so a profile without one is
       // described as it was.
       ...(rules.clientRules
@@ -3361,6 +3382,16 @@ class PasskeyPolicy {
                         'sessions on first.'] },
                              'STS-AUTHN-0461');
     }
+    // A NAMED PROFILE DOES NOT DECIDE IT (#3168): it would say it allows
+    // what it does not.
+    if (which !== DEFAULT_PROFILE && standing.allowSharedDevices === true) {
+      log.debug('Leaving PasskeyPolicy.save(). Sharing in a named profile.');
+      return errorCodes.mark({ ok: false,
+               errors: ['`allowSharedDevices` (' +
+                        FIELD_BY_KEY.allowSharedDevices.label + ') is on. ' +
+                        'It is for the whole realm: set it in the default ' +
+                        'profile.'] }, 'STS-HWTOKEN-0028');
+    }
     // CREDENTIAL PROTECTION ENFORCED WITH NONE ASKED FOR (#1955 P7): the
     // switch would refuse nothing and say it did. Asked of the profile as
     // it will stand, for the reason above.
@@ -3572,6 +3603,7 @@ export = {
   ATTESTATION_ALGORITHM_VALUES: ATTESTATION_ALGORITHM_VALUES,
   attestationAlgorithms: slot.forward('attestationAlgorithms'),
   adminEnrolmentAllowed: slot.forward('adminEnrolmentAllowed'),
+  allowsSharedDevices: slot.forward('allowsSharedDevices'),
   attestationAlgorithmAllowed: PasskeyPolicy.attestationAlgorithmAllowed,
   // #940: a population's registration algorithms.
   REGISTRATION_MODES: REGISTRATION_MODES,
