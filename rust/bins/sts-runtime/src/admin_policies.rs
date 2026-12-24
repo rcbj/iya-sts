@@ -26,6 +26,8 @@ use sts_ldap::service_dn::{escape_dn_value, is_under, normalize_dn};
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::paging::{Options, Paging};
 use sts_policy::describe::{describe, fill};
+use sts_policy::kinds::attributes::{AttributePolicy, REFERENCE};
+use sts_policy::kinds::passkey::PasskeyPolicy;
 use sts_policy::ports::{
     Container, GroupReference, OfferedRow, PeopleNaming, PolicyDirectory,
     PolicyEntry, PolicyEnvironment, Ports, RealmFacts, RegistrationRows,
@@ -41,6 +43,7 @@ use sts_registers::port::Settings as _;
 use super::views::text_of;
 use super::{groups_of_user, LiveDir, RegSettings};
 use crate::family_gate::attributes_of;
+use crate::family_policy::PolicyReads;
 
 type Object = Map<String, Json>;
 
@@ -59,6 +62,8 @@ const SECOND_FACTORS: [&str; 9] = [
 ];
 /// The most people one answer names as holding a policy.
 const MOST_HOLDERS: usize = 50;
+/// How many people are counted before the directory is let go.
+const COUNTED_AT_ONCE: usize = 500;
 /// `passkey_clients.ts`'s bound, page size and longest window.
 const MOST_CLIENTS: u64 = 500;
 const CLIENTS_PER: u64 = 25;
@@ -180,7 +185,8 @@ impl ConsolePolicies {
             &realm_id,
             view::Asked {
                 mode: self.mode.current().to_string(),
-                missing: text_of(asked.query, "missing") == "count",
+                missing: (text_of(asked.query, "missing") == "count")
+                    .then(|| self.people_missing(&realm_id)),
                 clients: self.no_clients(asked),
             },
         );
@@ -188,6 +194,52 @@ impl ConsolePolicies {
         out["profiles"] = json!(paging.slice(&rows));
         out["paging"] = paging.to_json();
         out
+    }
+
+    /// `peopleMissing()`: how many of the realm's people hold no value of an
+    /// attribute their own profile requires.
+    ///
+    /// A WALK OVER THE REALM'S PEOPLE, made only for somebody who asks for
+    /// the count by name. The directory is had for some of them at a time,
+    /// so nobody's write waits for the whole of it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn people_missing(&self, realm: &str) -> Option<usize> {
+        let policy = AttributePolicy::new(self.ports());
+        let named = |name: &str| {
+            let ports = self.ports().directory;
+            let held = ports.groups_naming_policy(realm, REFERENCE, name);
+            held.is_some_and(|groups| !groups.is_empty())
+        };
+        let mut judge = policy.judge(realm, named);
+        let people: Vec<String> = self.dir.with(|t| {
+            let r = LiveDir::realm_index(t, realm)?;
+            let all = t.realms()[r].entries.values();
+            let people = all.filter(|e| t.is_person_dn(r, &e.dn));
+            Some(people.map(|e| e.dn.clone()).collect())
+        })?;
+        let mut count = 0;
+        for some in people.chunks(COUNTED_AT_ONCE) {
+            count += self.dir.with(|t| {
+                let r = LiveDir::realm_index(t, realm)?;
+                let reads = PolicyReads::within(t, &self.settings, &self.mode);
+                let policy = AttributePolicy::new(reads.ports());
+                let lacking = some.iter().filter_map(|dn| t.get(r, dn));
+                let lacking = lacking.filter(|e| {
+                    let wanted = policy.judged(
+                        realm,
+                        &mut judge,
+                        &Directory::person_name_of(e),
+                        e.first(&REFERENCE.to_lowercase()).unwrap_or(""),
+                    );
+                    let holds = |name: &String| {
+                        e.values(name).iter().any(|v| !v.trim().is_empty())
+                    };
+                    !wanted.iter().all(holds)
+                });
+                Some(lacking.count())
+            })?;
+        }
+        Some(count)
     }
 
     /// `passkey_clients.view(query)` over a register with nothing in it.
@@ -211,6 +263,25 @@ impl ConsolePolicies {
             "paging": { "page": 1, "per": per, "pages": 1, "total": 0 },
             "actions": { "clear": "clear-passkey-client",
                          "clearAll": "clear-passkey-clients" } })
+    }
+
+    /// The `passkeyPolicies` of an application's page (#609, #1235), of its
+    /// view (`applicationPasskeyPolicies(row)`): the policy it names, and
+    /// the one a sign-in for it gets before anybody is known.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn passkeys_of_application(&self, row: &Json) -> Json {
+        let named = match &row["fields"]["appPasskeyPolicy"] {
+            Json::Array(all) => all.first().cloned().unwrap_or_default(),
+            one => one.clone(),
+        };
+        let named = json!(js::or_empty(Some(&named)));
+        let mut out = PasskeyPolicy::new(self.ports())
+            .for_application(&realm::current_id(), &named);
+        out["link"] = json!(match out["applies"].as_str() {
+            None | Some("default") => "/admin/policies#passkey".to_string(),
+            Some(name) => format!("/admin/policies#passkey-profile-{name}"),
+        });
+        out
     }
 
     /// `policiesAction(body, { via: 'api', actor })`.

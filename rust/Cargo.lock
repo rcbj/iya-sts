@@ -5148,6 +5148,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-attribute-sources"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "indexmap 2.14.2",
+ "mysql_common",
+ "serde_json",
+ "sts-cache",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "sts-directory",
+ "sts-federation",
+ "sts-pki",
+ "sts-registers",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
+]
+
+[[package]]
 name = "sts-audit"
 version = "0.1.0"
 dependencies = [
@@ -5391,6 +5412,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -6029,6 +6051,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-report"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "futures-util",
+ "jsonschema",
+ "mysql_async",
+ "openssl",
+ "postgres-openssl",
+ "rustix",
+ "serde_json",
+ "sts-cluster",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "sts-directory",
+ "sts-guards",
+ "sts-http",
+ "sts-mgmt-api",
+ "sts-oauth",
+ "sts-registers",
+ "sts-store",
+ "sts-transactions",
+ "sts-xacml",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
+]
+
+[[package]]
 name = "sts-runtime"
 version = "0.1.0"
 dependencies = [
@@ -6053,6 +6107,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sts-attribute-sources",
  "sts-audit",
  "sts-authn",
  "sts-authn-api",
@@ -6084,6 +6139,7 @@ dependencies = [
  "sts-pki",
  "sts-policy",
  "sts-registers",
+ "sts-report",
  "sts-saml",
  "sts-scim",
  "sts-spiffe",

@@ -25,9 +25,9 @@
 //!   `authn.allowOptionalSecondFactor`; what a NAMED policy allows, an
 //!   application's or a group's, is `RuntimeParts::gate`'s to say, as the
 //!   issuance policy is; the emailed factors are off;
-//! * no device is recognised, no risk is assessed, no attribute source is
-//!   read, no browser is remembered, no client display is registered, no
-//!   service account and no console role is known;
+//! * no device is recognised, no risk is assessed, no browser is
+//!   remembered, no client display is registered, no service account and no
+//!   console role is known;
 //! * the identity register's refusal rows go to the log; the audit rows go
 //!   to the audit log the runtime hands in (`RuntimeParts::audit`).
 
@@ -1670,6 +1670,7 @@ impl SignInStack {
                 crate::passkey_wiring::LocalPostLogin::default(),
             ),
             homes: Arc::default(),
+            sources: std::sync::OnceLock::new(),
         });
         let api = Arc::new(AuthnApi {
             signin: signin.clone(),

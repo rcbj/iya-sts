@@ -49,11 +49,12 @@ impl Account {
             .and_then(|c| c.sign_on.as_ref())
             .and_then(|s| s["user"]["email"].as_str())
             .unwrap_or("");
-        let view = signals.inbox_about(&Holder {
+        let person = Holder {
             username: asked.who(),
             sub: caller.map_or("", |c| c.sub.as_str()),
             mail,
-        });
+        };
+        let view = signals.inbox_about("user-portal", Some(&person));
         let none = Vec::new();
         let rows = view["received"].as_array().unwrap_or(&none);
         let pages = rows.len().div_ceil(PER_PAGE).max(1);

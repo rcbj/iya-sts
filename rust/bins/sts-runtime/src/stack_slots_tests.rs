@@ -32,10 +32,14 @@ fn nobody_following_the_entries_is_said() {
     impl crate::account_events::Follower for Nobody {
         fn wrote(&self, _: &str, _: &[sts_store::live_directory::EntryWrite]) {}
     }
+    use crate::account_events::Keeps;
     let signals = crate::account_events::Signals::default();
     let named = Some("the retention of identity evidence");
     assert_eq!(crate::stack::not_followed(&signals), named);
-    signals.followed_by(std::sync::Arc::new(Nobody));
+    let follower = std::sync::Arc::new(Nobody);
+    signals.followed_by(Keeps::PasskeyTally, follower.clone());
+    assert_eq!(crate::stack::not_followed(&signals), named);
+    signals.followed_by(Keeps::EvidenceRetention, follower);
     assert_eq!(crate::stack::not_followed(&signals), None);
 }
 

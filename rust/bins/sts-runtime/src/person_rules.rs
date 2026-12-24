@@ -51,6 +51,13 @@ fn unmarked(message: String) -> PolicyRefusal {
     }
 }
 
+fn naming((message, names): (String, Vec<String>)) -> PolicyRefusal {
+    PolicyRefusal {
+        names,
+        ..unmarked(message)
+    }
+}
+
 impl RealmRules {
     fn reads<'a>(&'a self, at: Place<'a>) -> (PolicyReads<'a>, &'a str) {
         let realm = at.tree.realms()[at.realm].id.as_str();
@@ -120,7 +127,7 @@ impl PersonRules for RealmRules {
         let said = enforced
             .then(|| reads.create_refusal(realm, uid, &given))
             .flatten();
-        said.map(unmarked)
+        said.map(naming)
     }
 
     fn attribute_edit_refusal(
@@ -136,7 +143,7 @@ impl PersonRules for RealmRules {
         let said = enforced
             .then(|| reads.edit_refusal(realm, uid, &before, &after))
             .flatten();
-        said.map(unmarked)
+        said.map(naming)
     }
 }
 

@@ -28,6 +28,7 @@ use std::sync::Arc;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method};
 use serde_json::{json, Value as Json};
 use sts_authn_api::door::Arrived;
+use sts_authn_api::ports::{BoxFuture, SignInSources, SourceRefusal};
 use sts_authn_api::router::{ShellsSource, SignInShells};
 use sts_authn_api::wiring::{RuntimeParts, SignInStack};
 use sts_core::mode::Mode;
@@ -49,6 +50,27 @@ struct Built {
 /// What was said to Shared Signals of a credential.
 #[derive(Default)]
 struct Said(std::sync::Mutex<Vec<Json>>);
+
+/// The realm of the recording reads nobody from a database.
+struct NoSources;
+
+impl SignInSources for NoSources {
+    fn at_sign_in<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> BoxFuture<'a, Result<(), SourceRefusal>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn at_sign_in_here(
+        &self,
+        _: &tokio::runtime::Handle,
+        _: &str,
+    ) -> Result<(), SourceRefusal> {
+        Ok(())
+    }
+}
 
 impl sts_credentials::ports::AccountSignals for Said {
     fn credential_change_required(&self, facts: &Json) {
@@ -112,6 +134,7 @@ fn build(version: &str) -> Built {
         signals: said.clone(),
         version: version.to_string(),
     });
+    let _ = stack.signin.sources.set(Arc::new(NoSources));
     let surfaces = sts_http::surfaces::SurfaceHost::build(
         settings,
         mode,

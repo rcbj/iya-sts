@@ -943,6 +943,26 @@ impl Directory {
         found.into_iter().map(|(_, e)| e).collect()
     }
 
+    /// Every value an entry of `ou=applications` is filed under for a field,
+    /// once, sorted: as many as there are values, whatever the number of
+    /// applications that share one.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn application_values(&self, r: usize, field: Field) -> Vec<String> {
+        let Some(tree) = self.realms.get(r) else {
+            return Vec::new();
+        };
+        let within = normalize_dn(Some(&self.container(r, "ou=applications")));
+        let within = format!(",{within}");
+        let mut out: Vec<String> = tree
+            .entries
+            .filed(field)
+            .filter(|(_, keys)| keys.iter().any(|key| key.ends_with(&within)))
+            .map(|(value, _)| value.to_string())
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
     /// The entries storing a certificate whose DER has this SHA-256, hex
     /// (`certificateHolders()`): all of them, since the caller asks whether
     /// there is exactly one.

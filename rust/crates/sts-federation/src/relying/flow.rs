@@ -33,7 +33,7 @@ fn fresh_skew() -> f64 {
 pub struct Flow {
     pub started_at: f64,
     pub expires: f64,
-    /// Empty for a sign-in; `link`, `step-up`, `profile` for one held
+    /// Empty for a sign-in; `link`, `stepup`, `profile` for one held
     /// between two steps.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub kind: String,
@@ -87,6 +87,8 @@ pub struct Flow {
     pub link: String,
     #[serde(skip_serializing_if = "is_zero")]
     pub link_started_at: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub step_started_at: f64,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub binding_hash: String,
     #[serde(skip_serializing_if = "Option::is_none")]

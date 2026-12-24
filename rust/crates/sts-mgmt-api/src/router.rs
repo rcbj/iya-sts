@@ -50,7 +50,7 @@ use crate::document;
 use crate::gate::{
     self, AccessPolicy, Arrived, Caller, Gate, GatePorts, Outcome, BASE,
 };
-use crate::operations::{self, Kind, OperationRow};
+use crate::operations::{self, Kind, Operation, OperationRow};
 use crate::request::{self, parse_query, Query};
 use crate::routing::{handler_of, handler_of_route, Handler};
 use crate::setup::{Answered, Later, Setup, SetupPorts};
@@ -201,6 +201,41 @@ fn drawing(body: &Json) -> Response {
         (header::VARY, "Accept-Language"),
     ] {
         h.insert(name, HeaderValue::from_static(value));
+    }
+    response
+}
+
+/// An operation whose answer is a file to keep.
+fn is_file(operation: Operation, answered: &Answered) -> bool {
+    use Operation as O;
+    let answers_one = matches!(
+        operation,
+        O::ExportPasskeyReport | O::ExportPasskeyAttestationEvidence
+    );
+    answers_one && answered.status == 200
+}
+
+/// The file: `filename`, `contentType` and `content`, and `truncated` where
+/// a file may be cut.
+fn file(answer: &Json) -> Response {
+    let said = |name: &str| answer[name].as_str().unwrap_or("");
+    let mut response = Response::new(Body::from(said("content").to_string()));
+    let named = format!("attachment; filename=\"{}\"", said("filename"));
+    let cut = answer["truncated"].as_bool().map(|cut| cut.to_string());
+    let h = response.headers_mut();
+    let mut put =
+        |name: header::HeaderName, value: &str| match HeaderValue::from_str(
+            value,
+        ) {
+            Ok(value) => drop(h.insert(name, value)),
+            Err(e) => tracing::warn!("admin-api: a file's {name}: {e}"),
+        };
+    put(header::CONTENT_TYPE, said("contentType"));
+    put(header::CACHE_CONTROL, "no-store");
+    put(header::CONTENT_DISPOSITION, &named);
+    if let Some(cut) = cut {
+        let name = "x-passkey-report-truncated";
+        put(header::HeaderName::from_static(name), &cut);
     }
     response
 }
@@ -610,6 +645,13 @@ struct ConnectionAsked {
 /// operation runs on the crypto thread, because the work is in the middle of
 /// it and what is around it is short.
 fn computes(method: &Method, path: &str) -> bool {
+    // Two reads that work out every key of the people they are about.
+    if matches!(
+        path,
+        "/admin-api/passkey-report" | "/admin-api/passkey-report/export"
+    ) {
+        return true;
+    }
     if *method == Method::GET || *method == Method::HEAD {
         return false;
     }
@@ -1287,6 +1329,7 @@ fn run(
             };
             match services.families.answer(&asked) {
                 Some(a) if is_drawing(query, &a) => return drawing(&a.body),
+                Some(a) if is_file(row.operation, &a) => return file(&a.body),
                 Some(a) => a,
                 None => {
                     tracing::info!(

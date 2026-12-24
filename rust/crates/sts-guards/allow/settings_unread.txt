@@ -321,9 +321,7 @@ selfService.termsUrl
 selfService.termsVersion
 
 [feature] directory agent | passkeys' evidence and history
-webauthn.attestationEvidenceHashAlgorithm
 webauthn.attestationEvidenceTsaUrl
-webauthn.passkeyHistoryDays
 
 [feature] directory agent | the YK-VAL endpoint
 yubiotp.ykval
@@ -332,9 +330,6 @@ yubiotp.ykval
 profilePhoto.cacheFederated
 
 [feature] directory agent | attribute sources
-attributeSources.hostPatterns
-attributeSources.poolSize
-attributeSources.refreshBatch
 
 [feature] directory agent | risk scoring and its datasets
 risk.accountFailureThreshold
@@ -372,23 +367,16 @@ risk.standingValidMinutes
 risk.supersededRetentionDays
 risk.uploadBytesInProgressPerPerson
 risk.uploadBytesInProgressPerRealm
-risk.uploadDirectory
 risk.uploadMaxBytes
-risk.uploadSweepS
 risk.uploadsInProgressPerPerson
 risk.uploadsInProgressPerRealm
 
 [feature] directory agent | reports
-report.actWindowS
-report.actsPerSubject
 report.artifactBytesPerPerson
 report.artifactRetentionS
 report.artifactsPerPerson
 report.asyncMaxBytes
 report.asyncMaxMs
-report.asyncMaxRows
-report.burstActsPerSubject
-report.burstWindowS
 report.jobRetentionS
 report.maxConcurrentPerRealm
 report.maxConcurrentPerSubject
@@ -396,7 +384,6 @@ report.pdfMaxPages
 report.pdfMaxRows
 report.syncMaxBytes
 report.syncMaxMs
-report.syncMaxRows
 
 [feature] directory agent | device-bound sessions
 
@@ -475,9 +462,6 @@ cells.peers
 cells.permittedTransfers
 cells.relayTimeoutMs
 cells.subjectCheckS
-keys.previousCellKekField
-keys.previousCellKekProvider
-keys.previousCellKekRef
 keys.previousCellKekRegion
 keys.previousCellKekVault
 

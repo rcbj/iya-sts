@@ -565,14 +565,14 @@ impl Hears for Hearing {
 }
 
 impl Listener for Hearing {
-    fn inbox_about(&self, person: &Holder<'_>) -> Json {
-        let about = About {
+    fn inbox_of(&self, surface: &str, person: Option<&Holder<'_>>) -> Json {
+        let about = person.map(|person| About {
             username: person.username.to_string(),
             sub: person.sub.to_string(),
             mail: person.mail.to_string(),
-        };
+        });
         let ssf = self.0.upgrade();
-        ssf.map_or(Json::Null, |ssf| ssf.inbox_about(&about))
+        ssf.map_or(Json::Null, |ssf| ssf.inbox_of(surface, about.as_ref()))
     }
 
     fn participation(&self, username: &str) -> Option<Json> {

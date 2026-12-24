@@ -22,8 +22,8 @@
 //! **THE ORDER IS THE STORE'S.** Where two entries answer, Node's walk
 //! answered the first in insertion order; [`Entries::holding`] sorts by it.
 
-use std::collections::HashMap;
-use std::ops::Deref;
+use std::collections::{BTreeSet, HashMap};
+use std::ops::{Bound, Deref};
 use std::sync::Arc;
 
 use sts_core::ordered::Ordered;
@@ -109,6 +109,10 @@ pub enum Field {
     /// The lower-case name of an attribute an application has a value of,
     /// for the few that are asked for so ([`APPLICATION_HAS`]).
     ApplicationHas,
+    /// The web origin of a redirect URI ([`web_origin_of`]). Asked for as a
+    /// whole ([`Index::values`]) by the one page a client may frame, at
+    /// every load of it.
+    RedirectOrigin,
 }
 
 const FIELDS: usize = 25;
@@ -145,6 +149,20 @@ pub fn permission_base_key(value: &str) -> String {
     } else {
         format!("{text}/")
     }
+}
+
+/// The attribute [`Field::RedirectOrigin`] files.
+const REDIRECT_URI: &str = "oauthredirecturi";
+
+/// `new URL(uri).origin` of an http(s) address; `''` for a private-use
+/// scheme and for what is no URL, neither of which has a web origin.
+// A HOT PATH: once per redirect URI of a restore, so no span.
+pub fn web_origin_of(uri: &str) -> String {
+    url::Url::parse(uri)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .map(|u| u.origin().ascii_serialization())
+        .unwrap_or_default()
 }
 
 /// The attribute [`Field::DecryptionKey`] files.
@@ -197,7 +215,14 @@ pub struct Index {
     /// How many entries are filed beneath each DN, whoever is directly
     /// above them, so whether an entry is a leaf is one question.
     beneath: HashMap<Box<str>, usize>,
+    /// The entries holding a passkey, by their DN's order: what a list of
+    /// them is paged through (Node's `rowsAfterAsync()` over the store's
+    /// own index), alike on every node.
+    passkeys: BTreeSet<Arc<str>>,
 }
+
+/// The attribute of [`Index::passkeys`].
+const PASSKEYS: &str = "stswebauthncredential";
 
 /// Every normalised DN above `key`, the nearest first: what follows each
 /// comma, as `normalize_dn()` and `isUnder()` read a DN.
@@ -262,6 +287,11 @@ impl Index {
                     .push(key.clone());
             }
         }
+        if entry.is_some_and(|entry| !entry.values(PASSKEYS).is_empty()) {
+            self.passkeys.insert(key.clone());
+        } else {
+            self.passkeys.remove(&key);
+        }
         if entry.is_some() {
             self.held.insert(key, new);
         }
@@ -283,6 +313,18 @@ impl Index {
     // A HOT PATH: asked by every delete of a batch, so no span.
     pub fn beneath(&self, key: &str) -> usize {
         self.beneath.get(key).copied().unwrap_or(0)
+    }
+
+    /// Every value anything is filed under for a field, in no order, and the
+    /// keys of the entries under it.
+    // A HOT PATH, as `len()`.
+    pub fn values(
+        &self,
+        field: Field,
+    ) -> impl Iterator<Item = (&str, &[Arc<str>])> {
+        self.by[field as usize]
+            .iter()
+            .map(|(value, keys)| (&**value, keys.as_slice()))
     }
 
     /// The keys of the entries filed under a value, already in the form its
@@ -390,6 +432,9 @@ fn postings(entry: &Entry) -> Vec<Posting> {
             put(Field::DecryptionKey, handle);
         }
     }
+    for uri in entry.values(REDIRECT_URI) {
+        put(Field::RedirectOrigin, web_origin_of(uri));
+    }
     if Directory::is_service_account(&entry.attributes) {
         put(Field::ServiceAccount, "true".to_string());
     }
@@ -482,9 +527,30 @@ impl Entries {
         Some(out)
     }
 
+    /// Up to `count` keys of the entries holding a passkey, in order, after
+    /// one that need not be there any more. A hot path: no span.
+    pub fn passkey_holders(&self, after: &str, count: usize) -> Vec<String> {
+        let from = (Bound::Excluded(after), Bound::Unbounded);
+        let keys = self.index.passkeys.range::<str, _>(from).take(count);
+        keys.map(|key| key.to_string()).collect()
+    }
+
+    /// How many entries are beneath a normalised DN. A hot path: no span.
+    pub fn beneath(&self, key: &str) -> usize {
+        self.index.beneath(key)
+    }
+
     /// Whether anything is beneath a normalised DN. A hot path: no span.
     pub fn has_beneath(&self, key: &str) -> bool {
         self.index.beneath(key) > 0
+    }
+
+    /// [`Index::values`]. A hot path: no span.
+    pub(crate) fn filed(
+        &self,
+        field: Field,
+    ) -> impl Iterator<Item = (&str, &[Arc<str>])> {
+        self.index.values(field)
     }
 
     /// The entries filed under a value, in the store's order. A hot path:
@@ -498,5 +564,45 @@ impl Entries {
             .collect();
         found.sort_unstable_by_key(|f| f.0);
         found.into_iter().map(|(_, k, e)| (k, e)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn held(uid: &str, passkeys: usize) -> (String, Entry) {
+        let mut entry = Entry {
+            dn: format!("uid={uid},ou=users,dc=x"),
+            ..Entry::default()
+        };
+        let keys = vec!["{}".to_string(); passkeys];
+        entry.attributes.insert(PASSKEYS.to_string(), keys);
+        (entry.dn.clone(), entry)
+    }
+
+    #[test]
+    fn who_holds_a_passkey_is_paged_by_their_name() {
+        let mut all = Entries::default();
+        for (uid, passkeys) in [("c", 1), ("a", 2), ("d", 0), ("b", 1)] {
+            let (key, entry) = held(uid, passkeys);
+            all.insert(key, entry);
+        }
+        let page = |all: &Entries, after: &str, count| {
+            let keys = all.passkey_holders(after, count);
+            keys.iter().map(|key| key[4..5].to_string()).collect()
+        };
+        let whole: Vec<String> = page(&all, "", 9);
+        assert_eq!(whole, ["a", "b", "c"]);
+        let first: Vec<String> = page(&all, "", 1);
+        assert_eq!(first, ["a"]);
+        // The place is a name, and holds when the entry is gone.
+        all.remove("uid=a,ou=users,dc=x");
+        all.edit("uid=b,ou=users,dc=x", |b| b.attributes.clear());
+        let (key, entry) = held("d", 1);
+        all.insert(key, entry);
+        let rest: Vec<String> = page(&all, "uid=a,ou=users,dc=x", 9);
+        assert_eq!(rest, ["c", "d"]);
+        assert_eq!(all.beneath("ou=users,dc=x"), 3);
     }
 }

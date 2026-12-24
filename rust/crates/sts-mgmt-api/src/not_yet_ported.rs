@@ -73,22 +73,11 @@ macro_rules! not_yet_ported {
         | Operation::UpdateClaimProvider
         | Operation::RemoveClaimProvider
         | Operation::RevokeClaimSourceLink
-        | Operation::GetAttributeSources
-        | Operation::AddAttributeSource
-        | Operation::UpdateAttributeSource
-        | Operation::RemoveAttributeSource
-        | Operation::TestAttributeSource
-        | Operation::RefreshAttributeSource
-        | Operation::RefreshAttributeSourcePerson
         | Operation::GetSecretDestinations
         | Operation::AddSecretDestination
         | Operation::UpdateSecretDestination
         | Operation::RemoveSecretDestination
         | Operation::TestSecretDestination
-        | Operation::GetPasskeyReport
-        | Operation::ExportPasskeyReport
-        | Operation::ExportPasskeyAttestationEvidence
-        | Operation::RecountPasskeyReport
         | Operation::GetPostLoginActivities
         | Operation::StartPostLoginActivity
         | Operation::PausePostLoginActivity
@@ -126,7 +115,6 @@ macro_rules! not_yet_ported {
         | Operation::GetHardwareTokensSettings
         | Operation::GetOathTokensSettings
         | Operation::RekeyPkiCaIntoHsm
-        | Operation::GetNewAttributeSourceForm
         | Operation::GetNewSecretDestinationForm
         | Operation::GetHardwareTokens
         | Operation::ReportHardwareTokenLost

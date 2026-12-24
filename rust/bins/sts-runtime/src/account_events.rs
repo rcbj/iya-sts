@@ -12,7 +12,7 @@
 //! the families, whose own registers are made of the same parts.
 
 use std::cell::RefCell;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use serde_json::Value as Json;
 use sts_core::settings::Settings;
@@ -119,9 +119,9 @@ pub(crate) trait Hears: Send + Sync {
 
 /// The family that tells the receivers, and shows a person what it told.
 pub(crate) trait Listener: Hears {
-    /// The events the portal took in about one person: `received`, and
-    /// `why`, the reasons nothing more arrives.
-    fn inbox_about(&self, person: &Holder<'_>) -> Json;
+    /// The events a surface of this service took in, every one or those about
+    /// one person: `received`, and `why`, the reasons nothing more arrives.
+    fn inbox_of(&self, surface: &str, person: Option<&Holder<'_>>) -> Json;
     /// Whether RISC events of the account are shared, and the moves its
     /// holder may make; `None` while RISC is off.
     fn participation(&self, username: &str) -> Option<Json>;
@@ -134,6 +134,15 @@ pub(crate) struct Holder<'a> {
     pub username: &'a str,
     pub sub: &'a str,
     pub mail: &'a str,
+}
+
+/// What a follower keeps: the start asks for the ones it cannot do without.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Keeps {
+    /// When a verification's evidence is to be deleted.
+    EvidenceRetention,
+    /// The passkeys counted for the report.
+    PasskeyTally,
 }
 
 /// Who keeps rows of its own in step with the directory's entries. It is
@@ -165,7 +174,7 @@ struct Heard {
     /// only those whose address moved.
     mail: OnceLock<Arc<dyn Hears>>,
     /// Those that keep rows of their own.
-    follower: OnceLock<Arc<dyn Follower>>,
+    followers: RwLock<Vec<(Keeps, Arc<dyn Follower>)>>,
 }
 
 /// The one place every register and the directory say it.
@@ -189,18 +198,24 @@ impl Signals {
         }
     }
 
-    /// Installs the follower of the entries, at start; the first one stays.
+    /// Adds a follower of the entries, at start.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn followed_by(&self, follower: Arc<dyn Follower>) {
-        if self.0.follower.set(follower).is_err() {
-            tracing::warn!("the entries have their follower already");
-        }
+    pub(crate) fn followed_by(
+        &self,
+        keeps: Keeps,
+        follower: Arc<dyn Follower>,
+    ) {
+        let followers = &self.0.followers;
+        let mut all = followers.write().unwrap_or_else(PoisonError::into_inner);
+        all.push((keeps, follower));
     }
 
-    /// Whether somebody follows the entries.
+    /// Whether the follower that keeps this is there.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn followed(&self) -> bool {
-        self.0.follower.get().is_some()
+    pub(crate) fn followed(&self, keeps: Keeps) -> bool {
+        let held = &self.0.followers;
+        let all = held.read().unwrap_or_else(PoisonError::into_inner);
+        all.iter().any(|(one, _)| *one == keeps)
     }
 
     /// Says which setting shaped a claim otherwise
@@ -251,14 +266,16 @@ impl Signals {
         }
     }
 
-    /// The person's own events; nothing, and nothing said of why, where no
-    /// family hears.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn inbox_about(&self, person: &Holder<'_>) -> Json {
-        self.0
-            .receivers
-            .get()
-            .map_or(Json::Null, |l| l.inbox_about(person))
+    /// The events the receiver of `surface` took in, for all or for one;
+    /// nothing, and nothing said of why, where no family hears.
+    #[tracing::instrument(level = "debug", skip(self, person))]
+    pub(crate) fn inbox_about(
+        &self,
+        surface: &str,
+        person: Option<&Holder<'_>>,
+    ) -> Json {
+        let listener = self.0.receivers.get();
+        listener.map_or(Json::Null, |l| l.inbox_of(surface, person))
     }
 
     /// The person's participation in RISC.
@@ -301,7 +318,13 @@ pub(crate) fn because<R>(reason: &str, work: impl FnOnce() -> R) -> R {
 
 impl WriteObserver for Signals {
     fn wrote(&self, realm: &str, writes: Vec<EntryWrite>) {
-        if let Some(follower) = self.0.follower.get() {
+        // Not while the list is held: a follower writes stores.
+        let followers = {
+            let held = &self.0.followers;
+            let all = held.read().unwrap_or_else(PoisonError::into_inner);
+            all.clone()
+        };
+        for (_, follower) in followers {
             follower.wrote(realm, &writes);
         }
         self.say(Change::Entries {

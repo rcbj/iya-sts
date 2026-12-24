@@ -678,6 +678,12 @@ impl Resolver {
 
     // ---- what a partner is released ---------------------------------------
 
+    /// The realm's attribute sources.
+    // Hot path: an accessor.
+    pub fn attribute_sources(&self) -> Vec<sts_attribute_sources::Source> {
+        crate::family_attribute_sources::register::sources_of(&self.dir)
+    }
+
     /// The relationships this service is the identity provider of or not,
     /// each as its entry holds it, by `fedId`.
     #[tracing::instrument(level = "debug", skip(self))]
