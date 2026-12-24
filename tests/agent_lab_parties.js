@@ -34,6 +34,7 @@
 //    its doors and without a question; what is not the realm's stops nobody.
 // 11. A tool with a back end is done there, through the bus, with a ticket the
 //    realm gave for the token the call came with, and with nothing else.
+// 13. Where the realm's keys cannot be read, no door calls a token bad.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -916,6 +917,48 @@ async function legacy(t, w) {
   log.debug('Leaving legacy().');
 }
 
+// The realm's keys cannot be read: no door calls the token bad.
+async function unread(t, w) {
+  log.debug('Entering unread().');
+  const helper = { name: 'helper', audience: PEER, agent: 'helper',
+    task: { model: { url: w.origin + '/agent-lab/ai/v1', name: 'small',
+      access: { audience: GATEWAY, scope: 'lab.read' } } } };
+  const own = w.realm.agent(w.origin + '/agent-lab/services/files/mcp');
+  const ready = async function () {
+    log.debug('Entering ready().');
+    await setup(w);
+    await w.at('/_peers', { peers: [helper] });
+    await w.at('/_signals', { audience: STREAM,
+                              authorization: 'Bearer stream' });
+    log.debug('Leaving ready().');
+  };
+  const each = async function () {
+    log.debug('Entering each().');
+    const service = await rpc(w, own, { method: 'tools/list' });
+    const peer = await w.at('/peers/helper', { jsonrpc: '2.0', id: 1,
+      method: 'GetTask', params: { id: 'x' } }, { authorization: 'Bearer ' +
+        w.realm.agent(PEER), 'a2a-version': '1.0' });
+    const told = await push(w, { type: EVENTS + 'agent-status-changed',
+      session: 'nobody\'s', said: { current_status: 'suspended' } });
+    log.debug('Leaving each().');
+    return [await doors(w, both(w)), service.status, peer.status,
+            told.status].join();
+  };
+  await ready();
+  t.equal(await each(), '200,200,200,200,200,202',
+    '13a. with the realm\'s keys, each door takes what it is sent');
+  w.realm.keysDown = true;
+  await ready();
+  t.equal(await each(), '200,503,503,503,503,503',
+    '13b. without them, each says that it cannot now');
+  const listed = await w.mcp(w.realm.agent(GATEWAY), 'tools/list');
+  t.equal(((listed.json.error || {}).data || {}).reason, 'not-asked',
+    '13b. and the MCP door says it in its answer');
+  w.realm.keysDown = false;
+  await ready();
+  log.debug('Leaving unread().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const w = await base.world();
@@ -923,7 +966,7 @@ async function run(t) {
     await setup(w);
     for (const part of [aTask, once, refusals, records, through, model,
       protocol, peers, waiting, approving, dialling, issuers, outside, bound,
-      signals, legacy]) {
+      signals, legacy, unread]) {
       t.log.info('=== ' + part.name + ' ===');
       await part(t, w);
     }

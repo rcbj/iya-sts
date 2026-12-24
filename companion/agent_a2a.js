@@ -26,6 +26,7 @@
 
 const crypto = require("crypto");
 const util = require("./companion_util.js");
+const { NOT_ASKED, refusalStatus } = require("./agent_lab_service.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
 const HttpStatus = { OK: 200, UNAUTHORIZED: 401, BAD_REQUEST: 400 };
@@ -150,6 +151,10 @@ class AgentPeers {
     row.why = read.why || "";
     if (row.why) {
       log.debug("Leaving AgentPeers.handle(). " + row.why);
+      if (row.why === NOT_ASKED) {
+        return { status: refusalStatus(row.why), headers: {},
+                 body: { error: "temporarily_unavailable" } };
+      }
       return { status: HttpStatus.UNAUTHORIZED,
         body: { error: "invalid_token" },
         headers: { "WWW-Authenticate": "Bearer error=\"invalid_token\"" } };
