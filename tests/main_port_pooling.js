@@ -303,6 +303,8 @@ async function run(t) {
   t.check(/registerHttpListener\(mainServer, 'main'\)/.test(server),
     'its connection pooling is registered, so its keep-alive and header ' +
     'timeout follow its settings', '');
+  t.check(/registerHttpListener\(plainServer, 'main'\)/.test(server),
+    'and so is the plain-HTTP main port\'s, with global.https off (#3235)', '');
   t.check(/config\.value\('tls\.mainPortSharedTickets'\)\s*!==\s*false\)\s*\{\s*require\('\.\/tls\/session_tickets'\)\.track\(mainServer/
             .test(server),
     'it joins the shared session-ticket key unless ' +

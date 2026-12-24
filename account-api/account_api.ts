@@ -761,7 +761,7 @@ class AccountApi {
       { method: 'GET', path: BASE, operationId: 'getIndex', access: 'public',
         handler: function (req, res): unknown {
           return self.json(res, 200, {
-            api: 'IYA STS Account API', document: BASE + '/openapi.json',
+            api: 'Iya-STS Account API', document: BASE + '/openapi.json',
             operations: self.operations().map(function (op) {
               return Object.assign({ method: op.method, path: op.path,
                        operationId: op.operationId, tag: op.tag,

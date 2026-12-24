@@ -122,7 +122,7 @@ const REFRESH_EARLY = 30;
 const POPUP_STATE_PREFIX = 'popup.';
 const POPUP_CHANNEL = 'sts-console-signin';
 // What a page held when a sign-in had to leave it (#508), kept across the
-// redirect and put back after, for at most RESTORE_MAX_AGE_MS.
+// redirect and put back after (`common/web_page_state.ts`).
 const RESTORE_KEY = 'sts-console-restore';
 // What `sendOnce()` answers when the request needs a sign-in first.
 const NEEDS_SIGN_IN = { needsSignIn: true };
@@ -957,10 +957,30 @@ class ConsoleRuntime extends SpaClient {
    * @returns the response, or null when a sign-in began
    */
   async send(method: string, target: string, body?: Json): Promise<Json> {
-    if (this.submitting) {
-      // A read after the act was done is not the act (#3028).
-      this.submitting.unsent = method !== 'GET';
+    // THE ACT IS NOT SENT UNTIL ITS WRITE IS ANSWERED (#3028): a read of the
+    // page's own, before the write or beside it, changes nothing here, and a
+    // read after it is not the act.
+    const act = method === 'GET' ? null : this.submitting;
+    if (act) {
+      act.unsent = true;
     }
+    const answer = await this.sendSignedIn(method, target, body);
+    if (act && answer) {
+      act.unsent = false;
+    }
+    return answer;
+  }
+
+  /**
+   * `send()`'s request, waiting for the sign-in it may need.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - as `send()` takes it
+   * @returns the response, or null when a sign-in began
+   */
+  private async sendSignedIn(method: string, target: string,
+                             body?: Json): Promise<Json> {
     // A REQUEST THAT NEEDS A SIGN-IN WAITS FOR ONE (#508) and is then sent,
     // once: the sign-in again (`signInAgain()`) leaves the page as it is,
     // and the act the reader pressed completes when they are back. A false
@@ -1588,7 +1608,7 @@ class ConsoleRuntime extends SpaClient {
       this.openSection = WebNavSections.initial(this.openSection,
         WebShell.sectionKeyOf(shell.sections, active));
     }
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     // THE PAGE FOOTER the shell drew (`common/web_footer.ts`), below the
     // frame and so below the runtime facts at the foot of the card: one
     // footer element, in the console's language. With the version the shell
@@ -1932,7 +1952,7 @@ class ConsoleRuntime extends SpaClient {
   drawProblem(title: string, detail: string, more?: string): void {
     // No tabbed page is drawn, so a fragment change has no trail to redraw.
     this.trailOf = null;
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     const footer = WebFooter.drawnIn(this.env.document, this.t);
     WebSafeDom.render(this.env.document.body,
       '<div class="shell"><div ' +
@@ -1981,7 +2001,7 @@ class ConsoleRuntime extends SpaClient {
       ? '<div id="' + WebShell.ACCOUNTS_ID + '" class="usermenuaccounts">' +
         WebShell.accountItems(this.accounts, this.subject, t) + '</div>'
       : '';
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     const footer = WebFooter.drawnIn(this.env.document, t);
     WebSafeDom.render(this.env.document.body,
       ConsoleRuntime.realmLinks(
@@ -2832,6 +2852,11 @@ class ConsoleRuntime extends SpaClient {
     if (changed) {
       SettingChanges.drop(form, fields, changed);
     }
+    if (this.submitting) {
+      // The operation's schema is read first, and that read may be what
+      // meets the ended session.
+      this.submitting.unsent = true;
+    }
     const multipart = /multipart\/form-data/i.test(
       String(form.getAttribute('enctype') || ''));
     const sent = multipart
@@ -3082,7 +3107,7 @@ class ConsoleRuntime extends SpaClient {
       }
       const publicKey: Json = Object.assign({}, ceremony.options || {});
       publicKey.challenge = WebWebAuthn.bytes(ceremony.challenge);
-      publicKey.rp = publicKey.rp || { id: ceremony.rpId, name: 'Iya STS' };
+      publicKey.rp = publicKey.rp || { id: ceremony.rpId, name: 'Iya-STS' };
       publicKey.user = Object.assign({}, ceremony.user, {
         id: WebWebAuthn.bytes(ceremony.user.id) });
       publicKey.pubKeyCredParams = (publicKey.algorithms || []).map(

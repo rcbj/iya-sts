@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 # SPDX-License-Identifier: BUSL-1.1
 #
-# iya-sts, IYA STS: every protocol family README.md lists, in one small Node
+# iya-sts, Iya-STS: every protocol family README.md lists, in one small Node
 # service. See README.md.
 #
 # Pinned to Node 24.22.1. 24.22.1 is the 21 October 2026 security release of
@@ -749,7 +749,7 @@ RUN GIT_COMMIT="${GIT_COMMIT}" STS_RELEASE="${STS_RELEASE}" \
 # the published image; readme-url is the one it refuses the package without.
 LABEL org.opencontainers.image.source="https://github.com/rcbj/iya-sts" \
       org.opencontainers.image.title="iya-sts" \
-      org.opencontainers.image.description="IYA STS: an identity service speaking OAuth 2.0 / OpenID Connect, SAML, WS-Trust, WS-Federation, Kerberos, LDAP, SCIM, SPIFFE and more (port 8081)" \
+      org.opencontainers.image.description="Iya-STS: an identity service speaking OAuth 2.0 / OpenID Connect, SAML, WS-Trust, WS-Federation, Kerberos, LDAP, SCIM, SPIFFE and more (port 8081)" \
       org.opencontainers.image.licenses="BUSL-1.1" \
       org.opencontainers.image.revision="${GIT_COMMIT}" \
       io.artifacthub.package.readme-url="https://raw.githubusercontent.com/rcbj/iya-sts/main/README.md" \

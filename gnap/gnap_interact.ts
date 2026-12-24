@@ -332,7 +332,7 @@ class GnapInteract {
     const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
       scripts: shellScripts,
-      title: 'GNAP authorization server — IYA STS',
+      title: 'GNAP authorization server — Iya-STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-authn', authnAt],
                     ['data-sts-state', state]] as Array<[string, string]>)
@@ -1355,7 +1355,7 @@ class GnapInteract {
   apiIndex(res: Res): void {
     const { log } = this.deps;
     log.debug("Entering GnapInteract.apiIndex().");
-    this.answer(res, HttpStatus.OK, { api: 'IYA STS GNAP interaction',
+    this.answer(res, HttpStatus.OK, { api: 'Iya-STS GNAP interaction',
                             operations: GnapInteract.operations() });
     log.debug("Leaving GnapInteract.apiIndex().");
   }

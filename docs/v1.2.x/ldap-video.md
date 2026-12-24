@@ -18,9 +18,10 @@ What the video shows:
 
 ## The video
 
-* **Video:** [ldap-ldaps-session-demo.mp4](videos/ldap-ldaps-session-demo.mp4) (4 min 33 s)
+* **Video:** [The Iya-STS LDAP directory over LDAPS, with the protocol debugger](https://www.youtube.com/watch?v=G1kg7Wb0NC0) (4 min 33 s)
 
-  <video controls preload="metadata" width="100%" src="videos/ldap-ldaps-session-demo.mp4"></video>
+  {% include video.html file="ldap-ldaps-session-demo.mp4" length="4 min 33 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=G1kg7Wb0NC0)
 
 ## The setup
 

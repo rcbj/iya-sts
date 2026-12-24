@@ -170,7 +170,8 @@ const TRANSPORTS = {
   'ssf/ssf_http.ts': ['http https', 'after: a Security Event Token pushed ' +
     '(below); the poll is of this service itself'],
   'tls/alert_close.ts': ['net', 'none: it reads an accepted socket'],
-  'tls/tls_server.js': ['tls', 'none: an accepted socket'],
+  'tls/tls_server.js': ['http tls', 'none: an accepted socket, and node\'s ' +
+    'own header limit read off http (#3235)'],
   'xacml/xacml_pep_http.ts': ['http https', 'after: a change nudge to a ' +
     'PEP (below)']
 };

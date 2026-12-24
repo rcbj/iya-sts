@@ -6259,7 +6259,7 @@ function seedTree() {
     description: mode.verifiesCredentials()
       ? 'The STS directory. A simple bind is verified against the entry\'s ' +
         'userPassword.'
-      : 'IYA STS directory. Every bind succeeds; nothing here ' +
+      : 'Iya-STS directory. Every bind succeeds; nothing here ' +
         'is a real account.',
     // A directory seeded since #1622 has never held a memberOf a client
     // wrote, so there is nothing for the back-link upgrade to make a
@@ -26334,8 +26334,8 @@ server.search('', function (req, res, next) {
           // look up; `mode.publishesBuildDetail()` is the one question every
           // other surface asks before it says what it is built from.
           vendorname: [mode.publishesBuildDetail()
-            ? 'IYA STS (ldapjs, unmodified, pinned as a submodule)'
-            : 'IYA STS'],
+            ? 'Iya-STS (ldapjs, unmodified, pinned as a submodule)'
+            : 'Iya-STS'],
           // supportedControl and supportedExtension are absent rather than
           // empty, and the difference is the point: an LDAP attribute always
           // has at least one value (RFC 4511 section 4.1.7), so "this server
