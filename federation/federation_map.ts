@@ -596,11 +596,11 @@ class FederationMap {
   // through the directory's own names, which is what makes `alice` and
   // `urn:sts:user:alice` one person and one directory entry — so an
   // unnormalised name reaching the SESSION means the session and the
-  // directory disagree about who signed in. `/admin/users` said `alice` while the tokens said
-  // something else, and that split is exactly what the one-entry-per-person
-  // rule exists to prevent. It would have happened with any partner whose
-  // subject carried an `@`, not only with one that shares this service's URN
-  // format.
+  // directory disagree about who signed in. `/admin/users` said `alice` while
+  // the tokens said something else, and that split is exactly what the
+  // one-entry-per-person rule exists to prevent. It would have happened with
+  // any partner whose subject carried an `@`, not only with one that shares
+  // this service's URN format.
   //
   // **THE PREFIX IS APPLIED AFTER NORMALISATION**, which is what makes it work
   // at all: `fed-alice` separates a federated person from a local one, and
