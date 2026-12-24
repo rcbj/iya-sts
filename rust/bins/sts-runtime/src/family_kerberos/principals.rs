@@ -713,7 +713,7 @@ impl RealmPrincipals {
         let found = self.find(name, realm)?;
         let _making = self.making();
         let mut held = self.row(&found.key()).unwrap_or(found);
-        let before = held.sign_out.clone();
+        let before = held.sign_out;
         change(&mut held.sign_out);
         if held.sign_out != before {
             self.put(&held);

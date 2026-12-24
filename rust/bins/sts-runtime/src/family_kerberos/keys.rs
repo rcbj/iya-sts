@@ -268,12 +268,14 @@ impl Keys {
         ttl_seconds: i64,
     ) -> Vec<Json> {
         let of = |(kvno, until, one): (i64, i64, &Json)| {
-            let etypes: Vec<i64> = one["keys"]
+            let mut etypes: Vec<i64> = one["keys"]
                 .as_object()
                 .into_iter()
                 .flatten()
                 .filter_map(|(etype, _)| etype.parse().ok())
                 .collect();
+            // The order JavaScript lists such names in.
+            etypes.sort_unstable();
             json!({ "kvno": kvno, "etypes": etypes,
                     "retiredAt": one["retiredAt"],
                     "expiresAt": sts_kdc::ndr::iso_ms(until) })
