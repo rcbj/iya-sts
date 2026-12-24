@@ -2,6 +2,7 @@
 title: "Collecting Shared Signals no longer holds up other requests"
 kind: fixed
 issue: 2614
+pr: 3331
 ---
 
 The admin console, the user portal and the reports application collect the
