@@ -1,0 +1,1 @@
+memory sts_agent_client_tokens_console
