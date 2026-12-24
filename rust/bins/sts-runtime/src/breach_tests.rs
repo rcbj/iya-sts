@@ -223,6 +223,15 @@ impl World {
         self.act("users/create", body).await
     }
 
+    async fn sees(&self, path: &str) -> (u16, Json) {
+        let bearer = format!("Bearer {}", self.token);
+        let path = format!("/admin-api/{path}");
+        let headers = [("authorization", bearer.as_str())];
+        let said = sent(&self.router, "GET", &path, &headers, String::new());
+        let (status, answer, _) = said.await;
+        (status, answer)
+    }
+
     async fn set(&self, key: &str, value: Json) {
         let body = json!({ "key": key, "value": value });
         let (status, answer) = self.act("config/set", body).await;
@@ -410,6 +419,12 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
     let set = |password: &str| json!({ "user": "dora", "password": password });
     let (status, no) = w.act("users/set-password", set(KNOWN)).await;
     assert_eq!(status, 400, "{no}");
+    assert!(no.to_string().contains("appeared in a data breach"), "{no}");
+    // The one a keytab is made from is typed too.
+    let reset = json!({ "username": "dora", "password": KNOWN });
+    let path = "kerberos/principals/reset-person-keytab";
+    let (status, no) = w.act(path, reset).await;
+    assert_eq!(status, 400, "{no}");
     // Both prefixes were asked once and are kept.
     assert_eq!(w.peer.asked().len(), 2);
 
@@ -440,6 +455,19 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
     assert!(no.to_string().contains("appeared in a data breach"), "{no}");
     let (status, yes, _) = takes("Correct-Horse-Battery-7!").await;
     assert_eq!(status, 200, "{yes}");
+
+    // Each screened, and how it was answered, is counted.
+    let (status, seen) = w.sees("risk/metrics").await;
+    assert_eq!(status, 200, "{seen}");
+    let mut counted = seen["process"]["breachedPasswords"].clone();
+    counted.as_object_mut().unwrap().remove("since").unwrap();
+    let asked = w.peer.asked().len();
+    assert_eq!(asked, 3);
+    assert_eq!(
+        counted,
+        json!({ "enabled": true, "screened": 6, "breached": 4,
+                "unanswered": 0, "fromCache": 2 })
+    );
     w.stack.stop().await;
 }
 

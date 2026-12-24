@@ -187,6 +187,8 @@ pub struct FamilyDeps {
     pub sessions: Arc<sts_authn::Sessions>,
     /// The sign-in screen's logic, for a door that answers one.
     pub signin: Arc<sts_authn_api::flow::SignIn>,
+    /// The breached passwords.
+    pub breached: Arc<sts_authn_api::breached::BreachedPasswords>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
     /// Where the KDC hears a password that is in hand.
     pub passwords: Arc<sts_authn_api::wiring::PasswordSlot>,

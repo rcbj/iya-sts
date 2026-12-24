@@ -1531,6 +1531,7 @@ impl Stack {
             certifier: certifier.clone(),
             sessions: signin.sessions.clone(),
             signin: signin.signin.clone(),
+            breached: signin.breached.clone(),
             credentials: signin.signin.credentials.clone(),
             passwords: signin.passwords.clone(),
             limits: signin.signin.limits.clone(),

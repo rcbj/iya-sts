@@ -651,12 +651,15 @@ async fn received(
 }
 
 /// A PASSWORD AN ADMINISTRATOR TYPES (#62 P6), which is asked about before
-/// the act that sets it: `screenAll([request.password])`.
+/// the act that sets it: `screenAll([request.password])`, and the one a
+/// person's keytab is made from. One this service makes up is nobody's.
 fn typed_password(admitted: &Admitted) -> Option<String> {
     let Wanted::Operation(row) = admitted.wanted else {
         return None;
     };
-    if !matches!(handler_of(row.operation), Some(Handler::UsersAction)) {
+    let keytab = row.operation == Operation::ResetKerberosPersonKeytab;
+    let users = matches!(handler_of(row.operation), Some(Handler::UsersAction));
+    if !users && !keytab {
         return None;
     }
     let typed = admitted.body.get("password")?.as_str()?;
