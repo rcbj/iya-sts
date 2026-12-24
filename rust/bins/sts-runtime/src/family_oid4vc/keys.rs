@@ -551,15 +551,20 @@ impl Keys {
         self.signer_of(&set, alg)
     }
 
-    /// The same of a key set that is held already, for work that may not
-    /// wait: an act of `/admin-api`.
+    /// The same for work on a thread of its own. A realm nobody has asked
+    /// for a key yet has none: they are made now, as `stsKeysFor()` makes
+    /// them, where this thread may wait for it.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn held_key(&self, alg: &str) -> VcResult<Signing> {
         let sets = self.persistence.key_sets();
         let set = sets.and_then(|sets| sets.open(&realm::current_id()));
-        let set = set
-            .ok_or_else(|| VcError::new("no key set is held for this realm"))?;
-        self.signer_of(&set, alg)
+        if let Some(held) = set.and_then(|set| self.signer_of(&set, alg).ok()) {
+            return Ok(held);
+        }
+        let runtime = tokio::runtime::Handle::try_current().map_err(|e| {
+            VcError::new(format!("no key set is held for this realm: {e}"))
+        })?;
+        tokio::task::block_in_place(|| runtime.block_on(self.realm_key(alg)))
     }
 
     /// `realmKeyFor('Ed25519')`: the key embedded proofs of this realm are

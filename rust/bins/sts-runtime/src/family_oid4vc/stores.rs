@@ -600,6 +600,7 @@ pub(crate) fn example_row(handle: &str, n: i64) -> Option<Json> {
             sign_in: None,
             completion_uri: String::new(),
         }),
+        "did.personDids" => Ok(json!({ "did": n.to_string(), "sub": "" })),
         _ => return None,
     };
     row.ok()
