@@ -329,6 +329,10 @@ impl Replication {
         self.state().applied
     }
 
+    fn highest(&self) -> i64 {
+        self.state().highest
+    }
+
     /// Pulls and applies everything after the last row seen. One pull at a
     /// time: a pull asked for while one runs waits for it, then runs.
     pub async fn pull(&self) -> Result<i64, String> {
@@ -681,12 +685,15 @@ impl Replication {
                 break;
             }
         }
+        // Read before the line is written: a macro keeps the lock of one of
+        // its arguments while it works out the next.
+        let highest = self.highest();
         tracing::warn!(
             "{}persistence: a read barrier gave up at {} after {} ms: no change pull started after it completed, and \
              its caller is told it did not catch up (a request pool barrier asks again, and refuses once \
              workers.readBarrierTimeoutMs has passed). {}.{}",
             tag(codes::STS_STORE_0039),
-            self.state().highest,
+            highest,
             limit.as_millis(),
             why,
             self.cost_text()
@@ -713,12 +720,14 @@ impl Replication {
             let ended = loop {
                 match tokio::time::timeout(SYNC_DEADLINE, &mut pull).await {
                     Ok(ended) => break ended,
-                    Err(_) => tracing::info!(
-                        "persistence: catching up with what other processes \
-                         stored, at {}.{}",
-                        self.state().highest,
-                        self.cost_text()
-                    ),
+                    Err(_) => {
+                        let highest = self.highest();
+                        tracing::info!(
+                            "persistence: catching up with what other \
+                             processes stored, at {highest}.{}",
+                            self.cost_text()
+                        );
+                    }
                 }
             };
             let Err(why) = ended else {

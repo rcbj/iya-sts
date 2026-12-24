@@ -194,14 +194,10 @@ oauth2.signedMetadataCacheS
 oid4vci.offerUsername
 oid4vci.requestEncryptionKeyBits
 
-[fixed] units agent | the pool and its waits are those built in
+[fixed] units agent | what the pull and the units wait and keep is built in
 persistence.changeLogRetentionS
-persistence.connectTimeoutMs
-persistence.idleTimeoutMs
 persistence.metricsTimeoutMs
-persistence.poolWaitMs
 persistence.sqlDialect
-persistence.statementTimeoutMs
 persistence.unitDependencyWaitMs
 
 [fixed] trust agent | the waits and attempts are those built in
