@@ -467,6 +467,16 @@ async fn a_change_is_left_to_its_first_attempt() {
         let both = "taken: risk-announce, risk-end-sessions";
         assert!(said.contains(both), "{what}: {said}");
 
+        // It is done when it has said so to the store, which is after what
+        // is seen here: until then the job would take it up below.
+        let said_so = async {
+            while b.answer_all_owed().await.unwrap().owed > 0 {
+                tokio::task::yield_now().await;
+            }
+        };
+        let done = tokio::time::timeout(Duration::from_secs(30), said_so).await;
+        assert!(done.is_ok(), "{what}: nothing is owed any more");
+
         // Another person's, which nobody comes back to.
         world.policy_down.store(true, Ordering::SeqCst);
         world.endangered(&a, "s2").await;
