@@ -136,7 +136,7 @@ async function scenario(s) {
   });
   await s.denies('alice', 'assistant', once, TOOL, 'week-0');
   await kit.admin(s.base, '/xacml/create-from-template', {
-    template: 'agent-approval', name: 'repeat', p_personChooses: 'yes',
+    template: 'agent-approval', name: 'agent-approval', p_personChooses: 'yes',
     p_administratorChooses: 'no', p_maxDays: '90', p_maxRuns: '100' });
 
   await approvedOnce(s, grant);

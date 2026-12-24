@@ -145,6 +145,9 @@ const LOOK = `
 const WINDOW_GONE =
   /no such window|target window already closed|web view not found/i;
 
+// What WebDriver says of a field that is no longer in the page.
+const REDRAWN = /^(StaleElementReference|NoSuchElement)Error$/;
+
 async function signInStep(driver, credentials, done, where) {
   log.debug("Entering signInStep().");
   const seen = await driver.executeScript(LOOK).catch(function (e) {
@@ -183,29 +186,40 @@ async function signInStep(driver, credentials, done, where) {
     return "screen";
   }
   const who = credentials();
-  if (seen.user && !seen.userLocked && seen.userValue !== who.username) {
-    const field = await driver.findElement(By.css("input[name='username']"));
-    await field.clear();
-    await field.sendKeys(who.username);
+  try {
+    if (seen.user && !seen.userLocked && seen.userValue !== who.username) {
+      const field = await driver.findElement(By.css("input[name='username']"));
+      await field.clear();
+      await field.sendKeys(who.username);
+    }
+    let form = null;
+    if (seen.secret) {
+      const secret = await driver.findElement(By.css("input[name='password']"));
+      await secret.clear();
+      await secret.sendKeys(who.password);
+      form = secret;
+    } else {
+      form = await driver.findElement(By.css("input[name='username']"));
+    }
+    // THE SIGN-IN FORM'S OWN BUTTON, not the page's first: the screen carries
+    // a language chooser, a form of its own with a submit button (#539). And
+    // never Cancel.
+    const button = await form.findElement(By.xpath(
+      "ancestor::form//button[@id='kc-login'] | " +
+      "ancestor::form//button[@type='submit' and not(@value='cancel')] | " +
+      "ancestor::form//input[@type='submit']"));
+    done[seen.href] = true;
+    await button.click();
+  } catch (e) {
+    if (!REDRAWN.test(String((e && e.name) || ""))) {
+      throw e;
+    }
+    // The screen was drawn again under the typing. The next look sees it.
+    delete done[seen.href];
+    log.debug("Caught typing in signInStep(): " + e.message);
+    log.debug("Leaving signInStep(). Drawn again.");
+    return "screen";
   }
-  let form = null;
-  if (seen.secret) {
-    const secret = await driver.findElement(By.css("input[name='password']"));
-    await secret.clear();
-    await secret.sendKeys(who.password);
-    form = secret;
-  } else {
-    form = await driver.findElement(By.css("input[name='username']"));
-  }
-  // THE SIGN-IN FORM'S OWN BUTTON, not the page's first: the screen carries
-  // a language chooser, a form of its own with a submit button (#539). And
-  // never Cancel.
-  const button = await form.findElement(By.xpath(
-    "ancestor::form//button[@id='kc-login'] | " +
-    "ancestor::form//button[@type='submit' and not(@value='cancel')] | " +
-    "ancestor::form//input[@type='submit']"));
-  done[seen.href] = true;
-  await button.click();
   log.info("[steps] signed in again as " + who.username + " at " +
            seen.path + ".");
   log.debug("Leaving signInStep(). Typed.");
