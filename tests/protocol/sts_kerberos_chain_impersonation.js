@@ -63,6 +63,12 @@
 // enforces the delegation policy in both. The entries are left behind; a
 // rerun reconciles them and rotates each tier's key.
 //
+// IN PRODUCT MODE IT NEEDS `crypto.allowLegacyHashes`
+// (STS_CRYPTO_ALLOW_LEGACY_HASHES=true, as docker-compose-run-tests.yml sets
+// it): apigw1's S4U2Self sends PA-FOR-USER, whose
+// checksum is HMAC-MD5 whatever the session key ([MS-SFU] 2.2.1), and the
+// KDC refuses S4U2Self by it, KDC_ERR_POLICY, while the setting is off.
+//
 // OWNED HERE (local: true): the chain is this repository's own scenario.
 // ---------------------------------------------------------------------------
 

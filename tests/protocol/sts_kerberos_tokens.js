@@ -30,6 +30,12 @@
 //      oauth2.tokenExchangeKerberosOutput on — for a Kerberos token for the
 //      back end naming the front end in S4U_DELEGATION_INFO.
 //
+// IN PRODUCT MODE IT NEEDS `crypto.allowLegacyHashes`
+// (STS_CRYPTO_ALLOW_LEGACY_HASHES=true, as docker-compose-run-tests.yml sets
+// it): the ticket in 2 and 4 begins with PA-FOR-USER, whose
+// checksum is HMAC-MD5 whatever the session key ([MS-SFU] 2.2.1), and the
+// KDC refuses S4U2Self by it, KDC_ERR_POLICY, while the setting is off.
+//
 // WHAT IT CHANGES: two services, a person and the service SPN's
 // application entry (created if absent), and the two output settings, each
 // reset in a `finally`. Nothing is loosened.

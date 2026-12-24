@@ -228,6 +228,50 @@ function days() {
 }
 
 /**
+ * What `GET /admin-api/passkey-report/evidence` sends for a key that has
+ * evidence: the operation's own handler, over credentials made up here.
+ *
+ * @param {any} PasskeyReportApi - `mgmt-api/passkey_report_api.ts`'s class
+ * @returns {any[]} the key's identifier, the evidence kept, and the answer
+ */
+function evidenceFiles(PasskeyReportApi) {
+  log.debug("Entering evidenceFiles().");
+  const kept = { version: 1, archived: 'b2JqZWN0', record: 'cmVjb3Jk',
+                 at: '2026-12-01T00:00:00.000Z' };
+  const out = ['c1', 'a_b-c.d', 'sl/ash+plus=='].map(function (id) {
+    const api = new PasskeyReportApi(Object.assign(
+      PasskeyReportApi.defaultDeps(), { loadCredentials: function () {
+        return { keysOf: function () {
+          return [{ credentialId: 'other' },
+                  { credentialId: id, attestation: { evidence: kept } }];
+        } };
+      } }));
+    const row = api.buildRoutes().filter(function (one) {
+      return one.operationId === 'exportPasskeyAttestationEvidence';
+    })[0];
+    const sent = { status: 0, headers: {}, body: '' };
+    const res = {
+      status: function (code) {
+        sent.status = code;
+        return res;
+      },
+      set: function (name, value) {
+        sent.headers[name.toLowerCase()] = value;
+        return res;
+      },
+      send: function (body) {
+        sent.body = body;
+        return res;
+      }
+    };
+    row.handler({ query: { username: 'p0', credentialId: id } }, res);
+    return { credentialId: id, evidence: kept, answer: sent };
+  });
+  log.debug("Leaving evidenceFiles().");
+  return out;
+}
+
+/**
  * What the passkey report makes of each person, of sums, and of tables.
  *
  * @param {any} PasskeyReport - the class
@@ -380,6 +424,8 @@ async function build(root) {
     rows: sources.mechanismRows(policy, [], []) };
   out.passkeyReport = passkeyReport(
     real('common/passkey_report').PasskeyReport, entries, keys);
+  out.evidenceFiles = evidenceFiles(
+    real('mgmt-api/passkey_report_api').PasskeyReportApi);
   log.debug("Leaving build().");
   return JSON.parse(JSON.stringify(out));
 }

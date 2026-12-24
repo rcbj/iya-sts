@@ -39,6 +39,13 @@ listener*.http2
 [composed] bins/sts-runtime/src/family_account/offers.rs | format!("portalPages.{key}") | one switch a page of the portal
 portalPages.*
 
+[composed] crates/sts-registers/src/registration_policy.rs | format!("selfService.{name}") | one switch an act of a person on their own account
+selfService.accountDeletion
+selfService.authenticationManagement
+selfService.marketingConsent
+selfService.profileManagement
+selfService.sessionManagement
+
 [composed] bins/sts-runtime/src/saml.rs | format!("{surface}.signatureAlgorithm") | one a surface that signs XML
 saml2.signatureAlgorithm
 saml11.signatureAlgorithm
@@ -219,8 +226,6 @@ oidcRp.renewBeforeExpiryS
 mail.expiryReminderDays
 mail.expiryReminderKinds
 mail.expiryReminders
-mail.resetRequiresBackupCode
-mail.resetRequiresVerifiedAddress
 mail.secondFactorAlertWindowS
 mail.signInAlertWindowS
 
@@ -245,18 +250,15 @@ piv.attestationAnchors
 piv.externalPolicyOids
 
 [feature] directory agent | self-registration
-selfService.accountDeletion
 selfService.administratorApprovalRequired
 selfService.allowedEmailDomains
 selfService.attemptsPerAddress
-selfService.authenticationManagement
 selfService.botProtection
 selfService.defaultAccountStatus
 selfService.defaultGroups
 selfService.defaultRoles
 selfService.deletionRetentionDays
 selfService.emailVerificationRequired
-selfService.marketingConsent
 selfService.maxPendingRegistrations
 selfService.maxSignupsPerHour
 selfService.maxSignupsPerHourPerClient
@@ -264,12 +266,10 @@ selfService.nativeRegistration
 selfService.privacyConsentRequired
 selfService.privacyUrl
 selfService.privacyVersion
-selfService.profileManagement
 selfService.reacceptance
 selfService.registrationExpiration
 selfService.requiredAttributes
 selfService.risk
-selfService.sessionManagement
 selfService.socialRegistration
 selfService.termsAcceptanceRequired
 selfService.termsUrl

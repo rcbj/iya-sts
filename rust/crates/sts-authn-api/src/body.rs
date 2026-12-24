@@ -130,17 +130,37 @@ fn scalar(
 }
 
 fn is_array_schema(schema: &Json) -> bool {
-    if schema.get("type").and_then(Json::as_str) == Some("array") {
+    takes(schema, "array")
+}
+
+// Whether a schema, or an option of it, is of `kind`.
+fn takes(schema: &Json, kind: &str) -> bool {
+    if schema.get("type").and_then(Json::as_str) == Some(kind) {
         return true;
     }
-    for k in ["anyOf", "oneOf"] {
-        if let Some(list) = schema.get(k).and_then(Json::as_array) {
-            if list.iter().any(is_array_schema) {
-                return true;
-            }
-        }
+    ["anyOf", "oneOf"].iter().any(|k| {
+        let options = schema.get(*k).and_then(Json::as_array);
+        options.is_some_and(|list| list.iter().any(|one| takes(one, kind)))
+    })
+}
+
+/// A member refused for its name alone.
+fn polluting(key: &str) -> Problem {
+    tracing::warn!(
+        "validation: a request carried the parameter \"{}\", which is \
+         refused everywhere in this service.",
+        key
+    );
+    Problem {
+        code: "polluting-key",
+        field: key.to_string(),
+        detail: format!(
+            "the parameter name \"{}\" is refused. It is a property of every \
+             object in javascript, and a request that sets it is not asking \
+             for anything this service offers.",
+            key
+        ),
     }
-    false
 }
 
 /// `flatten()`: the members as strings (or lists of strings), in arrival
@@ -156,25 +176,10 @@ fn flatten(
     };
     for (key, value) in source {
         if POLLUTING.contains(&key.as_str()) {
-            tracing::warn!(
-                "validation: a request carried the parameter \"{}\", which \
-                 is refused everywhere in this service.",
-                key
-            );
-            return Err(Problem {
-                code: "polluting-key",
-                field: key.clone(),
-                detail: format!(
-                    "the parameter name \"{}\" is refused. It is a property \
-                     of every object in javascript, and a request that sets \
-                     it is not asking for anything this service offers.",
-                    key
-                ),
-            });
+            return Err(polluting(key));
         }
-        let repeats = properties
-            .and_then(|p| p.get(key))
-            .is_some_and(is_array_schema);
+        let declared = properties.and_then(|p| p.get(key));
+        let repeats = declared.is_some_and(is_array_schema);
         if repeats {
             let list: Vec<Json> = match value {
                 Json::Array(l) => l.clone(),
@@ -187,6 +192,22 @@ fn flatten(
                 }
             }
             out.insert(key.clone(), Json::Array(cleaned));
+            continue;
+        }
+        // An object and a boolean are kept where the schema asks for one.
+        if let (Json::Object(members), Some(schema)) = (value, declared) {
+            if takes(schema, "object") {
+                let bad = |name: &&String| POLLUTING.contains(&name.as_str());
+                if let Some(name) = members.keys().find(bad) {
+                    return Err(polluting(name));
+                }
+                out.insert(key.clone(), value.clone());
+                continue;
+            }
+        }
+        let is_flag = declared.is_some_and(|s| s["type"] == "boolean");
+        if is_flag && value.is_boolean() {
+            out.insert(key.clone(), value.clone());
             continue;
         }
         if let Some(t) = scalar(value, key, allow_text)? {
@@ -308,6 +329,26 @@ fn string_issues(schema: &Json, value: &str, at: &str) -> Vec<Issue> {
     out
 }
 
+// zod's `invalid_type` of a value that is there.
+fn wrong_type(kind: &str, value: &Json, at: &str) -> Issue {
+    let received = match value {
+        Json::Null => "null",
+        Json::Bool(_) => "boolean",
+        Json::Number(_) => "number",
+        Json::String(_) => "string",
+        Json::Array(_) => "array",
+        Json::Object(_) => "object",
+    };
+    let kind = if kind.is_empty() { "string" } else { kind };
+    Issue {
+        code: "invalid_type",
+        path: Some(at.to_string()),
+        message: format!("Invalid input: expected {kind}, received {received}"),
+        missing: false,
+        continues: false,
+    }
+}
+
 /// The issues of one member's schema for its (flattened) value.
 fn member_issues(schema: &Json, value: Option<&Json>, at: &str) -> Vec<Issue> {
     if let Some(options) = schema.get("anyOf").and_then(Json::as_array) {
@@ -366,17 +407,32 @@ fn member_issues(schema: &Json, value: Option<&Json>, at: &str) -> Vec<Issue> {
             }
             out
         }
+        ("object", Some(Json::Object(map))) => {
+            let members: IndexMap<String, Json> = map
+                .iter()
+                .map(|(name, held)| (name.clone(), held.clone()))
+                .collect();
+            let mut out: Vec<Issue> =
+                first_issue(schema, &members).into_iter().collect();
+            // What it does not name is of the one schema it gives the rest.
+            let rest = schema.get("additionalProperties");
+            if let Some(rest) = rest.filter(|rest| rest.is_object()) {
+                let named = &schema["properties"];
+                for (name, held) in &members {
+                    if named.get(name).is_none() {
+                        out.extend(member_issues(rest, Some(held), name));
+                    }
+                }
+            }
+            out
+        }
+        ("boolean", Some(Json::Bool(_))) => Vec::new(),
+        ("object" | "boolean", Some(other))
+        | (_, Some(other @ (Json::Object(_) | Json::Bool(_)))) => {
+            vec![wrong_type(kind, other, at)]
+        }
         (_, Some(Json::String(text))) => string_issues(schema, text, at),
-        (_, Some(_)) => vec![Issue {
-            code: "invalid_type",
-            path: Some(at.to_string()),
-            message: format!(
-                "Invalid input: expected {}, received array",
-                kind
-            ),
-            missing: false,
-            continues: false,
-        }],
+        (_, Some(other)) => vec![wrong_type(kind, other, at)],
         (_, None) => {
             // A required member that is absent. A literal or an enum says
             // so in its own words, a string as an invalid type.
@@ -532,6 +588,40 @@ mod tests {
             .err()
             .map(|r| r.detail)
             .unwrap()
+    }
+
+    /// A field the schema types as an object or a flag keeps it, and one it
+    /// does not refuses it as before.
+    #[test]
+    fn an_object_and_a_flag_are_kept_where_they_are_asked_for() {
+        let schema = json!({ "type": "object",
+          "properties": {
+            "attributes": { "type": "object", "properties": {},
+              "additionalProperties": { "anyOf": [{ "type": "string" },
+                { "type": "array", "items": { "type": "string" } }] } },
+            "confirm": { "type": "boolean" },
+            "name": { "type": "string" } } });
+        let ask = |v: Json| {
+            check_parsed(&v, "body", &schema)
+                .map(Json::Object)
+                .map_err(|p| (p.code, p.field, p.detail))
+        };
+        let good = json!({ "attributes": { "a": "x", "b": ["y", "z"] },
+                           "confirm": true });
+        assert_eq!(ask(good.clone()), Ok(good));
+        let no = json!({ "confirm": false });
+        assert_eq!(ask(no.clone()), Ok(no));
+        let said = |v| ask(v).unwrap_err();
+        assert_eq!(said(json!({ "attributes": { "a": 1 } })).1, "a");
+        assert_eq!(said(json!({ "attributes": { "a": { "b": 1 } } })).1, "a");
+        let (code, field, _) =
+            said(json!({ "attributes": { "constructor": "x" } }));
+        assert_eq!((code, field.as_str()), ("polluting-key", "constructor"));
+        let (_, _, why) = said(json!({ "confirm": "true" }));
+        assert!(why.ends_with("expected boolean, received string."), "{why}");
+        assert_eq!(said(json!({ "attributes": "x" })).0, "invalid");
+        assert_eq!(said(json!({ "name": { "a": "x" } })).0, "structured");
+        assert_eq!(ask(json!({ "name": true })), Ok(json!({ "name": "true" })));
     }
 
     #[test]

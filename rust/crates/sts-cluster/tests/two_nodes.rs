@@ -46,7 +46,12 @@ impl SchedulerSettings for Settings {
         match key {
             "scheduler.tickS" => 1.0,
             "scheduler.maxConcurrentRuns" => 4.0,
-            "scheduler.runTimeoutS" => 30.0,
+            // SHORTER THAN THE WAIT AFTER THE KILL. A run holds its job for
+            // this long and a second more, and a node killed in the middle of
+            // one gives nothing back: the other node runs the job when that
+            // hold has lapsed, as in Node (#1757). At 30 s the test failed
+            // whenever the kill fell into a run.
+            "scheduler.runTimeoutS" => 5.0,
             "scheduler.runHistoryCount" => 50.0,
             "scheduler.runHistoryHours" => 1.0,
             _ => 0.0,

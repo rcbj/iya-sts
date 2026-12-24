@@ -51,6 +51,7 @@ pub mod people;
 pub mod persona;
 pub mod port;
 pub mod rbac;
+pub mod registration_policy;
 pub mod registration_rules;
 pub mod role_actions;
 pub mod role_permissions;

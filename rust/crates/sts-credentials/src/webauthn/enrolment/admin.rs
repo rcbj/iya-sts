@@ -229,7 +229,7 @@ impl KeyDoors {
     /// `confirmAdminKeyEnrolment(username, admin, enrolmentId, credential,
     /// { origin, rpId })`, with the ceremony's row recorded however it ends.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn confirm_admin_key_enrolment(
+    pub async fn confirm_admin_key_enrolment(
         &self,
         username: &str,
         admin: &Json,
@@ -266,20 +266,23 @@ impl KeyDoors {
                     ),
                 )
             }
-            (Some(by), Some(held)) => self.check_admin_key_enrolment(
-                &name,
-                by,
-                held,
-                enrolment_id,
-                credential,
-                opts,
-            ),
+            (Some(by), Some(held)) => {
+                self.check_admin_key_enrolment(
+                    &name,
+                    by,
+                    held,
+                    enrolment_id,
+                    credential,
+                    opts,
+                )
+                .await
+            }
         };
         self.note_admin_ceremony(&name, held.as_ref(), credential, &answer);
         answer
     }
 
-    fn check_admin_key_enrolment(
+    async fn check_admin_key_enrolment(
         &self,
         name: &str,
         by: &Json,
@@ -300,12 +303,16 @@ impl KeyDoors {
                  again.",
             );
         }
-        let claimed = self.d.ports.claim(
-            ADMIN_ENROLMENT_SCOPE,
-            &js::string_or_empty(held.get("challenge")),
-            ADMIN_ENROLMENT_TTL_MS,
-            &self.realm(),
-        );
+        let claimed = self
+            .d
+            .ports
+            .claim(
+                ADMIN_ENROLMENT_SCOPE,
+                &js::string_or_empty(held.get("challenge")),
+                ADMIN_ENROLMENT_TTL_MS,
+                &self.realm(),
+            )
+            .await;
         if claimed["ok"] != json!(true) {
             return self.admin_claim_refused(name, &claimed);
         }
@@ -319,6 +326,7 @@ impl KeyDoors {
                                         "at": js::num(self.now()) });
         let stored = match self
             .verify_key_registration(name, &pending, credential, opts)
+            .await
         {
             Ok(stored) => stored,
             Err(refusal) => return refusal,

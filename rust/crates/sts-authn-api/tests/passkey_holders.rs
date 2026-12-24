@@ -145,6 +145,13 @@ fn stack_over(
         index: sts_directory::LiveIndex::new(directory.clone()),
         directory,
         persistence,
+        resets: Arc::new(|| false),
+        claims: sts_cluster::membership::StoreClaims::new(
+            sts_cluster::membership::MemoryClusterStore::new(Arc::new(
+                sts_core::time::now_ms_f64,
+            )),
+            "a",
+        ),
         records: None,
         audit: None,
         version: "0.0.0".into(),
@@ -238,11 +245,11 @@ async fn every_name_is_answered_as_a_holder_is() {
             assertion(&offered),
             assertion("c29tZXRoaW5nLWVsc2U"),
         ] {
-            let a = answered(s.signin.mfa_webauthn_act(
-                &call(),
-                &step,
-                &posted.to_string(),
-            ));
+            let a = answered(
+                s.signin
+                    .mfa_webauthn_act(&call(), &step, &posted.to_string())
+                    .await,
+            );
             said.push(json!([a.status, seen(&a.body, who, &step)]));
         }
         for code in ["ABCDEFGHJK", "not a code!"] {
@@ -291,11 +298,11 @@ async fn a_decoy_is_the_same_every_time_and_signs_nobody_in() {
             answered(s.signin.mfa_webauthn_options(&call(), &step, "", "", ""));
         offered.push(options.body["allow"].clone());
         let id = options.body["allow"][0].as_str().unwrap().to_string();
-        let a = answered(s.signin.mfa_webauthn_act(
-            &call(),
-            &step,
-            &assertion(&id).to_string(),
-        ));
+        let a = answered(
+            s.signin
+                .mfa_webauthn_act(&call(), &step, &assertion(&id).to_string())
+                .await,
+        );
         assert_eq!(a.code, Some(codes::STS_AUTHN_0206));
         s.signin.stores.mfa.delete(&step);
     }

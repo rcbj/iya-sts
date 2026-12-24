@@ -305,3 +305,137 @@ async fn a_product_service_with_no_transport_says_so() {
     assert_eq!(twice.code, Some(codes::STS_MAIL_0017));
     stack.stop().await;
 }
+
+/// What the portal answers to nobody in particular.
+async fn portal(stack: &Stack, path: &str, body: &Json) -> (u16, Json) {
+    use tower::ServiceExt as _;
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri(format!("/account-api/{path}"))
+        .header("host", "sts.example.org")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(body.to_string()))
+        .unwrap();
+    let answer = stack.router().oneshot(request).await.unwrap();
+    let status = answer.status().as_u16();
+    let said = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
+    (status, serde_json::from_slice(&said.unwrap()).unwrap())
+}
+
+/// The rows a request for a reset left, once there are `n`.
+async fn resets_asked(stack: &Stack, n: usize) -> Vec<Json> {
+    let settled = async {
+        loop {
+            tokio::task::yield_now().await;
+            let mut rows = stack.audit.list();
+            rows.retain(|row| row.action == "mail.reset-requested");
+            let rows: Vec<Json> = rows
+                .iter()
+                .map(|row| serde_json::to_value(row).unwrap())
+                .collect();
+            if rows.len() >= n {
+                return rows;
+            }
+        }
+    };
+    let rows = tokio::time::timeout(Duration::from_secs(20), settled).await;
+    rows.unwrap()
+}
+
+/// A FORGOTTEN PASSWORD: everybody is told the same, whoever may have a link
+/// has one, and it sets one password and gives no account back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forgotten_password_tells_nobody_who_is_here() {
+    let scratch = Scratch::new("mail-reset");
+    let peer = crate::smtp::tests::peer();
+    let (port, _tasks) = crate::smtp::tests::listening(&peer).await;
+    let ca = scratch.0.join("ca.pem");
+    std::fs::write(&ca, &peer.certificate.cert_pem).unwrap();
+    let mut operator = product(&scratch.0);
+    operator["mail"] = json!({
+        "transport": "smtp", "from": "sts@example.org",
+        "smtpHost": "127.0.0.1", "smtpPort": port, "smtpAuth": "none",
+        "smtpServerName": "localhost", "smtpCaFile": ca,
+        "selfServiceReset": true });
+    operator["security"]["fileRoots"] = json!(scratch.0);
+    let stack = started(operator).await;
+    let code = "ABCDEFGHJK";
+    let hash = sts_crypto::secrets::hash_secret(code, Default::default());
+    let list = json!([{ "hash": hash.unwrap(), "usedAt": 0 }]);
+    let set = json!({ "vault": list.to_string(), "generatedAt": 1 });
+    for name in ["gil", "rae"] {
+        made(&stack, name, json!({}));
+        let codes = vec![set.to_string()];
+        request(&stack, || wrote(&stack, name, "stsBackupCodes", codes));
+    }
+    let (done, _) = users(
+        &stack,
+        json!({ "action": "issue-password-reset",
+                                          "user": "rae" }),
+    );
+    let link = done["resetUrl"].as_str().unwrap();
+    let early = link.rsplit("#token=").next().unwrap().to_string();
+    let (off, why) = users(
+        &stack,
+        json!({ "action": "disable",
+                                           "user": "rae" }),
+    );
+    assert_eq!(off["ok"], true, "{off} {why:?}");
+
+    let ask = |who: &str, address: &str| json!({ "account": who, "address": address, "code": code });
+    let mut told = Vec::new();
+    for asked in [
+        ask("nobody-here", "nobody-here@example.org"),
+        ask("rae", "rae@example.org"),
+        ask("gil", "somebody@elsewhere.example"),
+        ask("gil", "gil@example.org"),
+    ] {
+        told.push(portal(&stack, "forgot-password", &asked).await);
+    }
+    assert_eq!(told[0].0, 200, "{told:?}");
+    assert!(told.iter().all(|one| *one == told[0]), "{told:?}");
+    let rows = resets_asked(&stack, 4).await;
+    let of = |who: &str, outcome: &str| {
+        let is =
+            |row: &&Json| row["target"] == who && row["outcome"] == outcome;
+        rows.iter().filter(is).count()
+    };
+    assert_eq!(of("nobody-here", "refused"), 1, "{rows:?}");
+    assert_eq!(of("rae", "refused"), 1, "{rows:?}");
+    assert_eq!((of("gil", "refused"), of("gil", "success")), (1, 1));
+
+    let sent = outbox(&stack, "gil", "password-reset").await;
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let lines = peer.told.lock().unwrap().join("\n");
+    let mail = lines.replace("=\n", "").replace("=3D", "=");
+    let token = mail
+        .split("#token=")
+        .nth(1)
+        .unwrap_or_else(|| panic!("no link in {mail}"));
+    let token: String = token
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || "-_".contains(*c))
+        .collect();
+    let held = values(&stack, "gil", "stsPasswordResetToken");
+    assert!(!held[0].contains(&token), "a hash alone is stored");
+
+    let sets = |who: &str, token: &str| {
+        json!({ "user": who, "token": token,
+                "password": "Correct-Horse-Battery-7!",
+                "confirm": "Correct-Horse-Battery-7!" })
+    };
+    let path = "reset-password";
+    let (status, no) = portal(&stack, path, &sets("gil", &early)).await;
+    assert_eq!(status, 400, "{no}");
+    let gone = portal(&stack, path, &sets("nobody-here", &early)).await;
+    assert_eq!((status, &no), (gone.0, &gone.1), "one sentence for all");
+    let (status, yes) = portal(&stack, path, &sets("gil", &token)).await;
+    assert_eq!(status, 200, "{yes}");
+    let again = portal(&stack, path, &sets("gil", &token)).await;
+    assert_eq!((again.0, &again.1), (400, &no), "spent");
+
+    // Their link is good, and their account is not back for it.
+    portal(&stack, path, &sets("rae", &early)).await;
+    assert!(stack.signin.signin.credentials.account_disabled("rae"));
+    stack.stop().await;
+}

@@ -34,6 +34,7 @@ use tokio::net::{TcpStream, UdpSocket};
 use tower::ServiceExt;
 
 use crate::stack::Stack;
+use crate::unit_tests::Failing;
 
 mod node_tests;
 
@@ -1156,5 +1157,32 @@ async fn a_door_that_is_closed_says_so() {
         (403, json!("off"))
     );
     assert_eq!(said.header("www-authenticate"), "");
+    stack.stop().await;
+}
+
+/// A TICKET IS SENT IF WHAT WAS WRITTEN FOR IT IS KEPT: where the store does
+/// not take it, the client is told to try again (KDC_ERR_SVC_UNAVAILABLE).
+/// An exchange that writes nothing asks the store for nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_exchange_is_kept_whole_or_answered_as_failed() {
+    let (stack, at) =
+        start(json!({ "persistence": { "atomicUnits": true } })).await;
+    let store = Failing::before(&stack);
+    let realm = "EXAMPLE.COM";
+    let held = signed_in(at, Over::Tcp, realm, "alice").await;
+    // Development makes who and what it is asked for.
+    let newcomer = || as_req(realm, "newcomer", Some(PEOPLE_PASSWORD));
+    let unseen = || tgs_req(&held, realm, &["HTTP", "unseen.example.com"]);
+    store.fails.store(true, Ordering::SeqCst);
+    for request in [newcomer(), unseen()] {
+        let reply = send(at, Over::Tcp, &request).await;
+        assert_eq!(refused(&reply), 29);
+    }
+    signed_in(at, Over::Tcp, realm, "alice").await;
+    store.fails.store(false, Ordering::SeqCst);
+    for request in [newcomer(), unseen()] {
+        let reply = send(at, Over::Tcp, &request).await;
+        assert!(KdcRep::read(&reply).is_ok());
+    }
     stack.stop().await;
 }

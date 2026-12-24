@@ -13,6 +13,7 @@ use axum::body::Body;
 use axum::http::Request;
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
+use sts_core::unit::Ended;
 use tower::ServiceExt as _;
 
 use super::first_start::tests::{product, started, Scratch};
@@ -480,5 +481,27 @@ async fn the_first_policy_is_numbered_when_it_is_asked_for() {
     assert_eq!(first["revision"], 0, "{first}");
     assert_eq!(first["policies"][0]["revision"], Json::Null);
     assert_eq!(numbered(&stack, 0).await, 1);
+    stack.stop().await;
+}
+
+/// A change that is taken back was never one: it takes no number, and the
+/// next that is kept is numbered as if nobody had tried.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_change_that_is_rolled_back_is_not_numbered() {
+    let stack = service(true).await;
+    let first = numbered(&stack, 0).await;
+    let body = |name: &str| json!({ "name": name, "template": "blank" });
+    let tried = act(&stack, "create-from-template", body("taken-back"));
+    let ended = stack.units.run("a test's", tried, |_| false).await;
+    let Ended::RolledBack((status, _, said)) = ended else {
+        panic!("{ended:?}");
+    };
+    assert_eq!(status, 200, "{said}");
+    a_moment(300).await;
+    assert_eq!(numbered(&stack, 0).await, first);
+    act(&stack, "create-from-template", body("kept")).await;
+    assert_eq!(numbered(&stack, first).await, first + 1);
+    let listed = get(&stack, "/policies").await.to_string();
+    assert!(!listed.contains("taken-back"), "{listed}");
     stack.stop().await;
 }
