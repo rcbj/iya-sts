@@ -8023,32 +8023,42 @@ const ENDPOINTS: EndpointEntry[] = [
           '/admin/agent-risk.' },
   { path: '/admin-api/agent-hosts', group: 'Management API',
     name: 'Agent hosts', specs: ['openapi'],
-    what: 'NON-SPEC (#3028). The hosts this realm\'s agents run on ' +
-          'and their session counters. ?host= is one host. Mirrors ' +
-          'GET /admin/agent-hosts.' },
+    what: 'NON-SPEC (#3028). A page of the hosts this realm\'s agents run ' +
+          'on, found by ?q=, and their session counters. ?host= is one ' +
+          'host, with its live sessions and the agents that run on it. ' +
+          'Mirrors GET /admin/agent-hosts.' },
+  { path: '/admin-api/agent-hosts/new', group: 'Management API',
+    name: 'New agent host form', specs: ['openapi'],
+    what: 'NON-SPEC (#3271). What an agent host may be created with, as ' +
+          'JSON: each field of the create and whether the create refuses ' +
+          'without it — the name and an owner are required, the rest are ' +
+          'not. IT CREATES NOTHING: the create is POST ' +
+          '/admin-api/agent-hosts/create. Mirrors GET ' +
+          '/admin/agent-hosts/new.' },
   { path: '/admin-api/agent-hosts/create', group: 'Management API',
     name: 'Create an agent host', specs: ['openapi'],
     effect: 'creates an agent host',
     what: 'NON-SPEC (#3028). An administrator names the owners and ' +
           'operators, each a person or a group in the directory. ' +
-          'Mirrors POST /admin/agent-hosts/create.' },
+          'Mirrors POST /admin/agent-hosts and POST ' +
+          '/admin/agent-hosts/new.' },
   { path: '/admin-api/agent-hosts/update', group: 'Management API',
     name: 'Change an agent host', specs: ['openapi'],
     effect: 'changes an agent host',
     what: 'NON-SPEC (#3028). The last owner cannot be removed. ' +
-          'Mirrors POST /admin/agent-hosts/update.' },
+          'Mirrors POST /admin/agent-hosts.' },
   { path: '/admin-api/agent-hosts/delete', group: 'Management API',
     name: 'Delete an agent host', specs: ['openapi'],
     effect: 'deletes an agent host',
     what: 'NON-SPEC (#3028). Its sessions and holds go with it, ' +
           'and its agents are refused for want of a host. Mirrors ' +
-          'POST /admin/agent-hosts/delete.' },
+          'POST /admin/agent-hosts.' },
   { path: '/admin-api/agent-hosts/end-session', group: 'Management API',
     name: 'End an agent-host session', specs: ['openapi'],
     effect: 'ends one agent-host session',
     what: 'NON-SPEC (#3028). The ended session still counts ' +
           'among the unique sessions. Mirrors POST ' +
-          '/admin/agent-hosts/end-session.' },
+          '/admin/agent-hosts.' },
   { path: '/admin-api/agent-holds', group: 'Management API',
     name: 'Agent holds', specs: ['openapi'],
     what: 'NON-SPEC (#3028). One page of the restriction holds ' +

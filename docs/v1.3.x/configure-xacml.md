@@ -698,7 +698,8 @@ api roles/add-member  '{"role":"DELEGATION_ACTOR","kind":"user","member":"dp-car
   may act for them** writes `stsMayAct` (a **Delegate DN**, empty clears it).
 * For a group: **Protocols → Delegation**, set `delegation.protectedGroups`
   to the group's cn or DN, and click **Save Delegation**. The console's
-  Admin Read and Admin Write rosters are always protected.
+  Admin Read, Admin Write and Security Administrator rosters are always
+  protected.
 
 **API:**
 ```bash

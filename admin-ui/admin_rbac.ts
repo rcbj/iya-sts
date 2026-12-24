@@ -2034,23 +2034,17 @@ class AdminRbac {
   // WHO CAN BE CHOSEN, for the screen's person search (a `<select>` until
   // 2026-09-13; `admin-ui/CLAUDE.md` says why it is a search pane now).
   //
-  // Two sources, unioned, and the difference between them is the difference
-  // this console keeps straight everywhere: the DIRECTORY holds whoever
-  // somebody wrote an entry for, and the console's user list holds whoever has
-  // actually presented a credential. A person can be in either and not the
-  // other, and a picker built from one of them alone would silently refuse to
-  // offer half the people somebody wants to grant a role to.
-  //
-  // It is not a whitelist. A name that is in neither list can still be granted
-  // a role by typing it, because the interesting case for a mock — grant the
-  // role BEFORE the person first signs in, then watch them arrive with it — is
-  // exactly the one that is in neither.
+  // THE DIRECTORY'S PEOPLE, each marked where the console has also seen them
+  // sign in. Until 2026-12-24 a name that had only been SEEN was offered as
+  // well. A role is granted only to a person who exists (STS-ADMIN-0920), so
+  // that offered a control whose one answer is a refusal: a client that got a
+  // token by its own credentials is such a name, and stays one after it is
+  // deleted. The two larger ways of building this list (a register on demand,
+  // a windowed directory) already offered the directory's people alone.
   // ---------------------------------------------------------------------------
   /**
-   * Lists the people who can be chosen on the role screen's search: the union
-   * of the directory's people and the people the console has seen authenticate.
-   *
-   * It is not a whitelist; a name in neither list can still be typed.
+   * Lists the people who can be chosen on the role screen's search: the
+   * directory's, since a role is granted to nobody else.
    * @param seen - the names the console's user list holds
    * @returns one row per name, sorted, marking which source holds it
    */
@@ -2108,7 +2102,12 @@ class AdminRbac {
         add(eq > 0 ? rdn.slice(eq + 1) : '', 'inDirectory');
       });
     }
-    (seen || []).forEach(function (key) { add(key, 'seen'); });
+    (seen || []).forEach(function (key) {
+      if (!directory ||
+          out.has(String(key == null ? '' : key).trim().toLowerCase())) {
+        add(key, 'seen');
+      }
+    });
 
     const rows = Array.from(out.values()).filter(function (row) {
       // A name that cannot be spelt in a DN cannot be granted a role, so

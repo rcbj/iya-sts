@@ -9,7 +9,7 @@
   "expires": "Expiration",
   "reason": "Motif",
   "create": "Enregistrer",
-  "tabs": "{name, select, agents {Agents} delegations {Délégations} holds {Retenues} platforms {Plateformes} standing {Approbations permanentes} risk {Risque} accountability {Responsabilité} other {{name}}}",
+  "tabs": "{name, select, agents {Agents} hosts {Hôtes} delegations {Délégations} holds {Retenues} platforms {Plateformes} standing {Approbations permanentes} risk {Risque} accountability {Responsabilité} other {{name}}}",
   "tab": "{name, select, overview {Aperçu} people {Personnes} credentials {Justificatifs} limits {Ce qu’il peut faire} schemas {Schémas} state {Arrêter et revoir} record {Sessions et audit} other {{name}}}",
   "back": "Tous les agents",
   "newAgent": "Nouvel agent",

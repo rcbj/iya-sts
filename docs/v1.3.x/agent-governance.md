@@ -83,8 +83,18 @@ and suspended agents. A supervisor can
 - place and lift a [hold](agents.md#restriction-holds)
 - do the [periodic review](#periodic-review).
 
-Resuming an agent resumes none of its delegations. The supervisor resumes each
-one that should work again.
+**Resuming an agent brings back neither its credentials nor its delegations.**
+Suspending it suspended them too, and until a credential is activated again
+the agent cannot sign in with it. The supervisor resumes each delegation that
+should work again. A credential is activated by an administrator, or by the
+owner or an operator of the agent with
+[`activateCredential`](agents.md#the-management-api); there is no button for it
+in the portal. For as long as something is suspended, the supervisor's list and
+the agent's page say so beside the state, and the page names the credentials
+and says who can resume each delegation.
+
+A hold can be placed for a suspended agent too: its page shows the hosts of
+its active and its suspended credentials. A revoked credential does not count.
 
 The realm's access-control policy decides each act, and the
 [parameters](agents.md#who-may-administer-an-agent-is-a-policy) of its template

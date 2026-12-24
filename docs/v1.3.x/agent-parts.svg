@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC -->
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1240" width="1400" height="1240"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1420 1264" width="1420" height="1264"
      font-family="Helvetica, Arial, sans-serif" font-size="14" role="img"
      aria-labelledby="title desc">
   <title id="title">How the parts of agent identity work together</title>
-  <desc id="desc">An administrator registers the agent. Alice delegates reading payroll to it for one day and asks it for a summary. The agent calls the payroll tool through a gateway, which speaks MCP. Before anything is read, the gateway or the tool asks Iya-STS over AuthZEN whether it may, and the gateway gets a token for that tool only by OAuth 2.0 Token Exchange. Paying is refused, and so is every call after Alice takes the delegation back.</desc>
+  <desc id="desc">An administrator registers the agent. Alice delegates reading payroll to it for one day and asks it for a summary. The agent calls the payroll tool through a gateway, which speaks MCP. Before anything is read, the gateway or the tool asks Iya-STS over AuthZEN whether it may, and the gateway gets a token for that tool only by OAuth 2.0 Token Exchange. An Agent Supervisor can place a hold that stops it, and a request for approval has to fit its JSON Schema. Paying is refused, and so is every call after Alice takes the delegation back.</desc>
   <style>
     .person { fill: #fdf0dc; stroke: #b9770e; stroke-width: 1.5; }
     .work { fill: #e6f4ea; stroke: #2e7d46; stroke-width: 1.5; }
@@ -26,7 +26,7 @@
     .num { fill: #ffffff; font-weight: bold; font-size: 14px; }
     .small { fill: #ffffff; font-weight: bold; font-size: 12px; }
   </style>
-  <rect width="1400" height="1240" fill="#ffffff"/>
+  <rect width="1420" height="1264" fill="#ffffff"/>
   <text class="title" x="40" y="38">How the parts work together: Alice’s assistant reads payroll</text>
   <rect class="person" x="40" y="70" width="220" height="72" rx="8"/>
   <text class="head" x="150.0" y="96" text-anchor="middle">Administrator</text>
@@ -34,6 +34,11 @@
   <rect class="person" x="320" y="70" width="235" height="72" rx="8"/>
   <text class="head" x="437.5" y="96" text-anchor="middle">Alice</text>
   <text class="text" x="437.5" y="116" text-anchor="middle">the person the agent works for</text>
+  <rect class="person" x="1150" y="70" width="220" height="72" rx="8"/>
+  <text class="head" x="1260.0" y="96" text-anchor="middle">Agent Supervisor</text>
+  <text class="text" x="1260.0" y="116" text-anchor="middle">works in the business</text>
+  <text class="act" x="1386" y="165" text-anchor="end">places and lifts a hold, at any time</text>
+  <text class="spec" x="1386" y="182" text-anchor="end">no standard</text>
   <rect class="work" x="590" y="270" width="220" height="72" rx="8"/>
   <text class="head" x="700.0" y="296" text-anchor="middle">The agent</text>
   <text class="text" x="700.0" y="316" text-anchor="middle">Alice’s assistant</text>
@@ -58,8 +63,8 @@
   <rect class="later" x="515" y="540" width="215" height="110" rx="8"/>
   <text class="q" x="622.5" y="566" text-anchor="middle">Did a person say yes?</text>
   <text class="head" x="622.5" y="590" text-anchor="middle">Approval</text>
-  <text class="text" x="622.5" y="610" text-anchor="middle">only for actions that need</text>
-  <text class="text" x="622.5" y="627" text-anchor="middle">a person’s yes; not here</text>
+  <text class="text" x="622.5" y="610" text-anchor="middle">if an action needs it. What</text>
+  <text class="text" x="622.5" y="627" text-anchor="middle">it asks must fit its schema</text>
   <rect class="part" x="990" y="540" width="205" height="110" rx="8"/>
   <text class="q" x="1092.5" y="566" text-anchor="middle">Is it allowed now?</text>
   <text class="head" x="1092.5" y="590" text-anchor="middle">Policy</text>
@@ -76,7 +81,7 @@
   <text class="text" x="1285.0" y="610" text-anchor="middle">who, for whom,</text>
   <text class="text" x="1285.0" y="627" text-anchor="middle">and what</text>
   <rect class="strip" x="50" y="668" width="1305" height="60" rx="8"/>
-  <text class="text" x="70" y="693">Every answer also depends on:</text><text class="text" x="285" y="693">the session (this one run)  ·  holds (somebody pressed stop)  ·  risk (something looks wrong)</text>
+  <text class="text" x="70" y="693">Every answer also depends on:</text><text class="text" x="285" y="693">the session (this one run)  ·  holds (a supervisor pressed stop)  ·  risk (something looks wrong)</text>
   <text class="text" x="70" y="714">Any one of them can end it, whatever the others say.</text>
   <polyline class="line" points="150,142 150,529"/>
   <polygon class="tip" points="150,540 144,529 156,529"/>
@@ -141,7 +146,10 @@
   <text class="head" x="40" y="1016">And when it should not work</text>
   <text class="text" x="42" y="1044">The assistant tries to pay somebody.</text><text class="no" x="500" y="1044">Refused. Alice only passed on reading.</text>
   <text class="text" x="42" y="1068">Alice takes the delegation back while the assistant is working.</text><text class="no" x="500" y="1068">The next call is refused, even with the token it already has.</text>
-  <text class="text" x="42" y="1092">Somebody places a hold on Alice’s agents at this gateway.</text><text class="no" x="500" y="1092">The next call is refused until the hold is lifted.</text>
-  <text class="text" x="42" y="1116">The gateway or the tool cannot reach Iya-STS.</text><text class="no" x="500" y="1116">Nothing runs.</text>
-  <text class="head" x="40" y="1160">Good to know</text><text class="text" x="42" y="1186">Steps 4 to 8 are as they are with agentgateway, which asks for the decision itself. With the other tested gateways the tool asks.</text><text class="text" x="42" y="1210">With Bifrost and Obot, Alice’s sign-in is for the tool, so there is no exchange in steps 4 and 7.</text>
+  <text class="text" x="42" y="1092">The Agent Supervisor places a hold on Alice’s agents.</text><text class="no" x="500" y="1092">Refused until the hold is lifted.</text>
+  <text class="text" x="42" y="1116">A request for approval does not fit its JSON Schema.</text><text class="no" x="500" y="1116">Refused, before a person is asked.</text>
+  <text class="text" x="42" y="1140">The gateway or the tool cannot reach Iya-STS.</text><text class="no" x="500" y="1140">Nothing runs.</text>
+  <text class="head" x="40" y="1184">Good to know</text><text class="text" x="42" y="1210">Steps 4 to 8 are as they are with agentgateway, which asks for the decision itself. With the other tested gateways the tool asks.</text><text class="text" x="42" y="1234">With Bifrost and Obot, Alice’s sign-in is for the tool, so there is no exchange in steps 4 and 7.</text>
+  <polyline class="line" points="1370,106 1396,106 1396,698 1366,698"/>
+  <polygon class="tip" points="1355,698 1366,692 1366,704"/>
 </svg>

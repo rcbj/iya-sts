@@ -20,6 +20,7 @@
 import WebKit = require('./web_kit');
 import GovernancePage = require('./web_agent_governance');
 import AgentPeople = require('./web_agent_people');
+import AgentHostsPage = require('./web_agent_hosts');
 import DocLinks = require('../common/web_doc_links');
 import HttpStatus = require('../common/http_status');
 
@@ -271,11 +272,12 @@ class AgentsPage {
    * @param sessions - its newest sessions
    * @param schemas - the versions of its schemas
    * @param state - the page's state after a search
+   * @param places - where it runs, or null where that could not be read
    * @returns the HTML
    */
   static detail(t: Json, agent: Json, c: Json, live: Json[] = [],
                 sessions: Json[] = [], schemas: Json = {},
-                state: Json = null): string {
+                state: Json = null, places: Json[] | null = null): string {
     const esc = WebKit.esc;
     const change = agent.lifecycleChange;
     const changeCell = change
@@ -309,6 +311,8 @@ class AgentsPage {
       AgentsPage.row(t.html('consoleAgents.unassessedRisk'),
         agent.unassessedRisk ? '<code>' + esc(agent.unassessedRisk) +
           '</code>' : t.html('consoleAgents.unassessedDefault')) +
+      AgentsPage.row(t.html('consoleAgentHosts.runsOn'),
+        AgentHostsPage.placesOf(t, agent, places, c)) +
       AgentsPage.row(t.html('consoleAgents.risk'),
         '<a href="/admin/agent-risk?agent=' +
         esc(encodeURIComponent(String(agent.id || ''))) + '">' +
@@ -751,7 +755,7 @@ class AgentsPage {
     if (v.agent) {
       return lead + AgentsPage.detail(t, v.agent, c, v.liveDelegations || [],
                                       v.sessions || [], v.schemas || {},
-                                      v.state);
+                                      v.state, v.hosts);
     }
     if (v.found === false) {
       return lead + WebKit.note(t.html('consoleAgents.notFound'));

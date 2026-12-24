@@ -1508,6 +1508,11 @@ class ConsoleRuntime extends SpaClient {
       // one of the console's own form helpers.
       const index = await pendingIndex;
       if (!index || index.status !== HttpStatus.OK) {
+        if (index) {
+          // SAID, as a refused shell is: nothing here left the page on
+          // "Signing in…" for as long as somebody looked at it.
+          this.shellRefusal = { status: index.status, json: index.json };
+        }
         return false;
       }
       this.formTable = WebForms.table(index.json.operations || []);
@@ -4655,7 +4660,19 @@ class ConsoleRuntime extends SpaClient {
         self.route();
       });
     }
-    await this.route();
+    try {
+      await this.route();
+    } catch (e) {
+      // A REQUEST THAT NEVER GOT AN ANSWER (a connection that was closed)
+      // rejects, and the page stood on "Signing in…" saying nothing. A page
+      // that is drawn already stays. Thrown on, so the browser records it.
+      if (!this.drawnAt) {
+        this.drawProblem('The console could not be opened',
+          'A request to this service got no answer (' +
+          String((e && (e as Error).message) || e) + '). Try again.');
+      }
+      throw e;
+    }
   }
 }
 

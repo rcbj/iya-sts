@@ -359,6 +359,8 @@ class AgentsApi {
                 liveDelegations: self.live(String(view.agent.id)),
                 schemas: require('../common/agent_schemas').view(
                   self.deps.loadAgents().one(String(view.agent.id))),
+                hosts: require('../common/agent_question')
+                  .placesOf(String(view.agent.id)),
                 sessions: require('../common/agent_sessions')
                   .recentOf(String(view.agent.id), SESSIONS_MAX)
                   .map(require('./agent_sessions_api').actingIn)

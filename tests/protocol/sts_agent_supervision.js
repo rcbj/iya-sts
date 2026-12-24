@@ -177,6 +177,11 @@ async function suspends(w) {
                                { id: w.agent.id });
   assert.strictEqual(on.status, HttpStatus.OK, on.text);
   await see(w.sue, w);
+  const still = await w.sue.shows('#still-suspended');
+  check('2. a resumed agent whose delegation is still suspended is not ' +
+    'shown as active alone', function () {
+    assert.ok(/still suspended: 1/.test(still), still);
+  });
   const reviewed = await does(w.sue, w, 'review', { answer: 'confirm',
     reason: 'In order' });
   const last = (await kit.call('GET', BASE + '/admin-api/agents?agent=' +

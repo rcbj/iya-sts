@@ -287,6 +287,12 @@ const JOBS = [
   // One realm, which the runner removes when it passed.
   { file: 'sts_agent_holds_console.js',  browser: true, local: true,
     timeoutMs: 600000 },
+  // DIRECTORY → AGENTS → HOSTS (#3271), in Chrome: from an agent whose host
+  // nobody registered to the host, its session, a change and its end.
+  // `local: true`: the page is ours. One realm, which the runner removes
+  // when it passed.
+  { file: 'sts_agent_hosts_console.js',  browser: true, local: true,
+    timeoutMs: 600000 },
   // THE AGENT SUPERVISOR (#3271), in Chrome: two of them suspend, review,
   // quarantine and release an agent and lift a hold in the user portal, and
   // the second of two at once is told who was first. `local: true`: the role

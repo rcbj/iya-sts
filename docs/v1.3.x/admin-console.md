@@ -178,12 +178,12 @@ must also set up a second factor at that first sign-in (see
 possible, and is on you.
 
 **In development mode, until `admin` first signs in to `/admin`, anybody who
-signs in holds both roles**, and every page says so in a banner. Its first
+signs in holds administrator roles**, and every page says so in a banner. Its first
 console sign-in ends that window for everybody who holds no role, which is why
 the screen tells you to grant yourself a role first if you will need the
 console afterwards. `admin.openWhenEmpty` turns the window off. Where no
-bootstrap administrator was seeded, the console is open while *neither* group
-has a member. A deployment whose roster already had members when `admin` was
+bootstrap administrator was seeded, the console is open while *none* of the three
+groups has a member. A deployment whose roster already had members when `admin` was
 first seeded has the window closed at once.
 
 **Product mode never opens that window**, whatever `admin.openWhenEmpty` says —
@@ -1278,7 +1278,7 @@ Three behaviours are the directory being consistent with itself:
   so a script that adds on every run does not fail on its second.
 
 Removing a member is an `ldapmodify`, a SCIM `PATCH`, or **Admin roles** for
-the two role groups; deleting a group is an `ldapdelete` or a SCIM `DELETE`.
+the three groups of the console's roles; deleting a group is an `ldapdelete` or a SCIM `DELETE`.
 
 **Owners.** A group's page has two tabs: **Group**, which is everything
 described above, and **Owners**. A group's owners are its `owner` values

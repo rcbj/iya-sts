@@ -324,9 +324,12 @@ interface ReportOk {
   host: HostReport;
 }
 
-interface ReportsOk {
-  ok: true;
-  hosts: HostReport[];
+/** A live session as the console lists it. */
+interface LiveSession {
+  id: string;
+  how: string;
+  openedAt: string;
+  usedAt: string;
 }
 
 interface SessionReportOk {
@@ -398,13 +401,57 @@ function stewardKey(dn: string): string {
   return String(dn).trim().toLowerCase().replace(/\s*,\s*/g, ',');
 }
 
+/** The index key every host is filed under. */
+const EVERY = 'every';
+
+/** As much of a word as the index files. */
+const WORD_MAX = 24;
+
+/** A word of a name. Han is written without spaces: each sign is one. */
+const WORDS = /\p{sc=Han}|(?:(?!\p{sc=Han})[\p{L}\p{M}\p{N}])+/gu;
+
+/**
+ * The words of a name or of a search, as the index files them.
+ *
+ * @param text - the text
+ * @returns the words
+ */
+function wordsOf(text: string): string[] {
+  // On the path of every index read: no Entering/Leaving pair, which would
+  // drown the log.
+  return (text.normalize('NFKC').toLowerCase().match(WORDS) || [])
+    .map((one) => Array.from(one).slice(0, WORD_MAX).join(''));
+}
+
+/**
+ * The index keys a host is searched by: every beginning of every word of
+ * its name and of its client id.
+ *
+ * @param row - the host
+ * @returns the keys
+ */
+function searchKeys(row: HostRow): string[] {
+  // On the path of every index read: no Entering/Leaving pair, which would
+  // drown the log.
+  const out = new Set<string>();
+  wordsOf(row.displayName + ' ' + row.clientId).forEach(function (word) {
+    let start = '';
+    for (const sign of word) {
+      start += sign;
+      out.add('word:' + start);
+    }
+  });
+  return Array.from(out);
+}
+
 const HOST_ROWS = {
   persist: 'agents.hosts',
   // The id is random and never reused, so a deleted host stays deleted
   // when another node was changing it.
   tombstone: true,
   indexBy: function (row: HostRow): string[] {
-    return (row.clientId ? ['client:' + row.clientId] : [])
+    return [EVERY].concat(searchKeys(row),
+      row.clientId ? ['client:' + row.clientId] : [])
       .concat(row.owners.concat(row.operators).map(function (dn) {
         return 'steward:' + (agentParty.AgentParty.keyOf(dn) ||
           stewardKey(dn));
@@ -2155,21 +2202,75 @@ class AgentHosts {
   }
 
   /**
-   * Every host's counters, oldest host first. A deleted host is not
-   * here. The list is a copy.
+   * The hosts a search finds, from the index alone: no host is read. Each
+   * word of it is the start of a word of a host's name or of its client id;
+   * a whole host id is that host. In the order of the ids, so a page stays
+   * where it was when a host is changed.
    *
-   * @returns `{ ok: true, hosts }`
+   * @param asked - the search; empty is every host
+   * @returns the ids
    */
-  reports(): ReportsOk {
-    const { log } = this.deps;
+  find(asked: unknown): string[] {
+    const { log, hosts } = this.deps;
+    log.debug("Entering AgentHosts.find().");
+    const text = this.text(asked);
+    let out: string[] = [];
+    if (!text) {
+      out = hosts.keys(EVERY);
+    } else if (hosts.get(text)) {
+      out = [text];
+    } else {
+      const keys = Array.from(new Set(wordsOf(text).map((one) =>
+        'word:' + one))).sort((a, b) => hosts.count(a) - hosts.count(b));
+      out = keys.length ? hosts.keys(keys[0]) : [];
+      keys.slice(1).forEach(function (key) {
+        const others = out.length ? new Set(hosts.keys(key)) : new Set();
+        out = out.filter((id) => others.has(id));
+      });
+    }
+    log.debug("Leaving AgentHosts.find(). " + out.length);
+    return out.sort();
+  }
+
+  /**
+   * The counters of some hosts. One that is gone is left out.
+   *
+   * @param ids - the hosts, a page of `find()`
+   * @returns the reports
+   */
+  reports(ids: string[]): HostReport[] {
+    const { log, hosts } = this.deps;
     log.debug("Entering AgentHosts.reports().");
-    const hosts: HostReport[] = [];
-    const self = this;
-    this.deps.hosts.all().forEach(function (row: HostRow): void {
-      hosts.push(self.reportOf(row));
+    const out: HostReport[] = [];
+    ids.forEach((id) => {
+      const row = hosts.get(id);
+      if (row) {
+        out.push(this.reportOf(row));
+      }
     });
-    const out = { ok: true as const, hosts: hosts };
-    log.debug("Leaving AgentHosts.reports(). " + hosts.length);
+    log.debug("Leaving AgentHosts.reports(). " + out.length);
+    return out;
+  }
+
+  /**
+   * One host's live sessions, newest first. A session's id opens nothing:
+   * it is what `endSession()` takes. No token, grant or refresh token is in
+   * the answer.
+   *
+   * @param hostId - the host
+   * @returns the sessions
+   */
+  liveSessions(hostId: string): LiveSession[] {
+    const { log, sessions } = this.deps;
+    log.debug("Entering AgentHosts.liveSessions().");
+    const iso = (at: number): string => new Date(at).toISOString();
+    const out = (sessions.keys('live:' + hostId).map((key) =>
+      sessions.get(key)) as SessionRow[])
+      .filter((row) => !!row && this.isLive(row))
+      .sort((a, b) => b.opened - a.opened || (a.id < b.id ? 1 : -1))
+      .map((row) => ({ id: row.id, how: row.how || '',
+        openedAt: iso(row.opened), usedAt: iso(row.used || row.opened) }));
+    log.debug("Leaving AgentHosts.liveSessions(). " + out.length);
     return out;
   }
 }

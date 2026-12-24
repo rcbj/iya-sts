@@ -599,6 +599,23 @@ async function theWidths(driver, name) {
   log.debug("Leaving theWidths().");
 }
 
+// Chosen on the page: a person's own language goes before the browser's.
+async function inArabic(driver) {
+  log.debug("Entering inArabic().");
+  await openInRealm(driver, "/admin/config");
+  await driver.executeScript(`
+    const list = document.getElementById('console-language');
+    list.value = 'ar';
+    list.dispatchEvent(new Event('change', { bubbles: true }));
+  `);
+  await driver.wait(function () {
+    return driver.executeScript(
+      "return document.documentElement.dir === 'rtl';");
+  }, 20000, "the page was not drawn in Arabic");
+  await waitForDrawn(driver);
+  log.debug("Leaving inArabic().");
+}
+
 function browser(language, width) {
   log.debug("Entering browser(). " + language);
   const options = new chrome.Options();
@@ -673,8 +690,9 @@ async function test() {
     await during("en-US,en", 500, function (driver) {
       return theWidths(driver, "narrow");
     });
-    await during("ar", 1400, function (driver) {
-      return theWidths(driver, "arabic");
+    await during("en-US,en", 1400, async function (driver) {
+      await inArabic(driver);
+      await theWidths(driver, "arabic");
     });
   } finally {
     await api("POST", "/admin-api/users/delete", { user: USER });

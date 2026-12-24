@@ -20477,6 +20477,18 @@ sum. `tests/agent_metrics_nodes.js` runs three processes over one store.
    (`AgentApprovals.ASK_SCOPE`), which is the one that writes it and tells the
    people.
 
+**A page of the hosts reads its own rows and no others (#3271).** `find()`
+answers ids from the register's index, where a host is filed under every
+beginning of every word of its name and its client id, and `reports()` reads
+the ids of the page. That is why a search finds the start of a word and not
+its middle. The agents of a host come from the directory's index
+(`agents.ts`, `running()`): `recordedSlots()` files an agent under each client
+and platform it has an active or suspended credential of, so a listing counts
+and reads a page. `agent_question.ts`'s `placesOf()` is the other direction,
+for an agent's page: `[]` hosts is *not registered*, and null is *could not be
+read*. `liveSessions()` lists a session by its id, a digest that only
+`endSession()` takes.
+
 **ONE HOST A CLIENT, ACROSS NODES.** The index of `agent_hosts.ts` cannot see
 a host another node is making at this moment, so a door calls
 `createClaimed()`, `updateClaimed()` and `deleteClaimed()`, never the plain

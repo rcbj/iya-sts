@@ -68,6 +68,9 @@ const FROM: Record<string, string[]> = {
   review: ['active', 'restricted', 'suspended']
 };
 
+/** An agent in one of these is not stopped as a whole. */
+const RUNNING = Object.freeze(['active', 'restricted']);
+
 const DELEGATION_ACTS = Object.freeze(['suspend', 'resume']);
 
 const HOLD_ACTS = Object.freeze(['place', 'restore']);
@@ -185,6 +188,100 @@ class PortalAgentSupervision {
       state: facts.state, preview: true });
     log.debug("Leaving PortalAgentSupervision.may(). " + yes);
     return yes;
+  }
+
+  /**
+   * The credentials of an agent that are suspended. A resume of the agent
+   * activates none of them.
+   *
+   * @param held - the agent
+   * @returns `{ id, ref, by, at }` of each
+   */
+  private suspendedCredentials(held: Json): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.suspendedCredentials().");
+    const out = this.deps.agents().credentialViews(held)
+      .filter((one: Json) => one.status === 'suspended')
+      .map((one: Json) => {
+        const last = one.history[one.history.length - 1] || {};
+        return { id: one.id, ref: String(one.ref || ''),
+          by: PortalAgentSupervision.nameIn(last.actor || ''),
+          at: String(last.at || '') };
+      });
+    log.debug("Leaving PortalAgentSupervision.suspendedCredentials(). " +
+      out.length);
+    return out;
+  }
+
+  // The delegations to an agent that are not over, or those it passed on.
+  private liveDelegations(id: string, passedOn?: boolean): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.liveDelegations().");
+    const engine = this.deps.delegations();
+    const read = passedOn ? engine.delegatesOf('urn:uuid:' + id)
+      : engine.delegatorsOf('urn:uuid:' + id);
+    if (!read || read.ok !== true) {
+      throw new Error('the delegations of the agent could not be read');
+    }
+    const out = read.relationships.filter((row: Json) =>
+      row.status !== 'revoked' &&
+      !(Date.parse(row.expiresAt) <= Date.now()));
+    log.debug("Leaving PortalAgentSupervision.liveDelegations(). " +
+      out.length);
+    return out;
+  }
+
+  /**
+   * What of an agent is still suspended although the agent is not: its state
+   * alone would say that all of it works.
+   *
+   * @param held - the agent
+   * @param live - its delegations that are not over, where they were read
+   * @returns the credentials, how many delegations to it, and the agents it
+   *   passed one on to; all empty for an agent that is itself stopped
+   */
+  private stillSuspended(held: Json, live?: Json[]): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.stillSuspended().");
+    const runs = RUNNING.indexOf(held.lifecycle) >= 0;
+    const out = { credentials: runs ? this.suspendedCredentials(held) : [],
+      delegations: runs ? (live || this.liveDelegations(held.identifier))
+        .filter((row) => row.status === 'suspended').length : 0,
+      passedOn: runs ? this.liveDelegations(held.identifier, true)
+        .filter((row) => row.status === 'suspended')
+        .map((row) => this.passedTo(row)) : [] };
+    log.debug("Leaving PortalAgentSupervision.stillSuspended().");
+    return out;
+  }
+
+  // The id of the agent a delegation was given to, or ''.
+  private delegateOf(row: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.delegateOf().");
+    const party = this.deps.delegations().AgentDelegations
+      .party(row.delegate);
+    log.debug("Leaving PortalAgentSupervision.delegateOf().");
+    return party && party.kind === 'agent'
+      ? String(party.identity).slice('agent:'.length) : '';
+  }
+
+  // The agent a delegation was passed on to: its page resumes it.
+  private passedTo(row: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSupervision.passedTo().");
+    const id = this.delegateOf(row);
+    const held = this.deps.agents().one(id);
+    log.debug("Leaving PortalAgentSupervision.passedTo().");
+    return { id: id, name: (held && held.displayName) || id };
+  }
+
+  // Who brings a suspended delegation back, where this person does not.
+  private static resumedBy(state: string[]): string {
+    helpers.log.debug("Entering PortalAgentSupervision.resumedBy().");
+    const out = state.indexOf('sponsor-stands') < 0 ? 'sponsor'
+      : (state.indexOf('suspended-in-portal') >= 0 ? 'delegator' : 'another');
+    helpers.log.debug("Leaving PortalAgentSupervision.resumedBy(). " + out);
+    return out;
   }
 
   // An agent as a row, and who put it in the state it is in.
@@ -312,7 +409,8 @@ class PortalAgentSupervision {
     } else {
       rows = (find ? found.slice(from, from + PER_PAGE)
         : agents.waiting(show, from, PER_PAGE).rows)
-        .map((one: Json) => this.rowOf(one));
+        .map((one: Json) => Object.assign(this.rowOf(one),
+          { stillSuspended: this.stillSuspended(one) }));
     }
     log.debug("Leaving PortalAgentSupervision.view(). " + total);
     return { kind: 'supervision', show: show, find: find,
@@ -358,23 +456,20 @@ class PortalAgentSupervision {
       may[act] = FROM[act].indexOf(held.lifecycle) >= 0 &&
         this.may(person, 'agent', id, act, facts);
     });
-    const read = this.deps.delegations().delegatorsOf('urn:uuid:' + id);
-    if (!read || read.ok !== true) {
-      throw new Error('the delegations of the agent could not be read');
-    }
-    const live = read.relationships.filter((row: Json) =>
-      row.status !== 'revoked' &&
-      !(Date.parse(row.expiresAt) <= Date.now()));
+    const live = this.liveDelegations(id);
     const hosts = this.deps.hostsOf(id);
     if (hosts === null) {
       throw new Error('the hosts of the agent could not be read');
     }
     const out = { kind: 'agent', agent: Object.assign(this.rowOf(held),
-      { purpose: held.purpose || '' }), may: may,
+      { purpose: held.purpose || '',
+        stillSuspended: this.stillSuspended(held, live) }), may: may,
     // Theirs in some way: what they stop, somebody else lets go on.
     own: facts.relations.length > 0,
     delegations: live.slice(0, DELEGATIONS_MAX).map((row: Json) => {
       const about = this.delegationFacts(person, row);
+      const mayResume = row.status === 'suspended' && this.may(person,
+        'agent-delegation', row.id, 'resume', about);
       return { id: row.id,
         delegator: PortalAgentSupervision.nameIn(row.delegator),
         status: row.status, operations: row.operations || [],
@@ -382,8 +477,9 @@ class PortalAgentSupervision {
         seen: this.delegationMark(row),
         maySuspend: row.status === 'active' && this.may(person,
           'agent-delegation', row.id, 'suspend', about),
-        mayResume: row.status === 'suspended' && this.may(person,
-          'agent-delegation', row.id, 'resume', about) };
+        mayResume: mayResume,
+        resumedBy: row.status !== 'suspended' ? '' : (mayResume ? 'you'
+          : PortalAgentSupervision.resumedBy(about.state)) };
     }),
     delegationsTotal: live.length,
     hosts: hosts.slice(0, HOSTS_MAX).map((host: string) => {
@@ -414,9 +510,7 @@ class PortalAgentSupervision {
     log.debug("Entering PortalAgentSupervision.delegationFacts().");
     const engine = this.deps.delegations();
     const administration = this.deps.administration();
-    const party = engine.AgentDelegations.party(row.delegate);
-    const agent = party && party.kind === 'agent'
-      ? String(party.identity).slice('agent:'.length) : '';
+    const agent = this.delegateOf(row);
     const from = this.deps.agents().person(String(row.delegator || ''));
     const sponsor = engine.AgentDelegations.party(row.sponsor);
     const state = [String(row.status)];

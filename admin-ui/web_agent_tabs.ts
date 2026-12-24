@@ -27,6 +27,7 @@ type Json = any;
 // The address, and its name in `consoleAgents.tabs`.
 const TABS: [string, string][] = [
   ['/admin/agents', 'agents'],
+  ['/admin/agent-hosts', 'hosts'],
   ['/admin/agent-delegations', 'delegations'],
   ['/admin/agent-holds', 'holds'],
   ['/admin/agent-platforms', 'platforms'],

@@ -2697,6 +2697,51 @@ function people(t, ctx) {
   t.check(WebAnswers.isFieldSearch('/admin/agents', { fgsearch: 'owner' }) &&
     !WebAnswers.isFieldSearch('/admin/agents', { action: 'update' }),
   '9j. a search is told apart from an act');
+  // An agent host's page, and the outside platform's sponsor (#3271).
+  t.equal([WebAnswers.landing('/admin/agent-hosts/new', 'create',
+    { ok: true, host: { id: 'h 1' } }),
+  WebAnswers.landing('/admin/agent-hosts', 'delete', { ok: true },
+                     '/admin/agent-hosts?host=h')].join(' '),
+  '/admin/agent-hosts?host=h+1 /admin/agent-hosts',
+  '9m. a host created is shown, and one deleted leads to the list');
+  const Hosts = require('../admin-ui/web_agent_hosts');
+  const reader = WebKit.context({}, false);
+  const runs = (places, c) => Hosts.placesOf(c.t, { displayName: 'A & B' },
+                                             places, c);
+  const none = [{ kind: 'oauth-client', ref: 'c&1', hosts: [] }];
+  const one = [{ kind: 'oauth-client', ref: 'c', hosts: [
+    { id: 'h', displayName: '<i>' }] }];
+  const said = { none: runs(none, ctx), read: runs(none, reader),
+    unread: runs(null, ctx), one: runs(one, ctx), nowhere: runs([], ctx) };
+  t.check(said.none.indexOf('client=c%261&amp;name=A+%26+B') >= 0 &&
+    said.read.indexOf('href=') < 0 && said.unread.indexOf('href=') < 0 &&
+    said.one.indexOf('?host=h"') >= 0 && said.one.indexOf('<i>') < 0 &&
+    new Set(Object.keys(said).map((key) => said[key])).size === 5,
+  '9n. an agent\'s host, none registered, and one that could not be read ' +
+    'are told apart', JSON.stringify(said));
+  const made = Hosts.newBody({ createFields:
+    require('../admin-core/create_forms').fieldsOf('agentHosts'),
+  state: { draft: { owners: ['uid=o'] }, finds: {} } }, ctx);
+  const boxes = made.match(/<input[^>]* name="owners"[^>]*>/g) || [];
+  t.equal(boxes.map((box) => / required/.test(box)).join(' '), 'true false',
+    '9p. one owner is enough: the box for another is not required');
+  const Platforms = require('../admin-ui/web_agent_platforms');
+  const held = { id: 'p', profile: 'wag', name: 'P', sponsor: 'uid=old',
+                 scopes: ['a', 'b'], status: 'active' };
+  const secure = Object.assign({}, WebKit.context({ platform: 'p' }, true),
+                               { security: true });
+  const form = Platforms.render({ platforms: [held], state: {
+    drafts: { update: { action: 'update', id: 'p', name: 'Typed',
+                        scopes: 'a b c', sponsor: 'uid=new' } },
+    finds: {} } }, secure);
+  t.check(form.indexOf('id="fgq-sponsor"') >= 0 &&
+    form.indexOf('value="uid=new"') >= 0 &&
+    form.indexOf('value="Typed"') >= 0 &&
+    form.indexOf('value="a b c"') >= 0 &&
+    WebAnswers.isFieldSearch('/admin/agent-platforms',
+                             { fgsearch: 'sponsor' }),
+  '9o. the sponsor of an outside platform is searched for, and a search ' +
+    'keeps what was typed', form.slice(0, 600));
   log.debug('Leaving people().');
 }
 
