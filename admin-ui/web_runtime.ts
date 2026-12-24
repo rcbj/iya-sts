@@ -121,9 +121,8 @@ const REFRESH_EARLY = 30;
 const POPUP_STATE_PREFIX = 'popup.';
 const POPUP_CHANNEL = 'sts-console-signin';
 // What a page held when a sign-in had to leave it (#508), kept across the
-// redirect and put back after, for at most RESTORE_MAX_AGE_MS.
+// redirect and put back after (`common/web_page_state.ts`).
 const RESTORE_KEY = 'sts-console-restore';
-const RESTORE_MAX_AGE_MS = 30 * 60 * 1000;
 // What `sendOnce()` answers when the request needs a sign-in first.
 const NEEDS_SIGN_IN = { needsSignIn: true };
 // What it answers for a request the tab's account changed under (#561):
@@ -408,7 +407,7 @@ class ConsoleRuntime extends SpaClient {
     this.env.history.replaceState(null, '', this.prefix + to);
     await this.route();
     // What the page held when the sign-in had to leave it (#508).
-    this.restorePageState();
+    await this.restorePageState();
     // AN ACCOUNT THIS TAB ADDED TO THE BROWSER is announced, so the other
     // tabs' menus are read again (#561); a reload as the same account is
     // not a change.
@@ -486,7 +485,7 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async leaveToSignIn(): Promise<void> {
-    this.savePageState();
+    await this.savePageState();
     await this.beginSignIn(this.hereWithFragment());
   }
 
@@ -620,7 +619,7 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async leaveForStepUp(scope: string, prompt: string): Promise<void> {
-    this.savePageState();
+    await this.savePageState();
     await this.beginSignIn(this.hereWithFragment(), prompt
       ? { scope: scope, prompt: prompt, max_age: '0' } : { scope: scope });
   }
@@ -883,66 +882,16 @@ class ConsoleRuntime extends SpaClient {
 
   // --- what the page held, across a redirect (#508) ------------------------
 
-  // THE THREE BELOW ARE `common/web_page_state.ts`'s SINCE #2220, shared
-  // with the portal and the reports application, which keep their page's
-  // choices across a sign-in that leaves the page too; kept here by name,
-  // as the console's tests call them.
-  /**
-   * Whether a form control's value may be kept across a sign-in.
-   *
-   * @param el - the control
-   * @returns true when it is kept
-   */
-  static keepsField(el: Json): boolean {
-    return WebPageState.keepsField(el);
-  }
-
-  /**
-   * What one form holds, as kept across a sign-in.
-   *
-   * @param form - the form
-   * @param pending - whether it is the form being sent
-   * @returns `{ action, pending, fields }`
-   */
-  static formSnapshot(form: Json, pending: boolean): Json {
-    return WebPageState.formSnapshot(form, pending);
-  }
-
-  /**
-   * Puts kept values back into the forms drawn.
-   *
-   * @param forms - the forms drawn, in document order
-   * @param saved - `formSnapshot()`'s answers, in the same order
-   * @returns `{ restored, unplaced }`, counts of values
-   */
-  static restoreForms(forms: Json[], saved: Json[]): Json {
-    return WebPageState.restoreForms(forms, saved);
-  }
-
+  // The rule is `common/web_page_state.ts`'s; the sentences are here.
   /**
    * Keeps what the page holds in sessionStorage, for after a redirect.
    *
    * @returns nothing
    */
-  savePageState(): void {
-    const doc = this.env.document;
-    if (!this.view || !this.subject || !doc || !doc.querySelectorAll) {
-      return;
-    }
-    const forms = doc.querySelectorAll('form');
-    const kept: Json[] = [];
-    for (let i = 0; i < forms.length; i++) {
-      kept.push(ConsoleRuntime.formSnapshot(forms[i],
-                                            forms[i] === this.submitting));
-    }
-    try {
-      this.env.sessionStorage.setItem(RESTORE_KEY, JSON.stringify({
-        prefix: this.prefix, path: this.here(), subject: this.subject,
-        at: this.env.now ? this.env.now() : Date.now(), forms: kept }));
-    } catch {
-      // NO ROOM, or storage refused: the sign-in still goes, and the page
-      // comes back without what was typed, as it did before #508.
-      return;
+  async savePageState(): Promise<void> {
+    if (this.view) {
+      await WebPageState.save(this.env, RESTORE_KEY, {
+        prefix: this.prefix, path: this.here(), subject: this.subject });
     }
   }
 
@@ -952,23 +901,13 @@ class ConsoleRuntime extends SpaClient {
    *
    * @returns nothing
    */
-  restorePageState(): void {
-    let saved: Json = null;
-    try {
-      saved = JSON.parse(this.env.sessionStorage.getItem(RESTORE_KEY) ||
-                         'null');
-    } catch {
-      // Not JSON: nothing this page kept, and nothing to put back.
-      saved = null;
-    }
-    this.env.sessionStorage.removeItem(RESTORE_KEY);
-    const now = this.env.now ? this.env.now() : Date.now();
-    if (!saved || saved.prefix !== this.prefix ||
-        saved.path !== this.here() ||
-        now - Number(saved.at || 0) > RESTORE_MAX_AGE_MS) {
+  async restorePageState(): Promise<void> {
+    const done = await WebPageState.take(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject });
+    if (done.state === 'none') {
       return;
     }
-    if (!saved.subject || saved.subject !== this.subject) {
+    if (done.state === 'other') {
       // In English where no catalog has it yet (drawReauthBar()).
       const t = this.t;
       this.noteOnPage(kit.warn(t.has('consoleRuntime.otherPerson.typed')
@@ -977,25 +916,15 @@ class ConsoleRuntime extends SpaClient {
           'before was not put back.'));
       return;
     }
-    const doc = this.env.document;
-    const forms = doc && doc.querySelectorAll ? doc.querySelectorAll('form')
-                                              : [];
-    const list: Json[] = [];
-    for (let i = 0; i < forms.length; i++) {
-      list.push(forms[i]);
-    }
-    const done = ConsoleRuntime.restoreForms(list, saved.forms);
-    if (!done.restored && !done.unplaced) {
-      return;
-    }
     // In English where no catalog has it yet (drawReauthBar()).
     const t = this.t;
     const said = t.has('consoleRuntime.restored');
-    this.noteOnPage('<div class="ok">' +
-      (said ? t.html('consoleRuntime.restored')
-            : 'You are signed in again. What you had typed on this page was ' +
-              'put back, and nothing was sent: press the button again to ' +
-              'send it.') +
+    this.noteOnPage('<div class="' + (done.unplaced ? 'err' : 'ok') + '">' +
+      (done.unplaced && !done.restored ? ''
+        : (said ? t.html('consoleRuntime.restored')
+                : 'You are signed in again. What you had typed on this page ' +
+                  'was put back, and nothing was sent: press the button ' +
+                  'again to send it.')) +
       (done.unplaced
         ? (said ? t.html('consoleRuntime.restored.unplaced',
                          { n: done.unplaced })
@@ -1663,7 +1592,7 @@ class ConsoleRuntime extends SpaClient {
       this.openSection = WebNavSections.initial(this.openSection,
         WebShell.sectionKeyOf(shell.sections, active));
     }
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     // THE PAGE FOOTER the shell drew (`common/web_footer.ts`), below the
     // frame and so below the runtime facts at the foot of the card: one
     // footer element, in the console's language. With the version the shell
@@ -1977,7 +1906,7 @@ class ConsoleRuntime extends SpaClient {
   drawProblem(title: string, detail: string, more?: string): void {
     // No tabbed page is drawn, so a fragment change has no trail to redraw.
     this.trailOf = null;
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     const footer = WebFooter.drawnIn(this.env.document, this.t);
     WebSafeDom.render(this.env.document.body,
       '<div class="shell"><div ' +
@@ -2026,7 +1955,7 @@ class ConsoleRuntime extends SpaClient {
       ? '<div id="' + WebShell.ACCOUNTS_ID + '" class="usermenuaccounts">' +
         WebShell.accountItems(this.accounts, this.subject, t) + '</div>'
       : '';
-    this.env.document.title = title + ' — IYA STS admin';
+    this.env.document.title = title + ' — Iya-STS admin';
     const footer = WebFooter.drawnIn(this.env.document, t);
     WebSafeDom.render(this.env.document.body,
       ConsoleRuntime.realmLinks(
@@ -3198,7 +3127,7 @@ class ConsoleRuntime extends SpaClient {
       }
       const publicKey: Json = Object.assign({}, ceremony.options || {});
       publicKey.challenge = WebWebAuthn.bytes(ceremony.challenge);
-      publicKey.rp = publicKey.rp || { id: ceremony.rpId, name: 'Iya STS' };
+      publicKey.rp = publicKey.rp || { id: ceremony.rpId, name: 'Iya-STS' };
       publicKey.user = Object.assign({}, ceremony.user, {
         id: WebWebAuthn.bytes(ceremony.user.id) });
       publicKey.pubKeyCredParams = (publicKey.algorithms || []).map(

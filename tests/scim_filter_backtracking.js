@@ -218,6 +218,42 @@ function childMain() {
       note(r.status === HttpStatus.OK && r.json.totalResults === 1,
            'G3. an ordinary .search still answers',
            r.status + ' ' + r.text.slice(0, 160));
+
+      // H. GROUPED CONDITIONS, AND A BULK WAITING FOR ITSELF (2026-12-22)
+      const grouped = 'userName eq "sb-person" and userName eq "nobody" ' +
+        'and (userName pr or userName eq "sb-client")';
+      r = await scim('GET', '/Users?filter=' + q(grouped));
+      note(r.status === HttpStatus.OK && r.json.totalResults === 0,
+           'H1. A and B and (C or D) returns nobody who fails B',
+           r.status + ' ' + r.text.slice(0, 160));
+      r = await scim('POST', '/Users/.search',
+                     { schemas: [SEARCH], filter: grouped });
+      note(r.status === HttpStatus.OK && r.json.totalResults === 0,
+           'H2. nor does a .search', r.status + ' ' + r.text.slice(0, 160));
+      const coded = async function (label, code, method, p, json) {
+        const since = Date.now() - 1;
+        const res = await scim(method, p, json);
+        const row = audit.list().filter(function (event) {
+          return Number(event.at || 0) >= since && event.errorCode === code;
+        })[0];
+        note(res.status === HttpStatus.BAD_REQUEST && !!row, label,
+             res.status + ' ' + res.text.slice(0, 160));
+      };
+      await coded('H3. a filter that cannot be evaluated is refused',
+                  'STS-SCIM-0094', 'GET', '/Users?filter=' +
+                  q('not (emails[type eq "work"])'));
+      await coded('H4. and a grouped value filter in a PATCH path',
+                  'STS-SCIM-0094', 'PATCH', '/Users/' + q(String(id)),
+                  { schemas: [PATCH], Operations: [{ op: 'remove',
+                    path: 'emails[type eq "work" and primary eq true and ' +
+                          '(value pr or display pr)]' }] });
+      await coded('H5. a Bulk operation naming its own bulkId is refused, ' +
+                  'where it never answered', 'STS-SCIM-0095', 'POST', '/Bulk',
+                  { schemas: [BULK], Operations: [{ method: 'POST',
+                    path: '/Groups', bulkId: 'g1', data: {
+                      schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'],
+                      displayName: 'sb-self',
+                      members: [{ value: 'bulkId:g1' }] } }] });
     });
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify({ findings: findings }));

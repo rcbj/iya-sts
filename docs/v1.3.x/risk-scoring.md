@@ -408,6 +408,14 @@ console, the portal and the reports application are receivers of this
 service's own Shared Signals, so an announcement also reaches their signal
 inboxes.
 
+A change the policy could not decide on, because it does not load or cannot be
+evaluated, or because the store could not be read, stays owed its reactions
+(`STS-RISK-0020` in the log). It is decided again at the person's next
+sign-in (from ten seconds on), and every five minutes by the `risk.owed-reactions` job, which can be
+run at once from the scheduler's page. The policy in force then decides, and
+each reaction is still taken once. By then the person may have signed in again:
+where a sign-in raised the risk, only what began before it is ended.
+
 Like the issuance policy, `risk-response` is an ordinary policy on **XACML →
 Policies**, named by `xacml.riskResponsePolicy`. A realm's own override
 decides for that realm, and disabling the override takes no reaction at all.

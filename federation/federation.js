@@ -631,7 +631,10 @@ function subjectPatternProblem(text) {
     return unsafe;
   }
   try {
-    new RegExp('^(?:' + pattern + ')$');
+    // BY ITSELF FIRST: `a)|(?:b` compiles only inside the anchors, where its
+    // brackets close them and the rest matches anywhere in a value.
+    RegExp(pattern);
+    RegExp('^(?:' + pattern + ')$');
   } catch (e) {
     log.debug("Caught in subjectPatternProblem(): " + ((e && e.message) || e));
     log.debug("Leaving subjectPatternProblem(). It does not compile.");
@@ -3592,6 +3595,26 @@ function create(spec) {
 // promises a list, and the console and an `ldapmodify` then disagree about what
 // the attribute holds.
 // ---------------------------------------------------------------------------
+/**
+ * Says whether a value is an absolute http or https URL: what an address a
+ * browser is sent to has to be, whoever wrote it.
+ *
+ * @param value - the address
+ * @returns whether it is one
+ */
+function isWebAddress(value) {
+  log.debug("Entering isWebAddress().");
+  let web = false;
+  try {
+    web = /^https?:$/.test(new URL(String(value || '').trim()).protocol);
+  } catch (e) {
+    // Not an absolute URL at all.
+    log.debug("Caught in isWebAddress(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving isWebAddress(). " + web);
+  return web;
+}
+
 // The fields a value can be WRONG for: the three subject fields (#109), and
 // the sign-out binding and signature switch (#167). Answers null, or the code,
 // the audit sentence and the message for the caller.
@@ -3627,6 +3650,16 @@ function subjectFieldProblem(field, value) {
                message: 'fedSubjectPattern was not changed: ' + problem +
                         '.' };
     }
+  }
+  // WHERE A PERSON'S BROWSER IS SENT. The sign-in and sign-out put these in
+  // a Location or a form's action, so nothing but a web address is held.
+  if ((field === 'fedSsoUrl' || field === 'fedSloUrl') &&
+      String(value || '').trim() !== '' && !isWebAddress(value)) {
+    log.debug("Leaving subjectFieldProblem(). Not a web address.");
+    return { code: 'STS-FED-0275',
+             why: field + ' is not an absolute http or https URL',
+             message: field + ' is where a person\'s browser is sent, so ' +
+                      'it is an absolute http or https URL.' };
   }
   // A PARTNER'S SIGN-OUT (#167): the binding is one of two, and product
   // mode never accepts an unsigned logout message — so it refuses the switch
@@ -4806,6 +4839,7 @@ module.exports = {
   DEFAULT_SUBJECT_POLICY: DEFAULT_SUBJECT_POLICY,
   subjectPolicyRow: subjectPolicyRow,
   subjectPolicyOf: subjectPolicyOf,
+  isWebAddress: isWebAddress,
   subjectPatternProblem: subjectPatternProblem,
   subjectPatternMatches: subjectPatternMatches,
   SCHEMA: SCHEMA,

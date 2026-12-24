@@ -751,6 +751,14 @@
     "en": "86a8a6e4f0464f5a",
     "text": "ينزّل FIDO MDS3 BLOB من risk.mdsUrl ويستورده عندما يكون رقمه التسلسلي أحدث من النشط — موثَّقًا حتى جذر FIDO، مع فحص إلغاء سلسلته، بموجب قبول مسجَّل لشروط fido-mds3. يوميًا (risk.mdsRefreshS)، وكل ساعة بمجرد أن يتجاوز BLOB النشط nextUpdate الخاص به."
   },
+  "sched.jobs.risk.owed-reactions.title": {
+    "en": "202e6d63e4ab91aa",
+    "text": "استجابات لخطر لا تزال مستحقة"
+  },
+  "sched.jobs.risk.owed-reactions.describe": {
+    "en": "2ecc7ab4ef15c795",
+    "text": "يبتّ من جديد في كل تغيّر في خطر شخص لم تتمكن سياسة الاستجابة للمخاطر أو الوصول المشروط من الرد عليه عند حدوثه، وينفّذ كل استجابة مرة واحدة. ويفعل ذلك تسجيل الدخول التالي للشخص نفسه في وقت أبكر."
+  },
   "sched.jobs.risk.rescore.title": {
     "en": "73f6fff62d4516f9",
     "text": "إعادة فحص مخاطر الجلسات الحية"
@@ -879,6 +887,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "يدوّر سلطة SPIFFE X.509 لنطاق الثقة بمجرد تجاوزها نصف مدة حياتها، وسلطة JWT بمجرد أن يتجاوز عمرها نصف spiffe.caTtl؛ وتبقى القديمة منشورة (spiffe.retainedAuthorities)."
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "شهادات مستمعي SPIFFE"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "يمنح مستمع SPIRE Server API ومستمع Broker API لكل نطاق ثقة في هذه العملية شهادة جديدة متى تجاوزت الشهادة المقدَّمة نصف عمرها، دون إغلاق المستمع."
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "تحديث sigstore TUF"
@@ -918,6 +934,14 @@
   "sched.jobs.ssf.internal-poll.describe": {
     "en": "e68a7ab4fba5e9f4",
     "text": "تجمع وحدة تحكم المسؤول وبوابة المستخدم الخاصتان بهذه الخدمة Security Event Tokens المنتظرة على تدفقاتهما، في كل نطاق ثقة، عبر استطلاع RFC 8936 من /ssf/poll — متحققًا منها ومسجَّلة ويُتصرَّف بناءً عليها ويُقرّ بها (#771)."
+  },
+  "sched.jobs.ssf.owed-signals.title": {
+    "en": "1f3701b1b22afa26",
+    "text": "إشارات مستلمة لم يُبتّ فيها بعد"
+  },
+  "sched.jobs.ssf.owed-signals.describe": {
+    "en": "e0e22f0eadedc18e",
+    "text": "يبتّ من جديد في كل Security Event Token استلمته هذه الخدمة، من نفسها أو من شريك اتحاد، ولم تتمكن سياسة الاستجابة للإشارات من الرد عليه عند وصوله، وينفّذ كل استجابة مرة واحدة."
   },
   "sched.jobs.ssf.stream-maintenance.title": {
     "en": "7b2875452b588faa",

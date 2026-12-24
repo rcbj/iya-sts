@@ -17,7 +17,7 @@
 //      `Location`; `GET /admin-api/pki/run` answers it to `done`, and the
 //      chain in its answer is the one `GET /admin-api/pki` then has;
 //   B. a build refused for what it asks is a 400, with nothing queued;
-//   C. another realm does not have the run (404, STS-PKI-0336);
+//   C. another realm does not have the run (404, STS-PKI-0343);
 //   D. without `async` the answer is 200 with the chain, as it always was;
 //   E. with two-person approval on, `build-scope` with `async` is held (202)
 //      and its approval queues the run.
@@ -113,13 +113,13 @@ async function test() {
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(bad.text), K.shown(bad));
   });
 
-  const foreign = await K.coded(other, "STS-PKI-0336", function () {
+  const foreign = await K.coded(other, "STS-PKI-0343", function () {
     return runOf(other, asked.json.runId);
   });
   check("C. another realm does not have the run", function () {
     assert.strictEqual(foreign.answer.status, HttpStatus.NOT_FOUND,
                        K.shown(foreign.answer));
-    assert.ok(foreign.rose >= 1, "STS-PKI-0336 rows: " + foreign.rose);
+    assert.ok(foreign.rose >= 1, "STS-PKI-0343 rows: " + foreign.rose);
   });
 
   const sync = await ask(realm, { organisation: "Sync " + K.STAMP });

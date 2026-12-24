@@ -2146,7 +2146,7 @@ class PkiAdmin {
         'This realm has no such run. A finished run is kept for a while ' +
         '(scheduler.runHistoryCount, scheduler.runHistoryHours) and then ' +
         'removed; GET /admin-api/pki has the hierarchy as it is.',
-        'STS-PKI-0336');
+        'STS-PKI-0343');
     }
     const params = run.params || {};
     const state = RUN_STATES[run.state] || 'running';

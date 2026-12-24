@@ -822,7 +822,7 @@ class PkiPage {
                       t.text('consolePki.nsCommentTip')),
       self.textField(draft, 'pki_ns_comment', t.text('consolePki.comment'),
                      t.text('consolePki.freeText'),
-                     ' size="40" placeholder="Issued by IYA STS"')));
+                     ' size="40" placeholder="Issued by Iya-STS"')));
 
     cards.push(self.extCard(
       '<strong' + kit.tip(t.text('consolePki.anyOtherTip')) +

@@ -24,7 +24,7 @@
 //      twice while it waits is one run; the sixth waiting is refused
 //      (STS-SCHED-0025);
 //   D. another realm's run, an unknown id and another job's run are not
-//      answered (STS-PKI-0336);
+//      answered (STS-PKI-0343);
 //   E. the scheduler's own Run now refuses the job (STS-SCHED-0005), because
 //      it would pass by two-person approval and a realm administrator's
 //      reach, and the report offers no Run now for it;
@@ -359,12 +359,12 @@ async function sectionReach(t) {
   t.log.info('=== D, E, F, G, H. who may ask, and for what ===');
   const b = bench();
   const none = await b.run(REALM, 'm-nothing');
-  t.check(!none.ok && errorCodes.codeOf(none) === 'STS-PKI-0336',
+  t.check(!none.ok && errorCodes.codeOf(none) === 'STS-PKI-0343',
           'D1. an unknown run is not answered', JSON.stringify(none));
   const asked = await b.act(REALM, { action: 'recertify', async: true,
     useCase: 'jose', privateKeyPem: 'not-for-the-row', requestedBy: 'x' });
   const foreign = await b.run(OTHER, asked.runId);
-  t.check(!foreign.ok && errorCodes.codeOf(foreign) === 'STS-PKI-0336',
+  t.check(!foreign.ok && errorCodes.codeOf(foreign) === 'STS-PKI-0343',
           'D2. nor another realm\'s', JSON.stringify(foreign));
   b.s.register({ id: 'test.other-job', title: 'x', describe: 'x', owner: 'x',
                  kind: 'cluster', scope: 'realm', manualOnly: true,

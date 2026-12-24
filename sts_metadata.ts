@@ -1533,7 +1533,7 @@ const SPECS: Spec[] = [
     coverage: 'partial: Issue, Renew, Validate and Cancel over SOAP 1.1 and ' +
               '1.2. GET /sts/metadata is WSDL 1.1, a port type per trust ' +
               'version, with the credentials as WS-SecurityPolicy; the ' +
-              'credential/token-type pairs are an IYA-STS extension at ' +
+              'credential/token-type pairs are an Iya-STS extension at ' +
               '/sts/metadata/capabilities; WS-MetadataExchange answers at ' +
               '/sts/mex. ' +
               'A WS-Security signature over the Body and the Timestamp is ' +
@@ -8921,7 +8921,7 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/sts/metadata/capabilities', group: 'WS-Trust',
     name: 'WS-Trust token capabilities',
     specs: ['ws-trust'],
-    what: 'An IYA-STS extension (urn:iya-sts:metadata:token-capabilities:1' +
+    what: 'An Iya-STS extension (urn:iya-sts:metadata:token-capabilities:1' +
           '): every credential /sts accepts, every token type it issues, ' +
           'and each pair as supported, conditional or unsupported with ' +
           'its conditions, built from the running settings. Served with ' +
@@ -12690,7 +12690,7 @@ class StsMetadata {
       // The service's own name since the 2026-09-15 rename (it read
       // 'idptools mock Security Token Service', the parent project's), as
       // the OpenAPI documents and the README spell it.
-      service: 'IYA STS — Security Token Service',
+      service: 'Iya-STS — Security Token Service',
       // WHICH BUILD PRODUCED THIS DOCUMENT. The endpoint list below is read
       // from the running router, so it describes the process that answered —
       // and this says which process that was. Downloaded, the two travel

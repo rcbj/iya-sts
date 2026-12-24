@@ -568,6 +568,44 @@ class DevicesAdmin {
   // token), `via` which surface.
   // -------------------------------------------------------------------------
   /**
+   * `action()`, with a registration made under the lock of its key
+   * (`devices.underLock()`): what the management API calls.
+   *
+   * @param body - the action and its fields
+   * @param actor - who pressed it; '' for an API token
+   * @param via - which surface asked
+   * @returns a promise of `action()`'s answer, or the lock's refusal
+   */
+  async actionAsync(body: Json, actor: string, via: string): Promise<Json> {
+    const { log, devices } = this.deps;
+    log.debug("Entering DevicesAdmin.actionAsync().");
+    const b = body || {};
+    const name = String(b.action || '');
+    if (name !== 'create' && name !== 'add-key') {
+      log.debug("Leaving DevicesAdmin.actionAsync(). At once.");
+      return this.action(b, actor, via);
+    }
+    log.debug("Leaving DevicesAdmin.actionAsync(). Under the lock.");
+    return devices.underLock(name === 'create'
+      ? devices.lockedByCreate({ ownerKind: b.ownerKind, owner: b.owner,
+                                 keys: this.keysOf(b) })
+      : devices.lockedByAddKey(String(b.id || b.device || '').trim(),
+                               this.keySpecOf(b)),
+      () => this.action(b, actor, via));
+  }
+
+  // The keys a create names: an array, or the form's one.
+  private keysOf(b: Json): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering DevicesAdmin.keysOf().");
+    log.debug("Leaving DevicesAdmin.keysOf().");
+    return Array.isArray(b.keys)
+      ? b.keys.map((k: Json) => this.keySpecOf(k || {}))
+      : (String(b.keyKind || '').trim() && b.key !== undefined &&
+         String(b.key).trim() !== '' ? [this.keySpecOf(b)] : []);
+  }
+
+  /**
    * Takes one of the list page's actions: create, update, remove, add-key or
    * remove-key.
    *
@@ -596,10 +634,7 @@ class DevicesAdmin {
     let result: Json;
     switch (action) {
       case 'create': {
-        const keys: Json[] = Array.isArray(b.keys)
-          ? b.keys.map((k: Json) => this.keySpecOf(k || {}))
-          : (String(b.keyKind || '').trim() && b.key !== undefined &&
-             String(b.key).trim() !== '' ? [this.keySpecOf(b)] : []);
+        const keys: Json[] = this.keysOf(b);
         result = devices.create({
           label: b.label, ownerKind: b.ownerKind, owner: b.owner,
           platform: b.platform, model: b.model, os: b.os,
@@ -962,6 +997,7 @@ export = {
   listView: slot.forward('listView'),
   newView: slot.forward('newView'),
   action: slot.forward('action'),
+  actionAsync: slot.forward('actionAsync'),
   mdmFeed: slot.forward('mdmFeed'),
   registrationView: slot.forward('registrationView'),
   registrationViewWithStatus: slot.forward('registrationViewWithStatus'),

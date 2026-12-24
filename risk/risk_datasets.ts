@@ -1119,10 +1119,12 @@ class RiskDatasets {
     const refuse = async (code: string, why: string,
                           params?: Json): Promise<Json> => {
       log.debug("Entering refuse(). " + code);
-      await store.beginVersion(meta);
-      await store.finishVersion('', meta.dataset, meta.version, {
-        state: 'refused', rowCount: 0, loadedAt: now(), refusal: why,
-        errorCode: code, parameters: params || {} });
+      // A version already recorded keeps its record: it may be the active one.
+      if (await store.beginVersion(meta)) {
+        await store.finishVersion('', meta.dataset, meta.version, {
+          state: 'refused', rowCount: 0, loadedAt: now(), refusal: why,
+          errorCode: code, parameters: params || {} });
+      }
       log.debug("Leaving refuse().");
       return this.refused(code, why, o, meta.version);
     };
@@ -1392,10 +1394,12 @@ class RiskDatasets {
       : String(o.content);
     const refuse = async (code: string, why: string): Promise<Json> => {
       log.debug("Entering refuse(). " + code);
-      await store.beginVersion(meta);
-      await store.finishVersion('', meta.dataset, meta.version, {
-        state: 'refused', rowCount: 0, loadedAt: now(), refusal: why,
-        errorCode: code });
+      // A version already recorded keeps its record: it may be the active one.
+      if (await store.beginVersion(meta)) {
+        await store.finishVersion('', meta.dataset, meta.version, {
+          state: 'refused', rowCount: 0, loadedAt: now(), refusal: why,
+          errorCode: code });
+      }
       log.debug("Leaving refuse().");
       return this.refused(code, why, o, meta.version);
     };

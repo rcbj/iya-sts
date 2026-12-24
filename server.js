@@ -1433,6 +1433,10 @@ if (useHttps) {
     'the main port (' + PORT + ')');
   require('./common/parser_refusal').install(plainServer,
     'the main port (' + PORT + ')');
+  // Its connection pooling and header bound, as on the HTTPS main port: a
+  // proxy that ends TLS in front of this one forwards the same headers
+  // (#3235).
+  tlsServer.registerHttpListener(plainServer, 'main');
   proxyProtocol.install(plainServer, { label: 'the main port (' + PORT + ')',
                                        channel: 'http' });
   plainServer.listen(PORT, HOST, announce);
