@@ -6208,8 +6208,8 @@
     "text": "Préfixe des noms d’utilisateur fédérés"
   },
   "federation.usernamePrefix|description": {
-    "en": "81424ee1cba2373a",
-    "text": "Placé devant le nom que recherche une confirmation `link-at-first-sign-in`, et le nom que met en correspondance `any-existing`, une fois cette valeur choisie et réduite à la partie qui précède le dernier `@`. VIDE par défaut, de sorte qu’un sujet de partenaire `alice@partner.example` confirme l’`alice` locale. Définissez-le (par exemple `fed-`) lorsque cette recherche ne doit pas rencontrer une personne locale. Une entrée qu’une connexion crée sous `link-at-first-sign-in` ou `jit-namespaced` est `<relationship>~<subject>` dans tous les cas, et ce préfixe ne fait pas partie de ce nom."
+    "en": "cae754eed9206602",
+    "text": "Placé devant le nom que recherche une confirmation `link-at-first-sign-in`, et le nom que met en correspondance `any-existing`, une fois cette valeur choisie et réduite à la partie qui précède le dernier `@`. Une valeur qu’une entrée d’ici porte en entier n’est pas réduite. VIDE par défaut, de sorte qu’un sujet de partenaire `alice@partner.example` confirme l’`alice` locale. Définissez-le (par exemple `fed-`) lorsque cette recherche ne doit pas rencontrer une personne locale. Une entrée qu’une connexion crée sous `link-at-first-sign-in` ou `jit-namespaced` est `<relationship>~<subject>` dans tous les cas, et ce préfixe ne fait pas partie de ce nom."
   },
   "federation.loginButtons|label": {
     "en": "712a94d0c664c839",

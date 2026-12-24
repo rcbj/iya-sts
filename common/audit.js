@@ -3903,9 +3903,7 @@ function authenticationEventsFor(names) {
 // detail.sub or detail.presented is one of the names the caller handed,
 // trimmed and exact. Names are not lower-cased. The summary and the target
 // are not read: the target is a session id, and a sentence that happens to
-// contain the name is not the person. An e-mail is not a name of its own;
-// identityOf() files the local part as the key and keeps the whole address
-// as the presented form, which is already one of the four fields. Inlined
+// contain the name is not the person. Inlined
 // in the filter: it runs once per row of the ring, and an Entering line
 // there would be the log. `since` is a millisecond instant; a finite value
 // above zero keeps rows at or after it. The console's user tab passes none,

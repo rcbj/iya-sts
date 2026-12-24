@@ -2664,6 +2664,10 @@ const JOBS = [
   // refused session answered with the screen (STS-AUTHN-0180).
   { file: 'sts_stable_subject.js', browser: false, local: true,
     optIn: '444' },
+  // #3215: a person is read by the whole name the directory holds, in a
+  // development and a product realm: RFC 7523 and RFC 7522 assertions, the
+  // sign-in screen, sign-out and disable, and SPNEGO between two realms.
+  { file: 'sts_person_name_resolution.js', browser: false, local: true },
   // D12 (#444): session_reauthentication.js — prompt=login keeps the sid,
   // rotates the <sid>.<handle> cookie, keeps refresh tokens in RFC 9700
   // mode, tells CAEP nothing; another person replaces the session.

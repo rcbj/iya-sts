@@ -3729,7 +3729,6 @@ Raised from: kerberos/.
 | `STS-KRB-0279` | A Kerberos ticket was presented before its start time, or carries the INVALID flag. | RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33) |
 | `STS-KRB-0280` | A Kerberos service ticket was refused because its client signed out after it was issued. | RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20) |
 | `STS-KRB-0281` | An S4U2Proxy request was refused: the user its evidence ticket names signed out after that ticket was issued. | RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20) |
-| `STS-KRB-0282` | A ticket sign-in was refused: the ticket is a trusted Kerberos realm's and nobody here is called by its whole principal (product mode, `mode.foldsOutsideNames()`). The person whose name is the part before the @ is somebody else. | HTTP 403 |
 
 ## STS-LDAP
 

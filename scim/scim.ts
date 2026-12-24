@@ -311,7 +311,7 @@ interface ScimDeps {
   baseUrlOf(req: ScimRequest, app?: string): string;
   validation: { checkDocument: Fn };
   config: { value(key: string): any };
-  stats: { recordScim: Fn; identityOf: Fn; scimSnapshot: Fn };
+  stats: { recordScim: Fn; personKeyOf: Fn; scimSnapshot: Fn };
   audit: { audit: Fn };
   directory: Record<'groupsOfUser' | 'resourceIdOfDn' | 'usernameOfEntry' |
                     'claimCreate' | 'readPerson' | 'usersDn' | 'allPersons' |
@@ -3458,13 +3458,13 @@ class Scim {
         'rather than a 404 because the alias is unavailable, not because the ' +
         'resource is missing.'));
     }
-    // Through the identity normalisation every other reader of this directory
-    // uses, so that `alice`, `urn:uuid:<entryUUID>` and `alice@REALM` reach ONE
-    // entry — the same fold recordAuthentication() applies, and the reason this
+    // Through the one resolver every other reader of this directory uses, so
+    // that `alice` and `urn:uuid:<entryUUID>` reach ONE entry and a name with
+    // an '@' reaches the entry that holds it whole (#3215); the reason this
     // is not a lookup by the raw principal. objectFor() then handles all three
     // identity shapes, including the DN of a client certificate and a DID,
     // which a lookup by username could not.
-    const key = stats.identityOf(decision.principal).key || decision.principal;
+    const key = stats.personKeyOf(decision.principal) || decision.principal;
     const located = directory.objectFor(key);
     if (!located || !located.found) {
       log.debug("Leaving Scim.meSubject(). " + key + " has no entry.");

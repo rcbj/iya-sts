@@ -6,10 +6,9 @@
 // ===========================================================================
 // WHO A TRUSTED KERBEROS REALM'S PRINCIPAL IS AT `/authn/spnego`.
 //
-// `bob@PARTNER.COM` over a cross-realm ticket is not this realm's `bob`. In
-// product the door starts a session for nobody but the person whose name is
-// that whole principal, and refuses the rest with STS-KRB-0282. In
-// development it keeps matching the part before the '@'.
+// `bob@PARTNER.COM` over a cross-realm ticket is not this realm's `bob`, in
+// product or in development (#3215): the door signs in the person whose name
+// is that whole principal, or somebody else than `bob`.
 //
 // In process, in a child with the whole stack over HTTP: the ticket's
 // verification is replaced (`spnego_exchange.negotiate()`), because the
@@ -95,16 +94,16 @@ function childMain() {
          'product: this realm\'s own principal is ' +
          'signed in as the person', JSON.stringify(r));
     r = await signIn('sop-bob' + OTHER);
-    note(!r.who && r.status === HttpStatus.FORBIDDEN, 'product: a trusted realm\'s ' +
-         'principal of the same name is refused, and nobody is signed in',
+    note(r.who !== 'sop-bob', 'product: a trusted realm\'s ' +
+         'principal of the same name does not sign that person in',
          JSON.stringify(r));
     r = await signIn('sop-ann' + OTHER);
     note(r.who === 'sop-ann' + OTHER, 'product: a person who is called by ' +
          'the whole principal is signed in', JSON.stringify(r));
     config.clearOverride('global.mode');
     r = await signIn('sop-bob' + OTHER);
-    note(r.who === 'sop-bob', 'development: the part before the @ is still ' +
-         'enough', JSON.stringify(r));
+    note(r.who !== 'sop-bob', 'nor does it in development',
+         JSON.stringify(r));
     fs.writeFileSync(process.env.SOP_OUT, JSON.stringify(findings));
     process.exit(0);
   })().catch(function (e) {

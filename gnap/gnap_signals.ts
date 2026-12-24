@@ -433,6 +433,12 @@ class GnapSignals {
   private holderOf(address: string): string | null {
     const { log, inventedMailOf, loadDirectory, loadRisc } = this.deps;
     log.debug("Entering GnapSignals.holderOf().");
+    const named = helpers.subjectForName(address);
+    if (named) {
+      // Somebody here is called that (#3215).
+      log.debug("Leaving GnapSignals.holderOf(). By the whole name.");
+      return helpers.nameForSubject(named) || address;
+    }
     try {
       const directory = loadDirectory();
       const held = typeof directory.personByMail === 'function'
