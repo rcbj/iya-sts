@@ -113,17 +113,19 @@ impl PivActivity {
     }
 
     fn families(&self) -> Result<Arc<Families>, String> {
-        let held = self.enroll.get().and_then(Weak::upgrade);
-        held.ok_or_else(|| "the enrolment is not running".to_string())
+        self.enroll
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| "the enrolment is not running".to_string())
     }
 
     // `issuerIsPostQuantum()`: the realm's EST issuer as built, or as a
     // build would make it.
-    fn has_pq_issuer(&self) -> bool {
-        let built = self
-            .authority
-            .get()
-            .and_then(|pki| pki.describe_issuer(&realm::current_id(), "est"));
+    fn has_pq_issuer(&self) -> Result<bool, String> {
+        let pki = self.authority.get().ok_or_else(|| {
+            "the certificate authority is not here".to_string()
+        })?;
+        let built = pki.describe_issuer(&realm::current_id(), "est");
         let algorithm = built
             .map(|ca| string_or(ca.get("keyAlg"), ""))
             .filter(|alg| !alg.is_empty())
@@ -131,7 +133,8 @@ impl PivActivity {
                 let set = self.settings.value_of("pki.keyAlgorithm");
                 set.as_str().to_string()
             });
-        is_signing_pq(&sts_pki::x509::details::pqc_of_algorithm(&algorithm))
+        let pqc = sts_pki::x509::details::pqc_of_algorithm(&algorithm);
+        Ok(is_signing_pq(&pqc))
     }
 
     // Why the certificate of one slot is due to be replaced.
@@ -259,7 +262,7 @@ impl Activity for PivActivity {
         // Newest first.
         let held = core.enrolled_of(&Entry::new("person", username));
         let allowed = core.allowed_profiles("est", None);
-        let has_pq_issuer = !held.is_empty() && self.has_pq_issuer();
+        let has_pq_issuer = !held.is_empty() && self.has_pq_issuer()?;
         let named = rules["pivSlots"].as_str().map(str::to_lowercase);
         let is_named = |slot: &str| {
             named.as_deref().is_none_or(|all| {

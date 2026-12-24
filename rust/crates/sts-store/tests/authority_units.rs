@@ -40,8 +40,12 @@ async fn node(engine: Engine, url: &str) -> Arc<Node> {
     let process = process_with(engine.mode(), Some(engine.driver(url)), true);
     process.persistence.start().await.unwrap();
     let sets = process.persistence.key_sets().unwrap();
+    // The slot is empty until the rows are made, and says so.
+    assert!(!sets.holds_authorities());
+    let rows = AuthorityRows::new(Some(sets.clone()), Arc::new(Rules));
+    assert!(sets.holds_authorities());
     Arc::new(Node {
-        rows: AuthorityRows::new(Some(sets), Arc::new(Rules)),
+        rows,
         process,
         row: std::sync::Mutex::new(()),
     })

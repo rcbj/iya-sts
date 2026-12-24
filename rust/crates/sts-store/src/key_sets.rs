@@ -870,6 +870,7 @@ impl KeySets {
         Ok(true)
     }
 
+    // A hot path: a lock taken, and nothing to say about it.
     pub(crate) fn hierarchies(
         &self,
     ) -> MutexGuard<'_, BTreeMap<String, String>> {
@@ -1096,10 +1097,12 @@ impl KeySets {
         serde_json::from_str(&text).map_err(|e| e.to_string())
     }
 
+    // A hot path: a handle copied.
     pub(crate) fn driver(&self) -> Option<Arc<dyn Driver>> {
         self.driver.clone()
     }
 
+    // A hot path: a handle copied.
     pub(crate) fn data_keys(&self) -> Arc<DataKeys> {
         self.keys.clone()
     }

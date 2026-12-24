@@ -195,6 +195,7 @@ fn truthy(v: Option<&Json>) -> bool {
     }
 }
 
+// A hot path: read for every member of every answer.
 pub(crate) fn number(v: Option<&Json>) -> f64 {
     match v {
         Some(Json::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
@@ -203,6 +204,7 @@ pub(crate) fn number(v: Option<&Json>) -> f64 {
     }
 }
 
+// A hot path: as the one above.
 pub(crate) fn num(n: f64) -> Json {
     if n.fract() == 0.0 && n.abs() < 9.0e15 {
         json!(n as i64)

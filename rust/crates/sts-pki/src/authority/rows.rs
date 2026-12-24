@@ -37,9 +37,7 @@ pub trait RowStore: Send + Sync {
     }
     /// Whether the caller's operation has changed the row and is not yet
     /// done.
-    fn changing(&self, _scope: &str) -> bool {
-        false
-    }
+    fn changing(&self, scope: &str) -> bool;
     /// `attachPki(scope, row)`: hold it, and write it where rows persist;
     /// `None` REMOVES it everywhere.
     fn attach(&self, scope: &str, row: Option<&Json>);
@@ -81,6 +79,10 @@ impl RowStore for MemoryRows {
             .unwrap_or_else(PoisonError::into_inner)
             .get(scope)
             .cloned()
+    }
+
+    fn changing(&self, _scope: &str) -> bool {
+        false
     }
 
     fn forget(&self, scope: &str) {

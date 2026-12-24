@@ -153,6 +153,7 @@ impl KeyDoors {
     /// The key a write upgrades, as it is NOW and not as it was at the
     /// proof. Gone or upgraded meanwhile, nothing is written: a key added
     /// in the place of one nobody holds is a registration nobody began.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn upgraded_key(
         &self,
         name: &str,
@@ -680,6 +681,7 @@ impl KeyDoors {
 
     /// The upgrade's part of the new key's row, and the whole set as the
     /// one write leaves it.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn with_upgrade(
         &self,
         name: &str,

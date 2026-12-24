@@ -518,6 +518,7 @@ fn ask(asks: &mpsc::UnboundedSender<Ask>, what: Ask) {
 }
 
 /// What a unit wrote of the hierarchies, where this part is that.
+// A hot path: asked of every part of every unit that commits.
 pub(crate) fn hierarchies_of(
     part: &Arc<dyn Part>,
 ) -> Option<Arc<Staged<Held>>> {
@@ -548,6 +549,15 @@ impl KeySets {
         }
     }
 
+    /// Whether somebody holds the certificate authorities' rows, and so is
+    /// told of one that another process wrote.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn holds_authorities(&self) -> bool {
+        let rows = self.authorities.rows.get();
+        rows.is_some_and(|rows| rows.strong_count() > 0)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn authority_turn(
         &self,
     ) -> tokio::sync::MutexGuard<'_, ()> {
@@ -570,6 +580,7 @@ impl KeySets {
 
     /// The row another process wrote is the stored one now.
     // Called with the turn, from `adopt()`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn authority_heard(&self, scope: &str) {
         let rows = self.authorities.rows.get().and_then(Weak::upgrade);
         let Some(rows) = rows else {

@@ -1708,6 +1708,14 @@ impl Stack {
         if self.oauth.uma.family().is_none() {
             out.push("a person's claims tokens of User-Managed Access");
         }
+        if self.oauth.consent.words.get().is_none() {
+            out.push("a scope's words in the person's language");
+        }
+        // They are made as the stack starts, over a store that keeps keys.
+        let sets = self.persistence.key_sets().filter(|s| s.durable());
+        if sets.is_some_and(|sets| !sets.holds_authorities()) {
+            out.push("a certificate authority changed at another node");
+        }
         out.extend(not_followed(&self.signals));
         out
     }
