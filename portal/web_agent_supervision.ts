@@ -51,19 +51,21 @@ class AgentSupervisionPages {
   }
 
   /**
-   * One act, as a form with a reason and one button.
+   * One act, as a form with a reason and one button. It is sent to the
+   * list's address on both pages, which is the one the operation mirrors;
+   * the page the person is on is drawn again.
    *
    * @param t - the translator
-   * @param page - the page the form is on
    * @param hidden - `on`, `act` and what they are about
    * @param danger - whether it stops something
    * @param extra - further fields, already HTML
    * @returns the HTML
    */
-  static act(t: Json, page: string, hidden: Record<string, string>,
-             danger: boolean, extra?: string): string {
+  static act(t: Json, hidden: Record<string, string>, danger: boolean,
+             extra?: string): string {
     const word = AgentSupervisionPages.word;
-    return '<form method="post" action="' + kit.esc(page) + '" data-act="' +
+    return '<form method="post" action="' +
+      kit.esc(AgentSupervisionPages.LIST) + '" data-act="' +
       kit.esc(hidden.act) + '">' +
       Object.keys(hidden).map(function (name): string {
         return '<input type="hidden" name="' + name + '" value="' +
@@ -146,7 +148,7 @@ class AgentSupervisionPages {
       rows.map(function (row): string[] {
         return [kit.esc(row.name), kit.esc(row.hostName || row.host)]
           .concat(AgentSupervisionPages.cells(row, t), [row.mayRestore
-            ? AgentSupervisionPages.act(t, AgentSupervisionPages.LIST,
+            ? AgentSupervisionPages.act(t,
               { on: 'hold', act: 'restore', id: row.id }, false)
             : word('notYours')]);
       }), t) : AgentSupervisionPages.table(
@@ -204,8 +206,8 @@ class AgentSupervisionPages {
     };
     return '<h3>' + word(t, 'reviewHeading') + '</h3><p class="sub">' +
       word(t, 'reviewLead') + '</p>' + AgentSupervisionPages.act(t,
-      AgentSupervisionPages.ONE, { on: 'agent', act: 'review',
-        id: view.agent.id, seen: view.agent.seen }, false,
+      { on: 'agent', act: 'review', id: view.agent.id,
+        seen: view.agent.seen }, false,
       pick('answer', view.agent.state === 'suspended' ? ['confirm', 'end']
         : ['confirm', 'narrow', 'end'], '',
         kit.esc(view.agent.name)) + rows.map(function (row): string {
@@ -232,12 +234,12 @@ class AgentSupervisionPages {
     const row = AgentDelegationPages.row;
     const act = function (name: string, danger: boolean): string {
       return view.may[name] ? AgentSupervisionPages.act(t,
-        AgentSupervisionPages.ONE, { on: 'agent', act: name, id: agent.id,
-          seen: agent.seen }, danger) : '';
+        { on: 'agent', act: name, id: agent.id, seen: agent.seen },
+        danger) : '';
     };
     const hosts = (view.hosts || []).map(function (one: Json): string {
       return '<h4>' + kit.esc(one.name) + '</h4>' + (one.mayPlace
-        ? AgentSupervisionPages.act(t, AgentSupervisionPages.ONE,
+        ? AgentSupervisionPages.act(t,
           { on: 'hold', act: 'place', host: one.id }, true, '<p><label>' +
           word('holdPerson') + ' <input type="text" name="person" ' +
           'size="30" maxlength="256" autocomplete="off" required>' +
@@ -272,7 +274,7 @@ class AgentSupervisionPages {
         return [kit.esc(one.delegator),
           AgentDelegationPages.values(one.operations, t),
           AgentDelegationPages.status(one.status, t),
-          name ? AgentSupervisionPages.act(t, AgentSupervisionPages.ONE,
+          name ? AgentSupervisionPages.act(t,
             { on: 'delegation', act: name, id: one.id, seen: one.seen },
             name === 'suspend') : ''];
       }), t) +

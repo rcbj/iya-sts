@@ -69,6 +69,13 @@ function personOf(name) {
   return made.dn;
 }
 
+function operations() {
+  log.debug('Entering operations().');
+  log.debug('Leaving operations().');
+  return portal.accountOperations({ BASE: '/account-api',
+                                    PORTAL: '/portal' });
+}
+
 // One operation as the account API calls it: { status, code, body }.
 async function call(operationId, who, input) {
   log.debug('Entering call(). ' + operationId + ' as ' + who);
@@ -315,6 +322,27 @@ async function tooMany(t, cast) {
       operations: ['records.read'], expiresAt: FUTURE });
     return made.ok === true;
   };
+  // A form is sent to the operation that mirrors its address.
+  await act('sue', { on: 'hold', act: 'place', person: 'own',
+                     host: cast.host });
+  const listed = Pages.list((await call('getAgentSupervision', 'sam',
+    { query: { show: 'held' } })).body, { t: T });
+  const mirrors = operations().filter(function (row) {
+    return row.method === 'POST';
+  }).map(function (row) {
+    return row.mirrors;
+  });
+  [['the list', listed], ['an agent\'s page',
+    drawn(await one('sue', cast.agent))]].forEach(function (page) {
+    const posts = (page[1].match(/<form method="post" action="[^"]*"/g) || [])
+      .map(function (form) {
+        return 'POST ' + form.split('"')[3];
+      });
+    t.check(posts.length > 0 && posts.every(function (at) {
+      return mirrors.indexOf(at) >= 0;
+    }), '5a. every form of ' + page[0] + ' has its operation',
+    JSON.stringify([posts, mirrors]));
+  });
   cast.many = agentOf('own', 'own');
   let made = 0;
   while (made < 200 && line(made)) {
