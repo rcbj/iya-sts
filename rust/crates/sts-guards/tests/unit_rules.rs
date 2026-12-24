@@ -73,8 +73,8 @@ const COMMITS: &[&str] = &[
     "crates/sts-core/src/cells.rs|publish|put_all",
     "crates/sts-core/src/unit.rs|commit|publish",
     "crates/sts-store/src/committer.rs|commit|save_together",
-    "crates/sts-store/src/committer.rs|commit|save_together",
     "crates/sts-store/src/committer.rs|halve|save_together",
+    "crates/sts-store/src/committer.rs|save|save_together",
     "crates/sts-store/src/unit_commit.rs|publish_unit|publish",
 ];
 
@@ -142,6 +142,12 @@ const JOBS: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/admin_back_links.rs|job",
         "a page of entries at a time, each a unit of its own",
+    ),
+    (
+        "bins/sts-runtime/src/family_authzen/requests/sweep.rs|job",
+        "each row by an update of its own; it stops when the run is no \
+         longer this node's, and a callback is sent on a background task, \
+         which is settled whatever becomes of the run",
     ),
     (
         "bins/sts-runtime/src/family_gnap.rs|expiry_job",

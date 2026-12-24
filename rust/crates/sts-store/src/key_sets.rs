@@ -772,6 +772,7 @@ impl KeySets {
                 e
             )
         })?;
+        self.keys.load_from(&rows, true).await?;
         let mut loaded = 0;
         for (realm, cipher) in rows {
             if realm.starts_with(DEK_ROW_PREFIX) {

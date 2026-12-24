@@ -82,10 +82,6 @@ macro_rules! not_yet_ported {
         | Operation::UpdateSecretDestination
         | Operation::RemoveSecretDestination
         | Operation::TestSecretDestination
-        | Operation::ApproveAuthzenAccessRequest
-        | Operation::DenyAuthzenAccessRequest
-        | Operation::RevokeAuthzenAccessRequest
-        | Operation::CancelAuthzenAccessRequest
         | Operation::GetPasskeyReport
         | Operation::ExportPasskeyReport
         | Operation::ExportPasskeyAttestationEvidence

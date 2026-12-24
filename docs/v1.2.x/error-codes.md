@@ -540,6 +540,7 @@ Raised from: persistence/.
 | `STS-STORE-0217` | An operation was not committed because another one had changed, and committed first, something it had read and then written. Nothing of it was kept; the client sends it again. The line names the store and the operation. | RFC 9110 section 15.6.4 (503 with Retry-After), or the protocol's own refusal where the operation has one |
 | `STS-STORE-0218` | A job or a background sweep, which belongs to no operation, wrote a key while an operation that wrote it too was being committed. The two were settled as the store declares, or the operation's value stands, and the key is written again. | none — a warning in the log |
 | `STS-STORE-0219` | An operation wrote more keys than one unit of work may hold without declaring its steps. It was committed whole. A defect in this service: a bulk operation commits in steps. | none — an error in the log |
+| `STS-STORE-0222` | A flush or a commit has not ended for a minute. Nothing this process writes is stored until it does, though the process goes on answering. The line says what it waits for: another writer's turn, a data key, or the database. | none — an error in the log |
 
 ## STS-CLUSTER
 

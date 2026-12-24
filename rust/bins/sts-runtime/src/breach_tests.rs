@@ -66,16 +66,22 @@ async fn ranges(peer: Arc<Peer>, asked: Request) -> (u16, String) {
     (peer.status.load(Ordering::SeqCst), lines.join("\r\n"))
 }
 
-struct World {
-    stack: Stack,
-    router: axum::Router,
+pub(crate) struct World {
+    pub(crate) stack: Stack,
+    pub(crate) router: axum::Router,
     peer: Arc<Peer>,
-    token: String,
+    pub(crate) token: String,
     _tasks: tokio::task::JoinSet<()>,
     _place: Scratch,
 }
 
 async fn world(name: &str) -> World {
+    world_with(name, json!({})).await
+}
+
+/// With more of the operator's settings than the test's own.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) async fn world_with(name: &str, more: Json) -> World {
     let place = Scratch::new(name);
     let own = bootstrap(
         &ListenerIdentity {
@@ -123,6 +129,9 @@ async fn world(name: &str) -> World {
         listener.serve(tcp, service).await;
     });
     let mut operator = product(&place.0);
+    for (key, value) in more.as_object().unwrap() {
+        operator[key] = value.clone();
+    }
     operator["risk"] = json!({
         "breachApiUrl": format!("https://127.0.0.1:{port}/range/"),
     });
@@ -196,11 +205,17 @@ fn named(name: &str) -> Json {
 }
 
 impl World {
-    async fn act(&self, path: &str, body: Json) -> (u16, Json) {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn act(&self, path: &str, body: Json) -> (u16, Json) {
         act(&self.router, &self.token, path, body).await
     }
 
-    async fn create(&self, name: &str, password: &str) -> (u16, Json) {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn create(
+        &self,
+        name: &str,
+        password: &str,
+    ) -> (u16, Json) {
         let body = json!({ "username": name, "invent": false,
             "credential": "password", "password": password,
             "attributes": { "cn": name, "sn": name, "givenName": name,
@@ -237,24 +252,26 @@ async fn act(
 
 /// What a browser keeps between the requests of one sign-in, in the realm
 /// whose prefix `at` is.
-pub(super) struct Browser<'a> {
+pub(crate) struct Browser<'a> {
     router: &'a axum::Router,
     at: &'a str,
     jar: BTreeMap<String, String>,
     csrf: String,
     /// The identifier the next request redeems.
     once: Option<String>,
+    step: String,
 }
 
 impl<'a> Browser<'a> {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn new(router: &'a axum::Router, at: &'a str) -> Browser<'a> {
+    pub(crate) fn new(router: &'a axum::Router, at: &'a str) -> Browser<'a> {
         Browser {
             router,
             at,
             jar: BTreeMap::new(),
             csrf: String::new(),
             once: None,
+            step: String::new(),
         }
     }
 
@@ -301,7 +318,7 @@ impl<'a> Browser<'a> {
     /// The password step of a sign-in begun as the portal begins one, or
     /// what the service said instead of beginning it.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) async fn signs_in(
+    pub(crate) async fn signs_in(
         &mut self,
         name: &str,
         password: &str,
@@ -331,6 +348,7 @@ impl<'a> Browser<'a> {
             return (status, answer);
         };
         let id = id.split('&').next().unwrap().to_string();
+        self.step.clone_from(&id);
         self.asks("GET", "/authn/login", "", json!({})).await;
         let step = "/authn-api/pending/-";
         self.asks("GET", step, &id, json!({})).await;
@@ -339,6 +357,17 @@ impl<'a> Browser<'a> {
         self.asks_for_one("signInWithPassword").await;
         let (status, answer, _) = self.asks("POST", &path, &id, body).await;
         (status, answer)
+    }
+
+    /// What the browser holds that nobody else may: its cookies, its CSRF
+    /// token and the last step's handle.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn held(&self) -> Vec<(&'static str, String)> {
+        let cookies = self.jar.values().map(|v| ("cookie", v.clone()));
+        let mut out: Vec<_> = cookies.collect();
+        out.push(("csrf token", self.csrf.clone()));
+        out.push(("handle", self.step.clone()));
+        out
     }
 
     // The identifier of one act, as the page asks for one before it. A

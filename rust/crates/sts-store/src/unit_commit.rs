@@ -95,7 +95,7 @@ impl Committer for Commits {
             {
                 let _turn = persistence.hold_flushes().await;
                 let group = std::mem::take(&mut *me.waiting());
-                persistence.commit_units(group).await;
+                persistence.watched(persistence.commit_units(group)).await;
             }
             told.await.unwrap_or_else(|_| {
                 Err(Refusal::not_stored("the commit was abandoned"))
@@ -200,6 +200,7 @@ impl Persistence {
                 }
             }
             let minted = self.minted();
+            self.flush_waits_for("the turn of the minted rows");
             let _turn = match minted.as_ref() {
                 Some(m) => Some(m.turn().await),
                 None => None,
@@ -259,10 +260,12 @@ impl Persistence {
                 // a whole file has what others sealed as well. The one place
                 // a unit's secret settings are sealed: what is published and
                 // what the shadow compares are not.
+                self.flush_waits_for("the data keys to be stored");
                 let sealed = match keys.settle().await {
                     Ok(()) => self.seal_settings(&mut batch).await,
                     Err(why) => Err(why),
                 };
+                self.flush_waits_for("the store to take the transaction");
                 match sealed {
                     Ok(()) => store.commit(batch, Poison::Refuse).await,
                     Err(why) => Fate::NotStored(StoreError::new(why)),

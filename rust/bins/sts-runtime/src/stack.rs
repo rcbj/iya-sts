@@ -45,6 +45,7 @@ use sts_store::ldif_driver::LdifDriver;
 use sts_store::persistence::{
     MemoryDirectory, Persistence, StoreHooks, StoreMode,
 };
+use sts_store::seq_allocator::SeqAllocator;
 use sts_store::unit_commit::{Commits, UnitCommits};
 use sts_store::Driver;
 
@@ -55,6 +56,15 @@ use crate::store::{
     OriginKeeper, RunsReconcile, RUNS_HANDLE,
 };
 use crate::threads::Threads;
+
+/// The numbers of the audit log's rows.
+struct Numbers(Arc<SeqAllocator>);
+
+impl sts_audit::log::SeqSource for Numbers {
+    fn next(&self, name: &str) -> Option<i64> {
+        self.0.next(name)
+    }
+}
 
 /// Everything the runtime built, held for its lifetime. Later phases read
 /// the fields this one only holds.
@@ -146,6 +156,8 @@ pub struct Stack {
     pub audit: Arc<sts_audit::AuditLog>,
     /// Its two stores, read back into it once the store is open.
     pub audit_ring: Arc<sts_audit::store::StoreRing>,
+    /// What its audit rows and delegations are numbered with.
+    numbers: Arc<SeqAllocator>,
     /// Certificate trust and the one way out (`trust.rs`, `outbound/`).
     pub trust: Arc<crate::trust::Trust>,
     pub(crate) risk: Arc<crate::risk::Risk>,
@@ -519,8 +531,12 @@ impl Stack {
         // change log's.
         let audit_ring =
             sts_audit::store::StoreRing::declare(&lifecycle, &handles);
+        let numbers = SeqAllocator::new(Arc::new(
+            sts_store::windows::StoreWindows::new(&persistence),
+        ));
         let audit = {
             let mut ports = sts_audit::AuditPorts::local(settings.clone());
+            ports.seq = Some(Arc::new(Numbers(numbers.clone())));
             ports.sink = Some(audit_ring.clone());
             ports.replication =
                 Some(Arc::new(sts_audit::store::FanInReplication(Arc::new(
@@ -1176,6 +1192,7 @@ impl Stack {
             sessions: signin.sessions.clone(),
             surfaces: surfaces.shells().surfaces.clone(),
             callbacks: callbacks.clone(),
+            persistence: persistence.clone(),
         }));
         scheduler.register(sts_authn::job::session_expiry_job(
             signin.sessions.clone(),
@@ -1276,6 +1293,7 @@ impl Stack {
         ));
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                numbers: numbers.clone(),
                 node_name: node_name.clone(),
                 signals: signals.clone(),
                 custom: custom.clone(),
@@ -1627,6 +1645,7 @@ impl Stack {
             families,
             audit,
             audit_ring,
+            numbers,
             trust,
             risk: risk.clone(),
         })
@@ -1671,6 +1690,8 @@ impl Stack {
         let realms: Vec<String> =
             self.registry.list().iter().map(|r| r.id.clone()).collect();
         self.audit_ring.restore_into(&self.audit, &realms);
+        // What this node numbers its audit rows and delegations with.
+        self.numbers.start().await?;
         // THE SECRETS EVERY NODE AGREES ON (`clusterSecrets.start()`,
         // after the keystore opens and before anything is served): the
         // pairwise key among them, Node's row read as Node sealed it.

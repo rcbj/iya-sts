@@ -133,7 +133,12 @@ impl Signing {
     }
 
     fn input(&self, header: Map<String, Json>, payload: &Json) -> String {
-        let mut protected = json!({ "alg": self.alg, "kid": self.kid });
+        // In the order Node writes them: `alg`, `typ`, `kid`, the others.
+        let mut protected = json!({ "alg": self.alg });
+        if let Some(typ) = header.get("typ") {
+            protected["typ"] = typ.clone();
+        }
+        protected["kid"] = json!(self.kid);
         for (name, value) in header {
             protected[name] = value;
         }

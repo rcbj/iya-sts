@@ -736,6 +736,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RollbackRiskDataset
         | Operation::AcceptRiskProviderTerms
         | Operation::DeleteRiskDatasetVersion
+        | Operation::ApproveAuthzenAccessRequest
+        | Operation::DenyAuthzenAccessRequest
+        | Operation::RevokeAuthzenAccessRequest
+        | Operation::CancelAuthzenAccessRequest
         | Operation::GetNewDeviceForm => Some(Handler::Family),
         Operation::PostAdminTransactions
         | Operation::PostAdminTransactionsStatus

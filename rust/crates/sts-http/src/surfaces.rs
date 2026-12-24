@@ -123,6 +123,9 @@ pub trait SurfaceGates: Send + Sync {
         surface: &str,
         ask: &Ask<'_>,
     ) -> (String, String, String);
+    /// Whether this process has not been able to store anything for a while:
+    /// its health answer says so, and a balancer sends nobody here.
+    fn stands_still(&self) -> bool;
 }
 
 /// Nothing to ask: no realm chooser, every callback registered, one
@@ -138,6 +141,10 @@ impl SurfaceGates for NoGates {
     }
     fn elsewhere(&self, _: &str, _: &Ask<'_>) -> (String, String, String) {
         Default::default()
+    }
+    // Nothing is stored by whoever has no store.
+    fn stands_still(&self) -> bool {
+        false
     }
 }
 
@@ -933,8 +940,18 @@ impl SurfaceHost {
             .unwrap_or_else(|_| Arc::new(NoGates))
     }
 
-    /// `GET /healthcheck`.
-    fn healthcheck() -> Response {
+    /// `GET /healthcheck`. A service whose writes are not stored any more
+    /// goes on answering, so it says it itself; the log says why
+    /// (STS-STORE-0222).
+    fn healthcheck(&self) -> Response {
+        if self.gates().stands_still() {
+            let mut answer = crate::typed_text(
+                "application/json",
+                "{\"message\":\"Storing nothing\"}",
+            );
+            *answer.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+            return answer;
+        }
         crate::typed_text("application/json", "{\"message\":\"Success\"}")
     }
 
@@ -1063,7 +1080,7 @@ impl Routes for SurfaceHost {
         let m = |pattern: &str| express_match(pattern, path);
         if get {
             if m("/healthcheck").is_some() {
-                return Some(SurfaceHost::healthcheck());
+                return Some(self.healthcheck());
             }
             // A REALM THAT HIDES THE PRODUCT (#3010): a blank page, and
             // the front door's other pieces are not there.
