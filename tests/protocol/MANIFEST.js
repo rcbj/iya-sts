@@ -3362,6 +3362,33 @@ const JOBS = [
   // "no risk".
   { file: 'sts_risk_conditional_access.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444, phase 11): what moves a sign-in's risk, read off the assessment it left: history,
+  // an automated client, refused passwords, the operator's lists, a
+  // fingerprint, WS-Trust's door, the policy's named signals (risk_engine,
+  // risk_decisions, risk_fingerprinting, risk_user_badge).
+  { file: 'sts_risk_signals.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444, phase 11): what a rise in risk leads to: sessions ended, a realm's own
+  // risk-response document, a live session watched and rescored, the console
+  // never locked out (risk_response, risk_decisions I).
+  { file: 'sts_risk_reactions.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444, phase 11): a security key demanded on risk closes the code doors
+  // (risk_key_step_up).
+  { file: 'sts_risk_key_step_up.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444, phase 11): a realm's own administrator and the risk operations
+  // (risk_realm_admin).
+  { file: 'sts_risk_realm_admin.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444, phase 11): the FIDO Metadata Service's BLOB verified, loaded, looked up and
+  // rescored on, under a root of the job's own (risk_mds).
+  { file: 'sts_risk_mds.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444, phase 11): the mail about an unusual sign-in and a refused second factor
+  // (sign_in_alert_mail, second_factor_alert_mail).
+  { file: 'sts_risk_alert_mail.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): what a document says — every condition type, missing facts,
   // modes, windows and networks through simulate, the refusals the job above
   // has not, and a group, a network and a client's own grant at the doors
@@ -3683,6 +3710,10 @@ const LOCAL_HELPERS = [
   // resource-owner harness, entries with gnap_client.js's keys, a
   // resource server introspecting, a scheduler job run and waited for.
   'gnap_wire_kit.js',
+  // D12 (#444, phase 11): a development realm that assesses its sign-ins, a
+  // sign-in from a browser that names itself, the assessment and the
+  // standing it left, the operator's lists, a second factor's step.
+  'risk_wire_kit.js',
   // LOCALISED (#571, rcbj's decision): it signs in at /authn/login, a
   // static surface over /authn-api since #571, through `authn_signin.js`;
   // it was a copy of the parent's (listed in HELPERS until then).
