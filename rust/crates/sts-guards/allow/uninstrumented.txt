@@ -1214,7 +1214,6 @@ crates/sts-store/src/ldif.rs needs_base64
 crates/sts-store/src/ldif.rs to_ldif
 crates/sts-store/src/ldif_driver.rs header_for
 crates/sts-store/src/ldif_driver.rs new
-crates/sts-store/src/minted.rs apply_change
 crates/sts-store/src/minted.rs dirty
 crates/sts-store/src/minted.rs enabled
 crates/sts-store/src/minted.rs end_prefetch

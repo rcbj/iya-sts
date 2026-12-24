@@ -65,7 +65,24 @@ const ORPHAN_GRACE_MS: i64 = 60 * 60 * 1000;
 
 /// A page read ahead: `(handle, realm, key)` to the row, or `None` for
 /// one that is gone.
-type Rows = HashMap<(String, String, String), Option<MintedRow>>;
+type Rows = HashMap<Reference, Option<MintedRow>>;
+
+/// Which stored row: `(handle, realm, key)`, the key as its column has it.
+type Reference = (String, String, String);
+
+fn reference_of(row: &MintedRow) -> Reference {
+    (row.handle.clone(), row.realm.clone(), row.key.clone())
+}
+
+/// What one change of the log names here.
+struct Named {
+    h: Arc<DeclaredHandle>,
+    key: String,
+    origin: String,
+    /// Another process's own row.
+    foreign: bool,
+    reference: Reference,
+}
 
 struct Page {
     /// How often this process had written the store when the page was read:
@@ -1141,7 +1158,7 @@ impl Minted {
         keys: &DataKeys,
         changes: &[&ChangeRow],
     ) -> usize {
-        let mut refs: Vec<(String, String, String)> = Vec::new();
+        let mut refs: Vec<Reference> = Vec::new();
         for change in changes {
             if change.kind != "minted" && change.kind != "minted-own" {
                 continue;
@@ -1169,12 +1186,7 @@ impl Minted {
                 let mut page: Rows =
                     refs.into_iter().map(|r| (r, None)).collect();
                 for row in rows {
-                    let reference = (
-                        row.handle.clone(),
-                        row.realm.clone(),
-                        row.key.clone(),
-                    );
-                    page.insert(reference, Some(row));
+                    page.insert(reference_of(&row), Some(row));
                 }
                 *self
                     .prefetched
@@ -1202,18 +1214,111 @@ impl Minted {
             .unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    pub async fn apply_change(
+    /// Applies what other processes changed: an answer for each change, in
+    /// their order. ONE TURN AND AT THE MOST ONE QUESTION OF THE STORE FOR
+    /// ALL OF THEM, so the caller bounds how many it gives.
+    // Hot path (every run of a page of the log): no span.
+    pub async fn apply_changes(
         &self,
         keys: &DataKeys,
-        change: &ChangeRow,
-    ) -> Result<bool, String> {
+        changes: &[&ChangeRow],
+    ) -> Vec<Result<bool, String>> {
+        let named: Vec<Option<Named>> =
+            changes.iter().map(|c| self.named(keys, c)).collect();
+        if named.iter().all(Option::is_none) {
+            return vec![Ok(false); changes.len()];
+        }
+        // NO FLUSH OF THIS PROCESS FROM THE READ TO THE WRITE: one that
+        // stored a newer row in between had its journal emptied, and the
+        // older row read before it would be put over it.
+        let _turn = self.turn().await;
+        let rows = self.rows_of(named.iter().flatten()).await;
+        let mut answers = Vec::with_capacity(named.len());
+        for one in &named {
+            answers.push(match one {
+                None => Ok(false),
+                Some(one) => match rows.get(&one.reference) {
+                    Some(Ok(row)) => Ok(self.take_change(keys, one, row)),
+                    Some(Err(e)) => Err(e.clone()),
+                    None => Err("the row was not asked for".to_string()),
+                },
+            });
+        }
+        answers
+    }
+
+    /// The rows as they are stored now, under the turn: of the page read
+    /// ahead, where this process has written nothing since, and otherwise
+    /// asked for again, all at once. A question that fails is asked again
+    /// for each by itself, so no row fails for another's sake.
+    async fn rows_of<'n>(
+        &self,
+        named: impl Iterator<Item = &'n Named>,
+    ) -> HashMap<Reference, Result<Option<MintedRow>, String>> {
+        let writes = self.state().writes;
+        let mut rows = HashMap::new();
+        let mut ask: Vec<Reference> = Vec::new();
+        let mut hits = 0;
+        {
+            let page = self
+                .prefetched
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let page = page.as_ref().filter(|page| page.writes == writes);
+            for one in named {
+                let held = page.and_then(|page| page.rows.get(&one.reference));
+                if let Some(row) = held {
+                    hits += 1;
+                    rows.insert(one.reference.clone(), Ok(row.clone()));
+                } else if !ask.contains(&one.reference) {
+                    ask.push(one.reference.clone());
+                }
+            }
+        }
+        self.state().prefetch_hits += hits;
+        if ask.is_empty() {
+            return rows;
+        }
+        match self.driver.read_minted_many(ask.clone()).await {
+            Ok(found) => {
+                rows.extend(ask.into_iter().map(|r| (r, Ok(None))));
+                for row in found {
+                    rows.insert(reference_of(&row), Ok(Some(row)));
+                }
+            }
+            Err(e) if ask.len() == 1 => {
+                let failed = |r| (r, Err(e.to_string()));
+                rows.extend(ask.into_iter().map(failed));
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "persistence: {} minted changes could not be read in one \
+                     round trip ({}); each is read on its own.",
+                    ask.len(),
+                    e
+                );
+                for one in ask {
+                    let read =
+                        self.driver.read_minted_many(vec![one.clone()]).await;
+                    let read = read
+                        .map(|found| found.into_iter().next())
+                        .map_err(|e| e.to_string());
+                    rows.insert(one, read);
+                }
+            }
+        }
+        rows
+    }
+
+    /// What a change names here; `None` for one that is skipped.
+    fn named(&self, keys: &DataKeys, change: &ChangeRow) -> Option<Named> {
         if !change.key.contains('.') {
             tracing::error!(
                 "{}persistence: a minted change names \"{}\", which carries no handle. Skipped.",
                 tag(codes::STS_STORE_0014),
                 change.key
             );
-            return Ok(false);
+            return None;
         }
         let Some((handle, name)) = Minted::parse_change(keys, &change.key)
         else {
@@ -1223,85 +1328,62 @@ impl Minted {
                 tag(codes::STS_STORE_0014),
                 change.key
             );
-            return Ok(false);
+            return None;
         };
-        let Some(h) = self.handles.handle_for(&handle) else {
-            return Ok(false);
-        };
+        let h = self.handles.handle_for(&handle)?;
         let (key, origin) = split_key(&h, &name);
         // Another process's own row goes to the fan-in, never the store.
         let foreign = h.spec.merge == Merge::Own
             && !origin.is_empty()
             && origin != self.origin;
         let column = Minted::key_column_of(keys, &handle, &change.realm, &name);
-        let reference = (handle.clone(), change.realm.clone(), column);
-        // NO FLUSH OF THIS PROCESS FROM THE READ TO THE WRITE: one that
-        // stored a newer row in between had its journal emptied, and the
-        // older row read before it would be put over it.
-        let _turn = self.turn().await;
-        let writes = self.state().writes;
-        let held = self
-            .prefetched
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-            .filter(|page| page.writes == writes)
-            .and_then(|page| page.rows.get(&reference).cloned());
-        let row = match held {
+        Some(Named {
+            h,
+            key,
+            origin,
+            foreign,
+            reference: (handle, change.realm.clone(), column),
+        })
+    }
+
+    /// One change taken in as the store holds it, `None` where it is gone.
+    /// Under the turn its row was read in. Whether it was taken.
+    fn take_change(
+        &self,
+        keys: &DataKeys,
+        one: &Named,
+        row: &Option<MintedRow>,
+    ) -> bool {
+        let (handle, realm, _) = &one.reference;
+        let value = match row {
+            None => None,
             Some(row) => {
-                self.state().prefetch_hits += 1;
-                row
+                let Some(text) = keys.open(&row.body, BODY_LABEL) else {
+                    tracing::warn!(
+                        "{}persistence: another process's \"{}\" row will not open under this key-encryption key. Skipped.",
+                        tag(codes::STS_STORE_0016),
+                        handle
+                    );
+                    return false;
+                };
+                let Ok(value) = serde_json::from_str::<Json>(&text) else {
+                    tracing::warn!(
+                        "{}persistence: another process's \"{}\" row opened and is not JSON. Skipped.",
+                        tag(codes::STS_STORE_0017),
+                        handle
+                    );
+                    return false;
+                };
+                Some(value)
             }
-            None => self
-                .driver
-                .read_minted_many(vec![reference])
-                .await
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .next(),
         };
-        let Some(row) = row else {
-            if foreign {
-                self.fan_in.contribute(
-                    &handle,
-                    &change.realm,
-                    &key,
-                    &origin,
-                    None,
-                );
-            } else {
-                self.take_in(&h, &change.realm, &key, None);
-            }
-            return Ok(true);
-        };
-        let Some(text) = keys.open(&row.body, BODY_LABEL) else {
-            tracing::warn!(
-                "{}persistence: another process's \"{}\" row will not open under this key-encryption key. Skipped.",
-                tag(codes::STS_STORE_0016),
-                handle
-            );
-            return Ok(false);
-        };
-        let Ok(value) = serde_json::from_str::<Json>(&text) else {
-            tracing::warn!(
-                "{}persistence: another process's \"{}\" row opened and is not JSON. Skipped.",
-                tag(codes::STS_STORE_0017),
-                handle
-            );
-            return Ok(false);
-        };
-        if foreign {
-            self.fan_in.contribute(
-                &handle,
-                &change.realm,
-                &key,
-                &origin,
-                Some(value),
-            );
+        if one.foreign {
+            self.fan_in
+                .contribute(handle, realm, &one.key, &one.origin, value);
         } else {
-            self.take_in(&h, &change.realm, &key, Some(value));
+            self.take_in(&one.h, realm, &one.key, value);
         }
-        Ok(true)
+        true
     }
 
     /// What every other process contributed to the `merge: own` stores.

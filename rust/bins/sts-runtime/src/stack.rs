@@ -24,7 +24,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use serde_json::Value as Json;
 use sts_cluster::coordination::{
-    ChangePull, CommitGate, CommitLog, ReadBarrier, Topology,
+    CommitGate, CommitLog, ReadBarrier, Topology,
     READ_BARRIER_TIMEOUT_DEFAULT_MS,
 };
 use sts_cluster::membership::ClusterNode;
@@ -177,33 +177,6 @@ pub struct Stack {
     pub transactions: Arc<sts_transactions::Transactions>,
     /// The TLS listeners, made once the store is open.
     pub listeners: OnceLock<Arc<crate::listeners::Listeners>>,
-}
-
-/// The change-log pull the read barrier waits on: `syncNow()`, a pull that
-/// STARTED after the request was asked about, so every row committed
-/// before it is visible to that pull's snapshots. Not caught up within the
-/// replication's own deadline is said so (`STS-STORE-0039`), and the
-/// barrier asks again until `workers.readBarrierTimeoutMs`.
-struct PersistencePull(Weak<Persistence>);
-
-impl ChangePull for PersistencePull {
-    fn pull(&self) -> BoxFuture<'_, Result<bool, String>> {
-        let p = self.0.upgrade();
-        Box::pin(async move {
-            let Some(p) = p else {
-                return Ok(true);
-            };
-            Ok(match p.sync_now().await {
-                Some(synced) => synced.caught_up || !synced.coordinating,
-                // Nothing to coordinate with: nothing to wait for.
-                None => true,
-            })
-        })
-    }
-
-    fn coordinates(&self) -> bool {
-        self.0.upgrade().is_some_and(|p| p.coordinates())
-    }
 }
 
 /// Where this process's writes are: the directory's generation, and the
@@ -1636,7 +1609,9 @@ impl Stack {
             sts_enroll::wiring::EnrollStack::declare(&lifecycle, &handles);
         let barrier_settings = settings.clone();
         let barrier = ReadBarrier::new(
-            Arc::new(PersistencePull(Arc::downgrade(&persistence))),
+            Arc::new(sts_store::reader_pull::ReaderPull(Arc::downgrade(
+                &persistence,
+            ))),
             Arc::new(move || {
                 let n = barrier_settings
                     .value_of("workers.readBarrierTimeoutMs")

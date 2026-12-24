@@ -2623,6 +2623,32 @@ impl crate::replication::Applier for Persistence {
         })
     }
 
+    fn in_runs(&self, kind: &str) -> bool {
+        matches!(kind, "minted" | "minted-own")
+    }
+
+    fn apply_run<'a>(
+        &'a self,
+        rows: &'a [&'a crate::driver::ChangeRow],
+    ) -> crate::driver::StoreFuture<'a, Vec<StoreResult<()>>> {
+        Box::pin(async move {
+            // A run is of the kinds above, or one row of any other.
+            if let [row] = rows {
+                if !self.in_runs(&row.kind) {
+                    return Ok(vec![self.apply(row).await]);
+                }
+            }
+            let Some(minted) = self.minted() else {
+                return Ok(vec![Ok(()); rows.len()]);
+            };
+            let applied = minted.apply_changes(&self.data_keys(), rows).await;
+            let answer = |one: Result<bool, String>| {
+                one.map(|_| ()).map_err(crate::driver::StoreError::new)
+            };
+            Ok(applied.into_iter().map(answer).collect())
+        })
+    }
+
     fn end_prefetch(&self) {
         if let Some(minted) = self.minted() {
             minted.end_prefetch();
@@ -2650,14 +2676,10 @@ impl crate::replication::Applier for Persistence {
                 "appconfig" => {
                     self.apply_appconfig_change(driver.as_ref()).await
                 }
-                "minted" | "minted-own" => match self.minted() {
-                    Some(minted) => minted
-                        .apply_change(&self.data_keys(), row)
-                        .await
-                        .map(|_| ())
-                        .map_err(crate::driver::StoreError::new),
-                    None => Ok(()),
-                },
+                "minted" | "minted-own" => {
+                    let mut one = self.apply_run(&[row]).await?;
+                    one.pop().unwrap_or(Ok(()))
+                }
                 // Another process made or destroyed a data key: read the
                 // rows again, so what it sealed opens here.
                 "keys"

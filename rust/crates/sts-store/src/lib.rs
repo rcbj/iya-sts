@@ -49,6 +49,7 @@ pub mod model;
 pub mod origin;
 pub mod persistence;
 pub mod postgres;
+pub mod reader_pull;
 pub mod realm_rows;
 pub mod replication;
 pub mod report_artifacts;

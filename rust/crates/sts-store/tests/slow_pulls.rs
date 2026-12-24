@@ -1,0 +1,272 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A NODE THAT TAKES IN WHAT THE OTHERS WRITE MORE SLOWLY THAN USUAL, over a
+//! store that is given and answers after a while:
+//!
+//! * a request that waits for what was committed before it is answered by
+//!   the first pull begun after it, however long a pull takes;
+//! * minted rows are taken in a run at a time, so a node that writes all the
+//!   while does not wait for a flush of its own, and a question of the
+//!   store, at each row;
+//! * a run that cannot be read is read row by row, and none is passed over.
+
+#![allow(clippy::unwrap_used)] // a test file
+
+mod support;
+
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use serde_json::{json, Map, Value as Json};
+use sts_cluster::coordination::ReadBarrier;
+use sts_store::batch::{FlushAnswer, FlushBatch};
+use sts_store::driver::{
+    ChangeLog, ChangeRow, Directory, Driver, MintedRow, StoreError, StoreFuture,
+};
+use sts_store::model::{DirectoryChange, DirectoryOutcome};
+use sts_store::persistence::StoreMode;
+use sts_store::reader_pull::ReaderPull;
+use sts_store::StoredEntry;
+use tokio::time::Instant;
+
+/// The store: each question takes `each`, and the others write `writes` rows
+/// of `kind` before every read of the log.
+struct Given {
+    kind: &'static str,
+    each: Duration,
+    writes: i64,
+    last: AtomicI64,
+    /// The numbers of the entries read, and the questions about minted rows.
+    read: Mutex<Vec<i64>>,
+    questions: AtomicU64,
+    /// A question about more than one minted row is refused.
+    one_by_one: AtomicBool,
+    keys: Mutex<Vec<(String, String)>>,
+}
+
+impl Given {
+    fn new(kind: &'static str, each: u64, writes: i64) -> Arc<Given> {
+        Arc::new(Given {
+            kind,
+            each: Duration::from_millis(each),
+            writes,
+            last: AtomicI64::new(0),
+            read: Mutex::default(),
+            questions: AtomicU64::new(0),
+            one_by_one: AtomicBool::new(false),
+            keys: Mutex::default(),
+        })
+    }
+}
+
+impl ChangeLog for Given {
+    fn origin(&self) -> String {
+        "here".to_string()
+    }
+    fn latest_change_seq(&self) -> StoreFuture<'_, i64> {
+        Box::pin(async { Ok(self.last.load(Ordering::SeqCst)) })
+    }
+    fn changes_since(
+        &self,
+        after: i64,
+        limit: i64,
+    ) -> StoreFuture<'_, Vec<ChangeRow>> {
+        Box::pin(async move {
+            let last = self.last.fetch_add(self.writes, Ordering::SeqCst)
+                + self.writes;
+            let row = |seq: i64| {
+                let name = |of: &str| URL_SAFE_NO_PAD.encode(of);
+                let key = match self.kind {
+                    "minted" => {
+                        let one = format!("row-{seq}");
+                        format!("{}.{}", name("test.flush"), name(&one))
+                    }
+                    _ => seq.to_string(),
+                };
+                ChangeRow {
+                    seq,
+                    origin: "elsewhere".to_string(),
+                    kind: self.kind.to_string(),
+                    realm: "default".to_string(),
+                    key,
+                }
+            };
+            let page = after + 1..=last.min(after + limit);
+            Ok(page.map(row).collect())
+        })
+    }
+    fn changes_at(&self, _seqs: Vec<i64>) -> StoreFuture<'_, Vec<ChangeRow>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn read_entry<'a>(
+        &'a self,
+        _realm: &'a str,
+        key: &'a str,
+    ) -> StoreFuture<'a, Option<StoredEntry>> {
+        Box::pin(async move {
+            tokio::time::sleep(self.each).await;
+            self.read.lock().unwrap().push(key.parse().unwrap());
+            Ok(None)
+        })
+    }
+}
+
+impl Driver for Given {
+    fn change_log(&self) -> Option<&dyn ChangeLog> {
+        Some(self)
+    }
+    fn name(&self) -> &'static str {
+        "given"
+    }
+    fn follow_realms(&self, _: sts_store::realm_rows::RealmsOf) {}
+    fn open(&self) -> StoreFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+    fn close(&self) -> StoreFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+    fn load_directory(&self) -> StoreFuture<'_, Option<Directory>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn load_realms(&self) -> StoreFuture<'_, Option<Vec<Json>>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn load_overrides(&self) -> StoreFuture<'_, Option<Map<String, Json>>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn save_directory<'a>(
+        &'a self,
+        _change: &'a DirectoryChange,
+    ) -> StoreFuture<'a, Vec<DirectoryOutcome>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn save_realms<'a>(&'a self, _rows: &'a [Json]) -> StoreFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+    fn save_overrides<'a>(
+        &'a self,
+        _overrides: &'a Map<String, Json>,
+    ) -> StoreFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+    fn load_keys(&self) -> StoreFuture<'_, Vec<(String, String)>> {
+        Box::pin(async { Ok(self.keys.lock().unwrap().clone()) })
+    }
+    fn save_keys<'a>(
+        &'a self,
+        realm: &'a str,
+        material: &'a str,
+    ) -> StoreFuture<'a, ()> {
+        Box::pin(async move {
+            let row = (realm.to_string(), material.to_string());
+            self.keys.lock().unwrap().push(row);
+            Ok(())
+        })
+    }
+    fn mints(&self) -> bool {
+        self.kind == "minted"
+    }
+    fn save_together<'a>(
+        &'a self,
+        _batch: &'a FlushBatch,
+    ) -> StoreFuture<'a, FlushAnswer> {
+        Box::pin(async {
+            tokio::time::sleep(self.each).await;
+            Ok(FlushAnswer::default())
+        })
+    }
+    fn read_minted_many(
+        &self,
+        refs: Vec<(String, String, String)>,
+    ) -> StoreFuture<'_, Vec<MintedRow>> {
+        Box::pin(async move {
+            self.questions.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(self.each).await;
+            if refs.len() > 1 && self.one_by_one.load(Ordering::SeqCst) {
+                return Err(StoreError::new("too many rows"));
+            }
+            Ok(Vec::new())
+        })
+    }
+}
+
+/// Each pull takes ten seconds and the others never stop writing. The
+/// request may wait for thirty.
+#[tokio::test(start_paused = true)]
+async fn a_request_is_answered_by_the_first_pull_begun_after_it() {
+    let store = Given::new("directory", 500, 20);
+    let p = support::process(StoreMode::Postgres, store.clone());
+    p.persistence.start().await.unwrap();
+    let barrier = ReadBarrier::new(
+        Arc::new(ReaderPull(Arc::downgrade(&p.persistence))),
+        Arc::new(|| 30_000.0),
+    );
+    // One is under way, and proves nothing about what comes after it.
+    let timed = p.persistence.clone();
+    let early = tokio::spawn(async move { timed.pull_changes().await });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let committed = store.last.fetch_add(1, Ordering::SeqCst) + 1;
+    let began = Instant::now();
+    let answer = barrier.wait().await;
+    assert!(answer.is_ok(), "{answer:?} {:?}", barrier.stats());
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(22), "{took:?}");
+    assert!(store.read.lock().unwrap().contains(&committed));
+    assert!(early.await.unwrap().is_ok());
+}
+
+/// Two hundred rows of another node, while this one writes without a pause
+/// and a question of the store takes a tenth of a second.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_writes_all_the_while_takes_in_what_others_wrote() {
+    let store = Given::new("minted", 100, 200);
+    let p = support::process(StoreMode::Postgres, store.clone());
+    p.persistence.start().await.unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let (over, minted) = (done.clone(), p.minted.clone());
+    let persistence = p.persistence.clone();
+    let writes = tokio::spawn(async move {
+        let mut n = 0;
+        while !over.load(Ordering::SeqCst) {
+            n += 1;
+            minted.set("mine", json!({ "n": n }));
+            persistence.flush().await.unwrap();
+        }
+        n
+    });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let began = Instant::now();
+    p.persistence.pull_changes().await.unwrap();
+    let took = began.elapsed();
+    done.store(true, Ordering::SeqCst);
+    let flushes = writes.await.unwrap();
+    assert!(flushes > 5, "it wrote {flushes} times");
+    let questions = store.questions.load(Ordering::SeqCst);
+    assert!(
+        took < Duration::from_secs(4),
+        "{took:?}, {questions} questions"
+    );
+    assert!(questions < 20, "{questions} questions for 200 rows");
+}
+
+/// The others ended three rows this node holds.
+#[tokio::test(start_paused = true)]
+async fn a_run_that_cannot_be_read_is_read_row_by_row() {
+    let store = Given::new("minted", 1, 3);
+    let p = support::process(StoreMode::Postgres, store.clone());
+    p.persistence.start().await.unwrap();
+    let names = ["row-1", "row-2", "row-3"];
+    for name in names {
+        p.minted.set(name, json!({ "held": name }));
+    }
+    p.persistence.flush().await.unwrap();
+    store.one_by_one.store(true, Ordering::SeqCst);
+    p.persistence.pull_changes().await.unwrap();
+    for name in names {
+        assert_eq!(p.minted.get(name), None, "{name}");
+    }
+}

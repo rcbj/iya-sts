@@ -593,11 +593,21 @@ of the state shared by every task.** That replaces the pool:
 
 Together they are read-your-write across nodes. **A barrier that runs out is
 a refusal, never a stale answer** (develop's 057998e08): a pull that did not
-catch up never counts, a reader asks again a round at a time for
-`workers.readBarrierTimeoutMs`, and is then refused `STS-WORKER-0053`. Rust
+catch up never counts, a reader waits for `workers.readBarrierTimeoutMs` in
+all, and is then refused `STS-WORKER-0053`. Rust
 cannot have Node's two stale paths, because there is no "serve from what we
 have" branch and the only thing that satisfies a reader is a caught-up pull
 numbered after it.
+
+**A slow pull costs a reader time, and not its answer**
+(`sts-store/src/reader_pull.rs`, `sts-store/tests/slow_pulls.rs`). The barrier
+asks for one pull for as long as a request may wait, and is told every 4.6
+seconds how far it is. Asking anew every 4.6 seconds would ask each time for a
+pull later still, and while a pull takes longer than that none would ever do.
+**And a pull takes minted rows in a run at a time**, at most 25: one turn
+against this process's own flushes and one question of the store for the run.
+A row by itself waits for a flush and a question each, which on a node that
+writes all the while came to 12 seconds for 347 rows.
 
 **"A store is shared by coordination; a socket, a timer or a listener belongs
 to one process"** becomes `coordination::Topology` (several processes on one

@@ -39,7 +39,7 @@ use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::order::{holding, Placed, Rank};
 
-use crate::driver::{ChangeRow, Driver};
+use crate::driver::{ChangeRow, Driver, StoreResult};
 
 /// Rows per page.
 const PAGE: i64 = 500;
@@ -59,7 +59,9 @@ const PULL_AGAIN: Duration = Duration::from_millis(100);
 /// waits between two.
 const FAILURES: usize = 3;
 const FAILED_WAIT: Duration = Duration::from_millis(500);
-/// Rows applied between two yields of the runtime (`APPLY_YIELD_EVERY`).
+/// Rows applied between two yields of the runtime (`APPLY_YIELD_EVERY`), and
+/// the most that are applied in one run: a flush of this process waits for
+/// one run.
 const APPLY_YIELD_EVERY: usize = 25;
 
 /// Where one pull's time went (`pullCost`): the parts add up to its
@@ -251,6 +253,27 @@ pub trait Applier: Send + Sync {
         _rows: &'a [&'a ChangeRow],
     ) -> crate::driver::StoreFuture<'a, ()> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// Whether rows of this kind are given to [`Applier::apply_run`], as
+    /// many as follow one another, and not one at a time.
+    fn in_runs(&self, _kind: &str) -> bool {
+        false
+    }
+
+    /// Applies rows that follow one another: an answer for each, in their
+    /// order.
+    fn apply_run<'a>(
+        &'a self,
+        rows: &'a [&'a ChangeRow],
+    ) -> crate::driver::StoreFuture<'a, Vec<StoreResult<()>>> {
+        Box::pin(async move {
+            let mut answers = Vec::with_capacity(rows.len());
+            for row in rows {
+                answers.push(self.apply(row).await);
+            }
+            Ok(answers)
+        })
     }
 
     /// Forgets what [`Applier::prefetch`] read.
@@ -560,11 +583,28 @@ impl Replication {
                 c.preparing = None;
             });
         }
-        for (i, row) in wanted.iter().copied().enumerate() {
+        let mut rest = wanted.as_slice();
+        let mut since_turn = 0;
+        while let Some(row) = rest.first().copied() {
+            // MINTED ROWS ARE MOST OF THE LOG, and a row applied by itself
+            // waits for a flush of this process and may ask the store: on a
+            // node that writes all the while, a page of hundreds took ten
+            // seconds and more, and every reader waited for it.
+            let together = match applier.in_runs(&row.kind) {
+                true => rest
+                    .iter()
+                    .take(APPLY_YIELD_EVERY)
+                    .take_while(|r| applier.in_runs(&r.kind))
+                    .count(),
+                false => 1,
+            };
+            let (run, after) = rest.split_at(together);
+            rest = after;
             // A TURN OF THE RUNTIME every APPLY_YIELD_EVERY rows, as Node
             // yields its event loop, and timed: what other work held this
             // thread meanwhile is the turn's time.
-            if i > 0 && i % APPLY_YIELD_EVERY == 0 {
+            if since_turn + run.len() > APPLY_YIELD_EVERY {
+                since_turn = 0;
                 let at = Instant::now();
                 self.cost(|c| c.turning = Some(at));
                 tokio::task::yield_now().await;
@@ -576,14 +616,20 @@ impl Replication {
                     c.turning = None;
                 });
             }
+            since_turn += run.len();
             let since = Instant::now();
             self.cost(|c| {
                 c.current = Some((row.kind.clone(), row.key.clone(), since))
             });
-            let applied = in_time(&row.kind, applier.apply(row)).await;
+            let applied = in_time(&row.kind, applier.apply_run(run)).await;
             self.cost(|c| {
-                *c.kind_ms.entry(row.kind.clone()).or_default() +=
-                    ms_since(since);
+                // A run's time is each kind's by how many rows it had.
+                let spent = ms_since(since);
+                let of = run.len() as u64;
+                for (n, row) in (0u64..).zip(run) {
+                    *c.kind_ms.entry(row.kind.clone()).or_default() +=
+                        spent * (n + 1) / of - spent * n / of;
+                }
                 c.current = None;
             });
             let applied = match applied {
@@ -593,7 +639,11 @@ impl Replication {
                     return Err(late);
                 }
             };
-            if let Err(e) = applied {
+            let answers = applied.unwrap_or_else(|e| vec![Err(e); run.len()]);
+            for (row, applied) in run.iter().zip(answers) {
+                let Err(e) = applied else {
+                    continue;
+                };
                 tracing::error!(
                     "{}persistence: a \"{}\" change for \"{}\" in realm \"{}\" could not be applied: {}. The rest of \
                      the page is unaffected.",
@@ -667,7 +717,8 @@ impl Replication {
             return Ok(());
         }
         let need = self.state().pulls_started;
-        let deadline = tokio::time::Instant::now() + limit;
+        let began = tokio::time::Instant::now();
+        let deadline = began + limit;
         let mut why = Behind::Reading;
         loop {
             if self.state().last_completed_start_no > need {
@@ -675,11 +726,11 @@ impl Replication {
             }
             let me = self.clone();
             let pull = tokio::spawn(async move { me.pull_past(need).await });
-            match tokio::time::timeout_at(deadline, pull).await {
-                Ok(Ok(Ok(()))) => continue,
-                Ok(Ok(Err(e))) => why = Behind::Failed(e),
-                Ok(Err(e)) => why = Behind::Failed(e.to_string()),
-                Err(_late) => break,
+            match self.waited_for(pull, began, deadline).await {
+                Some(Ok(Ok(()))) => continue,
+                Some(Ok(Err(e))) => why = Behind::Failed(e),
+                Some(Err(e)) => why = Behind::Failed(e.to_string()),
+                None => break,
             }
             if !rests(deadline).await {
                 break;
@@ -699,6 +750,34 @@ impl Replication {
             self.cost_text()
         );
         Err(why)
+    }
+
+    /// The pull's end, or `None` at `deadline`. Whoever waits long hears every
+    /// SYNC_DEADLINE how far the pull is, and goes on waiting.
+    async fn waited_for<T>(
+        &self,
+        mut pull: tokio::task::JoinHandle<T>,
+        began: tokio::time::Instant,
+        deadline: tokio::time::Instant,
+    ) -> Option<Result<T, tokio::task::JoinError>> {
+        loop {
+            let look = tokio::time::Instant::now() + SYNC_DEADLINE;
+            let until = look.min(deadline);
+            if let Ok(end) = tokio::time::timeout_at(until, &mut pull).await {
+                return Some(end);
+            }
+            if until == deadline {
+                return None;
+            }
+            let highest = self.highest();
+            tracing::warn!(
+                "persistence: a read barrier has waited {} ms and waits on, \
+                 at {highest}: no change pull started after it has completed \
+                 yet.{}",
+                began.elapsed().as_millis(),
+                self.cost_text()
+            );
+        }
     }
 
     /// Caught up before this process serves anything, however long that
