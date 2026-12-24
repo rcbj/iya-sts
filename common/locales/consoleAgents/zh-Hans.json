@@ -59,7 +59,7 @@
   "state": "{state, select, pending {待处理} active {活动} suspended {已暂停} quarantined {隔离中} restricted {受限} expired {已过期} revoked {已撤销} terminated {已终止} other {{state}}}",
   "credentialState": "{state, select, active {活动} inactive {未激活} suspended {已暂停} expired {已过期} revoked {已撤销} other {{state}}}",
   "approvalPolicy": "长期批准策略",
-  "approvalPolicyHelp": "<a href=\"/admin/xacml/policies\">XACML 的策略页面</a>上某个已启用条目的名称。留空即为 <code>agent-approval</code>。",
+  "approvalPolicyHelp": "XACML 的策略页面上某个已启用条目的名称。留空即为 <code>agent-approval</code>。",
   "setApprovalPolicy": "使用此策略",
   "unassessedRisk": "尚无人评估时的风险",
   "unassessedDefault": "以领域设置为准",

@@ -59,7 +59,7 @@
   "state": "{state, select, pending {nakabinbin} active {aktibo} suspended {suspendido} quarantined {naka-quarantine} restricted {limitado} expired {expired na} revoked {binawi} terminated {winakasan} other {{state}}}",
   "credentialState": "{state, select, active {aktibo} inactive {hindi aktibo} suspended {suspendido} expired {expired na} revoked {binawi} other {{state}}}",
   "approvalPolicy": "Patakaran sa nakatayong pag-apruba",
-  "approvalPolicyHelp": "Ang pangalan ng isang naka-enable na entry sa <a href=\"/admin/xacml/policies\">pahina ng mga patakaran ng XACML</a>. Kapag blangko, <code>agent-approval</code> ang gagamitin.",
+  "approvalPolicyHelp": "Ang pangalan ng isang naka-enable na entry sa pahina ng mga patakaran ng XACML. Kapag blangko, <code>agent-approval</code> ang gagamitin.",
   "setApprovalPolicy": "Gamitin ang patakarang ito",
   "unassessedRisk": "Panganib habang wala pang nagtatasa rito",
   "unassessedDefault": "ayon sa realm",

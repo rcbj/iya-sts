@@ -59,7 +59,7 @@
   "state": "{state, select, pending {लंबित} active {सक्रिय} suspended {निलंबित} quarantined {क्वारंटीन में} restricted {प्रतिबंधित} expired {अवधि समाप्त} revoked {निरस्त} terminated {समाप्त किया गया} other {{state}}}",
   "credentialState": "{state, select, active {सक्रिय} inactive {निष्क्रिय} suspended {निलंबित} expired {अवधि समाप्त} revoked {निरस्त} other {{state}}}",
   "approvalPolicy": "स्थायी अनुमोदन नीति",
-  "approvalPolicyHelp": "<a href=\"/admin/xacml/policies\">XACML के नीतियाँ पृष्ठ</a> पर किसी सक्षम प्रविष्टि का नाम। खाली का अर्थ <code>agent-approval</code> है।",
+  "approvalPolicyHelp": "XACML के नीतियाँ पृष्ठ पर किसी सक्षम प्रविष्टि का नाम। खाली का अर्थ <code>agent-approval</code> है।",
   "setApprovalPolicy": "इस नीति का उपयोग करें",
   "unassessedRisk": "जब तक किसी ने आकलन नहीं किया, तब तक का जोखिम",
   "unassessedDefault": "रीयल्म के अनुसार",

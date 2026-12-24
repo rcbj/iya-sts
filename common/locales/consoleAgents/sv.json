@@ -59,7 +59,7 @@
   "state": "{state, select, pending {väntande} active {aktiv} suspended {avstängd} quarantined {i karantän} restricted {begränsad} expired {utgången} revoked {återkallad} terminated {avslutad} other {{state}}}",
   "credentialState": "{state, select, active {aktiv} inactive {inaktiv} suspended {avstängd} expired {utgången} revoked {återkallad} other {{state}}}",
   "approvalPolicy": "Policy för stående godkännanden",
-  "approvalPolicyHelp": "Namnet på en aktiverad post på <a href=\"/admin/xacml/policies\">XACML:s policysida</a>. Tomt betyder <code>agent-approval</code>.",
+  "approvalPolicyHelp": "Namnet på en aktiverad post på XACML:s policysida. Tomt betyder <code>agent-approval</code>.",
   "setApprovalPolicy": "Använd den här policyn",
   "unassessedRisk": "Risk så länge ingen har bedömt den",
   "unassessedDefault": "enligt sfären",

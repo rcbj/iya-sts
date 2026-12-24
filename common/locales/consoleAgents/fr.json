@@ -59,7 +59,7 @@
   "state": "{state, select, pending {en attente} active {actif} suspended {suspendu} quarantined {en quarantaine} restricted {restreint} expired {expiré} revoked {révoqué} terminated {terminé} other {{state}}}",
   "credentialState": "{state, select, active {actif} inactive {inactif} suspended {suspendu} expired {expiré} revoked {révoqué} other {{state}}}",
   "approvalPolicy": "Politique d’approbation permanente",
-  "approvalPolicyHelp": "Le nom d’une entrée activée de la <a href=\"/admin/xacml/policies\">page Politiques de XACML</a>. Vide équivaut à <code>agent-approval</code>.",
+  "approvalPolicyHelp": "Le nom d’une entrée activée de la page Politiques de XACML. Vide équivaut à <code>agent-approval</code>.",
   "setApprovalPolicy": "Utiliser cette politique",
   "unassessedRisk": "Risque tant que personne ne l’a évalué",
   "unassessedDefault": "selon le domaine",

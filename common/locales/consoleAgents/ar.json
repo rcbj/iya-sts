@@ -59,7 +59,7 @@
   "state": "{state, select, pending {بانتظار التفعيل} active {نشط} suspended {معلّق} quarantined {في الحجر} restricted {مقيّد} expired {منتهي الصلاحية} revoked {مُبطَل} terminated {مُنهى} other {{state}}}",
   "credentialState": "{state, select, active {نشطة} inactive {غير نشطة} suspended {معلّقة} expired {منتهية الصلاحية} revoked {مُبطلة} other {{state}}}",
   "approvalPolicy": "سياسة الموافقة الدائمة",
-  "approvalPolicyHelp": "اسم إدخال مُفعّل في <a href=\"/admin/xacml/policies\">صفحة سياسات XACML</a>. وتركه فارغًا يعني <code>agent-approval</code>.",
+  "approvalPolicyHelp": "اسم إدخال مُفعّل في صفحة سياسات XACML. وتركه فارغًا يعني <code>agent-approval</code>.",
   "setApprovalPolicy": "استخدام هذه السياسة",
   "unassessedRisk": "المخاطر ما دام لم يقيّمه أحد",
   "unassessedDefault": "كما يحدده النطاق",
