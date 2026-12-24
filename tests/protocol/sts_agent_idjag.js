@@ -89,7 +89,8 @@ async function setUp() {
   state.outside = platforms.issuer('https://login-' + STAMP +
     '.example.com');
   state.holder = platforms.issuer('holder');
-  // Also for its own address: a token it means to exchange is for itself.
+  // Also for its own address: the token it exchanges again is for itself,
+  // in the one session that was opened for that address.
   state.agent = await world.agent('desk', true);
   state.own = 'https://' + state.agent.client + '.example.com';
   state.agent.delegation = (await kit.delegate(BASE, world.dn,
@@ -224,7 +225,7 @@ async function issued() {
     grant_type: exchanges.EXCHANGE, subject_token: mine.json.access_token,
     subject_token_type: exchanges.TYPE + 'access_token',
     requested_token_type: exchanges.TYPE + 'refresh_token',
-    resource: state.world.audience, scope: state.world.scope },
+    resource: state.own, scope: 'openid' },
   undefined, { DPoP: state.holder.proof(TARGET) });
   const after = exchanges.issued(later)
     ? exchanges.claimsOf(later.json.access_token) : null;
