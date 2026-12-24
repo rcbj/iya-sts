@@ -5,7 +5,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
@@ -174,7 +173,7 @@ async fn beside_node() -> Option<(crate::stack::Stack, String)> {
                 "persistence": { "mode": engine, "databaseUrl": url,
                                  "databaseTlsRejectUnauthorized": false,
                                  "atomicUnits": atomic, "dataDir": dir } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();

@@ -43,6 +43,12 @@ fn every_service_a_test_builds_is_given_it() {
                 read(&path, found);
             } else if path.extension().is_some_and(|e| e == "rs") {
                 let text = std::fs::read_to_string(&path).unwrap();
+                // A comment between the arguments ends no statement.
+                let code: Vec<&str> = text
+                    .lines()
+                    .filter(|line| !line.trim_start().starts_with("//"))
+                    .collect();
+                let text = code.join("\n");
                 let bare = text.split("Settings::new(").skip(1).any(|made| {
                     let made = made.split(';').next().unwrap_or("");
                     !made.contains("dials_nobody()")
