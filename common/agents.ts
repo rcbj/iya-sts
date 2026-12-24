@@ -1173,9 +1173,11 @@ class Agents {
    * Duplicates after resolution collapse.
    *
    * @param form - the body
+   * @param current - the stored list, whose members may be sent back as
+   *   they are, also one who is not in the directory any more
    * @returns the distinguished names, or a rejection
    */
-  takeOperators(form: Json): CapOk | CapNo {
+  takeOperators(form: Json, current: string[] = []): CapOk | CapNo {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.takeOperators().");
     if (!Agents.present(form, 'operators')) {
@@ -1196,7 +1198,8 @@ class Agents {
         log.debug("Leaving Agents.takeOperators(). Rejected.");
         return { ok: false };
       }
-      const found = this.principal(item.trim());
+      const found = current.indexOf(item.trim()) >= 0
+        ? { kind: 'person', dn: item.trim() } : this.principal(item.trim());
       if ((found.kind !== 'person' && found.kind !== 'group') ||
           !found.dn) {
         log.debug("Leaving Agents.takeOperators(). Not a person.");
@@ -1220,7 +1223,7 @@ class Agents {
   keepOperators(form: Json, current: string[]): CapOk | CapNo {
     const { log } = this.deps;
     log.debug("Entering Agents.keepOperators().");
-    const read = this.takeOperators(form);
+    const read = this.takeOperators(form, current);
     if (!read.ok) {
       log.debug("Leaving Agents.keepOperators(). Rejected.");
       return read;
@@ -1340,9 +1343,14 @@ class Agents {
       log.debug("Leaving Agents.namedPerson(). Rejected.");
       return { ok: false, result: refused };
     }
+    // The one who is stored may be sent back, also one who is not in the
+    // directory any more: an update that does not change them is not the act
+    // that names one.
+    if (!required && current && text.trim() === current) {
+      log.debug("Leaving Agents.namedPerson(). The one who is stored.");
+      return { ok: true, dn: current };
+    }
     const found = this.principal(text.trim());
-    // The one who is stored may be sent back: an update that does not change
-    // the sponsor is not the act that names one.
     if (which === 'sponsor' && found.kind !== 'agent' &&
         found.dn !== current && !governance.stands(found.dn)) {
       const refused = this.refuse(code, NOT_PERSON[which]);

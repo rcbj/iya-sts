@@ -2491,6 +2491,10 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028). Ang iginuguhit ng Directory → Mga ahente: ang mga ahenteng nirehistro ng realm na ito, bawat isa ay sariling entry sa ilalim ng ou=agents, naka-page at sinasala ayon sa isang substring, isang lifecycle at isang may-ari. Ang ahente ay hindi tao, kliyente, service account o device. Isang id ay isang ahente. Sinasalamin ang GET /admin/agents."
   },
+  "stsmetadata.endpoints./admin-api/agents/new.what": {
+    "en": "e58ffd5c81572f2e",
+    "text": "HINDI SPEC (#3256). Kung ano ang maaaring ipangrehistro ng ahente, bilang JSON: bawat field ng paglikha at kung tatanggihan ito kapag wala — kailangan ang may-ari at ang sponsor, hindi ang iba. WALA ITONG NIREREHISTRO: ang paglikha ay POST /admin-api/agents/create. Katumbas ng GET /admin/agents/new."
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028). Ilang buhay na access token at refresh token ang mababawi kapag nagtala ng OAuth client para sa isang ahente, at sa ilang tao, bilang mga numero lang. Itinatanong ito ng console bago ito magtala ng isa, gamit ang scope na kailangan ng pagtatalang iyon. Wala itong binabago. Sinasalamin ang POST /admin/agents."

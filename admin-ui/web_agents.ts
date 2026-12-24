@@ -19,11 +19,15 @@
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
 import GovernancePage = require('./web_agent_governance');
+import AgentPeople = require('./web_agent_people');
+import DocLinks = require('../common/web_doc_links');
 import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
 const PAGE = '/admin/agents';
+
+const NEW = '/admin/agents/new';
 
 const LIFECYCLES = ['pending', 'active', 'suspended', 'restricted',
   'quarantined',
@@ -110,7 +114,8 @@ class AgentsPage {
   }
 
   /**
-   * The register: the filter, the page, and a create form for a writer.
+   * The register: the way to the create page for a writer, the filter and
+   * the page.
    *
    * @param t - the translator
    * @param v - the list answer
@@ -186,33 +191,74 @@ class AgentsPage {
       (rows || '<tr><td colspan="8">' +
         t.html('consoleAgents.empty') + '</td></tr>') +
       '</tbody></table>';
-    return '<p><a href="/admin/agent-accountability">' +
-      t.html('consoleAgents.governance.recordHeading') + '</a></p>' +
-      WebKit.frame(form + nav.head + table + nav.foot) +
-      (c.write ? AgentsPage.createForm(t) : '');
+    return (c.write ? WebKit.createLink(NEW, t.html('consoleAgents.newAgent'))
+        : '') + WebKit.frame(form + nav.head + table + nav.foot);
   }
 
   /**
-   * The create form. It posts `create` and names no id.
+   * Directory → Agents → New agent (#3256), from the answer of
+   * `GET /admin-api/agents/new`: the one create form, its required fields
+   * called out as New user's are.
+   *
+   * @param view - the answer, with `state` after a search or a refusal
+   * @param ctx - the render context
+   * @returns the body as HTML
+   */
+  static newBody(view: Json, ctx: Json): string {
+    const c = ctx || WebKit.context();
+    const t = c.t;
+    const finds = ((view || {}).state || {}).finds;
+    const button = t.html('consoleAgents.create');
+    const text = (name: string, max: number): Json =>
+      ({ label: t.html('consoleAgents.' + name), attrs: { maxlength: max } });
+    const who = (name: string, label: string): Json =>
+      AgentPeople.words(t, name, label, NEW, finds);
+    return WebKit.note(t.html('consoleAgents.lead')) +
+      WebKit.createForm(view || {}, {
+        post: NEW, action: 'create',
+        heading: t.html('consoleAgents.newAgent'), button: button,
+        before: AgentPeople.defaultButton(button) +
+          WebKit.note(t.html('consoleAgents.newNote')),
+        words: {
+          owner: who('owner', t.html('consoleAgents.owner')),
+          sponsor: who('sponsor', t.html('consoleAgents.sponsor')),
+          operators: who('operators',
+                         t.html('consoleAgents.governance.operators')),
+          deputy: who('deputy', t.html('consoleAgents.governance.deputy')),
+          displayName: text('displayName', 256),
+          purpose: text('purpose', 1024),
+          description: text('description', 1024),
+          expiresAt: Object.assign(text('expires', 64),
+            { placeholder: '2027-01-31T00:00:00Z' })
+        }
+      }, t);
+  }
+
+  /**
+   * Who answers for the agent: each is searched for, and one button saves
+   * all of them.
    *
    * @param t - the translator
+   * @param agent - the agent
+   * @param state - the page's state after a search
    * @returns the HTML
    */
-  static createForm(t: Json): string {
-    const fields = AgentsPage.textRow('agents-new-name', 'displayName',
-      t.html('consoleAgents.displayName'), '', 256) +
-      AgentsPage.textRow('agents-new-purpose', 'purpose',
-        t.html('consoleAgents.purpose'), '', 1024) +
-      AgentsPage.textRow('agents-new-owner', 'owner',
-        t.html('consoleAgents.owner'), '', 1024) +
-      AgentsPage.textRow('agents-new-sponsor', 'sponsor',
-        t.html('consoleAgents.sponsor'), '', 1024) +
-      AgentsPage.textRow('agents-new-description', 'description',
-        t.html('consoleAgents.description'), '', 1024) +
-      AgentsPage.textRow('agents-new-expires', 'expiresAt',
-        t.html('consoleAgents.expires'), '', 64);
-    return WebKit.frame(AgentsPage.form('', 'create', fields,
-      t.html('consoleAgents.create')));
+  static peopleForm(t: Json, agent: Json, state: Json): string {
+    const s = state || {};
+    const draft = (s.drafts || {}).update;
+    const button = t.html('consoleAgents.people.save');
+    const cell = (name: string, label: string): string => AgentPeople.cell(t,
+      name, label, draft ? AgentPeople.held(draft, name) : agent[name], PAGE,
+      s.finds);
+    return WebKit.frame('<h3>' + t.html('consoleAgents.people.heading') +
+      '</h3>' + WebKit.note(t.html('consoleAgents.people.note')) +
+      GovernancePage.form(String(agent.id || ''), 'update',
+        AgentPeople.defaultButton(button) + '<div class="fg">' +
+        cell('owner', t.html('consoleAgents.owner')) +
+        cell('sponsor', t.html('consoleAgents.sponsor')) +
+        cell('deputy', t.html('consoleAgents.governance.deputy')) +
+        cell('operators', t.html('consoleAgents.governance.operators')) +
+        '</div>', button));
   }
 
   /**
@@ -223,10 +269,11 @@ class AgentsPage {
    * @param c - the render context
    * @param live - its live delegations
    * @param sessions - its newest sessions
+   * @param state - the page's state after a search
    * @returns the HTML
    */
   static detail(t: Json, agent: Json, c: Json, live: Json[] = [],
-                sessions: Json[] = []): string {
+                sessions: Json[] = [], state: Json = null): string {
     const esc = WebKit.esc;
     const change = agent.lifecycleChange;
     const changeCell = change
@@ -278,20 +325,30 @@ class AgentsPage {
           '')) +
       AgentsPage.row(t.html('consoleAgents.reason'), changeCell) +
       '</tbody></table>';
-    const back = '<p><a href="' + PAGE + '">' +
-      t.html('console.nav.agents') + '</a></p>';
-    const records = GovernancePage.table(t, agent) +
-      GovernancePage.trail(t, String(agent.id || '')) +
-      AgentsPage.credentialTable(t, agent) +
-      AgentsPage.attestationTable(t, agent) +
-      AgentsPage.sessionTable(t, sessions);
-    return WebKit.frame(back + table + records) +
-      (c.write ? AgentsPage.updateForm(t, agent) +
-        AgentsPage.acts(t, agent) +
-        GovernancePage.forms(t, agent, live) +
-        AgentsPage.credentialForms(t, agent) : '') +
-      (c.security ? AgentsPage.policyForm(t, agent) +
-        AgentsPage.riskForm(t, agent) : '');
+    const forms = c.write ? GovernancePage.forms(t, agent, live, state)
+                          : null;
+    // A sub-tab each. The acts keep the reader on the one they pressed.
+    const panels: [string, string][] = [
+      ['overview', WebKit.frame(table) +
+        (forms ? AgentsPage.updateForm(t, agent) : '')],
+      ['people', forms ? AgentsPage.peopleForm(t, agent, state) +
+        forms.offer : ''],
+      ['credentials', WebKit.frame(AgentsPage.credentialTable(t, agent) +
+        AgentsPage.attestationTable(t, agent)) +
+        (forms ? AgentsPage.credentialForms(t, agent) : '')],
+      ['limits', WebKit.frame(GovernancePage.table(t, agent)) +
+        (forms ? forms.change : '') +
+        (c.security ? AgentsPage.policyForm(t, agent) +
+          AgentsPage.riskForm(t, agent) : '')],
+      ['state', forms ? AgentsPage.acts(t, agent) + forms.quarantine +
+        forms.review + forms.drill : ''],
+      ['record', WebKit.frame(AgentsPage.sessionTable(t, sessions) +
+        GovernancePage.trail(t, String(agent.id || '')))]];
+    return '<p><a href="' + PAGE + '">' + t.html('consoleAgents.back') +
+      '</a></p>' + WebKit.subTabbedPanels(String(agent.displayName ||
+        agent.id), panels.map(([name, html]): Json => ({
+        id: 'agent-' + name, html: html, docs: DocLinks.forConsolePage(PAGE),
+        label: t.text('consoleAgents.tab', { name: name }) })));
   }
 
   /**
@@ -337,7 +394,7 @@ class AgentsPage {
   }
 
   /**
-   * The update form. An empty text clears. An empty owner does not.
+   * The form of the texts and the expiry. An empty one clears it.
    *
    * @param t - the translator
    * @param agent - the agent
@@ -351,10 +408,6 @@ class AgentsPage {
       AgentsPage.textRow('agents-description', 'description',
         t.html('consoleAgents.description'),
         agent.description || '', 1024) +
-      AgentsPage.textRow('agents-owner', 'owner',
-        t.html('consoleAgents.owner'), agent.owner || '', 1024) +
-      AgentsPage.textRow('agents-sponsor', 'sponsor',
-        t.html('consoleAgents.sponsor'), agent.sponsor || '', 1024) +
       AgentsPage.textRow('agents-expires', 'expiresAt',
         t.html('consoleAgents.expires'), agent.expiresAt || '', 64);
     return WebKit.frame(AgentsPage.form(String(agent.id || ''), 'update',
@@ -624,7 +677,7 @@ class AgentsPage {
     const lead = WebKit.note(t.html('consoleAgents.lead'));
     if (v.agent) {
       return lead + AgentsPage.detail(t, v.agent, c, v.liveDelegations || [],
-                                      v.sessions || []);
+                                      v.sessions || [], v.state);
     }
     if (v.found === false) {
       return lead + WebKit.note(t.html('consoleAgents.notFound'));

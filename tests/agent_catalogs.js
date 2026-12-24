@@ -207,6 +207,15 @@ const VIEWS = {
       credentials: [{ id: '4', ref: '5' }], expiresAt: '6' },
     { kind: 'evidence', submitted: true },
     { kind: 'evidence', refused: '7' }],
+  '/admin/agents/new': [
+    { createFields: [{ name: 'owner', required: true },
+      { name: 'sponsor', required: true },
+      { name: 'displayName', required: false },
+      { name: 'purpose', required: false },
+      { name: 'description', required: false },
+      { name: 'operators', required: false },
+      { name: 'deputy', required: false },
+      { name: 'expiresAt', required: false }] }],
   '/admin/agents': [
     { found: true, agent: AGENT, liveDelegations: [{ id: '1',
       delegator: '2', status: 'active', operations: ['3'],

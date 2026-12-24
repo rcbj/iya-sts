@@ -2491,6 +2491,10 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028). Lo que dibuja Directorio → Agentes: los agentes que este dominio ha registrado, cada uno una entrada propia bajo ou=agents, paginados y filtrados por una subcadena, un ciclo de vida y un propietario. Un agente no es una persona, un cliente, una cuenta de servicio ni un dispositivo. Un id es un agente. Refleja GET /admin/agents."
   },
+  "stsmetadata.endpoints./admin-api/agents/new.what": {
+    "en": "e58ffd5c81572f2e",
+    "text": "FUERA DE ESPECIFICACIÓN (#3256). Con qué puede registrarse un agente, en JSON: cada campo de la creación y si la creación se rechaza sin él — el propietario y el patrocinador son obligatorios, el resto no. NO REGISTRA NADA: la creación es POST /admin-api/agents/create. Refleja GET /admin/agents/new."
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028). Cuántos tokens de acceso y de actualización vigentes revocaría anotar un cliente OAuth para un agente, y de cuántas personas, solo en números. La consola lo pregunta antes de anotar uno, con el ámbito que requiere esa anotación. No cambia nada. Refleja POST /admin/agents."

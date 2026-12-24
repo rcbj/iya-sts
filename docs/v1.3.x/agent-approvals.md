@@ -199,7 +199,7 @@ The person revokes it on **Agent approvals**, where everything that still
 repeats is listed. Withdrawing the approval that started it ends it too. The
 next run asks again.
 
-Administrators see them on **Directory → Standing approvals** of the console, or
+Administrators see them on **Directory → Agents → Standing approvals** of the console, or
 at `GET /admin-api/agent-standing`, can revoke one,
 and can shorten its schedule where the policy allows that. They can never
 lengthen it. After a review, one that ended on an error or on risk can be put

@@ -515,8 +515,10 @@ class AgentGovernance {
       const name = text('deputy');
       const found = name && name.length <= 1024 && !CONTROL.test(name)
         ? this.deps.principal(name) : { kind: 'none', dn: '' };
-      value.deputy = found.kind === 'person' ? found.dn : '';
-      // The one who is stored may be sent back as they are.
+      // The one who is stored may be sent back as they are, also one who is
+      // not in the directory any more.
+      value.deputy = name && name === current.deputy ? name
+        : (found.kind === 'person' ? found.dn : '');
       if (name && (!value.deputy || (value.deputy !== current.deputy &&
           !this.stands(value.deputy)))) {
         no(DEPUTY, true);

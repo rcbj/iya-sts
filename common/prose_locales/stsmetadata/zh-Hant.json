@@ -2491,6 +2491,10 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028)。目錄 → 代理程式 所顯示的內容：此領域已登記的代理程式，每一個都是 ou=agents 下的獨立項目，可分頁並依子字串、生命週期和擁有者篩選。代理程式不是人、用戶端、服務帳戶或裝置。一個 id 是一個代理程式。對應 GET /admin/agents。"
   },
+  "stsmetadata.endpoints./admin-api/agents/new.what": {
+    "en": "e58ffd5c81572f2e",
+    "text": "非規範（#3256）。以 JSON 說明註冊代理程式可以使用什麼：建立的每個欄位，以及缺少它時建立是否會被拒絕——擁有者和發起人為必填，其餘不是。它不註冊任何內容：建立是 POST /admin-api/agents/create。對應 GET /admin/agents/new。"
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028)。為代理程式記錄一個 OAuth 用戶端會撤銷多少有效的存取權杖和重新整理權杖、涉及多少人，僅以數字表示。主控台在記錄之前會以該記錄動作所需的範圍進行查詢。它不變更任何內容。對應 POST /admin/agents。"

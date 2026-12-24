@@ -120,6 +120,13 @@ function doors(owner) {
                body: function () {
                  return { owner: owner };
                } },
+    agents: { act: function (body) {
+                return require('../common/agents')
+                  .act('create', body, 'test');
+              },
+              body: function () {
+                return { owner: owner, sponsor: owner };
+              } },
     attributeSources: { act: function (body) {
                           return attributeSources.act(Object.assign(
                             { action: 'add-source' }, body), CTX);

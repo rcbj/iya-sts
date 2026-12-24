@@ -87,7 +87,7 @@ sessions, the requests that wait for approval and its standing approvals.
 
 ### In the console
 
-**Directory → Agent delegations** draws the same list, with the filter above
+**Directory → Agents → Delegations** draws the same list, with the filter above
 it, and the page of one delegation. The page of an agent links to its
 delegations and lists the agent's newest sessions, the ended ones included.
 

@@ -28,7 +28,7 @@ const PAGE = '/admin/agent-standing';
 const REVIEWED = ['error', 'risk'];
 
 /**
- * Draws Directory → Standing approvals from its view.
+ * Draws Directory → Agents → Standing approvals from its view.
  */
 class AgentStandingPage {
   /**

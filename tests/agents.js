@@ -64,6 +64,8 @@ delete process.env.CONFIG_FILE;
 process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const nodeCrypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const ldap = require('../ldap/ldap_server');
 const HttpStatus = require('../common/http_status');
 const applications = require('../common/applications');
@@ -2593,6 +2595,90 @@ function bodyThen(t) {
   return work;
 }
 
+// #3256: WHO ANSWERS FOR AN AGENT IS SEARCHED FOR, on its page and on the
+// create page, and each field offers only what the register takes for it.
+function people(t, ctx) {
+  log.debug('Entering people().');
+  const AgentPeople = require('../admin-ui/web_agent_people');
+  const WebAnswers = require('../admin-ui/web_answers');
+  const kinds = (token) => {
+    const html = AgentPeople.cell(ctx.t, token, 'L', '', '/admin/agents', {});
+    return ['people', 'groups', 'applications'].filter((kind) =>
+      html.indexOf('value="' + kind + '"') >= 0).join(' ');
+  };
+  t.equal([kinds('owner'), kinds('sponsor'), kinds('deputy'),
+           kinds('operators')].join('|'),
+  'people groups applications|||people groups',
+  '9a. a field that takes one kind offers no choice of kind');
+  t.check(AgentPeople.accepts('owner') && !AgentPeople.accepts('toString') &&
+    !AgentPeople.accepts('purpose'),
+  '9b. only the fields that name somebody are searched');
+
+  const row = { value: 'uid=b,ou=users,dc=x', name: 'b' };
+  const fields = { action: 'update', id: 'a1', owner: 'uid=a',
+    operators: ['uid=a', ''], fgsearch: 'operators' };
+  const opened = AgentPeople.stateAfter({}, fields,
+    { attribute: 'operators' }, { rows: [row] });
+  const added = AgentPeople.stateAfter(opened, fields,
+    { attribute: 'operators', add: row.value }, { rows: [] });
+  t.equal(added.drafts.update.operators.join('|'), 'uid=a|' + row.value,
+    '9c. Add puts one more in the list and keeps the others');
+  t.equal([].concat(AgentPeople.stateAfter(added, added.draft,
+    { attribute: 'operators', add: row.value.toUpperCase() }, null)
+    .draft.operators).join('|'), 'uid=a|' + row.value,
+  '9d. and not one it holds already');
+  const used = AgentPeople.stateAfter({}, fields,
+    { attribute: 'owner', add: row.value }, null);
+  t.check(used.draft.owner === row.value &&
+    Object.keys(used.finds).length === 0,
+  '9e. Use replaces the one value and closes the results');
+
+  const detail = (state) => AgentsPage.render({ found: true, state: state,
+    agent: { id: 'a1', owner: 'entryUUID=1+uid=gone', sponsor: 'uid=a',
+             lifecycle: 'active', operators: ['uid=a'] } }, ctx);
+  t.check(detail(null).indexOf('value="entryUUID=1+uid=gone"') >= 0 &&
+    /not in the directory|people\.gone/.test(detail(null)),
+  '9f. an owner who is gone is shown, kept, and said to be gone');
+  t.check(detail(used).indexOf('value="' + row.value + '"') >= 0,
+    '9g. the agent page draws what was chosen before it is saved');
+
+  const fresh = AgentsPage.newBody({ createFields:
+    require('../admin-core/create_forms').fieldsOf('agents'),
+  state: used }, ctx);
+  t.check(fresh.indexOf('value="create"') >= 0 &&
+    fresh.indexOf('id="new-owner"') >= 0 &&
+    fresh.indexOf('value="' + row.value + '"') >= 0 &&
+    (fresh.match(/fg-cell fg-required fg-search/g) || []).length === 2,
+  '9h. the create page marks the owner and the sponsor, and searches',
+  fresh.slice(0, 400));
+  t.equal(WebAnswers.landing('/admin/agents/new', 'create',
+    { ok: true, agent: { id: 'a 1' } }), '/admin/agents?agent=a+1',
+  '9i. a create lands on the agent');
+  const AgentTabs = require('../admin-ui/web_agent_tabs');
+  const WebPages = require('../admin-ui/web_pages');
+  const views = { '/admin/agents': { agents: [] },
+    '/admin/agent-accountability': { rows: [] } };
+  AgentTabs.paths().forEach(function (at) {
+    const page = WebPages.pageFor(at);
+    const html = page ? page.render(views[at] || {}, ctx) : '';
+    const bar = html.slice(0, html.indexOf('</nav>'));
+    t.check(AgentTabs.paths().every((one) =>
+      bar.indexOf('href="' + one + '"') >= 0) &&
+      bar.indexOf('class="first" href="' + at + '"') >= 0 &&
+      page.within === (at === AgentTabs.HOME ? undefined : AgentTabs.HOME),
+    '9k. ' + at + ' is a tab of the one page, and the open one',
+    bar.slice(0, 600));
+  });
+  const menu = fs.readFileSync(path.join(__dirname, '..', 'admin-ui',
+    'admin.ts'), 'utf8').match(/\{ path: '\/admin\/agent[^']*'/g) || [];
+  t.equal(menu.join(' '), "{ path: '/admin/agents'",
+    '9l. and the menu names the page once');
+  t.check(WebAnswers.isFieldSearch('/admin/agents', { fgsearch: 'owner' }) &&
+    !WebAnswers.isFieldSearch('/admin/agents', { action: 'update' }),
+  '9j. a search is told apart from an act');
+  log.debug('Leaving people().');
+}
+
 function drawn(t) {
   log.debug('Entering drawn().');
   const ctx = WebKit.context({}, true);
@@ -2618,7 +2704,7 @@ function drawn(t) {
     missing.indexOf('consoleAgents.notFound') >= 0;
   t.check(html.indexOf('a&lt;b&gt;') >= 0 &&
     html.indexOf('method="get"') >= 0 &&
-    html.indexOf('value="create"') >= 0 &&
+    html.indexOf('href="/admin/agents/new"') >= 0 &&
     detail.indexOf('value="activate"') >= 0 &&
     detail.indexOf('value="terminate"') >= 0 &&
     detail.indexOf('value="issueCredential"') >= 0 &&
@@ -2628,6 +2714,7 @@ function drawn(t) {
     notFound,
     '8. the page escapes an id and posts its acts',
     html.slice(0, 200) + ' | ' + missing.slice(0, 200));
+  people(t, ctx);
   const offers = (lifecycle, action) => AgentsPage.acts(ctx.t || ctx,
     { id: 'x', lifecycle: lifecycle }).indexOf('value="' + action + '"') >= 0;
   t.check(offers('restricted', 'unrestrict') &&

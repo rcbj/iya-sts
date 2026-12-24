@@ -85,6 +85,7 @@ import HardwareTokensPage = require('./web_hardware_tokens');
 import RegistrationAdmin = require('./web_registration');
 import OpenPgpPage = require('./web_openpgp');
 import AgentsPage = require('./web_agents');
+import AgentTabs = require('./web_agent_tabs');
 import AgentGovernancePage = require('./web_agent_governance');
 import AgentDelegationsPage = require('./web_agent_delegations');
 import AgentHoldsPage = require('./web_agent_holds');
@@ -196,6 +197,10 @@ interface WebPage {
   // page's. `fragment`, when given, lands the section crumb on a tab; the
   // XACML pages name their tab as a crumb of its own instead (`upVia`).
   upTo?: { path: string; fragment?: string };
+  // A PAGE THAT IS A TAB OF ANOTHER ONE at an address of its own (#3272):
+  // the page whose tab bar it is drawn in, which the menu marks and the
+  // trail leads back to.
+  within?: string;
   // AND THE CRUMBS BETWEEN THAT SECTION AND THE LEAF (#1760): EVERY
   // DRILL-DOWN'S TRAIL NAMES THE TAB IT WAS OPENED FROM (rcbj, 2026-11-14).
   // A remote PEP's page is XACML › Remote PEPs › the PEP, and a route's
@@ -748,25 +753,38 @@ const PAGES: WebPage[] = [
   { path: '/admin/devices', title: 'Devices',
     operation: '/admin-api/devices', render: DevicesPage.render },
   { path: '/admin/agents', title: 'Agents',
-    operation: '/admin-api/agents', render: AgentsPage.render },
+    operation: '/admin-api/agents',
+    render: AgentTabs.page('/admin/agents', AgentsPage.render) },
+  // DIRECTORY → AGENTS → NEW AGENT (#3256), reached from the list.
+  { path: '/admin/agents/new', title: 'New agent',
+    operation: '/admin-api/agents/new',
+    render: function (view: Json, ctx?: Json): string {
+      return AgentsPage.newBody(view, ctx || WebKit.context());
+    } },
   // Reached from the list: the record a named person signs (#3028).
   { path: '/admin/agent-accountability', title: 'Agent accountability',
-    operation: '/admin-api/agent-accountability',
-    render: AgentGovernancePage.render },
+    operation: '/admin-api/agent-accountability', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-accountability',
+                           AgentGovernancePage.render) },
   { path: '/admin/agent-delegations', title: 'Agent delegations',
-    operation: '/admin-api/agent-delegations',
-    render: AgentDelegationsPage.render },
+    operation: '/admin-api/agent-delegations', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-delegations',
+                           AgentDelegationsPage.render) },
   { path: '/admin/agent-holds', title: 'Agent holds',
-    operation: '/admin-api/agent-holds',
-    render: AgentHoldsPage.render },
+    operation: '/admin-api/agent-holds', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-holds',
+                           AgentHoldsPage.render) },
   { path: '/admin/agent-platforms', title: 'Agent platforms',
-    operation: '/admin-api/agent-platforms',
-    render: AgentPlatformsPage.render },
+    operation: '/admin-api/agent-platforms', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-platforms',
+                           AgentPlatformsPage.render) },
   { path: '/admin/agent-standing', title: 'Standing approvals',
-    operation: '/admin-api/agent-standing',
-    render: AgentStandingPage.render },
+    operation: '/admin-api/agent-standing', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-standing',
+                           AgentStandingPage.render) },
   { path: '/admin/agent-risk', title: 'Agent risk',
-    operation: '/admin-api/agent-risk', render: AgentRiskPage.render },
+    operation: '/admin-api/agent-risk', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-risk', AgentRiskPage.render) },
   // DIRECTORY → DEVICES → REGISTER A DEVICE (#1132), reached from the
   // list's Register tab.
   { path: '/admin/devices/new', title: 'Register a device',

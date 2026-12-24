@@ -53260,6 +53260,34 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `risk`: string
 }
 
+@js(#{
+    `description`:"What Directory → Agents → New agent draws (#3256): the create's fields with which of them are required."
+  }) @component model `NewAgentForm` {
+    `createFields`: (`CreateFormField`)[]
+  }
+
+@endpoint("/admin-api/agents/new",
+  "get",
+  #{
+    `operationId`:"getNewAgentForm",
+    `summary`:"What an agent may be registered with, and which of it is required",
+    `description`:"The create's fields in `createFields`, each with `required` — `owner` and `sponsor` are the two the create refuses without (STS-AGENT-0001, STS-AGENT-0002); the rest are optional. **It registers nothing**: the create is `POST /admin-api/agents/create`.\n\n**Mirrors** `GET /admin/agents/new` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The fields, and which are required.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getNewAgentForm`(`responses/200/content/application~1json/schema`: `NewAgentForm`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
 @endpoint("/admin-api/agents",
   "get",
   #{

@@ -227,13 +227,13 @@ Security Administrator says what an agent nobody has scored counts as, in
 `agents.unassessedRisk` or on one agent. `/admin-api/agent-risk` shows and sets
 the scores, and marks an agent as compromised.
 
-**Directory → Agent delegations** in the console finds a delegation by its
+**Directory → Agents → Delegations** in the console finds a delegation by its
 agent, by the person who delegated or sponsors it and by its state, shows one
 with its chain, limits, open sessions, approvals and history, and suspends,
 resumes or revokes it with a reason. `GET /admin-api/agent-delegations` answers
 that list, and a page of the newest when nothing is named.
 
-**Directory → Agent holds** finds the restriction holds that stop an agent, a
+**Directory → Agents → Holds** finds the restriction holds that stop an agent, a
 delegation's agent or a platform's, places one and lifts one, each with a
 reason. It offers only what the caller may do.
 

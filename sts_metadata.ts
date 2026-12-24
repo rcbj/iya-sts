@@ -7871,6 +7871,13 @@ const ENDPOINTS: EndpointEntry[] = [
           'an owner. An agent is not a person, a client, a service ' +
           'account or a device. One id is one agent. Mirrors GET ' +
           '/admin/agents.' },
+  { path: '/admin-api/agents/new', group: 'Management API',
+    name: 'New agent form', specs: ['openapi'],
+    what: 'NON-SPEC (#3256). What an agent may be registered with, as JSON: ' +
+          'each field of the create and whether the create refuses without ' +
+          'it — the owner and the sponsor are required, the rest are not. ' +
+          'IT REGISTERS NOTHING: the create is POST ' +
+          '/admin-api/agents/create. Mirrors GET /admin/agents/new.' },
   { path: '/admin-api/agents/clientTokens', group: 'Management API',
     name: 'Tokens a client would lose', specs: ['openapi'],
     what: 'NON-SPEC (#3028). How many live access and refresh tokens ' +

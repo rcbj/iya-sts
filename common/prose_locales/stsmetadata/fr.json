@@ -2491,6 +2491,10 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028). Ce que dessine Annuaire → Agents : les agents que ce domaine a enregistrés, chacun une entrée à part sous ou=agents, paginés et filtrés par une sous-chaîne, un cycle de vie et un propriétaire. Un agent n'est pas une personne, un client, un compte de service ni un appareil. Un identifiant est un agent. Reflète GET /admin/agents."
   },
+  "stsmetadata.endpoints./admin-api/agents/new.what": {
+    "en": "e58ffd5c81572f2e",
+    "text": "HORS SPÉCIFICATION (#3256). Ce avec quoi un agent peut être enregistré, en JSON : chaque champ de la création et si la création est refusée sans lui — le propriétaire et le parrain sont obligatoires, le reste ne l’est pas. ELLE N’ENREGISTRE RIEN : la création est POST /admin-api/agents/create. Reflète GET /admin/agents/new."
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028). Combien de jetons d’accès et de rafraîchissement en vigueur l’enregistrement d’un client OAuth pour un agent révoquerait, et pour combien de personnes, en chiffres seulement. La console le demande avant d’en enregistrer un, avec la portée que cet enregistrement exige. Cela ne change rien. Reflète POST /admin/agents."

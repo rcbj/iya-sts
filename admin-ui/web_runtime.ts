@@ -70,6 +70,7 @@ import WebNavSections = require('../common/web_nav_sections');
 import WebForms = require('./web_forms');
 import SettingsForms = require('./web_settings');
 import WebAnswers = require('./web_answers');
+import AgentPeople = require('./web_agent_people');
 import AgentsPage = require('./web_agents');
 import WebWebAuthn = require('../common/web_webauthn');
 import WebMessages = require('../common/web_messages');
@@ -2138,6 +2139,8 @@ class ConsoleRuntime extends SpaClient {
     // A drill-down whose list is a tab of another page (`upTo`, #1760)
     // leads back to that tab, and marks that page in the nav.
     const listPath = page.upTo ? page.upTo.path : page.path;
+    // The title in the reader's language (#539 phase 5).
+    const title = WebPages.titleOf(page, this.t);
     const up = drilled
       ? { href: listPath + kit.queryWith(kit.listViewOf(listPath, query),
                                          {}) +
@@ -2150,11 +2153,14 @@ class ConsoleRuntime extends SpaClient {
           // drill-down was opened from, and on a route's page its PEP and
           // that PEP's Reverse proxy tab.
           via: page.upVia ? page.upVia(query, this.t) : undefined }
-      : null;
-    // The title in the reader's language (#539 phase 5).
-    const title = WebPages.titleOf(page, this.t);
+      // A tab of another page (`within`, #3272) leads back to that page.
+      : page.within
+        ? { href: page.within,
+            label: (this.shell.navLabels || {})[page.within] || title,
+            leaf: title }
+        : null;
     this.draw(drilled ? title + ' ' + query[page.drill.param] : title,
-              drilled ? listPath : page.path,
+              drilled ? listPath : page.within || page.path,
               WebPages.render(page.path, json, ctx), up, banner);
   }
 
@@ -2728,6 +2734,10 @@ class ConsoleRuntime extends SpaClient {
         await this.pepRouteSearch(fields);
         return;
       }
+      if (WebAnswers.isAgentPage(page)) {
+        await this.agentPeopleSearch(fields);
+        return;
+      }
       await this.fieldSearch(fields);
       return;
     }
@@ -3273,6 +3283,49 @@ class ConsoleRuntime extends SpaClient {
     }
   }
 
+  // AN AGENT'S PEOPLE (#3256): the field search's Find, Previous, Next, Use
+  // and Add for its owner, sponsor, deputy and operators, on its page and on
+  // the create page. A Use replaces the one value and closes the results; an
+  // Add puts one more in the list. The form is drawn again from its draft,
+  // and nothing is written until its button.
+  /**
+   * Runs a search of an agent's people, or a choice, and draws the result.
+   *
+   * @param fields - the form's fields, the pressed button's among them
+   * @returns nothing
+   */
+  async agentPeopleSearch(fields: Json): Promise<void> {
+    const asked = WebAnswers.fieldSearchOf(fields);
+    const token = String(asked.attribute || '');
+    if (!AgentPeople.accepts(token)) {
+      return;
+    }
+    let found = null;
+    if (!asked.add || AgentPeople.many(token)) {
+      const answer = await this.apiJson('GET',
+        WebAnswers.fieldSearchPath('principals', asked,
+          AgentPeople.many(token) ? AgentPeople.held(fields, token) : []));
+      found = WebAnswers.fieldSearchFound('principals', asked,
+        answer && answer.status === HttpStatus.OK ? answer.json : null);
+    }
+    this.view.json = Object.assign({}, this.view.json, {
+      state: AgentPeople.stateAfter((this.view.json || {}).state, fields,
+                                    asked, found) });
+    this.drawView(null, '');
+    const doc = this.env.document;
+    const refocus = function () {
+      const box = doc.getElementById(found ? 'fgq-' + token
+        : 'fgv-' + token) || doc.getElementById('new-' + token);
+      if (box && box.focus) {
+        box.focus({ preventScroll: true });
+      }
+    };
+    refocus();
+    if (this.env.window && this.env.window.setTimeout) {
+      this.env.window.setTimeout(refocus, 0);
+    }
+  }
+
   // A FIELD'S SEARCH CLOSES WHEN THE READER MOVES TO ANOTHER FIELD (#462,
   // rcbj: "if they move to another field, minimize it back"). On `focusin`
   // anywhere, every open search cell that does not contain the newly
@@ -3300,7 +3353,7 @@ class ConsoleRuntime extends SpaClient {
         continue;
       }
       cell.classList.remove('fg-search-open');
-      delete finds[String(cell.id || '').replace(/^fgc-/, '')];
+      delete finds[String(cell.id || '').replace(/^fgc-(new-)?/, '')];
       closed = true;
     }
     if (closed && state) {

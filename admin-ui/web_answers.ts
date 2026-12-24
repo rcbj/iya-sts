@@ -81,7 +81,13 @@ const ROLE_OWNERS_PAGE = '/admin/roles/owners';
 // succeeds lands on what it made (`landing()`).
 const CREATE_PAGES = ['/admin/groups/new', '/admin/roles/new',
                       '/admin/devices/new', '/admin/attribute-sources/new',
-                      '/admin/secret-destinations/new'];
+                      '/admin/secret-destinations/new',
+                      '/admin/agents/new'];
+
+// AN AGENT'S OWNER, SPONSOR, DEPUTY AND OPERATORS (#3256) are searched for on
+// its page and on its create page. A search is told apart from an act by
+// `fgsearch` and `fgadd` alone, which no other form there carries.
+const AGENT_PAGES = ['/admin/agents', '/admin/agents/new'];
 
 // AN APPLICATION'S OWNERS TAB (#604), the same arrangement.
 const APPLICATION_OWNERS_PAGE = '/admin/applications/owners';
@@ -406,6 +412,16 @@ class WebAnswers {
   // parsing and the address are tested without a browser.
   // ---------------------------------------------------------------------------
   /**
+   * Whether a page is one of an agent's, where its people are searched for.
+   *
+   * @param page - the console path the form posts to
+   * @returns true for the agent's page and the create page
+   */
+  static isAgentPage(page: string): boolean {
+    return AGENT_PAGES.indexOf(page) >= 0;
+  }
+
+  /**
    * Whether a press is one of a field search's buttons.
    *
    * @param page - the console path the form posts to
@@ -416,7 +432,7 @@ class WebAnswers {
     return (page === '/admin/applications/edit' ||
             page === SERVICE_ACCOUNT_PAGE || page === GROUP_OWNERS_PAGE ||
             page === ROLE_OWNERS_PAGE || page === APPLICATION_OWNERS_PAGE ||
-            page === PEP_ROUTES_PAGE) &&
+            page === PEP_ROUTES_PAGE || AGENT_PAGES.indexOf(page) >= 0) &&
       (WebAnswers.has(fields, 'fgsearch') || WebAnswers.has(fields, 'fgadd'));
   }
 
@@ -692,8 +708,11 @@ class WebAnswers {
     // `exclude`, and needs none: the one value is replaced, not added to.
     // `owners` (#600) asks one of two lists too: the Users page's, or the
     // Groups page's, which leaves out the groups the table holds.
-    const ownerGroups = kind === 'owners' && asked.which === 'groups';
-    const people = (kind === 'parties' && asked.which !== 'applications') ||
+    // `principals` (#3256) asks one of all three.
+    const ownerGroups = (kind === 'owners' || kind === 'principals') &&
+      asked.which === 'groups';
+    const people = ((kind === 'parties' || kind === 'principals') &&
+                    !ownerGroups && asked.which !== 'applications') ||
                    (kind === 'owners' && !ownerGroups);
     const params = new URLSearchParams();
     if (asked.query) {
@@ -722,8 +741,12 @@ class WebAnswers {
    *   `application`), the value its entry's DN ('' where it has none)
    */
   static fieldSearchFound(kind: string, asked: Json, answer: Json): Json {
-    if (kind === 'owners') {
+    if (kind === 'owners' ||
+        (kind === 'principals' && asked.which !== 'applications')) {
       return WebAnswers.ownerSearchFound(asked, answer);
+    }
+    if (kind === 'principals') {
+      return WebAnswers.fieldSearchFound('parties', asked, answer);
     }
     if (kind === 'destinations') {
       return WebAnswers.destinationSearchFound(asked, answer);
@@ -1331,6 +1354,12 @@ class WebAnswers {
         answer.device && answer.device.id) {
       return '/admin/devices?' + new URLSearchParams({
         device: String(answer.device.id) }).toString();
+    }
+    // AN AGENT REGISTERED ON ITS CREATE PAGE (#3256) lands on the agent.
+    if (page === '/admin/agents/new' && action === 'create' &&
+        answer.agent && answer.agent.id) {
+      return '/admin/agents?' + new URLSearchParams({
+        agent: String(answer.agent.id) }).toString();
     }
     if (page === '/admin/groups/new' && action === 'create' && answer.dn) {
       return '/admin/groups?' + new URLSearchParams({
