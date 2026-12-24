@@ -195,7 +195,7 @@
   "supervision.ownerNote": "您暂停的代理可由所有者恢复。所有者不能解除隔离。",
   "supervision.reviewHeading": "审查代理",
   "supervision.reviewLead": "请就该代理及其每项委托作答。",
-  "supervision.tooMany": "该代理有 {count} 项委托，数量过多，无法在此页面审查。请联系管理员。",
+  "supervision.tooMany": "未在此处审查：该代理有 {count} 项有效委托，此页面显示前 {shown} 项。审查须逐项答复，因此由管理员进行。",
   "supervision.answer": "{value, select, confirm {确认} narrow {限制} end {结束} other {{value}}}",
   "supervision.delegations": "委托",
   "supervision.delegator": "代表",

@@ -195,7 +195,7 @@
   "supervision.ownerNote": "Le propriétaire peut reprendre un agent que vous suspendez. Le propriétaire ne peut pas lever une quarantaine.",
   "supervision.reviewHeading": "Examiner l’agent",
   "supervision.reviewLead": "Répondez pour l’agent et pour chacune de ses délégations.",
-  "supervision.tooMany": "L’agent a {count} délégations, trop pour les examiner sur cette page. Adressez-vous à un administrateur.",
+  "supervision.tooMany": "Non examiné ici : l’agent a {count} délégations en cours, et cette page affiche les {shown} premières. Un examen répond pour chacune, c’est donc un administrateur qui le fait.",
   "supervision.answer": "{value, select, confirm {Confirmer} narrow {Restreindre} end {Mettre fin} other {{value}}}",
   "supervision.delegations": "Délégations",
   "supervision.delegator": "Au nom de",

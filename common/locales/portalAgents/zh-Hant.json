@@ -195,7 +195,7 @@
   "supervision.ownerNote": "您暫停的代理程式可由擁有者恢復。擁有者不能解除隔離。",
   "supervision.reviewHeading": "審查代理程式",
   "supervision.reviewLead": "請就該代理程式及其每項委派作答。",
-  "supervision.tooMany": "該代理程式有 {count} 項委派，數量過多，無法在此頁面審查。請洽詢管理員。",
+  "supervision.tooMany": "未在此處審查：該代理程式有 {count} 項有效委派，此頁面顯示前 {shown} 項。審查須逐項答覆，因此由管理員進行。",
   "supervision.answer": "{value, select, confirm {確認} narrow {限制} end {結束} other {{value}}}",
   "supervision.delegations": "委派",
   "supervision.delegator": "代表",

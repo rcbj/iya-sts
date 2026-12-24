@@ -195,7 +195,7 @@
   "supervision.ownerNote": "The owner can resume an agent that you suspend. The owner cannot lift a quarantine.",
   "supervision.reviewHeading": "Review the agent",
   "supervision.reviewLead": "Answer for the agent and for each of its delegations.",
-  "supervision.tooMany": "The agent has {count} delegations, which is too many to review on this page. Ask an administrator.",
+  "supervision.tooMany": "Not reviewed here: the agent has {count} live delegations, and this page shows the first {shown}. A review answers for every one, so an administrator does it.",
   "supervision.answer": "{value, select, confirm {Confirm} narrow {Restrict} end {End} other {{value}}}",
   "supervision.delegations": "Delegations",
   "supervision.delegator": "On behalf of",

@@ -195,7 +195,7 @@
   "supervision.ownerNote": "आप जिस एजेंट को निलंबित करते हैं, उसे स्वामी फिर शुरू कर सकता है। स्वामी क्वारंटीन नहीं हटा सकता।",
   "supervision.reviewHeading": "एजेंट की समीक्षा करें",
   "supervision.reviewLead": "एजेंट के लिए और उसके हर प्रत्यायोजन के लिए उत्तर दें।",
-  "supervision.tooMany": "एजेंट के {count} प्रत्यायोजन हैं, जो इस पृष्ठ पर समीक्षा के लिए बहुत अधिक हैं। किसी व्यवस्थापक से कहें।",
+  "supervision.tooMany": "यहाँ समीक्षा नहीं हुई: एजेंट के {count} चालू प्रत्यायोजन हैं, और यह पृष्ठ पहले {shown} दिखाता है। समीक्षा में हर एक का उत्तर देना होता है, इसलिए इसे कोई व्यवस्थापक करता है।",
   "supervision.answer": "{value, select, confirm {पुष्टि करें} narrow {सीमित करें} end {समाप्त करें} other {{value}}}",
   "supervision.delegations": "प्रत्यायोजन",
   "supervision.delegator": "किसकी ओर से",

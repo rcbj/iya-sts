@@ -27,6 +27,8 @@
 delete process.env.CONFIG_FILE;
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const nodeCrypto = require('crypto');
 const ldap = require('../ldap/ldap_server');
 const rbac = require('../admin-ui/admin_rbac');
@@ -42,6 +44,8 @@ const Offers = require('../portal/portal_offers');
 const portal = require('../portal/portal_agent_supervision');
 const realms = require('../common/realms');
 const supervisors = require('../common/agent_supervisors');
+const messages = require('../common/web_messages');
+const Pages = require('../portal/web_agent_supervision');
 
 const log = require('bunyan').createLogger({ name: 'agent_supervision',
   level: process.env.LOG_LEVEL || 'info' });
@@ -288,6 +292,58 @@ async function theirOwn(t, cast) {
   log.debug('Leaving theirOwn().');
 }
 
+// An agent with more delegations than the page draws says so, with the number.
+async function tooMany(t, cast) {
+  log.debug('Entering tooMany().');
+  t.log.info('=== 5a. more delegations than the page shows ===');
+  const words = JSON.parse(fs.readFileSync(path.join(__dirname, '..',
+    'common', 'locales', 'portalAgents', 'en.json'), 'utf8'));
+  const flat = {};
+  Object.keys(words).forEach(function (key) {
+    flat['portalAgents.' + key] = words[key];
+  });
+  const T = messages.WebTranslator.fromData({ locale: 'en',
+                                              catalogs: { en: flat } });
+  const drawn = function (view) {
+    return Pages.one(view, { t: T });
+  };
+  const line = function (n) {
+    // One delegator gives an agent one delegation.
+    const made = agents.delegate({ delegator: personOf('many' + n),
+      delegate: 'urn:uuid:' + cast.many, sponsor: cast.own, scopes: [],
+      audiences: [AUDIENCE], resources: [AUDIENCE],
+      operations: ['records.read'], expiresAt: FUTURE });
+    return made.ok === true;
+  };
+  cast.many = agentOf('own', 'own');
+  let made = 0;
+  while (made < 200 && line(made)) {
+    made += 1;
+  }
+  const full = await one('sue', cast.many);
+  t.check(made === 200 && full.delegationsTotal === 200 &&
+    drawn(full).indexOf('id="not-reviewed"') < 0 &&
+    drawn(full).indexOf('value="review"') >= 0,
+  '5a. with 200 it is reviewed on the page', made + ' ' +
+    full.delegationsTotal);
+  line(made);
+  const over = await one('sue', cast.many);
+  const html = drawn(over);
+  t.check(over.delegationsTotal === 201 && over.delegations.length === 200 &&
+    /id="not-reviewed"><strong>Not reviewed here: .*201 .*200\./.test(html) &&
+    html.indexOf('value="review"') < 0,
+  '5a. with 201 the page says it is not reviewed, and how many there are',
+  over.delegationsTotal + ' ' + over.delegations.length);
+  over.may.review = false;
+  t.check(drawn(over).indexOf('id="not-reviewed"') >= 0,
+    '5a. to somebody who may not review it as well');
+  refused(t, await onAgent('sue', cast.many, 'review', { answer: 'confirm',
+    delegations: over.delegations.map(function (row) {
+      return 'confirm:' + row.id;
+    }) }), 'STS-AGENT-0722', '5a. and a review of the 200 is refused');
+  log.debug('Leaving tooMany().');
+}
+
 async function paused(t, cast) {
   log.debug('Entering paused().');
   t.log.info('=== 4. what its delegator paused ===');
@@ -469,6 +525,7 @@ async function run(t) {
     await paused(t, cast);
     await atOnce(t, cast);
     await waiting(t, cast);
+    await tooMany(t, cast);
     theNotices(t);
   });
   realms.remove(REALM);

@@ -178,17 +178,21 @@ class AgentSupervisionPages {
    *
    * @param view - the operation's answer
    * @param t - the translator
-   * @returns the HTML, or '' where this person may not review it
+   * @returns the HTML, or '' where this person may not review it. An agent
+   *   with more delegations than the answer holds says so to everybody, with
+   *   the number: what is not drawn must not look like what is fine.
    */
   static review(view: Json, t: Json): string {
     const word = AgentSupervisionPages.word;
     const rows: Json[] = view.delegations || [];
+    if (rows.length < view.delegationsTotal) {
+      return '<h3>' + word(t, 'reviewHeading') + '</h3>' +
+        '<p id="not-reviewed"><strong>' + word(t, 'tooMany',
+          { count: view.delegationsTotal, shown: rows.length }) +
+        '</strong></p>';
+    }
     if (!view.may.review) {
       return '';
-    }
-    if (rows.length < view.delegationsTotal) {
-      return '<h3>' + word(t, 'reviewHeading') + '</h3><p class="sub">' +
-        word(t, 'tooMany', { count: view.delegationsTotal }) + '</p>';
     }
     const pick = function (name: string, answers: string[], after: string,
                            label: string): string {

@@ -195,7 +195,7 @@
   "supervision.ownerNote": "El propietario puede reanudar un agente que usted suspenda. El propietario no puede levantar una cuarentena.",
   "supervision.reviewHeading": "Revisar el agente",
   "supervision.reviewLead": "Responda por el agente y por cada una de sus delegaciones.",
-  "supervision.tooMany": "El agente tiene {count} delegaciones, demasiadas para revisarlas en esta página. Consulte a un administrador.",
+  "supervision.tooMany": "No revisado aquí: el agente tiene {count} delegaciones vigentes y esta página muestra las primeras {shown}. Una revisión responde por cada una, así que la hace un administrador.",
   "supervision.answer": "{value, select, confirm {Confirmar} narrow {Restringir} end {Terminar} other {{value}}}",
   "supervision.delegations": "Delegaciones",
   "supervision.delegator": "En nombre de",

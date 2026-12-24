@@ -65,7 +65,9 @@ the management API, and no right over people. An administrator can still do
 everything a supervisor does.
 
 `roles.agentSupervisorGroup` names the directory group whose members hold the
-role, in each realm. **It is empty by default, and nobody is a supervisor until
+role. **The setting is a realm's own.** A realm that names no group uses the
+name that the default realm gives, for the group of that name in its own
+directory, so a supervisor of one realm is nobody in another. **It is empty by default, and nobody is a supervisor until
 an administrator names a group**, for example `agent-supervisors`. A group that
 was already there gives nobody the role. A change of its members counts as a
 change of a group that gives one of this service's own roles: SCIM and an
@@ -93,6 +95,12 @@ that they own, operate, sponsor or are the deputy for. Resuming it, lifting its
 quarantine, reviewing it, and lifting a hold on themselves or at a host of
 their own are refused, and another supervisor or an administrator does it.
 
+**An agent with more than 200 live delegations is not reviewed in the portal.**
+A review answers for every delegation. The agent's page then says that it is
+not reviewed there, with the number of its delegations, and shows the first
+200. An administrator reviews it, and until then it stays in the list of
+overdue reviews once it is due.
+
 A delegation that its delegator suspended in the portal is resumed by the
 delegator, and not by a supervisor. **The owner of an agent can resume it after
 a supervisor suspended it.** The owner cannot lift a quarantine, so quarantine
@@ -110,7 +118,9 @@ nothing is missed when the last supervisor leaves. At most 100 are told of one
 event.
 
 Only a person of the realm is a supervisor. A person of another realm, an
-application, an agent, and a token that somebody else acts with are not.
+application, an agent, and a token that somebody else acts with never are. A
+person whom a [federation](federation.md) partner signs in, and who has an
+entry in the realm, is one if an administrator puts them in the group.
 
 ## A start date
 

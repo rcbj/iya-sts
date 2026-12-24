@@ -195,7 +195,7 @@
   "supervision.ownerNote": "يستطيع المالك استئناف وكيل علّقته أنت. لا يستطيع المالك رفع الحجر.",
   "supervision.reviewHeading": "مراجعة الوكيل",
   "supervision.reviewLead": "أجب عن الوكيل وعن كل تفويض من تفويضاته.",
-  "supervision.tooMany": "عدد تفويضات الوكيل {count}، وهو أكبر من أن يُراجَع في هذه الصفحة. اطلب ذلك من مسؤول.",
+  "supervision.tooMany": "لم تتم المراجعة هنا: للوكيل {count} من التفويضات السارية، وتعرض هذه الصفحة أول {shown} منها. تجيب المراجعة عن كل تفويض، لذلك يجريها مسؤول.",
   "supervision.answer": "{value, select, confirm {تأكيد} narrow {تقييد} end {إنهاء} other {{value}}}",
   "supervision.delegations": "التفويضات",
   "supervision.delegator": "نيابة عن",

@@ -195,7 +195,7 @@
   "supervision.ownerNote": "Maaaring ipagpatuloy ng may-ari ang ahenteng sinuspinde mo. Hindi maaaring alisin ng may-ari ang quarantine.",
   "supervision.reviewHeading": "Suriin ang ahente",
   "supervision.reviewLead": "Sumagot para sa ahente at para sa bawat delegasyon nito.",
-  "supervision.tooMany": "May {count} delegasyon ang ahente, na masyadong marami para suriin sa pahinang ito. Magtanong sa isang administrator.",
+  "supervision.tooMany": "Hindi nasuri dito: may {count} umiiral na delegasyon ang ahente, at ipinapakita ng pahinang ito ang unang {shown}. Sinasagot ng pagsusuri ang bawat isa, kaya isang administrator ang gagawa nito.",
   "supervision.answer": "{value, select, confirm {Kumpirmahin} narrow {Higpitan} end {Tapusin} other {{value}}}",
   "supervision.delegations": "Mga delegasyon",
   "supervision.delegator": "Sa ngalan ni",

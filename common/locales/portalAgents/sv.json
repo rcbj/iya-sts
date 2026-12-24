@@ -195,7 +195,7 @@
   "supervision.ownerNote": "Ägaren kan återuppta en agent som du pausar. Ägaren kan inte häva en karantän.",
   "supervision.reviewHeading": "Granska agenten",
   "supervision.reviewLead": "Svara för agenten och för var och en av dess delegeringar.",
-  "supervision.tooMany": "Agenten har {count} delegeringar, vilket är för många att granska på denna sida. Fråga en administratör.",
+  "supervision.tooMany": "Inte granskad här: agenten har {count} aktiva delegeringar, och den här sidan visar de första {shown}. En granskning svarar för var och en, så en administratör gör den.",
   "supervision.answer": "{value, select, confirm {Bekräfta} narrow {Begränsa} end {Avsluta} other {{value}}}",
   "supervision.delegations": "Delegeringar",
   "supervision.delegator": "För",

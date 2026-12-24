@@ -195,7 +195,7 @@
   "supervision.ownerNote": "Der Eigentümer kann einen Agenten fortsetzen, den Sie aussetzen. Eine Quarantäne kann der Eigentümer nicht aufheben.",
   "supervision.reviewHeading": "Den Agenten überprüfen",
   "supervision.reviewLead": "Antworten Sie für den Agenten und für jede seiner Delegationen.",
-  "supervision.tooMany": "Der Agent hat {count} Delegationen. Das sind zu viele für eine Überprüfung auf dieser Seite. Wenden Sie sich an einen Administrator.",
+  "supervision.tooMany": "Hier nicht überprüft: Der Agent hat {count} aktive Delegationen, und diese Seite zeigt die ersten {shown}. Eine Überprüfung beantwortet jede einzelne, deshalb führt sie ein Administrator durch.",
   "supervision.answer": "{value, select, confirm {Bestätigen} narrow {Einschränken} end {Beenden} other {{value}}}",
   "supervision.delegations": "Delegationen",
   "supervision.delegator": "Im Namen von",
