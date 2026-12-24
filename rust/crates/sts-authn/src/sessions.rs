@@ -1683,7 +1683,8 @@ impl Sessions {
                     && held.get("credentialKey").is_some_and(Value::is_string)
                     && self.session_ended(Some(held), 0.0).is_empty()
             });
-            if let Some((id, mut found)) = found {
+            if let Some((id, read)) = found {
+                let mut found = read.clone();
                 let now = self.now();
                 let calls = match found.get("calls") {
                     Some(c) if js::truthy(Some(c)) => js::number(Some(c)),
@@ -1697,34 +1698,39 @@ impl Sessions {
                     f.insert("lastSeenAt".into(), js::num(now));
                     f.insert("calls".into(), js::num(calls + 1.0));
                 }
-                self.here().set(&id, found.clone());
-                let via_was = if via.is_empty() {
-                    js::or_empty(found.get("via"))
-                } else {
-                    via.to_string()
-                };
-                self.notify(
-                    "presented",
-                    Some(&found),
-                    obj(&json!({"via": via_was, "req": null})),
-                    None,
-                );
-                return Some(found);
+                // Ended since it was found: this call begins another.
+                if let Some(found) = self.change_held(&id, &read, found) {
+                    let via_was = if via.is_empty() {
+                        js::or_empty(found.get("via"))
+                    } else {
+                        via.to_string()
+                    };
+                    self.notify(
+                        "presented",
+                        Some(&found),
+                        obj(&json!({"via": via_was, "req": null})),
+                        None,
+                    );
+                    return Some(found);
+                }
             }
         }
-        if reauthenticating {
-            let (_, session) = current?;
-            let again = self.reauthenticate_session(
+        let again = current.filter(|_| reauthenticating).and_then(|(_, s)| {
+            self.reauthenticate_session(
                 &decided_on,
                 response,
-                session,
+                s,
                 username,
                 amr,
                 acr,
                 via,
                 detail,
                 request,
-            );
+            )
+        });
+        // A session ended while its person authenticated again stays ended,
+        // and they begin another below.
+        if let Some(again) = again {
             self.settle_risk(
                 &assessed.assessment,
                 &json!({ "decision": assessed.decision,
@@ -1983,8 +1989,12 @@ impl Sessions {
             "detail": js::assign(&facts, &more),
         }));
         self.mark_presentation_held(&mut session, true);
+        self.note_session_changed(&session_id, |row| {
+            for name in ["firstPresentationIsTheSignIn", "presentationHeldAt"] {
+                row.insert(name.into(), session[name].clone());
+            }
+        });
         let session = Value::Object(session);
-        self.here().set(&session_id, session.clone());
         self.notify(
             "established",
             Some(&session),
@@ -2140,7 +2150,7 @@ impl Sessions {
         via: &str,
         detail: &Object,
         request: Option<&Request>,
-    ) -> Value {
+    ) -> Option<Value> {
         let mut s = obj(&session);
         let previous = json!({
             "amr": s.get("amr").cloned().filter(Value::is_array)
@@ -2180,7 +2190,7 @@ impl Sessions {
         self.bind_partner_session(&mut s, detail);
         let value = self.mint(&mut s);
         let id = js::or_empty(s.get("id"));
-        self.here().set(&id, Value::Object(s.clone()));
+        s = obj(&self.change_held(&id, &session, Value::Object(s))?);
         if detail.get("cookie") != Some(&json!(false)) {
             response.set_cookie(self.cookie_line(SESSION_COOKIE, &value));
             self.offer_binding(&mut s);
@@ -2242,19 +2252,24 @@ impl Sessions {
             request,
         );
         self.assess_after(&s, &event, &protocol, detail, request);
-        s
+        Some(s)
     }
 
     /// `backdateAuthentication(session, seconds)` (#1554): a federated
     /// sign-in's real authentication time, never moved forward.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn backdate_authentication(&self, sid: &str, seconds: f64) {
-        let view = self.here();
-        let Some(mut s) = view.get(sid) else {
-            return;
+        let later = |s: &Object| {
+            seconds > 0.0 && seconds < js::number_or_zero(s.get("authTime"))
         };
-        if seconds > 0.0 && seconds < js::number_or_zero(s.get("authTime")) {
-            s["authTime"] = js::num(seconds);
+        if !self.session_by_id(sid).is_some_and(|s| later(&obj(&s))) {
+            return;
+        }
+        self.note_session_changed(sid, |s| {
+            if !later(s) {
+                return;
+            }
+            s.insert("authTime".into(), js::num(seconds));
             if let Some(last) = s
                 .get_mut("events")
                 .and_then(Value::as_array_mut)
@@ -2262,8 +2277,7 @@ impl Sessions {
             {
                 last["at"] = js::num(seconds);
             }
-            view.set(sid, s);
-        }
+        });
     }
 
     // -------------------------------------------------------------------
@@ -2328,8 +2342,7 @@ impl Sessions {
     /// person is at the screen.
     #[tracing::instrument(level = "debug", skip(self, request))]
     pub fn touch_arrival_session(&self, request: &Request) {
-        let Some((id, mut s)) =
-            self.cookie_session(Some(request), SESSION_COOKIE)
+        let Some((id, s)) = self.cookie_session(Some(request), SESSION_COOKIE)
         else {
             return;
         };
@@ -2340,9 +2353,14 @@ impl Sessions {
         if js::truthy(s.get("expires")) && js::number(s.get("expires")) <= now {
             return;
         }
-        s["expires"] = js::num(now + self.pending_ttl_ms());
-        s["lastSeenAt"] = js::num(now);
-        self.here().set(&id, s);
+        let expires = now + self.pending_ttl_ms();
+        self.note_session_changed(&id, |row| {
+            // One that signed in meanwhile has a lifetime of its own.
+            if row.get("chosen") == Some(&Value::Bool(false)) {
+                row.insert("expires".into(), js::num(expires));
+                row.insert("lastSeenAt".into(), js::num(now));
+            }
+        });
     }
 
     // -------------------------------------------------------------------
@@ -2625,7 +2643,7 @@ impl Sessions {
             return None;
         }
         self.note_session_activity(&session);
-        let session = self.note_session_used(id, session);
+        let session = self.note_session_used(id, session)?;
         if !to_end {
             self.notice_risk_drift(id, &session, request);
         }
@@ -2645,19 +2663,23 @@ impl Sessions {
     }
 
     /// `noteSessionUsed()`: only with an idle timeout in force, and at most
-    /// once a second, is a read a write.
-    fn note_session_used(&self, id: &str, mut session: Value) -> Value {
+    /// once a second, is a read a write. `None` where the session has been
+    /// ended since it was read.
+    fn note_session_used(&self, id: &str, mut session: Value) -> Option<Value> {
         if self.session_idle_timeout_ms() == 0.0 {
-            return session;
+            return Some(session);
         }
         let now = self.now();
         let seen = js::number_or_zero(session.get("lastSeenAt"));
         if seen != 0.0 && now - seen < 1000.0 {
-            return session;
+            return Some(session);
         }
         session["lastSeenAt"] = js::num(now);
-        self.here().set(id, session.clone());
-        session
+        let held = self.note_session_changed(id, |row| {
+            let last = js::number_or_zero(row.get("lastSeenAt"));
+            row.insert("lastSeenAt".into(), js::num(last.max(now)));
+        });
+        held.then_some(session)
     }
 
     /// An operation let in by this session is refused at its end where the
@@ -2766,24 +2788,38 @@ impl Sessions {
             .is_some()
     }
 
+    /// WRITES A CHANGED COPY OVER THE SESSION IT WAS READ FROM, and answers
+    /// the row as it now is: merged with a row that has changed since, and
+    /// `None`, nothing written, where the session has ended. A session is
+    /// put into the store once, when it begins; every later write comes
+    /// through here or [`Sessions::note_session_changed`], for a write that
+    /// may insert gives back a session its person has just signed out of.
+    // A hot path: a store's own operation, on every sign-in; no span.
+    fn change_held(
+        &self,
+        id: &str,
+        read: &Value,
+        mine: Value,
+    ) -> Option<Value> {
+        let now = self.now();
+        self.here().update(id, |held| {
+            *held = if held == read {
+                mine
+            } else {
+                merge::merge_session_rows(&mine, held, now)
+            };
+            held.clone()
+        })
+    }
+
     /// `noteSessionChanged()` with a copy the caller changed: merged with the
     /// held row (`mergeSessionRows()`), so neither the edit nor a newer row
     /// replication brought in is lost.
     #[tracing::instrument(level = "debug", skip(self, session))]
     pub fn note_session_copy_changed(&self, session: &Value) -> bool {
         let sid = js::or_empty(session.get("id"));
-        let view = self.here();
-        let Some(held) = (!sid.is_empty()).then(|| view.get(&sid)).flatten()
-        else {
-            return false;
-        };
-        let merged = if &held == session {
-            held
-        } else {
-            merge::merge_session_rows(session, &held, self.now())
-        };
-        view.set(&sid, merged);
-        true
+        !sid.is_empty()
+            && self.change_held(&sid, session, session.clone()).is_some()
     }
 
     /// `notePresented(session, via, req, application)`: an existing session

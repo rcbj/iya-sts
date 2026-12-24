@@ -857,7 +857,9 @@ impl Sessions {
         }
         if session.get("accountSetId") != Some(&json!(set_id)) {
             session.insert("accountSetId".into(), json!(set_id));
-            self.here().set(&sid, Value::Object(session.clone()));
+            self.note_session_changed(&sid, |held| {
+                held.insert("accountSetId".into(), json!(set_id));
+            });
         }
         response
             .locals
@@ -913,12 +915,13 @@ impl Sessions {
     /// `makeDefaultSession(res, session)` / `appendDefaultSession()`: a
     /// fresh handle, the OP browser state KEPT (#121: becoming the default
     /// is not a sign-in), the cookie written by replacing or appended.
+    /// `None`, and no cookie, where the session has ended since it was read.
     fn make_default_session(
         &self,
         response: &mut Response,
         session: &Value,
         append: bool,
-    ) -> Value {
+    ) -> Option<Value> {
         let mut s = obj(session);
         let state = s.get("browserState").cloned();
         let value = self.mint(&mut s);
@@ -926,14 +929,14 @@ impl Sessions {
             s.insert("browserState".into(), state);
         }
         let id = js::string_of(s.get("id"));
-        self.here().set(&id, Value::Object(s.clone()));
+        let held = self.change_held(&id, session, Value::Object(s))?;
         let line = self.cookie_line(SESSION_COOKIE, &value);
         if append {
             response.append_cookie(line);
         } else {
             response.set_cookie(line);
         }
-        Value::Object(s)
+        Some(held)
     }
 
     // -------------------------------------------------------------------
@@ -1317,8 +1320,12 @@ impl Sessions {
         };
         if !default_live {
             self.clear_session_cookie(response, "");
-            if let Some(next) = live.last() {
-                self.make_default_session(response, next, true);
+            // The latest of them that is still there.
+            let next = live
+                .iter()
+                .rev()
+                .find_map(|s| self.make_default_session(response, s, true));
+            if let Some(next) = next {
                 now = js::string_of(next.get("id"));
             }
         }
@@ -1603,16 +1610,19 @@ impl Sessions {
         let session = held.and_then(|h| {
             self.honoured_session(request, &live_sid, h, false, false)
         });
-        let Some(session) = session else {
+        let ended = || {
             self.deps
                 .records
                 .record_account_choice("selectFailed", None);
-            return keep(refused(
+            refused(
                 409,
                 codes::STS_AUTHN_0345.as_str(),
                 "That account's session has just ended. Choose it again to \
                  sign in, or choose another.",
-            ));
+            )
+        };
+        let Some(session) = session else {
+            return keep(ended());
         };
         let user = js::object_of(session.get("user"));
         if js::truthy(record.get("forceMfa"))
@@ -1626,8 +1636,12 @@ impl Sessions {
         }
         let before = self.cookie_session(Some(request), SESSION_COOKIE);
         let switched = before.as_ref().is_none_or(|b| b.0 != live_sid);
-        if switched {
-            self.make_default_session(response, &session, false);
+        if switched
+            && self
+                .make_default_session(response, &session, false)
+                .is_none()
+        {
+            return keep(ended());
         }
         let mut row = row.unwrap_or_default();
         row.insert("lastActiveSid".into(), json!(live_sid));

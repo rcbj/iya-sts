@@ -35,6 +35,20 @@ pub struct Plain {
     pub locks: Mutex<HashMap<String, AccountLock>>,
     /// The audit rows, in order.
     pub audited: Mutex<Vec<Value>>,
+    /// Done once, when a door that has read a session next asks a port about
+    /// it: what another request does meanwhile.
+    pub meanwhile: Mutex<Option<Meanwhile>>,
+}
+
+pub type Meanwhile = Box<dyn FnOnce() + Send>;
+
+impl Plain {
+    fn asked(&self) {
+        let act = self.meanwhile.lock().unwrap().take();
+        if let Some(act) = act {
+            act();
+        }
+    }
 }
 
 impl Plain {
@@ -59,6 +73,7 @@ impl Plain {
             settings: Mutex::new(settings),
             locks: Mutex::new(HashMap::new()),
             audited: Mutex::new(Vec::new()),
+            meanwhile: Mutex::new(None),
         })
     }
 }
@@ -161,6 +176,7 @@ impl SignInPolicy for Plain {
 
 impl Gate for Plain {
     fn check(&self, _ask: &Value) -> Value {
+        self.asked();
         json!({"allowed": true, "why": ""})
     }
     fn device_requirement(&self) -> Vec<String> {
@@ -229,6 +245,7 @@ impl DeviceBinding for Plain {
         None
     }
     fn honours(&self, _s: &Value, _r: Option<&Request>) -> bool {
+        self.asked();
         true
     }
     fn note_skipped(&self, _s: &Value, _r: Option<&Request>) -> Option<Value> {
