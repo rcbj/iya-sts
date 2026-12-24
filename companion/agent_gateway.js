@@ -30,6 +30,9 @@
 // has not said yes yet, or issues the one token the yes was for. What was
 // approved is in that token, and the tool holds the arguments against it.
 //
+// A TOKEN BOUND TO A KEY needs a proof of the key for each request (RFC
+// 9449), and is refused as a plain bearer.
+//
 // `Txn-Token` is passed on as it arrived, beside the tool's access token.
 //
 // PASSTHROUGH IS THE WRONG WAY, KEPT TO BE REFUSED: in that mode the
@@ -205,6 +208,20 @@ class AgentGateway {
   }
 
   /**
+   * What a request shows of the key its token is bound to.
+   *
+   * @param {object} headers - the request's headers
+   * @param {string} path - the path under the lab
+   * @returns {object} `{ proof, method, url }`
+   */
+  shown(headers, path) {
+    log.debug("Entering AgentGateway.shown().");
+    log.debug("Leaving AgentGateway.shown().");
+    return { proof: headers.dpop, method: "POST",
+             url: this.lab.origin + path };
+  }
+
+  /**
    * One MCP message.
    *
    * @param {object} headers - the request's headers, names in lower case
@@ -230,7 +247,8 @@ class AgentGateway {
     }
     const passes = this.lab.config.mode === "passthrough";
     const read = passes ? null : await this.lab.service.agentBearer(
-      headers.authorization, this.lab.config.gateway.audience);
+      headers.authorization, this.lab.config.gateway.audience,
+      this.shown(headers, "/mcp"));
     if (read && read.why) {
       this.lab.note({ kind: "refusal", ok: false, why: read.why,
                       bearer: headers.authorization });
@@ -273,7 +291,8 @@ class AgentGateway {
   async complete(headers, body) {
     log.debug("Entering AgentGateway.complete().");
     const read = await this.lab.service.agentBearer(headers.authorization,
-      this.lab.config.gateway.audience);
+      this.lab.config.gateway.audience,
+      this.shown(headers, "/ai/v1/chat/completions"));
     const model = this.lab.config.model;
     this.lab.note(Object.assign({ kind: "completion", ok: !read.why,
       why: read.why || "", bearer: headers.authorization }, read.caller));

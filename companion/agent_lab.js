@@ -35,8 +35,12 @@
 //   *    model/v1/...                   a model provider (agent_model.js)
 //   *    peers/{name}                   an agent others ask, over A2A
 //                                       (agent_a2a.js)
-//   GET  issuers/{name}/jwks            another organization's issuer
+//   *    issuers/{name}/...             another organization's issuer: its
+//                                       jwks, authorize and token
 //                                       (agent_issuers.js)
+//   POST outbound/{route}               the gateway another organization's
+//                                       requests leave by
+//                                       (agent_outbound.js)
 //   POST ai/v1/chat/completions, *  a2a/{peer}
 //                                       the gateway, in front of the model
 //                                       and in front of a peer
@@ -44,6 +48,7 @@
 //                                       of the lab ends
 //   POST _peers                         names the peers, once a caller knows
 //                                       where the gateways are
+//   POST _outbound                      names the outbound routes
 //   POST _arrived                       what reached each party
 //                                       (agent_arrivals.js)
 //   POST _fault                         `{ party, fault }`: `down`,
@@ -80,6 +85,7 @@ const { AgentArrivals } = require("./agent_arrivals.js");
 const { AgentAssistant } = require("./agent_assistant.js");
 const { AgentIssuers } = require("./agent_issuers.js");
 const { AgentModel } = require("./agent_model.js");
+const { AgentOutbound } = require("./agent_outbound.js");
 const { AgentPeers } = require("./agent_a2a.js");
 const agentServices = require("./agent_services.js");
 const CompanionProperties = require("./properties");
@@ -177,11 +183,12 @@ class Lab {
     this.faults = new Map();
     this.services = new agentServices.AgentServices(this);
     this.model = new AgentModel(this);
-    this.issuers = new AgentIssuers();
+    this.issuers = new AgentIssuers(this);
     this.assistant = new AgentAssistant(this, {
       caFile: (opts || {}).caFile,
       origins: (opts || {}).agentOrigins });
     this.peers = new AgentPeers(this);
+    this.outbound = new AgentOutbound(this);
     log.debug("Leaving Lab.constructor().");
   }
 
@@ -325,6 +332,9 @@ class Lab {
     } else if (path === "/_peers") {
       const why = this.peers.setup(rows(b.peers), this.origin);
       out = { ok: !why, why: why };
+    } else if (path === "/_outbound") {
+      const why = this.outbound.setup(rows(b.routes));
+      out = { ok: !why, why: why };
     } else if (path === "/_fault") {
       const fault = String(b.fault || "");
       const known = FAULTS.indexOf(fault) >= 0 && !!b.party;
@@ -343,18 +353,20 @@ class Lab {
    *
    * @param {string} path - the path under the lab
    * @param {object} request - `{ method, url, headers, text, body }`
-   * @returns {Promise<object|null>} `{ status, body, headers }`, `{ events
+   * @returns {Promise<object|null>} `{ status, body, headers }`, `text` for
+   *   a body that is not JSON of ours, `html` for a page, `{ events
    *   }` for a stream, `{ gone: true }` for a party that is down, or null
    *   when there is no such path
    */
   async party(path, request) {
     log.debug("Entering Lab.party(). " + path);
-    const found = /^\/(services|model|peers|issuers|a2a)(?:\/([^/]*)(.*))?$/
-      .exec(path) || [];
+    const found = new RegExp("^/(services|model|peers|issuers|a2a|outbound)" +
+      "(?:/([^/]*)(.*))?$").exec(path) || [];
     const name = decodeURIComponent(found[2] || "");
     const rest = found[3] || "";
     const party = { services: "service:" + name, model: "model",
-                    peers: "peer:" + name }[found[1]];
+                    peers: "peer:" + name, issuers: "issuer:" + name,
+                    outbound: "outbound:" + name }[found[1]];
     let out = null;
     if (party && this.faultOf(party) === "down") {
       this.arrivals.add(party, request).why = "down";
@@ -365,9 +377,10 @@ class Lab {
       out = this.model.handle("/" + name + rest, request);
     } else if (found[1] === "peers") {
       out = await this.peers.handle(name, rest, request);
-    } else if (found[1] === "issuers" && rest === "/jwks") {
-      const jwks = this.issuers.jwks(name);
-      out = jwks ? { status: HttpStatus.OK, body: jwks } : null;
+    } else if (found[1] === "issuers") {
+      out = this.issuers.handle(name, rest, request);
+    } else if (found[1] === "outbound" && !rest) {
+      out = await this.outbound.handle(name, request);
     } else if (found[1] === "a2a" && this.peers.peers.has(name)) {
       out = await this.gateway.hand(name, rest, request);
     } else if (path === "/landed" && request.method === "GET") {
@@ -417,7 +430,7 @@ class Lab {
     delete kept.bearer;
     if (row.bearer) {
       kept.bearerHash = crypto.createHash("sha256").update(
-        String(row.bearer).replace(/^Bearer\s+/i, "")).digest("hex")
+        String(row.bearer).replace(/^(Bearer|DPoP)\s+/i, "")).digest("hex")
         .slice(0, 16);
     }
     this.calls.push(kept);
@@ -602,8 +615,10 @@ class AgentLab {
         "POST llm/v1/chat/completions", "POST agents/{name}/task",
         "POST agents/{name}/call",
         "services/{name}/mcp", "model/v1/chat/completions", "peers/{name}",
-        "issuers/{name}/jwks", "ai/v1/chat/completions", "a2a/{peer}",
-        "POST _peers", "POST _arrived", "POST _fault"].map(function (one) {
+        "issuers/{name}/{jwks, authorize, token}",
+        "ai/v1/chat/completions", "a2a/{peer}", "POST outbound/{route}",
+        "POST _peers", "POST _outbound", "POST _arrived",
+        "POST _fault"].map(function (one) {
         return "<li><code>" + util.esc(one) + "</code></li>";
       }).join("") + "</ul><h2>Scripts</h2><ul>" +
       Object.keys(AgentRunner.SCRIPTS).map(function (one) {
@@ -711,7 +726,13 @@ class AgentLab {
     Object.keys(out.headers || {}).forEach(function (one) {
       res.setHeader(one, out.headers[one]);
     });
-    if (out.events) {
+    if (out.html) {
+      util.sendHtml(res, out.status, util.page(out.html.title,
+                                               out.html.body));
+    } else if (out.text !== undefined) {
+      res.writeHead(out.status);
+      res.end(out.text);
+    } else if (out.events) {
       res.writeHead(out.status, { "Content-Type": "text/event-stream",
                                   "Cache-Control": "no-store" });
       res.end(out.events.map(function (one) {
