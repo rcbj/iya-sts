@@ -2667,6 +2667,13 @@ impl Sessions {
         Some(self.note_session_used(id, session))
     }
 
+    /// A passkey is about to be stored for `username`: tells the register,
+    /// whose part it is to have an entry for it to be written on.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn note_key_enrolled(&self, username: &str) {
+        self.deps.records.note_key_enrolled(username);
+    }
+
     /// `noteSessionActivity()`: a session honoured is its person using it.
     fn note_session_activity(&self, session: &Value) {
         let said = |member: &str| session["user"][member].as_str();

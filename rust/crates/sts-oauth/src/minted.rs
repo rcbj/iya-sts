@@ -854,6 +854,12 @@ impl sts_authn::ports::Records for SessionTokens {
     /// `admin_stats.recordAccountChoice()` (#561), forwarded as
     /// `record_authentication` is: the token register only owns
     /// revocation, and the counts belong to whatever it wraps.
+    fn note_key_enrolled(&self, username: &str) {
+        if let Some(inner) = &self.inner {
+            inner.note_key_enrolled(username);
+        }
+    }
+
     fn note_activity(&self, username: &str, subject: &str) {
         if let Some(inner) = &self.inner {
             inner.note_activity(username, subject);

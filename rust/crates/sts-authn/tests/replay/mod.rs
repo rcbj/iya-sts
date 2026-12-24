@@ -408,6 +408,10 @@ impl Records for Replay {
             .as_u64()
             .unwrap_or(0) as usize
     }
+    fn note_key_enrolled(&self, username: &str) {
+        self.answer("stats", "noteWebauthnEnrolled", json!([username]));
+    }
+
     fn note_activity(&self, username: &str, subject: &str) {
         let args = json!([username, subject]);
         self.answer("stats", "noteActivityForReview", args);

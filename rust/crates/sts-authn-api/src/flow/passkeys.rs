@@ -1928,6 +1928,8 @@ impl SignIn {
             record.insert("provider".into(), provider);
             record.insert("providerSource".into(), source);
             let record = Json::Object(record);
+            // The entry first: the key is written on it.
+            self.sessions.note_key_enrolled(&username);
             let stored = self.keys.add_key_claimed(&username, &record);
             let verdict = if !stored.ok() {
                 let errors: Vec<String> = stored.value["errors"]

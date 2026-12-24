@@ -1053,6 +1053,10 @@ impl authn_ports::Records for Unconfigured {
         0
     }
 
+    fn note_key_enrolled(&self, username: &str) {
+        tracing::debug!("authn: a passkey is enrolled for {username}.");
+    }
+
     fn note_activity(&self, _username: &str, _subject: &str) {
         tracing::debug!("authn: somebody's activity.");
     }
