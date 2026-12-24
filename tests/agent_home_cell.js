@@ -36,7 +36,7 @@ const kit = require('./agent_grant_kit.js');
 function main() {
   const root = process.env.AGK_ROOT;
   require(root + '/tests/agent_grant_kit.js').inChild(async function (w) {
-    const HttpStatus = require(root + '/common/http_status');
+    const HttpStatus = w.load('common/http_status');
     const note = w.note;
     const people = w.load('common/cell_people');
     const ldap = w.load('ldap/ldap_server');
