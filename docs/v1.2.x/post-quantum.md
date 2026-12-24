@@ -176,6 +176,135 @@ trigger for each.
   COSE, and PKINIT drafts. When final identifiers are published they are
   added beside the draft ones, which stay accepted.
 
+## Token size, and what carries the token
+
+A post-quantum signature is much larger than a classical one, and a token
+goes through things that are not the identity provider: proxies, load
+balancers, web servers, cookies and logs. When one of them has a limit on
+header size, the request fails there, usually with a `400` or a `431`, and
+nothing appears in this service's logs.
+
+### How much larger
+
+One access token, with the same claims (a 571-character payload) and `x5u` in
+its header, as this service issues it. The last column is the token and a
+[DPoP](oauth-security.md) proof signed in the same algorithm, both of
+which travel in the headers of every request:
+
+| Signed with | Signature | Access token | Token and DPoP proof |
+|---|---|---|---|
+| ES256 | 64 bytes | 894 characters | 1,496 |
+| **ES384** (the default) | 96 bytes | 936 | |
+| RS256 | 256 bytes | 1,147 | |
+| ML-DSA-44 | 2,420 bytes | 4,046 | 10,013 |
+| ML-DSA-65 | 3,309 bytes | 5,231 | 13,521 |
+| ML-DSA-65-ES384 (hybrid) | 3,412 bytes | 5,385 | |
+| ML-DSA-87 | 4,627 bytes | 6,989 | 18,174 |
+| SLH-DSA-SHA2-128s | 7,856 bytes | 11,315 | |
+| An opaque access token | none | 43 | |
+
+* **Base64url adds a third**, so ML-DSA-65's 3,309 bytes are 4,412
+  characters.
+* **A hybrid costs little more than ML-DSA alone**: the classical half is
+  about 100 bytes.
+* **DPoP more than doubles it.** The proof carries its own public key as well
+  as a signature, and is made for every request.
+* **Your tokens are larger than these** by whatever claims you add.
+* **The refresh token grows too** (7,159 characters under ML-DSA-65), but it
+  travels in the body of a request to the token endpoint, where these limits
+  do not apply.
+
+### The limits it meets
+
+The defaults, from each product's own documentation in December, 2026:
+
+| Product | Default limit on request headers |
+|---|---|
+| [nginx](https://nginx.org/en/docs/http/ngx_http_core_module.html#large_client_header_buffers) | 8 KB for one header (`large_client_header_buffers 4 8k`) |
+| [Apache HTTP Server](https://httpd.apache.org/docs/2.4/mod/core.html#limitrequestfieldsize) | 8,190 bytes for one header (`LimitRequestFieldSize`) |
+| [Apache Tomcat](https://tomcat.apache.org/tomcat-10.1-doc/config/http.html) | 8 KB for all of them (`maxHttpRequestHeaderSize`) |
+| [HAProxy](https://docs.haproxy.org/3.0/configuration.html) | 16 KB buffer (`tune.bufsize`) |
+| [Node.js](https://nodejs.org/docs/latest-v24.x/api/cli.html) | 16 KB for all of them (`--max-http-header-size`) |
+| [AWS Application Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-limits.html) | 16 KB for one header, 64 KB for all; not adjustable |
+| [ASP.NET Core Kestrel](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.server.kestrel.core.kestrelserverlimits.maxrequestheaderstotalsize) | 32 KB for all of them (`MaxRequestHeadersTotalSize`) |
+| [Envoy](https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/filters/network/http_connection_manager/v3/http_connection_manager.proto) | 60 KB for all of them (`max_request_headers_kb`) |
+| [Go `net/http`](https://pkg.go.dev/net/http#DefaultMaxHeaderBytes) | 1 MB for all of them (`MaxHeaderBytes`) |
+
+A limit on **all** headers counts cookies too, and the smallest limit on the
+path is the one that decides.
+
+**This service's own limit is 16 KB for all request headers together over
+HTTP/1.1, and 64 KB over HTTP/2.** Past it an HTTP/1.1 request is answered
+`431`, logged as `STS-HTTP-0026`, and an HTTP/2 request has its stream refused
+with no status. Every access token in the
+table above fits. **A DPoP request signed with ML-DSA-87 in both places does
+not over HTTP/1.1**: this service refuses it at `/oauth2/userinfo` and every other endpoint
+that takes a token.
+
+To accept one over HTTP/1.1, start the container with
+`NODE_OPTIONS=--max-http-header-size=65536` in its environment, which was
+tested with exactly that request. There is no setting for it on the console.
+
+A cookie is held to about 4 KB by browsers, which no ML-DSA-65 token fits. An
+application should keep tokens on its server and give the browser a session
+cookie.
+
+### What this service does about it
+
+* **Classical by default.** Access tokens are signed ES384 until somebody
+  chooses otherwise, and one named authorization server can move before the
+  rest of its realm (`access_token_signing_alg`).
+* **`x5u`, not `x5c`.** A token names its certificate chain by address, about a
+  hundred bytes, instead of carrying it
+  ([PKI](pki.md#a-signed-token-names-its-certificate-chain)).
+* **A cap on the `groups` claim.** Past `groups.claimMaxBytes` (4,096 bytes)
+  the token carries a reference to the list and not the list.
+* **Reference tokens.** `oauth2.accessTokenFormat` set to `opaque` makes every
+  new access token of the realm a 43-character handle. The resource server
+  asks for its claims at `/oauth2/introspect`, and can have the answer signed
+  in a post-quantum algorithm
+  ([RFC 9701](token-samples.md#introspection-response-as-a-jwt-rfc-9701)),
+  in a response body, where size does no harm.
+
+### What to do in front of your own services
+
+**Treat reference tokens as an interim step, or as the destination.** They
+let a realm retire classical signatures on access tokens without any proxy
+noticing, at the price of a call per token, which the resource server can
+cache for a short time. In this order:
+
+1. **Measure.** Send a request with an 8 KB, then a 16 KB `Authorization`
+   header along the real path, through every proxy, and see what answers. Do
+   it before changing an algorithm.
+2. **Raise the limits you own**, on every hop, to at least 32 KB for all
+   headers.
+3. **Where you do not own a hop**, or it cannot be raised, use opaque access
+   tokens, or have a gateway at the edge introspect the opaque token and
+   pass the claims on inside your own network.
+4. **Send less.** Release only the claims a resource server reads, ask for one
+   audience per token, and keep tokens out of cookies and URLs.
+5. **Choose the parameter set for the lifetime.** An access token lives for
+   minutes, and its signature only has to hold that long. ML-DSA-44 saves
+   about 1,200 characters against ML-DSA-65, and nearly 3,000 against
+   ML-DSA-87. A policy such as CNSA 2.0 may still require ML-DSA-87.
+6. **Watch for `400` and `431` at the proxies**, not only here, as each client
+   moves.
+
+**Limits today.** The format is chosen for a whole realm, and not for one
+client or one resource server. A realm of its own is the way to give one
+group of applications opaque tokens while the others keep JWTs. ID Tokens are
+always JWTs; they are read from a response body, so their size matters only
+where an application puts one in a header, a cookie or a URL.
+
+### The Iya authentication libraries
+
+Every [Iya authentication library](authentication-libraries.md#signature-and-encryption-algorithms)
+verifies the post-quantum signatures this service makes for its protocol, and
+their test suites cover them, so no change is needed in the library when a
+realm moves. `iya-pep` is not one of these libraries. The limit on header size belongs to the web
+server or framework the library runs in (Tomcat, Kestrel, Node.js and so on),
+and to what is in front of it. Set it there.
+
 ## Checking a running realm
 
 * `GET /crypto/metadata` (no sign-in), also as `.json`, `.xml`, `.jwt` and a
