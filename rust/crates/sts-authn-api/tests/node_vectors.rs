@@ -751,6 +751,7 @@ async fn rust_answers_every_step_as_node_did() {
                         own_origins: vec![origin.clone()],
                         address: "127.0.0.1".into(),
                         certificate: None,
+                        signs_in: None,
                     };
                     let sent = built.stack.api.serve(&arrived).await;
                     let cookies: Vec<String> = sent

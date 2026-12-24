@@ -1789,6 +1789,7 @@ impl SignInStack {
             sign_out: std::sync::OnceLock::new(),
             consent: std::sync::OnceLock::new(),
             wallet: std::sync::OnceLock::new(),
+            certificates: std::sync::OnceLock::new(),
             transactions: parts.transactions,
         });
         SignInStack {

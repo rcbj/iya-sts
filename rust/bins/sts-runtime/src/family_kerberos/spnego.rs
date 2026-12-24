@@ -680,6 +680,14 @@ impl KerberosFamily {
         });
         let mut detail = detail.as_object().cloned().unwrap_or_default();
         let request = page.arrived.session_request();
+        // Assessed before the session, and decided in the one question with
+        // the roles. This door cannot ask for a second factor, so a step-up
+        // the policy asks for refuses here.
+        let assessed =
+            p.sessions.assess_sign_in(&request, username, VIA, &detail);
+        if let Some(assessed) = assessed {
+            detail.insert("risk".into(), assessed);
+        }
         let session = p.sessions.start_session(
             response,
             username,
@@ -806,6 +814,7 @@ impl Pages<'_> {
             request: self.arrived.session_request(),
             base: self.arrived.base.clone(),
             prefix: self.arrived.prefix.clone(),
+            certificate: None,
         }
     }
 

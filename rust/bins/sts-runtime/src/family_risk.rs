@@ -14,7 +14,7 @@
 //! goes away. The datasets are not the directory's: nothing here writes it.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use futures_util::StreamExt;
 use serde_json::{json, Map, Value as Json};
@@ -35,6 +35,12 @@ use sts_risk::upload::Sent;
 use crate::admin_families::finish;
 use crate::family::{Family, Shared};
 use crate::risk::Risk;
+use geo_map::Outlines;
+
+mod geo_map;
+mod geolocation;
+#[cfg(test)]
+mod geolocation_tests;
 
 const PAGE: &str = "/admin/risk";
 const VIA: &str = "the management API at /admin-api/risk";
@@ -80,6 +86,9 @@ const WINDOWS: [(&str, i64); 4] = [
 /// The family.
 pub struct RiskAdmin {
     shared: Arc<Shared>,
+    /// The country outlines, once they are read.
+    // realm: Natural Earth's, the same for every realm.
+    outlines: OnceLock<Outlines>,
 }
 
 fn ok(body: Json) -> Answered {
@@ -124,7 +133,10 @@ fn realm_only(asked: &Asked<'_>) -> bool {
 impl RiskAdmin {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
-        Arc::new(RiskAdmin { shared })
+        Arc::new(RiskAdmin {
+            shared,
+            outlines: OnceLock::new(),
+        })
     }
 
     fn risk(&self) -> &Arc<Risk> {
@@ -268,8 +280,8 @@ impl RiskAdmin {
         let given = asked.query.get("window").and_then(Json::as_str);
         let named = WINDOWS.iter().find(|(name, _)| Some(*name) == given);
         let (name, span) = named.copied().unwrap_or(WINDOWS[1]);
-        // The breached-password screening counts nothing here yet.
-        let measured = self.risk().engine.metrics(span, Json::Null).await?;
+        let screened = self.shared.deps.breached.metrics();
+        let measured = self.risk().engine.metrics(span, screened).await?;
         let names = WINDOWS.map(|(name, _)| name);
         let mut out = json!({
             "window": name, "windows": names, "realmOnly": realm_only(asked),
@@ -542,6 +554,7 @@ impl Family for RiskAdmin {
             ("/admin-api/risk/metrics", _) => {
                 self.read(codes::STS_RISK_0025, self.metrics(asked))
             }
+            ("/admin-api/geolocation", _) => self.geolocation(asked),
             _ => self.act(asked),
         })
     }

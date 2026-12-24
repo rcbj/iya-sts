@@ -141,6 +141,10 @@ async fn serve(
         .unwrap_or_default();
     let prefix = mounted.http.registry().current_prefix();
     let headers = request.headers().clone();
+    let address = mounted.http.client_address_of(&headers, peer.as_ref());
+    let door = mounted.api.certificates.get();
+    let signs_in =
+        door.and_then(|door| door.on(request.extensions(), &address));
     let arrived = Arrived {
         method: request.method().to_string(),
         path: request.uri().path().to_string(),
@@ -152,7 +156,8 @@ async fn serve(
             peer.as_ref(),
             over_tls,
         ),
-        address: mounted.http.client_address_of(&headers, peer.as_ref()),
+        address,
+        signs_in,
         certificate: request.extensions().get().cloned(),
         headers,
         body: body_text,

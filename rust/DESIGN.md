@@ -1417,6 +1417,9 @@ On the cutover release's list (D21) as well.
   that does not load, and one that is Indeterminate where it could have been
   Permit. **A policy an administrator disabled is an answer**, as in Node:
   nothing is owed to it.
+* A change is left to whoever made it for its first ten seconds: the job and
+  a standing at another node pass over it, so one response is one row of the
+  audit log. The job looks again within a minute.
 * Of what is ended late, a session that began after the change is spared, as
   the sign-in that made the change always was.
 * `reevaluate()` of conditional access gives an error where the risk could not

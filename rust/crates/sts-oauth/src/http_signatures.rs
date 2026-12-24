@@ -21,8 +21,6 @@
 //! A realm key in the security module signs as any other: every signature
 //! is awaited here.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use serde_json::Value as Json;
@@ -411,7 +409,7 @@ impl ReplySigner for Reply {
         status: u16,
         headers: Vec<(String, String)>,
         body: axum::body::Bytes,
-    ) -> Pin<Box<dyn Future<Output = Vec<(&'static str, String)>> + Send>> {
+    ) -> sts_http::call_log::Signing {
         Box::pin(async move {
             let made = self.signature(status, headers, &body).await;
             made.unwrap_or_else(|why| {
