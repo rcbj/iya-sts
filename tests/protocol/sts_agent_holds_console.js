@@ -239,15 +239,19 @@ async function roles(w) {
   const theirs = await count(w.held, restore);
   const alices = await count(w.held, POST + ' input[name="holdId"][value="' +
     w.hold + '"]');
-  const forced = await kit.call('GET', BASE + '/admin-api/audit?per=500&q=' +
-    'agent.hold.administration.refused');
+  const refusals = [];
+  for (const q of ['agent.hold.administration.refused',
+                   'administer-agent on agent-administration']) {
+    const r = await kit.call('GET', BASE + '/admin-api/audit?per=500&q=' +
+      encodeURIComponent(q));
+    refusals.push(r.json.matched);
+  }
   check('5. the person held is not offered their own, and others are',
     function () {
       assert.deepStrictEqual([another, theirs, alices], [1, 0, 1]);
     });
   check('5. and asking what may be offered records no refusal', function () {
-    assert.ok(forced.text.indexOf('"action": ' +
-      '"agent.hold.administration.refused"') < 0, 'a refusal is recorded');
+    assert.deepStrictEqual(refusals, [0, 0]);
   });
   log.debug('Leaving roles().');
 }
@@ -323,8 +327,7 @@ async function main() {
     w.other = (await kit.admin(BASE, '/agent-hosts/create', {
       displayName: 'another host', owners: [w.aliceDn] })).host;
     w.delegation = (await kit.delegate(BASE, w.aliceDn, w.agent.urn,
-      w.aliceDn, { audiences: [AUDIENCE],
-                          operations: ['ledger.read'] })).id;
+      w.aliceDn, { audiences: [AUDIENCE], operations: ['ledger.read'] })).id;
     await incident(w, w.admin);
     await delegation(w, w.admin);
     await filters(w, w.admin);
