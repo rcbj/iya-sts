@@ -1391,9 +1391,14 @@ attribute bit `pim-trust` (with `treat-as-external` and `forest-transitive`,
 `tests/kerberos_cross_realm_delegation.js` E7, E8, SF-R19b to d, SF-R1-RELAY
 and RE. **There is still no replay cache at the KDC**, as MIT has none: a
 replayed request buys a reply sealed to a key the replayer does not hold.
-**The `krb5-preauth` limit is still read before a guess is checked and
-counted after**, so guesses in flight together each get their check; counting
-first would lock out a client whose clock is wrong.
+**Guesses at one principal are checked one at a time** (`oneGuess()` in
+`krb5_kdc.js`, 2026-12-23), each asking the `krb5-preauth` limit after the one
+before it was counted: guesses in flight together were all admitted before any
+had failed. Asking the limit again before a right one is answered was tried
+and does not hold it, because the right one is checked sooner than the wrong
+ones are. Counting before the check would lock out a client whose clock is
+wrong. The order is one process's; workers serving MS-KKDCP each keep their
+own, so the budget is at most one guess over for each of them.
 
 ## THE TRUSTS IN THE CONSOLE AND `/admin-api` (#430 Phase 4, 2026-10-20)
 

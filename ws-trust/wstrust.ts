@@ -2712,6 +2712,14 @@ class WsTrust {
                 "reserved password.");
       return refused;
     }
+    // THE SAME LIMIT ON GUESSES AS A PERSON'S PASSWORD HAS, by the same door:
+    // a client secret an administrator typed can be as weak as one.
+    const websecurity = require('../common/websecurity');
+    if (websecurity.doorBlocked('wstrust', null, user)) {
+      log.debug("Leaving WsTrust.applicationSecretCredential(). Too many " +
+                "failures.");
+      return Object.assign({}, refused, { errorCode: 'STS-WSTRUST-0070' });
+    }
     if (mode.verifiesCredentials()) {
       const config: any = applications.clientConfigOf(
         this.clientIdOf(app.identifier)) || {};
@@ -2729,10 +2737,12 @@ class WsTrust {
         log.info('wstrust: the UsernameToken for the application "' +
                  app.identifier + '" matched none of its ' + live.length +
                  ' unexpired client secret(s).');
+        websecurity.doorFailed('wstrust', null, user);
         log.debug("Leaving WsTrust.applicationSecretCredential(). " +
                   "Refused.");
         return refused;
       }
+      websecurity.doorSucceeded('wstrust', null, user);
     }
     log.debug("Leaving WsTrust.applicationSecretCredential(). The " +
               "application " + app.identifier + ".");

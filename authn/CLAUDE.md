@@ -4202,3 +4202,9 @@ one click from skipped.
   process; `tests/post_login_started.js` holds #1126's selection.
 
 **An app password at a password-only door needs no second factor, deliberately (rcbj, 2026-11-09).** Those doors cannot ask for one. `mode.requiresSecondFactorOfEveryone()` (#1490) refuses a person's own password there and leaves the app password working; do not extend the requirement to it.
+
+## An application's name is a reserved username (2026-12-23)
+
+`namesAnApplication()` in `registration.ts` treats one as taken: a person of
+that name is read as the application's service account (#221) at the doors that
+take a name and a password. An administrator may still create one.
