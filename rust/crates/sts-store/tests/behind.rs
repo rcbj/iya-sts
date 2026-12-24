@@ -137,6 +137,7 @@ impl Applier for Slow {
 
 fn over(each: u64) -> (Arc<Log>, Arc<Slow>, Arc<Replication>) {
     let log = Arc::new(Log::default());
+    heard();
     let slow = Arc::new(Slow {
         each: Duration::from_millis(each),
         took: Mutex::default(),
@@ -144,6 +145,26 @@ fn over(each: u64) -> (Arc<Log>, Arc<Slow>, Arc<Replication>) {
     let applier: Arc<dyn Applier> = slow.clone();
     let r = Replication::new(log.clone(), Arc::downgrade(&applier), 0);
     (log, slow, r)
+}
+
+/// Every line is written, as in a service. Where nobody listens to a line
+/// what it says is not worked out either, and a lock that it takes twice is
+/// not seen.
+fn heard() {
+    static HEARD: std::sync::Once = std::sync::Once::new();
+    HEARD.call_once(|| {
+        let all = tracing_subscriber::registry();
+        tracing::subscriber::set_global_default(all).unwrap();
+    });
+}
+
+/// A start says how far it is and goes on.
+#[tokio::test(start_paused = true)]
+async fn a_start_that_takes_long_says_so_and_is_finished() {
+    let (log, slow, r) = over(1000);
+    log.last.store(12, Ordering::SeqCst);
+    assert!(r.catch_up().await);
+    assert_eq!(slow.took.lock().unwrap().len(), 12);
 }
 
 /// Ten rows of a second each, and readers that wait for less than five: the
