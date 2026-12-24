@@ -4021,10 +4021,14 @@ class WsTrust {
   // A REFUSED REQUESTER'S ATTEMPT (rcbj, 2026-11-16), for authenticate().
   // Never throws: the fault is the answer whatever this does.
   private recordRefusedRequester(doc, credential, audience?): void {
-    const { stats, log, firstByLocal, textByLocal } = this.deps;
+    const { stats, log, textByLocal } = this.deps;
     log.debug("Entering WsTrust.recordRefusedRequester().");
     try {
-      const ut = firstByLocal(doc, 'UsernameToken');
+      // The requester's own, never one inside an OnBehalfOf or a target:
+      // the refusal would be recorded against somebody who sent nothing.
+      const ut = doc
+        ? this.firstOwnedByRequester(this.credentialScope(doc),
+                                     'UsernameToken') : null;
       const presented = String(credential.presented || credential.subject ||
                                (ut ? textByLocal(ut, 'Username') : '') || '');
       if (presented) {
@@ -4548,7 +4552,11 @@ class WsTrust {
     // its own subject, which is what a service renewing a token in its own name
     // should get.
     let subject = auth.subject;
-    if (op === 'renew' && subject === 'anonymous') {
+    // NOBODY ASKED is the KIND of credential, never the name (2026-12-22): a
+    // person whose name really is `anonymous` is a person, and a Renew with
+    // no credential is asked by nobody whoever its RenewTarget names.
+    const nobody = auth.kind === 'none';
+    if (op === 'renew' && nobody) {
       const renewTarget = firstByLocal(doc, 'RenewTarget');
       const renewNameId = renewTarget && (firstByLocal(renewTarget, 'NameID') ||
         firstByLocal(renewTarget, 'NameIdentifier'));
@@ -4593,7 +4601,7 @@ class WsTrust {
       application: audience,
       kind: gate.ISSUANCE.WSTRUST_TOKEN,
       subject: { kind: 'user', name: String(subject || ''),
-                 authenticated: subject !== 'anonymous' },
+                 authenticated: !nobody },
       claims: null
     }, doorRisk));
     if (typeof options.onIssuanceAnswer === 'function') {
@@ -4623,7 +4631,8 @@ class WsTrust {
     // A JWT'S `sub` IS A SUBJECT, AND THERE IS NONE WITHOUT AN ENTRY — the rule
     // the OAuth 2.0 grants follow (`STS-OAUTH-0510`). An `anonymous` Renew
     // names nobody by design and is left to the paragraph above.
-    if (tokenType === JWT_TOKEN_TYPE && subject !== 'anonymous' &&
+    if (tokenType === JWT_TOKEN_TYPE &&
+        !(nobody && subject === 'anonymous') &&
         hasSubjectResolver() && !subjectForName(subject) &&
         !this.applicationNamedBy(subject)) {
       log.info('wstrust: refused a JWT for "' + String(subject) + '": the ' +
@@ -4768,13 +4777,11 @@ class WsTrust {
     // sign-in elsewhere rather than of a password presented now.
     //
     // #1046: `swk` for a TLS client certificate (amrOf()), and no session for
-    // an APPLICATION's certificate — it is a client credential and not a
-    // sign-in, `/tls/sign-in`'s rule for the same certificate.
-    const signIn = auth.subject && auth.subject !== 'anonymous' &&
-                   auth.kind !== 'delegated' &&
-                   !((auth.kind === 'certificate' ||
-                      auth.kind === 'signature' ||
-                      auth.kind === 'kerberos') && auth.isClient)
+    // an APPLICATION, whatever it presented — a client credential is not a
+    // sign-in, `/tls/sign-in`'s rule for a certificate. Its client secret,
+    // assertion and JWT started one until 2026-12-22.
+    const signIn = auth.subject && auth.kind !== 'none' &&
+                   auth.kind !== 'delegated' && !auth.isClient
       ? { username: auth.subject, method: auth.method || 'WS-Trust',
           via: 'WS-Trust ' + op,
           amr: this.amrOf(auth) }
@@ -5405,7 +5412,7 @@ class WsTrust {
     const auth: any = this.authenticate(doc,
       this.oauthIssuer(helpers.baseUrlOf(req)), helpers.baseUrlOf(req),
       audience, this.connectionOf(req));
-    if (!auth.ok || !auth.subject || auth.subject === 'anonymous' ||
+    if (!auth.ok || !auth.subject || auth.kind === 'none' ||
         auth.kind === 'delegated') {
       log.debug("Leaving WsTrust.doorAssessment(). Nobody signed in.");
       return { auth: auth };

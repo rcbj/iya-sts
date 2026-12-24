@@ -1372,3 +1372,13 @@ delegates from the assertion the verifier returned, not from a second search
 of the request. The search found an unsigned element placed ahead of the
 signed one, and named somebody the issuer had not. `trustNsFor()` answers in
 a trust namespace this STS knows, and never in one a request made up.
+
+**NOBODY ASKED is `auth.kind === 'none'`, never the name `anonymous`**: a
+person may be called that, and their Renew was issued about whoever its
+RenewTarget named. A Renew with no credential (development only) is decided as
+an unauthenticated subject, as its comment always said. **No application signs
+in here**, whatever it presented: its client secret, assertion and JWT started
+a browser session. **A refused attempt is recorded under the requester's own
+UsernameToken** and never one inside an OnBehalfOf or a target.
+**Left as it was**: wrong client secrets have no failure limit of their own,
+and the person's (`websecurity.ts`) is read before a guess and counted after.
