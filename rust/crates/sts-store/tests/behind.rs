@@ -9,7 +9,9 @@
 //!   same, and the next reader has it;
 //! * a store that is only busy costs an operation time and not a refusal;
 //!   one that stays away refuses it in time, and says which of the two;
-//! * the wait ends before a claim the operation holds does.
+//! * the wait ends before a claim the operation holds does;
+//! * rows applied a run at a time are each taken once and in their order,
+//!   whatever becomes of one of them, and a page is passed over by nobody.
 
 #![allow(clippy::unwrap_used)] // a test file
 
@@ -209,6 +211,112 @@ async fn a_store_that_is_read_still_says_so() {
     log.last.store(10, Ordering::SeqCst);
     let short = Duration::from_secs(3);
     assert_eq!(r.caught_up(short).await, Err(Behind::Reading));
+}
+
+/// Applies runs. One row is refused, or never ends; and a run may be refused
+/// as a whole, with nothing applied.
+#[derive(Default)]
+struct Runs {
+    refused: i64,
+    endless: AtomicI64,
+    whole: bool,
+    took: Mutex<Vec<i64>>,
+    /// How many rows each run had.
+    runs: Mutex<Vec<usize>>,
+}
+
+impl Applier for Runs {
+    fn apply<'a>(&'a self, row: &'a ChangeRow) -> StoreFuture<'a, ()> {
+        Box::pin(async move {
+            // Long, but no longer than one row may take.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if row.seq == self.endless.load(Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
+            if row.seq == self.refused {
+                return Err(StoreError::new("not this one"));
+            }
+            self.took.lock().unwrap().push(row.seq);
+            Ok(())
+        })
+    }
+    fn run_of(&self, _kind: &str) -> Option<&'static str> {
+        Some("any")
+    }
+    fn apply_run<'a>(
+        &'a self,
+        rows: &'a [&'a ChangeRow],
+    ) -> StoreFuture<'a, Vec<Result<(), StoreError>>> {
+        Box::pin(async move {
+            self.runs.lock().unwrap().push(rows.len());
+            if self.whole {
+                return Err(StoreError::new("too many rows"));
+            }
+            let endless = self.endless.load(Ordering::SeqCst);
+            let mut answers = Vec::new();
+            for row in rows {
+                if row.seq == endless {
+                    std::future::pending::<()>().await;
+                }
+                if row.seq == self.refused {
+                    answers.push(Err(StoreError::new("not this one")));
+                    continue;
+                }
+                self.took.lock().unwrap().push(row.seq);
+                answers.push(Ok(()));
+            }
+            Ok(answers)
+        })
+    }
+}
+
+fn in_runs(runs: Runs) -> (Arc<Log>, Arc<Runs>, Arc<Replication>) {
+    heard();
+    let (log, runs) = (Arc::new(Log::default()), Arc::new(runs));
+    let applier: Arc<dyn Applier> = runs.clone();
+    let r = Replication::new(log.clone(), Arc::downgrade(&applier), 0);
+    (log, runs, r)
+}
+
+/// The row is said and passed over, as it was when each row was applied by
+/// itself; the others of its run are taken once each and in their order.
+#[tokio::test(start_paused = true)]
+async fn a_bad_row_of_a_run_neither_loses_nor_repeats_another() {
+    for whole in [false, true] {
+        let (log, runs, r) = in_runs(Runs {
+            refused: 30,
+            whole,
+            ..Runs::default()
+        });
+        log.last.store(60, Ordering::SeqCst);
+        assert_eq!(r.pull().await, Ok(60), "{whole}");
+        let others: Vec<i64> = (1..=60).filter(|n| *n != 30).collect();
+        assert_eq!(*runs.took.lock().unwrap(), others, "{whole}");
+        assert_eq!(*runs.runs.lock().unwrap(), [25, 25, 10], "{whole}");
+        assert_eq!(r.pull().await, Ok(60), "{whole}");
+        assert_eq!(runs.took.lock().unwrap().len(), 59, "{whole}: again");
+    }
+}
+
+/// The position stays before the page, and the next pull reads it again.
+#[tokio::test(start_paused = true)]
+async fn a_run_that_never_ends_is_not_passed_over() {
+    for whole in [false, true] {
+        let (log, runs, r) = in_runs(Runs {
+            endless: AtomicI64::new(30),
+            whole,
+            ..Runs::default()
+        });
+        log.last.store(60, Ordering::SeqCst);
+        assert!(r.pull().await.is_err(), "{whole}");
+        let before: Vec<i64> = (1..30).collect();
+        assert_eq!(*runs.took.lock().unwrap(), before, "{whole}");
+        runs.took.lock().unwrap().clear();
+        runs.endless.store(0, Ordering::SeqCst);
+        assert_eq!(r.pull().await, Ok(60), "{whole}");
+        let all: Vec<i64> = (1..=60).collect();
+        assert_eq!(*runs.took.lock().unwrap(), all, "{whole}");
+    }
 }
 
 /// The log's table, locked by somebody else for `held`.

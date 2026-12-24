@@ -6,9 +6,9 @@
 //!
 //! * a request that waits for what was committed before it is answered by
 //!   the first pull begun after it, however long a pull takes;
-//! * minted rows and entries are taken in a run at a time, so a node that writes all the
-//!   while does not wait for a flush of its own, and a question of the
-//!   store, at each row;
+//! * minted rows and entries are taken in a run at a time, so a node that
+//!   writes all the while does not wait for a flush of its own, and a
+//!   question of the store, at each row;
 //! * a run that cannot be read is read row by row, and none is passed over.
 
 #![allow(clippy::unwrap_used)] // a test file

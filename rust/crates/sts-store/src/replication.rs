@@ -39,7 +39,7 @@ use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::order::{holding, Placed, Rank};
 
-use crate::driver::{ChangeRow, Driver, StoreResult};
+use crate::driver::{ChangeRow, Driver, StoreError, StoreResult};
 
 /// Rows per page.
 const PAGE: i64 = 500;
@@ -263,7 +263,8 @@ pub trait Applier: Send + Sync {
     }
 
     /// Applies rows that follow one another: an answer for each, in their
-    /// order.
+    /// order. `Err` where NONE of them was applied: each is then given to
+    /// [`Applier::apply`], so no row fails for another's sake.
     fn apply_run<'a>(
         &'a self,
         rows: &'a [&'a ChangeRow],
@@ -640,7 +641,34 @@ impl Replication {
                     return Err(late);
                 }
             };
-            let answers = applied.unwrap_or_else(|e| vec![Err(e); run.len()]);
+            let mut answers = match applied {
+                Ok(answers) => answers,
+                Err(e) if run.len() == 1 => vec![Err(e)],
+                Err(e) => {
+                    tracing::warn!(
+                        "persistence: {} \"{}\" changes could not be read in \
+                         one round trip ({}); each is applied on its own.",
+                        run.len(),
+                        row.kind,
+                        e
+                    );
+                    let mut answers = Vec::with_capacity(run.len());
+                    for row in run {
+                        // Each in a time of its own, as it always had.
+                        match in_time(&row.kind, applier.apply(row)).await {
+                            Ok(applied) => answers.push(applied),
+                            Err(late) => {
+                                applier.end_prefetch();
+                                return Err(late);
+                            }
+                        }
+                    }
+                    answers
+                }
+            };
+            answers.resize_with(run.len(), || {
+                Err(StoreError::new("nothing was said of it"))
+            });
             for (row, applied) in run.iter().zip(answers) {
                 let Err(e) = applied else {
                     continue;

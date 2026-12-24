@@ -379,7 +379,7 @@ impl HeldSeals {
             };
             let one = std::slice::from_ref(&next);
             let read = self.me.apply_directory_changes(&*driver, one);
-            for read in read.await {
+            for read in read.await? {
                 read?;
             }
             owed().remove(&next);
@@ -2056,48 +2056,25 @@ impl Persistence {
     }
 
     /// Other processes' changes to the entries at some `(realm, key)`, an
-    /// answer for each in their order: ONE TURN AGAINST THE FLUSHES AND ONE QUESTION OF THE STORE for
-    /// all of them. A question that fails is asked again for each by itself.
+    /// answer for each in their order: ONE TURN AGAINST THE FLUSHES AND ONE
+    /// QUESTION OF THE STORE for all of them. `Err` where that question has
+    /// no answer, and then none of them was applied.
     async fn apply_directory_changes(
         &self,
         driver: &dyn Driver,
         rows: &[(String, String)],
-    ) -> Vec<StoreResult<()>> {
+    ) -> StoreResult<Vec<StoreResult<()>>> {
         let Some(log) = driver.change_log() else {
-            return vec![Ok(()); rows.len()];
+            return Ok(vec![Ok(()); rows.len()]);
         };
         let mut owed: Vec<String> = Vec::new();
         let mut answers = Vec::with_capacity(rows.len());
         {
             let _flush = self.flush_lock.hold().await;
-            let read = log.read_entries(rows.to_vec()).await;
-            let mut found = match read {
-                Ok(found) => found,
-                Err(e) if rows.len() == 1 => return vec![Err(e)],
-                Err(e) => {
-                    tracing::warn!(
-                        "persistence: {} changed entries could not be read \
-                         in one round trip ({}); each is read on its own.",
-                        rows.len(),
-                        e
-                    );
-                    let mut found = crate::driver::EntriesRead::new();
-                    for row in rows {
-                        match log.read_entry(&row.0, &row.1).await {
-                            Ok(None) => {}
-                            Ok(Some(entry)) => {
-                                found.insert(row.clone(), Ok(entry));
-                            }
-                            Err(e) => {
-                                found.insert(row.clone(), Err(e));
-                            }
-                        }
-                    }
-                    found
-                }
-            };
+            let found = log.read_entries(rows.to_vec()).await?;
             for row in rows {
-                answers.push(match found.remove(row).transpose() {
+                // One that is not in the answer is gone.
+                answers.push(match found.get(row).cloned().transpose() {
                     Err(e) => Err(e),
                     Ok(theirs) => {
                         if self.take_entry(&row.0, &row.1, theirs) {
@@ -2111,7 +2088,7 @@ impl Persistence {
         for key in owed {
             self.directory_changed(Some(&key));
         }
-        answers
+        Ok(answers)
     }
 
     /// Another process's change to one entry: the stored entry (`theirs`,
@@ -2697,11 +2674,13 @@ impl crate::replication::Applier for Persistence {
                         .map(|row| (row.realm.clone(), row.key.clone()))
                         .collect();
                     let driver = driver.as_ref();
-                    Ok(self.apply_directory_changes(driver, &at).await)
+                    self.apply_directory_changes(driver, &at).await
                 }
                 (Some("minted"), _, Some(minted)) => {
                     let keys = self.data_keys();
                     let applied = minted.apply_changes(&keys, rows).await;
+                    let applied =
+                        applied.map_err(crate::driver::StoreError::new)?;
                     let answer = |one: Result<bool, String>| {
                         one.map(|_| ()).map_err(crate::driver::StoreError::new)
                     };

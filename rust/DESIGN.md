@@ -608,6 +608,9 @@ pull later still, and while a pull takes longer than that none would ever do.
 most 25: one turn against this process's own flushes and one question of the
 store for the run. A row by itself waits for a flush and a question each,
 which on a node that writes all the while came to 12 seconds for 347 rows.
+A run whose question has no answer changes nothing, and its rows are then
+applied one by one, each in a time of its own; a row that cannot be opened is
+said and passed over by itself, as ever.
 
 **"A store is shared by coordination; a socket, a timer or a listener belongs
 to one process"** becomes `coordination::Topology` (several processes on one

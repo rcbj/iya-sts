@@ -1216,45 +1216,44 @@ impl Minted {
 
     /// Applies what other processes changed: an answer for each change, in
     /// their order. ONE TURN AND AT THE MOST ONE QUESTION OF THE STORE FOR
-    /// ALL OF THEM, so the caller bounds how many it gives.
+    /// ALL OF THEM, so the caller bounds how many it gives. `Err` where that
+    /// question has no answer, and then none of them was applied.
     // Hot path (every run of a page of the log): no span.
     pub async fn apply_changes(
         &self,
         keys: &DataKeys,
         changes: &[&ChangeRow],
-    ) -> Vec<Result<bool, String>> {
+    ) -> Result<Vec<Result<bool, String>>, String> {
         let named: Vec<Option<Named>> =
             changes.iter().map(|c| self.named(keys, c)).collect();
         if named.iter().all(Option::is_none) {
-            return vec![Ok(false); changes.len()];
+            return Ok(vec![Ok(false); changes.len()]);
         }
         // NO FLUSH OF THIS PROCESS FROM THE READ TO THE WRITE: one that
         // stored a newer row in between had its journal emptied, and the
         // older row read before it would be put over it.
         let _turn = self.turn().await;
-        let rows = self.rows_of(named.iter().flatten()).await;
+        let rows = self.rows_of(named.iter().flatten()).await?;
         let mut answers = Vec::with_capacity(named.len());
         for one in &named {
             answers.push(match one {
                 None => Ok(false),
                 Some(one) => match rows.get(&one.reference) {
-                    Some(Ok(row)) => Ok(self.take_change(keys, one, row)),
-                    Some(Err(e)) => Err(e.clone()),
+                    Some(row) => Ok(self.take_change(keys, one, row)),
                     None => Err("the row was not asked for".to_string()),
                 },
             });
         }
-        answers
+        Ok(answers)
     }
 
     /// The rows as they are stored now, under the turn: of the page read
     /// ahead, where this process has written nothing since, and otherwise
-    /// asked for again, all at once. A question that fails is asked again
-    /// for each by itself, so no row fails for another's sake.
+    /// asked for again, all at once.
     async fn rows_of<'n>(
         &self,
         named: impl Iterator<Item = &'n Named>,
-    ) -> HashMap<Reference, Result<Option<MintedRow>, String>> {
+    ) -> Result<HashMap<Reference, Option<MintedRow>>, String> {
         let writes = self.state().writes;
         let mut rows = HashMap::new();
         let mut ask: Vec<Reference> = Vec::new();
@@ -1269,7 +1268,7 @@ impl Minted {
                 let held = page.and_then(|page| page.rows.get(&one.reference));
                 if let Some(row) = held {
                     hits += 1;
-                    rows.insert(one.reference.clone(), Ok(row.clone()));
+                    rows.insert(one.reference.clone(), row.clone());
                 } else if !ask.contains(&one.reference) {
                     ask.push(one.reference.clone());
                 }
@@ -1277,37 +1276,16 @@ impl Minted {
         }
         self.state().prefetch_hits += hits;
         if ask.is_empty() {
-            return rows;
+            return Ok(rows);
         }
-        match self.driver.read_minted_many(ask.clone()).await {
-            Ok(found) => {
-                rows.extend(ask.into_iter().map(|r| (r, Ok(None))));
-                for row in found {
-                    rows.insert(reference_of(&row), Ok(Some(row)));
-                }
-            }
-            Err(e) if ask.len() == 1 => {
-                let failed = |r| (r, Err(e.to_string()));
-                rows.extend(ask.into_iter().map(failed));
-            }
-            Err(e) => {
-                tracing::warn!(
-                    "persistence: {} minted changes could not be read in one \
-                     round trip ({}); each is read on its own.",
-                    ask.len(),
-                    e
-                );
-                for one in ask {
-                    let read =
-                        self.driver.read_minted_many(vec![one.clone()]).await;
-                    let read = read
-                        .map(|found| found.into_iter().next())
-                        .map_err(|e| e.to_string());
-                    rows.insert(one, read);
-                }
-            }
+        let found = self.driver.read_minted_many(ask.clone()).await;
+        let found = found.map_err(|e| e.to_string())?;
+        // One that is not in the answer is gone.
+        rows.extend(ask.into_iter().map(|r| (r, None)));
+        for row in found {
+            rows.insert(reference_of(&row), Some(row));
         }
-        rows
+        Ok(rows)
     }
 
     /// What a change names here; `None` for one that is skipped.
