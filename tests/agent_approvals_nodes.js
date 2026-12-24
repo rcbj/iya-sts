@@ -21,7 +21,9 @@
 //   F  two nodes asking at once make one request, counted once
 //   G  each of them in a session of its own, chosen for it: the one whose
 //      session it is not waits as well, and is told which session to take.
-//      One that named its session, or has another transaction, is refused
+//      One that named its session, or has another transaction, is refused.
+//      A stricter schema stored between the calls changes none of that: what
+//      was asked is judged, and spent, by the versions it was asked with
 // ===========================================================================
 
 const harness = require('./tools/two_node_store');
@@ -30,7 +32,7 @@ const log = require('bunyan').createLogger({ name: 'agent_approvals_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'agents.approvals';
-const ASSERTIONS = 16;
+const ASSERTIONS = 22;
 const AGENT = 'urn:uuid:66666666-6666-4666-8666-666666666666';
 let payment = 0;
 
@@ -121,6 +123,91 @@ async function otherSession(t, here, codeOf) {
     sessions.alike = alike;
   }
   log.debug('Leaving otherSession().');
+}
+
+// The same, with the real schemas of a registered agent, and a stricter one
+// registered after the first call.
+async function newerSchema(t, codeOf) {
+  log.debug('Entering newerSchema().');
+  const world = require('./tools/agent_authz_world');
+  const k = world.registers();
+  const schemas = require('../common/agent_schemas');
+  const shared = require('../common/agent_approvals');
+  const Approvals = shared.constructor;
+  // The harness runs in product, where a resource has to be registered.
+  world.must(k.applications.createApplication({ identifier: 'newer-api',
+    protocols: ['oauth2'], registeredBy: 'the-admin', fields: {
+      oauthClientId: [world.RESOURCE] } }), 'the resource');
+  const w = world.ready(k, { approval: 'ciba', operations: ['erase'] });
+  const real = Object.assign({}, LIVE, { schemas: function () {
+    return schemas;
+  } });
+  const here = new Approvals(real);
+  const second = world.session(k, w.agent.urn, w.relationship);
+  const request = function (id, sessionId, count) {
+    return { agentId: w.agent.urn, relationshipId: w.relationship,
+      sessionId: sessionId, sessionChosen: true, scopes: ['openid'],
+      audiences: [world.RESOURCE], approval: 'ciba', subject: w.owner.dn,
+      risk: 'LOW', transaction: { transaction_id: id, actions: ['erase'],
+        identifier: world.RESOURCE, details: { count: count || '9' } },
+      refusal: function () {
+        return null;
+      } };
+  };
+  const row = function (id) {
+    return shared.deps.store.all().filter(function (each) {
+      return each.agentId === w.agent.urn &&
+        each.transaction.transaction_id === id;
+    })[0];
+  };
+  const stricter = async function (most) {
+    world.must(await k.agents.act('registerSchema', { id: w.agent.id,
+      operation: 'erase', schema: JSON.stringify({ type: 'object',
+        properties: { count: { type: 'integer', maximum: most } },
+        required: ['count'] }) }, 'the-admin'), 'a stricter schema');
+  };
+  await here.settle(request('g-1', w.session));
+  const asked = JSON.stringify(row('g-1').schemas);
+  await stricter(3);
+  t.equal(codeOf(await here.settle(request('g-new', w.session))),
+    'STS-AGENT-0852', 'G. a stricter schema refuses what is asked after it');
+  const told = [codeOf(await here.settle(request('g-1', second)))];
+  await here.answer(row('g-1').id, 'alice', true, {});
+  told.push(codeOf(await here.settle(request('g-1', second))));
+  t.check(second !== w.session &&
+    told.join() === 'STS-AGENT-0492,STS-AGENT-0492', 'G. and what was asked ' +
+    'before it still waits in the other session, before and after the answer',
+  told.join());
+  const spent = await here.settle(request('g-1', w.session));
+  t.check(spent.ok === true && JSON.stringify(row('g-1').schemas) === asked,
+    'G. it is spent in its own session, by the versions it was asked with',
+    JSON.stringify([spent, codeOf(spent)]));
+  t.equal(codeOf(await here.settle(request('g-1', w.session))),
+    'STS-AGENT-0495', 'G. and once');
+
+  // The other call asks, a stricter schema is stored and a person approves,
+  // all while this call waits for the schemas.
+  let first = true;
+  const between = new Approvals(Object.assign({}, real, {
+    schemas: function () {
+      return Object.assign({}, schemas, {
+        check: async function (agentId, transaction, used) {
+          if (first) {
+            first = false;
+            await here.settle(request('g-2', w.session, '3'));
+            await stricter(2);
+            await here.answer(row('g-2').id, 'alice', true, {});
+          }
+          return schemas.check(agentId, transaction, used);
+        } });
+    } }));
+  const got = await between.settle(request('g-2', w.session, '3'));
+  t.equal(codeOf(await here.settle(request('g-3', w.session, '3'))),
+    'STS-AGENT-0852', 'G. fixture: the newest schema refuses it');
+  t.check(got.ok === true && row('g-2').state === 'spent',
+    'G. a call that waited meanwhile is judged by the versions a person was ' +
+    'asked with', JSON.stringify([got, codeOf(got)]));
+  log.debug('Leaving newerSchema().');
 }
 
 async function body(t, node) {
@@ -224,6 +311,10 @@ async function body(t, node) {
     JSON.stringify([counted, told.map(codeOf)]));
 
   await otherSession(t, here, codeOf);
+  const world = require('./tools/agent_authz_world');
+  await world.inRealm(world.registers(), 'newer', function () {
+    return newerSchema(t, codeOf);
+  });
   log.debug('Leaving body().');
 }
 

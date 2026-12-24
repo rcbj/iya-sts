@@ -671,6 +671,18 @@ class AgentApprovals {
     return out;
   }
 
+  // The versions a row's request was judged by, or null where the row is of
+  // another request, or of none.
+  private versionsOf(row: ApprovalRow | null | undefined, hash: string,
+      asked: Asked): Json {
+    const { log, now } = this.deps;
+    log.debug("Entering AgentApprovals.versionsOf().");
+    const same = !!row && row.expiresAt + RETAIN_MS > now() &&
+      (row.hash === hash || this.elsewhere(row, asked));
+    log.debug("Leaving AgentApprovals.versionsOf(). " + same);
+    return (same && row!.schemas) || null;
+  }
+
   // The refusal of a request whose row was written for other facts.
   private otherwise(row: ApprovalRow, asked: Asked): Json {
     const { log } = this.deps;
@@ -774,11 +786,17 @@ class AgentApprovals {
     const key = stsCrypto.digest('sha256', JSON.stringify(
       [asked.relationshipId, asked.transaction.transaction_id]), 'base64url');
     // The agent's own schemas come after every check above, so they can only
-    // refuse more. One that waits is held to the versions it was asked with.
-    const before = store.get(key);
-    const checked = await this.deps.schemas().check(asked.agentId,
-      asked.transaction, before && before.hash === hash && before.schemas &&
-        before.expiresAt + RETAIN_MS > now() ? before.schemas : null);
+    // refuse more. One that waits is held to the versions it was asked with,
+    // also where it was asked while this waited.
+    let kept = this.versionsOf(store.get(key), hash, asked);
+    let checked: Json;
+    let judged: string;
+    do {
+      judged = JSON.stringify(kept);
+      checked = await this.deps.schemas().check(asked.agentId,
+                                                asked.transaction, kept);
+      kept = this.versionsOf(store.get(key), hash, asked);
+    } while (kept && JSON.stringify(kept) !== judged);
     if (checked.ok !== true) {
       log.debug("Leaving AgentApprovals.settle(). Not what its schema says.");
       return checked;
