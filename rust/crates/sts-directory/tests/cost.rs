@@ -13,6 +13,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 use std::time::Instant;
 
+use sts_directory::entries::{web_origin_of, Field};
 use sts_directory::ports::{DirectoryAuthority, Roles};
 use sts_directory::{Directory, Entry, EntryExt, Operation, Request};
 use sts_ldap::service_dn::{is_under, normalize_dn};
@@ -321,4 +322,53 @@ fn the_indexes_follow_every_write() {
     assert_eq!(done.error, None);
     holds_what_a_walk_holds(&d);
     assert_eq!(d.people_linked(0, "two")[0].dn, person("z"));
+}
+
+/// The web origins of the applications' redirect URIs, from the index and
+/// from every entry.
+fn origins(d: &Directory) -> Vec<String> {
+    let mut walked: Vec<String> = d
+        .in_container(0, "applications")
+        .into_iter()
+        .flat_map(|e| e.values("oauthredirecturi"))
+        .map(|uri| web_origin_of(uri))
+        .filter(|origin| !origin.is_empty())
+        .collect();
+    walked.sort();
+    walked.dedup();
+    let filed = d.application_values(0, Field::RedirectOrigin);
+    assert_eq!(filed, walked);
+    filed
+}
+
+/// The OP iframe asks for them at every load, whatever the number of
+/// applications.
+#[test]
+fn the_origins_of_the_redirect_uris_follow_every_write() {
+    let mut d = Directory::new(BASE).with_authority(Arc::new(Everyone));
+    assert!(origins(&d).is_empty());
+    let app = |n: &str| format!("cn={n},ou=applications,{BASE}");
+    let put = |d: &mut Directory, dn: &str, uris: &[&str]| {
+        let list = [("cn", &["x"][..]), ("oauthRedirectUri", uris)];
+        d.put_entry(0, dn, &pairs(&list), Some("test"), None)
+            .unwrap();
+        origins(d)
+    };
+    let one = ["https://a.example/cb", "https://a.example:443/other"];
+    assert_eq!(put(&mut d, &app("one"), &one), ["https://a.example"]);
+    // Neither has a web origin.
+    let none = ["com.example.app:/cb", "no address"];
+    assert_eq!(put(&mut d, &app("two"), &none), ["https://a.example"]);
+    let two = ["http://localhost:3000/cb", "https://a.example/cb"];
+    let both = ["http://localhost:3000", "https://a.example"];
+    assert_eq!(put(&mut d, &app("two"), &two), both);
+    // Not an application, whatever it lists.
+    let role = format!("cn=x,ou=roles,{BASE}");
+    assert_eq!(put(&mut d, &role, &["https://role.example/cb"]), both);
+    d.remove_entry(0, &app("one"), "test").unwrap();
+    assert_eq!(origins(&d), both);
+    let left = put(&mut d, &app("two"), &["http://localhost:3000/cb"]);
+    assert_eq!(left, ["http://localhost:3000"]);
+    d.remove_entry(0, &app("two"), "test").unwrap();
+    assert!(origins(&d).is_empty());
 }
