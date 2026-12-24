@@ -7959,8 +7959,9 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC (#3028). One decision by its id, or the newest of an ' +
           'agent, of a session or of the realm: the question, the ' +
           'delegation, the session, the facts, the policy with its ' +
-          'revision and digest, and the reason. Kept 30 days. Mirrors GET ' +
-          '/admin/agent-decisions.' },
+          'revision and digest, and the reason. Each is kept for ' +
+          'agents.decisionRetentionDays days, 30 unless that is set. ' +
+          'Mirrors GET /admin/agent-decisions.' },
   { path: '/admin-api/agent-accountability', group: 'Management API',
     name: 'Agent accountability record', specs: ['openapi'],
     effect: 'reads who answers for each agent, and whether it is signed',
@@ -8037,8 +8038,9 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/admin-api/agent-hosts/end-session', group: 'Management API',
     name: 'End an agent-host session', specs: ['openapi'],
     effect: 'ends one agent-host session',
-    what: 'NON-SPEC (#3028). The ended id stays in the unique ' +
-          'count. Mirrors POST /admin/agent-hosts/end-session.' },
+    what: 'NON-SPEC (#3028). The ended session still counts ' +
+          'among the unique sessions. Mirrors POST ' +
+          '/admin/agent-hosts/end-session.' },
   { path: '/admin-api/agent-holds', group: 'Management API',
     name: 'Agent holds', specs: ['openapi'],
     what: 'NON-SPEC (#3028). One page of the restriction holds ' +
@@ -8054,9 +8056,9 @@ const ENDPOINTS: EndpointEntry[] = [
           'notifies the person and every administrator. Mirrors ' +
           'POST /admin/agent-holds.' },
   { path: '/admin-api/agent-holds/restore', group: 'Management API',
-    name: 'Restore held agents', specs: ['openapi'],
-    effect: 'clears a restriction hold',
-    what: 'NON-SPEC (#3028). Clears a hold once and keeps the ' +
+    name: 'Lift a hold on agents', specs: ['openapi'],
+    effect: 'lifts a restriction hold',
+    what: 'NON-SPEC (#3028). Lifts a hold once and keeps the ' +
           'standing approvals under it. Mirrors POST ' +
           '/admin/agent-holds.' },
   { path: '/admin-api/agent-holds/check', group: 'Management API',

@@ -234,7 +234,7 @@ class AgentHoldsApi {
     let summary = 'A restriction hold was placed.';
     if (action === 'restore') {
       name = 'agent.hold.restored';
-      summary = 'A restriction hold was restored.';
+      summary = 'A restriction hold was lifted.';
     }
     try {
       this.deps.audit.audit({
@@ -683,8 +683,8 @@ class AgentHoldsApi {
               'distinguished name.' },
           { name: 'state', in: 'query', required: false,
             schema: { type: 'string', maxLength: 32 },
-            description: 'held or cleared. An unknown value matches ' +
-              'nothing.' },
+            description: 'held, or cleared for one that was lifted. An unknown ' +
+              'value matches nothing.' },
           { name: 'page', in: 'query', required: false,
             schema: { type: 'integer', minimum: 1, examples: [1] },
             description: 'Which page of the match to return. A page past ' +

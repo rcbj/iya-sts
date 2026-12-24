@@ -2560,8 +2560,8 @@
     "text": "結束一個執行工作階段"
   },
   "stsmetadata.endpoints./admin-api/agent-decisions.what": {
-    "en": "4c921ae59ebc7b6d",
-    "text": "NON-SPEC (#3028)。依 ID 查詢的一項決定，或某個代理程式、某個工作階段或該領域的最新決定：所問的問題、委派、工作階段、事實、政策及其修訂版本和摘要，以及原因。保留 30 天。對應 GET /admin/agent-decisions。"
+    "en": "d220b6189e5c3279",
+    "text": "NON-SPEC (#3028)。依 ID 查詢的一項決定，或某個代理程式、某個工作階段或該領域的最新決定：所問的問題、委派、工作階段、事實、政策及其修訂版本和摘要，以及原因。每項決定保留 agents.decisionRetentionDays 天，未設定時為 30 天。對應 GET /admin/agent-decisions。"
   },
   "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
     "en": "439ee77e85f2649d",
@@ -2652,8 +2652,8 @@
     "text": "刪除一個代理程式主機"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
-    "en": "67c06c80afafb724",
-    "text": "NON-SPEC (#3028)。已結束的 ID 仍計入唯一計數。對應 POST /admin/agent-hosts/end-session。"
+    "en": "20ffb6ec9b42b0f9",
+    "text": "NON-SPEC (#3028)。已結束的工作階段仍計入唯一工作階段數。對應 POST /admin/agent-hosts/end-session。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
     "en": "4c86241f9f0d9b72",
@@ -2672,11 +2672,11 @@
     "text": "設定一項限制保留"
   },
   "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
-    "en": "f3f4120de2aeba95",
+    "en": "05047c9791bb689d",
     "text": "NON-SPEC (#3028)。一次性解除一項限制保留，並保留其下的長期核准。對應 POST /admin/agent-holds。"
   },
   "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
-    "en": "51b9668d71fe3ad4",
+    "en": "d6db07fc2dee78d4",
     "text": "解除一項限制保留"
   },
   "stsmetadata.endpoints./admin-api/agent-holds/check.what": {

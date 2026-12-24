@@ -11,7 +11,7 @@
   "source": "來源",
   "signals": "觀察到的情況",
   "reason": "原因",
-  "counts": "目前是否計入",
+  "counts": "是否仍計入",
   "none": "無。",
   "assess": "記錄此評分",
   "compromise": "標記為已遭入侵並暫停",

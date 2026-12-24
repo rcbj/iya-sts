@@ -55387,7 +55387,7 @@ op `clearAgentCompromise`(
       #{`name`:"delegation",`in`:"query",`required`:false,`schema`:null,`description`:"The holds at every host of the agent that receives this delegation. person in the answer is who the delegation begins with, when that is a person."},
       #{`name`:"platform",`in`:"query",`required`:false,`schema`:null,`description`:"The holds at the host this platform registration names."},
       #{`name`:"person",`in`:"query",`required`:false,`schema`:null,`description`:"The holds on one person, by username or distinguished name."},
-      #{`name`:"state",`in`:"query",`required`:false,`schema`:null,`description`:"held or cleared. An unknown value matches nothing."},
+      #{`name`:"state",`in`:"query",`required`:false,`schema`:null,`description`:"held, or cleared for one that was lifted. An unknown value matches nothing."},
       #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page of the match to return. A page past the end returns the last one."},
       #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."}
     ],
@@ -55435,14 +55435,14 @@ op `placeAgentHold`(
   "post",
   #{
     `operationId`:"restoreAgentHold",
-    `summary`:"Clear a restriction hold after review (#3028)",
-    `description`:"Clears the hold named by `holdId`. A hold that is already restored is refused, and of several restores at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.\n\n**Mirrors** `POST /admin/agent-holds` on the admin console.",
+    `summary`:"Lift a restriction hold after review (#3028)",
+    `description`:"Lifts the hold named by `holdId`; its `status` is then `cleared`. A hold that is already lifted is refused, and of several such requests at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.\n\n**Mirrors** `POST /admin/agent-holds` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
-      `200`:#{`description`:"The hold is cleared. Standing approvals are unchanged.",`content`:#{`application/json`:#{`schema`:null}}},
+      `200`:#{`description`:"The hold is lifted. Standing approvals are unchanged.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
       `403`:#{`description`:"The caller is neither an administrator nor an owner or operator of the host, or is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
-      `503`:#{`description`:"Whether this was the first restore could not be confirmed; the hold stays.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"Whether this was the first request to lift it could not be confirmed; the hold stays.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
@@ -55462,7 +55462,7 @@ op `restoreAgentHold`(
   #{
     `operationId`:"checkAgentHold",
     `summary`:"Whether an agent may proceed on a host (#3028)",
-    `description`:"Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared` or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `no console page — a gateway or a script asks it` on the admin console.",
+    `description`:"Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared`, for a hold that was lifted, or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `no console page — a gateway or a script asks it` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The agent is not held. A held agent is not this answer.",`content`:#{`application/json`:#{`schema`:null}}},

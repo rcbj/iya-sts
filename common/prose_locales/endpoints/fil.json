@@ -1524,8 +1524,8 @@
     "text": "Ilagay sa hold ang mga ahente sa isang host"
   },
   "endpoints.route./admin-api/agent-holds/restore.name": {
-    "en": "67ecf99b9ccad8a3",
-    "text": "Ibalik ang mga ahenteng naka-hold"
+    "en": "c311c374dc5a12d5",
+    "text": "Alisin ang hold sa mga ahente"
   },
   "endpoints.route./admin-api/agent-holds/check.name": {
     "en": "53a7eaa03f36d5b3",

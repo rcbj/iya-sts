@@ -1524,8 +1524,8 @@
     "text": "Retenir des agents sur un hôte"
   },
   "endpoints.route./admin-api/agent-holds/restore.name": {
-    "en": "67ecf99b9ccad8a3",
-    "text": "Rétablir des agents retenus"
+    "en": "c311c374dc5a12d5",
+    "text": "Lever une retenue sur des agents"
   },
   "endpoints.route./admin-api/agent-holds/check.name": {
     "en": "53a7eaa03f36d5b3",

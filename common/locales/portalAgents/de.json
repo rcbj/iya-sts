@@ -1,6 +1,6 @@
 {
   "approvals.heading": "Genehmigungsaufgaben",
-  "approvals.lead": "Eine Transaktion, um die ein Agent bittet, findet nur statt, wenn Sie sie genehmigen. Prüfen Sie jede Zeile. Zwanzig auf einmal. Dieser Dienst weiß nicht, ob das, was ein Agent darüber sagt, stimmt. Er lässt den Agenten nur tun, was dort steht.",
+  "approvals.lead": "Eine Transaktion, um die ein Agent bittet, findet nur statt, wenn Sie sie genehmigen. Prüfen Sie jede Zeile. Zwanzig auf einmal. Dieser Dienst weiß nicht, ob das, was ein Agent darüber sagt, stimmt. Er lässt den Agenten nur tun, was die Anfrage hier zeigt.",
   "approvals.empty": "Nichts wartet.",
   "approvals.unread": "Diese Liste konnte nicht gelesen werden; möglicherweise wartet etwas auf Sie. Laden Sie die Seite neu.",
   "approvals.when": "Wann",

@@ -1,6 +1,6 @@
 {
   "approvals.heading": "Godkännandeuppgifter",
-  "approvals.lead": "En transaktion som en agent begär genomförs bara om du godkänner den. Kontrollera varje rad. Tjugo åt gången. Den här tjänsten vet inte om det en agent säger om den är sant. Den låter bara agenten göra det som står där.",
+  "approvals.lead": "En transaktion som en agent begär genomförs bara om du godkänner den. Kontrollera varje rad. Tjugo åt gången. Den här tjänsten vet inte om det en agent säger om den är sant. Den låter bara agenten göra det som begäran visar här.",
   "approvals.empty": "Ingenting väntar.",
   "approvals.unread": "Listan kunde inte läsas, så något kan vänta på dig. Läs in sidan igen.",
   "approvals.when": "När",

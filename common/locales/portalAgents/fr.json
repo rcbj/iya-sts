@@ -1,6 +1,6 @@
 {
   "approvals.heading": "Tâches d’approbation",
-  "approvals.lead": "Une transaction demandée par un agent n’a lieu que si vous l’approuvez. Vérifiez chaque ligne. Vingt à la fois. Ce service ne sait pas si ce qu’un agent en dit est vrai. Il ne laisse l’agent faire que ce qui est écrit ici.",
+  "approvals.lead": "Une transaction demandée par un agent n’a lieu que si vous l’approuvez. Vérifiez chaque ligne. Vingt à la fois. Ce service ne sait pas si ce qu’un agent en dit est vrai. Il ne laisse l’agent faire que ce que la demande indique ici.",
   "approvals.empty": "Rien n’est en attente.",
   "approvals.unread": "Cette liste n’a pas pu être lue ; quelque chose vous attend peut-être. Rechargez la page.",
   "approvals.when": "Date",

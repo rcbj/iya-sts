@@ -1,6 +1,6 @@
 {
   "approvals.heading": "Tareas de aprobación",
-  "approvals.lead": "Una transacción que pide un agente solo se realiza si usted la aprueba. Revise cada línea. De veinte en veinte. Este servicio no sabe si lo que un agente dice sobre ella es cierto. Solo permite al agente hacer lo que está escrito ahí.",
+  "approvals.lead": "Una transacción que pide un agente solo se realiza si usted la aprueba. Revise cada línea. De veinte en veinte. Este servicio no sabe si lo que un agente dice sobre ella es cierto. Solo permite al agente hacer lo que la solicitud muestra aquí.",
   "approvals.empty": "No hay nada pendiente.",
   "approvals.unread": "No se pudo leer esta lista, así que puede haber algo esperándole. Vuelva a cargar la página.",
   "approvals.when": "Cuándo",

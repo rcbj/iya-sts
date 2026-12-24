@@ -26331,7 +26331,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0311',
     summary: 'A restriction hold was not placed: the realm is at its ' +
-      'cap and every hold is still held. Restore one first ' +
+      'cap and every hold is still held. Lift one first ' +
       '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0312',
@@ -26628,17 +26628,18 @@ const CODES = [
       'were not told about an agent (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0466',
-    summary: 'A restore named a hold that is already restored. Nothing ' +
+    summary: 'A request to lift a hold named one already lifted. Nothing ' +
       'changed and nobody was told (#3028).',
     spec: 'HTTP 400' },
   { code: 'STS-AGENT-0467',
-    summary: 'A hold was placed again, or restored by somebody else, while ' +
-      'a restore of it was being answered, and that restore changed nothing ' +
+    summary: 'A hold was placed again, or lifted by somebody else, while ' +
+      'a request to lift it was being answered, and that request changed ' +
+      'nothing ' +
       '(#3028).',
     spec: 'HTTP 400' },
   { code: 'STS-AGENT-0468',
-    summary: 'The claims store could not say whether a hold\'s restore was ' +
-      'the first, so the hold stays in place (#3028).',
+    summary: 'The claims store could not say whether a request to lift a ' +
+      'hold was the first, so the hold stays in place (#3028).',
     spec: 'HTTP 503' },
   { code: 'STS-AGENT-0469',
     summary: 'The standing approvals under a hold could not be read, so the ' +
@@ -26646,10 +26647,10 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0470',
     summary: 'An agent, by its own credential or by a token that names it, ' +
-      'asked to place or restore a hold (#3028).',
+      'asked to place or lift a hold (#3028).',
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0471',
-    summary: 'The person a hold is on asked to restore it as the host\'s ' +
+    summary: 'The person a hold is on asked to lift it as the host\'s ' +
       'owner, its operator or an administrator (#3028).',
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0490',
@@ -27467,7 +27468,7 @@ const CODES = [
       'characters, so nothing changed (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0742',
-    summary: 'The reason given with the placing or the restoring of a ' +
+    summary: 'The reason given with the placing or the lifting of a ' +
       'restriction hold was not one line of text of at most 1024 ' +
       'characters, so nothing changed (#3028).',
     spec: '' },

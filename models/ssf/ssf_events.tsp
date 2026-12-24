@@ -674,7 +674,7 @@ model AgentDelegationChangedEvent {
   family: "sts",
   name: "Agent Hold Changed",
   subject: "required",
-  what: "NON-SPEC, this service's own (#3028). A hold was placed on every agent of the person the subject's \"user\" member names at the agent host its \"agent_host\" member names, or was restored. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+  what: "NON-SPEC, this service's own (#3028). A hold was placed on every agent of the person the subject's \"user\" member names at the agent host its \"agent_host\" member names, or was lifted, which `change` calls `restored`. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
   cite: "this service's own (#3028)"
 })
 model AgentHoldChangedEvent {
