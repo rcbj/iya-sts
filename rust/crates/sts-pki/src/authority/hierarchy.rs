@@ -909,7 +909,7 @@ impl Authority {
         if !spec.country.is_empty() {
             subject.push(json!({ "name": "C", "value": spec.country }));
         }
-        let path_len = spec.path_len.or_else(|| profile.path_len);
+        let path_len = spec.path_len.or(profile.path_len);
         let extensions = self.ca_extensions(
             profile,
             path_len,
