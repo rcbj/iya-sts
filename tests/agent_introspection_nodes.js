@@ -24,6 +24,9 @@
 // one more ordinary token. No process accepts it afterwards, nor the token the
 // client held before, in either direction.
 //
+// AND WHAT THE CONSOLE SAYS BEFOREHAND: either process counts the token the
+// other issued among those the client would lose, and revokes none by it.
+//
 // The reader applies the change log before it answers (`syncNow()`), which is
 // what the cluster's read barrier does before any request
 // (`cluster_barrier_throughput.js` holds that). So a red row here is a
@@ -271,6 +274,12 @@ async function nodeMain() {
       return require('../common/agents').act('issueCredential', {
         id: order.agent, kind: 'oauth-client', ref: order.client }, 'ain');
     },
+    count: async function (order) {
+      await persistence.syncNow();
+      const said = await require('../common/agents').clientTokensAtStake(
+        { id: order.agent, ref: order.client }, 'ain');
+      return [said.ok, said.tokens, said.people, said.more].join(' ');
+    },
     // From here on nothing the other process writes is heard of.
     deafen: function () {
       deaf = true;
@@ -293,7 +302,7 @@ async function nodeMain() {
       });
     }
     const order = orders.shift();
-    if (['make', 'read', 'mint'].indexOf(order.act) >= 0) {
+    if (['make', 'read', 'mint', 'count'].indexOf(order.act) >= 0) {
       process.send({ result: await acts[order.act](order) });
     } else {
       // What the other process changed is here before this one changes it.
@@ -518,6 +527,15 @@ async function drive(t, nodes, store, env) {
     const read = function (name, token) {
       return nodes[name].ask({ act: 'read', token: token });
     };
+    const counted = [];
+    for (const name of ['A', 'B']) {
+      counted.push((await nodes[name].ask(Object.assign({}, one,
+        { act: 'count' }))).result);
+    }
+    t.check(counted.every(function (said) {
+      return said === 'true 1 0 false';
+    }), 'both nodes count the one token ' + one.client + ' holds',
+            JSON.stringify(counted));
     const before = [await read(minter, one.token),
                     await read(binder, one.token)];
     await nodes[minter].ask({ act: 'deafen' });

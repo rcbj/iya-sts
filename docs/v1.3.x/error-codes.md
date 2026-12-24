@@ -5760,6 +5760,8 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0793` | Somebody who is not the sponsor of the first agent of a chain granted, or was the source of, a delegation that lets an agent run with nobody present. A new sponsor grants it again (#3028). | — |
 | `STS-AGENT-0794` | A GNAP request sent agent_delegation with no value, or beside existing_access_token, whose token says on which delegation the agent acts (#3028). | — |
 | `STS-AGENT-0795` | An operation of an agent was refused because the realm's agent authorization policy needs workload evidence for its class (evidenceClasses) and the run has none: the agent presented no JWT-SVID, it ran out, its credential was revoked, or the session it was presented in has ended (#3028). | — |
+| `STS-AGENT-0830` | The console asked how many tokens recording an OAuth client for an agent would revoke, and that client cannot be recorded by who asked: it is no application of the realm, it is not theirs, or an agent has it already. The answer does not say which (#3028). | HTTP 404 |
+| `STS-AGENT-0831` | How many tokens recording an OAuth client for an agent would revoke could not be read. Nothing was changed (#3028). | HTTP 503 |
 
 ## STS-HWTOKEN
 

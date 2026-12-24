@@ -27516,6 +27516,17 @@ const CODES = [
       'JWT-SVID, it ran out, its credential was revoked, or the ' +
       'session it was presented in has ended (#3028).',
     spec: '' },
+  // What recording a client would revoke: 0830 to 0849.
+  { code: 'STS-AGENT-0830',
+    summary: 'The console asked how many tokens recording an OAuth client ' +
+      'for an agent would revoke, and that client cannot be recorded by ' +
+      'who asked: it is no application of the realm, it is not theirs, ' +
+      'or an agent has it already. The answer does not say which (#3028).',
+    spec: 'HTTP 404' },
+  { code: 'STS-AGENT-0831',
+    summary: 'How many tokens recording an OAuth client for an agent would ' +
+      'revoke could not be read. Nothing was changed (#3028).',
+    spec: 'HTTP 503' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

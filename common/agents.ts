@@ -4631,35 +4631,12 @@ class Agents {
       log.debug("Leaving Agents.credentialAct(). Resolve.");
       return answered;
     }
-    const id = Agents.identity(form);
-    if (!id) {
-      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
-      log.debug("Leaving Agents.credentialAct(). No id.");
-      return refused;
+    const found = this.credentialHolder(action, form);
+    if (!found.held) {
+      log.debug("Leaving Agents.credentialAct(). Not an agent that may.");
+      return found.refused;
     }
-    const held = this.one(id);
-    if (!held) {
-      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
-      log.debug("Leaving Agents.credentialAct(). Missing.");
-      return refused;
-    }
-    if (held.lifecycle === 'quarantined') {
-      const refused = this.refuse('STS-AGENT-0700', QUARANTINED);
-      log.debug("Leaving Agents.credentialAct(). Quarantined.");
-      return refused;
-    }
-    if (!this.openForCredential(held)) {
-      const refused = this.refuse('STS-AGENT-0008',
-        'The agent is in a terminal state, so it cannot be changed ' +
-        'that way.');
-      log.debug("Leaving Agents.credentialAct(). Terminal.");
-      return refused;
-    }
-    if (action !== 'attestWorkload' && !this.answered(held)) {
-      const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
-      log.debug("Leaving Agents.credentialAct(). Owner.");
-      return refused;
-    }
+    const held = found.held;
     let done: Json;
     if (action === 'issueCredential') {
       done = this.issue(held, form, actor);
@@ -4672,6 +4649,122 @@ class Agents {
     }
     log.debug("Leaving Agents.credentialAct().");
     return done;
+  }
+
+  /**
+   * The agent a credential act is about, or why it may not take one now.
+   *
+   * @param action - the act
+   * @param form - the body
+   * @returns `{ held }`, or `{ refused }`
+   */
+  private credentialHolder(action: string, form: Json):
+      { held?: Held; refused?: Json } {
+    const { log } = this.deps;
+    log.debug("Entering Agents.credentialHolder(). " + action);
+    const id = Agents.identity(form);
+    if (!id) {
+      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
+      log.debug("Leaving Agents.credentialHolder(). No id.");
+      return { refused: refused };
+    }
+    const held = this.one(id);
+    if (!held) {
+      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
+      log.debug("Leaving Agents.credentialHolder(). Missing.");
+      return { refused: refused };
+    }
+    if (held.lifecycle === 'quarantined') {
+      const refused = this.refuse('STS-AGENT-0700', QUARANTINED);
+      log.debug("Leaving Agents.credentialHolder(). Quarantined.");
+      return { refused: refused };
+    }
+    if (!this.openForCredential(held)) {
+      const refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+      log.debug("Leaving Agents.credentialHolder(). Terminal.");
+      return { refused: refused };
+    }
+    if (action !== 'attestWorkload' && !this.answered(held)) {
+      const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
+      log.debug("Leaving Agents.credentialHolder(). Owner.");
+      return { refused: refused };
+    }
+    log.debug("Leaving Agents.credentialHolder().");
+    return { held: held };
+  }
+
+  /**
+   * How many live access and refresh tokens recording an OAuth client for an
+   * agent would revoke, and for how many people: what the console says
+   * before it records one. Nothing is changed.
+   *
+   * It is asked as the act is: the same caller, the same act and the same
+   * questions to the access-control policy. Where the act would refuse the
+   * client, whether it is no application, is somebody else's, or is bound
+   * already, the one answer is that it cannot be recorded, so this says
+   * nothing about a client the caller may not have.
+   *
+   * The numbers are what is held now. A token issued before the act is
+   * revoked by it as well.
+   *
+   * @param form - `id`, `ref`, and `credential` when that one is rotated
+   * @param actorIn - who asks
+   * @returns a promise of `{ ok, tokens, people, more }`, or a refusal
+   */
+  async clientTokensAtStake(form: Json, actorIn: unknown): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering Agents.clientTokensAtStake().");
+    const caller = this.callerOf(actorIn);
+    const credential = String(form.credential || '').trim();
+    const action = credential ? 'rotateCredential' : 'issueCredential';
+    const barred = this.barred(caller, Agents.identity(form), action);
+    if (barred) {
+      log.debug("Leaving Agents.clientTokensAtStake(). Not permitted.");
+      return barred;
+    }
+    const found = this.credentialHolder(action, form);
+    if (!found.held) {
+      log.debug("Leaving Agents.clientTokensAtStake(). No agent.");
+      return found.refused;
+    }
+    const bundle = Agents.bundle(found.held.records);
+    if (!bundle) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be read.');
+      log.debug("Leaving Agents.clientTokensAtStake(). Unreadable.");
+      return refused;
+    }
+    const current = credential ? Agents.findCredential(bundle, credential) :
+      null;
+    if (credential && (!current || current.status === 'revoked')) {
+      const refused = this.refuse('STS-AGENT-0013', 'No such credential.');
+      log.debug("Leaving Agents.clientTokensAtStake(). No credential.");
+      return refused;
+    }
+    if (current && current.kind !== 'oauth-client') {
+      log.debug("Leaving Agents.clientTokensAtStake(). Not a client.");
+      return { ok: true, tokens: 0, people: 0, more: false };
+    }
+    const named = this.reference('oauth-client', form, true);
+    if (Agents.isRefused(named) ||
+        this.bindingRefusal(found.held, action, 'oauth-client', named.ref,
+                            caller) ||
+        this.bound('oauth-client', named.ref, credential)) {
+      const refused = this.refuse('STS-AGENT-0830',
+        'That client cannot be recorded for this agent.');
+      log.debug("Leaving Agents.clientTokensAtStake(). Not this client.");
+      return refused;
+    }
+    const names = this.clientNamesAdded(Agents.clientRefs(bundle),
+                                        [named.ref]);
+    const held = names.length ? await require(
+      '../oauth-oidc/authorization_revocation').clientHolds(names) :
+      { tokens: 0, people: 0, more: false };
+    log.debug("Leaving Agents.clientTokensAtStake(). " + held.tokens);
+    return { ok: true, tokens: held.tokens, people: held.people,
+             more: held.more };
   }
 
   /**
@@ -5361,6 +5454,42 @@ class Agents {
   }
 
   /**
+   * The OAuth clients a bundle records, whatever became of each credential.
+   *
+   * @param bundle - the credential document, or null
+   * @returns the references
+   */
+  private static clientRefs(bundle: Bundle | null): string[] {
+    helpers.log.debug("Entering Agents.clientRefs().");
+    helpers.log.debug("Leaving Agents.clientRefs().");
+    return (bundle ? bundle.credentials : []).filter((cred: Cred) =>
+      cred.kind === 'oauth-client').map((cred: Cred) => cred.ref);
+  }
+
+  /**
+   * Every name of the clients recorded now that were not recorded before:
+   * the ones whose tokens a binding takes.
+   *
+   * @param had - the references the entry had
+   * @param now - the references it is to have
+   * @returns the names
+   */
+  private clientNamesAdded(had: string[], now: string[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.clientNamesAdded().");
+    const names: string[] = [];
+    now.filter((ref) => had.indexOf(ref) < 0).forEach((ref) => {
+      this.namesOfClient(ref).concat(ref).forEach((name) => {
+        if (name && names.indexOf(name) < 0) {
+          names.push(name);
+        }
+      });
+    });
+    log.debug("Leaving Agents.clientNamesAdded(). " + names.length);
+    return names;
+  }
+
+  /**
    * An agent's entry is about to be stored, by this register or by an LDAP
    * client. A client it records and did not record before stops being an
    * ordinary one, so the tokens it holds are revoked first
@@ -5375,22 +5504,10 @@ class Agents {
       after: Record<string, unknown>): boolean {
     const { log, map } = this.deps;
     log.debug("Entering Agents.clientsBound().");
-    const refs = function (attributes: Record<string, unknown> | null):
-        string[] {
-      const bundle = attributes ? Agents.bundle(String(
-        map.fieldOf('Agent', 'records', attributes) || '')) : null;
-      return (bundle ? bundle.credentials : []).filter((cred: Cred) =>
-        cred.kind === 'oauth-client').map((cred: Cred) => cred.ref);
-    };
-    const had = refs(before);
-    const names: string[] = [];
-    refs(after).filter((ref) => had.indexOf(ref) < 0).forEach((ref) => {
-      this.namesOfClient(ref).concat(ref).forEach((name) => {
-        if (name && names.indexOf(name) < 0) {
-          names.push(name);
-        }
-      });
-    });
+    const refs = (attributes: Record<string, unknown> | null): string[] =>
+      Agents.clientRefs(attributes ? Agents.bundle(String(
+        map.fieldOf('Agent', 'records', attributes) || '')) : null);
+    const names = this.clientNamesAdded(refs(before), refs(after));
     const ok = !names.length || require(
       '../oauth-oidc/authorization_revocation').clientBound(names, id) === true;
     log.debug("Leaving Agents.clientsBound(). " + names.length + ' ' + ok);
@@ -6044,6 +6161,7 @@ export = {
   one: slot.forward('one'),
   registered: slot.forward('registered'),
   act: slot.forward('act'),
+  clientTokensAtStake: slot.forward('clientTokensAtStake'),
   agentsOf: slot.forward('agentsOf'),
   approvalPolicyOf: slot.forward('approvalPolicyOf'),
   anyClient: slot.forward('anyClient'),

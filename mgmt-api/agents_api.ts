@@ -13,6 +13,9 @@
 //
 //   * `GET /admin-api/agents` — the register, paged, filtered by a
 //     substring, a lifecycle and an owner. `?agent=<id>` is one agent.
+//   * `POST /admin-api/agents/clientTokens` — how many tokens recording an
+//     OAuth client for an agent would revoke, as numbers. The console asks
+//     it and warns; no other caller has to.
 //   * `POST /admin-api/agents/<action>` — `create`, `update`, `activate`,
 //     `suspend`, `resume`, `restrict`, `unrestrict`, `expire`, `revoke`,
 //     `terminate`, `quarantine`, `releaseQuarantine`, `askSponsor`, `review`,
@@ -213,9 +216,9 @@ class AgentsApi {
   }
 
   /**
-   * The failure answer for a code. 0005 is 404, 0006, 0373 and 0727 are
-   * 503 and every other refusal is 400. The code stays on the response; the
-   * JSON does not carry it.
+   * The failure answer for a code. 0005 and 0830 are 404, 0006, 0373, 0727
+   * and 0831 are 503 and every other refusal is 400. The code stays on the
+   * response; the JSON does not carry it.
    *
    * @param res - the response
    * @param code - the error code
@@ -228,10 +231,10 @@ class AgentsApi {
     // error-code: none — the act's own code, read off the result
     codes.mark(res, code);
     const body = { ok: false, errors: errors };
-    if (code === 'STS-AGENT-0005') {
+    if (code === 'STS-AGENT-0005' || code === 'STS-AGENT-0830') {
       this.sendJson(res, HttpStatus.NOT_FOUND, body);
     } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373' ||
-        code === 'STS-AGENT-0727') {
+        code === 'STS-AGENT-0727' || code === 'STS-AGENT-0831') {
       this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, body);
     } else if (forbidden || FORBIDDEN.indexOf(code) >= 0) {
       this.sendJson(res, HttpStatus.FORBIDDEN, body);
@@ -371,6 +374,42 @@ class AgentsApi {
               { ok: false,
                 errors: ['The agent could not be stored.'] });
             log.debug("Leaving the management API agents endpoint. Failed.");
+          });
+        } },
+
+      // A POST that changes nothing: who may is the act's own question, and a
+      // token that can only read does not say its caller may record one.
+      { method: 'POST', path: BASE + '/agents/clientTokens',
+        tag: 'Directory', operationId: 'countAgentClientTokens',
+        mirrors: 'POST /admin/agents',
+        handler: function (req, res): Promise<void> {
+          log.debug("Entering the management API agent client tokens " +
+            "endpoint.");
+          const body = parseBody(req) || {};
+          return Promise.resolve().then(function (): Promise<Json> {
+            const caller = self.deps.administration()
+              .fromManagement(req, res);
+            return self.deps.loadAgents().clientTokensAtStake(body, caller);
+          }).then(function (result: Json): void {
+            if (result.ok !== true) {
+              self.sendRefusal(res, codes.codeOf(result) ||
+                'STS-AGENT-0831', result.errors);
+              log.debug("Leaving the management API agent client tokens " +
+                "endpoint. Refused.");
+              return;
+            }
+            self.sendJson(res, HttpStatus.OK, { ok: true,
+              tokens: result.tokens, people: result.people,
+              more: result.more });
+            log.debug("Leaving the management API agent client tokens " +
+              "endpoint.");
+          }).catch(function (e: Json): void {
+            log.error(codes.tag('STS-AGENT-0831') + 'agents: the tokens of ' +
+              'a client could not be counted: ' + ((e && e.message) || e));
+            self.sendRefusal(res, 'STS-AGENT-0831',
+              ['The tokens of that client could not be counted.']);
+            log.debug("Leaving the management API agent client tokens " +
+              "endpoint. Failed.");
           });
         } },
 
