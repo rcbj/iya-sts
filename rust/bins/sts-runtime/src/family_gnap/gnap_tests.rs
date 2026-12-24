@@ -123,7 +123,10 @@ async fn shown(
 impl Service {
     /// A stack answering on a port of its own, with a second realm, `acme`.
     async fn start(operator: Json) -> Service {
-        let settings = Arc::new(Settings::new(operator, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            operator,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         // Another node may have made it.

@@ -22,6 +22,7 @@ use sts_mgmt_api::setup::Answered;
 use sts_trust::shipped::{self, Kind};
 
 use crate::admin_api::roles::create_fields;
+use crate::admin_families::finish;
 use crate::devices::Register;
 use crate::family::{Family, Opened, Shared};
 
@@ -349,13 +350,10 @@ impl Devices {
                 settings: asked.setup.map_or(Json::Null, |setup| {
                     setup.page_settings("/admin/device-registration")
                 }),
-                // The datasets Google's list is one of are not in this
-                // runtime, which the page then says.
-                android_status: json!({
-                    "active": "",
-                    "error": "the Android status list is not kept by this \
-                              service yet",
-                }),
+                android_status: finish(
+                    self.shared.deps.risk.datasets.android_status(),
+                )
+                .unwrap_or_else(|e| json!({ "active": "", "error": e.why })),
             },
         ))
     }

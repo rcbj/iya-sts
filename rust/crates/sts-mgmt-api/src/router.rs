@@ -448,6 +448,14 @@ async fn serve(
         let bare = path.trim_end_matches('/');
         return refused(&methods_at(if bare.is_empty() { path } else { bare }));
     }
+    // A dataset's file is as large as it is, and is read by who keeps it.
+    let is_file =
+        sts_http::body::is_streamed_upload(&parts.method, parts.uri.path());
+    let (body, file) = if is_file {
+        (Body::empty(), Some(body))
+    } else {
+        (body, None)
+    };
     let mut given = None;
     let text = match parts.extensions.get::<sts_http::body::ParsedBody>() {
         Some(parsed) => {
@@ -502,6 +510,9 @@ async fn serve(
         crate::transactions::step(&services, &asked, &admitted).await
     {
         return named(admitted.caller, answered);
+    }
+    if let Some(file) = file {
+        return received(&services, &asked, admitted, file).await;
     }
     let on_crypto = computes(&method, &path);
     let crypto = services.crypto.clone();
@@ -593,6 +604,50 @@ async fn serve(
             )
         }
     }
+}
+
+/// A file, admitted: handed on as it arrives.
+async fn received(
+    services: &Services,
+    asked: &Asked,
+    admitted: Admitted,
+    file: Body,
+) -> Response {
+    let Admitted {
+        caller,
+        query,
+        wanted,
+        ..
+    } = admitted;
+    let said = |name| header_text(&asked.headers, name).unwrap_or("");
+    let upload = crate::families::Upload {
+        content_type: said("content-type").to_string(),
+        length: said("content-length").parse().ok(),
+        query,
+        caller: caller.clone(),
+        file,
+    };
+    let row = match wanted {
+        Wanted::Operation(row) => Some(row),
+        _ => None,
+    };
+    let Some(receiving) = row.and(services.families.receive(upload)) else {
+        let path = original_url_path(&asked.original_url);
+        return named(caller, express_404(&asked.method, &path));
+    };
+    let mut done = receiving.await;
+    if let Some(row) =
+        row.filter(|_| (200..300).contains(&done.answered.status))
+    {
+        let body = std::mem::take(&mut done.answered.body);
+        done.answered.body = in_callers_language(row, &asked.headers, body);
+    }
+    let mut response = send(&asked.method, &asked.path, row, done.answered);
+    if done.close {
+        let close = HeaderValue::from_static("close");
+        response.headers_mut().insert(header::CONNECTION, close);
+    }
+    named(caller, response)
 }
 
 /// A PASSWORD AN ADMINISTRATOR TYPES (#62 P6), which is asked about before
@@ -1478,7 +1533,32 @@ fn run(
             return picture(svg);
         }
     }
-    send(method, row.path, Some(row), answered)
+    let file = match row.operation {
+        Operation::ExportPasskeyAttestationEvidence
+            if answered.status == 200 =>
+        {
+            answered.body["credentialId"].as_str().map(evidence_file)
+        }
+        _ => None,
+    };
+    let mut response = send(method, row.path, Some(row), answered);
+    if let Some(name) = file {
+        let said = format!("attachment; filename=\"{name}\"");
+        // The name is of letters, digits and three marks.
+        if let Ok(value) = HeaderValue::from_str(&said) {
+            let headers = response.headers_mut();
+            headers.insert(header::CONTENT_DISPOSITION, value);
+        }
+    }
+    response
+}
+
+/// The file one passkey's evidence is saved as.
+fn evidence_file(credential_id: &str) -> String {
+    let kept = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    let id = credential_id.chars();
+    let id: String = id.map(|c| if kept(c) { c } else { '_' }).collect();
+    format!("passkey-evidence-{id}.json")
 }
 
 /// A drawing, as a document of its own.

@@ -55,7 +55,6 @@ risc.reasonLanguage
 
 [composed] crates/sts-enroll/src/core/mod.rs | format!("{}.allowedProfiles", family) | one a protocol of enrolment
 acme.allowedProfiles
-est.allowedProfiles
 scep.allowedProfiles
 
 [composed] crates/sts-enroll/src/core/mod.rs | format!("{}.defaultProfile", family) | one a protocol of enrolment
@@ -169,7 +168,6 @@ global.proxyProtocol
 global.proxyProtocolTimeoutMs
 
 [strict] Kerberos agent | no PKINIT sign-in is said to be bound to hardware
-hardwareTokens.hardwareClaims
 
 [fixed] OAuth agent | an access token is a JWT; an opaque one is not made
 oauth2.accessTokenFormat
@@ -237,16 +235,12 @@ mail.expiryReminders
 mail.resetRequiresBackupCode
 mail.resetRequiresVerifiedAddress
 mail.secondFactorAlertWindowS
-mail.signInAlertLevel
 mail.signInAlertWindowS
-mail.signInAlerts
 
 [feature] directory agent | the scan of what is uploaded
 malwareScan.caFile
 
 [feature] directory agent | the register of devices and its attestations
-devices.androidStatusMaxBytes
-devices.androidStatusRefreshS
 devices.browserReissueGraceSeconds
 devices.browserTokenCertificateHeader
 devices.browserTokenLifetimeDays
@@ -303,7 +297,6 @@ selfService.termsVersion
 webauthn.attestationEvidenceTsaUrl
 
 [feature] directory agent | the YK-VAL endpoint
-yubiotp.ykval
 
 [feature] directory agent | a partner's picture kept here
 profilePhoto.cacheFederated
@@ -311,44 +304,7 @@ profilePhoto.cacheFederated
 [feature] directory agent | attribute sources
 
 [feature] directory agent | risk scoring and its datasets
-risk.accountFailureThreshold
-risk.assessmentRetentionDays
-risk.calibrationHighPercent
-risk.calibrationMediumPercent
-risk.datasetShrinkLimitPercent
-risk.datasetsDirectory
-risk.datasetsDirectoryScanS
-risk.expandedMaxBytes
-risk.expansionMaxRatio
-risk.failureRetentionDays
 risk.geoMinimumCount
-risk.geoStaleAfterDays
-risk.highScorePercent
-risk.historyRetentionDays
-risk.importStallMinutes
-risk.ipListStaleAfterHours
-risk.listsMatchSpecialPurpose
-risk.maxSkippedLinesPercent
-risk.maxVersionsKept
-risk.mdsAcceptRsa2048
-risk.mdsMaxBytes
-risk.mdsRefreshS
-risk.mediumScorePercent
-risk.minimumHistory
-risk.networkFailureThreshold
-risk.networkSignupThreshold
-risk.populationUsersCacheS
-risk.recordFailures
-risk.rescoreEveryS
-risk.signalFactors
-risk.standingCacheSize
-risk.standingValidMinutes
-risk.supersededRetentionDays
-risk.uploadBytesInProgressPerPerson
-risk.uploadBytesInProgressPerRealm
-risk.uploadMaxBytes
-risk.uploadsInProgressPerPerson
-risk.uploadsInProgressPerRealm
 
 [feature] directory agent | reports
 report.artifactBytesPerPerson
@@ -554,7 +510,6 @@ spiffe.dockerSigstoreTufUrl
 spiffe.dockerSocketPath
 
 [unchecked] directory agent | product asks nobody for attested hardware at a sign-in
-mode.requiresAttestedHardwareOfEveryone
 
 [unchecked] units agent | product starts on the database password everybody knows
 mode.refusesDefaultDatabasePassword
@@ -589,8 +544,6 @@ mode.acceptsFileSecretDestinations
 mode.usesUnvalidatedImplementations
 
 [feature] directory agent | files of token seeds
-mode.refusesPlaintextSeedFiles
-mode.refusesPlaintextYubiCsv
 
 [shown] directory agent | the account review: no job deletes anybody in this runtime yet
 account.deleteDormantAfterDays

@@ -3325,6 +3325,11 @@ const JOBS = [
   // (conditional_access, conditional_access_doors).
   { file: 'sts_conditional_access_wire.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): a conditional access document on a person's risk: one that
+  // reports or steps up ends no session, and a risk nobody assessed is not
+  // "no risk".
+  { file: 'sts_risk_conditional_access.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): what a document says — every condition type, missing facts,
   // modes, windows and networks through simulate, the refusals the job above
   // has not, and a group, a network and a client's own grant at the doors

@@ -202,7 +202,8 @@ async fn a_group_is_not_the_person_of_its_name() {
     stack.stop().await;
 }
 
-#[tokio::test]
+// The page of a person asks for their risk, which waits as in the service.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_address_an_administrator_sets_is_verified_and_nobody_elses_name() {
     let scratch = Scratch::new("person-mail");
     let stack = started(product(&scratch.0)).await;

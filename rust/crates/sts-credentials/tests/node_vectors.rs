@@ -1180,6 +1180,7 @@ impl KeyPorts for Tape {
     fn authenticator_compromised(&self, facts: &Json) {
         self.observe(json!({ "kind": "risk", "facts": facts }));
     }
+    fn enrolled(&self, _username: &str, _key: &Json) {}
     fn android_registration(&self, what: &str) {
         self.observe(json!({ "kind": "android", "what": what }));
     }

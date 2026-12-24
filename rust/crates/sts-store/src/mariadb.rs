@@ -98,10 +98,9 @@ use crate::commit::{
 };
 use crate::dialect::MARIADB_NOW as NOW;
 use crate::driver::{
-    minted_change_key, risk_model, ChangeLog, ChangeRow, Directory, Driver,
-    Fault, KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow,
-    MintedWrite, PurgeKind, RiskModels, StoreError, StoreFuture, StoreResult,
-    RISK_MODELS,
+    minted_change_key, ChangeLog, ChangeRow, Directory, Driver, Fault,
+    KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow, MintedWrite,
+    PurgeKind, StoreError, StoreFuture, StoreResult,
 };
 use crate::in_hand::{Held, InHand, PATIENCE};
 use crate::merge::{merge_entry, Outcome};
@@ -868,7 +867,7 @@ const SIDE_CONNECTIONS: usize = 2;
 
 /// The MariaDB store.
 pub struct MariadbDriver {
-    pool: Pool,
+    pub(crate) pool: Pool,
     /// Where a count row is made to exist while a flush's transaction is
     /// open (Node's `tallyPool`). NEVER THE POOL THE TRANSACTION CAME FROM:
     /// with every connection of that one held or waiting on a row the flush
@@ -878,11 +877,11 @@ pub struct MariadbDriver {
     /// to end them.
     in_hand: InHand,
     dials: Opts,
-    origin: Origin,
+    pub(crate) origin: Origin,
     keys: crate::codec::EntryKeys,
     /// What numbers this process's transactions in the change log, and what
     /// its lost COMMITs came to (`commit.rs`).
-    txns: TxnNumbers,
+    pub(crate) txns: TxnNumbers,
     commits: CommitCounts,
     /// The key rows waiting for a transaction.
     waiting_keys: KeyQueue,
@@ -1023,7 +1022,8 @@ impl MariadbDriver {
 
     /// `recordChanges()`: the transaction's rows in the change log, in
     /// order. No nudge: this engine is polled.
-    async fn record_changes(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn record_changes(
         &self,
         tx: &mut Tx,
         rows: &Changes,
@@ -1626,17 +1626,18 @@ impl MariadbDriver {
     /// A transaction this process may write in: begun, and its fence
     /// checked. Dropped before its commit, it is rolled back.
     // Hot path: no span.
-    pub(crate) async fn fenced_transaction(
-        &self,
-    ) -> StoreResult<mysql_async::Transaction<'static>> {
-        let options = TxOpts::default();
-        let mut tx = self.pool.start_transaction(options).await.map_err(err)?;
+    pub(crate) async fn fenced_transaction(&self) -> StoreResult<Held<Tx>> {
+        let mut tx = self.begin().await?;
         self.check_origin_fence(&mut tx).await?;
         Ok(tx)
     }
 
     /// `checkOriginFence()` on this engine (`originFence()`).
-    async fn check_origin_fence(&self, tx: &mut Tx) -> StoreResult<()> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn check_origin_fence(
+        &self,
+        tx: &mut Tx,
+    ) -> StoreResult<()> {
         let Some(held) = self.origin.held() else {
             return Ok(());
         };
@@ -1871,6 +1872,10 @@ impl Driver for MariadbDriver {
     fn report_artifacts(
         &self,
     ) -> Option<&dyn crate::report_artifacts::ReportArtifacts> {
+        Some(self)
+    }
+
+    fn risk(&self) -> Option<&dyn crate::risk::RiskTables> {
         Some(self)
     }
 
@@ -2160,60 +2165,6 @@ impl Driver for MariadbDriver {
         delta: &'a AppconfigDelta,
     ) -> StoreFuture<'a, ()> {
         Box::pin(async move { self.write_overrides(delta.clone()).await })
-    }
-
-    fn risk_models<'a>(
-        &'a self,
-        dataset: &'a str,
-        kind: &'a str,
-        keys: &'a [String],
-    ) -> StoreFuture<'a, Option<RiskModels>> {
-        Box::pin(async move {
-            // No key still asks for the version: '' is never listed.
-            let marks = vec!["?"; keys.len().max(1)].join(", ");
-            let sql = RISK_MODELS.replace(
-                "{keys}",
-                &format!("f.key_kind = ? AND f.authenticator_key IN ({marks})"),
-            ) + "d.dataset = ?";
-            let mut asked = vec![kind.to_string()];
-            asked.extend(keys.iter().cloned());
-            if keys.is_empty() {
-                asked.push(String::new());
-            }
-            asked.push(dataset.to_string());
-            let rows: Vec<Row> =
-                self.conn().await?.exec(sql, asked).await.map_err(err)?;
-            let Some(first) = rows.first() else {
-                return Ok(None);
-            };
-            let said = |r: &Row, name: &str| text(r, name).unwrap_or_default();
-            let model = |r: &Row| {
-                text(r, "key_kind").map(|kind| {
-                    risk_model(
-                        [
-                            kind,
-                            said(r, "authenticator_key"),
-                            said(r, "description"),
-                            said(r, "protocol_family"),
-                            said(r, "certification_level"),
-                            said(r, "latest_status"),
-                        ],
-                        (
-                            int(r, "latest_status_at").unwrap_or(0),
-                            int(r, "compromised").unwrap_or(0) != 0,
-                        ),
-                        json_of(r, "status_reports"),
-                        json_of(r, "metadata_statement"),
-                    )
-                })
-            };
-            Ok(Some(RiskModels {
-                version: said(first, "active_version"),
-                next_update_at: int(first, "due_at").unwrap_or(0),
-                published_at: int(first, "published_at").unwrap_or(0),
-                rows: rows.iter().filter_map(model).collect(),
-            }))
-        })
     }
 
     fn follow_realms(&self, of: crate::realm_rows::RealmsOf) {

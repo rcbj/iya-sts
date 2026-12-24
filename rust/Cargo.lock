@@ -5334,6 +5334,7 @@ dependencies = [
  "sts-directory",
  "sts-pdp",
  "sts-pki",
+ "sts-xml",
  "tokio",
  "tracing",
  "url",
@@ -5622,6 +5623,7 @@ dependencies = [
  "sts-oauth",
  "sts-pdp",
  "sts-registers",
+ "sts-risk",
  "sts-store",
  "sts-threads",
  "sts-tls",
@@ -6083,6 +6085,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-risk"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "flate2",
+ "futures-util",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sts-cache",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "sts-guards",
+ "sts-store",
+ "sts-threads",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sts-runtime"
 version = "0.1.0"
 dependencies = [
@@ -6140,6 +6164,7 @@ dependencies = [
  "sts-policy",
  "sts-registers",
  "sts-report",
+ "sts-risk",
  "sts-saml",
  "sts-scim",
  "sts-spiffe",

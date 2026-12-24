@@ -954,7 +954,7 @@ impl<'a> Attestation<'a> {
     pub fn android_consult(&self, chain: &[Vec<u8>]) -> Json {
         let serials: Vec<String> = chain
             .iter()
-            .take(8)
+            .take(10)
             .map(|d| certificate_serial_hex(d))
             .filter(|s| !s.is_empty())
             .collect();

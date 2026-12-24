@@ -193,6 +193,9 @@ impl Settings for Replay {
 }
 
 impl ModeQuestions for Replay {
+    fn requires_attested_hardware_of_everyone(&self) -> bool {
+        false
+    }
     fn verifies_credentials(&self) -> bool {
         self.answer("mode", "verifiesCredentials", json!([])) == json!(true)
     }
@@ -257,6 +260,9 @@ fn strings(v: &Value) -> Vec<String> {
 }
 
 impl SignInPolicy for Replay {
+    fn require_attested_hardware(&self) -> bool {
+        false
+    }
     fn allows(&self, mechanism: &str, role: &str) -> bool {
         self.answer("authnPolicy", "allows", json!([mechanism, role]))
             == json!(true)
@@ -318,6 +324,15 @@ fn opt(v: Value) -> Option<Value> {
 }
 
 impl CredentialChecks for Replay {
+    fn hardware_token_of(&self, _: &str, _: &Value) -> Option<Value> {
+        None
+    }
+    fn built_in_administrator(&self, _u: &str) -> bool {
+        false
+    }
+    fn exempt_service_account(&self, _u: &str) -> bool {
+        false
+    }
     fn passkey_sign_in_refusal(
         &self,
         username: &str,
@@ -507,8 +522,44 @@ impl RiskAssessment for Replay {
         event: &Value,
         via: &Value,
         detail: &Value,
+        _request: Option<&Request>,
     ) {
         self.answer("risk", "assess", json!([session, event, via, detail]));
+    }
+    // The recordings are of a service with no risk engine: nothing below is
+    // asked by one.
+    fn assess_sign_in(&self, _: &Value) -> Option<Value> {
+        unimplemented!()
+    }
+    fn assess_moved(&self, _: &Value) {
+        unimplemented!()
+    }
+    fn amend(&self, _: &Value, _: &Value, _: &str) -> Value {
+        unimplemented!()
+    }
+    fn risk_of(&self, _: &Value) -> Value {
+        unimplemented!()
+    }
+    fn facts_of(
+        &self,
+        _: &Value,
+        _: &[String],
+        _: &str,
+        _: &[String],
+    ) -> Value {
+        unimplemented!()
+    }
+    fn settle(&self, _: &Value, _: &Value) {
+        unimplemented!()
+    }
+    fn place(&self, _: &Value) -> [String; 3] {
+        unimplemented!()
+    }
+    fn same_browser(&self, _: &Value, _: &str) -> bool {
+        unimplemented!()
+    }
+    fn refused(&self, _: &str, _: &str, _: &str) {
+        unimplemented!()
     }
 }
 
