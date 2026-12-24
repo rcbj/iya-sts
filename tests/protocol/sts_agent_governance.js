@@ -785,6 +785,11 @@ async function report(session, document) {
 // everybody signed in holds Admin Read there and would read every agent.
 async function claimConsole() {
   log.debug('Entering claimConsole().');
+  // The realm learns the application's callback at the name this run uses
+  // when the application is opened, as a browser does first.
+  const opened = await fetch(BASE + '/report');
+  assert.strictEqual(opened.status, HttpStatus.OK, 'GET /report answered ' +
+                     opened.status);
   const pkce = fixtures.pkce();
   const query = new URLSearchParams({ response_type: 'code',
     client_id: 'sts-report', redirect_uri: BASE + '/report/callback',
