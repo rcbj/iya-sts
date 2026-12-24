@@ -79,6 +79,9 @@ interface Question {
   // The code and the sentence of a refusal, by its reason, where this act
   // has its own.
   codes?: Record<string, [string, string]>;
+  // Nothing is being done: somebody is only told whether it would be allowed.
+  // The policy point then audits, counts and signals nothing.
+  preview?: boolean;
 }
 
 interface Refusal {
@@ -687,6 +690,7 @@ class AgentAdministration {
       answer = this.deps.check({
         resource: accessGate.RESOURCE.AGENT_ADMINISTRATION,
         action: accessGate.ACTION.ADMINISTER_AGENT,
+        preview: question.preview === true,
         subject: { name: caller.name,
                    authenticated: caller.standing.indexOf('open') < 0 },
         agentObject: {
@@ -713,9 +717,11 @@ class AgentAdministration {
     }
     const decided = !!answer && answer.decision === 'Deny';
     if (!decided && this.recovers(question)) {
-      log.warn(this.deps.errorCodes.tag(NO_POLICY[0]) + 'agents: no ' +
-        'policy decided, and an administrator was let ' + question.act +
-        ' one ' + question.kind);
+      if (!question.preview) {
+        log.warn(this.deps.errorCodes.tag(NO_POLICY[0]) + 'agents: no ' +
+          'policy decided, and an administrator was let ' + question.act +
+          ' one ' + question.kind);
+      }
       log.debug("Leaving AgentAdministration.decide(). Recovery.");
       return null;
     }

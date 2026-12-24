@@ -135,6 +135,11 @@ const GRANTED = { id: '1', delegator: '2', delegate: 'urn:uuid:3',
              through: ['portal', 'management', 'lifecycle'][i % 3],
              reason: i % 2 ? '3' : '' };
   }) };
+const HOLD = { id: '1', userId: '2', hostId: '3', hostName: '4',
+  status: 'held', actor: '5', standingApprovalIds: ['6'],
+  mayRestore: false, events: ['place', 'restore'].map(function (action) {
+    return { action: action, actor: '7', at: 8, reason: '9' };
+  }) };
 const VIEWS = {
   '/portal/agent-approvals': [{ kind: 'tasks', paging: PAGING,
     rows: [TASK, Object.assign({}, TASK, { state: 'approved' }),
@@ -256,6 +261,15 @@ const VIEWS = {
     { relationship: GRANTED, state: 'suspended', passesOn: null,
       chain: null, onward: [], onwardTotal: 0, sessions: [], waiting: [],
       standing: [] }],
+  '/admin/agent-holds': [
+    { holds: [HOLD, Object.assign({}, HOLD, { mayRestore: true }),
+              Object.assign({}, HOLD, { status: 'cleared',
+                standingApprovalIds: null })], total: 3,
+      filter: { agent: '1', delegation: '2', platform: '3', host: '4',
+                person: '5', state: 'held' }, person: '6', paging: PAGING,
+      hosts: [{ id: '1', displayName: '2', mayPlace: true }] },
+    { holds: [], total: 0, filter: { agent: '1' }, person: '', hosts: [] },
+    { holds: [], total: 0, filter: {}, person: '', hosts: [] }],
   '/admin/agent-standing': [
     { standing: ['active', 'revoked', 'ended'].map(function (state) {
       return Object.assign({}, STANDING, { state: state });

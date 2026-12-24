@@ -300,6 +300,9 @@ interface AccessRequest {
   owner?: unknown;
   requiredRoles?: string[];
   requiredAllRoles?: string[];
+  // Nothing is being done: a page asks whether to offer an act. The decision
+  // is the same one, and it is neither audited nor counted.
+  preview?: boolean;
   ownedObject?: OwnedObject | null;
   reportObject?: ReportObject | null;
   accessRequestObject?: AccessRequestObject | null;

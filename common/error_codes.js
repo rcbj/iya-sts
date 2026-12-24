@@ -27466,6 +27466,16 @@ const CODES = [
       'revocation of a delegation was not one line of text of at most 1024 ' +
       'characters, so nothing changed (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0742',
+    summary: 'The reason given with the placing or the restoring of a ' +
+      'restriction hold was not one line of text of at most 1024 ' +
+      'characters, so nothing changed (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0743',
+    summary: 'The restriction holds of an agent or a delegation were not ' +
+      'listed: the credentials, the hosts or the chain that say where the ' +
+      'agent runs could not be read (#3028).',
+    spec: '' },
   // How many agents a person may let act in a row: 0770 to 0789.
   { code: 'STS-AGENT-0770',
     summary: 'A person was refused a delegation in the user portal because ' +

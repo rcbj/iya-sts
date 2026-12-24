@@ -267,6 +267,10 @@ class AgentsPage {
         '<a href="/admin/agent-delegations?agent=' +
         esc(encodeURIComponent(String(agent.id || ''))) + '">' +
         t.html('consoleAgents.showDelegations') + '</a>') +
+      AgentsPage.row(t.html('console.nav.agent-holds'),
+        '<a href="/admin/agent-holds?agent=' +
+        esc(encodeURIComponent(String(agent.id || ''))) + '">' +
+        t.html('consoleAgents.showHolds') + '</a>') +
       AgentsPage.row(t.html('consoleAgents.createdBy'),
         esc(agent.createdBy || '—') +
         (agent.createdAt ? ' <code>' + esc(agent.createdAt) + '</code>' :

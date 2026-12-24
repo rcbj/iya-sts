@@ -8034,26 +8034,29 @@ const ENDPOINTS: EndpointEntry[] = [
           'count. Mirrors POST /admin/agent-hosts/end-session.' },
   { path: '/admin-api/agent-holds', group: 'Management API',
     name: 'Agent holds', specs: ['openapi'],
-    what: 'NON-SPEC (#3028). The restriction holds on this ' +
-          'realm\'s agent hosts, held ones first. ?host= is one ' +
-          'host. Mirrors GET /admin/agent-holds.' },
+    what: 'NON-SPEC (#3028). One page of the restriction holds ' +
+          'on this realm\'s agent hosts, held ones first, by ?host=, ' +
+          '?agent=, ?delegation=, ?platform=, ?person= and ?state=. A ' +
+          'hold is on one person at one host. Mirrors GET ' +
+          '/admin/agent-holds.' },
   { path: '/admin-api/agent-holds/place', group: 'Management API',
     name: 'Hold agents on a host', specs: ['openapi'],
     effect: 'places a restriction hold',
     what: 'NON-SPEC (#3028). Stops the agents acting for one ' +
           'person on one agent host, in every process, and ' +
           'notifies the person and every administrator. Mirrors ' +
-          'POST /admin/agent-holds/place.' },
+          'POST /admin/agent-holds.' },
   { path: '/admin-api/agent-holds/restore', group: 'Management API',
     name: 'Restore held agents', specs: ['openapi'],
     effect: 'clears a restriction hold',
     what: 'NON-SPEC (#3028). Clears a hold once and keeps the ' +
-          'standing approvals under it. Mirrors POST /admin/agent-holds/restore.' },
+          'standing approvals under it. Mirrors POST ' +
+          '/admin/agent-holds.' },
   { path: '/admin-api/agent-holds/check', group: 'Management API',
     name: 'Check a hold', specs: ['openapi'],
     what: 'NON-SPEC (#3028). Whether an agent may proceed on a ' +
-          'host. No host is a refusal. Mirrors POST ' +
-          '/admin/agent-holds/check.' },
+          'host. No host is a refusal. No console page has it: a gateway ' +
+          'or a script asks.' },
   { path: '/admin-api/agent-evidence/offer', group: 'Management API',
     name: 'Offer a workload-evidence link', specs: ['openapi'],
     effect: 'mails a workload-evidence link',

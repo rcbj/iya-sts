@@ -21,12 +21,15 @@ import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import HttpStatus = require('../common/http_status');
+import CommonProperties = require('../common/properties');
 
 type Json = any;
 
 // The refusals a host's register has always answered with a 400.
 const BAD_REQUEST = Object.freeze(['STS-AGENT-0246', 'STS-AGENT-0247',
   'STS-AGENT-0254']);
+
+const CONTROL = /[\u0000-\u001f\u007f]/;
 
 interface AgentDoorDeps {
   log: typeof helpers.log;
@@ -53,6 +56,10 @@ interface Asked {
  * Asks who may do one agent operation of the management API.
  */
 class AgentDoor {
+  /** What a reason that `reasonOf()` does not take is answered with. */
+  static readonly REASON = 'The reason is text of at most ' +
+    CommonProperties.AGENT_TEXT_MAX + ' characters, on one line.';
+
   /**
    * Builds the door from its dependencies.
    *
@@ -96,19 +103,8 @@ class AgentDoor {
       facts?: (caller: Json) => Json): Json | null {
     const { log } = this.deps;
     log.debug("Entering AgentDoor.admit(). " + asked.kind + ' ' + asked.act);
-    const administration = this.deps.administration();
-    const caller = administration.fromManagement(req, res);
-    const [kind, id] = asked.of || [asked.kind, asked.id];
-    const held = asked.stewards || asked.of
-      ? administration.objectFacts(caller, kind, id)
-      : { relations: [], state: [] };
-    const more = facts ? facts(caller) : {};
-    const refused = administration.decide(Object.assign({
-      kind: asked.kind, id: asked.id, act: asked.act, caller: caller
-    }, more, {
-      relations: held.relations.concat(more.relations || []),
-      state: held.state.concat(more.state || [])
-    }));
+    const caller = this.deps.administration().fromManagement(req, res);
+    const refused = this.ask(caller, asked, facts, false);
     if (refused) {
       this.deny(res, caller, asked, refused);
       log.debug("Leaving AgentDoor.admit(). Refused.");
@@ -116,6 +112,87 @@ class AgentDoor {
     }
     log.debug("Leaving AgentDoor.admit().");
     return caller;
+  }
+
+  /**
+   * Whether this caller would be let do this now, for a page that offers it.
+   * Nothing is done, audited or signalled, and the act is decided again when
+   * it is asked for.
+   *
+   * @param caller - who asks, as `callerOf()` reads them
+   * @param asked - the operation
+   * @param facts - more facts of the question, given who asks
+   * @returns true when the policy permits it
+   */
+  may(caller: Json, asked: Asked, facts?: (caller: Json) => Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentDoor.may(). " + asked.kind + ' ' + asked.act);
+    const out = !this.ask(caller, asked, facts, true);
+    log.debug("Leaving AgentDoor.may(). " + out);
+    return out;
+  }
+
+  /**
+   * Who is asking, once for the several `may()` questions of one page, with
+   * what they hold and not only what this token carries: the console reads
+   * with a read token and asks for the write scope at the first act (#2168).
+   * Never for `admit()`, which goes by the token.
+   *
+   * @param req - the request, with the gate's `adminApiHeldRoles`
+   * @param res - the response
+   * @returns the caller
+   */
+  callerOf(req: Json, res: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDoor.callerOf().");
+    const administration = this.deps.administration();
+    const caller = administration.fromManagement(req, res);
+    const gate = (res && res.locals && res.locals.apiCaller) || {};
+    if (req && typeof req.adminApiHeldRoles === 'function') {
+      caller.standing = administration.AgentAdministration.standingOf(
+        req.adminApiHeldRoles(), gate.kind === 'application');
+    }
+    log.debug("Leaving AgentDoor.callerOf().");
+    return caller;
+  }
+
+  /**
+   * Why a caller does this, as they typed it.
+   *
+   * @param body - the parsed body
+   * @returns the text, '' where none was given, or null for what is not one
+   *   line of text of the allowed length
+   */
+  static reasonOf(body: Json): string | null {
+    helpers.log.debug("Entering AgentDoor.reasonOf().");
+    const raw = body && body.reason;
+    const none = raw === undefined || raw === null;
+    const good = none || (typeof raw === 'string' &&
+      raw.length <= CommonProperties.AGENT_TEXT_MAX && !CONTROL.test(raw));
+    helpers.log.debug("Leaving AgentDoor.reasonOf(). " + good);
+    return good ? (none ? '' : raw.trim()) : null;
+  }
+
+  // Puts one question to the policy, and answers its refusal or null.
+  private ask(caller: Json, asked: Asked,
+      facts: ((caller: Json) => Json) | undefined, preview: boolean): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDoor.ask().");
+    const administration = this.deps.administration();
+    const [kind, id] = asked.of || [asked.kind, asked.id];
+    const held = asked.stewards || asked.of
+      ? administration.objectFacts(caller, kind, id)
+      : { relations: [], state: [] };
+    const more = facts ? facts(caller) : {};
+    const refused = administration.decide(Object.assign({
+      kind: asked.kind, id: asked.id, act: asked.act, caller: caller,
+      preview: preview
+    }, more, {
+      relations: held.relations.concat(more.relations || []),
+      state: held.state.concat(more.state || [])
+    }));
+    log.debug("Leaving AgentDoor.ask(). " + !refused);
+    return refused;
   }
 
   /**
