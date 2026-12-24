@@ -479,18 +479,30 @@ function person(who) {
   }
 
   /**
+   * Runs a script in each page this person opens, before the page's own.
+   *
+   * @param {string} source - the script
+   * @returns {Promise<string>} its id, to take it away by
+   */
+  async function everyPage(source) {
+    log.debug('Entering everyPage().');
+    await begin();
+    await driver.sendDevToolsCommand('Page.enable', {});
+    const added = await driver.sendAndGetDevToolsCommand(
+      'Page.addScriptToEvaluateOnNewDocument', { source: source });
+    log.debug('Leaving everyPage().');
+    return added.identifier;
+  }
+
+  /**
    * Takes `window.open` away from this person's browser, or gives it back.
    *
    * @param {boolean} gone - whether it is gone from the next page on
    */
   async function noWindows(gone) {
     log.debug('Entering noWindows(). ' + gone);
-    await begin();
     if (gone) {
-      await driver.sendDevToolsCommand('Page.enable', {});
-      windowless = (await driver.sendAndGetDevToolsCommand(
-        'Page.addScriptToEvaluateOnNewDocument',
-        { source: 'window.open = undefined;' })).identifier;
+      windowless = await everyPage('window.open = undefined;');
     } else {
       await driver.sendDevToolsCommand(
         'Page.removeScriptToEvaluateOnNewDocument',
@@ -625,7 +637,7 @@ function person(who) {
     unsent: function () {
       return unsent.slice();
     },
-    noWindows: noWindows,
+    noWindows: noWindows, everyPage: everyPage, signsIn: signInHere,
     // Each press: the page's word before it, and the boxes ticked in the
     // form before this person ticked any.
     presses: function () {

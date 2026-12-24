@@ -292,8 +292,9 @@ class WebPageState {
    *   `crypto`, and `now` where a test gives one
    * @param key - the storage key
    * @param facts - `{ prefix, path, subject }`: the realm, the page and the
-   *   person; with `notSent`, an act was pressed and not sent, and `act` the
-   *   words on its button
+   *   person; with `notSent`, an act was pressed and not sent, `act` the
+   *   words on its button, and `part` the surface's own name for the part
+   *   of it that was not sent, where the rest was done
    * @returns whether anything was kept
    */
   static async save(env: Json, key: string, facts: Json): Promise<boolean> {
@@ -318,6 +319,7 @@ class WebPageState {
     if (facts.notSent) {
       record.notSent = true;
       record.act = String(facts.act || '');
+      record.part = String(facts.part || '');
     }
     try {
       env.sessionStorage.setItem(key, JSON.stringify(record));
@@ -341,7 +343,8 @@ class WebPageState {
    *   for this page), `other` (another person signed in), `restored`
    *   (every choice was put back), `unplaced` (some was not), or `notSent`
    *   (an act was not sent, and not every choice, or none, was put back),
-   *   which has `act`, the words of a button the page shows, or ''
+   *   which has `act`, the words of a button the page shows, or ''; with
+   *   `part` where it was kept
    */
   static async take(env: Json, key: string, facts: Json): Promise<Json> {
     const none = { state: 'none', restored: 0, unplaced: 0 };
@@ -368,6 +371,9 @@ class WebPageState {
     }
     const doc = env.document;
     const done = await WebPageState.putBack(env, saved);
+    if (saved.part) {
+      done.part = String(saved.part);
+    }
     if (saved.notSent && (done.unplaced || !done.restored)) {
       const buttons = doc && doc.querySelectorAll
         ? doc.querySelectorAll('button') : [];

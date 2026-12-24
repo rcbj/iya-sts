@@ -1087,6 +1087,8 @@ class ReportRuntime extends SpaClient {
   // an act rather than a read (#3028).
   private pressed: string;
   private unsent: boolean;
+  // Which part of an act that call is, where what came before it was done.
+  private part: string;
   // The last Run's answer, paged in the browser (#1005): its fields and
   // every row that came back, and the rows-per-page choice, kept across
   // runs in this tab.
@@ -1125,6 +1127,7 @@ class ReportRuntime extends SpaClient {
     this.groupQuery = '';
     this.pressed = '';
     this.unsent = false;
+    this.part = '';
     this.lastRun = null;
     this.resultPer = 50;
     this.loadedPrefix = ReportRuntime.prefixOf(env.location.pathname);
@@ -1566,7 +1569,8 @@ class ReportRuntime extends SpaClient {
   async restorePageState(): Promise<void> {
     const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
-    const key = WebPageState.keyOf(done);
+    const key = done.part === 'share' ? 'report.savedNotShared'
+                                      : WebPageState.keyOf(done);
     if (key) {
       this.flash(done.state === 'restored' ? 'ok' : 'err',
                  this.t.text(key, { act: done.act || '' }));
@@ -1582,7 +1586,7 @@ class ReportRuntime extends SpaClient {
   savePageState(): Promise<boolean> {
     return WebPageState.save(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject,
-      notSent: this.unsent, act: this.pressed });
+      notSent: this.unsent, act: this.pressed, part: this.part });
   }
 
   /**
@@ -2002,6 +2006,7 @@ class ReportRuntime extends SpaClient {
     const identity = this.identity;
     // A read after the act was done is not the act (#3028).
     this.unsent = method !== 'GET';
+    this.part = String((options && options.part) || '');
     let res = await this.sendOnce(method, this.url(path), body);
     // A WRITE THE READ TOKEN CANNOT MAKE (#2168): the report API names
     // `report:use report:admin`, the second authorization gets what the
@@ -3538,14 +3543,17 @@ class ReportRuntime extends SpaClient {
           return null;
         }
         return self.call('POST', API + '/definitions/' +
-          encodeURIComponent(id) + '/share', { groups: groups });
+          encodeURIComponent(id) + '/share', { groups: groups },
+          { part: 'share' });
       }).then(function (answer: any): any {
         if (!answer) {
           return null;
         }
         if (answer.status !== HttpStatus.OK) {
-          self.flash('err', (answer.json && answer.json.error_description) ||
-            self.t.text('report.error'));
+          // The definition is saved by now, and the page says that too.
+          self.flash('err', self.t.text('report.savedNotShared') + ' ' +
+            ((answer.json && answer.json.error_description) ||
+             self.t.text('report.error')));
           return null;
         }
         return self.route().then(function (): void {

@@ -16,7 +16,8 @@
 //   C  the console and
 //   D  the reports application: an act interrupted on a page with nothing to
 //      put back is said once, with its button's words; a read, an act that
-//      was done, another person and a later sign-in say nothing
+//      was done, another person and a later sign-in say nothing. A report
+//      definition that was saved and not shared is said to be both
 //
 // The portal's rows are `portal_not_sent.js`'s.
 // ===========================================================================
@@ -356,12 +357,97 @@ async function checkSurface(t, one) {
   log.debug('Leaving checkSurface().');
 }
 
+// A definition is saved by one request and shared by a second one.
+async function checkShare(t) {
+  log.debug('Entering checkShare().');
+  const save = async function (store, second) {
+    let posts = 0;
+    const rt = surface(ReportRuntime, '/report/definitions/one', store,
+      function (method) {
+        posts += method === 'POST' ? 1 : 0;
+        return method === 'POST' && posts === 2 ? second : HttpStatus.OK;
+      });
+    const flat = JSON.parse(fs.readFileSync(path.join(__dirname, '..',
+      'common', 'locales', 'report', 'en.json'), 'utf8'));
+    Object.keys(flat).forEach(function (key) {
+      flat['report.' + key] = flat[key];
+    });
+    Object.keys(words).forEach(function (key) {
+      flat['browser.' + key] = words[key];
+    });
+    rt.t = messages.WebTranslator.fromData({ catalogs: { en: flat } });
+    const answer = rt.sendOnce;
+    rt.sendOnce = async function (method, target) {
+      const res = await answer(method, target);
+      return res && res.json ? Object.assign({}, res, { json: function () {
+        return Promise.resolve(res.status === HttpStatus.OK
+          ? { definition: { id: 'one' } }
+          : { error_description: 'No such group.' });
+      } }) : res;
+    };
+    rt.i18n = { onSubmit: function () {
+      return false;
+    } };
+    rt.route = function () {
+      return Promise.resolve();
+    };
+    const sent = form({ 'data-form': 'definition', 'data-id': 'one' }, []);
+    sent.elements.name = { value: 'People' };
+    sent.elements.enabled = { checked: false };
+    sent.elements.notify = { checked: false };
+    sent.querySelectorAll = function () {
+      return [];
+    };
+    sent.querySelector = function () {
+      return null;
+    };
+    const page = { posts: function () {
+      return posts;
+    }, rt: rt };
+    if (second) {
+      rt.onSubmit({ target: sent, submitter: button('Save'),
+        preventDefault: function () {
+          return undefined;
+        } });
+      const end = Date.now() + 10000;
+      while (!rt.seen.left.length && !rt.seen.said.length &&
+             Date.now() < end) {
+        await new Promise(function (resolve) {
+          setImmediate(resolve);
+        });
+      }
+    }
+    return page;
+  };
+  const plain = function (rt) {
+    return rt.seen.said.join('|').replace(/<button.*?<\/button>/g, '')
+      .replace(/<[^>]*>/g, '');
+  };
+  for (const second of ['signin', 'scope']) {
+    const store = storage();
+    const left = await save(store, second);
+    const back = (await save(store)).rt;
+    await back.restorePageState();
+    t.check(left.posts() === 2 && left.rt.seen.left.length === 1 &&
+            /^The definition was saved, but the groups/.test(plain(back)) &&
+            !/nothing was sent/.test(plain(back)),
+            'D. a definition that was saved is said to be, where its ' +
+            'sharing was interrupted (' + second + ')', plain(back));
+  }
+  const refused = await save(storage(), HttpStatus.BAD_REQUEST);
+  t.check(/^The definition was saved, but .*No such group\.$/
+    .test(plain(refused.rt)),
+          'D. and where its sharing was refused', plain(refused.rt));
+  log.debug('Leaving checkShare().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   await checkIdentity(t);
   for (const one of SURFACES) {
     await checkSurface(t, one);
   }
+  await checkShare(t);
   log.debug('Leaving run().');
 }
 
