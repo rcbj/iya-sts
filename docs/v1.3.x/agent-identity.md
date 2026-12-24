@@ -20,6 +20,26 @@ which agent is asking says nothing about what it may do, whose authority it is
 using, or whether this run is still allowed. Each of those is a separate
 record, and each is read again when a token is issued.
 
+## How the parts work together
+
+One example shows the parts: Alice's assistant reads this week's payroll
+exceptions, and may do nothing else.
+
+[![An administrator registers the agent. Alice delegates reading payroll to it for one day and asks it for a summary. The agent calls the payroll tool through a gateway, which gets a token for that tool only. Before anything is read, the gateway or the tool asks this service whether it may. Paying is refused, and so is every call after Alice takes the delegation back](agent-parts.svg)](agent-parts.svg)
+
+This works with each of the four [tested
+gateways](agent-gateways.md#tested-gateways), unmodified. They differ in two
+places. agentgateway asks for the decision itself, and with the others the tool
+asks. agentgateway and ContextForge exchange the assistant's token for the
+tool's. With Bifrost and Obot, Alice signs in once for the tool and delegates
+to the gateway's agent, and the tool's token does not name the assistant.
+
+Two of the boxes are easy to mix up. A **delegation** is given ahead of time
+and covers a kind of work until a date. An **[approval](agent-approvals.md)**
+is given at the moment and covers one action. None of the four gateways can
+have a call wait for an approval, so with them an action that needs one is
+refused.
+
 ## The pages
 
 | Page | What it covers |
