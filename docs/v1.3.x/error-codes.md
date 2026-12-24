@@ -7356,7 +7356,7 @@ Raised from: report/.
 | `STS-REPORT-0024` | A report source was unavailable, or the report could not be completed. | unavailable (HTTP 500) |
 | `STS-REPORT-0025` | A running report job's process fence is gone, so the job is failed rather than resumed after a restart. | recorded; the job fails |
 | `STS-REPORT-0027` | A report completion notice could not be sent. The job still completed. | recorded |
-| `STS-REPORT-0028` | A scheduled report's owner may no longer run it, so this occurrence did not run. | recorded |
+| `STS-REPORT-0028` | The owner of a scheduled report, or of a queued job, may no longer run it, so it was not run. | recorded |
 | `STS-REPORT-0029` | The report job completed but its stored bytes are gone. | result_expired (HTTP 410) |
 | `STS-REPORT-0030` | A report definition was refused for its name, query, schedule or owner. | invalid_query (HTTP 400) |
 | `STS-REPORT-0031` | A share of a report definition was refused. | HTTP 400 |
