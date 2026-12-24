@@ -1190,9 +1190,11 @@ created), and anything else about the issue (`STS-ADMIN-0901`) or the revoke
 
 **The Root has one list.** A revocation or a release with `ca` = `root` is a
 service administrator's act and is made on the Root's own list, whichever
-realm it is asked for in or names. If a start logs `STS-PKI-0338`, an earlier
-release kept such a revocation elsewhere: revoke each certificate it names
-again if it should be revoked.
+realm it is asked for in or names. Earlier releases could keep one elsewhere.
+The first start after the upgrade puts those kept for the default realm or the
+process branch on the Root's list, with their own date and reason, writes an
+audit row for each and logs `STS-PKI-0339`. Those kept for another realm it only
+names, as `STS-PKI-0338`: revoke each certificate again if it should be revoked.
 
 **AND IT CONSULTS THEM.** A certificate PRESENTED to this service is checked
 under `pki.revocationCheck`:

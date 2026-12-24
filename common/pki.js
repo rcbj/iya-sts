@@ -15254,9 +15254,9 @@ async function publishStartupCrls() {
   // Whatever `pki.autoBuild` says (#3228): a hierarchy built by hand holds
   // the revocations an earlier release kept as much as one built here.
   try {
-    require('./pki_revocation').strayRootRevocations();
+    await require('./pki_revocation').adoptRootRevocations();
   } catch (e) {
-    log.error(errorCodes.tag('STS-PKI-0052') + 'pki: the revocations kept ' +
+    log.error(errorCodes.tag('STS-PKI-0340') + 'pki: the revocations kept ' +
               'by an earlier release could not be read: ' + e.message);
   }
   if (!scopes) {

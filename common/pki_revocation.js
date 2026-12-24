@@ -622,19 +622,35 @@ function release(scopeId, caId, serialHex) {
 }
 
 // ---------------------------------------------------------------------------
-// REVOCATIONS ON THE ROOT'S LIST THAT EARLIER RELEASES KEPT ON A REALM'S ROW
-// (#3228). They were answered as made and never published. **THEY ARE NOT PUT
-// ON THE ROOT'S LIST BY THEMSELVES**: until #3174 a realm's own administrator
-// could write one, and the Root's list is the service's to change, so
-// publishing them would let one realm have revoked another's Intermediate. So
-// the start names them, and a service administrator revokes each again. One
-// that has since been put on the Root's list is not named.
+// REVOCATIONS ON THE ROOT'S LIST THAT EARLIER RELEASES KEPT ON ANOTHER ROW
+// (#3228). They were answered as made and never published. **WHICH ROW DECIDES
+// WHAT THE START DOES (rcbj, 2026-12-24).** Only a service administrator could
+// write the default realm's row or the process branch's, so those are ADOPTED:
+// put on the Root's list with their own date and reason. Until #3174 another
+// realm's own administrator could write that realm's row, and the Root's list
+// is the service's to change, so those are only NAMED, for a service
+// administrator to decide.
+//
+// ONCE, HOWEVER MANY NODES START TOGETHER: one at a time by a claim, each
+// caught up with the store first. The row's merge is a union by serial that
+// keeps the earlier date (`pki_merge.js`), so even a claim that lapsed makes
+// one entry of two.
+//
+// **A HOLD LEAVES THE ROW IT WAS ON, AND ONLY ONCE THE ROOT'S LIST HAS
+// COMMITTED.** Left there, it would be adopted again by the first start after
+// an administrator released it; taken first, a write that failed would lose
+// it. Every other reason is permanent: the merge keeps it on the old row, and
+// it is on the Root's list for good, so the next start passes it by.
 // ---------------------------------------------------------------------------
+const ROOT_ADOPTION_SCOPE = 'pki.root-revocations';
+const ROOT_ADOPTION_TTL_MS = require('./properties').ROOT_ADOPTION_TTL_MS;
+const ROOT_ADOPTION_WAIT_MS = 1000;
+
 /**
  * Lists the revocations of the Root's certificates found on a row that is not
- * the Root's, and logs them once per call when there are any.
+ * the Root's and that are not on the Root's list.
  *
- * @returns rows `{ scope, serialHex, reason, revokedAt }`
+ * @returns rows `{ scope, adoptable, serialHex, reason, revokedAt, entry }`
  */
 function strayRootRevocations() {
   log.debug("Entering strayRootRevocations().");
@@ -644,28 +660,204 @@ function strayRootRevocations() {
     if (id === pki.SERVICE_SCOPE) {
       return;
     }
+    const scope = String(id) === realms.DEFAULT_ID ? '' : String(id);
     const row = rowFor(id);
     ((row && row.revoked && row.revoked.root) || []).forEach(function (one) {
       if (!isRevoked(pki.SERVICE_SCOPE, 'root', one.serialHex)) {
-        out.push({ scope: String(id), serialHex: normalSerial(one.serialHex),
+        out.push({ scope: scope,
+                   adoptable: scope === '' || scope === pki.PROCESS_SCOPE,
+                   serialHex: normalSerial(one.serialHex),
                    reason: String(one.reason || ''),
-                   revokedAt: String(one.revokedAt || '') });
+                   revokedAt: String(one.revokedAt || ''), entry: one });
       }
     });
   });
-  if (out.length) {
-    log.warn(errorCodes.tag('STS-PKI-0338') + 'pki_revocation: ' + out.length +
-             ' revocation(s) of a certificate the Root issued were kept on ' +
-             'the row of a realm by an earlier release, and are on no ' +
-             'published list: ' + out.slice(0, 10).map(function (one) {
-               return one.serialHex + ' (' + one.reason + ', in "' +
-                      (one.scope || 'default') + '")';
-             }).join(', ') + '. If one should be revoked, a service ' +
-             'administrator revokes it again on Certificate authority, on ' +
-             'the Root\'s list.');
-  }
   log.debug("Leaving strayRootRevocations(). " + out.length);
   return out;
+}
+
+// Everything this process has written so far, committed: '' or why not.
+async function rootAdoptionCommitted() {
+  log.debug("Entering rootAdoptionCommitted().");
+  const persistence = require('../persistence/persistence');
+  const answers = await persistence.commitThrough(
+    persistence.writeGeneration());
+  const failed = (Array.isArray(answers) ? answers : []).filter(
+    function (one) {
+      return one && one.error;
+    })[0];
+  log.debug("Leaving rootAdoptionCommitted().");
+  return failed ? String(failed.error) : '';
+}
+
+// Takes the adoption's claim, waiting for a node that holds it no longer than
+// the claim can live. The handle, or null.
+async function rootAdoptionClaim() {
+  log.debug("Entering rootAdoptionClaim().");
+  const claims = require('../cluster/cluster_claims');
+  const until = Date.now() + ROOT_ADOPTION_TTL_MS + ROOT_ADOPTION_WAIT_MS;
+  let taken = null;
+  do {
+    if (taken) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, ROOT_ADOPTION_WAIT_MS);
+      });
+    }
+    taken = await claims.claim({ scope: ROOT_ADOPTION_SCOPE, realm: '',
+                                 value: 'adopt', ttlMs: ROOT_ADOPTION_TTL_MS });
+  } while (!taken.ok && taken.reason === 'used' && Date.now() < until);
+  log.debug("Leaving rootAdoptionClaim(). " + taken.ok);
+  return taken.ok ? taken.handle : null;
+}
+
+// The holds of a row that are on the Root's list as well: adopted, and not yet
+// taken off the row they were on, which a start that stopped between the two
+// leaves behind.
+function holdsLeftBehind(id) {
+  log.debug("Entering holdsLeftBehind().");
+  const row = rowFor(id);
+  const list = (row && row.revoked && row.revoked.root) || [];
+  log.debug("Leaving holdsLeftBehind().");
+  return list.filter(function (one) {
+    return one.reason === 'certificateHold' &&
+           isRevoked(pki.SERVICE_SCOPE, 'root', one.serialHex);
+  });
+}
+
+// Puts what may be adopted on the Root's list, under the claim. Answers what
+// was adopted.
+async function adoptUnderClaim() {
+  log.debug("Entering adoptUnderClaim().");
+  const found = {};
+  strayRootRevocations().forEach(function (one) {
+    if (!one.adoptable) {
+      return;
+    }
+    // One serial on both rows is one entry, with the earlier date.
+    const held = found[one.serialHex];
+    if (!held || new Date(one.revokedAt) < new Date(held.revokedAt)) {
+      found[one.serialHex] = one;
+    }
+  });
+  const adopted = Object.keys(found).map(function (serial) {
+    return found[serial];
+  });
+  if (adopted.length) {
+    const row = rowFor(pki.SERVICE_SCOPE);
+    row.revoked = Object.assign({}, row.revoked || {});
+    row.revoked.root = listFor(pki.SERVICE_SCOPE, 'root').concat(
+      adopted.map(function (one) {
+        return Object.assign({}, one.entry);
+      }));
+    row.crlNumbers = Object.assign({}, row.crlNumbers || {});
+    row.crlNumbers.root = (row.crlNumbers.root || 0) + 1;
+    pki.recordOnRow(pki.SERVICE_SCOPE, row);
+    const failed = await rootAdoptionCommitted();
+    if (failed) {
+      throw new Error('the Root\'s list was not committed: ' + failed);
+    }
+    publishSoon(pki.SERVICE_SCOPE, 'root');
+    adopted.forEach(function (one) {
+      statusChanged(pki.SERVICE_SCOPE, 'root', one.serialHex);
+      // A service administrator's change, made where they meant it.
+      require('./audit').record({
+        action: 'admin.change', protocol: 'PKI', channel: 'internal',
+        outcome: 'success', target: one.serialHex,
+        summary: 'A revocation an earlier release kept on the ' +
+                 (one.scope ? 'process branch' : 'default realm') +
+                 '\'s list was put on the Root\'s list',
+        detail: 'Certificate ' + one.serialHex + ', ' + one.reason +
+                ', revoked at ' + one.revokedAt + ' (#3228).' });
+    });
+  }
+  // The holds now on the Root's list, off the rows they were on.
+  ['', pki.PROCESS_SCOPE].forEach(function (id) {
+    const done = holdsLeftBehind(id);
+    if (done.length) {
+      const row = rowFor(id);
+      row.revoked = Object.assign({}, row.revoked, {
+        root: row.revoked.root.filter(function (one) {
+          return done.indexOf(one) < 0;
+        }) });
+      pki.recordOnRow(id, row);
+    }
+  });
+  log.debug("Leaving adoptUnderClaim(). " + adopted.length);
+  return adopted;
+}
+
+/**
+ * The start's look at the revocations earlier releases kept off the Root's
+ * list: puts those of the default realm and the process branch on it, and
+ * names those of any other realm. A failure is logged and never thrown.
+ *
+ * @returns a promise of `{ adopted, named }`, the counts
+ */
+async function adoptRootRevocations() {
+  log.debug("Entering adoptRootRevocations().");
+  let adopted = [];
+  try {
+    const waiting = strayRootRevocations().some(function (one) {
+      return one.adoptable;
+    }) || holdsLeftBehind('').length > 0 ||
+          holdsLeftBehind(pki.PROCESS_SCOPE).length > 0;
+    if (waiting && authorityFor(pki.SERVICE_SCOPE, 'root')) {
+      const handle = await rootAdoptionClaim();
+      if (!handle) {
+        throw new Error('the claim could not be taken');
+      }
+      try {
+        const persistence = require('../persistence/persistence');
+        if (persistence.clusterStore && persistence.clusterStore()) {
+          await persistence.syncNow();
+        }
+        adopted = await adoptUnderClaim();
+        const failed = await rootAdoptionCommitted();
+        if (failed) {
+          log.debug("adoptRootRevocations(): a hold stays on its old row " +
+                    "until the next start: " + failed);
+        }
+      } finally {
+        await require('../cluster/cluster_claims').release(handle);
+      }
+    }
+  } catch (e) {
+    log.error(errorCodes.tag('STS-PKI-0340') + 'pki_revocation: the ' +
+              'revocations an earlier release kept off the Root\'s list ' +
+              'could not be put on it: ' + ((e && e.message) || e) + '. ' +
+              'They are on no published list until a start does it.');
+  }
+  if (adopted.length) {
+    log.warn(errorCodes.tag('STS-PKI-0339') + 'pki_revocation: ' +
+             adopted.length + ' revocation(s) of a certificate the Root ' +
+             'issued, kept on another row by an earlier release, were put on ' +
+             'the Root\'s list with their own date and reason: ' +
+             namedRevocations(adopted) + '.');
+  }
+  const rest = strayRootRevocations().filter(function (one) {
+    return !one.adoptable;
+  });
+  if (rest.length) {
+    log.warn(errorCodes.tag('STS-PKI-0338') + 'pki_revocation: ' +
+             rest.length + ' revocation(s) of a certificate the Root issued ' +
+             'were kept on the row of a realm by an earlier release, and are ' +
+             'on no published list: ' + namedRevocations(rest) + '. If one ' +
+             'should be revoked, a service administrator revokes it again on ' +
+             'Certificate authority, on the Root\'s list.');
+  }
+  log.debug("Leaving adoptRootRevocations(). " + adopted.length + ", " +
+            rest.length);
+  return { adopted: adopted.length, named: rest.length };
+}
+
+// The first ten of them, for a log line.
+function namedRevocations(list) {
+  log.debug("Entering namedRevocations().");
+  log.debug("Leaving namedRevocations().");
+  return list.slice(0, 10).map(function (one) {
+    return one.serialHex + ' (' + one.reason + ', in "' +
+           (one.scope || 'default') + '")';
+  }).join(', ') + (list.length > 10 ? ' and more' : '');
 }
 
 /**
@@ -1043,6 +1235,7 @@ module.exports = {
   authorityFor: authorityFor,
   owningScope: owningScope,
   strayRootRevocations: strayRootRevocations,
+  adoptRootRevocations: adoptRootRevocations,
   listFor: listFor,
   isRevoked: isRevoked,
   markRotation: markRotation,

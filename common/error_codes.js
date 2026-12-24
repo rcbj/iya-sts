@@ -6759,6 +6759,18 @@ const CODES = [
       'service administrator revokes it again on the Root\'s list if it ' +
       'should be revoked (#3228).',
     spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0339',
+    summary: 'Revocations of certificates the Root issued, which an earlier ' +
+      'release kept on the default realm\'s row or the process branch\'s, ' +
+      'were put on the Root\'s list at start, each with its own date and ' +
+      'reason and an audit row (#3228). Not a failure.',
+    spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0340',
+    summary: 'The revocations an earlier release kept off the Root\'s list ' +
+      'could not be read or put on it: the claims table or the store did not ' +
+      'answer, or the write was not committed. No published list carries ' +
+      'them; the next start tries again (#3228).',
+    spec: 'none (logged at start)' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
