@@ -76,7 +76,7 @@ impl Node {
             let last =
                 format!("{what}: {} {}", report["counted"], report["people"]);
             assert!(started.elapsed() < PATIENCE, "{last}");
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tokio::task::yield_now().await;
         }
     }
 
@@ -156,7 +156,7 @@ async fn counted_at_both(mode: &str, database: Database, units: bool) {
     let started = tokio::time::Instant::now();
     while two.stack.registry.get(&realm).is_none() {
         assert!(started.elapsed() < PATIENCE, "the other node has the realm");
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::task::yield_now().await;
     }
 
     // The daily count of a new realm is due at once, and is due no more
