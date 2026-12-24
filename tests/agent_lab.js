@@ -344,10 +344,16 @@ async function gateway(t, w) {
       }), '3d. refused, and nothing exchanged: ' + what,
     call.text + list.text);
     log.debug('Leaving refuse().');
+    return call.json.error;
   };
-  await refuse('a no', function () {
+  const no = await refuse('a no', function () {
     return { decision: false };
   });
+  const absent = (await w.mcp(token, 'tools/call',
+                              { name: 'nothing' })).json.error;
+  absent.data.tool = no.data.tool;
+  t.equal(JSON.stringify(absent), JSON.stringify(no),
+          '3d. in the same words as a tool there is not');
   await refuse('a yes that is text', function () {
     return { decision: 'true' };
   });
@@ -567,7 +573,7 @@ async function shapes(t, w) {
     none.status === HttpStatus.UNAUTHORIZED &&
     /Bearer/.test(none.headers.get('www-authenticate')) &&
     person.json.error.data.reason === 'not-an-agent' &&
-    odd.json.error.code === -32601 && lost.json.error.code === -32602 &&
+    odd.json.error.code === -32601 && lost.json.error.code === -32001 &&
     text.json.error.code === -32700 && note.status === HttpStatus.ACCEPTED,
     '6a. MCP over HTTP', [init, none, person, odd, lost, text, note].map(
       function (one) {
@@ -658,5 +664,6 @@ module.exports = {
     'scripts play',
   run: run,
   // The stand-in realm and the lab, for `agent_lab_parties.js`.
+  WORKER: WORKER,
   world: world
 };
