@@ -309,7 +309,8 @@ function childMain() {
               : send(200, { access_token: 'at-' + rt,
                             token_type: how.tokenType || boundType,
                             refresh_token: rt,
-                            id_token: sign(how.claims()) });
+                            id_token: (how.wrap || String)(
+                              sign(how.claims())) });
           }
           // A CERTIFICATE-BOUND TOKEN (RFC 8705 section 3, #931): a token
           // requested over mutual TLS is bound to that certificate, and
@@ -789,6 +790,17 @@ function childMain() {
          '4c. a document naming another issuer is refused (STS-FED-0204)',
          started.status);
 
+    // WHERE A BROWSER IS SENT IS http OR https, whoever named it.
+    op.scenario = { issuer: opBase, base: opBase,
+      discovery: { authorization_endpoint: 'javascript:alert(1)//' } };
+    before = coded('STS-FED-0203');
+    started = await begin(DISCO, {});
+    note(started.status === HttpStatus.BAD_GATEWAY &&
+         coded('STS-FED-0203') === before + 1,
+         '4d. a document whose authorization_endpoint is not an http(s) ' +
+         'address is refused (STS-FED-0203)', started.status + ' ' +
+         started.location);
+
     // --- 6. refresh tokens ---------------------------------------------------
     const fedSp = require(ROOT_DIR + '/federation/federation_sp');
     const REFRESH = make('frp-ref-' + stamp, { fedRefreshTokens: 'TRUE',
@@ -842,6 +854,22 @@ function childMain() {
     note(counts.refreshed === 1 && counts.ended === 0,
          '6d. an ended session\'s token is gone: only the live one is ' +
          'refreshed again', JSON.stringify(counts));
+    // AN ENCRYPTED ONE IS OPENED, as the sign-in's is.
+    const fedEncryption = require(ROOT_DIR +
+                                  '/federation/federation_encryption');
+    const stsCrypto = require(ROOT_DIR + '/common/crypto');
+    const keyed = await fedEncryption.rotate(REFRESH, 'a test');
+    note(keyed && keyed.ok, '6d-1. the relationship holds an encryption key',
+         JSON.stringify((keyed && keyed.errors) || ''));
+    const encJwk = fedEncryption.publicJwkOf(federation.get(REFRESH));
+    counts = await refreshCase('rt-jwe', { claims: fresh,
+      wrap: function (jws) {
+        return stsCrypto.encryptJweCompact(jws, { jwk: encJwk,
+          alg: 'ECDH-ES', enc: 'A256GCM', cty: 'JWT' });
+      } });
+    note(counts.ended === 0 && bearers().indexOf('Bearer at-rt-jwe') >= 0,
+         '6d-2. an encrypted refreshed ID Token is decrypted and the ' +
+         'session goes on', JSON.stringify(counts));
     // fedUserinfo off (#931's third run): neither the sign-in nor a refresh
     // asks UserInfo, and the refresh still stands on the ID Token.
     federation.update(REFRESH, { field: 'fedUserinfo', value: 'off' });
@@ -1408,6 +1436,23 @@ function childMain() {
          '10i. a JARM response is opened and the code inside it redeemed ' +
          'with DPoP',
          r.status + ' ' + msUser.auth + ' ' + msToken.body.slice(0, 200));
+
+    // THE PROFILE'S ANSWER IS SIGNED: a plain one is not taken instead.
+    const plainJar = {};
+    op.par = null;
+    await begin(MS, plainJar);
+    op.calls = [];
+    before = coded('STS-FED-0246');
+    r = await call('GET', '/federation/acs/' + MS + '?code=c-plain&iss=' +
+      encodeURIComponent(opBase) + '&state=' + encodeURIComponent(
+        (op.par || new URLSearchParams()).get('state')), null, plainJar);
+    note(r.status === HttpStatus.UNAUTHORIZED &&
+         coded('STS-FED-0246') === before + 1 && !op.calls.length,
+         '10i-2. a message-signing answer that is not signed is refused ' +
+         '(STS-FED-0246) and its code never redeemed',
+         r.status + ' ' + JSON.stringify(op.calls.map(function (c) {
+           return c.path;
+         })));
 
     // --- 10j. a push the partner refuses ------------------------------------
     const PARNO = make('frp-fapi-par-' + stamp, {

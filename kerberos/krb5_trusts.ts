@@ -2342,10 +2342,49 @@ class Krb5Trusts {
     const pac = kpac.parsePac(pacBytes);
     const buffer = kpac.bufferOfType(pac, kpac.TYPE.LOGON_INFO);
     const info = buffer ? buffer.parsed : null;
+    // R18, R19: device information, and claims ([MS-ADTS] 3.1.1.11.2.11 —
+    // an incoming direction with no transformation policy carries none).
+    const claimsPolicy = String(record.claimsTransformation || 'drop-all');
+    const droppedBuffers: number[] = [];
+    pac.buffers.forEach(function (b: Json): void {
+      if (b.type === kpac.TYPE.DEVICE_INFO) {
+        droppedBuffers.push(b.type);
+      }
+      if ((b.type === kpac.TYPE.CLIENT_CLAIMS ||
+           b.type === kpac.TYPE.DEVICE_CLAIMS) &&
+          claimsPolicy !== 'allow-all') {
+        droppedBuffers.push(b.type);
+      }
+    });
+    // The PAC without what is dropped, its logon information replaced.
+    const without = function (logon: Uint8Array | null): Uint8Array {
+      return kpac.assemblePac(pac.buffers.filter(function (b: Json): boolean {
+        return !!b.bytes && droppedBuffers.indexOf(b.type) === -1;
+      }).map(function (b: Json): Json {
+        return { type: b.type, bytes: logon &&
+          b.type === kpac.TYPE.LOGON_INFO ? logon : b.bytes };
+      })).bytes;
+    };
+    if (buffer && !info) {
+      // Logon information nobody here can read cannot be filtered, and what
+      // reads it next may be able to.
+      log.debug("Leaving Krb5Trusts.sidFilter(). Unreadable.");
+      return { bytes: pacBytes, removed: [], boundary: boundary,
+               refused: 'the PAC\'s logon information does not decode, so ' +
+                 'its SIDs cannot be filtered' };
+    }
     if (!info) {
+      // MIT's KDC writes a PAC with no logon information, so one is not
+      // refused: it carries no SID to filter. The rules about its OTHER
+      // buffers still apply (2026-12-22): it was handed on whole, and a
+      // partner's claims crossed a trust set to drop them.
+      if (droppedBuffers.length) {
+        this.recordFiltered(partner, boundary, principal || '', [], [],
+                            droppedBuffers);
+      }
       log.debug("Leaving Krb5Trusts.sidFilter(). No logon information.");
-      return { bytes: pacBytes, removed: [], refused: '',
-               boundary: boundary };
+      return { bytes: droppedBuffers.length ? without(null) : pacBytes,
+               removed: [], refused: '', boundary: boundary };
     }
     const sidText = function (sid: Json): string {
       return sid ? String(sid.text || sid) : '';
@@ -2487,20 +2526,6 @@ class Krb5Trusts {
       }
       return kept;
     });
-    // R18, R19: device information, and claims ([MS-ADTS] 3.1.1.11.2.11 —
-    // an incoming direction with no transformation policy carries none).
-    const claimsPolicy = String(record.claimsTransformation || 'drop-all');
-    const droppedBuffers: number[] = [];
-    pac.buffers.forEach(function (b: Json): void {
-      if (b.type === kpac.TYPE.DEVICE_INFO) {
-        droppedBuffers.push(b.type);
-      }
-      if ((b.type === kpac.TYPE.CLIENT_CLAIMS ||
-           b.type === kpac.TYPE.DEVICE_CLAIMS) &&
-          claimsPolicy !== 'allow-all') {
-        droppedBuffers.push(b.type);
-      }
-    });
     const sids = carriedSids(keptSids, keptResources, resourceDomain);
     if (!removed.length && !added.length && !droppedBuffers.length) {
       log.debug("Leaving Krb5Trusts.sidFilter(). Nothing to change.");
@@ -2545,13 +2570,7 @@ class Krb5Trusts {
         return { relativeId: g.relativeId, attributes: g.attributes };
       })
     });
-    const entries = pac.buffers.filter(function (b: Json): boolean {
-      return !!b.bytes && droppedBuffers.indexOf(b.type) === -1;
-    }).map(function (b: Json): Json {
-      return { type: b.type, bytes: b.type === kpac.TYPE.LOGON_INFO ?
-        logonBytes : b.bytes };
-    });
-    const bytes = kpac.assemblePac(entries).bytes;
+    const bytes = without(logonBytes);
     this.recordFiltered(partner, boundary, principal ||
       (String(info.effectiveName || '') +
        (info.logonDomainName ? '@' + String(info.logonDomainName) : '')),

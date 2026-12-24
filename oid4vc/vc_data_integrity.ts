@@ -144,6 +144,7 @@
 import helpers = require('../common/helpers');
 import stsCrypto = require('../common/crypto');
 import errorCodes = require('../common/error_codes');
+import Oid4vcProperties = require('./properties');
 import InstanceSlot = require('../common/instance_slot');
 // The closed JSON-LD loader and RDFC-1.0 (#195, #196). A library that
 // requires only `jsonld` and `common/` leaves.
@@ -1625,6 +1626,15 @@ class VcDataIntegrity {
       log.debug("Leaving VcDataIntegrity.verifyAllProofs(). No proof.");
       return { ok: false, results: [], reason: 'the document carries no ' +
                'proof.' };
+    }
+    // Each member canonicalizes the document again, so their number is
+    // bounded as the document is.
+    if (members.length > Oid4vcProperties.MAX_PROOFS) {
+      const said = 'the document carries ' + members.length + ' proofs; at ' +
+        'most ' + Oid4vcProperties.MAX_PROOFS + ' are verified.';
+      log.warn(errorCodes.tag('STS-VC-0204') + said);
+      log.debug("Leaving VcDataIntegrity.verifyAllProofs(). Too many.");
+      return { ok: false, results: [], reason: said };
     }
     const results: any[] = [];
     for (let i = 0; i < members.length; i++) {

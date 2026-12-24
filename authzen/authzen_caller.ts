@@ -520,7 +520,9 @@ class AuthzenCaller {
     }
     if (identity.unmapped || !identity.dn) {
       log.debug("Leaving AuthzenCaller.byCertificate(). Names nobody.");
-      return self.unauthenticated(req, res, 'STS-AUTHZEN-0017', '',
+      const code = identity.unmapped === 'ACCOUNT_BLOCKED'
+        ? 'STS-AUTHZEN-0173' : 'STS-AUTHZEN-0017';
+      return self.unauthenticated(req, res, code, '',
         'The client certificate verified and names no entry in this ' +
         'realm: ' + String(identity.why || 'it resolves to nobody') + '.');
     }

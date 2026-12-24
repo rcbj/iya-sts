@@ -331,8 +331,8 @@ const fetchedCount = cacheRegistry.register({
     }),
   entries: function (): unknown[] {
     const out: unknown[] = [];
-    fetched.forEach(function (row, uri) {
-      out.push({ realm: null, key: cacheRegistry.clipKey(uri),
+    fetched.forEach(function (row) {
+      out.push({ realm: row.realm, key: cacheRegistry.clipKey(row.shown),
                  validUntil: row.until, basis: row.ok ? 'ttl' : 'failure' });
     });
     return out;
@@ -1674,7 +1674,8 @@ class VcStatus {
    * @param opts - `own`, `format`, `claims`, `credentialStatus`, `key`, `algs`,
    *   `policy` (`all`, `own-only` or `off`) and `exempt`; for an mdoc,
    *   `coseReference` (`{ idx, uri }`), `cwtKeyFor`, which answers the
-   *   key a fetched CWT is verified with, and `ownCose`, true for an mdoc
+   *   key a fetched CWT is verified with, `cwtAnchorsPem`, the anchors that
+   *   key's chain must reach, and `ownCose`, true for an mdoc
    *   that chained to this realm's own IACA, whose index is read here
    * @returns `{ checked, ok, status, detail, errorCode }`
    */
@@ -1685,6 +1686,7 @@ class VcStatus {
                                coseReference?: { idx: number; uri: string }
                                  | null;
                                cwtKeyFor?: (cwt: Buffer) => Promise<any>;
+                               cwtAnchorsPem?: string;
                                ownCose?: boolean
                              }): Promise<any> {
     const { log } = this.deps;
@@ -1866,13 +1868,45 @@ class VcStatus {
                      read.index + (hit ? ' is set' : ' is clear') };
   }
 
+  // WHAT A FETCHED LIST WAS VERIFIED AGAINST, for the cache's key
+  // (2026-12-22): the issuer's key and algorithms, or, for a CWT whose key
+  // its own chain names, the anchors that chain must reach. `''` when the
+  // caller named neither, and such a list is not kept.
+  private verifierOf(opts: any, cwt: boolean): string {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcStatus.verifierOf().");
+    let said: any = '';
+    if (cwt) {
+      said = String(opts.cwtAnchorsPem || '');
+    } else if (opts.key) {
+      // A KeyObject, or an issuer's post-quantum key as its JWK (#657).
+      const key = opts.key.kty ? JSON.stringify(opts.key)
+                               : stsCrypto.exportSpkiPem(opts.key);
+      said = key + ' ' + (opts.algs || []).join(' ');
+    }
+    log.debug("Leaving VcStatus.verifierOf().");
+    return said ? stsCrypto.digest('sha256', said, 'hex') : '';
+  }
+
   // A fetched list, from the cache or the network. `accept` names the form.
+  //
+  // **KEPT FOR WHAT IT WAS VERIFIED AGAINST, NOT FOR ITS ADDRESS ALONE
+  // (2026-12-22).** `parse` verifies the list with THIS credential's issuer
+  // key and, for a Bitstring list, its status purpose, and what is kept is
+  // that verdict. Under a key of form and URI it answered for another
+  // issuer's credential, another realm's and another purpose; and a
+  // credential of one issuer naming another's list left a failure there that
+  // refused the owner's credentials for `NEGATIVE_CACHE_MS`. So the realm,
+  // the verifier and the purpose are part of the key.
   private async fetchList(uri: string, accept: string,
+                          against: { verifier: string; purpose?: string },
                           parse: (body: Buffer, contentType: string)
                             => any | Promise<any>): Promise<any> {
-    const { log, fetchPublished, now } = this.deps;
+    const { log, fetchPublished, now, realms } = this.deps;
     log.debug("Entering VcStatus.fetchList().");
-    const cacheKey = accept + ' ' + uri;
+    const realmId = realms.currentId();
+    const cacheKey = JSON.stringify([realmId, against.verifier,
+                                     against.purpose || '', accept, uri]);
     const held = fetched.get(cacheKey);
     if (held && held.until > now()) {
       fetchedCount.hit();
@@ -1903,10 +1937,15 @@ class VcStatus {
         row = { ok: false, why: e.message, until: now() + NEGATIVE_CACHE_MS };
       }
     }
-    if (fetched.size >= MAX_FETCHED) {
-      fetched.delete(fetched.keys().next().value);
+    // For the cache's page: the realm, and the form and address alone.
+    row.realm = realmId;
+    row.shown = accept + ' ' + uri;
+    if (against.verifier) {
+      if (fetched.size >= MAX_FETCHED) {
+        fetched.delete(fetched.keys().next().value);
+      }
+      fetched.set(cacheKey, row);
     }
-    fetched.set(cacheKey, row);
     log.debug("Leaving VcStatus.fetchList(). " + (row.ok ? "Fetched." :
                                                   row.why));
     return row;
@@ -1916,6 +1955,7 @@ class VcStatus {
     const { log, stsCrypto, now } = this.deps;
     log.debug("Entering VcStatus.foreignTsl().");
     const list = await this.fetchList(ref.uri, JWT_TYPE,
+      { verifier: this.verifierOf(opts, false) },
       async function (body: Buffer): Promise<any> {
         const text = body.toString('ascii');
         // Not an algorithm the wallet compatibility mode turns off (#657).
@@ -1993,6 +2033,7 @@ class VcStatus {
     const self = this;
     log.debug("Entering VcStatus.foreignCwt().");
     const list = await this.fetchList(ref.uri, CWT_TYPE,
+      { verifier: this.verifierOf(opts, true) },
       async function (body: Buffer): Promise<any> {
         if (typeof opts.cwtKeyFor !== 'function') {
           throw new Error('nothing can name the key a CWT status list is ' +
@@ -2047,8 +2088,9 @@ class VcStatus {
       return { ok: false, status: '', detail: 'a credentialStatus entry is ' +
                'malformed: ' + e.message };
     }
-    const list = await this.fetchList(read.credential,
-      VC_JWT_TYPE, async function (body: Buffer): Promise<any> {
+    const list = await this.fetchList(read.credential, VC_JWT_TYPE,
+      { verifier: this.verifierOf(opts, false), purpose: read.statusPurpose },
+      async function (body: Buffer): Promise<any> {
         const text = body.toString('ascii');
         // See foreignTsl() (#657).
         const refused = VcAlgorithms.acceptanceRefusal(

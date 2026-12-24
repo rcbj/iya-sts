@@ -50,6 +50,8 @@ import config = require('../common/config');
 
 interface PeerFacts {
   tag: string;
+  // The realm whose listener accepted it, '' for the default.
+  realm: string;
   // What the kernel said at connect.
   pid: number;
   uid: number;
@@ -264,14 +266,16 @@ class SpiffePeer {
    * Never throws; a failure is `facts.error`, and the connection's calls are
    * refused with it.
    * @param socket - the accepted Unix socket
+   * @param realmId - the realm whose listener accepted it, '' for the default
    * @returns the facts, kept in the connection table under their tag
    */
-  observe(socket: any): PeerFacts {
+  observe(socket: any, realmId?: string): PeerFacts {
     const { log } = this.deps;
     log.debug("Entering SpiffePeer.observe().");
     this.counter += 1;
     const facts: PeerFacts = {
-      tag: 'unix:attested-' + this.counter, pid: 0, uid: -1, gid: -1,
+      tag: 'unix:attested-' + this.counter, realm: String(realmId || ''),
+      pid: 0, uid: -1, gid: -1,
       pidfd: -1, pidfdSource: '', procRoot: this.procRoot(), visible: false,
       starttime: '', exeDev: 0, exeIno: 0, selectors: [], error: '', note: ''
     };
@@ -337,7 +341,8 @@ class SpiffePeer {
     log.debug("Entering SpiffePeer.observePid(). pid=" + pid);
     this.counter += 1;
     const facts: PeerFacts & { missing?: boolean } = {
-      tag: 'broker:pid-' + this.counter, pid: pid, uid: -1, gid: -1,
+      tag: 'broker:pid-' + this.counter, realm: '', pid: pid, uid: -1,
+      gid: -1,
       pidfd: -1, pidfdSource: '', procRoot: this.procRoot(), visible: false,
       starttime: '', exeDev: 0, exeIno: 0, selectors: [], error: '', note: ''
     };
@@ -472,8 +477,8 @@ class SpiffePeer {
     const availability = this.availability();
     const open = [];
     this.connections.forEach(function (facts) {
-      open.push({ tag: facts.tag, pid: facts.pid, uid: facts.uid,
-                  gid: facts.gid, visible: facts.visible,
+      open.push({ tag: facts.tag, realm: facts.realm, pid: facts.pid,
+                  uid: facts.uid, gid: facts.gid, visible: facts.visible,
                   pidfdSource: facts.pidfdSource,
                   selectors: facts.selectors.length, error: facts.error,
                   note: facts.note });
@@ -501,7 +506,7 @@ export = {
   prose: (): Record<string, string> => SpiffePeer.prose(),
   shared: shared,
   availability: () => shared.availability(),
-  observe: (socket: any) => shared.observe(socket),
+  observe: (socket: any, realmId?: string) => shared.observe(socket, realmId),
   stillValid: (facts: any) => shared.stillValid(facts),
   factsFor: (peer: string) => shared.factsFor(peer),
   forget: (tag: string) => shared.forget(tag),
