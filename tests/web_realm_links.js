@@ -56,6 +56,9 @@ const SKIPPED =
 // late draw that loses the realm. A new one is either drawn as markup
 // through `WebSafeDom` or added here with its reason.
 const DIRECT_URL_SITES = [
+  { file: 'admin-ui/web_config.ts',
+    text: "link.setAttribute('href', one.href.charAt(0) === '#' ? one.href",
+    why: 'a setting found: a tab of this page, or the prefix and its page' },
   { file: 'authn/web_authn.ts', text: "setAttribute('href', moved)",
     why: 'a link already drawn (and prefixed) moved to its fragment' },
   { file: 'authn/web_authn.ts', text: 'el.action = String(form.action)',

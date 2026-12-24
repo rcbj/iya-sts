@@ -313,7 +313,8 @@ async function stored() {
       if (one.key === KEY) {
         text = one.text;
       }
-      if (one.overridden) {
+      // `overridden` is the process's own; a realm's value says so in `source`.
+      if (one.overridden || one.source === "realm") {
         overridden.push(one.key);
       }
     });

@@ -1,6 +1,6 @@
 ---
 title: "The console edits settings that are lists with controls, in tabs"
-kind: feature
+kind: changed
 issue: 3256
 ---
 
