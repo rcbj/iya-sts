@@ -25,9 +25,11 @@ asks one question about all of them.
 * **The credentials of an application that holds the Security Administrator's
   role are a Security Administrator's to change**: its secrets, keys,
   certificates, `client_id` and stored registration, and creating or deleting
-  its entry. A script
-  that rotates or reads the secret of `sts-api-client` needs a token with
-  `admin:security`.
+  its entry. A script that rotates or reads the secret of `sts-api-client`
+  needs a token with `admin:security`.
+* **The stored registration no longer supplies credentials.** The client secret
+  and the registration access token of a registered application are the ones its
+  entry holds.
 * **A client named on a console role confers nothing.** Look at the entries
   `ADMIN_READ`, `ADMIN_WRITE` and `SECURITY_ADMIN` under `ou=roles` in every
   realm: one that has a `roleConferredBy` value is named in the log with
