@@ -26,6 +26,8 @@ use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
 use sts_core::unit::Units;
 use sts_guards::databases::Database;
+use sts_pki::authority::merge;
+use sts_store::authority_rows::{HierarchyRules, Merged};
 use sts_store::keystore::DataKeys;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::persistence::{
@@ -413,5 +415,32 @@ impl Process {
         self.persistence
             .directory_through(self.persistence.generation())
             .await
+    }
+}
+
+/// The certificate authorities' rules, as the runtime hands them over
+/// (`bins/sts-runtime/src/pki.rs`).
+pub struct Rules;
+
+impl HierarchyRules for Rules {
+    fn merge(
+        &self,
+        base: Option<&Json>,
+        mine: &Json,
+        theirs: Option<&Json>,
+    ) -> Merged {
+        let out = merge::merge(base, mine, theirs, 0);
+        Merged {
+            row: out.row,
+            lost: out.lost,
+        }
+    }
+
+    fn standing(&self, was: &Json, mine: &Json) -> Option<Json> {
+        merge::standing_revocations(was, mine)
+    }
+
+    fn clean(&self, row: &mut Json) -> usize {
+        merge::live_again(row).len()
     }
 }

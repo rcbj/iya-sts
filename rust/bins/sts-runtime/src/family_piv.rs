@@ -16,7 +16,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_credentials::js::string_or;
 use sts_enroll::core::issue::IssueSpec;
-use sts_enroll::core::{piv, Entry, Refusal};
+use sts_enroll::core::{piv, Core, Entry, Refusal};
 use sts_enroll::wiring::Families;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
@@ -77,65 +77,111 @@ fn request_der(text: &str) -> Option<Vec<u8>> {
         .filter(|der| !der.is_empty())
 }
 
+/// What a certificate for one slot of a card is asked with.
+pub(crate) struct SlotAsk<'a> {
+    pub username: &'a str,
+    /// Who asks: the person, or an administrator for them.
+    pub actor: &'a str,
+    pub is_admin: bool,
+    pub profile: &'a str,
+    pub csr: &'a str,
+    pub slot_pem: &'a str,
+    pub attestation_pem: &'a str,
+    pub via: &'a str,
+}
+
+/// `PivEnrolment.enrol()`: the certificate's record.
+///
+/// # Errors
+///
+/// A profile that is no slot's, a text that is no request, and whatever the
+/// enrolment refuses, a bad attestation included.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) async fn enrol_slot(
+    core: &Core,
+    asked: SlotAsk<'_>,
+) -> Result<Json, Refusal> {
+    let bad = |why: String| Refusal::new(codes::STS_PIV_0009, 400, why);
+    let short = |text: &str, most: usize| -> String {
+        text.chars().take(most).collect()
+    };
+    if piv::slot_of(asked.profile).is_none() {
+        return Err(bad(format!(
+            "The form issues one of the four PIV slot profiles (piv-auth, \
+             piv-sign, piv-key-management, piv-card-auth); \"{}\" is not one.",
+            short(asked.profile, 64)
+        )));
+    }
+    let der =
+        request_der(&short(asked.csr, MAX_PEM)).ok_or_else(|| {
+            bad("Paste the certificate request (PEM) the YubiKey signed: ykman \
+             piv certificates request."
+            .to_string())
+        })?;
+    let csr = core.parse_csr(&der, false)?;
+    let door = if asked.is_admin { "console" } else { "portal" };
+    let issued = core
+        .issue(&IssueSpec {
+            family: "est".into(),
+            profile: asked.profile.into(),
+            principal: Some(core.session_principal(
+                asked.actor,
+                door,
+                Some(asked.is_admin),
+            )),
+            target: Some(Entry::new("person", asked.username)),
+            public_key_pem: csr.public_key_pem,
+            key_alg: csr.key_alg,
+            requested: csr.requested,
+            key_source: "client".into(),
+            attestations: csr.attestations,
+            piv_form: Some((
+                short(asked.slot_pem, MAX_PEM),
+                short(asked.attestation_pem, MAX_PEM),
+            ))
+            .filter(|(slot, above)| {
+                !(slot.trim().is_empty() && above.trim().is_empty())
+            }),
+            via: asked.via.into(),
+            ..IssueSpec::default()
+        })
+        .await?;
+    Ok(issued.record)
+}
+
 impl Piv {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
         Arc::new(Piv { shared })
     }
 
-    // `PivEnrolment.enrol()`, by an administrator for the person named.
+    // The form, sent by an administrator for the person named.
     fn enrol(&self, enroll: &Families, asked: &Asked<'_>) -> Answered {
         let profile = string_or(asked.body.get("profile"), "");
-        let bad = |why: String| refused(400, codes::STS_PIV_0009, &why);
-        if piv::slot_of(&profile).is_none() {
-            let shown: String = profile.chars().take(64).collect();
-            return bad(format!(
-                "The form issues one of the four PIV slot profiles \
-                 (piv-auth, piv-sign, piv-key-management, piv-card-auth); \
-                 \"{shown}\" is not one."
-            ));
-        }
-        let Some(der) = request_der(&clipped(asked.body, "csr", MAX_PEM))
-        else {
-            return bad(
-                "Paste the certificate request (PEM) the YubiKey signed: \
-                 ykman piv certificates request."
-                    .to_string(),
-            );
-        };
         let username = clipped(asked.body, "username", 256);
-        let actor = asked.caller.map_or("", |by| by.name.as_str());
-        let core = &enroll.core;
-        let issued = finish(async {
-            let csr = core.parse_csr(&der, false)?;
-            core.issue(&IssueSpec {
-                family: "est".into(),
-                profile: profile.clone(),
-                principal: Some(core.session_principal(
-                    actor,
-                    "console",
-                    Some(true),
-                )),
-                target: Some(Entry::new("person", &username)),
-                public_key_pem: csr.public_key_pem,
-                key_alg: csr.key_alg,
-                requested: csr.requested,
-                key_source: "client".into(),
-                attestations: csr.attestations,
-                piv_form: Some((
-                    clipped(asked.body, "attestationCertificate", MAX_PEM),
-                    clipped(asked.body, "attestationIssuer", MAX_PEM),
-                ))
-                .filter(|(slot, above)| {
-                    !(slot.trim().is_empty() && above.trim().is_empty())
-                }),
-                via: "api:piv".into(),
-                ..IssueSpec::default()
-            })
-            .await
-        });
+        let issued = finish(enrol_slot(
+            &enroll.core,
+            SlotAsk {
+                username: &username,
+                actor: asked.caller.map_or("", |by| by.name.as_str()),
+                is_admin: true,
+                profile: &profile,
+                csr: &clipped(asked.body, "csr", MAX_PEM),
+                slot_pem: &clipped(
+                    asked.body,
+                    "attestationCertificate",
+                    MAX_PEM,
+                ),
+                attestation_pem: &clipped(
+                    asked.body,
+                    "attestationIssuer",
+                    MAX_PEM,
+                ),
+                via: "api:piv",
+            },
+        ));
         let record = match issued {
-            Ok(issued) => issued.record,
+            Ok(record) => record,
             Err(no) => return as_said(&no, &[400, 404, 409, 503]),
         };
         let text = |name: &str| string_or(record.get(name), "");

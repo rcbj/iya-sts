@@ -12,6 +12,7 @@ use std::time::Duration;
 use sts_guards::databases::Database;
 
 use super::*;
+use crate::table_lock_tests::{Keeps, Lock};
 
 /// The tests here share a database, and what one writes or locks in it is in
 /// the way of the other.
@@ -205,14 +206,15 @@ async fn no_key_until_it_is_stored(units: bool) {
         keys_of(&one, &id).is_empty(),
         "units {units}: made too early"
     );
-    let held = crate::unit_tests::written_by_nobody(&url).await;
+    let store = ("postgres", url.as_str());
+    let held = Lock::taken(store, "sts_changes", Keeps::Writers).await;
     let said = one.get(&own, &[]).await;
     assert_eq!(said.status, 503, "units {units}: {}", said.text);
     assert!(
         keys_of(&one, &id).is_empty(),
         "units {units}: held, not stored"
     );
-    drop(held);
+    held.let_go().await;
 
     one.stack.persistence.flush().await.unwrap();
     // The first question at either node is held to the anchor's own keys.

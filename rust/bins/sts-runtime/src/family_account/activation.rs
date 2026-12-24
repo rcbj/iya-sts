@@ -165,14 +165,19 @@ impl Account {
             token: asked.said("token"),
         };
         let _chosen = self.chosen(&link.who);
-        let held = match self
-            .link_holds(&link, false)
-            .and_then(|()| self.claimed(&link))
-        {
+        let step = asked.said("step");
+        let held = match self.link_holds(&link, false).and_then(|()| {
+            if !matches!(step.as_str(), "totp" | "key") {
+                // Before the link is claimed: nobody else's request waits
+                // for what another service takes to answer.
+                super::screened_new(&self.shared.deps, asked);
+            }
+            self.claimed(&link)
+        }) {
             Ok(held) => held,
             Err(out) => return out,
         };
-        match asked.said("step").as_str() {
+        match step.as_str() {
             // Neither carries a password, so the password's own rules do
             // not run on them.
             "totp" => self.code_step(&link, held),
@@ -510,7 +515,6 @@ impl Account {
             }
         }
         if !password.is_empty() {
-            super::screened(&self.shared.deps, &password);
             let own = json!({ "initiatingEntity": "user" });
             let set = deps
                 .credentials

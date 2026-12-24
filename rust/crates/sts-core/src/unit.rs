@@ -636,10 +636,15 @@ impl Units {
         work: impl Future<Output = T>,
         keep: impl FnOnce(&T) -> bool,
     ) -> Ended<T> {
-        if !self.on() {
+        if !self.on() || scope().is_some() {
             return Ended::Committed(work.await);
         }
-        self.run_stored(name, work, keep).await
+        // Not through `run_stored()`: every request's future is in here, and
+        // one more around it doubles the time the compiler takes for it.
+        let (scope, abandoned) = self.opened(name);
+        let out = SCOPE.scope(Some(scope.clone()), work).await;
+        let keep = keep(&out);
+        self.closed(scope, abandoned, out, keep).await
     }
 
     /// [`Units::run`], AND WHATEVER THE SWITCH SAYS: what `work` wrote is
@@ -928,6 +933,16 @@ where
         return None;
     }
     unit.known(at)?.as_any().downcast::<Staged<V>>().ok()
+}
+
+/// Runs what is nobody's operation, though one is the first to need it: what
+/// it writes stands whatever becomes of the caller's, and is written as work
+/// no unit holds. For what every operation shares and the first to come has
+/// to make, such as a realm's certificate authority: left in the unit, two
+/// units would each make one, and one of them would be refused for it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn apart<R>(work: impl FnOnce() -> R) -> R {
+    SCOPE.sync_scope(None, work)
 }
 
 /// Whether the caller is inside a unit: a request that changes something at
@@ -1346,6 +1361,23 @@ pub fn after_commit(effect: impl FnOnce() + Send + 'static) {
     let ambient = realm::current();
     let effect: Effect =
         Box::new(move || Box::pin(realm::run(ambient, async { effect() })));
+    lock(&scope.unit().after).push(effect);
+}
+
+/// [`after_commit`] for an effect that waits: the operation's answer is not
+/// sent before it is done. Outside a unit the caller awaits it here.
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn once_stored<F>(effect: impl FnOnce() -> F + Send + 'static)
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let Some(scope) = scope() else {
+        effect().await;
+        return;
+    };
+    let ambient = realm::current();
+    let effect: Effect =
+        Box::new(move || Box::pin(realm::run(ambient, effect())));
     lock(&scope.unit().after).push(effect);
 }
 

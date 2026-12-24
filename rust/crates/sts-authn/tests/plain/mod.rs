@@ -38,12 +38,35 @@ pub struct Plain {
     /// Done once, when a door that has read a session next asks a port about
     /// it: what another request does meanwhile.
     pub meanwhile: Mutex<Option<Meanwhile>>,
+    /// How often the clock or a setting is read before it, where it is to be
+    /// done then and not at a port.
+    pub reads: Mutex<Option<usize>>,
 }
 
 pub type Meanwhile = Box<dyn FnOnce() + Send>;
 
 impl Plain {
     fn asked(&self) {
+        if self.reads.lock().unwrap().is_none() {
+            self.act();
+        }
+    }
+
+    fn looked_up(&self) {
+        let is_due = match &mut *self.reads.lock().unwrap() {
+            Some(0) => true,
+            Some(left) => {
+                *left -= 1;
+                false
+            }
+            None => false,
+        };
+        if is_due {
+            self.act();
+        }
+    }
+
+    fn act(&self) {
         let act = self.meanwhile.lock().unwrap().take();
         if let Some(act) = act {
             act();
@@ -74,12 +97,14 @@ impl Plain {
             locks: Mutex::new(HashMap::new()),
             audited: Mutex::new(Vec::new()),
             meanwhile: Mutex::new(None),
+            reads: Mutex::new(None),
         })
     }
 }
 
 impl Settings for Plain {
     fn value(&self, key: &str) -> Value {
+        self.looked_up();
         self.settings
             .lock()
             .unwrap()
@@ -174,6 +199,8 @@ impl SignInPolicy for Plain {
     fn mfa_allowed(&self, _a: &str, _u: &str) -> Vec<String> {
         Vec::new()
     }
+    fn certificate_used(&self, _: &str, _: &str) {}
+
     fn post_login_next(
         &self,
         _u: &str,
@@ -251,6 +278,7 @@ impl Records for Plain {
     ) -> usize {
         0
     }
+    fn note_key_enrolled(&self, _u: &str) {}
     fn note_activity(&self, _u: &str, _s: &str) {}
     fn record_account_choice(&self, _k: &str, _n: Option<u64>) {}
 }
@@ -279,6 +307,7 @@ impl DeviceBinding for Plain {
 
 impl Clock for Plain {
     fn now_ms(&self) -> f64 {
+        self.looked_up();
         *self.now.lock().unwrap()
     }
     fn random_id(&self, bytes: usize) -> String {

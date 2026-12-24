@@ -27,6 +27,7 @@ mod grants;
 mod kerberos;
 mod lacking;
 mod offers;
+mod own_certificates;
 mod passkeys;
 mod person;
 mod person_doors;
@@ -54,6 +55,7 @@ use sts_core::realm;
 use sts_core::realm_store::RealmMap;
 use sts_core::settings::SettingValue;
 use sts_core::windows::{SharedWindows, RATE_LIMIT_SCOPE};
+use sts_credentials::credentials::RESERVED_REFUSAL;
 use sts_credentials::limits::Limit;
 use sts_credentials::Verdict;
 use sts_mgmt_api::account::{
@@ -271,6 +273,16 @@ impl Family for AccountFamily {
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn screened(deps: &crate::family::FamilyDeps, password: &str) {
     Handle::current().block_on(deps.signin.facts.breached(password));
+}
+
+/// The same of a password typed twice with a link, where it can be set at
+/// all.
+fn screened_new(deps: &crate::family::FamilyDeps, asked: &Asked<'_>) {
+    let password = asked.said("password");
+    let is_taken = password == asked.said("confirm");
+    if is_taken && !password.is_empty() && password != RESERVED_REFUSAL {
+        screened(deps, &password);
+    }
 }
 
 /// The secret a link carries, on the request that opens it: a header, so it
@@ -732,6 +744,8 @@ impl AccountPorts for Account {
             "answerSignInRequest" => self.answer_sign_in(asked),
             "getCertificates" => return self.certificates(asked),
             "changeCertificates" => return self.change_certificates(asked),
+            "getPivCertificate" => return self.piv_certificate(asked),
+            "getSmimeCertificate" => return self.smime_certificate(asked),
             "getConnectedAccounts" => self.connected_accounts(asked),
             "connectAccount" => self.change_connected(asked),
             "getTokens" | "getTokensAndKeys" => self.hardware_tokens(asked),

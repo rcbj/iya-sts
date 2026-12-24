@@ -2695,6 +2695,49 @@ impl super::enrolment::WebauthnRules for WebauthnPolicy {
     fn alongside_classical(&self) -> bool {
         WebauthnPolicy::alongside_classical(self)
     }
+
+    fn upgrade_refusal(&self) -> Verdict {
+        use sts_core::sentence::Sentence;
+        let no = |why: Json| {
+            Verdict::coded(
+                codes::STS_AUTHN_0450,
+                json!({ "ok": false, "why": why }),
+            )
+        };
+        if self.settings()["enabled"] != json!(true) {
+            return no(json!(Sentence::say(
+                "refusals.passkey.upgradeOff",
+                &[]
+            )));
+        }
+        if self.upgrade_algorithms().is_empty() {
+            let why = Sentence::say("refusals.passkey.upgradeNoMlDsa", &[]);
+            return no(json!(why));
+        }
+        let lane = WebauthnPolicy::lane_refusal(self, "pqc");
+        if WebauthnPolicy::alongside_classical(self) && !lane.ok() {
+            return no(lane.value["why"].clone());
+        }
+        Verdict::of(json!({ "ok": true }))
+    }
+
+    fn upgrade_algorithm_ids(&self) -> Vec<f64> {
+        WebauthnPolicy::upgrade_algorithm_ids(self)
+    }
+
+    fn assertion_expectations(
+        &self,
+        key: &Json,
+        rp_id: &str,
+        posted: &Json,
+    ) -> Result<Expectations, (ErrorCode, sts_core::sentence::Sentence)> {
+        // The person is signed in already, so it is no passwordless use.
+        WebauthnPolicy::assertion_expectations(self, key, rp_id, posted, false)
+    }
+
+    fn insecure_algorithms_allowed(&self) -> bool {
+        WebauthnPolicy::insecure_algorithms_allowed(self)
+    }
 }
 
 /// The key doors' view of the selected passkey profile (`KeyDoors`'

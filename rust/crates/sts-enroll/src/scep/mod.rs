@@ -1097,7 +1097,8 @@ impl Scep {
             21 => self.get_cert(message, ra),
             _ => self.get_crl(message, ra),
         };
-        self.core.claims().release(&claim.handle).await;
+        sts_cluster::scheduler::release_at_the_end(self.core.claims(), &claim)
+            .await;
         let mut held =
             self.inflight.lock().unwrap_or_else(PoisonError::into_inner);
         if held.get(&key).is_some_and(|l| Arc::strong_count(l) <= 2) {

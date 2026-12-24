@@ -33,9 +33,11 @@ use sts_core::realm::DEFAULT_ID;
 use sts_core::unit::{tell_overtaken, Committer, Later, Refusal, Work};
 use tokio::sync::oneshot;
 
-use crate::batch::{FlushAnswer, FlushBatch, OverridesPart};
+use crate::authority_rows::{hierarchies_of, STORE};
+use crate::batch::{FlushAnswer, FlushBatch, KeyAnswer, OverridesPart};
 use crate::committer::{Committer as Store, Fate, Poison};
 use crate::driver::StoreError;
+use crate::key_sets::PKI_ROW_PREFIX;
 use crate::keystore::DataKeys;
 use crate::minted::{Minted, RowOf};
 use crate::model::{
@@ -141,6 +143,7 @@ fn together(units: &[(Waiting, Prepared)]) -> FlushBatch {
     for (_, one) in units {
         out.upserts.extend(one.batch.upserts.iter().cloned());
         out.deletes.extend(one.batch.deletes.iter().cloned());
+        out.keys.extend(one.batch.keys.iter().cloned());
         for u in &one.diff.upserts {
             change.upserts.push(DirectoryUpsert {
                 realm: u.realm.clone(),
@@ -205,6 +208,16 @@ impl Persistence {
                 Some(m) => Some(m.turn().await),
                 None => None,
             };
+            // A hierarchy written behind, or heard of, is not taken in
+            // between this commit and its place in what is held.
+            let sets = self.key_sets().filter(|sets| sets.durable());
+            let _authorities = match &sets {
+                Some(sets) => {
+                    self.flush_waits_for("the certificate authorities' turn");
+                    Some(sets.authority_turn().await)
+                }
+                None => None,
+            };
             let keys = self.data_keys();
             let mut written: HashSet<(usize, String)> = HashSet::new();
             let mut group: Vec<(Waiting, Prepared)> = Vec::new();
@@ -261,7 +274,13 @@ impl Persistence {
                 // a unit's secret settings are sealed: what is published and
                 // what the shadow compares are not.
                 self.flush_waits_for("the data keys to be stored");
-                let sealed = match keys.settle().await {
+                let mut ready = keys.settle().await;
+                // A hierarchy is merged inside the transaction with one that
+                // another node sealed, and a key is not waited for there.
+                if ready.is_ok() && !batch.keys.is_empty() {
+                    ready = keys.load(false).await.map(|_| ());
+                }
+                let sealed = match ready {
                     Ok(()) => self.seal_settings(&mut batch).await,
                     Err(why) => Err(why),
                 };
@@ -336,6 +355,9 @@ impl Persistence {
             match part.place().kind {
                 Kind::Setting => self.prepare_settings(part, &mut out),
                 Kind::Directory => self.prepare_entries(part, &mut out),
+                Kind::Store if part.place().store == STORE => {
+                    self.prepare_authorities(part, &mut out)?;
+                }
                 Kind::Store => {
                     if let Some(m) = minted.filter(|m| m.seals(keys)) {
                         prepare_rows(m, keys, part, &mut out)?;
@@ -344,6 +366,63 @@ impl Persistence {
             }
         }
         Ok(out)
+    }
+
+    /// The hierarchies an operation issued or revoked in, each a key row of
+    /// the same transaction. Where key material is not kept they are only
+    /// published.
+    fn prepare_authorities(
+        &self,
+        part: &Arc<dyn Part>,
+        out: &mut Prepared,
+    ) -> Result<(), Refusal> {
+        let sets = self.key_sets().filter(|sets| sets.durable());
+        let Some((sets, rows)) = sets.zip(hierarchies_of(part)) else {
+            return Ok(());
+        };
+        for scope in part.written() {
+            let Ok(Some(held)) = rows.settled_row(&scope) else {
+                continue;
+            };
+            let row = sets
+                .authority_write(&scope, &held, true)
+                .map_err(Refusal::not_stored)?;
+            out.batch.keys.push(row);
+        }
+        Ok(())
+    }
+
+    /// What the store holds of a hierarchy now is what is published.
+    fn authorities_stored(
+        &self,
+        group: &[(Waiting, Prepared)],
+        said: Vec<KeyAnswer>,
+    ) {
+        let Some(sets) = self.key_sets() else {
+            return;
+        };
+        let written = group.iter().flat_map(|(one, ready)| {
+            ready.batch.keys.iter().map(move |row| (one, row))
+        });
+        for ((one, row), said) in written.zip(said) {
+            let scope = row.realm.strip_prefix(PKI_ROW_PREFIX);
+            let (Some(scope), Ok(Some(cipher))) = (scope, said) else {
+                continue;
+            };
+            match sets.authority_stored(scope, cipher) {
+                Ok(held) => {
+                    let held = Arc::new(held);
+                    for part in &one.work.parts {
+                        if let Some(rows) = hierarchies_of(part) {
+                            rows.decided_row(scope, Some(held.clone()));
+                        }
+                    }
+                }
+                // What the unit settled is published, over an older base:
+                // the next write of the row is merged.
+                Err(why) => tracing::error!("keystore: {why}"),
+            }
+        }
     }
 
     fn prepare_settings(&self, part: &Arc<dyn Part>, out: &mut Prepared) {
@@ -472,6 +551,7 @@ impl Persistence {
                 );
             }
         };
+        self.authorities_stored(&group, answer.keys);
         if let Some(m) = minted {
             for (handle, realm, key) in &answer.minted.refused {
                 take(part_of(Kind::Store, handle, realm, key), key, None);

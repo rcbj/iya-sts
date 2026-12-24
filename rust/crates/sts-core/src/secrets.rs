@@ -716,21 +716,28 @@ impl Secrets {
                     spec.provider, provider
                 ),
             ))
+        } else if provider == "file" {
+            self.read_file(spec)
         } else {
-            match provider.as_str() {
-                "file" => self.read_file(spec),
-                "vault" => self.read_vault(spec).await,
-                "vault-transit" => self.transit(spec).await,
-                // BOXED: the SDKs' futures are deep, and inlined into this
-                // one they pushed the layout of every future that awaits a
-                // read (the runtime's start) past rustc's query depth.
-                "aws" => self.boxed(self.read_aws(spec)).await,
-                "gcp" => self.boxed(self.read_gcp(spec)).await,
-                "azure" => self.boxed(self.read_azure(spec)).await,
-                "aws-kms" => self.boxed(self.aws_kms(spec)).await,
-                "gcp-kms" => self.boxed(self.gcp_kms(spec)).await,
-                _ => self.boxed(self.azure_keys(spec)).await,
-            }
+            // A store of secrets answers when it likes, and a mail relay's
+            // password is read while a request runs: nobody waits for it but
+            // who asked.
+            crate::unit::waiting(async {
+                match provider.as_str() {
+                    "vault" => self.read_vault(spec).await,
+                    "vault-transit" => self.transit(spec).await,
+                    // BOXED: the SDKs' futures are deep, and inlined into this
+                    // one they pushed the layout of every future that awaits a
+                    // read (the runtime's start) past rustc's query depth.
+                    "aws" => self.boxed(self.read_aws(spec)).await,
+                    "gcp" => self.boxed(self.read_gcp(spec)).await,
+                    "azure" => self.boxed(self.read_azure(spec)).await,
+                    "aws-kms" => self.boxed(self.aws_kms(spec)).await,
+                    "gcp-kms" => self.boxed(self.gcp_kms(spec)).await,
+                    _ => self.boxed(self.azure_keys(spec)).await,
+                }
+            })
+            .await
         };
         self.record(spec, &provider, began.elapsed(), answer.as_ref().err());
         answer.map_err(|failure| {

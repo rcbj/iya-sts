@@ -324,19 +324,39 @@ impl AccountSets {
         format!("{}.{}", js::string_of(row.get("id")), handle)
     }
 
-    /// `save(row)`: stamped, trimmed, written back.
+    /// `save(row)` of a [`AccountSets::fresh`] set, which nobody else has.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn save(&self, row: &mut Object) {
-        row.insert("updatedAt".into(), js::num(self.clock.now_ms()));
-        Self::trim(row);
+    pub fn begin(&self, row: &mut Object) {
+        self.stamp(row);
         let id = js::string_of(row.get("id"));
         self.here().set(&id, Value::Object(row.clone()));
     }
 
-    /// `remove(id)`: an empty set, at the expiry job.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub fn remove(&self, id: &str) {
-        self.here().delete(id);
+    /// `save(row)` of a set that was read as `read`: what the caller made of
+    /// it, together with what anybody else changed since, is written, and
+    /// `row` is what is held now. A session ended meanwhile stays ended.
+    /// False, and nothing written, where the set is gone.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn change(&self, read: &Object, row: &mut Object) -> bool {
+        self.stamp(row);
+        let id = js::string_of(row.get("id"));
+        let mine = Value::Object(row.clone());
+        let now = self.here().update(&id, |held| {
+            *held = if held.as_object() == Some(read) {
+                mine
+            } else {
+                let mut both = js::object_of(Some(&Self::merge(&mine, held)));
+                Self::trim(&mut both);
+                Value::Object(both)
+            };
+            js::object_of(Some(held))
+        });
+        now.map(|now| *row = now).is_some()
+    }
+
+    fn stamp(&self, row: &mut Object) {
+        row.insert("updatedAt".into(), js::num(self.clock.now_ms()));
+        Self::trim(row);
     }
 
     /// `keyOf(account)`: its subject, or `name:<username>`. Never a sid.
@@ -819,10 +839,13 @@ impl AccountSets {
         out.ended += ended;
         out.expired += expired;
         if Self::size(&row) == 0 {
-            self.remove(&js::string_of(row.get("id")));
-            out.deleted += 1;
+            // Somebody may have signed in with it since it was read.
+            let id = js::string_of(row.get("id"));
+            if self.here().delete_where(&id, |held| held == stored) {
+                out.deleted += 1;
+            }
         } else if ended > 0 || expired > 0 {
-            self.save(&mut row);
+            self.change(o, &mut row);
         }
     }
 }

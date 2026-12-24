@@ -1887,6 +1887,7 @@ impl Sessions {
             self.deps
                 .credentials
                 .recovery_completed(username, &Value::Object(detail.clone()));
+            self.certificate_used(username, detail);
             if multi_account {
                 let mut held = obj(&again);
                 self.enrol_in_account_set(
@@ -2168,7 +2169,23 @@ impl Sessions {
         self.deps
             .credentials
             .recovery_completed(username, &Value::Object(detail.clone()));
+        self.certificate_used(username, detail);
         Some(session)
+    }
+
+    // A hot path (every sign-in): no span.
+    fn certificate_used(
+        &self,
+        username: &str,
+        detail: &serde_json::Map<String, Value>,
+    ) {
+        let Some(used) = detail.get("credential") else {
+            return;
+        };
+        let serial = js::string_of(used.get("serial"));
+        if used["kind"] == "certificate" && !serial.is_empty() {
+            self.deps.policy.certificate_used(username, &serial);
+        }
     }
 
     /// THE DYNAMIC ROLES THIS SIGN-IN MAY CHOOSE (#1072), once every rule
@@ -2796,6 +2813,13 @@ impl Sessions {
             self.notice_risk_drift(id, &session, request);
         }
         Some(session)
+    }
+
+    /// A passkey is about to be stored for `username`: tells the register,
+    /// whose part it is to have an entry for it to be written on.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn note_key_enrolled(&self, username: &str) {
+        self.deps.records.note_key_enrolled(username);
     }
 
     /// `noteSessionActivity()`: a session honoured is its person using it.

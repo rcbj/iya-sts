@@ -16,7 +16,8 @@
 //! long as the process, as Node's does when nothing persists — and every
 //! test's. The runtime's store-backed implementation seals each row under
 //! the realm's `pki-hierarchy` data key and merges it under the row's lock
-//! (`sts-store`'s `KeySets::save_pki`).
+//! (`sts-store`'s `authority_rows.rs`), in the operation's own transaction
+//! where there is one.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -27,6 +28,16 @@ use serde_json::Value as Json;
 pub trait RowStore: Send + Sync {
     /// `pkiFor(scope)`: the row, or `None`.
     fn get(&self, scope: &str) -> Option<Json>;
+    /// The row looked at where it is held, by somebody who makes no other of
+    /// it.
+    fn look(&self, scope: &str, at: &mut dyn FnMut(&Json)) {
+        if let Some(row) = self.get(scope) {
+            at(&row);
+        }
+    }
+    /// Whether the caller's operation has changed the row and is not yet
+    /// done.
+    fn changing(&self, scope: &str) -> bool;
     /// `attachPki(scope, row)`: hold it, and write it where rows persist;
     /// `None` REMOVES it everywhere.
     fn attach(&self, scope: &str, row: Option<&Json>);
@@ -68,6 +79,10 @@ impl RowStore for MemoryRows {
             .unwrap_or_else(PoisonError::into_inner)
             .get(scope)
             .cloned()
+    }
+
+    fn changing(&self, _scope: &str) -> bool {
+        false
     }
 
     fn forget(&self, scope: &str) {

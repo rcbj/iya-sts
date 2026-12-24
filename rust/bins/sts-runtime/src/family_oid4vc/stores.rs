@@ -312,10 +312,11 @@ impl Stores {
         self.codes.entries()
     }
 
-    /// Ends one, by its digest.
+    /// Ends one, by its digest: no part of the sign-out's unit, which one
+    /// that is redeemed at that moment would undo (`GrantStores::withdraw()`).
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn withdraw_code(&self, digest: &str) {
-        self.codes.delete(digest);
+        self.codes.evict(digest);
     }
 
     /// The realm's transactions that `wanted` picks.

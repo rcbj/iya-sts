@@ -50,6 +50,8 @@ pub struct Answer {
     /// A refusal that did something for whoever asked
     /// ([`sts_http::acted`]).
     pub acted: bool,
+    /// [`Answer::refusing`].
+    pub refused: bool,
 }
 
 /// Section 3.2.4 / 4.1.2.1's character set: the replacements for the
@@ -109,6 +111,7 @@ impl Answer {
             body,
             code: None,
             acted: false,
+            refused: false,
         }
     }
 
@@ -141,6 +144,14 @@ impl Answer {
     /// Refused, and what it did for whoever asked is an act of theirs.
     pub fn acted(mut self) -> Answer {
         self.acted = true;
+        self
+    }
+
+    /// A refusal though its status is none: an error the client is told of by
+    /// a redirect or a form the browser posts. What the request recorded
+    /// stands, whoever was signed out while it ran.
+    pub fn refusing(mut self, refused: bool) -> Answer {
+        self.refused = refused;
         self
     }
 
@@ -202,6 +213,10 @@ impl Answer {
     /// The answer as an axum response; the code rides as an extension the
     /// HTTP layer records and never sends ([`sts_http::mark`]'s shape).
     pub fn into_response(self) -> axum::response::Response {
+        if self.refused {
+            let plain = self.refusing(false).into_response();
+            return sts_http::refused_in_full(plain);
+        }
         use axum::http::{HeaderName, HeaderValue, StatusCode};
         // `res.redirect()`: Express's body and `Vary: Accept`.
         if self.status == 302 && self.body == Body::Empty {
@@ -249,6 +264,27 @@ impl Answer {
         match self.code {
             Some(code) => sts_http::mark(response, code),
             None => response,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An error told by a redirect is a refusal, and a code is not.
+    #[test]
+    fn an_error_in_a_redirect_let_nobody_act() {
+        let to = "https://rp.example/cb?error=access_denied";
+        for (refused, answer) in [
+            (true, Answer::redirect(to).refusing(true)),
+            (true, Answer::new(200, Body::Empty).refusing(true)),
+            (false, Answer::redirect("https://rp.example/cb?code=c")),
+        ] {
+            let status = answer.status;
+            let sent = answer.into_response();
+            assert_eq!(sent.status().as_u16(), status);
+            assert_eq!(sts_http::let_nobody_act(&sent), refused);
         }
     }
 }

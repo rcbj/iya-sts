@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use serde_json::Value as Json;
+use sts_core::unit;
 use sts_pki::authority::Authority;
 use sts_store::key_sets::KeySet;
 use sts_store::persistence::Persistence;
@@ -120,7 +121,11 @@ impl Certifier {
         let (realm, blob) = (set.realm.clone(), set.blob.clone());
         match self
             .crypto
-            .run(move || authority.certify_key_set(&realm, &blob))
+            // The realm's keys are every operation's, and so are their
+            // certificates: whoever asks first is not whose they are.
+            .run(move || {
+                unit::apart(|| authority.certify_key_set(&realm, &blob))
+            })
             .await
         {
             // A key that could not be certified was said with its code. It

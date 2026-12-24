@@ -390,6 +390,11 @@ impl sts_authn::ports::Records for IdentityRecords {
         0
     }
 
+    fn note_key_enrolled(&self, _username: &str) {
+        // The directory's (`identity_funnel.rs`): no authentication, so
+        // nothing is counted here.
+    }
+
     fn note_activity(&self, _username: &str, _subject: &str) {
         // The review's (`account_review.rs`), told before this is.
     }

@@ -11,6 +11,7 @@ use sts_guards::databases::Database;
 
 use super::client_tests::Provider;
 use super::*;
+use crate::table_lock_tests::{Keeps, Lock};
 
 /// The tests here share a database, and what one writes or locks in it is in
 /// the way of the other.
@@ -247,12 +248,13 @@ async fn nobody_until_they_are_stored(url: &str, units: bool) {
     op.answers("c", json!({ "id_token": token }));
     one.tells(&two).await;
 
-    let held = crate::unit_tests::written_by_nobody(url).await;
+    let store = ("postgres", url);
+    let held = Lock::taken(store, "sts_changes", Keeps::Writers).await;
     let said = browser.ask(&one, "GET", &one.back("", &sent, "c")).await;
     assert_eq!(said.status, 503, "units {units}: {}", said.text);
     assert!(said.session().is_none(), "units {units}: {}", said.head);
     assert_eq!(them(&one), [""; 0], "units {units}: not stored, and here");
-    drop(held);
+    held.let_go().await;
 
     // What is left to write at the first node does not have them in it.
     one.tells(&two).await;

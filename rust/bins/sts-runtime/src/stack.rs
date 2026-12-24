@@ -134,6 +134,8 @@ pub struct Stack {
     /// Certificate enrollment's stores (#444 phase 6): ACME, EST's nonces
     /// and SCEP's transactions, declared before the store opens.
     pub enroll: sts_enroll::wiring::EnrollStack,
+    /// Who is asked for new certificates after signing in.
+    pub piv_after_sign_in: Arc<crate::post_login_piv::PivActivity>,
     /// The cluster claims the enrollment credentials are spent once
     /// through.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
@@ -1371,7 +1373,7 @@ impl Stack {
         }
         crate::admin_api::person_delete::forget_holdings(
             &forgetters,
-            &signin.signin,
+            &signin,
             &oauth.consent.register,
             &identities,
         );
@@ -1460,10 +1462,21 @@ impl Stack {
                 selected: selected.clone(),
                 forgetters: forgetters.clone(),
                 breached: signin.breached.clone(),
+                post_login: signin.post_login.clone(),
                 transactions: transactions.clone(),
             },
         );
         signin.breached.register_caches(&caches);
+        let piv_after_sign_in = crate::post_login_piv::PivActivity::declare(
+            &lifecycle,
+            &handles,
+            settings.clone(),
+            audit.clone(),
+            units.clone(),
+        );
+        if !signin.post_login.reissued_by(piv_after_sign_in.clone()) {
+            tracing::warn!("post-login: the cards were answered for twice.");
+        }
         signin
             .breached
             .asked_through(Arc::new(crate::breach_ranges::Ranges {
@@ -1477,6 +1490,18 @@ impl Stack {
             .is_err()
         {
             tracing::debug!("the register of applications was named already");
+        }
+        let displayed = admin_stack.registers.applications.clone();
+        let shows = Arc::new(move |id: &str| displayed.client_display(id));
+        if signin.client_display.set(shows).is_err() {
+            tracing::debug!("the screens know what a client shows already");
+        }
+        let words = crate::scope_words::ScopeWords {
+            apps: admin_stack.registers.applications.clone(),
+            catalogs: oauth.catalogs.clone(),
+        };
+        if oauth.consent.words.set(Arc::new(words)).is_err() {
+            tracing::debug!("the consent screen has its words already");
         }
         // The address a surface is reached at, on its own client's entry.
         callbacks.over(
@@ -1659,6 +1684,7 @@ impl Stack {
             logout: logout.logout.clone(),
             policies,
             enroll,
+            piv_after_sign_in,
             claims: enroll_claims,
             pki: OnceLock::new(),
             listeners: OnceLock::new(),
@@ -1697,6 +1723,14 @@ impl Stack {
         }
         if self.oauth.uma.family().is_none() {
             out.push("a person's claims tokens of User-Managed Access");
+        }
+        if self.oauth.consent.words.get().is_none() {
+            out.push("a scope's words in the person's language");
+        }
+        // They are made as the stack starts, over a store that keeps keys.
+        let sets = self.persistence.key_sets().filter(|s| s.durable());
+        if sets.is_some_and(|sets| sets.authorities_holder().is_none()) {
+            out.push("a certificate authority changed at another node");
         }
         out.extend(not_followed(&self.signals));
         out
@@ -1907,6 +1941,7 @@ impl Stack {
                 authority.clone(),
             );
             self.trust.enrolled_by(families.clone());
+            self.piv_after_sign_in.issues_with(&families, authority);
             // The families' acts on `/admin-api`, once they exist.
             self.admin.families.set_door(
                 self.trust.door.clone(),

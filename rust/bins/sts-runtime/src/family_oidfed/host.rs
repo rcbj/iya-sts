@@ -191,7 +191,8 @@ impl Here {
                 .servers
                 .capabilities_of(DEFAULT_ID, document, "oauth")
         };
-        let provider = published(oidc_metadata(&inputs, None));
+        let languages = deps.oauth.claim_languages(id);
+        let provider = published(oidc_metadata(&inputs, None, &languages));
         let server = published(as_metadata(&inputs));
         let mut out = Object::new();
         out.insert("openid_provider".to_string(), provider);

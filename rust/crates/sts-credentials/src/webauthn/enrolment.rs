@@ -29,12 +29,10 @@
 //!
 //! AN ADMINISTRATOR'S ENROLMENT for somebody else (#945) is [`admin`].
 //!
-//! NOT HERE: the PQC upgrade's three steps (#939) and the usernameless sign-in's
-//! user-handle owner lookup (#474) — each a door of its own over the same
-//! writer, which a later slice ports. `addKey()`'s `upgrade` option is
-//! theirs and is not accepted here.
+//! A CLASSICAL KEY UPGRADED to an ML-DSA one (#939) is [`upgrade`].
 
 mod admin;
+mod upgrade;
 
 pub use admin::declare_pending_admin_keys;
 
@@ -51,8 +49,8 @@ use sts_core::realm_store::{
     expiry_field, RealmMap, Retain, StoreHandles, StoreSpec,
 };
 
-use super::ceremony::{verify_registration, RegistrationInput};
-use super::policy::{lane_or_primary, PRIMARY_LANE};
+use super::ceremony::{verify_registration, Registration, RegistrationInput};
+use super::policy::{lane_or_primary, Expectations, PRIMARY_LANE};
 use super::trust::{
     aaguid_string, recorded_algorithms, Attestation, AttestationPorts,
 };
@@ -326,6 +324,19 @@ pub trait WebauthnRules: Send + Sync {
     fn asks_post_quantum(&self, lane: &str) -> bool;
     /// `alongsideClassical()`.
     fn alongside_classical(&self) -> bool;
+    /// `upgradeRefusal()`: `{ ok, why }`.
+    fn upgrade_refusal(&self) -> Verdict;
+    /// `upgradeAlgorithmIds()`.
+    fn upgrade_algorithm_ids(&self) -> Vec<f64>;
+    /// `assertionExpectations(key, rpId, assertion, false)`.
+    fn assertion_expectations(
+        &self,
+        key: &Json,
+        rp_id: &str,
+        posted: &Json,
+    ) -> Result<Expectations, (ErrorCode, sts_core::sentence::Sentence)>;
+    /// `insecureAlgorithmsAllowed()`.
+    fn insecure_algorithms_allowed(&self) -> bool;
 }
 
 /// The passkey policy's questions (`common/passkey_policy.ts`) a key door
@@ -477,6 +488,12 @@ fn reasoned(code: ErrorCode, reason: &str, why: &str) -> Verdict {
         code,
         json!({ "ok": false, "reason": reason, "errors": [why] }),
     )
+}
+
+// The names of the checks that failed.
+fn failed_checks(verdict: &Json) -> String {
+    let failed = verdict["failed"].as_array().into_iter().flatten();
+    failed.map(js::string).collect::<Vec<_>>().join("; ")
 }
 
 fn why_of(v: &Verdict) -> String {
@@ -1084,45 +1101,29 @@ impl KeyDoors {
         self.select(name);
         let lane = js::string_or_empty(held.get("lane"));
         let classical = held.get("classicalOnly") == Some(&json!(true));
-        let input = RegistrationInput {
-            attestation_object: js::string(&response["attestationObject"]),
-            client_data_json: js::string_or_empty(
-                response.get("clientDataJSON"),
-            ),
-            expected_challenge: held["challenge"].clone(),
-            expected_origin: json!(js::string_or_empty(
-                opts.get("origin").filter(|o| js::truthy(o))
-            )),
-            expected_rp_id: js::string_or_empty(
-                opts.get("rpId").filter(|o| js::truthy(o)),
-            ),
-            require_user_verification: self.d.rules.require_user_verification(),
-            expected_algorithms: Some(held_to_offer(
-                &self.d.rules.algorithm_ids(&lane, classical),
-                &held["offered"],
-            )),
-        };
-        let registration = match verify_registration(&input) {
-            Ok(r) => r,
-            Err(e) => {
-                return Err(reasoned(
-                    codes::STS_AUTHN_0027,
-                    "invalid",
-                    &format!("The registration could not be checked: {e}"),
-                ))
-            }
-        };
+        let offered = held_to_offer(
+            &self.d.rules.algorithm_ids(&lane, classical),
+            &held["offered"],
+        );
+        let registration =
+            match self.registration_of(held, credential, opts, offered) {
+                Ok(r) => r,
+                Err(e) => {
+                    return Err(reasoned(
+                        codes::STS_AUTHN_0027,
+                        "invalid",
+                        &format!("The registration could not be checked: {e}"),
+                    ))
+                }
+            };
         let verdict = &registration.answer;
         if verdict["ok"] != json!(true) {
-            let failed: Vec<String> = verdict["failed"]
-                .as_array()
-                .map(|l| l.iter().map(js::string).collect())
-                .unwrap_or_default();
+            let failed = failed_checks(verdict);
             tracing::info!(
                 "credentials: a security key enrolment for {} did not verify; \
                  failed: {}",
                 name,
-                failed.join("; ")
+                failed
             );
             return Err(reasoned(
                 failure_code_for(verdict),
@@ -1133,7 +1134,7 @@ impl KeyDoors {
                 // offered" where it meant the algorithm was NOT offered.
                 &format!(
                     "The registration did not verify; this check failed: {}.",
-                    failed.join("; ")
+                    failed
                 ),
             ));
         }
@@ -1163,6 +1164,44 @@ impl KeyDoors {
                 &why,
             ));
         }
+        let key = self.registered_key(held, credential, verdict, &attested);
+        Ok(self.add_key_claimed(name, &key).await)
+    }
+
+    // What a browser's registration is checked with, and the check.
+    fn registration_of(
+        &self,
+        held: &Json,
+        credential: &Json,
+        opts: &Json,
+        offered: Vec<f64>,
+    ) -> Result<Registration, String> {
+        let response = &credential["response"];
+        let text = |of: Option<&Json>| {
+            js::string_or_empty(of.filter(|value| js::truthy(value)))
+        };
+        verify_registration(&RegistrationInput {
+            attestation_object: js::string(&response["attestationObject"]),
+            client_data_json: js::string_or_empty(
+                response.get("clientDataJSON"),
+            ),
+            expected_challenge: held["challenge"].clone(),
+            expected_origin: json!(text(opts.get("origin"))),
+            expected_rp_id: text(opts.get("rpId")),
+            require_user_verification: self.d.rules.require_user_verification(),
+            expected_algorithms: Some(offered),
+        })
+    }
+
+    // `registeredKey()`: what a verified registration hands the one writer.
+    fn registered_key(
+        &self,
+        held: &Json,
+        credential: &Json,
+        verdict: &Json,
+        attested: &Verdict,
+    ) -> Json {
+        let lane = js::string_or_empty(held.get("lane"));
         let attestation = attested.value["attestation"].clone();
         let named = self.key_provider_for(
             &js::string_or_empty(verdict.get("aaguid")),
@@ -1209,7 +1248,7 @@ impl KeyDoors {
         if js::truthy_opt(held.get("enrolledBy")) {
             key.insert("enrolledBy".into(), held["enrolledBy"].clone());
         }
-        Ok(self.add_key_claimed(name, &Json::Object(key)).await)
+        Json::Object(key)
     }
 
     /// `keyProviderFor(aaguid, attestation)`: MDS where a usable BLOB is
@@ -1282,11 +1321,20 @@ impl KeyDoors {
         username: &str,
         credential: &Json,
     ) -> Verdict {
+        self.add_claimed(username, credential, None).await
+    }
+
+    async fn add_claimed(
+        &self,
+        username: &str,
+        credential: &Json,
+        upgrade: Option<&upgrade::Upgrade>,
+    ) -> Verdict {
         let id = js::string_or_empty(
             credential.get("credentialId").filter(|v| js::truthy(v)),
         );
         if id.is_empty() {
-            return self.add_key(username, credential);
+            return self.write_key(username, credential, upgrade);
         }
         let name = js::trim(username).to_string();
         let claimed = self
@@ -1333,7 +1381,7 @@ impl KeyDoors {
                  again.",
             );
         }
-        let stored = self.add_key(username, credential);
+        let stored = self.write_key(username, credential, upgrade);
         if !stored.ok() {
             self.d.ports.release(&claimed["handle"]).await;
         }
@@ -1433,6 +1481,15 @@ impl KeyDoors {
     /// `addKey(username, credential)`: THE ONE WRITER of a key.
     #[tracing::instrument(level = "debug", skip(self, credential))]
     pub fn add_key(&self, username: &str, credential: &Json) -> Verdict {
+        self.write_key(username, credential, None)
+    }
+
+    fn write_key(
+        &self,
+        username: &str,
+        credential: &Json,
+        upgrade: Option<&upgrade::Upgrade>,
+    ) -> Verdict {
         let name = js::trim(username).to_string();
         if !self.d.ports.writes_keys() {
             return errors(
@@ -1548,6 +1605,20 @@ impl KeyDoors {
                 facts.insert("credProtectUnattested".into(), json!(true));
             }
         }
+        let upgrading = match upgrade
+            .map(|upgrade| self.upgraded_key(&name, upgrade))
+            .transpose()
+        {
+            Ok(old) => old.zip(upgrade.map(|upgrade| upgrade.mode)),
+            Err(refused) => return refused,
+        };
+        if let Some((old, mode)) = &upgrading {
+            facts.insert(
+                "upgrade".into(),
+                json!({ "mode": mode.name(), "previousAlgorithm":
+                        Credentials::key_algorithm(old)["name"] }),
+            );
+        }
         if let Some(by) = &enrolled_by {
             facts.insert("enrolledBy".into(), by.clone());
         }
@@ -1599,7 +1670,11 @@ impl KeyDoors {
             );
         }
         let cap = self.d.rules.max_keys_per_person();
-        if held.len() as f64 >= cap {
+        // The key an upgrade replaces is not counted.
+        let is_replacing = upgrading
+            .as_ref()
+            .is_some_and(|(_, mode)| *mode == upgrade::Mode::Replace);
+        if (held.len() - usize::from(is_replacing)) as f64 >= cap {
             tracing::info!(
                 "credentials: {} already holds {} passkey(s) and \
                  webauthn.maxKeysPerPerson is {}, so another was not enrolled.",
@@ -1619,6 +1694,9 @@ impl KeyDoors {
             );
         }
         let mut record = self.record_of(credential, &lane, enrolled_by);
+        let set = upgrading.as_ref().map(|(old, mode)| {
+            self.with_upgrade(&name, &mut record, old, *mode)
+        });
         if js::string_or_empty(record.get("label")).is_empty() {
             let as_json = Json::Object(record.clone());
             let kind = if key_group(&as_json) == "security-key" {
@@ -1638,22 +1716,25 @@ impl KeyDoors {
             record.insert("label".into(), json!(label));
         }
         let record = Json::Object(record);
-        let written =
-            match self.d.ports.write_webauthn(&name, &record.to_string()) {
-                Ok(w) => w,
-                Err(e) => {
-                    tracing::error!(
+        let stored = match &set {
+            Some(set) => self.d.credentials.replace_keys(&name, set),
+            None => self.d.ports.write_webauthn(&name, &record.to_string()),
+        };
+        let written = match stored {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::error!(
                     "{}credentials: writing a security key for {} threw: {}",
                     tag(codes::STS_AUTHN_0068),
                     name,
                     e
                 );
-                    return errors(
-                        codes::STS_AUTHN_0068,
-                        &format!("The credential store refused the write: {e}"),
-                    );
-                }
-            };
+                return errors(
+                    codes::STS_AUTHN_0068,
+                    &format!("The credential store refused the write: {e}"),
+                );
+            }
+        };
         if !written {
             return errors(
                 codes::STS_AUTHN_0061,
@@ -1665,7 +1746,10 @@ impl KeyDoors {
         }
         tracing::info!("credentials: a passkey was enrolled for {name}.");
         self.d.ports.enrolled(&name, &record);
-        self.mark_possibly_replaced(&name, &record);
+        // An upgrade's write has replaced or marked the old row itself.
+        if set.is_none() {
+            self.mark_possibly_replaced(&name, &record);
+        }
         if is_android_recheckable(&record) {
             self.d
                 .ports

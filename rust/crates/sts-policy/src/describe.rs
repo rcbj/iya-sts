@@ -105,14 +105,14 @@ impl Said<'_> {
 
 /// Said first of a post-login policy where nobody is asked for what it asks.
 pub const NOT_ASKED: &str = "NOT APPLIED YET: this service asks nobody for an \
-    activity after signing in, one that is required included.";
+    activity that this policy turns on, not even where it is required.";
 
 /// Whether a profile asks for an activity that nobody is asked for.
 #[tracing::instrument(level = "debug", skip(ports, profile))]
 pub fn is_unasked(ports: Ports, kind: &str, profile: &Value) -> bool {
     kind == "postLogin"
         && PostLoginPolicy::asks(profile)
-        && !ports.env.asks_after_sign_in()
+            .any(|row| !ports.env.asks_after_sign_in(row))
 }
 
 /// `describe(profile)` of the kind with this id, in the realm asked about.

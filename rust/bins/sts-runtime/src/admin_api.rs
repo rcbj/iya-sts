@@ -268,6 +268,8 @@ pub struct AdminParts {
     pub forgetters: sts_registers::cascade::Forgetters,
     /// The breached passwords.
     pub breached: Arc<sts_authn_api::breached::BreachedPasswords>,
+    /// Who is asked for what after signing in.
+    pub post_login: Arc<sts_authn_api::post_login::PostLoginRegister>,
     /// The realms' sign-in appearance, whose logos are held here.
     pub branding: Arc<sts_http::branding::Branding>,
     /// The transaction registry, asked before a marked operation.
@@ -3582,6 +3584,7 @@ impl AdminStack {
             audit: parts.audit.clone(),
             webauthn: parts.webauthn.clone(),
             catalogs: parts.catalogs.clone(),
+            post_login: parts.post_login.clone(),
         });
         let services = Arc::new(Services {
             passwords: Arc::new(crate::breach_ranges::Screen(
@@ -3664,6 +3667,7 @@ impl AdminStack {
                         credentials: parts.credentials.clone(),
                         webauthn: parts.webauthn.clone(),
                         settings: settings.clone(),
+                        risk: parts.risk.clone(),
                     },
                     sessions: sessions::ConsoleSessions {
                         logout: parts.logout.clone(),
