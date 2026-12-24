@@ -979,11 +979,12 @@ every agent acting for that person there. The person has to be in the realm's
 directory and the host in its register. From the moment it is answered, a
 request for a token is refused by every process and every node, and a token
 the agent already holds is not active. It is active again once the hold is
-lifted, if it has not expired. A hold on any host of the agent stops it. `restore`
-takes the `holdId` and lifts that hold, whose `status` is then `cleared`. A hold
-already lifted is refused, and of several such requests at once one succeeds. `check` answers whether an agent may
-proceed; a check that names no user is refused while anybody is held on that
-host, and so is one that names a user the directory cannot identify.
+lifted, if it has not expired. A hold on any host of the agent stops it.
+`restore` takes the `holdId` and lifts that hold, whose `status` is then
+`cleared`. A hold already lifted is refused, and of several such requests at
+once one succeeds. `check` answers whether an agent may proceed; a check that
+names no user is refused while anybody is held on that host, and so is one
+that names a user the directory cannot identify.
 
 `place` and `restore` take a `reason`, one line of at most 1024 characters. It
 is kept on the hold and in the audit log, as the words of whoever gave it.
@@ -1012,13 +1013,13 @@ A hold stops standing approvals from being used and removes none of them. The
 answer lists the ones the person has on that host, or `null` when they cannot
 be read.
 
-The person and every administrator of the realm are told when a hold is
-placed and when it is lifted, by mail and under **Agent notifications** on
-the portal. Placing a hold that is already in place, and a refused
-request to lift one, tell nobody. A message that cannot be sent is recorded in the audit log as
-`agent.notice.failed` and does not undo the hold. A notice is kept for 90
-days, and a person keeps their newest 200. At most 100 administrators are
-told of one hold.
+The person and every administrator of the realm are told when a hold is placed
+and when it is lifted, by mail and under **Agent notifications** on the
+portal. Placing a hold that is already in place, and a refused request to lift
+one, tell nobody. A message that cannot be sent is recorded in the audit log
+as `agent.notice.failed` and does not undo the hold. A notice is kept for 90
+days, and a person keeps their newest 200. At most 100 administrators are told
+of one hold.
 
 A realm holds at most 10000 holds. Lifted ones make room for new ones. When
 every one is still held, a new hold is refused until somebody lifts one: a

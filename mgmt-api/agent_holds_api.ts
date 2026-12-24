@@ -683,8 +683,8 @@ class AgentHoldsApi {
               'distinguished name.' },
           { name: 'state', in: 'query', required: false,
             schema: { type: 'string', maxLength: 32 },
-            description: 'held, or cleared for one that was lifted. An unknown ' +
-              'value matches nothing.' },
+            description: 'held, or cleared for one that was lifted. ' +
+              'An unknown value matches nothing.' },
           { name: 'page', in: 'query', required: false,
             schema: { type: 'integer', minimum: 1, examples: [1] },
             description: 'Which page of the match to return. A page past ' +
