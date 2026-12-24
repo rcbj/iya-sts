@@ -167,6 +167,8 @@ class PortalRuntime extends SpaClient {
   // The words on the button of the act under way ('' where they are not
   // known), or null with none.
   private pressedAct: string | null = null;
+  // The form it is of.
+  private pressedForm: Json = null;
   // The path and query of the page last drawn: a `popstate` that changes
   // neither is a fragment's, which the browser has already answered.
   private drawnAt: string;
@@ -937,7 +939,8 @@ class PortalRuntime extends SpaClient {
   savePageState(): Promise<boolean> {
     return WebPageState.save(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject,
-      notSent: typeof this.pressedAct === 'string', act: this.pressedAct });
+      notSent: typeof this.pressedAct === 'string', act: this.pressedAct,
+      form: this.pressedForm });
   }
 
   /**
@@ -960,7 +963,9 @@ class PortalRuntime extends SpaClient {
   /**
    * After a sign-in that left the page: puts its choices back for the same
    * realm, page and person, and says nothing was sent. It says it once, and
-   * sends nothing itself.
+   * sends nothing itself. Where the form that was pressed is on the page, the
+   * words are above its button and have the focus. The button does not: a key
+   * still held from the sign-in would press it.
    *
    * @returns nothing
    */
@@ -975,10 +980,17 @@ class PortalRuntime extends SpaClient {
     const doc = this.env.document;
     const main = doc && doc.querySelector ? doc.querySelector('.main') : null;
     if (main && t && t.has(key)) {
-      WebSafeDom.insert(main, 'afterbegin', '<div class="' +
+      WebSafeDom.insert(done.form || main,
+        done.form ? 'beforebegin' : 'afterbegin', '<div class="' +
         (done.state === 'restored' ? 'ok' : 'err') + '" role="status"' +
-        (done.state === 'notSent' ? ' id="not-sent"' : '') + '>' +
+        (done.state === 'notSent' ? ' id="not-sent"' : '') +
+        (done.form ? ' tabindex="-1"' : '') + '>' +
         t.html(key, { act: done.act || '' }) + '</div>');
+      const said = done.form && done.form.previousElementSibling;
+      if (said && typeof said.focus === 'function') {
+        said.focus({ preventScroll: true });
+        said.scrollIntoView({ block: 'center' });
+      }
     }
   }
 
@@ -1043,6 +1055,41 @@ class PortalRuntime extends SpaClient {
       return null;
     }
     return { status: res.status, json: json, res: res };
+  }
+
+  /**
+   * Sends an act whose stronger sign-in may be asked for in a window of its
+   * own (#3028): a form marked `data-step="window"`. The person pressed the
+   * button on what the page shows, the page stays as it is under the window,
+   * and the same act goes once more when the sign-in is done. One given up
+   * sends nothing and leaves the refusal on the page. Where no window can be
+   * had the page leaves, as for any other act, and the act is not sent.
+   *
+   * @param path - the operation's path under the realm
+   * @param body - the act
+   * @returns `apiJson()`'s answer
+   */
+  async sendInWindow(path: string, body: Json): Promise<Json> {
+    const identity = this.identity;
+    const first = await this.apiJson('POST', path, body);
+    const need = first && first.json && first.json.stepUp;
+    if (!need || !this.hasStepWindow()) {
+      return first;
+    }
+    const t = this.t;
+    const stepped = await this.stepUp(this.resource(), ['account:manage'],
+      true, { acrValues: need.acrValues || '',
+              message: need.acrValues && t && t.has('portal.step.passkey')
+                ? t.text('portal.step.passkey') : '' });
+    if (identity !== this.identity) {
+      return null;
+    }
+    const last = stepped ? await this.apiJson('POST', path, body) : first;
+    if (last && last.json && last.json.stepUp) {
+      // Said on the page, which is not left for a second sign-in.
+      last.json = Object.assign({}, last.json, { stepUp: undefined });
+    }
+    return last;
   }
 
   // An operation that takes no token is `publicJson()`, `WebPage`'s (#570).
@@ -1555,10 +1602,12 @@ class PortalRuntime extends SpaClient {
   async submit(form: Json, submitter: Json): Promise<void> {
     // The act under way, for a sign-in that interrupts it (`leaveInAct()`).
     this.pressedAct = WebPageState.labelOf(submitter);
+    this.pressedForm = form;
     try {
       await this.sendForm(form, submitter);
     } finally {
       this.pressedAct = null;
+      this.pressedForm = null;
     }
   }
 
@@ -1606,8 +1655,11 @@ class PortalRuntime extends SpaClient {
       return;
     }
     const forNobody = op.access !== 'person';
+    const windowed = !forNobody && form.getAttribute('data-step') ===
+      'window';
     const answer = forNobody ? await this.publicJson('POST', op.path, fields)
-                             : await this.apiJson('POST', op.path, fields);
+      : (windowed ? await this.sendInWindow(op.path, fields)
+        : await this.apiJson('POST', op.path, fields));
     if (!answer) {
       return;
     }

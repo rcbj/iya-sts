@@ -163,6 +163,8 @@ const VIEWS = {
   '/portal/agent-delegations/delegation': [
     { kind: 'delegation', delegation: DELEGATION, onward: [DELEGATION],
       onwardMore: true },
+    { kind: 'delegation', delegation: DELEGATION, onward: [],
+      approvedEachTime: ['1'] },
     { kind: 'delegation', delegation: Object.assign({}, DELEGATION,
       { status: 'suspended', mayResume: true }), onward: [] },
     { kind: 'delegation', delegation: Object.assign({}, DELEGATION,

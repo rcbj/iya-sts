@@ -156,6 +156,27 @@ class AgentDelegationPages {
   }
 
   /**
+   * What else has the person approve a use, for a delegation that does not:
+   * the operations the realm's rules ask about, as the policy answered, or
+   * that something may.
+   *
+   * @param row - the delegation
+   * @param view - its page; `approvedEachTime`
+   * @param t - the translator
+   * @returns the HTML, or '' where the delegation asks itself
+   */
+  static alsoAsks(row: Json, view: Json, t: Json): string {
+    if (row.approval !== 'none') {
+      return '';
+    }
+    const each: string[] = (view && view.approvedEachTime) || [];
+    return '<p class="sub" id="also-asks">' + (each.length
+      ? t.html('portalAgents.delegation.realmAsks',
+        { operations: each.join(', ') })
+      : t.html('portalAgents.delegation.mayAsk')) + '</p>';
+  }
+
+  /**
    * What an approval requirement means, in the page's language.
    *
    * @param value - none, ciba or webauthn
@@ -304,7 +325,8 @@ class AgentDelegationPages {
       AgentDelegationPages.row(label('delegates'), values(row.delegates)) +
       AgentDelegationPages.row(label('depth'), kit.esc(String(row.depth))) +
       AgentDelegationPages.row(label('approval'),
-        AgentDelegationPages.approval(row.approval, t)) +
+        AgentDelegationPages.approval(row.approval, t) +
+        AgentDelegationPages.alsoAsks(row, view, t)) +
       AgentDelegationPages.row(label('backupGroup'),
         kit.esc(String(row.backupApproverGroup || '')) ||
           t.html('portalAgents.host.none')) +

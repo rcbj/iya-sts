@@ -55,7 +55,7 @@ class AgentApprovalPages {
   static button(action: string, id: string, label: string,
                 fields = '', act = action): string {
     return '<form method="post" action="' + AgentApprovalPages.TASKS +
-      '" class="inline-form">' +
+      '" class="inline-form" data-step="window">' +
       '<input type="hidden" name="action" value="' + action + '">' +
       '<input type="hidden" name="id" value="' + kit.esc(id) + '">' + fields +
       '<button type="submit"' +
@@ -216,8 +216,9 @@ class AgentApprovalPages {
       (waiting ? '' : '<p class="sub">' +
         t.html('portalAgents.approvals.waitingForAgent',
           { by: row.answeredBy }) + '</p>') +
-      (waiting && row.approval === 'webauthn' ? '<p class="sub">' +
-        t.html('portalAgents.approvals.needsPasskey') + '</p>' : '') +
+      (waiting ? '<p class="sub agent-needs">' +
+        t.html('portalAgents.approvals.' + (row.approval === 'webauthn'
+          ? 'needsPasskey' : 'needsSignIn')) + '</p>' : '') +
       (waiting ? AgentApprovalPages.button('approve', row.id,
         t.html('portalAgents.approvals.approve'),
         AgentApprovalPages.repeat(row, t)) : '') +
