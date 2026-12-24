@@ -45,14 +45,16 @@ An agent starts **pending**. Nothing moves it except an explicit act:
 
 | From | Acts |
 |---|---|
-| pending | activate, revoke |
-| active | suspend, restrict, expire, revoke, quarantine |
-| suspended | suspend, resume, expire, revoke, quarantine |
-| restricted | suspend, unrestrict, expire, revoke, quarantine |
-| quarantined | releaseQuarantine, revoke |
+| pending | activate, expire, revoke, terminate |
+| active | suspend, restrict, quarantine, expire, revoke, terminate |
+| suspended | suspend, resume, quarantine, expire, revoke, terminate |
+| restricted | suspend, unrestrict, quarantine, expire, revoke, terminate |
+| quarantined | releaseQuarantine, expire, revoke, terminate |
 | revoked | terminate |
 | terminated | none |
 | expired | none |
+
+[Object lifecycles](object-lifecycles.md#agent) has the diagram.
 
 Resume returns the agent to **active**, or to **restricted** when it was
 suspended or quarantined while restricted, whoever or whatever stopped it: a

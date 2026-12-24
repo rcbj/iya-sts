@@ -345,6 +345,9 @@ so a report recorded with source `mdm` always came from a feed.
 
 ## A compromised or removed device
 
+The states of a device are in
+[Object lifecycles](object-lifecycles.md#device).
+
 **Marking a device compromised** (the **Mark compromised** button on its page,
 or `POST /admin-api/devices/set-status` with `"status":"compromised"`):
 

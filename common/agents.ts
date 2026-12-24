@@ -424,6 +424,12 @@ const dnKey = function (dn: string): string {
  * The agent register: one directory entry under `ou=agents` per agent.
  */
 class Agents {
+  /** The lifecycles an entry may store. */
+  static readonly STATES: readonly string[] = STATES;
+  /** Each stored lifecycle, its acts, and the lifecycle each one stores. */
+  static readonly NEXT: Readonly<Record<string, Record<string, string>>> =
+    NEXT;
+
   /**
    * Builds the register from its dependencies.
    *

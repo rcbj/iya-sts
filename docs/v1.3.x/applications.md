@@ -294,6 +294,9 @@ unbound add, which only development allows). An add whose author included
 an entry a development sighting filed changes its configuration and does not
 register it, and a sighting never registers anything.
 
+The states of an application are in
+[Object lifecycles](object-lifecycles.md#application).
+
 **Deleting a registration keeps the entry.** `appRegistered` becomes `FALSE`,
 the `client_secret` and the registration access token are removed, and the
 history stays. The registry records what this service has *seen*; losing the
